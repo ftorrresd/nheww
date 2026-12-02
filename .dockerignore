@@ -1,0 +1,10 @@
+# Keep the build context small and keep secrets out of image layers.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+!tests
+!ops/backup.sh
+**/__pycache__
+**/*.pyc

@@ -1,0 +1,171 @@
+"""The model provider: chat with tools, receipt reading (vision) and speech-to-text.
+
+DeepSeek speaks the OpenAI wire format, so the OpenAI SDK is used with DeepSeek's base URL.
+Everything provider-specific lives in this file; the rest of the bot sees the `LLM` protocol.
+"""
+
+from __future__ import annotations
+
+import base64
+import logging
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+import httpx
+from openai import AsyncOpenAI
+
+from .config import Settings
+
+log = logging.getLogger(__name__)
+
+MAX_VOICE_SECONDS = 120  # DeepSeek ASR limit per request
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: str  # raw JSON text, validated by the tool that receives it
+
+
+@dataclass
+class Turn:
+    content: str
+    tool_calls: list[ToolCall]
+    message: dict[str, Any]  # the assistant message exactly as it must be sent back
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+class LLM(Protocol):
+    async def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Turn: ...
+
+    async def read_image(self, image: bytes, instructions: str) -> str: ...
+
+    async def transcribe(self, audio: bytes) -> str: ...
+
+
+def _image_mime(data: bytes) -> str:
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith(b"GIF8"):
+        return "image/gif"
+    return "image/jpeg"
+
+
+class DeepSeek:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        chat_http: Any = None,  # httpx2.AsyncClient, injected by tests
+        asr_http: httpx.AsyncClient | None = None,
+    ) -> None:
+        self._s = settings
+        self._client = AsyncOpenAI(
+            api_key=settings.deepseek_api_key,
+            base_url=settings.llm_base_url,
+            timeout=120,
+            max_retries=2,
+            http_client=chat_http,
+        )
+        self._asr_http = asr_http or httpx.AsyncClient(timeout=60)
+        self._stt: AsyncOpenAI | None = None
+        if settings.stt_provider == "openai":
+            self._stt = AsyncOpenAI(
+                api_key=settings.stt_api_key,
+                base_url=settings.stt_base_url,
+                timeout=60,
+                max_retries=2,
+            )
+
+    async def close(self) -> None:
+        await self._client.close()
+        await self._asr_http.aclose()
+        if self._stt is not None:
+            await self._stt.close()
+
+    def _thinking(self) -> dict[str, Any]:
+        if self._s.reasoning_effort == "off":
+            return {"thinking": {"type": "disabled"}}
+        return {"thinking": {"type": "enabled"}, "reasoning_effort": self._s.reasoning_effort}
+
+    async def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Turn:
+        kwargs: dict[str, Any] = {
+            "model": self._s.agent_model,
+            "messages": messages,
+            "max_tokens": 16000,
+            "extra_body": self._thinking(),
+        }
+        if tools:
+            kwargs["tools"] = tools
+        response = await self._client.chat.completions.create(**kwargs)
+        choice = response.choices[0]
+        msg = choice.message
+        if choice.finish_reason == "length":
+            log.warning("model output was cut at max_tokens")
+
+        calls = [
+            ToolCall(id=c.id, name=c.function.name, arguments=c.function.arguments or "{}")
+            for c in (msg.tool_calls or [])
+            if getattr(c, "function", None) is not None
+        ]
+        # In thinking mode DeepSeek requires reasoning_content to be sent back with the
+        # assistant message for the rest of the tool loop; dropping it is a 400.
+        message: dict[str, Any] = {"role": "assistant", "content": msg.content}
+        reasoning = getattr(msg, "reasoning_content", None)
+        if reasoning:
+            message["reasoning_content"] = reasoning
+        if calls:
+            message["tool_calls"] = [
+                {
+                    "id": c.id,
+                    "type": "function",
+                    "function": {"name": c.name, "arguments": c.arguments},
+                }
+                for c in calls
+            ]
+        usage = response.usage
+        return Turn(
+            content=msg.content or "",
+            tool_calls=calls,
+            message=message,
+            prompt_tokens=usage.prompt_tokens if usage else 0,
+            completion_tokens=usage.completion_tokens if usage else 0,
+        )
+
+    async def read_image(self, image: bytes, instructions: str) -> str:
+        """Read a receipt photo with the vision model and return its faithful description."""
+        data_url = f"data:{_image_mime(image)};base64,{base64.b64encode(image).decode('ascii')}"
+        response = await self._client.chat.completions.create(
+            model=self._s.vision_model,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": instructions},
+                        {"type": "image_url", "image_url": {"url": data_url}},
+                    ],
+                }
+            ],
+            max_tokens=2000,
+            extra_body={"thinking": {"type": "disabled"}},  # pure perception, no reasoning needed
+        )
+        return (response.choices[0].message.content or "").strip()
+
+    async def transcribe(self, audio: bytes) -> str:
+        """Speech to text for a Telegram voice note (Ogg Opus)."""
+        if self._stt is not None:
+            result = await self._stt.audio.transcriptions.create(
+                file=("voice.ogg", audio, "audio/ogg"), model=self._s.stt_model, language="pt"
+            )
+            return result.text.strip()
+        response = await self._asr_http.post(
+            f"{self._s.llm_base_url.rstrip('/')}/v1/tools/asr",
+            headers={"Authorization": f"Bearer {self._s.deepseek_api_key}"},
+            files={"file": ("voice.ogg", audio, "audio/ogg")},
+        )
+        response.raise_for_status()
+        return str(response.json()["text"]).strip()

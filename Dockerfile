@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1
+
+# ---- base: locked dependencies + nheww installed into /app/.venv (no dev tools) -------------
+FROM python:3.12-slim AS base
+COPY --from=ghcr.io/astral-sh/uv:0.10.11 /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+WORKDIR /app
+# Dependencies first: this layer is rebuilt only when the lock file changes.
+COPY pyproject.toml uv.lock README.md ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-install-project
+COPY src ./src
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-editable
+
+# ---- test: adds the dev tools and the tests. `docker compose run --rm tests` ---------------
+FROM base AS test
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked
+COPY tests ./tests
+ENV PATH="/app/.venv/bin:$PATH" MPLCONFIGDIR=/tmp/mpl
+CMD ["sh", "-c", "ruff check src tests && pytest -q"]
+
+# ---- runtime: only Python and the virtualenv, as an unprivileged user ----------------------
+FROM python:3.12-slim AS runtime
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin nheww
+WORKDIR /app
+COPY --from=base /app/.venv /app/.venv
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    MPLCONFIGDIR=/tmp/mpl
+USER 10001
+# The bot touches /tmp/nheww.alive every 30 s while its event loop is running.
+HEALTHCHECK --interval=60s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/nheww.alive') > 120)"]
+ENTRYPOINT ["nheww"]
+CMD ["run"]

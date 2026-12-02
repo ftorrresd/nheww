@@ -1,0 +1,56 @@
+# Production: the bot and a nightly backup job. No database here (it is Neon) and no open
+# ports (the bot calls out to Telegram; nothing calls in).
+#
+# Run it from your laptop against the server's Docker, over SSH:
+#   make deploy SERVER=user@your-server
+# which is:  DOCKER_HOST=ssh://user@your-server \
+#            docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+#
+# .env.prod stays on your laptop. Compose reads it there and hands the values to the server's
+# Docker as container environment; the file itself is never copied to the server or the image.
+
+name: nheww-prod
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true                 # the container cannot change its own files
+  tmpfs:
+    - /tmp:size=64m,mode=1777     # the only writable place, in memory, gone on restart
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 128
+  init: true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  bot:
+    <<: *hardening
+    build:
+      context: .
+      target: runtime
+    image: nheww:prod
+    env_file: .env.prod
+    mem_limit: 512m
+    stop_grace_period: 20s
+
+  backup:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: ops/backup.Dockerfile
+    image: nheww-backup:prod
+    environment:                  # only what a backup needs: no Telegram or DeepSeek keys
+      DATABASE_URL: ${DATABASE_URL:?run through make, or pass --env-file .env.prod}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+    mem_limit: 256m
+    volumes:
+      - backups:/backups
+
+volumes:
+  backups:

@@ -1,0 +1,54 @@
+[project]
+name = "nheww"
+version = "0.1.0"
+description = "nheww: a couple's finance assistant on Telegram"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "aiogram>=3.34.0",
+    "asyncpg>=0.32.0",
+    "httpx>=0.29.0",
+    "matplotlib>=3.11.2",
+    "openai>=3.62.2",
+    "pydantic-settings>=2.16.3",
+    "pypdf>=7.2.0",
+    "tzdata>=2026.6",
+]
+
+[project.scripts]
+nheww = "nheww.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nheww"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S"]
+ignore = [
+    "E501",     # line length is the formatter's job; long string literals are left alone
+    "S608",     # SQL is built from fixed fragments + bind parameters, never from user text
+    "ASYNC240", # the only blocking file operations are tiny local ones (heartbeat, console)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
