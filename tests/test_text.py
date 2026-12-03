@@ -2,9 +2,8 @@ from decimal import Decimal
 
 import pytest
 
-from nheww.models import Member
 from nheww.text import (
-    apply_mentions,
+    METHOD_NAMES,
     fmt_money,
     normalize,
     parse_amount,
@@ -84,10 +83,6 @@ def test_split_message_keeps_each_part_within_the_limit():
     assert "".join(parts).replace("\n", "") == text.replace("\n", "")
 
 
-def test_mentions_become_real_notifications():
-    ana = Member(1, 111, "Ana", "ana_s")
-    bruno = Member(2, 222, "Bruno", None)
-    out = apply_mentions("@Bruno e @ana_s, vejam. email@bruno.com", [ana, bruno])
-    assert '<a href="tg://user?id=222">Bruno</a>' in out
-    assert "@ana_s" in out  # a real username already notifies
-    assert "email@bruno.com" in out  # not a mention
+def test_payment_methods_have_everyday_names_and_unknown_has_none():
+    assert (METHOD_NAMES["pix"], METHOD_NAMES["credit_card"], METHOD_NAMES["direct_debit"]) == ("Pix", "crédito", "débito automático")
+    assert "unknown" not in METHOD_NAMES  # an unknown method is simply left out of a line

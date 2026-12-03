@@ -2,6 +2,7 @@
 
 It lets the tests run the actual aiogram bot (long polling, handlers, sending) without a
 token: updates are queued with `push`, and everything the bot calls is recorded in `calls`.
+Messages are private by default, as in production: each person in their own chat with the bot.
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ import time
 
 from aiohttp import web
 
+from tests.helpers import THREAD_NOTICE, unframe
+
 BOT = {"id": 999, "is_bot": True, "first_name": "nheww", "username": "nheww_bot"}
 GROUP = {"id": -1001, "type": "supergroup", "title": "Casa"}
 ANA = {"id": 111, "is_bot": False, "first_name": "Ana", "username": "ana_s"}
@@ -20,11 +23,17 @@ BRUNO = {"id": 222, "is_bot": False, "first_name": "Bruno"}
 STRANGER = {"id": 333, "is_bot": False, "first_name": "Zé"}
 
 
+def private(person: dict) -> dict:
+    """The chat between one person and the bot: it has the person's id."""
+    return {"id": person["id"], "type": "private", "first_name": person["first_name"]}
+
+
 class FakeTelegram:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict]] = []
         self.files: dict[str, bytes] = {}
         self.reject_html_with: str | None = None  # text that makes HTML parsing "fail"
+        self.refuse: set[str] = set()  # methods that answer with an error
         self.base = ""
         self._pending: list[dict] = []
         self._update_ids = itertools.count(1)
@@ -37,13 +46,43 @@ class FakeTelegram:
         """Queue an update: push(message={...}) or push(callback_query={...})."""
         self._pending.append({"update_id": next(self._update_ids), **update})
 
-    def message(self, message_id: int, sender: dict = ANA, chat: dict = GROUP, **fields) -> dict:
+    def message(self, message_id: int, sender: dict = ANA, chat: dict | None = None, **fields) -> dict:
         return {
-            "message_id": message_id, "date": int(time.time()), "chat": chat, "from": sender, **fields,
+            "message_id": message_id, "date": int(time.time()), "chat": chat or private(sender),
+            "from": sender, **fields,
         }
 
-    def sent(self, method: str = "sendMessage") -> list[dict]:
-        return [params for name, params in self.calls if name == method]
+    def raw(self, method: str = "sendMessage", chat: int | None = None) -> list[dict]:
+        """What the bot called, in order, exactly as it called it."""
+        return [
+            params for name, params in self.calls
+            if name == method and (chat is None or params.get("chat_id") == str(chat))
+        ]
+
+    def sent(self, method: str = "sendMessage", chat: int | None = None, *, notices: bool = False) -> list[dict]:
+        """What the bot called, in order, as most tests want to read it: the line about the
+        subject at the end of a message ("Assunto 1: aguardo sua resposta até 21:40.",
+        "Assunto 1 resolvido.") is taken out of the text or caption. With `notices` those lines
+        come back as items of their own, where a person reads them; `notices()` has only them."""
+        field = "text" if method == "sendMessage" else "caption"
+        out: list[dict] = []
+        for params in self.raw(method, chat):
+            if field not in params:  # not something a person reads: getUpdates, deleteMessage, ...
+                out.append(params)
+                continue
+            said, line = unframe(params[field])
+            message = params | {field: said}
+            alone = method == "sendMessage" and THREAD_NOTICE.match(said)
+            if notices or not alone:
+                out.append(message | ({"notice": True} if alone else {}))
+            if notices and line:
+                out.append(params | {field: line, "notice": True})
+        return out
+
+    def notices(self, chat: int | None = None) -> list[dict]:
+        """The lines about subjects, and the messages that tell a person that a subject was
+        forgotten."""
+        return [m for m in self.sent(chat=chat, notices=True) if m.get("notice")]
 
     async def until(self, predicate, seconds: float = 5.0) -> None:
         try:
@@ -87,8 +126,12 @@ class FakeTelegram:
             else:
                 params[key] = value
         self.calls.append((method, params))
+        if method in self.refuse:
+            return web.json_response(
+                {"ok": False, "error_code": 400, "description": "Bad Request: refused by the test"}, status=400
+            )
         handler = getattr(self, f"_{method}", None)
-        if handler is None:
+        if handler is None:  # deleteMessage, sendChatAction, answerCallbackQuery, setMyCommands, ...
             return web.json_response({"ok": True, "result": True})
         result = await handler(params)
         if isinstance(result, web.Response):
@@ -119,10 +162,6 @@ class FakeTelegram:
                 return batch
             await asyncio.sleep(0.01)
         return []
-
-    async def _getChatMember(self, params: dict) -> dict:
-        user = {ANA["id"]: ANA, BRUNO["id"]: BRUNO}[int(params["user_id"])]
-        return {"status": "member", "user": user}
 
     async def _sendMessage(self, params: dict):
         if self.reject_html_with and params.get("parse_mode") == "HTML" and self.reject_html_with in params["text"]:

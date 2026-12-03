@@ -1,48 +1,97 @@
-"""Postgres access: connection pool, migrations and the guarded read-only query runner."""
+"""The database: one SQLite file, the schema's one-time creation, the read-only runner for the
+queries the model writes, and backups.
+
+Concurrency, which SQLite leaves to its users:
+  - One process. A bot (`nheww run`, `nheww console`) claims the database file with an OS lock
+    and keeps it while it runs; a second one on the same file refuses to start instead of
+    working the same queue twice. Other processes may still read and write it briefly: a
+    backup, a SQL prompt, a script.
+  - One connection, in the event loop, synchronously. A query on a household's database takes
+    microseconds to a few milliseconds, far less than handing it to a thread would cost, and it
+    keeps every store method atomic with respect to the event loop: nothing else runs between
+    its statements, because nothing in it awaits. The connection refuses to be used from any
+    other thread.
+  - Transactions belong to one task. While one is open, a statement from another task (which
+    could only get in if the first awaited inside its transaction) raises instead of quietly
+    becoming part of it. `BEGIN IMMEDIATE` takes the write lock at once, so two writers never
+    deadlock upgrading a read.
+  - WAL. Readers never wait for the writer, nor the writer for them. A write that finds
+    another process writing waits up to BUSY_TIMEOUT_MS for it.
+  - Two things run in a thread on a connection of their own: the queries the model writes
+    (they can be slow, and they must not be able to write) and backups.
+
+Types. SQLite stores text, numbers and blobs; this module teaches the sqlite3 driver the rest:
+  - an aware datetime is written as UTC text, 'YYYY-MM-DD HH:MM:SS.ffffff', the same form as
+    the schema's defaults and the now() function registered here, so that comparing two of
+    them as text compares the moments; a column declared TIMESTAMP is read back as an aware
+    datetime in UTC;
+  - a date is written as 'YYYY-MM-DD'; a column declared DATE is read back as a date;
+  - a dict or a list is written as JSON text; a column declared JSON is read back parsed.
+Times that belong to the household's wall clock (when an entry happened, when it was reported)
+are not datetimes here: the store writes them as local text itself.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import fcntl
+import hashlib
 import json
 import logging
 import re
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from datetime import date, datetime, tzinfo
+import sqlite3
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from functools import lru_cache
 from importlib import resources
+from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
-
-import asyncpg
 
 log = logging.getLogger(__name__)
 
-# libpq options asyncpg does not understand; Neon's console adds channel_binding to its URLs.
-_LIBPQ_ONLY = {"channel_binding", "gssencmode", "options"}
-_MIGRATION_LOCK = 7453001
-_CONNECT_ERRORS = (
-    OSError,
-    asyncio.TimeoutError,
-    asyncpg.PostgresConnectionError,
-    asyncpg.CannotConnectNowError,
-)
+BUSY_TIMEOUT_MS = 5000  # how long a write waits for another process holding the file
 
 
-def normalize_dsn(dsn: str) -> str:
-    """Make a pasted connection string (Neon, Supabase, plain libpq) usable by asyncpg."""
-    parts = urlsplit(dsn.strip())
-    query = [(k, v) for k, v in parse_qsl(parts.query) if k not in _LIBPQ_ONLY]
-    scheme = "postgresql" if parts.scheme in ("postgres", "postgresql") else parts.scheme
-    return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query), ""))
+def utc_text(moment: datetime) -> str:
+    """An aware datetime as the text a TIMESTAMP column holds."""
+    if moment.tzinfo is None:
+        raise ValueError(f"naive datetime {moment!r}: a moment needs its time zone")
+    return f"{moment.astimezone(UTC):%Y-%m-%d %H:%M:%S.%f}"
 
 
-def jsonable(value: Any, tz: tzinfo | None = None) -> Any:
-    """Convert a Postgres value into something json.dumps accepts, without losing cents.
+def parse_utc(text: str | bytes) -> datetime:
+    """The text of a TIMESTAMP column as an aware datetime in UTC."""
+    if isinstance(text, bytes):
+        text = text.decode()
+    return datetime.fromisoformat(text).replace(tzinfo=UTC)
 
-    Postgres hands timestamps back in UTC; with `tz` they are shown in that time zone instead.
+
+sqlite3.register_adapter(datetime, utc_text)
+sqlite3.register_adapter(date, date.isoformat)
+sqlite3.register_adapter(dict, lambda value: json.dumps(value, ensure_ascii=False))
+sqlite3.register_adapter(list, lambda value: json.dumps(value, ensure_ascii=False))
+sqlite3.register_adapter(Decimal, str)
+sqlite3.register_converter("TIMESTAMP", parse_utc)
+sqlite3.register_converter("DATE", lambda raw: date.fromisoformat(raw.decode()))
+sqlite3.register_converter("JSON", json.loads)
+
+
+def jsonable(value: Any, tz: Any = None) -> Any:
+    """Convert a database value into something json.dumps accepts, without losing cents.
+
+    Floats are rounded to 6 decimals: sums of amounts come back with binary noise
+    (428311.86000000004) that means nothing and would only confuse the model. A datetime is
+    shown in `tz` when one is given.
     """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, float):
+        return round(value, 6)
     if isinstance(value, Decimal):
         return str(value)
     if isinstance(value, datetime):
@@ -56,152 +105,347 @@ def jsonable(value: Any, tz: tzinfo | None = None) -> Any:
         return [jsonable(v, tz) for v in value]
     if isinstance(value, bytes | memoryview):
         return "<binary>"
-    if value is None or isinstance(value, str | int | float | bool):
+    if value is None or isinstance(value, str | int):
         return value
     return str(value)
-
-
-async def _init_connection(conn: asyncpg.Connection) -> None:
-    await conn.set_type_codec("jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
 
 
 class QueryRejected(Exception):
     """A report query that was refused or failed; the message is safe to show the model."""
 
 
-class Database:
-    """A small pool tuned for a serverless Postgres that scales to zero (Neon).
+class SchemaMismatch(RuntimeError):
+    """The database holds something other than the schema this version of nheww creates."""
 
-    Idle connections are closed after a minute, so nothing keeps the database awake between
-    messages, and a connection that arrives while the database is waking up is retried.
 
-    `timezone` is the household's. Migrations and report queries run with it as the session
-    time zone, so "today" and the time of day mean what they mean at home, not in UTC.
+def schema_fingerprint(sql: str) -> str:
+    """A short hash of the statements in a schema file. Comments, indentation and blank lines
+    do not count: rewording a comment leaves a database made from the file as valid as it was.
     """
+    statements = " ".join(re.sub(r"--[^\n]*", "", sql).split())
+    return hashlib.sha256(statements.encode()).hexdigest()[:16]
 
-    def __init__(self, dsn: str, timezone: str = "UTC") -> None:
-        self._dsn = normalize_dsn(dsn)
-        self._pool: asyncpg.Pool | None = None
+
+# The SQL in this program numbers its parameters (?1, ?2, ?1 again), which reads better than a
+# row of question marks and lets one value be used twice. Python's sqlite3 module binds a
+# sequence of values only to plain "?" (numbered ones with a sequence stop working in Python
+# 3.14), so each statement is rewritten once: "?n" -> "?", and the values put in that order.
+# No SQL in this program has "?" followed by a digit inside a string literal.
+_NUMBERED = re.compile(r"\?(\d+)")
+
+
+@lru_cache(maxsize=1024)
+def _positional(sql: str) -> tuple[str, tuple[int, ...]]:
+    return _NUMBERED.sub("?", sql), tuple(int(n) - 1 for n in _NUMBERED.findall(sql))
+
+
+def _bind(sql: str, args: tuple[Any, ...]) -> tuple[str, tuple[Any, ...]]:
+    text, order = _positional(sql)
+    return (text, tuple(args[i] for i in order)) if order else (sql, args)
+
+
+def _statements(script: str) -> Iterator[str]:
+    """The statements of an SQL script, one at a time, as SQLite itself would split them."""
+    buffer = ""
+    for line in script.splitlines(keepends=True):
+        buffer += line
+        if sqlite3.complete_statement(buffer):
+            if re.sub(r"--[^\n]*", "", buffer).strip():
+                yield buffer
+            buffer = ""
+    if re.sub(r"--[^\n]*", "", buffer).strip():
+        raise ValueError(f"incomplete statement at the end of the schema: {buffer.strip()[:80]}")
+
+
+# What a model-written query may make SQLite do: read tables and views, call functions, select,
+# recurse in a WITH. Anything else (write, create, attach a file, change a setting) is refused
+# by SQLite before the statement runs.
+_READ_ONLY_ACTIONS = {
+    sqlite3.SQLITE_SELECT,
+    sqlite3.SQLITE_READ,
+    sqlite3.SQLITE_FUNCTION,
+    getattr(sqlite3, "SQLITE_RECURSIVE", 33),
+}
+
+
+def _reads_only(action: int, *_: Any) -> int:
+    return sqlite3.SQLITE_OK if action in _READ_ONLY_ACTIONS else sqlite3.SQLITE_DENY
+
+
+def _task() -> asyncio.Task | None:
+    """The task running now; None outside an event loop."""
+    try:
+        return asyncio.current_task()
+    except RuntimeError:
+        return None
+
+
+class InUse(RuntimeError):
+    """Another nheww is already running on this database file."""
+
+
+class Database:
+    """One SQLite file. `timezone` is the household's: what the today() function of the
+    model's queries means."""
+
+    def __init__(self, path: str | Path, timezone: str = "UTC") -> None:
+        self.path = Path(path)
         self.timezone = timezone
         self.tz = ZoneInfo(timezone)
+        self._conn: sqlite3.Connection | None = None
+        self._depth = 0  # transactions in progress, outermost first
+        self._owner: asyncio.Task | None = None  # the task whose transaction is open
+        self._claim: Any = None  # the open lock file, while this process claims the database
 
-    async def _use_local_time(self, conn: asyncpg.Connection) -> None:
-        """Set the time zone for the current transaction only (safe behind a pooler)."""
-        await conn.execute("SELECT set_config('TimeZone', $1, true)", self.timezone)
+    def claim(self) -> None:
+        """Make this process the one nheww on the database: an exclusive OS lock on a file next
+        to it, held until close(). Raises InUse if another process holds it. The lock goes away
+        with the process, however it ends."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock = self.path.with_name(self.path.name + ".lock").open("a+")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.close()
+            raise InUse(
+                f"another nheww is already running on {self.path}. Stop it first: two bots on"
+                " one database would work the same messages twice."
+            ) from None
+        self._claim = lock
+
+    # --- connection ----------------------------------------------------------------------------
 
     async def connect(self) -> None:
-        self._pool = await asyncpg.create_pool(
-            self._dsn,
-            min_size=0,
-            max_size=4,
-            max_inactive_connection_lifetime=60,
-            command_timeout=30,
-            statement_cache_size=0,  # safe behind a transaction-mode pooler
-            init=_init_connection,
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(
+            self.path,
+            isolation_level=None,  # no hidden transactions: transaction() is the only kind
+            detect_types=sqlite3.PARSE_DECLTYPES,
+            check_same_thread=True,  # the event loop's thread only; threads open their own
+            timeout=BUSY_TIMEOUT_MS / 1000,
         )
+        conn.row_factory = sqlite3.Row
+        # WAL: readers (the model's queries, a backup) never wait for the writer, nor it for them.
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA synchronous = NORMAL")  # durable at every checkpoint, safe on crash
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+        conn.execute("PRAGMA temp_store = MEMORY")  # the container's /tmp is small
+        conn.create_function("now", 0, lambda: utc_text(datetime.now(UTC)))
+        self._conn = conn
 
     async def close(self) -> None:
-        if self._pool is not None:
-            await self._pool.close()
-            self._pool = None
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+        if self._claim is not None:
+            self._claim.close()  # closing the file releases the lock
+            self._claim = None
 
-    @asynccontextmanager
-    async def acquire(self) -> AsyncIterator[asyncpg.Connection]:
-        if self._pool is None:
+    @property
+    def conn(self) -> sqlite3.Connection:
+        if self._conn is None:
             raise RuntimeError("Database.connect() was not called")
-        conn = None
-        for attempt in range(3):
-            try:
-                conn = await self._pool.acquire(timeout=20)
-                break
-            except _CONNECT_ERRORS as exc:
-                if attempt == 2:
-                    raise
-                log.warning("database not reachable yet (%s), retrying", exc)
-                await asyncio.sleep(1 + attempt)
+        return self._conn
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """All the statements in the block, or none of them. Blocks may nest. Never `await`
+        inside one: the transaction belongs to the task that opened it, and a statement from
+        any other task while it is open raises (see _mine)."""
+        conn = self._mine()
+        savepoint = f"nested_{self._depth}"
+        conn.execute("BEGIN IMMEDIATE" if self._depth == 0 else f"SAVEPOINT {savepoint}")
+        if self._depth == 0:
+            self._owner = _task()
+        self._depth += 1
         try:
             yield conn
-        finally:
-            await self._pool.release(conn)
+        except BaseException:
+            self._depth -= 1
+            if self._depth == 0:
+                self._owner = None
+                conn.execute("ROLLBACK")
+            else:
+                conn.execute(f"ROLLBACK TO {savepoint}")
+                conn.execute(f"RELEASE {savepoint}")
+            raise
+        self._depth -= 1
+        if self._depth == 0:
+            self._owner = None
+        conn.execute("COMMIT" if self._depth == 0 else f"RELEASE {savepoint}")
 
-    async def fetch(self, sql: str, *args: Any) -> list[asyncpg.Record]:
-        async with self.acquire() as conn:
-            return await conn.fetch(sql, *args)
+    def _mine(self) -> sqlite3.Connection:
+        """The connection, for a statement of the task running now. While a transaction is
+        open, only the task that opened it may use the connection: any other statement would
+        become part of that transaction, and be undone with it or commit half of it."""
+        if self._depth and _task() is not self._owner:
+            raise RuntimeError(
+                "a statement from another task while a transaction is open: something awaited"
+                " inside a transaction"
+            )
+        return self.conn
 
-    async def fetchrow(self, sql: str, *args: Any) -> asyncpg.Record | None:
-        async with self.acquire() as conn:
-            return await conn.fetchrow(sql, *args)
+    # --- statements: synchronous, for inside a transaction ---------------------------------------
+
+    def rows(self, sql: str, *args: Any) -> list[sqlite3.Row]:
+        return self._mine().execute(*_bind(sql, args)).fetchall()
+
+    def row(self, sql: str, *args: Any) -> sqlite3.Row | None:
+        found = self.rows(sql, *args)
+        return found[0] if found else None
+
+    def value(self, sql: str, *args: Any) -> Any:
+        found = self.row(sql, *args)
+        return found[0] if found is not None else None
+
+    def run(self, sql: str, *args: Any) -> int:
+        """Execute a statement; returns how many rows it changed."""
+        cursor = self._mine().execute(*_bind(sql, args))
+        cursor.fetchall()  # a RETURNING clause, if any, is drained: the statement is complete
+        return cursor.rowcount
+
+    # --- the same, to be awaited (they never suspend) --------------------------------------------
+
+    async def fetch(self, sql: str, *args: Any) -> list[sqlite3.Row]:
+        return self.rows(sql, *args)
+
+    async def fetchrow(self, sql: str, *args: Any) -> sqlite3.Row | None:
+        return self.row(sql, *args)
 
     async def fetchval(self, sql: str, *args: Any) -> Any:
-        async with self.acquire() as conn:
-            return await conn.fetchval(sql, *args)
+        return self.value(sql, *args)
 
-    async def execute(self, sql: str, *args: Any) -> str:
-        async with self.acquire() as conn:
-            return await conn.execute(sql, *args)
+    async def execute(self, sql: str, *args: Any) -> int:
+        return self.run(sql, *args)
 
-    async def migrate(self) -> list[str]:
-        """Apply pending migrations/*.sql in name order; returns the ones applied now."""
-        folder = resources.files("nheww").joinpath("migrations")
-        scripts = sorted(
-            (f for f in folder.iterdir() if f.name.endswith(".sql")), key=lambda f: f.name
-        )
-        applied: list[str] = []
-        async with self.acquire() as conn, conn.transaction():
-            await conn.execute("SELECT pg_advisory_xact_lock($1)", _MIGRATION_LOCK)
-            await self._use_local_time(conn)
-            await conn.execute(
-                "CREATE TABLE IF NOT EXISTS schema_migrations ("
-                " version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
-            )
-            done = {r["version"] for r in await conn.fetch("SELECT version FROM schema_migrations")}
-            for script in scripts:
-                if script.name in done:
-                    continue
-                await conn.execute(script.read_text(encoding="utf-8"))
-                await conn.execute(
-                    "INSERT INTO schema_migrations (version) VALUES ($1)", script.name
+    # --- the schema ------------------------------------------------------------------------------
+
+    async def initialize(self) -> bool:
+        """Create the schema in an empty database. True when it was created now, False when
+        the database already holds it.
+
+        There are no migrations: schema.sql is the whole schema and is applied once. A
+        database that holds anything else (tables made from another version of that file, or
+        somebody else's tables) is refused with SchemaMismatch and left exactly as it was
+        found. nheww never alters or erases a database: starting again is the operator's act.
+        """
+        schema = resources.files("nheww").joinpath("schema.sql").read_text(encoding="utf-8")
+        wanted = schema_fingerprint(schema)
+        with self.transaction():  # BEGIN IMMEDIATE: two processes starting at once take turns
+            tables = [
+                r[0]
+                for r in self.rows(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                    " AND name NOT LIKE 'sqlite_%' ORDER BY name"
                 )
-                applied.append(script.name)
-        if applied:
-            log.info("applied migrations: %s", ", ".join(applied))
-        return applied
+            ]
+            if "schema_info" in tables:
+                found = self.value("SELECT fingerprint FROM schema_info")
+                if found != wanted:
+                    raise SchemaMismatch(
+                        f"The database was created from another version of the schema ({found}"
+                        f" there, {wanted} here). There are no migrations: erase the database"
+                        ' and start again (README, "Starting from scratch").'
+                    )
+                return False
+            if tables:
+                names = ", ".join(tables[:5])
+                raise SchemaMismatch(
+                    f"The database is not empty and was not created by this version of nheww"
+                    f" (it holds: {names}{', ...' if len(tables) > 5 else ''}). There are no"
+                    ' migrations: erase the database and start again (README, "Starting from'
+                    ' scratch").'
+                )
+            for statement in _statements(schema):
+                self.conn.execute(statement)
+            self.run("INSERT INTO schema_info (fingerprint) VALUES (?1)", wanted)
+        log.info("database initialized (schema %s)", wanted)
+        return True
+
+    # --- the model's queries ---------------------------------------------------------------------
 
     async def query_readonly(self, sql: str, *, limit: int = 200, timeout_ms: int = 4000) -> dict:
         """Run one model-written SELECT and return at most `limit` rows.
 
-        The database enforces the safety, not string inspection:
-        - the transaction is READ ONLY, and Postgres refuses to turn that off from inside it;
-        - the statement is prepared, which rejects more than one statement per call;
-        - statement_timeout stops runaway queries; the cursor stops oversized results;
-        - the transaction is always rolled back.
+        SQLite enforces the safety, not string inspection:
+        - the query runs on a connection of its own that opened the file read-only, with
+          query_only on;
+        - an authorizer lets it read and call functions, and refuses anything else (writing,
+          ATTACH, PRAGMA) before the statement runs;
+        - the driver refuses more than one statement per call;
+        - a progress handler stops it after `timeout_ms`; at most `limit` rows are read.
+        It runs in a thread, so a slow query does not stop the bot.
 
-        The query runs in the household's time zone and timestamps come back in it, so
-        current_date, now() and the hour of an entry are local.
+        Times in the ledger are the household's wall clock already. today() is the household's
+        current date; SQLite's own date('now') is UTC and is better avoided.
         """
         statement = sql.strip().rstrip(";").strip()
         if not re.match(r"(?is)^\s*(select|with)\b", statement):
             raise QueryRejected("Read-only queries only: the query must start with SELECT or WITH.")
-        async with self.acquire() as conn:
-            tx = conn.transaction(readonly=True)
-            await tx.start()
+        return await asyncio.to_thread(self._read_only, statement, limit, timeout_ms)
+
+    def _read_only(self, statement: str, limit: int, timeout_ms: int) -> dict:
+        conn = sqlite3.connect(f"file:{quote(str(self.path.resolve()))}?mode=ro", uri=True)
+        try:
+            conn.execute("PRAGMA query_only = ON")
+            conn.create_function("today", 0, lambda: datetime.now(self.tz).date().isoformat())
+            conn.set_authorizer(_reads_only)
+            deadline = time.monotonic() + timeout_ms / 1000
+            conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
             try:
-                await conn.execute(f"SET LOCAL statement_timeout = {int(timeout_ms)}")
-                await self._use_local_time(conn)
-                prepared = await conn.prepare(statement)
-                columns = [attr.name for attr in prepared.get_attributes()]
-                cursor = await prepared.cursor()
-                records = await cursor.fetch(limit + 1)
-            except asyncpg.QueryCanceledError as exc:
-                raise QueryRejected(
-                    "The query took too long and was cancelled. Simplify it."
-                ) from exc
-            except asyncpg.PostgresError as exc:
-                raise QueryRejected(f"Postgres error: {exc}") from exc
-            finally:
-                await tx.rollback()
+                cursor = conn.execute(statement)
+                columns = [d[0] for d in cursor.description or ()]
+                records = cursor.fetchmany(limit + 1)
+            except sqlite3.OperationalError as exc:
+                if "interrupted" in str(exc):
+                    raise QueryRejected(
+                        "The query took too long and was cancelled. Simplify it."
+                    ) from exc
+                raise QueryRejected(f"SQLite error: {exc}") from exc
+            except (sqlite3.Error, sqlite3.Warning) as exc:
+                raise QueryRejected(f"SQLite error: {exc}") from exc
+        finally:
+            conn.close()
         return {
             "columns": columns,
-            "rows": [[jsonable(v, self.tz) for v in record.values()] for record in records[:limit]],
+            "rows": [[jsonable(v) for v in record] for record in records[:limit]],
             "truncated": len(records) > limit,
         }
+
+    # --- backups ---------------------------------------------------------------------------------
+
+    async def backup(self, target: Path) -> Path:
+        """Copy the whole database, consistently, to `target`, while the bot keeps working.
+        The file appears under its name only when it is complete."""
+        await asyncio.to_thread(self._backup, Path(target))
+        return Path(target)
+
+    def _backup(self, target: Path) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        part = target.with_name(f".{target.name}.part")
+        part.unlink(missing_ok=True)
+        source = sqlite3.connect(self.path)
+        copy = sqlite3.connect(part)
+        try:
+            source.backup(copy)
+        finally:
+            copy.close()
+            source.close()
+        part.replace(target)
+
+
+async def backup_now(db: Database, folder: Path, keep_days: int, now: datetime) -> Path:
+    """Write nheww-YYYY-MM-DD_HHMM.db into `folder` and keep the copies of the last
+    `keep_days` days, today's included. A copy is a complete database: to restore it, stop
+    nheww and put it in the place of the database file."""
+    target = await db.backup(folder / f"nheww-{now:%Y-%m-%d_%H%M}.db")
+    oldest_kept = (now - timedelta(days=keep_days - 1)).date()
+    for copy in folder.glob("nheww-*.db"):
+        try:
+            taken = date.fromisoformat(copy.name[len("nheww-") :][:10])
+        except ValueError:
+            continue
+        if taken < oldest_kept:
+            copy.unlink(missing_ok=True)
+    return target

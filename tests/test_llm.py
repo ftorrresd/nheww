@@ -9,7 +9,7 @@ import httpx
 import httpx2
 import pytest
 
-from nheww.llm import DeepSeek
+from nheww.llm import DeepSeek, OutOfCredits
 
 
 def chat_reply(message: dict, finish_reason: str = "stop") -> dict:
@@ -88,6 +88,51 @@ async def test_thinking_can_be_turned_off(settings, wire):
     wire.replies.append(chat_reply({"role": "assistant", "content": "ok"}))
     await deepseek.chat([{"role": "user", "content": "oi"}], [])
     assert wire.body["thinking"] == {"type": "disabled"} and "reasoning_effort" not in wire.body
+    await deepseek.close()
+
+
+async def test_the_router_call_asks_for_a_small_json_answer_without_thinking(client, wire):
+    wire.replies.append(chat_reply({"role": "assistant", "content": ' {"thread": 3} \n'}))
+    turn = await client.classify("Answer with a JSON object.", "New message: pix")
+
+    assert turn.content == '{"thread": 3}' and turn.tool_calls == []
+    assert (turn.prompt_tokens, turn.completion_tokens) == (321, 45)
+    assert wire.body["model"] == "deepseek-flash" and wire.body["max_tokens"] == 200
+    assert wire.body["response_format"] == {"type": "json_object"}
+    assert wire.body["thinking"] == {"type": "disabled"} and "tools" not in wire.body
+    assert wire.body["messages"] == [
+        {"role": "system", "content": "Answer with a JSON object."},
+        {"role": "user", "content": "New message: pix"},
+    ]
+
+
+async def test_payment_required_means_out_of_credits_on_every_kind_of_call(settings):
+    """DeepSeek answers 402 "Insufficient Balance" when the account has run dry."""
+    broke = {"error": {"message": "Insufficient Balance", "type": "unknown_error", "param": None, "code": "invalid_request_error"}}
+    deepseek = DeepSeek(
+        settings,
+        chat_http=httpx2.AsyncClient(transport=httpx2.MockTransport(lambda _: httpx2.Response(402, json=broke))),
+        asr_http=httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(402, json=broke))),
+    )
+    with pytest.raises(OutOfCredits, match="Insufficient Balance"):
+        await deepseek.chat([{"role": "user", "content": "oi"}], [])
+    with pytest.raises(OutOfCredits):
+        await deepseek.classify("Answer with a JSON object.", "ping")
+    with pytest.raises(OutOfCredits):
+        await deepseek.read_image(b"\x89PNG\r\n\x1a\nfake", "leia")
+    with pytest.raises(OutOfCredits):
+        await deepseek.transcribe(b"OggS-voice-bytes")
+    await deepseek.close()
+
+
+async def test_other_refusals_are_not_mistaken_for_missing_credits(settings):
+    bad = {"error": {"message": "Invalid request", "type": "invalid_request_error", "param": None, "code": "invalid_request_error"}}
+    deepseek = DeepSeek(
+        settings, chat_http=httpx2.AsyncClient(transport=httpx2.MockTransport(lambda _: httpx2.Response(400, json=bad)))
+    )
+    with pytest.raises(Exception) as caught:
+        await deepseek.chat([{"role": "user", "content": "oi"}], [])
+    assert not isinstance(caught.value, OutOfCredits)
     await deepseek.close()
 
 

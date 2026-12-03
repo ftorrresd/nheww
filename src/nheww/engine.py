@@ -1,46 +1,144 @@
-"""The engine: one inbound event in; ledger changes and chat messages out.
+"""The engine: what a person sends goes in; ledger changes and chat messages come out.
+
+Every event takes the same path, and the order is fixed by the program:
+
+    gate -> queue -> router -> one agent run on one thread -> reply -> the other users are told
+
+- The gate (gate.py) decides who is listened to, and is the only place where something is
+  destroyed. What it handles (login, the access key, a typed "sim") never gets past it.
+- The queue (the inbox table) holds everything that was admitted, in arrival order. Each person
+  has their own line in it: one person's events are worked one at a time, oldest first, while
+  different people are served at the same time. It survives a restart.
+- The router (router.py) flags each message as a new thread or as the continuation of one.
+- A run sees one thread and nothing else. When it ends the thread is cleared, unless nheww now
+  waits for the person (a question, an authorization): then it stays open for a few minutes.
+- While a person's event is being worked on, their chat shows "digitando…"; it ends before
+  the answer is sent.
+- The first message nheww sends in a person's thread says that the thread was opened, and the
+  last one that it is closed. A thread nobody came back to is closed by a message of its own.
+- When the model has no credits every line stops where it is, every user is told once, and one
+  event is tried again from time to time until the model answers.
 
 The engine knows nothing about Telegram. It talks to a `Transport` (Telegram in production, a
-terminal for local testing, a fake in tests) and keeps all conversation state in the database:
-every run rebuilds its context from the thread it belongs to.
+terminal for local testing, a fake in tests) and keeps all state in the database.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import html
 import logging
 import re
-from collections.abc import Awaitable, Callable, Sequence
-from datetime import datetime, timedelta
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from .agent import run_agent
 from .config import Settings
-from .llm import LLM
-from .models import Inbound, Member, OutChart, OutFile, OutQuestion
+from .gate import Gate
+from .llm import LLM, OutOfCredits
+from .models import Inbound, OutChart, OutFile, OutQuestion, Sender, User
 from .perception import PerceptionError, perceive
-from .prompts import SYSTEM_PROMPT, build_context
+from .prompts import SYSTEM_PROMPT, build_context, said_by_people
+from .router import Router
 from .store import Store
-from .text import apply_mentions, mention_html, split_message, to_telegram_html
+from .text import split_message, to_telegram_html
 from .tools import RunState, Toolbox
 
 log = logging.getLogger(__name__)
 
-# Fixed messages follow the tone the prompt asks of the model: serious and direct, and no emoji
+# Fixed messages are in the voice the prompt asks of the model: an assistant speaking in the
+# first person, serious and courteous, without slang or exclamation marks, and with no emoji
 # other than the three status marks: ✅ done, ⚠️ needs attention, ❌ failed.
 MSG_ERROR = (
-    "❌ Ocorreu um erro e a solicitação não foi concluída. "
-    "Envie a mensagem novamente em alguns instantes."
+    "❌ Tive um problema e não consegui concluir a solicitação. "
+    "Envie a mensagem novamente em alguns instantes, por favor."
 )
-MSG_LIMIT = "⚠️ O limite diário de mensagens foi atingido. O atendimento será retomado amanhã."
-MSG_EMPTY = "❌ Não foi possível concluir a solicitação. Reformule a mensagem e envie novamente."
+MSG_LIMIT = "⚠️ Chegamos ao limite diário de mensagens. Volto a atender amanhã."
+MSG_EMPTY = (
+    "❌ Não consegui concluir a solicitação. Reformule a mensagem e envie novamente, por favor."
+)
+MSG_NO_CREDITS = (
+    "⚠️ Os créditos do modelo de linguagem acabaram e precisei suspender o atendimento. "
+    "Guardo na fila as mensagens enviadas e respondo a cada uma, em ordem, quando os créditos "
+    "forem repostos."
+)
+MSG_HELD = (
+    "⚠️ O atendimento está suspenso por falta de créditos. Guardei a sua mensagem e respondo "
+    "quando os créditos forem repostos."
+)
+MSG_CREDITS_BACK = "✅ Os créditos foram repostos. Estou de volta ao atendimento."
+MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta solicitação."
+
+# Telegram's own typing indicator ("digitando…" under the bot's name, the Bot API's
+# sendChatAction) lasts five seconds after each signal: while a person's message is being
+# worked on, the signal is sent again a little before that. No message is written for it.
+TYPING_EVERY = 4.0
+TYPING_GRACE = 2.0  # seconds a signal still on its way may hold up the answer
+
+
+# What a person is told about a thread itself. To people a thread is an "assunto", known by its
+# number (no "#": that is how entries of the ledger are written), and they hear of it only when
+# it matters to them: when nheww is waiting for them, and when a subject it had waited on is
+# resolved. A subject settled in one message carries no line at all. The line is the last one
+# of the last message nheww sends at that moment, in italics.
+def thread_waiting(thread_id: int, until: str) -> str:
+    """`until`: the household's clock, "21:40"."""
+    return f"Assunto {thread_id}: aguardo sua resposta até {until}."
+
+
+def thread_resolved(thread_id: int) -> str:
+    return f"Assunto {thread_id} resolvido."
+
+
+def thread_expired(thread_id: int, until: str, authorization: bool, recorded: bool = True) -> str:
+    """The one notice that is a message of its own: nobody came back, so there is no last
+    message to put it in. `until` is the time the waiting line gave. `recorded`: was any entry
+    made in the thread? A question asked before recording (who was paid, which category)
+    leaves nothing behind when it expires, and the person has to know that."""
+    if authorization:
+        reason = f"não recebi a autorização até {until} e cancelei a operação."
+    elif recorded:
+        reason = f"não recebi resposta até {until}. O que já registrei permanece."
+    else:
+        reason = (
+            f"não recebi resposta até {until} e nenhum lançamento foi registrado. "
+            "Quando puder, envie a mensagem novamente."
+        )
+    return f"⚠️ Assunto {thread_id}: {reason}"
+
+
+def framed(text: str, thread_id: int, *, until: str | None = None, resolved: bool = False) -> str:
+    """A message of a thread as its person reads it (Telegram HTML). When nheww now waits for
+    them, a last line says until when; when the message ends a subject nheww had waited on,
+    a last line says that it is resolved."""
+    if until is not None:
+        line = thread_waiting(thread_id, until)
+    elif resolved:
+        line = thread_resolved(thread_id)
+    else:
+        return text
+    return f"{text}\n\n<i>{line}</i>"
+
+
+_FRAME = re.compile(r"\s*Assunto \d+(?:: aguardo sua resposta até \d{1,2}:\d{2}| resolvido)\.\Z")
+
+
+def unframed(quoted: str | None) -> str | None:
+    """A quoted message of nheww's without the line about its thread: what was said."""
+    return (_FRAME.sub("", quoted.strip()).strip() or None) if quoted else None
+
+
+CREDITS = "credits"  # the jobs row that remembers a hold across restarts: "out" or "ok"
+# What the model is asked while the queue is held and empty, only to learn whether it answers.
+PROBE = 'Answer with the JSON object {"ok": true} and nothing else.'
 
 Buttons = list[tuple[str, str]]  # (label, callback data)
 
 
 class Transport(Protocol):
-    """How the engine reaches the chat. Message ids are the chat's own (Telegram's)."""
+    """How the engine reaches a chat. Message ids are the chat's own (Telegram's)."""
 
     async def send_text(
         self,
@@ -59,27 +157,42 @@ class Transport(Protocol):
 
     async def clear_buttons(self, chat_id: int, message_id: int) -> None: ...
 
+    async def delete_message(self, chat_id: int, message_id: int) -> None: ...
+
     async def typing(self, chat_id: int) -> None: ...
 
     async def download(self, file_id: str) -> bytes: ...
+
+
+class _Pulse:
+    """The typing signal of one chat: the task that repeats it, and what stops it."""
+
+    def __init__(self) -> None:
+        self.stop = asyncio.Event()
+        self.task: asyncio.Task = None  # type: ignore[assignment] - set right after creation
+        self.users = 0  # blocks of work using it now
+
+
+class _CutShort(OutOfCredits):
+    """Credits ended after the run had saved something: the event is finished, not run again."""
 
 
 def _with_changes(message: str, changes: Sequence[str]) -> str:
     if not changes:
         return message
     done = "\n".join(f"• {html.escape(change)}" for change in changes)
-    return f"{message}\n\nAções concluídas antes da falha:\n{done}"
+    return f"{message}\n\nAções já concluídas:\n{done}"
 
 
 _ENTRY_NUMBER = re.compile(r"#(\d+)\b")
 
 
 def _with_unreported(reply: str, changes: Sequence[str]) -> str:
-    """Nothing is written to the ledger without the group being told.
+    """Nothing is written to the ledger without the person being told.
 
-    The model is asked to confirm every entry it records, changes or deletes, and now and then
-    it does not (seen when a question of its own was still open). A saved change whose entry
-    number the reply never mentions is added to the reply from the record of what was done.
+    The model is asked to confirm every entry it records or changes, and now and then it does
+    not. A saved change whose entry number the reply never mentions is added to the reply from
+    the record of what was done.
     """
     mentioned = set(_ENTRY_NUMBER.findall(reply))
     missing = [
@@ -96,125 +209,321 @@ class Engine:
         self.store = store
         self.llm = llm
         self.transport = transport
-        self.lock = asyncio.Lock()  # one run at a time: a household never needs more
-        self.on_question: Callable[[], None] = lambda: None  # set by the scheduler
+        self.gate = Gate(settings, store, transport, self.announce, self._tell)
+        self.router = Router(store, llm)
+        # Taking an event in (the gate's decision, then its place in the queue) is done for one
+        # event at a time, so the queue keeps the order in which events arrived.
+        self._intake = asyncio.Lock()
+        # One lock per person: a person's events are worked one at a time, in order, while
+        # other people's are worked at the same moment.
+        self._lines: dict[int, asyncio.Lock] = {}
+        self._tasks = asyncio.Lock()  # scheduled reports, one at a time
+        self._credits = asyncio.Lock()  # the hold begins and ends once, whoever notices first
+        self._background: set[asyncio.Task] = set()  # lines restarted when a hold ends
+        self._pulses: dict[int, _Pulse] = {}  # the typing signal of each chat being worked on
+        # Called when a thread starts waiting or the queue is held, so the scheduler can
+        # recompute when it has to look again.
+        self.on_wait: Callable[[], None] = lambda: None
+        self._held: bool | None = None  # None = not read from the database yet
 
     # --- entry points ----------------------------------------------------------------------------
 
-    async def handle(self, ev: Inbound) -> None:
-        """Process a message or button tap from an authorized member. Never raises."""
-        async with self.lock:
-            try:
-                member = await self.store.upsert_member(ev.sender)
-                if ev.button is not None:
-                    await self._handle_button(ev, member)
-                else:
-                    await self._handle_message(ev, member)
-            except PerceptionError as exc:
-                await self._say(ev.chat_id, str(exc), ev.message_id)
-            except Exception:
-                log.exception("could not handle inbound event")
-                await self._say(ev.chat_id, MSG_ERROR, ev.message_id)
+    async def start(self) -> None:
+        """Pick up where the last run stopped: whatever is still in the queue. Never raises."""
+        await self.drain()
 
-    async def run_task(self, chat_id: int, instruction: str) -> None:
-        """Run the agent on a scheduled instruction (weekly or monthly summary). Never raises."""
-        async with self.lock:
+    async def handle(self, ev: Inbound) -> None:
+        """Take in one message or button tap, and work that person's line. Never raises."""
+        try:
+            async with self._intake:
+                user = await self.gate.admit(ev)
+                if user is None:
+                    return
+                queued = await self.store.enqueue(user.id, ev.chat_id, ev.message_id, ev.payload())
+            if queued is None:
+                log.info("ignoring redelivered message %s", ev.message_id)
+                return
+            if await self.held():
+                await self._say(ev.chat_id, MSG_HELD, ev.message_id)
+                return
+        except Exception:
+            log.exception("could not take in an inbound event")
+            await self._say(ev.chat_id, MSG_ERROR, ev.message_id)
+            return
+        await self._work_line(user.id)
+        await self._settled()
+
+    async def drain(self) -> None:
+        """Work everything that is queued: people at the same time, each person's events one
+        after the other. While the queue is held this is an attempt: the oldest event is tried
+        alone, and the rest follows only if the model answered. Never raises."""
+        try:
+            if await self.held():
+                oldest = await self.store.next_queued()
+                if oldest is None:
+                    return
+                await self._work_line(oldest["user_id"], attempt=True)
+                if await self.held():
+                    return
+        except Exception:
+            log.exception("the queue stopped on an unexpected error")
+            return
+        await self._work_lines()
+        await self._settled()
+
+    async def retry(self) -> None:
+        """While the queue is held, find out whether the model answers again. Never raises.
+
+        With events waiting, working on the oldest one is the test. With none (the hold began
+        on a scheduled report), nothing would ever call the model, so it is asked something
+        tiny instead: without that, nobody would learn that the credits are back."""
+        if not await self.held():
+            return
+        if await self.store.queued_count():
+            await self.drain()
+            return
+        try:
+            await self.llm.classify(PROBE, "ping")
+            await self._release()
+        except OutOfCredits:
+            pass
+        except Exception as exc:
+            log.warning("could not find out whether the model answers again: %s", exc)
+        await self._settled()
+
+    async def run_task(self, instruction: str) -> bool:
+        """Run the agent on a scheduled instruction (a daily, weekly or monthly report) and
+        send the result to every user. False when the model has no credits: the caller tries
+        again later. Never raises."""
+        async with self._tasks:
+            thread_id = None
             try:
-                thread_id = await self.store.create_thread(chat_id)
+                if await self.held():
+                    return False
+                if not await self.store.active_users():
+                    return True  # nobody to send it to
+                thread_id = await self.store.create_thread(None, None)
                 await self.store.add_message(
                     thread_id=thread_id,
-                    chat_id=chat_id,
+                    chat_id=None,
                     direction="in",
                     kind="system",
                     text=instruction,
                 )
-                await self._run(thread_id, chat_id, None, reply_to=None)
+                await self._run(thread_id, None, reply_to=None)
+            except OutOfCredits:
+                if thread_id is not None:
+                    await self.store.clear_thread(thread_id)
+                await self._hold()
+                return False
             except Exception:
                 log.exception("scheduled task failed")
+            return True
 
-    async def remind(self, question: dict) -> None:
-        """Nudge whoever owes an answer, replying to the original question."""
-        async with self.lock:
-            members = await self.store.list_members()
-            member = next((m for m in members if m.id == question["to_member_id"]), None)
-            who = f"{mention_html(member)}, esta" if member else "Esta"
-            text = f"⚠️ {who} pergunta ainda aguarda resposta."
-            await self.store.mark_reminded(question["id"])
-            message_id = await self.transport.send_text(
-                question["chat_id"], text, reply_to=question["tg_message_id"]
-            )
-            await self.store.add_message(
-                thread_id=question["thread_id"],
-                chat_id=question["chat_id"],
-                direction="out",
-                kind="text",
-                tg_message_id=message_id,
-                text=text,
-            )
-
-    async def expire(self, question: dict) -> None:
-        """Give up on a question nobody answered; its buttons go away."""
-        async with self.lock:
-            await self.store.expire_question(question["id"])
-            if question["options"] and question["tg_message_id"]:
-                await self._quiet(
-                    self.transport.clear_buttons(question["chat_id"], question["tg_message_id"])
+    async def sweep(self) -> None:
+        """Forget the threads nobody came back to in time. Their buttons go away, and each
+        person is told which thread was closed and why."""
+        for gone in await self.store.expire_threads(datetime.now(UTC)):
+            for message_id in gone["buttons"]:
+                await self._quiet(self.transport.clear_buttons(gone["chat_id"], message_id))
+            if gone["chat_id"] is not None:
+                text = thread_expired(
+                    gone["thread_id"],
+                    self._clock(gone["until"]),
+                    gone["authorization"],
+                    recorded=bool(await self.store.thread_transactions(gone["thread_id"])),
+                )
+                await self._say(
+                    gone["chat_id"], text, gone["tg_message_id"], gone["thread_id"], kind="notice"
                 )
 
-    # --- inbound ---------------------------------------------------------------------------------
+    async def held(self) -> bool:
+        """Is the queue stopped because the model has no credits?"""
+        if self._held is None:
+            self._held = await self.store.job_key(CREDITS) == "out"
+        return self._held
 
-    async def _handle_message(self, ev: Inbound, member: Member) -> None:
-        if ev.message_id is not None and await self.store.message_exists(ev.chat_id, ev.message_id):
-            log.info("ignoring redelivered message %s", ev.message_id)
+    async def announce(self, user: User, changes: Sequence[str]) -> None:
+        """Tell every other user what `user` just did, one line per change. Never raises."""
+        if not changes:
             return
-        # Which conversation is this? A reply belongs to the conversation of the message it
-        # answers. Anything else continues the previous conversation while that one is fresh
-        # ("pix", typed right after nheww's question), and otherwise starts a new one.
-        thread_id = None
-        attachments, unsupported = list(ev.attachments), list(ev.unsupported)
-        if ev.reply_to_message_id is not None:
-            thread_id = await self.store.thread_of(ev.chat_id, ev.reply_to_message_id)
-            if thread_id is None:
-                # A reply to a message nheww never read: that message comes along as the subject.
-                attachments += ev.quoted_attachments
-                unsupported += ev.quoted_unsupported
-        elif self.settings.follow_up_minutes:
-            fresh = datetime.now(self.settings.tz) - timedelta(
-                minutes=self.settings.follow_up_minutes
-            )
-            thread_id = await self.store.recent_thread(ev.chat_id, fresh)
-        continuing = thread_id is not None
+        try:
+            done = "\n".join(f"✅ {html.escape(change)}" for change in changes)
+            text = f"<b>{html.escape(user.name or '')}</b>\n{done}"
+            for other in await self.store.active_users():
+                if other.id != user.id:
+                    await self._say(other.chat_id, text, None)
+        except Exception:
+            log.exception("could not tell the other users about a change")
 
-        # Read the attachments before anything is stored: if one cannot be read, the person is
-        # told why and can simply send it again.
-        await self._typing(ev.chat_id)
-        members = await self.store.list_members()
+    # --- the queue -------------------------------------------------------------------------------
+
+    async def _work_lines(self) -> None:
+        """Work every person's line, all at the same time. Never raises."""
+        try:
+            people = await self.store.queued_users()
+        except Exception:
+            log.exception("could not read who is waiting in the queue")
+            return
+        await asyncio.gather(*(self._work_line(user_id) for user_id in people))
+
+    async def _work_line(self, user_id: int, *, attempt: bool = False) -> None:
+        """Work one person's events, oldest first, until none is left or the model has no
+        credits. While the queue is held nothing is started, unless this is the `attempt` that
+        finds out whether the model answers again. Never raises."""
+        async with self._lines.setdefault(user_id, asyncio.Lock()):
+            try:
+                while not await self.held() or attempt:
+                    job = await self.store.next_queued(user_id)
+                    if job is None or not await self._work(job):
+                        return
+            except Exception:
+                log.exception("the line of user %s stopped on an unexpected error", user_id)
+
+    async def _settled(self) -> None:
+        """Wait for the lines that were restarted in the background when a hold ended."""
+        while self._background:
+            tasks = list(self._background)
+            await asyncio.gather(*tasks, return_exceptions=True)
+            # Taken out here, not left to the tasks' done callbacks: waiting for tasks that
+            # are already done does not give the event loop a turn, so those callbacks would
+            # never run and this loop would never end.
+            self._background.difference_update(tasks)
+
+    async def _work(self, job: dict) -> bool:
+        """Work on one queued event. False when the queue has to stop here (no credits)."""
+        try:
+            await self._process(job)
+        except _CutShort:
+            await self.store.finish_queued(job["id"])
+            await self._hold()
+            return False
+        except OutOfCredits:
+            await self._hold()  # the event stays queued, with whatever stage it reached
+            return False
+        except PerceptionError as exc:
+            await self._fail(job, str(exc))  # an attachment that cannot be read: say why
+            return True
+        except Exception:
+            log.exception("could not process queued event %s", job["id"])
+            await self._fail(job, MSG_ERROR)
+            return True
+        await self.store.finish_queued(job["id"])
+        return True
+
+    async def _fail(self, job: dict, message: str) -> None:
+        await self.store.finish_queued(job["id"], "failed")
+        if job["thread_id"] is None:
+            await self._say(job["chat_id"], message, job["tg_message_id"])
+        else:
+            await self._tell(
+                job["thread_id"], job["chat_id"], message, reply_to=job["tg_message_id"], last=True
+            )
+
+    async def _hold(self) -> None:
+        """The model has no credits: every line stops where it is and everyone is told, once,
+        however many runs met the missing credits at the same moment."""
+        async with self._credits:
+            already = await self.held()
+            self._held = True
+            if not already:
+                await self.store.set_job_key(CREDITS, "out")
+                log.warning("the model is out of credits: the queue is held")
+        self.on_wait()
+        if not already:
+            await self._tell_everyone(MSG_NO_CREDITS)
+
+    async def _release(self) -> None:
+        """The model answered again: the hold is over, everyone is told, and every line is
+        started again (in the background: the caller may be one of those lines)."""
+        async with self._credits:
+            if not await self.held():
+                return
+            self._held = False
+            await self.store.set_job_key(CREDITS, "ok")
+            log.info("the model answers again: the queue is released")
+        await self._tell_everyone(MSG_CREDITS_BACK)
+        task = asyncio.create_task(self._work_lines())
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _tell_everyone(self, text: str) -> None:
+        for user in await self.store.active_users():
+            await self._say(user.chat_id, text, None)
+
+    # --- one event -------------------------------------------------------------------------------
+
+    async def _process(self, job: dict) -> None:
+        """Route, read and answer one event.
+
+        Each stage leaves its mark on the queue row (thread, then message), so an event
+        stopped by missing credits continues from where it was instead of starting over.
+        """
+        user = await self.store.user_by_id(job["user_id"])
+        if user is None or not user.active:
+            return
+        ev = Inbound.from_queue(job, Sender(user.telegram_id, user.name or "", user.username))
+        if ev.button is not None:
+            await self._button(job, ev, user)
+            return
+
+        spent = (0, 0)
+        hints: list[str] = []
+        async with self._working(ev.chat_id):
+            if job["thread_id"] is None:
+                # Routed as of when the message arrived, however long it waited in the queue.
+                route = await self.router.route(user, ev, job["received_at"])
+                thread_id = route.thread_id
+                if thread_id is None:
+                    thread_id = await self.store.create_thread(user.id, ev.chat_id)
+                else:
+                    await self.store.resume_thread(thread_id)
+                await self.store.set_route(job["id"], thread_id, route.flag, route.by)
+                job.update(thread_id=thread_id, route=route.flag, routed_by=route.by)
+                spent = (route.prompt_tokens, route.completion_tokens)
+                log.info("event %s: %s thread %s (%s)", job["id"], route.flag, thread_id, route.by)
+            if job["message_id"] is None:
+                hints = await self._read(job, ev, user)
+        return await self._run(
+            job["thread_id"], user, reply_to=ev.message_id, hints=hints, at=ev.sent_at, spent=spent
+        )
+
+    async def _read(self, job: dict, ev: Inbound, user: User) -> list[str]:
+        """Read the attachments and put the message in its thread; returns notices for the run.
+
+        Attachments are read before anything is stored: if one cannot be read, the person is
+        told why and can simply send it again.
+        """
+        thread_id = job["thread_id"]
+        names = [u.name for u in await self.store.active_users() if u.name]
         readings: list[str] = []
         seen_before: list[list[int] | None] = []
-        for attachment in attachments:
+        for attachment in ev.attachments:
             data = await self.transport.download(attachment.file_id)
-            readings.append(await perceive(self.llm, data, attachment, members))
+            readings.append(await perceive(self.llm, data, attachment, names))
             seen_before.append(await self.store.transactions_for_file(attachment.file_unique_id))
 
-        if thread_id is None:
-            thread_id = await self.store.create_thread(ev.chat_id)
         text = ev.text.strip()
-        if unsupported:  # a note for the model, so it can tell the person
-            text = (
-                f"{text}\n[also sent, but nheww cannot read it: {', '.join(unsupported)}]".strip()
-            )
+        if ev.unsupported:  # a note for the model, so it can tell the person
+            also = ", ".join(ev.unsupported)
+            text = f"{text}\n[also sent, but nheww cannot read it: {also}]".strip()
         message_id = await self.store.add_message(
             thread_id=thread_id,
             chat_id=ev.chat_id,
             direction="in",
-            kind="media" if attachments else "text",
+            kind="media" if ev.attachments else "text",
             tg_message_id=ev.message_id,
-            member_id=member.id,
+            user_id=user.id,
             text=text or None,
-            quoted=ev.quoted,
+            # A reply inside an open thread quotes what the model already sees. A reply to
+            # anything else (a closed thread, a notice about someone's entry) carries it along,
+            # without the lines about the thread that the quoted message may have had.
+            quoted=unframed(ev.quoted) if job["routed_by"] != "reply" else None,
         )
         hints: list[str] = []
-        for attachment, reading, previous in zip(attachments, readings, seen_before, strict=True):
+        for attachment, reading, previous in zip(
+            ev.attachments, readings, seen_before, strict=True
+        ):
             attachment_id = await self.store.add_attachment(
                 message_id, attachment.kind, attachment.file_id, attachment.file_unique_id, reading
             )
@@ -227,47 +536,57 @@ class Engine:
                 hints.append(
                     f"Attachment #{attachment_id} is a file that was already sent before. {made}."
                 )
+        await self.store.set_queued_message(job["id"], message_id)
+        job["message_id"] = message_id
+        if job["route"] == "continuation":
+            await self._close_questions(thread_id, text or " ".join(readings))
+        return hints
 
-        if continuing:
-            await self._close_questions(thread_id, member, text or " ".join(readings))
-        await self._run(
-            thread_id, ev.chat_id, member, reply_to=ev.message_id, hints=hints, at=ev.sent_at
-        )
-
-    async def _handle_button(self, ev: Inbound, member: Member) -> None:
-        question_id, index = ev.button or (0, 0)
-        question = await self.store.get_question(question_id)
-        if (
-            question is None
-            or question["status"] != "open"
-            or not 0 <= index < len(question["options"])
-        ):
-            return  # stale button: someone already answered, or the question expired
-        option = question["options"][index]
-        if not await self.store.answer_question(question_id, option, member.id):
-            return
-        if question["tg_message_id"]:
-            answered = (
-                f"{to_telegram_html(question['text'])}\n\n"
-                f"✅ <b>{html.escape(option)}</b> — {html.escape(member.name)}"
+    async def _button(self, job: dict, ev: Inbound, user: User) -> None:
+        if job["message_id"] is None:
+            question_id, index = ev.button or (0, 0)
+            question = await self.store.get_question(question_id)
+            if (
+                question is None
+                or question["status"] != "open"
+                or question["user_id"] != user.id
+                or not 0 <= index < len(question["options"])
+            ):
+                return  # stale button: already answered, or the thread was forgotten
+            option = question["options"][index]
+            if not await self.store.answer_question(question_id, option):
+                return
+            thread_id = question["thread_id"]
+            await self.store.resume_thread(thread_id)
+            await self.store.set_route(job["id"], thread_id, "continuation", "button")
+            job.update(thread_id=thread_id, route="continuation", routed_by="button")
+            if question["tg_message_id"]:
+                # The chosen answer takes the place of the buttons, and of the line that said
+                # nheww was waiting: it no longer is.
+                answered = (
+                    f"{to_telegram_html(question['text'])}\n\n✅ <b>{html.escape(option)}</b>"
+                )
+                await self._quiet(
+                    self.transport.edit_text(
+                        question["chat_id"], question["tg_message_id"], answered
+                    )
+                )
+            message_id = await self.store.add_message(
+                thread_id=thread_id,
+                chat_id=ev.chat_id,
+                direction="in",
+                kind="button",
+                user_id=user.id,
+                text=option,
             )
-            await self._quiet(
-                self.transport.edit_text(question["chat_id"], question["tg_message_id"], answered)
-            )
-        await self.store.add_message(
-            thread_id=question["thread_id"],
-            chat_id=ev.chat_id,
-            direction="in",
-            kind="button",
-            member_id=member.id,
-            text=option,
-        )
-        await self._run(question["thread_id"], ev.chat_id, member, reply_to=None)
+            await self.store.set_queued_message(job["id"], message_id)
+            job["message_id"] = message_id
+        await self._run(job["thread_id"], user, reply_to=None)
 
-    async def _close_questions(self, thread_id: int, member: Member, answer: str) -> None:
+    async def _close_questions(self, thread_id: int, answer: str) -> None:
         """A new message in a thread answers (or supersedes) the question that was open in it."""
         for question in await self.store.open_questions(thread_id):
-            closed = await self.store.answer_question(question["id"], answer, member.id)
+            closed = await self.store.answer_question(question["id"], answer)
             if closed and question["options"] and question["tg_message_id"]:
                 await self._quiet(
                     self.transport.clear_buttons(question["chat_id"], question["tg_message_id"])
@@ -278,67 +597,94 @@ class Engine:
     async def _run(
         self,
         thread_id: int,
-        chat_id: int,
-        member: Member | None,
+        user: User | None,
         *,
         reply_to: int | None,
         hints: Sequence[str] = (),
         at: datetime | None = None,
+        spent: tuple[int, int] = (0, 0),
     ) -> None:
+        """One agent run on one thread; `user` is None for a scheduled task, whose result goes
+        to everyone. Raises OutOfCredits when the model could not be paid for and nothing was
+        saved (the caller keeps the event for later)."""
         now = datetime.now(self.settings.tz)
+        users = await self.store.active_users()
+        chats = [user.chat_id] if user is not None else [u.chat_id for u in users]
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         if await self.store.runs_since(midnight) >= self.settings.daily_run_limit:
-            await self._say(chat_id, MSG_LIMIT, reply_to, thread_id)
+            await self._last_word(thread_id, user, chats, MSG_LIMIT, reply_to)
             return
 
         # The moment of the input: when the message was sent (now, for a button tap or a
         # scheduled task). It is what "hoje" and "ontem" are counted from, and the input
         # timestamp of whatever this run records, even if the bot only got to it later.
         moment = at.astimezone(self.settings.tz) if at is not None else now
-        members = await self.store.list_members()
-        run = RunState(thread_id=thread_id, chat_id=chat_id, member=member, input_at=moment)
-        toolbox = Toolbox(self.store, self.settings, run, members)
+        run = RunState(thread_id=thread_id, user=user, input_at=moment)
+        toolbox = Toolbox(self.store, self.settings, run, users)
+        transcript = await self.store.thread_transcript(thread_id)
         context = build_context(
             now=moment,
             currency=self.settings.currency,
-            members=members,
+            user=user,
+            users=users,
             categories=await self.store.list_categories(),
             notes=await self.store.list_notes(),
-            transcript=await self.store.thread_transcript(thread_id),
+            transcript=transcript,
             transactions=await self.store.thread_transactions(thread_id),
+            latest=await self.store.latest_transactions(),
+            # What the entries with each known counterparty have been: the most used ones, and
+            # any other that the person named in this thread.
+            counterparties=await self.store.counterparty_habits(said_by_people(transcript)),
             hints=hints,
         )
-        try:
-            result = await run_agent(
-                self.llm,
-                SYSTEM_PROMPT,
-                context,
-                toolbox,
-                max_steps=self.settings.max_steps,
-                on_step=lambda: self._typing(chat_id),
-            )
-        except Exception as exc:
-            log.exception("agent run failed")
+
+        async def record(steps: int, prompt: int, completion: int, error: str | None) -> None:
             await self.store.add_run(
                 thread_id,
-                steps=0,
+                steps=steps,
                 tool_calls=toolbox.calls,
-                prompt_tokens=0,
-                completion_tokens=0,
-                error=repr(exc)[:500],
+                prompt_tokens=prompt + spent[0],
+                completion_tokens=completion + spent[1],
+                error=error,
             )
-            await self._say(chat_id, _with_changes(MSG_ERROR, run.changes), reply_to, thread_id)
+
+        # A run that starts while the queue is held is the attempt to find out whether the
+        # model answers again. One that started before the hold proves nothing by finishing.
+        attempt = await self.held()
+        try:
+            # The person sees "digitando…" for as long as the model and its tools are at work,
+            # and no longer: it ends before anything is sent.
+            async with self._working(user.chat_id if user is not None else None):
+                result = await run_agent(
+                    self.llm,
+                    SYSTEM_PROMPT,
+                    context,
+                    toolbox,
+                    max_steps=self.settings.max_steps,
+                )
+        except OutOfCredits:
+            if not run.changes:
+                raise  # nothing happened: the event waits and is run again when credits return
+            # Something was saved before the credits ended. Running the event again would
+            # save it twice, so it ends here and the person is told what was done.
+            await record(0, 0, 0, "out of credits")
+            await self._after_failure(run, chats, MSG_CUT_SHORT, reply_to)
+            raise _CutShort from None
+        except Exception as exc:
+            log.exception("agent run failed")
+            await record(0, 0, 0, repr(exc)[:500])
+            await self._after_failure(run, chats, MSG_ERROR, reply_to)
             return
 
-        await self.store.add_run(
-            thread_id,
-            steps=result.steps,
-            tool_calls=toolbox.calls,
-            prompt_tokens=result.prompt_tokens,
-            completion_tokens=result.completion_tokens,
-            error="step limit reached" if result.exhausted else None,
+        if attempt:
+            await self._release()  # the model ran to the end: whatever held the queue is over
+        await record(
+            result.steps,
+            result.prompt_tokens,
+            result.completion_tokens,
+            "step limit reached" if result.exhausted else None,
         )
-        # One line per run, without anything the couple wrote: the logs stay free of their data.
+        # One line per run, without anything the people wrote: the logs stay free of their data.
         log.info(
             "run thread=%s steps=%s tools=%s tokens=%s+%s seconds=%.1f",
             thread_id,
@@ -348,78 +694,233 @@ class Engine:
             result.completion_tokens,
             (datetime.now(self.settings.tz) - now).total_seconds(),
         )
+        if run.pending:
+            # The person's next message answers the authorization, so a question asked in the
+            # same run could never be answered: it is not sent.
+            run.outbox = [item for item in run.outbox if not isinstance(item, OutQuestion)]
         if result.exhausted:
             text = _with_changes(MSG_EMPTY, run.changes)
         else:
             text = _with_unreported(result.text, run.changes)
-        await self._deliver(run, text, members, reply_to, model_text=not result.exhausted)
+        # Is this the end of the thread? Not while nheww waits for the person: for the
+        # authorization it is about to ask, for the answer to a question it is about to send,
+        # or to one that was already open. Decided before anything is sent, because the last
+        # message says how the subject stands: until when nheww waits (one deadline, the one
+        # the thread is given), or that a subject it had waited on is resolved.
+        waiting = bool(run.pending)
+        asks = user is not None and any(isinstance(item, OutQuestion) for item in run.outbox)
+        closes = user is not None and not asks and await self._closes(thread_id, waiting=waiting)
+        until = self._deadline() if user is not None and not closes else None
+        await self._deliver(
+            run,
+            chats,
+            text,
+            reply_to,
+            model_text=not result.exhausted,
+            may_be_silent=result.halted,
+            # A request for authorization follows, and it is the message that says until when.
+            until=None if run.pending else until,
+            # A run that ran out of steps did not resolve anything, whatever it saved.
+            resolves=closes and not result.exhausted,
+        )
+        if run.pending and user is not None and until is not None:
+            await self.gate.request(thread_id, user, run.pending, until)
+        await self._settle(thread_id, waiting=waiting, until=until)
+        if user is not None:
+            await self.announce(user, run.changes)
+
+    async def _after_failure(
+        self, run: RunState, chats: Sequence[int], message: str, reply_to: int | None
+    ) -> None:
+        await self._last_word(
+            run.thread_id, run.user, chats, _with_changes(message, run.changes), reply_to
+        )
+        if run.user is not None:
+            await self.announce(run.user, run.changes)
+
+    async def _last_word(
+        self,
+        thread_id: int,
+        user: User | None,
+        chats: Sequence[int],
+        message: str,
+        reply_to: int | None,
+    ) -> None:
+        """A run ends on a fixed message instead of an answer (an error, the daily limit): it
+        is said, and the work on the thread is over. Nothing was resolved, so the message does
+        not say so; if a question is still open, it says until when nheww waits."""
+        if user is not None:
+            await self._tell(
+                thread_id, user.chat_id, message, reply_to=reply_to, last=True, resolves=False
+            )
+            return
+        for chat_id in chats:  # a scheduled report: everyone hears it, and no thread is named
+            await self._say(chat_id, message, reply_to, thread_id)
+        await self._settle(thread_id)
+
+    # --- what a person hears about a thread ------------------------------------------------------
+
+    async def _spoke(self, thread_id: int) -> bool:
+        """Has nheww already said something in this thread? Then it has waited for the person
+        in it (a thread only goes on after nheww waited), and the person knows its number."""
+        return await self.store.first_reply(thread_id) is not None
+
+    async def _closes(self, thread_id: int, *, waiting: bool = False) -> bool:
+        """Is the thread over once the work in progress ends? Not while nheww waits for the
+        person: for an authorization (`waiting`) or for the answer to an open question."""
+        return not waiting and not await self.store.open_questions(thread_id)
+
+    def _deadline(self) -> datetime:
+        """Until when a thread waits for its person, if it starts waiting now."""
+        return datetime.now(UTC) + timedelta(minutes=self.settings.thread_minutes)
+
+    def _clock(self, moment: datetime) -> str:
+        """A deadline as the person reads it: "21:40", on the household's clock."""
+        return f"{moment.astimezone(self.settings.tz):%H:%M}"
+
+    async def _settle(
+        self, thread_id: int, *, waiting: bool = False, until: datetime | None = None
+    ) -> None:
+        """The work on a thread is over. The thread is cleared for good, unless nheww now waits
+        for the person: then it stays open until `until` (the deadline its last message gave),
+        and is forgotten if they do not come back in time."""
+        if await self._closes(thread_id, waiting=waiting):
+            await self.store.clear_thread(thread_id)
+        else:
+            await self.store.wait_on_thread(thread_id, until or self._deadline())
+            self.on_wait()
+
+    async def _tell(
+        self,
+        thread_id: int,
+        chat_id: int,
+        text: str,
+        *,
+        reply_to: int | None = None,
+        last: bool = False,
+        until: datetime | None = None,
+        resolves: bool = True,
+    ) -> None:
+        """Say a fixed message in a person's thread. With `until`, nheww waits for the person
+        until then, and the message says so. With `last`, nothing more will be said now: the
+        work on the thread is over; the message says that the subject is resolved (unless
+        `resolves` is False: an error resolves nothing), or, if a question is still open in
+        it, until when nheww waits. Never raises."""
+        try:
+            if last:
+                if await self._closes(thread_id):
+                    resolves = resolves and await self._spoke(thread_id)
+                else:
+                    until = self._deadline()
+            else:
+                resolves = False
+            shown = framed(
+                text,
+                thread_id,
+                until=self._clock(until) if until is not None else None,
+                resolved=resolves,
+            )
+        except Exception:
+            log.exception("could not tell how thread %s stands", thread_id)
+            shown, until = text, None
+        await self._say(chat_id, text, reply_to, thread_id, shown=shown)
+        if last:
+            try:
+                await self._settle(thread_id, until=until)
+            except Exception:
+                log.exception("could not settle thread %s", thread_id)
 
     async def _deliver(
         self,
         run: RunState,
+        chats: Sequence[int],
         text: str,
-        members: Sequence[Member],
         reply_to: int | None,
         *,
         model_text: bool,
+        may_be_silent: bool = False,
+        until: datetime | None = None,
+        resolves: bool = False,
     ) -> None:
-        """Send the answer, then charts and files, then the question (so its buttons come last)."""
+        """Send the answer, then charts and files, then the question (so its buttons come last).
+
+        In a person's thread the last message sent now says how the subject stands: with
+        `until`, that nheww waits for them until then; with `resolves`, that a subject nheww
+        had waited on is resolved (a subject settled at the first answer says nothing). What is
+        stored of each message is what was said, without that line: the model never reads it."""
+        person = run.user is not None
+        resolves = resolves and person and await self._spoke(run.thread_id)
+        extras = [item for item in run.outbox if isinstance(item, OutChart | OutFile)]
+        questions = [item for item in run.outbox if isinstance(item, OutQuestion)] if person else []
+
+        def frame(content: str, *, last: bool) -> str:
+            if not person or not last:
+                return content  # a scheduled report belongs to nobody's thread
+            by = self._clock(until) if until is not None else None
+            return framed(content, run.thread_id, until=by, resolved=resolves)
+
         sent = 0
-        if text.strip():
-            body = apply_mentions(to_telegram_html(text), members) if model_text else text
-            for part in split_message(body):
-                message_id = await self.transport.send_text(
-                    run.chat_id, part, reply_to=reply_to if sent == 0 else None
-                )
-                await self._record_out(run, "text", message_id, text if sent == 0 else None)
+        for chat_id in chats:
+            await self._settle_typing(chat_id)
+            if text.strip():
+                body = to_telegram_html(text) if model_text else text
+                body = frame(body, last=not extras and not questions)
+                for i, part in enumerate(split_message(body)):
+                    message_id = await self.transport.send_text(
+                        chat_id, part, reply_to=reply_to if i == 0 else None
+                    )
+                    await self._record_out(
+                        run, chat_id, "text", message_id, text if i == 0 else None
+                    )
+                    sent += 1
+            for i, item in enumerate(extras, start=1):
+                caption = frame(html.escape(item.caption), last=i == len(extras) and not questions)
+                if isinstance(item, OutChart):
+                    message_id = await self.transport.send_photo(chat_id, item.png, caption)
+                    await self._record_out(run, chat_id, "chart", message_id, item.caption)
+                else:
+                    message_id = await self.transport.send_file(
+                        chat_id, item.kind, item.file_id, caption
+                    )
+                    await self._record_out(run, chat_id, "file", message_id, item.caption)
                 sent += 1
 
-        questions = [item for item in run.outbox if isinstance(item, OutQuestion)]
-        for item in run.outbox:
-            if isinstance(item, OutChart):
-                message_id = await self.transport.send_photo(
-                    run.chat_id, item.png, html.escape(item.caption)
+        if run.user is not None:
+            chat_id = run.user.chat_id
+            await self._settle_typing(chat_id)
+            for number, item in enumerate(questions, start=1):
+                question_id = await self.store.add_question(
+                    run.thread_id, item.transaction_id, item.text, item.options
                 )
-                await self._record_out(run, "chart", message_id, item.caption)
-            elif isinstance(item, OutFile):
-                message_id = await self.transport.send_file(
-                    run.chat_id, item.kind, item.file_id, html.escape(item.caption)
+                buttons = [
+                    (option, f"q:{question_id}:{i}") for i, option in enumerate(item.options)
+                ]
+                message_id = await self.transport.send_text(
+                    chat_id,
+                    frame(to_telegram_html(item.text), last=number == len(questions)),
+                    reply_to=reply_to if sent == 0 else None,
+                    buttons=buttons or None,
                 )
-                await self._record_out(run, "file", message_id, item.caption)
-            else:
-                continue
-            sent += 1
+                stored = await self._record_out(run, chat_id, "question", message_id, item.text)
+                await self.store.attach_question_message(question_id, stored)
+                sent += 1
 
-        for item in questions:
-            question_id = await self.store.add_question(
-                run.thread_id,
-                item.to_member.id if item.to_member else None,
-                item.transaction_id,
-                item.text,
-                item.options,
-            )
-            prefix = f"{mention_html(item.to_member)} " if item.to_member else ""
-            buttons = [(option, f"q:{question_id}:{i}") for i, option in enumerate(item.options)]
-            message_id = await self.transport.send_text(
-                run.chat_id,
-                prefix + to_telegram_html(item.text),
-                reply_to=reply_to if sent == 0 else None,
-                buttons=buttons or None,
-            )
-            stored = await self._record_out(run, "question", message_id, item.text)
-            await self.store.attach_question_message(question_id, stored)
-            sent += 1
-            self.on_question()
-
-        if sent == 0:
-            await self._say(run.chat_id, MSG_EMPTY, reply_to, run.thread_id)
+        if sent == 0 and not may_be_silent:
+            # Nothing was said, so nothing was resolved; a question still open is still awaited.
+            resolves = False
+            for chat_id in chats:
+                await self._say(
+                    chat_id, MSG_EMPTY, reply_to, run.thread_id, shown=frame(MSG_EMPTY, last=True)
+                )
 
     # --- small helpers ---------------------------------------------------------------------------
 
-    async def _record_out(self, run: RunState, kind: str, message_id: int, text: str | None) -> int:
+    async def _record_out(
+        self, run: RunState, chat_id: int, kind: str, message_id: int, text: str | None
+    ) -> int:
         return await self.store.add_message(
             thread_id=run.thread_id,
-            chat_id=run.chat_id,
+            chat_id=chat_id,
             direction="out",
             kind=kind,
             tg_message_id=message_id,
@@ -427,17 +928,27 @@ class Engine:
         )
 
     async def _say(
-        self, chat_id: int, text: str, reply_to: int | None, thread_id: int | None = None
+        self,
+        chat_id: int,
+        text: str,
+        reply_to: int | None,
+        thread_id: int | None = None,
+        *,
+        kind: str = "text",
+        shown: str | None = None,
     ) -> None:
-        """Send a fixed message; failures are logged, because this is already the fallback path."""
+        """Send a fixed message; failures are logged, because this is already the fallback path.
+        `shown` is what the person reads when it is more than what is kept of the message: the
+        text with the lines about its thread."""
         try:
-            message_id = await self.transport.send_text(chat_id, text, reply_to=reply_to)
+            await self._settle_typing(chat_id)
+            message_id = await self.transport.send_text(chat_id, shown or text, reply_to=reply_to)
             if thread_id is not None:
                 await self.store.add_message(
                     thread_id=thread_id,
                     chat_id=chat_id,
                     direction="out",
-                    kind="text",
+                    kind=kind,
                     tg_message_id=message_id,
                     text=text,
                 )
@@ -446,6 +957,57 @@ class Engine:
 
     async def _typing(self, chat_id: int) -> None:
         await self._quiet(self.transport.typing(chat_id))
+
+    @contextlib.asynccontextmanager
+    async def _working(self, chat_id: int | None) -> AsyncIterator[None]:
+        """Keep Telegram's typing indicator on a person's screen while their message is being
+        worked on: the signal goes out at once and again every few seconds, because Telegram
+        drops it after five. It stops when the work does, so that nothing is announced that
+        will not come. A report belongs to nobody's chat (`chat_id` None) and shows nothing.
+
+        A message is worked on in two stretches (routing and reading it, then the run), each in
+        a block of its own; the second one carries on the signal of the first instead of
+        sending a new one. Nothing waits for Telegram here: _settle_typing does, before
+        anything is sent to the chat."""
+        if chat_id is None:
+            yield
+            return
+        pulse = self._pulses.get(chat_id)
+        if pulse is not None and not pulse.task.done():
+            pulse.stop.clear()  # the same signal goes on
+        else:
+            pulse = self._pulses[chat_id] = _Pulse()
+            pulse.task = asyncio.create_task(self._pulse(chat_id, pulse.stop))
+            # Let it start now: the first signal must not wait for the work to pause, and with
+            # the database in the same process the work may not pause before the model call.
+            # Only the request is begun here; the work does not wait for Telegram's answer.
+            await asyncio.sleep(0)
+        pulse.users += 1
+        try:
+            yield
+        finally:
+            pulse.users -= 1
+            if pulse.users == 0:
+                pulse.stop.set()
+
+    async def _pulse(self, chat_id: int, stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            await self._typing(chat_id)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), TYPING_EVERY)
+
+    async def _settle_typing(self, chat_id: int) -> None:
+        """Before a message goes to a chat whose work is over: a typing signal still on its way
+        is let through first, because one that reached Telegram after the message would show
+        "digitando…" under it. Telegram has TYPING_GRACE seconds for it; then it is dropped.
+        While the work goes on (a message sent in the middle of it) the signal goes on too."""
+        pulse = self._pulses.get(chat_id)
+        if pulse is None or not pulse.stop.is_set():
+            return
+        await asyncio.wait({pulse.task}, timeout=TYPING_GRACE)
+        pulse.task.cancel()
+        if self._pulses.get(chat_id) is pulse:
+            del self._pulses[chat_id]
 
     @staticmethod
     async def _quiet(action: Awaitable[None]) -> None:

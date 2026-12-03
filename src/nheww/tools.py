@@ -3,8 +3,14 @@
 The model's arguments are validated here, never trusted: a bad call comes back to the model as
 an error message it can correct, and every call (good or bad) is written to the audit log.
 
+Three tools destroy something: deleting an entry, merging categories, deleting a memory note.
+Calling one of them executes nothing. The call is checked, described in plain words and parked
+in `RunState.pending`; the gate then asks the person for the access key and a typed "sim", and
+only after both does `execute_destructive` run it. The model has no way around that.
+
 Descriptions, errors and statuses are read by the model, so they are in English. The texts
-kept in `RunState.changes` and the receipt caption are read by the couple, so they are in pt-BR.
+kept in `RunState.changes`, the summaries of pending operations and the receipt caption are
+read by people, so they are in pt-BR.
 """
 
 from __future__ import annotations
@@ -22,10 +28,10 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 from .charts import ChartError, render_chart
 from .config import Settings
 from .db import QueryRejected
-from .models import Member, OutChart, OutFile, OutItem, OutQuestion
+from .models import OutChart, OutFile, OutItem, OutQuestion, User
 from .prompts import LEDGER_SCHEMA
 from .store import Store, StoreError
-from .text import fmt_money, normalize, parse_amount
+from .text import METHOD_NAMES, fmt_money, normalize, parse_amount
 
 log = logging.getLogger(__name__)
 
@@ -77,18 +83,25 @@ exists."""
     description: str = Field(
         min_length=1, max_length=200, description="Short and recognizable, in Portuguese."
     )
+    counterparty: str = Field(
+        min_length=1,
+        max_length=80,
+        description="The shop, company or person that was paid, or that paid: its short "
+        "everyday name. For a known counterparty, its name exactly as listed. If it is not "
+        "known and cannot be inferred, do not call this tool: ask the person first.",
+    )
     category: str = Field(
-        min_length=1, max_length=60, description="An existing category, or the name of a new one."
+        min_length=1,
+        max_length=60,
+        description="An existing category, or the name of a new one. If it cannot be inferred, "
+        "do not call this tool: ask the person first.",
     )
     category_description: str | None = Field(
         None, description="One line, in Portuguese; only when creating a new category."
     )
     method: Method = Field("unknown", description="Payment method; unknown if it cannot be told.")
-    member: str | None = Field(
+    person: str | None = Field(
         None, description="Who paid or received. Empty = whoever sent the message."
-    )
-    counterparty: str | None = Field(
-        None, description="The shop, company or person on the other side."
     )
     installments: int | None = Field(
         None, ge=1, le=120, description="Credit card installments, if any."
@@ -118,8 +131,13 @@ class UpdateTransaction(_Args):
     category: str | None = Field(None, min_length=1, max_length=60)
     category_description: str | None = None
     method: Method | None = None
-    member: str | None = None
-    counterparty: str | None = Field(None, description='"" removes it.')
+    person: str | None = Field(None, description="Who paid or received.")
+    counterparty: str | None = Field(
+        None,
+        min_length=1,
+        max_length=80,
+        description="Who was paid, or who paid. It can be changed, never removed.",
+    )
     installments: int | None = Field(None, ge=1, le=120)
     notes: str | None = Field(
         None, max_length=500, description='Replaces the notes of the entry; "" removes them.'
@@ -127,8 +145,14 @@ class UpdateTransaction(_Args):
     receipt: int | None = None
 
 
+_NEEDS_AUTHORIZATION = (
+    " DESTRUCTIVE: calling this executes nothing. The system itself asks the person for "
+    "authorization, executes the operation and reports the result. Call it once and end your turn."
+)
+
+
 class DeleteTransaction(_Args):
-    """Deletes an entry (it leaves the reports but can be restored)."""
+    __doc__ = "Requests the deletion of an entry (it leaves the reports)." + _NEEDS_AUTHORIZATION
 
     transaction_id: int
     reason: str = Field(description="Why it is being deleted, in a few words.")
@@ -150,7 +174,7 @@ use query_ledger."""
     date_from: dt.date | None = None
     date_to: dt.date | None = None
     category: str | None = None
-    member: str | None = None
+    person: str | None = None
     kind: Kind | None = None
     method: Method | None = None
     include_deleted: bool = False
@@ -163,11 +187,15 @@ class QueryLedger(_Args):
         "number in answers and reports comes from here.\n\n" + LEDGER_SCHEMA
     )
 
-    sql: str = Field(description="A single SELECT (or WITH ... SELECT) in Postgres SQL.")
+    sql: str = Field(description="A single SELECT (or WITH ... SELECT) in SQLite SQL.")
 
 
 class AskQuestion(_Args):
-    """Asks a question in the group and ends your turn. At most one question per turn."""
+    """Asks the person a question and keeps this conversation open for the answer. It is the \
+only way to wait for an answer: without it the conversation closes when your turn ends. At most \
+one question per turn. If it is the only thing you do in a turn (nothing recorded, changed or \
+found in the ledger), calling it ends the turn at once and the question is the only message \
+the person gets: put in it everything they need to answer."""
 
     question: str = Field(min_length=1, max_length=500, description="In Portuguese.")
     options: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
@@ -175,7 +203,6 @@ class AskQuestion(_Args):
         max_length=8,
         description="Possible answers, in Portuguese; they become buttons.",
     )
-    to: str | None = Field(None, description="Who should answer. Empty = either of them.")
     transaction_id: int | None = Field(None, description="The entry the question is about.")
 
 
@@ -185,10 +212,10 @@ class ChartSeries(_Args):
 
 
 class SendChart(_Args):
-    """Sends a chart to the group. bar = ranked bars (e.g. spending by category); columns = \
+    """Sends a chart to the person. bar = ranked bars (e.g. spending by category); columns = \
 columns per period, up to 3 series (e.g. income vs expenses per month); line = a trend over \
 time, up to 6 series. The values come from query_ledger. The title, labels and series names are \
-shown to the couple: write them in Portuguese."""
+shown to people: write them in Portuguese."""
 
     kind: Literal["bar", "columns", "line"]
     title: str = Field(min_length=1, max_length=80)
@@ -208,7 +235,7 @@ shown to the couple: write them in Portuguese."""
 
 
 class SendReceipt(_Args):
-    """Re-sends to the group the receipt (photo or PDF) of an entry."""
+    """Re-sends to the person the receipt (photo or PDF) of an entry."""
 
     transaction_id: int
 
@@ -222,7 +249,10 @@ class RenameCategory(_Args):
 
 
 class MergeCategories(_Args):
-    """Merges two categories: the entries of source move to target and source ceases to exist."""
+    __doc__ = (
+        "Requests the merge of two categories: the entries of source move to target and source "
+        "ceases to exist." + _NEEDS_AUTHORIZATION
+    )
 
     source: str
     target: str
@@ -235,7 +265,7 @@ class Remember(_Args):
 
 
 class Forget(_Args):
-    """Deletes a memory note."""
+    __doc__ = "Requests the deletion of a memory note." + _NEEDS_AUTHORIZATION
 
     note_id: int
 
@@ -245,14 +275,22 @@ class RunState:
     """What one agent run is working on and what it has produced so far."""
 
     thread_id: int
-    chat_id: int
-    member: Member | None  # who triggered the run; None for scheduled tasks
+    user: User | None  # who the run is for; None for scheduled tasks
     # When the message being answered was sent, in the household's time zone. It is the input
     # timestamp of every entry this run records, and their default for when they happened.
     input_at: dt.datetime
     outbox: list[OutItem] = field(default_factory=list)
-    # Plain-language record of what was saved, shown to the couple if the run fails (pt-BR).
+    # Plain-language record of what was saved (pt-BR): added to the reply when the model leaves
+    # something out, shown when the run fails, and sent to the other users.
     changes: list[str] = field(default_factory=list)
+    # Destructive operations the model asked for. Nothing in here has been executed.
+    pending: list[dict[str, Any]] = field(default_factory=list)
+    # A lookup (find_transactions, query_ledger) returned something: the run may have an answer
+    # to give, whatever else it does.
+    found: bool = False
+    # A question was asked before anything was recorded or changed, and not about an existing
+    # entry: nothing is recorded in the rest of the run.
+    asked_first: bool = False
 
 
 def _schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -299,28 +337,88 @@ _TOOLS: dict[str, type[_Args]] = {
     "remember": Remember,
     "forget": Forget,
 }
-_MEMBER_FIELDS = ("member", "to")
+# The tools that destroy something. The model can only request them; see the module docstring.
+DESTRUCTIVE = ("delete_transaction", "merge_categories", "forget")
+
+
+def describe_entry(tx: dict) -> str:
+    """One entry in plain words (pt-BR): what, with whom, how much, how, in which category.
+    The counterparty is named unless the description already does: "Almoço (Sabor Mineiro)",
+    but "Almoço no Sabor Mineiro" and "Uber" as they are."""
+    what, who = tx["description"], tx.get("counterparty")
+    if who and normalize(who) not in normalize(what):
+        what = f"{what} ({who})"
+    parts = [fmt_money(tx["amount"], tx["currency"])]
+    if tx["method"] in METHOD_NAMES:
+        parts.append(METHOD_NAMES[tx["method"]])
+    if tx["category"]:
+        parts.append(tx["category"])
+    return f"{what} — {', '.join(parts)}"
+
+
+async def execute_destructive(store: Store, operation: dict[str, Any]) -> str:
+    """Carry out one authorized destructive operation and say, in pt-BR, what was done.
+
+    Only the gate calls this, after the access key and the typed confirmation. Raises
+    StoreError when the target is gone in the meantime.
+    """
+    tool, args = operation["tool"], operation["args"]
+    if tool == "delete_transaction":
+        current = await store.get_transaction(args["transaction_id"])
+        if current is None or current["status"] != "confirmed":
+            raise StoreError(f"Entry #{args['transaction_id']} is no longer there.")
+        await store.set_transaction_status(args["transaction_id"], "void")
+        return f"Lançamento #{current['id']} excluído: {describe_entry(current)}"
+    if tool == "merge_categories":
+        result = await store.merge_categories(args["source"], args["target"])
+        return (
+            f"Categoria {result['removed']} incorporada a {result['into']} "
+            f"({result['moved']} lançamentos)"
+        )
+    if tool == "forget":
+        note = await store.get_note(args["note_id"])
+        if note is None or not await store.delete_note(args["note_id"]):
+            raise StoreError(f"Note {args['note_id']} is no longer there.")
+        return f"Nota de memória apagada: {note['text']}"
+    raise StoreError(f"{tool} is not a destructive operation.")
 
 
 class Toolbox:
-    def __init__(
-        self, store: Store, settings: Settings, run: RunState, members: list[Member]
-    ) -> None:
+    def __init__(self, store: Store, settings: Settings, run: RunState, users: list[User]) -> None:
         self.store = store
         self.settings = settings
         self.run = run
-        self.members = members
+        self.users = users
         self.calls = 0
 
     @property
+    def halted(self) -> bool:
+        """True once a destructive operation was requested: the run stops there, so the model
+        writes nothing about an operation that has not happened."""
+        return bool(self.run.pending)
+
+    @property
+    def only_asked(self) -> bool:
+        """True when a question is all the run has to show for itself: nothing recorded or
+        changed, nothing found in the ledger that it might be about to report, and nothing else
+        to send. The run stops there and the question is the whole message. Left to go on, the
+        model says the question a second time as a sentence of its own, or goes on to record
+        the entry it has just asked about with an answer nobody gave."""
+        return (
+            not self.run.changes
+            and not self.run.found
+            and len(self.run.outbox) == 1
+            and isinstance(self.run.outbox[0], OutQuestion)
+        )
+
+    @property
     def schemas(self) -> list[dict[str, Any]]:
-        names = [m.name for m in self.members]
+        names = [u.name for u in self.users if u.name]
         tools = []
         for name, model in _TOOLS.items():
             parameters = _schema(model)
-            for key in _MEMBER_FIELDS:  # the model may only name people who exist
-                if key in parameters["properties"] and names:
-                    parameters["properties"][key]["enum"] = names
+            if "person" in parameters["properties"] and names:
+                parameters["properties"]["person"]["enum"] = names  # only people who exist
             tools.append(
                 {
                     "type": "function",
@@ -342,7 +440,10 @@ class Toolbox:
             if model is None:
                 raise StoreError(f"Unknown tool: {name}.")
             args = model.model_validate_json(arguments or "{}")
-            result = await getattr(self, f"_{name}")(args)
+            if name in DESTRUCTIVE:
+                result = await self._request_authorization(name, args)
+            else:
+                result = await getattr(self, f"_{name}")(args)
             ok = result.get("ok", True) is not False
         except ValidationError as exc:
             problems = "; ".join(
@@ -360,24 +461,73 @@ class Toolbox:
             logged = json.loads(arguments or "{}")
         except ValueError:
             logged = {"raw": arguments}
-        member_id = self.run.member.id if self.run.member else None
-        await self.store.audit(self.run.thread_id, member_id, name, logged, ok, text)
+        user_id = self.run.user.id if self.run.user else None
+        await self.store.audit(self.run.thread_id, user_id, name, logged, ok, text)
         return text
+
+    # --- destructive operations: requested here, executed only by the gate ------------------------
+
+    async def _request_authorization(self, name: str, args: _Args) -> dict:
+        user = self.run.user
+        if user is None:
+            raise StoreError("A scheduled task cannot delete or merge anything.")
+        if not self.run.pending and await self.store.pending_authorization(
+            user.id, dt.datetime.now(dt.UTC)
+        ):
+            raise StoreError(
+                "This person already has another operation waiting for their authorization. "
+                "Tell them to authorize or cancel that one first; nothing was requested now."
+            )
+        summary = await self._describe(name, args)
+        self.run.pending.append(
+            {"tool": name, "args": args.model_dump(mode="json"), "summary": summary}
+        )
+        return {
+            "ok": True,
+            "status": "authorization_required",
+            "detail": "NOT executed. The system now asks the person for authorization, executes "
+            "the operation itself if they give it, and reports the result. Your turn ends here.",
+        }
+
+    async def _describe(self, name: str, args: Any) -> str:
+        """Check that the target exists and say in pt-BR what the operation would do."""
+        if name == "delete_transaction":
+            tx = await self.store.get_transaction(args.transaction_id)
+            if tx is None:
+                raise StoreError(f"Entry #{args.transaction_id} does not exist.")
+            if tx["status"] != "confirmed":
+                raise StoreError(f"Entry #{args.transaction_id} is already deleted.")
+            day = dt.date.fromisoformat(tx["date"])
+            return f"Excluir o lançamento #{tx['id']}: {describe_entry(tx)}, em {day:%d/%m/%Y}"
+        if name == "merge_categories":
+            source = await self.store.get_category(args.source)
+            target = await self.store.get_category(args.target)
+            if source is None or target is None:
+                missing = args.source if source is None else args.target
+                raise StoreError(f"Category {missing!r} does not exist.")
+            if source["name"] == target["name"]:
+                raise StoreError("Both names refer to the same category.")
+            return (
+                f"Incorporar a categoria {source['name']} ({source['entries']} lançamentos) à "
+                f"categoria {target['name']}; a categoria {source['name']} deixa de existir"
+            )
+        note = await self.store.get_note(args.note_id)
+        if note is None:
+            raise StoreError(f"Note {args.note_id} does not exist.")
+        return f"Apagar a nota de memória: {note['text']}"
 
     # --- helpers ---------------------------------------------------------------------------------
 
-    def _member(self, name: str | None) -> Member | None:
+    def _person(self, name: str | None) -> User | None:
         if not name:
-            return self.run.member
+            return self.run.user
         wanted = normalize(name).lstrip("@")
-        for member in self.members:
-            candidates = {normalize(member.name), normalize(member.name.split()[0])}
-            if member.username:
-                candidates.add(member.username.lower())
+        for user in self.users:
+            candidates = {normalize(user.name or ""), normalize((user.name or "").split()[0])}
             if wanted in candidates:
-                return member
-        known = ", ".join(m.name for m in self.members)
-        raise StoreError(f"Unknown member {name!r}. The household members are: {known}.")
+                return user
+        known = ", ".join(u.name for u in self.users if u.name)
+        raise StoreError(f"Unknown person {name!r}. The registered people are: {known}.")
 
     async def _receipt(self, attachment_id: int | None) -> int | None:
         if attachment_id is None:
@@ -400,45 +550,56 @@ class Toolbox:
         return dt.datetime.combine(day or base.date(), clock, tzinfo=base.tzinfo)
 
     def _log_change(self, done: str, tx: dict) -> None:
-        money = fmt_money(tx["amount"], tx["currency"])
-        self.run.changes.append(f"Lançamento #{tx['id']} {done}: {tx['description']} ({money})")
+        self.run.changes.append(f"Lançamento #{tx['id']} {done}: {describe_entry(tx)}")
 
     # --- handlers --------------------------------------------------------------------------------
 
     async def _record_transaction(self, a: RecordTransaction) -> dict:
-        member = self._member(a.member)
+        if self.run.asked_first:
+            # The run began by asking about something that is not recorded: as a rule, what
+            # this entry still lacks. The model has gone on to record such an entry in the
+            # same run, with a name out of its own instructions.
+            raise StoreError(
+                "You have just asked the person about something that is not recorded yet. "
+                "Nothing is recorded on a guess: end your turn now, and record when the answer "
+                "arrives."
+            )
+        person = self._person(a.person)
         receipt = await self._receipt(a.receipt)
         when = self._when(a.date, a.time)
-        if not a.allow_duplicate:
-            candidates = await self.store.find_duplicates(a.kind, a.amount, when.date())
-            if candidates:
-                return {
-                    "ok": False,
-                    "status": "possible_duplicate",
-                    "candidates": candidates,
-                    "hint": "Nothing was saved. If it is a different entry, call again with "
-                    "allow_duplicate=true.",
-                }
-        category_id, category, created = await self.store.resolve_category(
-            a.category, a.category_description
-        )
-        tx = await self.store.insert_transaction(
-            kind=a.kind,
-            amount=a.amount,
-            currency=self.settings.currency,
-            occurred_at=when,
-            input_at=self.run.input_at,
-            description=a.description,
-            counterparty=a.counterparty,
-            method=a.method,
-            member_id=member.id if member else None,
-            category_id=category_id,
-            installments=a.installments,
-            notes=a.notes,
-            thread_id=self.run.thread_id,
-            attachment_id=receipt,
-            created_by=self.run.member.id if self.run.member else None,
-        )
+        # Checking for an equal entry and saving are one step: runs of different people happen
+        # at the same time, and two of them may be reporting the same purchase.
+        async with self.store.recording:
+            if not a.allow_duplicate:
+                candidates = await self.store.find_duplicates(a.kind, a.amount, when.date())
+                if candidates:
+                    return {
+                        "ok": False,
+                        "status": "possible_duplicate",
+                        "candidates": candidates,
+                        "hint": "Nothing was saved. If it is a different entry, call again with "
+                        "allow_duplicate=true.",
+                    }
+            category_id, category, created = await self.store.resolve_category(
+                a.category, a.category_description
+            )
+            tx = await self.store.insert_transaction(
+                kind=a.kind,
+                amount=a.amount,
+                currency=self.settings.currency,
+                occurred_at=when,
+                input_at=self.run.input_at,
+                description=a.description,
+                counterparty=a.counterparty,
+                method=a.method,
+                user_id=person.id if person else None,
+                category_id=category_id,
+                installments=a.installments,
+                notes=a.notes,
+                thread_id=self.run.thread_id,
+                attachment_id=receipt,
+                created_by=self.run.user.id if self.run.user else None,
+            )
         self._log_change("registrado", tx)
         return {"ok": True, "transaction": tx, "category": category, "category_created": created}
 
@@ -451,12 +612,13 @@ class Toolbox:
         for key, value in given.items():
             if key == "category":
                 changes["category_id"] = (await self.store.resolve_category(value, description))[0]
-            elif key == "member":
-                changes["member_id"] = self._member(value).id
+            elif key == "person":
+                person = self._person(value)
+                changes["user_id"] = person.id if person else None
             elif key == "receipt":
                 changes["attachment_id"] = await self._receipt(value)
-            elif key in ("notes", "counterparty"):
-                changes[key] = value or None  # an empty string removes it
+            elif key == "notes":
+                changes[key] = value or None  # an empty string removes them
             else:
                 changes[key] = value
         if not changes and day is None and time is None:
@@ -472,38 +634,37 @@ class Toolbox:
         self._log_change("atualizado", tx)
         return {"ok": True, "transaction": tx}
 
-    async def _set_status(self, tx_id: int, status: str, verb: str) -> dict:
-        tx = await self.store.set_transaction_status(tx_id, status)
+    async def _restore_transaction(self, a: RestoreTransaction) -> dict:
+        tx = await self.store.set_transaction_status(a.transaction_id, "confirmed")
         if tx is None:
-            raise StoreError(f"Entry #{tx_id} does not exist.")
-        self._log_change(verb, tx)
+            raise StoreError(f"Entry #{a.transaction_id} does not exist.")
+        self._log_change("restaurado", tx)
         return {"ok": True, "transaction": tx}
 
-    async def _delete_transaction(self, a: DeleteTransaction) -> dict:
-        return await self._set_status(a.transaction_id, "void", "excluído")
-
-    async def _restore_transaction(self, a: RestoreTransaction) -> dict:
-        return await self._set_status(a.transaction_id, "confirmed", "restaurado")
-
     async def _find_transactions(self, a: FindTransactions) -> dict:
-        member = self._member(a.member) if a.member else None
+        person = self._person(a.person) if a.person else None
         rows = await self.store.find_transactions(
             text=a.text,
             date_from=a.date_from,
             date_to=a.date_to,
             category=a.category,
-            member_id=member.id if member else None,
+            user_id=person.id if person else None,
             kind=a.kind,
             method=a.method,
             include_void=a.include_deleted,
             limit=a.limit,
         )
+        self.run.found = self.run.found or bool(rows)
         return {"ok": True, "count": len(rows), "transactions": rows}
 
     async def _query_ledger(self, a: QueryLedger) -> dict:
-        return {"ok": True, **await self.store.db.query_readonly(a.sql)}
+        result = await self.store.db.query_readonly(a.sql)
+        self.run.found = self.run.found or bool(result["rows"])
+        return {"ok": True, **result}
 
     async def _ask_question(self, a: AskQuestion) -> dict:
+        if self.run.user is None:
+            raise StoreError("A scheduled task has nobody to ask. Decide without asking.")
         if any(isinstance(item, OutQuestion) for item in self.run.outbox):
             raise StoreError(
                 "A question is already queued in this turn. Ask one at a time and wait for the "
@@ -514,11 +675,15 @@ class Toolbox:
             and await self.store.get_transaction(a.transaction_id) is None
         ):
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
-        to = self._member(a.to) if a.to else None
-        self.run.outbox.append(OutQuestion(a.question, list(a.options), to, a.transaction_id))
+        self.run.outbox.append(OutQuestion(a.question, list(a.options), a.transaction_id))
+        self.run.asked_first = not self.run.changes and a.transaction_id is None
         return {
             "ok": True,
-            "status": "The question will be sent. End your turn; the answer arrives later.",
+            "status": "The question will be sent as a message of its own, after your reply, and "
+            "this conversation stays open for the answer. End your turn now: the reply confirms "
+            "what you recorded or changed, or answers what was asked, and does not announce, "
+            "explain or repeat the question. Record nothing about what you asked until the "
+            "answer arrives.",
         }
 
     async def _send_chart(self, a: SendChart) -> dict:
@@ -551,16 +716,8 @@ class Toolbox:
         self.run.changes.append(f"Categoria {a.category} renomeada para {result['name']}")
         return {"ok": True, **result}
 
-    async def _merge_categories(self, a: MergeCategories) -> dict:
-        result = await self.store.merge_categories(a.source, a.target)
-        self.run.changes.append(f"Categoria {result['removed']} incorporada a {result['into']}")
-        return {"ok": True, **result}
-
     async def _remember(self, a: Remember) -> dict:
-        member_id = self.run.member.id if self.run.member else None
-        return {"ok": True, "note_id": await self.store.add_note(a.text, member_id)}
-
-    async def _forget(self, a: Forget) -> dict:
-        if not await self.store.delete_note(a.note_id):
-            raise StoreError(f"Note {a.note_id} does not exist.")
-        return {"ok": True}
+        user_id = self.run.user.id if self.run.user else None
+        note_id = await self.store.add_note(a.text, user_id)
+        self.run.changes.append(f"Nota de memória registrada: {a.text}")
+        return {"ok": True, "note_id": note_id}

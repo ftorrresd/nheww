@@ -2,26 +2,38 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 AttachmentKind = Literal["image", "voice", "pdf"]
 
 
 @dataclass(frozen=True)
 class Sender:
+    """Whoever sent a message, as the chat describes them. Not yet a user of nheww."""
+
     telegram_id: int
-    name: str
+    name: str  # the name shown on Telegram
     username: str | None = None
 
 
 @dataclass(frozen=True)
-class Member:
+class User:
+    """A row of the users table. Only an `active` user is listened to."""
+
     id: int
     telegram_id: int
-    name: str
+    chat_id: int
+    status: str  # awaiting_key | awaiting_name | active
+    name: str | None = None  # the name the person gave; None until they give it
     username: str | None = None
+    failed_keys: int = 0
+    blocked_until: datetime | None = None
+
+    @property
+    def active(self) -> bool:
+        return self.status == "active"
 
 
 @dataclass(frozen=True)
@@ -35,7 +47,7 @@ class Attachment:
 
 @dataclass
 class Inbound:
-    """One thing a household member sent to nheww, already authorized by the transport."""
+    """One thing a person sent to nheww in their private chat with it."""
 
     chat_id: int
     sender: Sender
@@ -46,11 +58,35 @@ class Inbound:
     unsupported: list[str] = field(default_factory=list)  # e.g. "a video", "a sticker"
     button: tuple[int, int] | None = None  # (question id, option index)
     sent_at: datetime | None = None  # when it was sent, timezone-aware; None means just now
-    # The replied-to message, when it is not one of nheww's. Its attachments are used only if
-    # nheww has not already read that message.
-    quoted: str | None = None
-    quoted_attachments: list[Attachment] = field(default_factory=list)
-    quoted_unsupported: list[str] = field(default_factory=list)
+    quoted: str | None = None  # text of the message this one replies to
+
+    def payload(self) -> dict[str, Any]:
+        """What the queue keeps of the event (the sender is kept as the row's user)."""
+        return {
+            "text": self.text,
+            "attachments": [asdict(a) for a in self.attachments],
+            "reply_to_message_id": self.reply_to_message_id,
+            "unsupported": self.unsupported,
+            "button": list(self.button) if self.button else None,
+            "sent_at": self.sent_at.isoformat() if self.sent_at else None,
+            "quoted": self.quoted,
+        }
+
+    @classmethod
+    def from_queue(cls, row: dict[str, Any], sender: Sender) -> Inbound:
+        data = row["payload"]
+        return cls(
+            chat_id=row["chat_id"],
+            sender=sender,
+            message_id=row["tg_message_id"],
+            text=data.get("text") or "",
+            attachments=[Attachment(**a) for a in data.get("attachments") or []],
+            reply_to_message_id=data.get("reply_to_message_id"),
+            unsupported=list(data.get("unsupported") or []),
+            button=tuple(data["button"]) if data.get("button") else None,
+            sent_at=datetime.fromisoformat(data["sent_at"]) if data.get("sent_at") else None,
+            quoted=data.get("quoted"),
+        )
 
 
 # --- what a run wants delivered to the chat, in order -------------------------------------------
@@ -60,7 +96,6 @@ class Inbound:
 class OutQuestion:
     text: str
     options: list[str]
-    to_member: Member | None
     transaction_id: int | None
 
 

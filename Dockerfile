@@ -27,10 +27,14 @@ CMD ["sh", "-c", "ruff check src tests && pytest -q"]
 
 # ---- runtime: only Python and the virtualenv, as an unprivileged user ----------------------
 FROM python:3.12-slim AS runtime
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin nheww
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin nheww \
+    && mkdir /data && chown 10001:10001 /data
+# The database lives here: a volume in production, ./data locally. A new named volume takes
+# this folder's owner, so the unprivileged user can write the database into it.
 WORKDIR /app
 COPY --from=base /app/.venv /app/.venv
-ENV PATH="/app/.venv/bin:$PATH" \
+ENV NHEWW_DATABASE=/data/nheww.db \
+    PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     MPLCONFIGDIR=/tmp/mpl

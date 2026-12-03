@@ -1,11 +1,13 @@
 """The real program, started as its own process, talking HTTP to stand-in Telegram and DeepSeek
-servers and to the real test database. Nothing inside nheww is replaced."""
+servers, on the test's database file (which the test reads at the same time). Nothing inside
+nheww is replaced."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import os
+import re
 import signal
 import sys
 import time
@@ -14,8 +16,10 @@ from pathlib import Path
 import pytest
 from aiohttp import web
 
-from tests.conftest import TEST_DSN
+from nheww.db import Database
 from tests.fake_telegram import FakeTelegram
+
+SMOKE_KEY = "chave-smoke-9f3"
 
 
 class FakeDeepSeek:
@@ -71,27 +75,28 @@ async def telegram():
     await server.stop()
 
 
-def environment(deepseek: FakeDeepSeek, **extra: str) -> dict[str, str]:
+def environment(deepseek: FakeDeepSeek, database: Path, **extra: str) -> dict[str, str]:
     keep = {k: v for k, v in os.environ.items() if not k.startswith(("NHEWW_", "TELEGRAM_", "DEEPSEEK_"))}
-    return keep | {
-        "DATABASE_URL": TEST_DSN, "DEEPSEEK_API_KEY": "sk-smoke", "NHEWW_LLM_BASE_URL": deepseek.base,
-        "MPLCONFIGDIR": "/tmp/mpl", **extra,
+    # The reports and the backup are off: these processes live for a few seconds, and one that
+    # happened to be running at the hour of a report would ask the stand-in model for something
+    # it has no answer to.
+    off = dict.fromkeys(("NHEWW_DAILY_SUMMARY", "NHEWW_WEEKLY_SUMMARY", "NHEWW_MONTHLY_SUMMARY", "NHEWW_BACKUP"), "false")
+    return keep | off | {
+        "NHEWW_DATABASE": str(database), "DEEPSEEK_API_KEY": "sk-smoke", "NHEWW_LLM_BASE_URL": deepseek.base,
+        "NHEWW_ACCESS_KEY": SMOKE_KEY, "MPLCONFIGDIR": "/tmp/mpl", **extra,
     }
 
 
 LUNCH = {
     "kind": "expense", "amount": 45, "date": "2026-12-01", "description": "Almoço",
-    "category": "Restaurantes", "method": "pix",
+    "category": "Restaurantes", "method": "pix", "counterparty": "Sabor Mineiro",
 }
 
 
-async def test_bot_process_handles_a_message_and_stops_cleanly(db, store, telegram, deepseek, tmp_path):
+async def test_bot_process_handles_a_message_and_stops_cleanly(db, store, ana, telegram, deepseek, tmp_path):
     deepseek.tool_call("record_transaction", LUNCH)
-    deepseek.say("✅ Anotei o almoço: <b>R$ 45,00</b> no Pix (#1)")
-    env = environment(
-        deepseek, TELEGRAM_BOT_TOKEN="123:smoke", NHEWW_TELEGRAM_API_URL=telegram.base,
-        NHEWW_CHAT_ID="-1001", NHEWW_ALLOWED_USER_IDS="111,222",
-    )
+    deepseek.say("✅ Gasto registrado com sucesso.\nAlmoço — <b>R$ 45,00</b>, Pix, Restaurantes (#1)")
+    env = environment(deepseek, db.path, TELEGRAM_BOT_TOKEN="123:smoke", NHEWW_TELEGRAM_API_URL=telegram.base)
     started = time.time()
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "nheww", "run", env=env, cwd=tmp_path, stderr=asyncio.subprocess.PIPE,
@@ -100,14 +105,20 @@ async def test_bot_process_handles_a_message_and_stops_cleanly(db, store, telegr
         telegram.push(message=telegram.message(10, text="paguei 45 no almoço, pix"))
         await telegram.until(lambda: telegram.sent(), seconds=30)
     finally:
-        process.send_signal(signal.SIGTERM)  # what `docker stop` sends
+        # What `docker stop` sends. It arrives right after the answer went out, before the
+        # thread is cleared in the database: the message in progress is given the time to finish.
+        process.send_signal(signal.SIGTERM)
         _, stderr = await asyncio.wait_for(process.communicate(), 30)
     log = stderr.decode()
 
     assert process.returncode == 0, log
-    assert telegram.sent()[0]["text"] == "✅ Anotei o almoço: <b>R$ 45,00</b> no Pix (#1)"
+    # One message: the answer, settled at once, with nothing about the subject itself.
+    assert [m["text"] for m in telegram.raw()] == [
+        "✅ Gasto registrado com sucesso.\nAlmoço — <b>R$ 45,00</b>, Pix, Restaurantes (#1)",
+    ]
+    assert [c["command"] for c in telegram.sent("setMyCommands")[0]["commands"]] == ["entrar", "ajuda"]
     [tx] = await store.find_transactions()
-    assert (tx["amount"], tx["method"], tx["member"], tx["category"]) == ("45.00", "pix", "Ana", "Restaurantes")
+    assert (tx["amount"], tx["method"], tx["person"], tx["category"]) == ("45.00", "pix", "Ana", "Restaurantes")
 
     # What actually went to "DeepSeek": the key, thinking settings, the tools, and on the second
     # request the first answer's reasoning sent back together with the tool result.
@@ -119,32 +130,145 @@ async def test_bot_process_handles_a_message_and_stops_cleanly(db, store, telegr
     assert json.loads(second["messages"][3]["content"])["transaction"]["id"] == 1
 
     assert "connected to Telegram as @nheww_bot" in log
-    assert "Traceback" not in log and "sk-smoke" not in log and "123:smoke" not in log
+    # No secret in the logs, and none sent to the model: not the tokens, not the access key.
+    for secret in ("sk-smoke", "123:smoke", SMOKE_KEY):
+        assert secret not in log
+    assert SMOKE_KEY not in json.dumps(deepseek.requests)
+    assert "Traceback" not in log
     assert Path("/tmp/nheww.alive").stat().st_mtime >= started - 1  # the healthcheck's heartbeat
 
 
+async def test_a_second_bot_on_the_same_database_refuses_to_start(deepseek, telegram, tmp_path):
+    """Two bots on one database file would work the same queue twice. The first holds it; the
+    second exits at once, before reaching Telegram, and the first is not disturbed."""
+    path = tmp_path / "nheww.db"
+    first = Database(path)
+    first.claim()  # what a running `nheww run` holds
+    try:
+        env = environment(deepseek, path, TELEGRAM_BOT_TOKEN="123:smoke", NHEWW_TELEGRAM_API_URL=telegram.base)
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "nheww", "run", env=env, cwd=tmp_path, stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await asyncio.wait_for(process.communicate(), 30)
+        log = stderr.decode()
+        assert process.returncode == 1 and "Traceback" not in log
+        assert f"Cannot start: another nheww is already running on {path}" in log
+        assert telegram.calls == []
+    finally:
+        await first.close()
+
+
+async def test_bot_process_refuses_to_start_without_a_usable_access_key(deepseek, telegram, tmp_path):
+    for value, reason in (("", "NHEWW_ACCESS_KEY is not set"), ("abc", "at least 4 characters"), ("/comando-x", "cannot start with '/'")):
+        env = environment(deepseek, tmp_path / "nheww.db", TELEGRAM_BOT_TOKEN="123:smoke", NHEWW_TELEGRAM_API_URL=telegram.base, NHEWW_ACCESS_KEY=value)
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "nheww", "run", env=env, cwd=tmp_path, stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await asyncio.wait_for(process.communicate(), 30)
+        assert process.returncode == 1 and reason in stderr.decode()
+    assert telegram.calls == []  # it never got as far as Telegram
+
+
+async def test_init_and_backup_from_the_command_line_and_a_database_that_is_not_its_own(deepseek, telegram, tmp_path):
+    """There are no migrations. A missing database file is created with the schema; a backup
+    is a complete copy; one made from another version of the schema stops the bot before it
+    reaches Telegram, and is left as it was found."""
+    path = tmp_path / "data" / "nheww.db"
+    env = environment(deepseek, path, TELEGRAM_BOT_TOKEN="123:smoke", NHEWW_TELEGRAM_API_URL=telegram.base)
+
+    async def nheww(command: str) -> tuple[int | None, str, str]:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "nheww", command, env=env, cwd=tmp_path,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await asyncio.wait_for(process.communicate(), 30)
+        return process.returncode, out.decode(), err.decode()
+
+    assert not path.exists()
+    assert (await nheww("init"))[:2] == (0, "database initialized\n")
+    assert (await nheww("init"))[:2] == (0, "database already initialized\n")
+    database = Database(path)
+    await database.connect()
+    try:
+        assert await database.fetchval("SELECT count(*) FROM users") == 0
+        await database.execute("INSERT INTO users (telegram_id, chat_id) VALUES (111, 111)")
+
+        # A backup, taken while another process has the database open, next to it.
+        code, out, err = await nheww("backup")
+        copy = Path(out.strip())
+        assert code == 0 and copy.parent == path.parent / "backups" and copy.name.startswith("nheww-"), err
+        backup = Database(copy)
+        await backup.connect()
+        assert await backup.initialize() is False  # the same schema, found again
+        assert await backup.fetchval("SELECT count(*) FROM users") == 1
+        await backup.close()
+
+        await database.execute("UPDATE schema_info SET fingerprint = 'an-older-schema'")
+        for command in ("run", "init"):
+            code, _, err = await nheww(command)
+            assert code == 1 and "Traceback" not in err
+            assert "Cannot start: The database was created from another version of the schema (an-older-schema there" in err
+            assert "erase the database and start again" in err
+        assert await database.fetchval("SELECT count(*) FROM users") == 1
+        assert await database.fetchval("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'") == 15
+    finally:
+        await database.close()
+    assert telegram.calls == []  # it never got as far as Telegram
+
+
 async def test_terminal_chat_process(db, store, deepseek, tmp_path):
-    deepseek.tool_call("record_transaction", LUNCH)
+    deepseek.tool_call("record_transaction", LUNCH | {"method": "unknown"})
     deepseek.tool_call("send_chart", {"kind": "bar", "title": "Gastos", "labels": ["Restaurantes"], "series": [{"name": "Gastos", "values": [45]}]})
-    deepseek.tool_call("ask_question", {"question": "Foi você ou o Bruno?", "options": ["Eu", "Bruno"]})
-    deepseek.say("Anotei o almoço (#1).")
-    deepseek.tool_call("update_transaction", {"transaction_id": 1, "member": "Bruno"})
-    deepseek.say("Pronto, ficou no nome do Bruno.")
+    deepseek.tool_call("ask_question", {"question": "Qual foi a forma de pagamento?", "options": ["Pix", "Crédito"]})
+    deepseek.say("✅ Gasto registrado com sucesso (#1).")
+    deepseek.tool_call("update_transaction", {"transaction_id": 1, "method": "credit_card"})
+    deepseek.say("✅ Lançamento #1 atualizado.")
+    deepseek.tool_call("update_transaction", {"transaction_id": 1, "notes": "Presente da mãe"})
+    deepseek.say("✅ Lançamento #1 atualizado: observação incluída.")
 
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "nheww", "console", "--out", str(tmp_path / "out"),
-        env=environment(deepseek), cwd=tmp_path,
+        env=environment(deepseek, db.path), cwd=tmp_path,
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
-    # Ana's line is #101; nheww answers with #102 (text), #103 (chart) and #104 (the question).
-    typed = "paguei 45 no almoço, pix\n/b 104 2\n/sair\n"
+    # Person 1 logs in like anyone else: /entrar (101) gets "restricted" (102), the key (103),
+    # typed the way a phone would capitalise it, is accepted (104), the name (105) is welcomed
+    # (106). Then the expense (107) is answered with text (108), a chart (109) and the question
+    # (110, which says until when nheww waits), whose second button is tapped; the answer to that
+    # says that the subject is resolved. Her reply to the confirmation (108) is then a new
+    # subject, about the message it quotes. Person 2 then says hello and is asked for the key.
+    typed = f"/entrar\n{SMOKE_KEY.capitalize()}\nAna\npaguei 45 no almoço\n/b 110 2\n/r 108 foi presente da mãe\n/eu 2\noi\n/sair\n"
     stdout, stderr = await asyncio.wait_for(process.communicate(typed.encode()), 60)
     screen = stdout.decode()
 
     assert process.returncode == 0, stderr.decode()
-    assert "Anotei o almoço (#1)." in screen and "Foi você ou o Bruno?" in screen
-    assert "[1] Eu" in screen and "[2] Bruno" in screen
-    assert "Pronto, ficou no nome do Bruno." in screen
+    assert "Olá. Sou o nheww, o assistente financeiro desta casa." in screen
+    assert "(mensagem #103 apagada da conversa: continha a chave de acesso)" in screen
+    assert "✅ Chave aceita. Como devo chamar você?" in screen and "✅ Prazer, Ana. O seu cadastro está concluído." in screen
+    # While the model works on a message the terminal says so, once per answer, as Telegram's
+    # "digitando…" does; nothing of the kind is shown for what the gate answers on its own.
+    typing = "(nheww está digitando para a pessoa 1…)"
+    assert screen.count(typing) == 3 and screen.index("Como devo chamar você?") < screen.index(typing) < screen.index("✅ Gasto registrado")
+    assert "✅ Gasto registrado com sucesso (#1)." in screen and "Qual foi a forma de pagamento?" in screen
+    assert "[1] Pix" in screen and "[2] Crédito" in screen
+    assert "✅ Lançamento #1 atualizado." in screen
+    # The subject stayed open for the question, which says until when nheww waits; the answer
+    # to the tap says that it is resolved. No message is only about that.
+    assert re.search(r"Qual foi a forma de pagamento\?\n\nAssunto 1: aguardo sua resposta até \d{2}:\d{2}\.", screen)
+    assert "✅ Lançamento #1 atualizado.\n\nAssunto 1 resolvido." in screen
+    # (The help, shown at login, has "Assunto 12" as its example: that is not subject 1.)
+    assert len(re.findall(r"Assunto 1\b", screen)) == 2 and "<i>" not in screen
+    # /r quotes the message it answers, the way Telegram does, so the model knows what
+    # "foi presente da mãe" is about although the thread of that message is closed. That
+    # subject is settled in one message, which says nothing about it.
+    assert "✅ Lançamento #1 atualizado: observação incluída." in screen and "Assunto 2" not in screen
+    said_to_the_model = [m["content"] for request in deepseek.requests for m in request["messages"] if isinstance(m.get("content"), str)]
+    assert any('[Ana] foi presente da mãe\n  in reply to this quoted message: """✅ Gasto registrado com sucesso (#1)."""' in content for content in said_to_the_model)
+    assert SMOKE_KEY not in screen.lower()  # nheww never repeats the key, however it was typed
+    assert "Ana> " in screen  # the prompt uses the name she gave
+    assert screen.count("O acesso é restrito") == 2 and "nheww → pessoa 2" in screen
     [chart] = (tmp_path / "out").glob("*.png")
     assert chart.read_bytes().startswith(b"\x89PNG")
-    assert (await store.get_transaction(1))["member"] == "Bruno"
+    tx = await store.get_transaction(1)
+    assert (tx["method"], tx["person"], tx["notes"]) == ("credit_card", "Ana", "Presente da mãe")
+    assert [(u.name, u.active) for u in await store.active_users()] == [("Ana", True)]

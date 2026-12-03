@@ -1,7 +1,8 @@
 """A terminal chat with nheww, for trying the whole system locally without Telegram.
 
-It drives the same engine, database and model as production; only the chat is replaced. Two
-pretend household members can talk, send receipt files from disk, reply and tap buttons.
+It drives the same engine, gate, database and model as production; only the chat is replaced.
+Several pretend people can talk, each in their own private chat with nheww: they log in with
+the access key and a name like anyone else, send receipt files from disk, reply and tap buttons.
 """
 
 from __future__ import annotations
@@ -15,17 +16,17 @@ from .engine import Buttons, Engine
 from .models import Attachment, Inbound, Sender
 from .text import to_plain
 
-CHAT_ID = 1
 HELP = """\
 Escreva uma mensagem e tecle Enter. Comandos:
-  /eu 1|2                  troca quem está falando
+  /eu N                    troca quem está falando (pessoa 1, 2, ...)
   /foto CAMINHO [legenda]  manda uma foto de comprovante (jpg, png, webp)
   /pdf CAMINHO [legenda]   manda um comprovante em PDF
   /audio CAMINHO           manda um áudio (ogg/opus ou wav)
   /r ID texto              responde à mensagem ID
   /b ID N                  toca no botão N da mensagem ID
   /ajuda                   mostra esta ajuda
-  /sair                    encerra"""
+  /sair                    encerra
+Qualquer outro texto, inclusive /start e /entrar, vai para o nheww."""
 
 _KINDS = {"/foto": "image", "/pdf": "pdf", "/audio": "voice"}
 
@@ -35,11 +36,24 @@ class ConsoleTransport:
         self.out_dir = out_dir
         self.files: dict[str, Path] = {}
         self.buttons: dict[int, Buttons] = {}
+        # What each message on the screen says, so that /r can quote it as Telegram does.
+        self.texts: dict[int, str] = {}
+        self._typing: set[int] = set()  # the chats that were told nheww is writing
         self._next_id = 100
 
     def next_id(self) -> int:
         self._next_id += 1
         return self._next_id
+
+    def _sent(self, chat_id: int) -> int:
+        """A message is going out to a chat: it gets a number, and nheww is no longer
+        "typing" there."""
+        self._typing.discard(chat_id)
+        return self.next_id()
+
+    @staticmethod
+    def _to(chat_id: int) -> str:
+        return f"nheww → pessoa {chat_id}"
 
     async def send_text(
         self,
@@ -49,9 +63,10 @@ class ConsoleTransport:
         reply_to: int | None = None,
         buttons: Buttons | None = None,
     ) -> int:
-        message_id = self.next_id()
+        message_id = self._sent(chat_id)
+        self.texts[message_id] = to_plain(text)
         target = f" (em resposta à #{reply_to})" if reply_to else ""
-        print(f"\nnheww [#{message_id}]{target}:\n{to_plain(text)}")
+        print(f"\n{self._to(chat_id)} [#{message_id}]{target}:\n{to_plain(text)}")
         if buttons:
             self.buttons[message_id] = buttons
             print(
@@ -60,18 +75,17 @@ class ConsoleTransport:
         return message_id
 
     async def send_photo(self, chat_id: int, png: bytes, caption: str) -> int:
-        message_id = self.next_id()
+        message_id = self._sent(chat_id)
         self.out_dir.mkdir(parents=True, exist_ok=True)
         path = self.out_dir / f"grafico-{message_id}.png"
         path.write_bytes(png)
-        print(f"\nnheww [#{message_id}] enviou um gráfico: {path}  ({to_plain(caption)})")
+        print(f"\n{self._to(chat_id)} [#{message_id}]: gráfico em {path}  ({to_plain(caption)})")
         return message_id
 
     async def send_file(self, chat_id: int, kind: str, file_id: str, caption: str) -> int:
-        message_id = self.next_id()
-        print(
-            f"\nnheww [#{message_id}] reenviou o arquivo {self.files.get(file_id, file_id)}  ({to_plain(caption)})"
-        )
+        message_id = self._sent(chat_id)
+        path = self.files.get(file_id, file_id)
+        print(f"\n{self._to(chat_id)} [#{message_id}]: arquivo {path}  ({to_plain(caption)})")
         return message_id
 
     async def edit_text(self, chat_id: int, message_id: int, text: str) -> None:
@@ -81,8 +95,17 @@ class ConsoleTransport:
     async def clear_buttons(self, chat_id: int, message_id: int) -> None:
         self.buttons.pop(message_id, None)
 
+    async def delete_message(self, chat_id: int, message_id: int) -> None:
+        self.texts.pop(message_id, None)
+        print(f"\n(mensagem #{message_id} apagada da conversa: continha a chave de acesso)")
+
     async def typing(self, chat_id: int) -> None:
-        return None
+        """In Telegram this is the app's own typing indicator, never a message. The terminal
+        has no such thing, so here it is one line per answer: printed once, until something is
+        sent to that chat."""
+        if chat_id not in self._typing:
+            self._typing.add(chat_id)
+            print(f"\n(nheww está digitando para a pessoa {chat_id}…)")
 
     async def download(self, file_id: str) -> bytes:
         return self.files[file_id].read_bytes()
@@ -95,22 +118,26 @@ class ConsoleTransport:
         return file_id, digest
 
 
-async def run_console(engine: Engine, transport: ConsoleTransport, names: list[str]) -> None:
-    people = [Sender(i, name, None) for i, name in enumerate(names, start=1)]
-    for person in people:  # both are known from the start, as in the real group
-        await engine.store.upsert_member(person)
-    me = people[0]
-    print(f"nheww no terminal. Falando como {me.name}. /ajuda mostra os comandos.")
+async def run_console(engine: Engine, transport: ConsoleTransport, people: int) -> None:
+    me = 1  # each pretend person is a number: their Telegram id and their private chat's id
+    print(
+        f"nheww no terminal, com {people} pessoas de teste. Falando como a pessoa {me}. "
+        "/ajuda mostra os comandos."
+    )
     while True:
+        known = await engine.store.get_user(me)
+        label = known.name if known and known.name else f"pessoa {me}"
         try:
-            line = (await asyncio.to_thread(input, f"\n{me.name}> ")).strip()
+            line = (await asyncio.to_thread(input, f"\n{label}> ")).strip()
         except (EOFError, KeyboardInterrupt):
             print()
             return
         if not line:
             continue
         command, _, rest = line.partition(" ")
-        event = Inbound(chat_id=CHAT_ID, sender=me, message_id=transport.next_id())
+        event = Inbound(
+            chat_id=me, sender=Sender(me, f"Pessoa {me}", None), message_id=transport.next_id()
+        )
         try:
             if command == "/sair":
                 return
@@ -118,8 +145,11 @@ async def run_console(engine: Engine, transport: ConsoleTransport, names: list[s
                 print(HELP)
                 continue
             if command == "/eu":
-                me = people[int(rest) - 1]
-                print(f"Agora falando como {me.name}.")
+                chosen = int(rest)
+                if not 1 <= chosen <= people:
+                    raise ValueError(f"há {people} pessoas")
+                me = chosen
+                print(f"Agora falando como a pessoa {me}.")
                 continue
             if command in _KINDS:
                 parts = shlex.split(rest)
@@ -130,6 +160,7 @@ async def run_console(engine: Engine, transport: ConsoleTransport, names: list[s
             elif command == "/r":
                 target, _, text = rest.partition(" ")
                 event.reply_to_message_id = int(target.lstrip("#"))
+                event.quoted = transport.texts.get(event.reply_to_message_id)
                 event.text = text
             elif command == "/b":
                 target, _, number = rest.partition(" ")
@@ -137,12 +168,11 @@ async def run_console(engine: Engine, transport: ConsoleTransport, names: list[s
                 _, question_id, index = data.split(":")
                 event.message_id = None
                 event.button = (int(question_id), int(index))
-            elif command.startswith("/"):
-                print("Comando desconhecido. /ajuda mostra os comandos.")
-                continue
             else:
                 event.text = line
         except (ValueError, IndexError, KeyError, OSError) as exc:
             print(f"Não entendi o comando ({exc}). /ajuda mostra os comandos.")
             continue
+        if event.message_id is not None and event.text:
+            transport.texts[event.message_id] = event.text
         await engine.handle(event)

@@ -5,13 +5,23 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
-from collections.abc import Iterable
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-
-from .models import Member
 
 _CENT = Decimal("0.01")
 _CURRENCY_SYMBOLS = {"BRL": "R$", "USD": "US$", "EUR": "€"}
+# Payment methods as people call them (pt-BR). "unknown" has no name: it is simply left out.
+METHOD_NAMES = {
+    "pix": "Pix",
+    "ted": "TED",
+    "bank_transfer": "transferência",
+    "credit_card": "crédito",
+    "debit_card": "débito",
+    "cash": "dinheiro",
+    "boleto": "boleto",
+    "direct_debit": "débito automático",
+    "voucher": "vale",
+    "other": "outro meio",
+}
 
 
 def normalize(text: str) -> str:
@@ -117,27 +127,3 @@ def split_message(text: str, limit: int = 3900) -> list[str]:
     if rest:
         parts.append(rest if _balanced(rest) else strip_tags(rest))
     return parts
-
-
-def mention_html(member: Member) -> str:
-    """Markup that notifies the member: @username, or a user link when they have none."""
-    if member.username:
-        return f"@{member.username}"
-    return f'<a href="tg://user?id={member.telegram_id}">{html.escape(member.name)}</a>'
-
-
-def mention_handle(member: Member) -> str:
-    """What the model is told to write to notify this member."""
-    return f"@{member.username}" if member.username else f"@{member.name.split()[0]}"
-
-
-def apply_mentions(text: str, members: Iterable[Member]) -> str:
-    """Replace "@Name" written by the model with markup that really notifies the member."""
-    for member in members:
-        if member.username:
-            continue  # a plain @username already notifies
-        first = re.escape(member.name.split()[0])
-        text = re.sub(
-            rf"(?<![\w@])@{first}\b", lambda _m, m=member: mention_html(m), text, flags=re.I
-        )
-    return text

@@ -8,17 +8,27 @@ from __future__ import annotations
 
 import base64
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
-from openai import AsyncOpenAI
+from openai import APIStatusError, AsyncOpenAI
 
 from .config import Settings
 
 log = logging.getLogger(__name__)
 
 MAX_VOICE_SECONDS = 120  # DeepSeek ASR limit per request
+PAYMENT_REQUIRED = 402  # what DeepSeek answers when the balance is used up
+
+
+class OutOfCredits(Exception):
+    """The provider refused a call because the account has no balance left.
+
+    Retrying changes nothing until someone adds credits, so the engine holds its queue
+    instead of treating this as an ordinary failure.
+    """
 
 
 @dataclass
@@ -38,11 +48,31 @@ class Turn:
 
 
 class LLM(Protocol):
+    """Every method raises OutOfCredits when the account has no balance left."""
+
     async def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Turn: ...
+
+    async def classify(self, instructions: str, content: str) -> Turn:
+        """A short, cheap answer in JSON (no tools, no reasoning). Used by the router."""
+        ...
 
     async def read_image(self, image: bytes, instructions: str) -> str: ...
 
     async def transcribe(self, audio: bytes) -> str: ...
+
+
+async def _paid[T](call: Callable[[], Awaitable[T]]) -> T:
+    """Run a provider call, turning "payment required" into OutOfCredits."""
+    try:
+        return await call()
+    except APIStatusError as exc:
+        if exc.status_code == PAYMENT_REQUIRED:
+            raise OutOfCredits(str(exc)) from exc
+        raise
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == PAYMENT_REQUIRED:
+            raise OutOfCredits(str(exc)) from exc
+        raise
 
 
 def _image_mime(data: bytes) -> str:
@@ -101,7 +131,7 @@ class DeepSeek:
         }
         if tools:
             kwargs["tools"] = tools
-        response = await self._client.chat.completions.create(**kwargs)
+        response = await _paid(lambda: self._client.chat.completions.create(**kwargs))
         choice = response.choices[0]
         msg = choice.message
         if choice.finish_reason == "length":
@@ -136,36 +166,68 @@ class DeepSeek:
             completion_tokens=usage.completion_tokens if usage else 0,
         )
 
+    async def classify(self, instructions: str, content: str) -> Turn:
+        """One small JSON answer: no tools, no reasoning. `instructions` must mention JSON."""
+        response = await _paid(
+            lambda: self._client.chat.completions.create(
+                model=self._s.router_model,
+                messages=[
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": content},
+                ],
+                max_tokens=200,
+                response_format={"type": "json_object"},
+                extra_body={"thinking": {"type": "disabled"}},
+            )
+        )
+        text = response.choices[0].message.content or ""
+        usage = response.usage
+        return Turn(
+            content=text.strip(),
+            tool_calls=[],
+            message={"role": "assistant", "content": text},
+            prompt_tokens=usage.prompt_tokens if usage else 0,
+            completion_tokens=usage.completion_tokens if usage else 0,
+        )
+
     async def read_image(self, image: bytes, instructions: str) -> str:
         """Read a receipt photo with the vision model and return its faithful description."""
         data_url = f"data:{_image_mime(image)};base64,{base64.b64encode(image).decode('ascii')}"
-        response = await self._client.chat.completions.create(
-            model=self._s.vision_model,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": instructions},
-                        {"type": "image_url", "image_url": {"url": data_url}},
-                    ],
-                }
-            ],
-            max_tokens=2000,
-            extra_body={"thinking": {"type": "disabled"}},  # pure perception, no reasoning needed
+        response = await _paid(
+            lambda: self._client.chat.completions.create(
+                model=self._s.vision_model,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": instructions},
+                            {"type": "image_url", "image_url": {"url": data_url}},
+                        ],
+                    }
+                ],
+                max_tokens=2000,
+                extra_body={"thinking": {"type": "disabled"}},  # pure perception, no reasoning
+            )
         )
         return (response.choices[0].message.content or "").strip()
 
     async def transcribe(self, audio: bytes) -> str:
         """Speech to text for a Telegram voice note (Ogg Opus)."""
-        if self._stt is not None:
-            result = await self._stt.audio.transcriptions.create(
-                file=("voice.ogg", audio, "audio/ogg"), model=self._s.stt_model, language="pt"
+        if (stt := self._stt) is not None:
+            result = await _paid(
+                lambda: stt.audio.transcriptions.create(
+                    file=("voice.ogg", audio, "audio/ogg"), model=self._s.stt_model, language="pt"
+                )
             )
             return result.text.strip()
-        response = await self._asr_http.post(
-            f"{self._s.llm_base_url.rstrip('/')}/v1/tools/asr",
-            headers={"Authorization": f"Bearer {self._s.deepseek_api_key}"},
-            files={"file": ("voice.ogg", audio, "audio/ogg")},
-        )
-        response.raise_for_status()
-        return str(response.json()["text"]).strip()
+
+        async def deepseek_asr() -> httpx.Response:
+            response = await self._asr_http.post(
+                f"{self._s.llm_base_url.rstrip('/')}/v1/tools/asr",
+                headers={"Authorization": f"Bearer {self._s.deepseek_api_key}"},
+                files={"file": ("voice.ogg", audio, "audio/ogg")},
+            )
+            response.raise_for_status()
+            return response
+
+        return str((await _paid(deepseek_asr)).json()["text"]).strip()

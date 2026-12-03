@@ -9,8 +9,8 @@ from collections.abc import Sequence
 
 from pypdf import PdfReader
 
-from .llm import LLM, MAX_VOICE_SECONDS
-from .models import Attachment, Member
+from .llm import LLM, MAX_VOICE_SECONDS, OutOfCredits
+from .models import Attachment
 from .prompts import VISION_INSTRUCTIONS
 
 log = logging.getLogger(__name__)
@@ -29,8 +29,12 @@ def _pdf_text(data: bytes) -> str:
     return "\n".join(pages).strip()
 
 
-async def perceive(llm: LLM, data: bytes, attachment: Attachment, members: Sequence[Member]) -> str:
-    """Return the receipt reading or transcript for one attachment."""
+async def perceive(llm: LLM, data: bytes, attachment: Attachment, names: Sequence[str]) -> str:
+    """Return the receipt reading or transcript for one attachment.
+
+    `names` are the people of the household, so the reader can recognise them on a receipt.
+    OutOfCredits is not a reading failure: it passes through, and the message waits in the queue.
+    """
     if attachment.kind == "voice":
         if attachment.duration and attachment.duration > MAX_VOICE_SECONDS:
             raise PerceptionError(
@@ -39,6 +43,8 @@ async def perceive(llm: LLM, data: bytes, attachment: Attachment, members: Seque
             )
         try:
             text = await llm.transcribe(data)
+        except OutOfCredits:
+            raise
         except Exception as exc:
             log.exception("transcription failed")
             raise PerceptionError(
@@ -62,9 +68,11 @@ async def perceive(llm: LLM, data: bytes, attachment: Attachment, members: Seque
                 "Envie uma imagem ou uma foto do comprovante."
             )
     else:
-        names = ", ".join(m.name for m in members) or "not given"
+        people = ", ".join(names) or "not given"
         try:
-            text = await llm.read_image(data, VISION_INSTRUCTIONS.format(members=names))
+            text = await llm.read_image(data, VISION_INSTRUCTIONS.format(members=people))
+        except OutOfCredits:
+            raise
         except Exception as exc:
             log.exception("receipt reading failed")
             raise PerceptionError("❌ Não foi possível ler a imagem. Envie novamente.") from exc
