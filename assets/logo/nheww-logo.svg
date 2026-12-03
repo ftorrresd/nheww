@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="556" height="160" viewBox="0 0 556 160" role="img" aria-labelledby="title">
+  <title id="title">nheww</title>
+  <!-- Mark and name side by side, for light backgrounds. The name is drawn, not typed:
+       no font is needed to show it. -->
+  <defs>
+    <clipPath id="x-height"><rect x="300" y="-9.5" width="300" height="119"/></clipPath>
+  </defs>
+  <g transform="scale(0.3125)">
+    <circle cx="256" cy="256" r="256" fill="#20262E"/>
+    <path d="M152 388V124M152 260A104 104 0 0 1 360 260V388" fill="none" stroke="#F7F7F2" stroke-width="64"/>
+    <circle cx="256" cy="344" r="44" fill="#35D49A"/>
+  </g>
+  <g transform="translate(200 49) scale(0.62)" fill="none" stroke="#20262E" stroke-width="19" stroke-miterlimit="6">
+    <path d="M0 109.5V-9.5M0 34A34 34 0 0 1 68 34V109.5"/>
+    <path d="M116 109.5V-58M116 34A34 34 0 0 1 184 34V109.5"/>
+    <path d="M226 50H302A38 50 0 1 0 293.1 82.1"/>
+    <!-- "ww" as one line, the way a ledger's totals rise and fall -->
+    <path clip-path="url(#x-height)" d="M325.4-20L359 100L387 34L415 100L443 0L471 100L499 34L527 100L560.6-20"/>
+  </g>
+</svg>
