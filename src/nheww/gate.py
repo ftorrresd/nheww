@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from .config import DAILY_HOUR, MONTHLY_HOUR, WEEKLY_HOUR, Settings
-from .models import Inbound, User
+from .models import Change, Inbound, User
 from .store import Store, StoreError
 from .text import normalize
 from .tools import execute_destructive
@@ -88,8 +88,12 @@ def help_text(settings: Settings) -> str:
         "horário até quando aguardo: <i>Assunto 12: aguardo sua resposta até 21:40.</i> "
         f"Responda em até {in_minutes(settings.thread_minutes)}, por texto ou tocando em um dos "
         "botões. Quando o assunto termina, aviso que foi resolvido.",
+        f"• Você pode continuar uma conversa: por {in_minutes(settings.thread_minutes)} depois de "
+        "uma resposta minha, ainda a tenho em mente (<i>e em outubro?</i>, <i>foi 54, não "
+        "45</i>). Depois disso, use <b>Responder</b> na mensagem que quer continuar, mesmo "
+        "antiga: a conversa dela vem junto.",
         "• Ao usar <b>Responder</b> em uma mensagem de um assunto em aberto, a mensagem "
-        "continua esse assunto. Em qualquer outra mensagem, abre um novo.",
+        "continua esse assunto.",
         "• Para corrigir um lançamento, informe a correção e o número dele (por exemplo, #12).",
         "• Excluir um lançamento exige a chave de acesso e uma confirmação.",
         "• Aviso os demais usuários de cada lançamento e de cada alteração.",
@@ -117,8 +121,9 @@ class GateTransport(Protocol):
     async def delete_message(self, chat_id: int, message_id: int) -> None: ...
 
 
-# Tells the other users what `user` did: one line per change, in pt-BR.
-Announce = Callable[[User, Sequence[str]], Awaitable[None]]
+# Tells the other users what `user` did, in pt-BR: a line per change, and the card of each
+# entry that was changed.
+Announce = Callable[[User, Sequence[Change]], Awaitable[None]]
 
 
 class Tell(Protocol):
@@ -246,7 +251,7 @@ class Gate:
             return
         log.info("user %s is now active", user.id)
         await self._say(ev.chat_id, f"{welcome(name)}\n\n{help_text(self.settings)}")
-        await self.announce(active, ["Novo usuário cadastrado no nheww."])
+        await self.announce(active, [Change("Novo usuário cadastrado no nheww.")])
 
     # --- destructive operations ------------------------------------------------------------------
 
@@ -294,9 +299,9 @@ class Gate:
                 lines.append(f"❌ Não foi possível executar: {operation['summary']}")
                 await self._audit(thread_id, user, operation, False, str(exc))
             else:
-                lines.append(f"✅ {change}")
+                lines.append(f"✅ {change.line}")
                 changes.append(change)
-                await self._audit(thread_id, user, operation, True, change)
+                await self._audit(thread_id, user, operation, True, change.line)
         # The result is the last word on the operation: the thread ends with it.
         await self.tell(thread_id, ev.chat_id, "\n".join(lines), last=True)
         if changes:

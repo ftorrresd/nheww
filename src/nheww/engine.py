@@ -30,20 +30,20 @@ import contextlib
 import html
 import logging
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
 from .agent import run_agent
 from .config import Settings
 from .gate import Gate
 from .llm import LLM, OutOfCredits
-from .models import Inbound, OutChart, OutFile, OutQuestion, Sender, User
+from .models import Change, Inbound, OutChart, OutFile, OutQuestion, Sender, User
 from .perception import PerceptionError, perceive
 from .prompts import SYSTEM_PROMPT, build_context, said_by_people
 from .router import Router
 from .store import Store
-from .text import split_message, to_telegram_html
+from .text import entry_card, split_message, to_telegram_html, with_cards
 from .tools import RunState, Toolbox
 
 log = logging.getLogger(__name__)
@@ -76,6 +76,10 @@ MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta soli
 # worked on, the signal is sent again a little before that. No message is written for it.
 TYPING_EVERY = 4.0
 TYPING_GRACE = 2.0  # seconds a signal still on its way may hold up the answer
+
+# How much of an earlier conversation is shown as background to a possible follow-up: its last
+# messages. A subject is usually two (the question and the answer).
+EARLIER_MESSAGES = 8
 
 
 # What a person is told about a thread itself. To people a thread is an "assunto", known by its
@@ -177,30 +181,66 @@ class _CutShort(OutOfCredits):
     """Credits ended after the run had saved something: the event is finished, not run again."""
 
 
-def _with_changes(message: str, changes: Sequence[str]) -> str:
+def _with_changes(message: str, changes: Sequence[Change]) -> str:
     if not changes:
         return message
-    done = "\n".join(f"• {html.escape(change)}" for change in changes)
+    done = "\n".join(f"• {html.escape(change.line)}" for change in changes)
     return f"{message}\n\nAções já concluídas:\n{done}"
 
 
-_ENTRY_NUMBER = re.compile(r"#(\d+)\b")
+def told(name: str, changes: Sequence[Change]) -> str:
+    """What the other users read about what `name` did: the name, then one "✅" line per
+    change, in order. A change to an entry is told as what was done and the entry's
+    description, with the entry's card right under it, as it was left: the same lines the
+    person who did it was shown. An entry changed more than once is told once, as what was
+    first done to it ("registrado", for one recorded and then corrected).
 
+        <b>Ana</b>
+        ✅ Lançamento registrado: Almoço no Sabor Mineiro
+        • Pago a: <b>Sabor Mineiro</b>
+        ...
+        • Lançamento: <b>#1</b>
 
-def _with_unreported(reply: str, changes: Sequence[str]) -> str:
-    """Nothing is written to the ledger without the person being told.
-
-    The model is asked to confirm every entry it records or changes, and now and then it does
-    not. A saved change whose entry number the reply never mentions is added to the reply from
-    the record of what was done.
+    A card is set apart from what follows and from a card before it by an empty line.
     """
-    mentioned = set(_ENTRY_NUMBER.findall(reply))
-    missing = [
-        f"✅ {change}"
-        for change in changes
-        if (number := _ENTRY_NUMBER.search(change)) and number.group(1) not in mentioned
-    ]
-    return "\n\n".join(part for part in (reply.strip(), "\n".join(missing)) if part)
+    items: list[tuple[str, dict[str, Any] | None]] = []  # (the line or what was done, the entry)
+    where: dict[int, int] = {}  # entry number -> its place in `items`
+    for change in changes:
+        if change.entry is None:
+            items.append((change.line, None))
+        elif change.entry["id"] in where:
+            place = where[change.entry["id"]]
+            items[place] = (items[place][0], change.entry)
+        else:
+            where[change.entry["id"]] = len(items)
+            items.append((change.done, change.entry))
+    out = f"<b>{html.escape(name)}</b>"
+    carded = False
+    for position, (said, entry) in enumerate(items):
+        if entry is None:
+            block = f"✅ {html.escape(said)}"
+        else:
+            what = html.escape(entry.get("description") or "")
+            head = f"✅ Lançamento {said}: {what}" if what else f"✅ Lançamento {said}"
+            block = f"{head}\n{entry_card(entry)}"
+        out += ("\n\n" if position and (carded or entry is not None) else "\n") + block
+        carded = entry is not None
+    return out
+
+
+# Nothing is written to the ledger without the person being shown it: every entry a run
+# recorded, changed or restored goes into the reply as its card (text.entry_card), whatever the
+# model wrote. When the model wrote nothing at all, one of these lines stands above the cards.
+_SAVED = {
+    "registrado": "✅ Registrei o lançamento.",
+    "atualizado": "✅ Atualizei o lançamento.",
+    "restaurado": "✅ Restaurei o lançamento.",
+}
+_SAVED_SEVERAL = "✅ Salvei os lançamentos."
+
+
+def _saved(entries: Sequence[Mapping[str, Any]]) -> str:
+    return _SAVED[entries[0]["done"]] if len(entries) == 1 else _SAVED_SEVERAL
 
 
 class Engine:
@@ -343,13 +383,13 @@ class Engine:
             self._held = await self.store.job_key(CREDITS) == "out"
         return self._held
 
-    async def announce(self, user: User, changes: Sequence[str]) -> None:
-        """Tell every other user what `user` just did, one line per change. Never raises."""
+    async def announce(self, user: User, changes: Sequence[Change]) -> None:
+        """Tell every other user what `user` just did: a line per change, and each entry as
+        its card (see `told`). Never raises."""
         if not changes:
             return
         try:
-            done = "\n".join(f"✅ {html.escape(change)}" for change in changes)
-            text = f"<b>{html.escape(user.name or '')}</b>\n{done}"
+            text = told(user.name or "", changes)
             for other in await self.store.active_users():
                 if other.id != user.id:
                     await self._say(other.chat_id, text, None)
@@ -622,6 +662,24 @@ class Engine:
         run = RunState(thread_id=thread_id, user=user, input_at=moment)
         toolbox = Toolbox(self.store, self.settings, run, users)
         transcript = await self.store.thread_transcript(thread_id)
+        # What this message may be a follow-up of: the person's subjects settled in the last
+        # few minutes, and the one they replied to. Shown as background, apart from the
+        # conversation being answered: what was said, as that person read it in their own
+        # chat, and the entries it was about.
+        earlier = []
+        if user is not None:
+            for before in await self.store.earlier_threads(thread_id, self.settings.thread_minutes):
+                earlier.append(
+                    {
+                        "at": before["created_at"].astimezone(self.settings.tz),
+                        "unanswered": before["status"] == "expired",
+                        "messages": await self.store.thread_transcript(
+                            before["id"], EARLIER_MESSAGES, chat_id=user.chat_id
+                        ),
+                        "entries": await self.store.thread_entries(before["id"]),
+                    }
+                )
+        said = said_by_people([*(m for before in earlier for m in before["messages"]), *transcript])
         context = build_context(
             now=moment,
             currency=self.settings.currency,
@@ -633,9 +691,10 @@ class Engine:
             transactions=await self.store.thread_transactions(thread_id),
             latest=await self.store.latest_transactions(),
             # What the entries with each known counterparty have been: the most used ones, and
-            # any other that the person named in this thread.
-            counterparties=await self.store.counterparty_habits(said_by_people(transcript)),
+            # any other that the person named in this thread or in the ones it may follow.
+            counterparties=await self.store.counterparty_habits(said),
             hints=hints,
+            earlier=earlier,
         )
 
         async def record(steps: int, prompt: int, completion: int, error: str | None) -> None:
@@ -698,10 +757,15 @@ class Engine:
             # The person's next message answers the authorization, so a question asked in the
             # same run could never be answered: it is not sent.
             run.outbox = [item for item in run.outbox if not isinstance(item, OutQuestion)]
+        cards: list[str] = []
         if result.exhausted:
             text = _with_changes(MSG_EMPTY, run.changes)
         else:
-            text = _with_unreported(result.text, run.changes)
+            # The entries this run saved are shown as their cards, under the first paragraph of
+            # what the model wrote; if it wrote nothing, under a fixed line.
+            entries = list(run.entries.values())
+            cards = [entry_card(entry) for entry in entries]
+            text = result.text if result.text.strip() or not entries else _saved(entries)
         # Is this the end of the thread? Not while nheww waits for the person: for the
         # authorization it is about to ask, for the answer to a question it is about to send,
         # or to one that was already open. Decided before anything is sent, because the last
@@ -717,6 +781,7 @@ class Engine:
             text,
             reply_to,
             model_text=not result.exhausted,
+            cards=cards,
             may_be_silent=result.halted,
             # A request for authorization follows, and it is the message that says until when.
             until=None if run.pending else until,
@@ -838,16 +903,22 @@ class Engine:
         reply_to: int | None,
         *,
         model_text: bool,
+        cards: Sequence[str] = (),
         may_be_silent: bool = False,
         until: datetime | None = None,
         resolves: bool = False,
     ) -> None:
         """Send the answer, then charts and files, then the question (so its buttons come last).
 
+        `cards` are the entries the run saved: they go under the first paragraph of the answer.
+        A question about an entry that the answer does not show (one that is not recorded yet,
+        or one recorded earlier) carries that entry's card above it.
+
         In a person's thread the last message sent now says how the subject stands: with
         `until`, that nheww waits for them until then; with `resolves`, that a subject nheww
         had waited on is resolved (a subject settled at the first answer says nothing). What is
-        stored of each message is what was said, without that line: the model never reads it."""
+        stored of each message is what was said, without cards or that line: the model never
+        reads them."""
         person = run.user is not None
         resolves = resolves and person and await self._spoke(run.thread_id)
         extras = [item for item in run.outbox if isinstance(item, OutChart | OutFile)]
@@ -862,9 +933,9 @@ class Engine:
         sent = 0
         for chat_id in chats:
             await self._settle_typing(chat_id)
-            if text.strip():
+            if text.strip() or cards:
                 body = to_telegram_html(text) if model_text else text
-                body = frame(body, last=not extras and not questions)
+                body = frame(with_cards(body, cards), last=not extras and not questions)
                 for i, part in enumerate(split_message(body)):
                     message_id = await self.transport.send_text(
                         chat_id, part, reply_to=reply_to if i == 0 else None
@@ -889,15 +960,21 @@ class Engine:
             chat_id = run.user.chat_id
             await self._settle_typing(chat_id)
             for number, item in enumerate(questions, start=1):
+                # The question as it is shown, with the card of the entry it is about. That is
+                # also what is kept of the question itself, so that a tapped button rewrites
+                # the message with its card; the conversation the model reads keeps the
+                # question alone.
+                card = await self._question_card(item, shown=run.entries if cards else ())
+                asked = f"{card}\n\n{item.text}" if card else item.text
                 question_id = await self.store.add_question(
-                    run.thread_id, item.transaction_id, item.text, item.options
+                    run.thread_id, item.transaction_id, asked, item.options
                 )
                 buttons = [
                     (option, f"q:{question_id}:{i}") for i, option in enumerate(item.options)
                 ]
                 message_id = await self.transport.send_text(
                     chat_id,
-                    frame(to_telegram_html(item.text), last=number == len(questions)),
+                    frame(to_telegram_html(asked), last=number == len(questions)),
                     reply_to=reply_to if sent == 0 else None,
                     buttons=buttons or None,
                 )
@@ -912,6 +989,17 @@ class Engine:
                 await self._say(
                     chat_id, MSG_EMPTY, reply_to, run.thread_id, shown=frame(MSG_EMPTY, last=True)
                 )
+
+    async def _question_card(self, item: OutQuestion, shown: Collection[int]) -> str | None:
+        """The card that goes above a question: of the entry it is about, unless the answer
+        sent just before already shows that entry (`shown`); or of the entry that cannot be
+        recorded until the question is answered, with what is still missing marked."""
+        if item.transaction_id is not None:
+            if item.transaction_id in shown:
+                return None
+            entry = await self.store.get_transaction(item.transaction_id)
+            return entry_card(entry) if entry is not None else None
+        return entry_card(item.entry) if item.entry is not None else None
 
     # --- small helpers ---------------------------------------------------------------------------
 

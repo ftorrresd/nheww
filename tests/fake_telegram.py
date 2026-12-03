@@ -14,7 +14,7 @@ import time
 
 from aiohttp import web
 
-from tests.helpers import THREAD_NOTICE, unframe
+from tests.helpers import THREAD_NOTICE, uncard, unframe
 
 BOT = {"id": 999, "is_bot": True, "first_name": "nheww", "username": "nheww_bot"}
 GROUP = {"id": -1001, "type": "supergroup", "title": "Casa"}
@@ -62,8 +62,9 @@ class FakeTelegram:
     def sent(self, method: str = "sendMessage", chat: int | None = None, *, notices: bool = False) -> list[dict]:
         """What the bot called, in order, as most tests want to read it: the line about the
         subject at the end of a message ("Assunto 1: aguardo sua resposta até 21:40.",
-        "Assunto 1 resolvido.") is taken out of the text or caption. With `notices` those lines
-        come back as items of their own, where a person reads them; `notices()` has only them."""
+        "Assunto 1 resolvido.") is taken out of the text or caption, and so are the cards of
+        the entries it is about (`cards()` has those). With `notices` the lines come back as
+        items of their own, where a person reads them; `notices()` has only them."""
         field = "text" if method == "sendMessage" else "caption"
         out: list[dict] = []
         for params in self.raw(method, chat):
@@ -71,6 +72,7 @@ class FakeTelegram:
                 out.append(params)
                 continue
             said, line = unframe(params[field])
+            said, _ = uncard(said)
             message = params | {field: said}
             alone = method == "sendMessage" and THREAD_NOTICE.match(said)
             if notices or not alone:
@@ -78,6 +80,10 @@ class FakeTelegram:
             if notices and line:
                 out.append(params | {field: line, "notice": True})
         return out
+
+    def cards(self, chat: int | None = None) -> list[str]:
+        """The cards of entries in the messages sent, in order."""
+        return [card for params in self.raw(chat=chat) for card in uncard(params["text"])[1]]
 
     def notices(self, chat: int | None = None) -> list[dict]:
         """The lines about subjects, and the messages that tell a person that a subject was

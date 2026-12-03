@@ -22,7 +22,7 @@ from nheww.gate import (
     MSG_WRONG_KEY,
 )
 from nheww.models import Attachment, Inbound
-from tests.helpers import ANA, BRUNO, CARLA, KEY, ago, say, use
+from tests.helpers import ANA, BRUNO, CARLA, KEY, ago, card, say, use
 
 LUNCH = {
     "kind": "expense", "amount": 45, "date": "2026-12-01", "description": "Almoço",
@@ -215,7 +215,9 @@ async def test_deleting_an_entry_takes_the_key_and_a_typed_yes(engine, llm, tran
     await engine.handle(text(13, "Sim", sender=ANA))
     assert (await store.get_transaction(1))["status"] == "void"
     assert transport.to(111)[-1] == f"✅ Lançamento #1 excluído: {LUNCH_LINE}"
-    assert transport.to(222)[-1] == f"<b>Ana</b>\n✅ Lançamento #1 excluído: {LUNCH_LINE}"
+    # Bruno is shown what was deleted as its card, like any other change to an entry.
+    lunch = card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Pix", 1, date="01/12/2026")
+    assert transport.raw_to(222)[-1] == f"<b>Ana</b>\n✅ Lançamento excluído: Almoço\n{lunch}"
     assert await db.fetchval("SELECT status FROM authorizations") == "executed"
     assert await db.fetchval("SELECT status FROM threads WHERE id = 2") == "cleared"
     done = await db.fetchrow("SELECT tool, ok, user_id FROM audit_log ORDER BY id DESC LIMIT 1")
@@ -322,8 +324,10 @@ async def test_what_was_saved_in_the_same_turn_is_reported_before_the_authorizat
     llm.queue(use(("record_transaction", uber), DELETE, ("ask_question", {"question": "Tem certeza?", "options": ["Sim", "Não"]})))
     await engine.handle(text(11, "gastei 30 de uber no crédito e apaga o almoço", sender=ANA))
 
+    # The model wrote nothing: the entry is shown all the same, as its card under a fixed line.
     saved, prompt = transport.texts[-2:]
-    assert saved == "✅ Lançamento #2 registrado: Uber — R$ 30,00, crédito, Transporte"
+    assert saved == "✅ Registrei o lançamento."
+    assert transport.cards[-1]["text"] == card("Uber", "R$ 30,00", "Transporte", "Crédito", 2)
     assert prompt.startswith("⚠️ Operação destrutiva solicitada:")
     assert await store.open_questions() == [] and "Tem certeza?" not in transport.texts
 

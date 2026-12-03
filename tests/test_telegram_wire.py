@@ -13,7 +13,7 @@ from nheww.engine import Engine
 from nheww.gate import MSG_AUTH_CONFIRM, MSG_KEY_ACCEPTED, MSG_LOGIN
 from nheww.telegram import TelegramAdapter, TelegramTransport, make_bot
 from tests.fake_telegram import ANA, BOT, BRUNO, GROUP, STRANGER, FakeTelegram, private
-from tests.helpers import KEY, say, use, waiting, wall_clock
+from tests.helpers import KEY, card, say, use, waiting, wall_clock
 
 LUNCH = {
     "kind": "expense", "amount": 45, "date": "2026-12-01", "description": "Almoço",
@@ -105,7 +105,7 @@ async def test_typing_is_telegrams_own_indicator_and_never_a_message(settings, s
         assert order == ["sendChatAction"] * len(signals) + ["sendMessage"] * 2
         # And the two messages are the answer and the notice: no line about typing in any chat.
         written = [message["text"] for message in telegram.raw()]
-        assert written[0].startswith("✅ Registrei o almoço") and written[1].startswith("<b>Ana</b>\n✅ Lançamento #1 registrado")
+        assert written[0].startswith("✅ Registrei o almoço") and written[1].startswith("<b>Ana</b>\n✅ Lançamento registrado: Almoço\n• Pago a: ")
         assert not any("digitando" in text.lower() for text in written)
 
 
@@ -131,11 +131,15 @@ async def test_expense_question_and_button_tap_over_the_wire(settings, store, ll
         }
         assert telegram.sent("sendChatAction")[0] == {"chat_id": "111", "action": "typing"}
         # Bruno is told in his own chat.
-        assert telegram.sent(chat=222)[0]["text"] == "<b>Ana</b>\n✅ Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Restaurantes"
+        assert telegram.raw(chat=222)[0]["text"] == "<b>Ana</b>\n✅ Lançamento registrado: Almoço\n" + card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date="01/12/2026")
         # nheww asked her something, so the subject stays open: the question, the last message,
         # says in a line below it until when nheww waits. The answer above it says nothing.
+        # The answer carries the entry's card, with the payment method still not given.
         first, asked_raw = telegram.raw(chat=111)
-        assert first["text"] == "✅ Gasto registrado com sucesso.\nAlmoço — <b>R$ 45,00</b>, Restaurantes (#1)"
+        assert first["text"] == (
+            "✅ Gasto registrado com sucesso.\nAlmoço — <b>R$ 45,00</b>, Restaurantes (#1)\n\n"
+            + card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date="01/12/2026")
+        )
         said, line = asked_raw["text"].split("\n\n")
         assert said == "Qual foi a forma de pagamento?" and line.startswith("<i>") and line.endswith("</i>")
         [waits] = telegram.notices()
@@ -153,7 +157,17 @@ async def test_expense_question_and_button_tap_over_the_wire(settings, store, ll
         assert (edit["message_id"], edit["text"]) == ("901", "Qual foi a forma de pagamento?\n\n✅ <b>Crédito</b>")
         # The tap continued the same subject, which is now resolved: the answer says so, in a
         # line below it. (The edited question lost its waiting line with its buttons.)
-        assert telegram.raw(chat=111)[-1]["text"] == "✅ Lançamento #1 atualizado.\n\n<i>Assunto 1 resolvido.</i>"
+        assert telegram.raw(chat=111)[-1]["text"] == (
+            "✅ Lançamento #1 atualizado.\n\n"
+            + card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Crédito", 1, date="01/12/2026")
+            + "\n\n<i>Assunto 1 resolvido.</i>"
+        )
+        # Bruno was shown the entry as recorded, and then as changed: the same cards she saw.
+        assert telegram.cards(chat=222) == [
+            card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date="01/12/2026"),
+            card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Crédito", 1, date="01/12/2026"),
+        ]
+        assert telegram.raw(chat=222)[-1]["text"].startswith("<b>Ana</b>\n✅ Lançamento atualizado: Almoço\n• Pago a: ")
         assert [m["text"] for m in telegram.notices()][1:] == ["Assunto 1 resolvido."]
         assert telegram.notices(chat=222) == []  # Bruno hears about the entry, not about her threads
     assert (await store.get_transaction(1))["method"] == "credit_card"

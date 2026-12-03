@@ -83,10 +83,15 @@ async def test_record_defaults_to_the_sender_and_creates_the_category(toolbox, s
     # What was done is kept in plain words, for the reply and for the other users.
     # Who was paid is named, unless the description already says it.
     await call(toolbox, "record_transaction", **BASE | {"amount": 3, "description": "Remédio na DROGASIL"})
-    assert toolbox.run.changes == [
+    assert [change.line for change in toolbox.run.changes] == [
         "Lançamento #1 registrado: Farmácia (Drogasil) — R$ 100,00, Saúde",
         "Lançamento #2 registrado: Farmácia (Drogasil) — R$ 1.234,56, Pix, Saúde",
         "Lançamento #3 registrado: Remédio na DROGASIL — R$ 3,00, Saúde",
+    ]
+    # Each change carries the entry as it was left and what was done to it: the other users
+    # are shown its card (tests/test_cards.py).
+    assert [(change.done, change.entry["id"], change.entry["amount"]) for change in toolbox.run.changes] == [
+        ("registrado", 1, "100.00"), ("registrado", 2, "1234.56"), ("registrado", 3, "3.00"),
     ]
     assert [t["id"] for t in (await call(toolbox, "find_transactions", person="Bruno"))["transactions"]] == [2]
 
@@ -168,7 +173,9 @@ async def test_update_and_restore_change_the_ledger_at_once(toolbox, store):
     # Bringing a deleted entry back destroys nothing, so it needs no authorization.
     await store.set_transaction_status(1, "void")
     assert (await call(toolbox, "restore_transaction", transaction_id=1))["transaction"]["status"] == "confirmed"
-    assert toolbox.run.changes[-1] == "Lançamento #1 restaurado: Farmácia (Drogasil) — R$ 120,50, Farmácia"
+    restored = toolbox.run.changes[-1]
+    assert restored.line == "Lançamento #1 restaurado: Farmácia (Drogasil) — R$ 120,50, Farmácia"
+    assert restored.done == "restaurado" and restored.entry["status"] == "confirmed"
     assert not toolbox.halted and toolbox.run.pending == []
 
 
@@ -205,11 +212,15 @@ async def test_destructive_tools_execute_nothing_and_park_the_request(toolbox, s
 
     # Only the program can carry them out, and it says what it did.
     done = [await execute_destructive(store, operation) for operation in toolbox.run.pending]
-    assert done == [
+    assert [change.line for change in done] == [
         "Lançamento #1 excluído: Farmácia (Drogasil) — R$ 100,00, Saúde",
         "Categoria Remédios incorporada a Saúde (1 lançamentos)",
         "Nota de memória apagada: Farmácia é no débito",
     ]
+    # The deleted entry goes with its change, for the card the other users are shown; what is
+    # not an entry has none.
+    assert done[0].done == "excluído" and done[0].entry["id"] == 1 and done[0].entry["counterparty"] == "Drogasil"
+    assert [change.entry for change in done[1:]] == [None, None]
     assert (await store.get_transaction(1))["status"] == "void"
     assert [c["name"] for c in await store.list_categories()] == ["Saúde"] and await store.list_notes() == []
     # Carried out twice, the second time finds nothing left to destroy.
@@ -325,9 +336,9 @@ async def test_renaming_a_category_and_remembering_are_reported_as_changes(toolb
     await call(toolbox, "record_transaction", **BASE)
     assert (await call(toolbox, "rename_category", category="saude", new_name="Saúde e bem-estar"))["name"] == "Saúde e bem-estar"
     assert (await call(toolbox, "remember", text="Farmácia é no débito"))["note_id"] == 1
-    assert toolbox.run.changes[1:] == [
-        "Categoria saude renomeada para Saúde e bem-estar",
-        "Nota de memória registrada: Farmácia é no débito",
+    assert [(change.line, change.entry) for change in toolbox.run.changes[1:]] == [
+        ("Categoria saude renomeada para Saúde e bem-estar", None),
+        ("Nota de memória registrada: Farmácia é no débito", None),
     ]
 
 

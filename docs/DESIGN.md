@@ -50,14 +50,16 @@ that must always hold are code, and the model is only told that they exist:
 | nheww listens in private chats only | `telegram.py` and again in `gate.py` |
 | Deleting an entry, merging categories and deleting a memory note need the key and then "sim" | `tools.py` (the tools execute nothing) and `gate.py` (the only caller of `execute_destructive`) |
 | The key never reaches the model, the queue or the database | `gate.py` consumes the message and deletes it from the chat |
-| Every message is assigned to one thread before the model runs; the model's context is that thread and nothing else | `router.py`, `engine.py` |
+| Every message is assigned to one thread before the model runs; the model answers that thread and nothing else | `router.py`, `engine.py` |
+| Which earlier subjects the model is shown as background to a possible follow-up: the same person's, settled in the last `NHEWW_THREAD_MINUTES` (three at most), and the one of the message they replied to | `store.earlier_threads`, `engine.py`. Whether the new message follows one of them is the model's decision |
 | A Telegram reply names its thread by itself: the one the answered message belongs to, or a new one | `router.py`, without a model call |
 | One person's events are worked one at a time, in arrival order; different people are served at the same time | `engine.py`, the `inbox` table |
 | A person is told when a thread of theirs is opened, and when it is closed or forgotten | `engine.py`, fixed text: a line in the first and in the last message of the thread |
 | Every entry has a counterparty, which is one row per name, and the model is shown what each one's entries have been | `tools.py` (a required argument), `store.py` (no insert without one, no update that removes it; the name is looked up or created; the history is a query) and the database (`NOT NULL`). Who it is, and which category the entry gets, stay the model's decision |
 | A run that only asks ends at the question, which is the whole message; nothing is recorded in a run that began by asking about it | `agent.py` (the model is not called again) and `tools.py` (`record_transaction` is refused after such a question) |
 | The person sees Telegram's own typing indicator while their message is worked on, and not after the answer; no message is written for it | `engine.py`, a `sendChatAction` signal every 4 seconds for as long as the router, the reading of attachments and the agent run last |
-| Other users are told of every change | `engine.py`, from the record of what the tools did, not from the model's reply |
+| Other users are told of every change, and shown every entry it touched | `engine.py` (`told`), from the record of what the tools did, not from the model's reply |
+| An entry is always shown as the same six lines, to whoever recorded, changed or restored it, to the other users, and when it is asked about | `text.entry_card`, placed by `engine.py`; the model writes around the lines and never the lines |
 | Without credits the queue stops and everyone is told, once | `engine.py`, `scheduler.py` |
 | Reports go out at fixed hours on the household's clock | `scheduler.py`; the model only writes them |
 
@@ -141,7 +143,8 @@ reply → the others are told.**
    the database: the moment the message was sent, the registered people and who is talking,
    existing categories, the known counterparties with what their entries have been (see
    "Counterparties" below), remembered notes, the entries already made in this thread, the
-   five latest entries of the ledger, and the thread's transcript. It then calls tools until
+   five latest entries of the ledger, the subjects this message may be a follow-up of (see
+   "Follow-ups" below), and the thread's transcript. It then calls tools until
    it has an answer (at most `NHEWW_MAX_STEPS`, default 10). A run in which the model asks a
    question before recording or changing anything ends at that question: see "Asking before
    recording" below. From the moment the event is taken off the queue until the run ends, the
@@ -155,27 +158,52 @@ reply → the others are told.**
    2 seconds), because one that reached Telegram after the answer would show "digitando…"
    under it.
 7. **Delivery.** The text answer goes out first, then charts or files, then at most one question
-   with inline buttons. If the model saved a change and its reply does not mention that entry's
-   number, the engine adds the line itself: nothing is written to the ledger without the person
-   being told. The first message of a thread gets a line saying that the thread was opened,
-   and the last message of the run that ends it a line saying that it is closed.
-8. **The others are told.** Every tool that changes something records one line in plain
-   Portuguese ("Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix,
-   Restaurantes"; the counterparty is named in brackets unless the description already has
-   it, as in "Almoço no Sabor Mineiro"). After the run
-   those lines go to every other active user, under the name of who did it. The notice is built
-   from what the tools did, so it does not depend on what the model chose to write.
+   with inline buttons. Every entry the run recorded, changed or restored is put into the
+   answer by the engine as its card (see "The card of an entry" below), whatever the model
+   wrote: nothing is written to the ledger without the person being shown it. The last
+   message says how the subject stands, when there is something to say about it (see "What
+   the person is told about a thread").
+8. **The others are told.** Every tool that changes something records the change
+   (`models.Change`): one line in plain Portuguese ("Lançamento #1 registrado: Almoço (Sabor
+   Mineiro) — R$ 45,00, Pix, Restaurantes"; the counterparty is named in brackets unless the
+   description already has it, as in "Almoço no Sabor Mineiro") and, when it is about an
+   entry, that entry as it was left and what was done to it. After the run every other active
+   user gets one notice, built by `engine.told`: the name of who did it, then each change in
+   order. An entry is shown as its card, the same six lines the person who did it read, under
+   a line that says what was done and the entry's description, which the card does not have:
+
+   ```
+   Ana
+   ✅ Lançamento registrado: Almoço
+   • Pago a: Sabor Mineiro
+   • Valor: R$ 45,00
+   • Data: 01/12/2026
+   • Categoria: Restaurantes
+   • Forma de pagamento: Pix
+   • Lançamento: #1
+   ```
+
+   The same goes for an entry changed, restored or deleted (the deletion's card is what was
+   taken out of the ledger). An entry touched more than once in a run is told once, as what
+   was first done to it and as it was left; several entries are set apart by an empty line.
+   What is not an entry stays a line: "✅ Categoria Lanches renomeada para Padaria", "✅ Nota
+   de memória registrada: ...", "✅ Novo usuário cadastrado no nheww.". The notice is built
+   from what the tools did, so it does not depend on what the model chose to write, and it
+   carries nothing about the other person's subject. The one-line form remains where a line
+   is what fits: the report of a run that failed after saving, the result of an authorized
+   operation shown to who authorized it, and the audit log.
 
 ### Threads
 
-A thread is one subject with one person, and it is the whole of the model's memory.
+A thread is one subject with one person, and it is what the model answers. Nothing else of
+the conversation is kept in mind between messages, except what "Follow-ups" below describes.
 
 | State | Meaning |
 |---|---|
 | `open`, working | An agent run is in progress. |
 | `open`, waiting | nheww asked a question (`ask_question`) or requested an authorization, and waits `NHEWW_THREAD_MINUTES` (10) counted from its last message. |
-| `cleared` | The run ended with nothing pending: the entry was recorded or the request answered, or an authorization was given or refused. Never read again. |
-| `expired` | The person did not come back in time. Its questions and authorization expire with it and the questions' buttons are removed. Never read again. |
+| `cleared` | The run ended with nothing pending: the entry was recorded or the request answered, or an authorization was given or refused. Never continued; read again only as background to a follow-up. |
+| `expired` | The person did not come back in time. Its questions and authorization expire with it and the questions' buttons are removed. Never continued; read again only when the person replies to one of its messages. |
 
 **What the person is told about a thread.** To people a thread is an *assunto*, and they hear
 about it only when it matters to them: when nheww is waiting for them, and when a subject it
@@ -221,14 +249,90 @@ instead is Telegram's "typing…" under nheww's name, kept up for the whole of t
 above).
 
 Clearing a thread the moment its run ends is what lets many subjects be in flight without
-bleeding into each other: three receipts sent in a row are three threads, each run sees one,
-and each question waits on its own. The price is that a later "foi no débito" about a cleared
-thread arrives with no history. Two things cover that: the context always lists the latest
-entries of the ledger, with their numbers, and the prompt tells the model that such a message
-normally means the most recent entry of whoever wrote, and to ask when it is unclear.
+bleeding into each other: three receipts sent in a row are three threads, each run answers
+one, and each question waits on its own. The price would be that "e em outubro?" or "foi no
+débito", sent right after an answer, arrived with no history. "Follow-ups" below is what
+covers that.
 
 `ask_question` is the only way for the model to keep a thread open. A question written only in
-its reply would be answered in a new thread that knows nothing of it, and the prompt says so.
+its reply does not: its answer arrives in a new thread, and the prompt says so.
+
+### Follow-ups
+
+A subject that was fully answered is over, and the next message starts another. People do
+not talk that way: after "quanto gastei com iFood em novembro?" comes "e em outubro?", and
+after "paguei 45 no almoço" comes "foi 54, não 45". So the context of a new thread also
+shows, under a heading of their own and before the conversation being answered, the subjects
+it may be a follow-up of:
+
+| Which | Until when |
+|---|---|
+| The same person's subjects that were settled (`cleared`), the three most recent | `NHEWW_THREAD_MINUTES` (10) after each was settled, counted to the moment the new message arrived |
+| The subject of the message the person answered with Telegram's reply, settled or expired | Always |
+
+`store.earlier_threads` picks them and `engine.py` loads each one: when it began, its last
+eight messages as that person read them in their own chat, and the entries it recorded or
+changed as they are now (`store.thread_entries`: the entries created in the thread, plus the
+ones the audit log shows it updated, deleted or restored). In the context it looks like this:
+
+```
+# Earlier conversations with this person (closed; background only)
+They ended a few minutes ago, or the new message was sent as a reply to one of them. ...
+--- an earlier conversation, begun 2026-12-02 21:30
+[Ana] paguei 45 no almoço no sabor mineiro, pix
+[nheww] ✅ Registrei o almoço, Ana.
+entries it recorded or changed, as they are now:
+  #31 · expense · 45.00 BRL · 2026-12-02 21:30 · "Almoço" · method: pix · ...
+--- end of the earlier conversations
+
+# This conversation (oldest first)
+[Ana] foi 54, não 45
+  ↑ NEW MESSAGE: this is the one you are answering now.
+```
+
+What the program decides is which subjects are shown. Whether the new message follows one of
+them is the model's reading of it, and the prompt says how to read it: a short message that
+only makes sense as a continuation is one, and is answered about the same thing with only
+what it changes; a correction that names no entry is about the entry of the subject it
+follows; a message that stands on its own has nothing to do with them, however recent; and
+none of them is ever answered again.
+
+Choices made here, and why:
+
+- **The thread model stays.** A follow-up is a new thread with background, not the old
+  thread reopened. Reopening would make "Assunto 12 resolvido." untrue, would let a subject
+  grow without end, and would bring back the bleeding between subjects that clearing avoids.
+  Nothing is told to the person about it: they ask, and the answer shows that it was
+  understood.
+- **The entries are listed, because the transcript does not have them.** What is stored of a
+  message is what the model wrote, without the card, so "✅ Registrei o almoço, Ana." says
+  nothing of entry #31. Without the list, "apaga esse" would fall back on the latest entry of
+  the ledger, which may be someone else's by then.
+- **Only one's own subjects, and only one's own chat.** Another person's question is not
+  background, and of a report (one thread, sent to every chat) only the person's own copy is
+  shown.
+- **A subject that expired is shown only when pointed at.** After "nenhum lançamento foi
+  registrado. Quando puder, envie a mensagem novamente.", a late answer sent as a reply to
+  the question brings what had been said, marked as ended without its answer, so the entry
+  can be recorded then, on the day of that conversation. Without the reply it stays out: an
+  unfinished entry in the background of an unrelated message is an invitation to record it.
+- **The time counts from the arrival of the thread's first message.** A follow-up that
+  waited in the queue (no credits, a restart) still gets its background, and every run of
+  that thread gets the same one, also when its own question is answered much later.
+- **What an earlier subject says of time is its own.** Each is shown with the moment it
+  began, and the note above them says that "hoje" or "este mês" in it counts from then: a
+  reply to a month-old answer is read against the month it was given in.
+
+The cost is the size of a short exchange added to the context for ten minutes: about 410
+characters for the heading and its note, some 320 for a question with its answer, and 140
+for each entry listed, next to a system prompt of 20,800 characters and the lists of
+categories and counterparties. A long receipt in an earlier subject is the case that costs
+more: its reading is shown again while the subject is background.
+
+When no subject qualifies, the old cover remains: the context always lists the latest
+entries of the ledger, with their numbers, and the prompt tells the model that a correction
+with nothing to refer to normally means the most recent entry of whoever wrote, and to ask
+when it is unclear.
 
 A thread is not expired while its person still has an event in the queue: after a long hold
 that event may be the answer, and it is routed by the time it was sent.
@@ -362,8 +466,8 @@ marks, or the wording of a system reporting on itself.
 
 nheww is meant to read as an assistant, not as a notification system, and to stay serious.
 The "How you talk" section of the prompt asks for: the first person ("Registrei", "Não
-consegui ler o comprovante"); the person's name now and then; one sentence that carries the
-facts of an entry, with its number, instead of a fixed template; varied openings; at most one
+consegui ler o comprovante"); the person's name now and then; one short sentence that says
+what was done and what it was ("✅ Registrei o almoço, Ana."); varied openings; at most one
 short remark, and only one the context or a tool result supports ("Mantive em Diarista, como
 das outras vezes."); a greeting returned in kind and only when the person greeted; "De nada."
 for thanks. Serious is spelled out as no slang, no jokes, no exclamation marks, no flattery
@@ -371,11 +475,61 @@ and no filler, and it is distinguished from bureaucratic. The fixed messages of 
 the engine (login, help, errors, the expiry of a thread, the hold for credits) are written in
 the same voice, by hand.
 
-Two things keep this from costing accuracy. The confirmation is free in wording but not in
-content: each entry recorded or changed must appear with what it was, who was paid, the
-amount, the method, the category and its number, and the engine still adds a line for any
-saved change whose number the reply does not mention. And the notices to the other users are
-not written by the model at all: they are the record of what the tools did.
+Two things keep this from costing accuracy. The facts of an entry are not the model's to
+write: the program shows them, as the entry's card. And the notices to the other users are not
+written by the model at all: they are the record of what the tools did.
+
+### The card of an entry
+
+Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, the
+person reads it as the same six lines, in the same order:
+
+```
+• Pago a: Sabor Mineiro
+• Valor: R$ 45,00
+• Data: 01/12/2026
+• Categoria: Restaurantes
+• Forma de pagamento: Pix
+• Lançamento: #31
+```
+
+`text.entry_card` builds them from the entry as the store returns it, and `engine.py` puts
+them into the message; the model takes no part. The labels are constants in `text.py`. The
+first one says which way the money went ("Pago a" for an expense, "Recebido de" for an
+income, "Transferido para" for a transfer), so the card also tells the kind of entry, which
+has no line of its own. The date is the day the entry happened (`occurred_on`), always with
+its year; for an entry not recorded yet it is the day the model passed, or the day of the
+message, which is the day the entry will get. The method is named as people name it, with
+the installments ("Crédito em 3x").
+
+| Case | What is shown |
+|---|---|
+| The run recorded, changed or restored entries | One card per entry, each as it is at the end of the run, under the first paragraph of the model's reply; the rest of the reply goes below the cards. With no reply at all, under a fixed line ("✅ Registrei o lançamento.") |
+| An entry recorded without its payment method | The same card, with "Forma de pagamento: não informada"; the question about it follows as a message of its own, without repeating the card |
+| An entry that cannot be recorded yet (who was paid, what it was for or the amount is missing) | The model passes what it already knows in `ask_question(entry=...)`; the card goes above the question, with each missing field "a informar" and "Lançamento: ainda não registrado" |
+| A question about an entry recorded earlier, which the run did not touch | That entry's card above the question |
+| An error, or a run that used up its steps, after saving something | No card: the error message lists what was already done, one line per change, as before |
+| The notices to the other users | The same card, for every entry recorded, changed, restored or deleted, under the name of who did it and a line saying what was done to what ("✅ Lançamento registrado: Almoço"). What is not an entry (a category, a memory note, a new user) stays a line. See "The others are told" above |
+
+The first paragraph above the card and the rest below it is the whole of the model's freedom
+of layout, and it needs no marker in the reply: the model is told that its first paragraph
+stands above the list and anything after it below. It is also told, in the prompt and again
+in the result of every tool that saves an entry, not to repeat what the list shows. If it does
+anyway, the card is still there; and if it says nothing about an entry it saved, the card is
+there too. This replaced an earlier safeguard, a line added by the engine when the reply did
+not mention a saved entry's number.
+
+What is stored of a message is what the model wrote, without the card, like the line about
+the subject: the model never reads cards in its transcript (it gets the entries of the thread
+as data), so it has nothing to imitate. The one exception is the question: what is kept in
+`questions.text` is the question with its card, because a tapped button rewrites that message
+and the card has to stay in it, while `messages.text`, which the transcript is built from,
+keeps the question alone. The router, which reads the pending question, gets it as plain
+text. When a person uses Telegram's reply on a message with a card, the quote carries the card
+as plain text, and "Lançamento: #31" in it is how the model knows which entry is meant.
+
+The tool schema needed one fix for the nested argument: `_schema` inlined a `$ref` only when
+it stood alone, and an optional nested model arrives as a `$ref` next to its description.
 
 ### The tools
 
@@ -386,7 +540,7 @@ not written by the model at all: they are the record of what the tools did.
 | `delete_transaction` | **Destructive.** Requests a soft delete; executed only after key and "sim". |
 | `find_transactions` | Looks up recent entries to correct or show. |
 | `query_ledger` | Runs one read-only SQL query for reports. |
-| `ask_question` | One question, optionally with buttons, to the person being talked to. Keeps the thread open. When it is all the run does, it ends the run. |
+| `ask_question` | One question, optionally with buttons, to the person being talked to. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which is shown above the question as its card. |
 | `send_chart` | Bar, column or line chart as an image. |
 | `send_receipt` | Re-sends the stored receipt of an entry. |
 | `rename_category` | Category housekeeping. |
@@ -864,11 +1018,14 @@ US$0.0023 per run: the prompt is longer (a one-call run is now about 8,000 input
 were one call each. The fifth, eight questions about a two-year demonstration ledger after
 the move to SQLite (one of them an expense), took 219,047 input and 5,219 output tokens for
 eight runs, about US$0.0045 per run: questions about two years of data take two queries and
-often a chart, and the 40 counterparties of a full ledger are in every context.
+often a chart, and the 40 counterparties of a full ledger are in every context. The sixth,
+with the entry cards, took 203,174 input and 4,536 output tokens for eleven runs on an empty
+ledger, about US$0.003 per run: the instructions about the card add a little to every
+prompt, and the confirmations the model writes are shorter.
 
 ## 7. What has been verified, and what has not
 
-Verified here, with 265 automated tests and manual runs:
+Verified here, with 300 automated tests and manual runs:
 
 - Money parsing and formatting, categories, duplicates, soft delete, search (a real SQLite
   file per test).
@@ -931,6 +1088,55 @@ Verified here, with 265 automated tests and manual runs:
   seldom used one listed when the message, a quoted message or the reading of a receipt names
   it as whole words; the list as the model receives it, also past 40 counterparties; the
   planner answering one counterparty's entries from its index alone on a 50,000-row table.
+- **The card of an entry:** always the same six lines; the date the entry happened on, also
+  after it is moved, and the day of the message for one not recorded yet with nothing said
+  about when; the first label by kind of entry;
+  methods named as people name them, with installments; a recorded entry without a method
+  shown as "não informada", a field not known yet as "a informar", an entry not recorded yet
+  as such; names that cannot break the markup. In a run: the card under the first paragraph
+  of the reply and the rest below it; there whatever the model wrote (everything repeated,
+  another subject, nothing at all); one card per entry in the order saved; an entry changed
+  or restored shown as it is now, and one recorded and corrected in the same run shown once;
+  errors and runs out of steps keep their one-line report. For the other users: the name of
+  who did it, what was done to what, and the same card under it, for an entry recorded,
+  changed (by whoever changed it, as it is now), restored and deleted with the key; one
+  notice for everything a run did, each card set apart, an entry recorded and corrected in
+  the run told once, a renamed category or a memory note as a line; the card also when the
+  run failed after saving; names and descriptions that cannot break the markup. For
+  questions: the card above a question about an entry that cannot be
+  recorded yet, kept when a button is tapped, absent from what the model reads; no second
+  card when the answer just above shows the entry; the card of an entry recorded earlier
+  above a question about it; the router reading a pending question as plain text; a quoted
+  card telling the model which entry is meant. **With the real DeepSeek**, eleven messages on
+  an empty ledger on 2 December 2026: in every confirmation the model wrote one short
+  sentence above the card and its remark below, repeating none of the card's values; both
+  questions asked before recording (a dinner with no place, a Pix with no purpose) came with
+  `entry` filled in, and their cards showed "a informar" on the right line; an entry without
+  a method showed "não informada" and was completed by a tap; one message with two entries
+  produced two cards. Five more messages after the date line was added: "anteontem" and
+  "ontem" gave cards dated 30/11 and 01/12, a message with two entries gave two cards with
+  two days, and an entry not recorded yet took the day the person then gave ("foi no dia
+  30/11"), passed by the model in `entry`.
+- **Follow-ups:** a message sent after a settled subject has that subject as background,
+  apart from the conversation it is answered in, with when it began, what was said and the
+  entries it recorded or changed as they are now (also the ones it only changed); the three
+  most recent subjects, oldest first; none after the waiting time, counted from when the
+  message arrived and not from when the queue got to it; the same background for every run
+  of a thread; only the person's own subjects, not one still waiting and not one that
+  expired; a reply to an old answer bringing its subject whatever its age, once; a reply to
+  a report bringing the person's own copy of it; a reply to a question that expired bringing
+  what had been said, marked as left unanswered; a counterparty named only in the earlier
+  question listed for the follow-up. **With the real DeepSeek**, fifteen messages against a
+  copy of the demonstration ledger on 2 December 2026. After "quanto gastei com ifood em
+  novembro?": "e em outubro?" was answered about iFood in October, "e com uber?" about Uber
+  in the same months, "e o segundo maior?" after "qual foi meu maior gasto de novembro?"
+  with the second largest, and "e em setembro?" sent as a reply to the first answer, five
+  subjects later, about iFood in September. After "paguei 45 no almoço no Sabor Mineiro,
+  pix": "foi 54, não 45" and then "e foi no débito" changed that entry, with no number given.
+  A question and a new expense sent in between were handled by themselves. A dinner whose
+  question expired was recorded when "na Pizzaria Bella Napoli" came as a reply to it, with
+  the amount and the method of the first message; and "apaga esse" right after asked for the
+  key to delete that dinner.
 - **Asking before recording:** a run that only asks ends at the question, with one call to
   the model, the question as the only message and nothing in the ledger or in the other
   users' chats; the turns a model would have taken after it (a record on a guess, a remark
@@ -1158,9 +1364,14 @@ Not verified:
   in a line), and the hours of the three reports are constants in `config.py`, not settings.
 - The daily limit of runs is checked when a run starts; with several people served at once it
   can be passed by a run or two.
-- A cleared thread is forgotten. A follow-up about it relies on the list of latest entries and
-  on entry numbers; "aquele gasto de semana passada" needs a search by the model or a number
-  from you.
+- A settled subject is background for ten minutes, and after that only for a reply to one of
+  its messages. Past both, a follow-up relies on the list of latest entries and on entry
+  numbers; "aquele gasto de semana passada" needs a search by the model or a number from
+  you.
+- Whether a message follows an earlier subject is the model's reading. It can take a message
+  that stands on its own for a follow-up, or the other way round; in the live check it did
+  neither in fifteen messages. Only the last three settled subjects are shown, and the last
+  eight messages of each.
 - The router can be wrong. A message taken for a continuation is handled inside that thread; a
   message taken for a new subject leaves its question unanswered until it expires.
 - nheww answers every message from a logged-in person, even a "valeu"; it has no way to stay

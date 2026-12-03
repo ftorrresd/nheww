@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, tzinfo
+from zoneinfo import ZoneInfo
 
 from nheww.llm import ToolCall, Turn
 from nheww.models import Sender, User
@@ -172,6 +173,38 @@ def unframe(text: str) -> tuple[str, str | None]:
     return (text[: line.start()], line.group(1)) if line else (text, None)
 
 
+# The card of an entry: six lines the engine puts into a message, whatever the model wrote
+# (text.entry_card). Like the line about the subject, it is taken out of what most tests read.
+_CARD = re.compile(r"(?:• [^\n]*\n){5}• Lançamento: [^\n]*")
+TEST_TZ = ZoneInfo("America/Sao_Paulo")  # the household's clock in the tests (conftest.py)
+
+
+def uncard(text: str) -> tuple[str, list[str]]:
+    """A message -> (what was said around the cards, the cards in it)."""
+    cards = _CARD.findall(text)
+    if not cards:
+        return text, []
+    said = "\n\n".join(part.strip("\n") for part in _CARD.split(text) if part.strip("\n"))
+    return said, cards
+
+
+def card(party: str, amount: str, category: str, method: str, number: int | None = None, *, label: str = "Pago a", date: str | None = None) -> str:
+    """The card of an entry as the engine writes it. `method` and `party` as shown; "" for one
+    that is still to be given (or, for the method of a recorded entry, not given). `date` as
+    shown ("01/12/2026"); left out, it is today's: the day of a message sent now."""
+    missing = "<i>a informar</i>"
+    paid = f"<b>{method}</b>" if method else ("<i>não informada</i>" if number else missing)
+    day = date or f"{datetime.now(TEST_TZ):%d/%m/%Y}"
+    return "\n".join([
+        f"• {label}: " + (f"<b>{party}</b>" if party else missing),
+        "• Valor: " + (f"<b>{amount}</b>" if amount else missing),
+        f"• Data: <b>{day}</b>",
+        "• Categoria: " + (f"<b>{category}</b>" if category else missing),
+        f"• Forma de pagamento: {paid}",
+        "• Lançamento: " + (f"<b>#{number}</b>" if number else "<i>ainda não registrado</i>"),
+    ])
+
+
 def waiting(thread_id: int) -> re.Pattern:
     """The line that says nheww waits on this subject, whatever the time it gives."""
     return re.compile(rf"\AAssunto {thread_id}: aguardo sua resposta até \d{{1,2}}:\d{{2}}\.\Z")
@@ -185,7 +218,9 @@ class FakeTransport:
     so that line is taken out of the message and kept apart, as a notice:
 
     - `raw` is the messages exactly as they were sent;
-    - `sent` is the messages without the line about their subject;
+    - `sent` is the messages without the line about their subject and without the cards of
+      the entries they are about;
+    - `cards` is those cards, each with the message it came in ("in");
     - `notices` is those lines, each with the message it came in ("in"), and the message that
       tells a person that a subject was forgotten;
     - `everything` is what a person reads from top to bottom: what was said, then the line.
@@ -195,6 +230,7 @@ class FakeTransport:
         self.raw: list[dict] = []
         self.everything: list[dict] = []
         self.sent: list[dict] = []
+        self.cards: list[dict] = []
         self.notices: list[dict] = []
         self.edits: list[tuple[int, str]] = []
         self.cleared: list[int] = []
@@ -208,6 +244,8 @@ class FakeTransport:
         message["id"] = next(self._ids)
         self.raw.append(dict(message))
         message["text"], line = unframe(message["text"] or "")
+        message["text"], cards = uncard(message["text"])
+        self.cards += [{"chat": message["chat"], "text": text, "id": message["id"], "in": message} for text in cards]
         alone = THREAD_NOTICE.match(message["text"]) and "photo" not in message
         (self.notices if alone else self.sent).append(message)
         self.everything.append(message)

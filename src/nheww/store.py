@@ -527,6 +527,19 @@ class Store:
         rows = self.db.rows(_TX_SELECT + " WHERE t.thread_id = ?1 ORDER BY t.id", thread_id)
         return [self._tx(r) for r in rows]
 
+    async def thread_entries(self, thread_id: int) -> list[dict]:
+        """The entries a thread was about, as they are now: the ones recorded in it and the
+        ones it changed, deleted or restored (the audit log knows which)."""
+        rows = self.db.rows(
+            _TX_SELECT + " WHERE t.thread_id = ?1 OR t.id IN ("
+            "SELECT json_extract(args, '$.transaction_id') FROM audit_log"
+            " WHERE thread_id = ?1 AND ok = 1 AND tool IN"
+            " ('update_transaction', 'delete_transaction', 'restore_transaction'))"
+            " ORDER BY t.id",
+            thread_id,
+        )
+        return [self._tx(r) for r in rows]
+
     # --- the queue -------------------------------------------------------------------------------
 
     async def enqueue(
@@ -790,9 +803,13 @@ class Store:
             return None
         return sorted({r["id"] for r in rows if r["id"] is not None})
 
-    async def thread_transcript(self, thread_id: int, limit: int = 30) -> list[dict]:
+    async def thread_transcript(
+        self, thread_id: int, limit: int = 30, *, chat_id: int | None = None
+    ) -> list[dict]:
         """The last messages of a thread, oldest first, with attachments and question details.
-        Notices about the thread itself (opened, closed) are not part of the conversation."""
+        Notices about the thread itself (opened, closed) are not part of the conversation.
+        With `chat_id`, only what was said in that chat: a report is one thread sent to every
+        chat, and one person's copy of it is enough."""
         messages = self.db.rows(
             """
             SELECT * FROM (
@@ -802,12 +819,14 @@ class Store:
                 LEFT JOIN users u ON u.id = msg.user_id
                 LEFT JOIN questions q ON q.message_id = msg.id
                 WHERE msg.thread_id = ?1 AND msg.kind <> 'notice'
+                  AND (?3 IS NULL OR msg.chat_id IS NULL OR msg.chat_id = ?3)
                 ORDER BY msg.id DESC
                 LIMIT ?2
             ) recent ORDER BY id
             """,
             thread_id,
             limit,
+            chat_id,
         )
         attachments = self.db.rows(
             "SELECT a.id, a.message_id, a.kind, a.extracted FROM attachments a"
@@ -821,6 +840,51 @@ class Store:
             dict(m) | {"options": _json(m["options"]), "attachments": by_message.get(m["id"], [])}
             for m in messages
         ]
+
+    async def earlier_threads(self, thread_id: int, minutes: int, limit: int = 3) -> list[dict]:
+        """The subjects a thread may be the follow-up of, oldest first, each with its `id`,
+        its `status` and when it began (`created_at`). They are over, and the model would
+        otherwise know nothing of them:
+
+        - the subject of the message this thread's first message was a Telegram reply to,
+          however old and however it ended (a reply to a message of a waiting subject
+          continues that subject, and never gets here);
+        - the same person's subjects that were settled up to `minutes` before that first
+          message arrived, the `limit` most recent of them. Only settled ones: the person
+          did not point at one that was forgotten for lack of an answer."""
+        thread = self.db.row(
+            "SELECT user_id, chat_id, created_at FROM threads WHERE id = ?1", thread_id
+        )
+        if thread is None or thread["user_id"] is None:
+            return []
+        first = self.db.row(
+            "SELECT payload, received_at FROM inbox WHERE thread_id = ?1 ORDER BY id LIMIT 1",
+            thread_id,
+        )
+        found: dict[int, dict] = {}
+        replied = (first["payload"] or {}).get("reply_to_message_id") if first else None
+        if replied is not None:
+            for row in self.db.rows(
+                "SELECT DISTINCT t.id, t.status, t.created_at FROM messages m"
+                " JOIN threads t ON t.id = m.thread_id"
+                " WHERE m.chat_id = ?1 AND m.tg_message_id = ?2 AND t.id <> ?3"
+                " AND t.status <> 'open'",
+                thread["chat_id"],
+                replied,
+                thread_id,
+            ):
+                found[row["id"]] = dict(row)
+        arrived = first["received_at"] if first else thread["created_at"]
+        for row in self.db.rows(
+            "SELECT id, status, created_at FROM threads WHERE user_id = ?1 AND id < ?2"
+            " AND status = 'cleared' AND closed_at >= ?3 ORDER BY id DESC LIMIT ?4",
+            thread["user_id"],
+            thread_id,
+            arrived - timedelta(minutes=minutes),
+            limit,
+        ):
+            found[row["id"]] = dict(row)
+        return [found[key] for key in sorted(found)]
 
     # --- questions -------------------------------------------------------------------------------
 

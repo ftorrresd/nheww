@@ -8,26 +8,65 @@ recorded. It talks in Brazilian Portuguese.
 
 ```
 Ana:    paguei 45 no almoço, pix
-nheww:  Onde foi o almoço de R$ 45,00, Ana?
+nheww:  • Pago a: a informar
+        • Valor: R$ 45,00
+        • Data: 02/12/2026
+        • Categoria: Restaurantes
+        • Forma de pagamento: Pix
+        • Lançamento: ainda não registrado
+
+        Onde foi o almoço, Ana?
 
         Assunto 1: aguardo sua resposta até 21:40.
 Ana:    no Sabor Mineiro
-nheww:  ✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00 no Pix, em Restaurantes (#1).
+nheww:  ✅ Registrei o almoço, Ana.
+
+        • Pago a: Sabor Mineiro
+        • Valor: R$ 45,00
+        • Data: 02/12/2026
+        • Categoria: Restaurantes
+        • Forma de pagamento: Pix
+        • Lançamento: #1
 
         Assunto 1 resolvido.
 
         (meanwhile, in Bruno's chat)
 nheww:  Ana
-        ✅ Lançamento #1 registrado: Almoço no Sabor Mineiro — R$ 45,00, Pix, Restaurantes
+        ✅ Lançamento registrado: Almoço
+        • Pago a: Sabor Mineiro
+        • Valor: R$ 45,00
+        • Data: 02/12/2026
+        • Categoria: Restaurantes
+        • Forma de pagamento: Pix
+        • Lançamento: #1
 
 Bruno:  pix de 160 pra ronalda
-nheww:  ✅ Anotei o Pix para a Ronalda, Bruno: R$ 160,00, em Diarista (#2). Mantive em
-        Diarista, como das outras vezes.
+nheww:  ✅ Anotei o Pix para a Ronalda, Bruno.
+
+        • Pago a: Ronalda
+        • Valor: R$ 160,00
+        • Data: 02/12/2026
+        • Categoria: Diarista
+        • Forma de pagamento: Pix
+        • Lançamento: #2
+
+        Mantive em Diarista, como das outras vezes.
 ```
 
 Ana did not say where the lunch was. Every entry says who was paid, so nheww asked before
 recording anything. Bruno did not say what his payment was for: Ronalda had been paid before,
 always as the diarista, and nheww filed this one the same way (see "Who was paid" below).
+
+Every entry is shown the same way, as six lines that never change: who was paid (or "Recebido
+de" for money that came in, "Transferido para" for a transfer), the amount, the day it
+happened, the category, the payment method and the entry's number. The day is the one you
+said or the receipt shows; with nothing said, the day you sent the message. The program
+writes those lines, not the model, whenever
+an entry is recorded, changed or restored; what the model writes goes around them, a sentence
+above and, when there is something to add, a remark below. An entry that cannot be recorded
+yet is shown the same way above the question, with what is missing marked "a informar" and
+"ainda não registrado" in place of its number; one recorded without its payment method shows
+"não informada" until you say how it was paid. The other users are shown the same six lines.
 
 nheww talks as an assistant would, not as a system: in the first person, calling you by your
 name now and then, in short natural sentences ("Registrei", "Anotei", "Não consegui ler o
@@ -91,8 +130,11 @@ never sees the key, and a message that is the key never reaches it.
 | Anything else: "oi", "me conta uma piada", "qual é a capital da França?" | Answers in one line that it only looks after the household's finances ("valeu" gets "De nada."). It records nothing, and it does not answer the question |
 
 **Everyone is told.** Whenever someone records, changes, restores or deletes an entry, renames
-or merges a category, or adds or removes a memory note, every other user gets a short notice in
-their own chat, headed by the name of who did it. A new person logging in is announced too.
+or merges a category, or adds or removes a memory note, every other user gets a notice in
+their own chat, headed by the name of who did it. An entry comes as the same six lines its
+author was shown, under a line that says what was done ("✅ Lançamento atualizado: Almoço"),
+as it is after the change; a deleted one, as it was. The rest comes as one line each ("✅
+Categoria Lanches renomeada para Padaria"). A new person logging in is announced too.
 
 **Who was paid.** Every entry has a counterparty: the shop, company or person on the other
 side ("iFood", "Ronalda", "Padaria Pão Quente"). nheww takes it from your message or from the
@@ -114,14 +156,36 @@ too, because the history is just the ledger counted again. When neither your mes
 history says what a payment was for ("pix de 150 pra Ronalda", the first time), nheww asks
 before recording: "Esse Pix de R$ 150,00 para a Ronalda foi referente a quê?".
 
-A question asked before recording is the whole message: nheww sends nothing else with it,
-and nothing is in the ledger until you answer. The other details are asked after recording
-(the payment method, usually), so those entries exist even if you never answer.
+A question asked before recording is the whole message: the entry as far as nheww understood
+it, then the question, and nothing is in the ledger until you answer. The other details are
+asked after recording (the payment method, usually), so those entries exist even if you never
+answer.
 
 **Assuntos.** Each subject is its own thread, an *assunto*: an expense and what follows from
 it, or a question and its answer. Most are settled in one message, and nheww says nothing about
-them. Once it has recorded the entry or answered the request, the subject is over and nheww
-keeps nothing of it in mind; your next message starts a new one.
+them. Once it has recorded the entry or answered the request, the subject is over; your next
+message starts a new one.
+
+**Follow-ups.** A subject that is over is still remembered for a while. For 10 minutes
+(`NHEWW_THREAD_MINUTES`) after an answer, your next messages are read with it in mind, so you
+can go on without repeating yourself:
+
+```
+Ana:    quanto gastei com ifood em novembro?
+nheww:  Em novembro você gastou R$ 1.263,97 no iFood, Ana, em 21 pedidos.
+Ana:    e em outubro?
+nheww:  Em outubro você gastou R$ 1.241,65 no iFood, Ana, em 19 pedidos.
+Ana:    paguei 45 no almoço no Sabor Mineiro, pix
+nheww:  ✅ Registrei o almoço, Ana. (...)
+Ana:    foi 54, não 45
+nheww:  ✅ Corrigi o valor do almoço no Sabor Mineiro, Ana. (...)
+```
+
+nheww keeps your last three subjects in mind that way, and a message that has nothing to do
+with them is read by itself. After the 10 minutes, use Telegram's **Reply** on the message
+you want to go on from, however old: its whole conversation comes along. That also works for
+a question you did not answer in time: reply to it with the answer and the entry is recorded
+then.
 
 A subject stays open only while nheww is waiting for you: for the answer to a question it
 asked, or for the key and the "sim" of a deletion. Then, and only then, the last message it
@@ -137,13 +201,14 @@ registrei permanece." An entry that was already saved stays, and "o #42 foi no p
 it later. When the question came before recording (who was paid, what it was for), there is
 no entry yet, and the message says so: "... não recebi resposta até 21:40 e nenhum lançamento
 foi registrado. Quando puder, envie a mensagem novamente." An answer that comes after that is
-read as a new subject.
+read as a new subject, which knows what you had said only if you send it as a reply to the
+question.
 
 You can have several subjects open at once (three receipts in a row, each with a question
 pending). nheww works out which one a message belongs to. Telegram's **Reply** settles it for
 certain: a reply to any message of an open subject continues it, and a reply to anything else
 (a notice about someone's entry, a report, an old message) starts a new subject about the
-message you replied to.
+message you replied to, with the conversation that message was part of in mind.
 
 **Several people at once.** People are served at the same time: one person's long request does
 not make anyone else wait. Your own messages are worked one after the other, in the order you
@@ -412,7 +477,7 @@ explanations. The ones you may want to change:
 | Variable | Default | |
 |---|---|---|
 | `NHEWW_ACCESS_KEY` | none, required | what people type to log in and to authorize a destructive operation |
-| `NHEWW_THREAD_MINUTES` | `10` | how long nheww waits for an answer before closing the thread |
+| `NHEWW_THREAD_MINUTES` | `10` | how long nheww waits for an answer before closing the thread, and how long a settled subject stays in mind for a follow-up |
 | `NHEWW_AGENT_MODEL` | `deepseek-flash` | currently DeepSeek V4.1 Flash; `deepseek-v4-pro` is stronger and about 4x the price |
 | `NHEWW_REASONING_EFFORT` | `high` | `low` or `off` is faster and cheaper |
 | `NHEWW_CREDIT_RETRY_SECONDS` | `60` | while the model has no credits, how often nheww tries again |

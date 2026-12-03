@@ -288,7 +288,8 @@ async def test_who_was_paid_is_asked_before_the_entry_is_recorded(engine, llm, t
     assert transport.all_to(ANA.telegram_id)[-2:] == [
         "✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00 no Pix, em Restaurantes (#1).", "Assunto 1 resolvido.",
     ]
-    assert transport.to(bruno.chat_id) == ["<b>Ana</b>\n✅ Lançamento #1 registrado: Almoço no Sabor Mineiro — R$ 45,00, Pix, Restaurantes"]
+    assert transport.to(bruno.chat_id) == ["<b>Ana</b>\n✅ Lançamento registrado: Almoço no Sabor Mineiro"]
+    assert [c["text"] for c in transport.cards if c["chat"] == bruno.chat_id] == [c["text"] for c in transport.cards if c["chat"] == ANA.telegram_id][-1:]
 
 
 async def test_a_question_asked_before_recording_ends_the_run_so_nothing_is_recorded_on_a_guess(engine, llm, transport, store, db, ana, bruno):

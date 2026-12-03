@@ -23,6 +23,7 @@ from datetime import datetime
 from .llm import LLM, OutOfCredits
 from .models import Inbound, User
 from .store import Store
+from .text import to_plain
 
 log = logging.getLogger(__name__)
 
@@ -98,7 +99,7 @@ class Router:
 
         listing = "\n".join(
             f'[{t["id"]}] started with: "{(t["subject"] or "(an attachment)")[:300]}"; nheww is '
-            f'waiting for: "{t["question"] or "an authorization"}"'
+            f'waiting for: "{to_plain(t["question"] or "an authorization")}"'
             + (f" (options: {' | '.join(t['options'])})" if t["options"] else "")
             for t in waiting
         )

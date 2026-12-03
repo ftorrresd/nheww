@@ -15,8 +15,9 @@ LUNCH = {
     "category": "Restaurantes", "method": "pix", "counterparty": "Sabor Mineiro",
 }
 UBER = {"kind": "expense", "amount": 30, "date": "2026-12-01", "description": "Uber", "category": "Transporte", "method": "credit_card", "counterparty": "Uber"}
-LUNCH_NOTICE = "<b>Ana</b>\n✅ Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes"
-UBER_NOTICE = "<b>Bruno</b>\n✅ Lançamento #2 registrado: Uber — R$ 30,00, crédito, Transporte"
+# What the other person is told, without the entry's card (the transport keeps the cards apart).
+LUNCH_NOTICE = "<b>Ana</b>\n✅ Lançamento registrado: Almoço"
+UBER_NOTICE = "<b>Bruno</b>\n✅ Lançamento registrado: Uber"
 
 
 def text(message_id: int, body: str, sender=ANA, **extra) -> Inbound:
@@ -69,11 +70,11 @@ async def test_a_failing_event_does_not_stop_the_ones_behind_it(engine, llm, tra
     original = store.thread_transcript
     calls = []
 
-    async def flaky(thread_id, *args):
+    async def flaky(thread_id, *args, **kwargs):
         calls.append(thread_id)
         if len(calls) == 1:
             raise RuntimeError("database hiccup")
-        return await original(thread_id, *args)
+        return await original(thread_id, *args, **kwargs)
 
     monkeypatch.setattr(store, "thread_transcript", flaky)
     llm.queue(say("Certo."))

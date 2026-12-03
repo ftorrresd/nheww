@@ -18,6 +18,7 @@ from aiohttp import web
 
 from nheww.db import Database
 from tests.fake_telegram import FakeTelegram
+from tests.helpers import card
 
 SMOKE_KEY = "chave-smoke-9f3"
 
@@ -112,9 +113,11 @@ async def test_bot_process_handles_a_message_and_stops_cleanly(db, store, ana, t
     log = stderr.decode()
 
     assert process.returncode == 0, log
-    # One message: the answer, settled at once, with nothing about the subject itself.
+    # One message: the answer with the card of the entry under it, settled at once, with
+    # nothing about the subject itself.
     assert [m["text"] for m in telegram.raw()] == [
-        "✅ Gasto registrado com sucesso.\nAlmoço — <b>R$ 45,00</b>, Pix, Restaurantes (#1)",
+        "✅ Gasto registrado com sucesso.\nAlmoço — <b>R$ 45,00</b>, Pix, Restaurantes (#1)\n\n"
+        + card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Pix", 1, date="01/12/2026"),
     ]
     assert [c["command"] for c in telegram.sent("setMyCommands")[0]["commands"]] == ["entrar", "ajuda"]
     [tx] = await store.find_transactions()
@@ -255,7 +258,10 @@ async def test_terminal_chat_process(db, store, deepseek, tmp_path):
     # The subject stayed open for the question, which says until when nheww waits; the answer
     # to the tap says that it is resolved. No message is only about that.
     assert re.search(r"Qual foi a forma de pagamento\?\n\nAssunto 1: aguardo sua resposta até \d{2}:\d{2}\.", screen)
-    assert "✅ Lançamento #1 atualizado.\n\nAssunto 1 resolvido." in screen
+    # Each answer about the entry shows it as its card: first without the payment method, then,
+    # after the tap, with it. In the terminal the card is plain text.
+    assert "✅ Gasto registrado com sucesso (#1).\n\n• Pago a: Sabor Mineiro\n• Valor: R$ 45,00\n• Data: 01/12/2026\n• Categoria: Restaurantes\n• Forma de pagamento: não informada\n• Lançamento: #1" in screen
+    assert "✅ Lançamento #1 atualizado.\n\n• Pago a: Sabor Mineiro\n• Valor: R$ 45,00\n• Data: 01/12/2026\n• Categoria: Restaurantes\n• Forma de pagamento: Crédito\n• Lançamento: #1\n\nAssunto 1 resolvido." in screen
     # (The help, shown at login, has "Assunto 12" as its example: that is not subject 1.)
     assert len(re.findall(r"Assunto 1\b", screen)) == 2 and "<i>" not in screen
     # /r quotes the message it answers, the way Telegram does, so the model knows what
@@ -263,7 +269,9 @@ async def test_terminal_chat_process(db, store, deepseek, tmp_path):
     # subject is settled in one message, which says nothing about it.
     assert "✅ Lançamento #1 atualizado: observação incluída." in screen and "Assunto 2" not in screen
     said_to_the_model = [m["content"] for request in deepseek.requests for m in request["messages"] if isinstance(m.get("content"), str)]
-    assert any('[Ana] foi presente da mãe\n  in reply to this quoted message: """✅ Gasto registrado com sucesso (#1)."""' in content for content in said_to_the_model)
+    # The quote is the message as she read it, card included: the entry's number is in it.
+    quote = '[Ana] foi presente da mãe\n  in reply to this quoted message: """✅ Gasto registrado com sucesso (#1).\n\n• Pago a: Sabor Mineiro\n'
+    assert any(quote in content and "• Lançamento: #1" in content for content in said_to_the_model)
     assert SMOKE_KEY not in screen.lower()  # nheww never repeats the key, however it was typed
     assert "Ana> " in screen  # the prompt uses the name she gave
     assert screen.count("O acesso é restrito") == 2 and "nheww → pessoa 2" in screen

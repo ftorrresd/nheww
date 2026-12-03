@@ -134,7 +134,8 @@ async def test_a_subject_that_waits_says_until_when_and_its_continuation_says_it
     # nheww asked something: the question, the last message, says until when it waits, and that
     # time is the one the thread is given. The confirmation above it says nothing.
     confirmation, question = transport.raw
-    assert confirmation["text"] == "✅ Gasto registrado com sucesso (#1)."
+    assert confirmation["text"].startswith("✅ Gasto registrado com sucesso (#1).\n\n• Pago a: ")
+    assert "Assunto" not in confirmation["text"]
     until = await until_of(db, settings, 1)
     assert question["text"] == f"Pix ou cartão?\n\n<i>Assunto 1: aguardo sua resposta até {until}.</i>" and question["buttons"]
     assert notices(transport) == [f"Assunto 1: aguardo sua resposta até {until}."]
@@ -145,7 +146,8 @@ async def test_a_subject_that_waits_says_until_when_and_its_continuation_says_it
     llm.route('{"thread": 1}')
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "pix"})), say("✅ Lançamento #1 atualizado."))
     await engine.handle(text(11, "pix"))
-    assert transport.raw[-1]["text"] == "✅ Lançamento #1 atualizado.\n\n<i>Assunto 1 resolvido.</i>"
+    last = transport.raw[-1]["text"]
+    assert last.startswith("✅ Lançamento #1 atualizado.\n\n• Pago a: ") and last.endswith("\n\n<i>Assunto 1 resolvido.</i>")
     assert notices(transport)[1:] == ["Assunto 1 resolvido."]
     assert "[nheww] ✅ Gasto registrado com sucesso (#1)." in llm.last_context and "Assunto" not in llm.last_context
 

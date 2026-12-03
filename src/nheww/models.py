@@ -97,6 +97,10 @@ class OutQuestion:
     text: str
     options: list[str]
     transaction_id: int | None
+    # What is known so far of an entry that cannot be recorded until this question is answered
+    # (kind, amount, counterparty, category, method, currency: whichever are known). It is
+    # shown above the question as the entry's card, with the missing fields marked.
+    entry: dict[str, Any] | None = None
 
 
 @dataclass
@@ -113,3 +117,24 @@ class OutFile:
 
 
 OutItem = OutQuestion | OutChart | OutFile
+
+
+# --- what was saved, as people are told of it ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Change:
+    """One thing that was saved, in pt-BR.
+
+    `line` says it whole in one line ("Lançamento #1 registrado: Almoço (Sabor Mineiro) —
+    R$ 45,00, Pix, Restaurantes"): for the person who did it, when it has to be reported in a
+    line (a run that failed, the result of an authorized operation), and for the audit log.
+
+    When the change is to an entry, `entry` is that entry as it was left and `done` what was
+    done to it ("registrado", "atualizado", "restaurado", "excluído"): the other users are
+    shown its card.
+    """
+
+    line: str
+    entry: dict[str, Any] | None = None
+    done: str = ""

@@ -28,7 +28,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 from .charts import ChartError, render_chart
 from .config import Settings
 from .db import QueryRejected
-from .models import OutChart, OutFile, OutItem, OutQuestion, User
+from .models import Change, OutChart, OutFile, OutItem, OutQuestion, User
 from .prompts import LEDGER_SCHEMA
 from .store import Store, StoreError
 from .text import METHOD_NAMES, fmt_money, normalize, parse_amount
@@ -190,6 +190,20 @@ class QueryLedger(_Args):
     sql: str = Field(description="A single SELECT (or WITH ... SELECT) in SQLite SQL.")
 
 
+class EntrySoFar(_Args):
+    """What is already known of an entry that cannot be recorded yet. Leave out what is not \
+known."""
+
+    kind: Kind | None = None
+    amount: Amount | None = None
+    date: dt.date | None = Field(
+        None, description="The day it happened, YYYY-MM-DD, only when it is not the message's."
+    )
+    counterparty: str | None = Field(None, max_length=80, description="Who was paid, or who paid.")
+    category: str | None = Field(None, max_length=60)
+    method: Method | None = None
+
+
 class AskQuestion(_Args):
     """Asks the person a question and keeps this conversation open for the answer. It is the \
 only way to wait for an answer: without it the conversation closes when your turn ends. At most \
@@ -203,7 +217,16 @@ the person gets: put in it everything they need to answer."""
         max_length=8,
         description="Possible answers, in Portuguese; they become buttons.",
     )
-    transaction_id: int | None = Field(None, description="The entry the question is about.")
+    transaction_id: int | None = Field(
+        None, description="The recorded entry the question is about."
+    )
+    entry: EntrySoFar | None = Field(
+        None,
+        description="Whenever the question is about an entry you cannot record yet (who was "
+        "paid, what it was for or the amount is missing): what you already know of it. The "
+        "system shows it above the question as the entry's list, with what is missing marked "
+        "as still to be given.",
+    )
 
 
 class ChartSeries(_Args):
@@ -280,9 +303,13 @@ class RunState:
     # timestamp of every entry this run records, and their default for when they happened.
     input_at: dt.datetime
     outbox: list[OutItem] = field(default_factory=list)
-    # Plain-language record of what was saved (pt-BR): added to the reply when the model leaves
-    # something out, shown when the run fails, and sent to the other users.
-    changes: list[str] = field(default_factory=list)
+    # What was saved, in order (pt-BR): shown to the person when the run fails, as lines, and
+    # sent to the other users, the entries as their cards.
+    changes: list[Change] = field(default_factory=list)
+    # The entries this run recorded, changed or restored, by number, each as it is now and with
+    # what was done to it ("done"). Their cards go into the reply, whatever the model writes:
+    # nothing is written to the ledger without the person being shown it.
+    entries: dict[int, dict[str, Any]] = field(default_factory=dict)
     # Destructive operations the model asked for. Nothing in here has been executed.
     pending: list[dict[str, Any]] = field(default_factory=list)
     # A lookup (find_transactions, query_ledger) returned something: the run may have an answer
@@ -303,12 +330,14 @@ def _schema(model: type[BaseModel]) -> dict[str, Any]:
             return [clean(item) for item in node]
         if not isinstance(node, dict):
             return node
-        if "$ref" in node:
-            return clean(defs[node["$ref"].rsplit("/", 1)[-1]])
         if "anyOf" in node:
             variants = [v for v in node["anyOf"] if v != {"type": "null"}]
             if len(variants) == 1:
                 node = {**{k: v for k, v in node.items() if k != "anyOf"}, **variants[0]}
+        if "$ref" in node:
+            # The definition, with what the field says about itself (its description) on top.
+            definition = defs[node["$ref"].rsplit("/", 1)[-1]]
+            node = {**definition, **{k: v for k, v in node.items() if k != "$ref"}}
         cleaned = {}
         for key, value in node.items():
             if key == "properties":  # keys here are field names, not schema keywords
@@ -340,6 +369,13 @@ _TOOLS: dict[str, type[_Args]] = {
 # The tools that destroy something. The model can only request them; see the module docstring.
 DESTRUCTIVE = ("delete_transaction", "merge_categories", "forget")
 
+# Said to the model with every entry it saves, at the moment it is about to write its reply.
+SHOWN = (
+    "The system shows this entry to the person under the first paragraph of your reply, as a "
+    "list: who was paid or who paid, amount, date, category, payment method, number. Do not "
+    "write those values or the number again."
+)
+
 
 def describe_entry(tx: dict) -> str:
     """One entry in plain words (pt-BR): what, with whom, how much, how, in which category.
@@ -356,7 +392,13 @@ def describe_entry(tx: dict) -> str:
     return f"{what} — {', '.join(parts)}"
 
 
-async def execute_destructive(store: Store, operation: dict[str, Any]) -> str:
+def entry_change(done: str, tx: dict) -> Change:
+    """What was done to an entry ("registrado", "atualizado", "restaurado", "excluído"), with
+    the entry as it was left."""
+    return Change(f"Lançamento #{tx['id']} {done}: {describe_entry(tx)}", tx, done)
+
+
+async def execute_destructive(store: Store, operation: dict[str, Any]) -> Change:
     """Carry out one authorized destructive operation and say, in pt-BR, what was done.
 
     Only the gate calls this, after the access key and the typed confirmation. Raises
@@ -368,10 +410,10 @@ async def execute_destructive(store: Store, operation: dict[str, Any]) -> str:
         if current is None or current["status"] != "confirmed":
             raise StoreError(f"Entry #{args['transaction_id']} is no longer there.")
         await store.set_transaction_status(args["transaction_id"], "void")
-        return f"Lançamento #{current['id']} excluído: {describe_entry(current)}"
+        return entry_change("excluído", current)
     if tool == "merge_categories":
         result = await store.merge_categories(args["source"], args["target"])
-        return (
+        return Change(
             f"Categoria {result['removed']} incorporada a {result['into']} "
             f"({result['moved']} lançamentos)"
         )
@@ -379,7 +421,7 @@ async def execute_destructive(store: Store, operation: dict[str, Any]) -> str:
         note = await store.get_note(args["note_id"])
         if note is None or not await store.delete_note(args["note_id"]):
             raise StoreError(f"Note {args['note_id']} is no longer there.")
-        return f"Nota de memória apagada: {note['text']}"
+        return Change(f"Nota de memória apagada: {note['text']}")
     raise StoreError(f"{tool} is not a destructive operation.")
 
 
@@ -550,7 +592,10 @@ class Toolbox:
         return dt.datetime.combine(day or base.date(), clock, tzinfo=base.tzinfo)
 
     def _log_change(self, done: str, tx: dict) -> None:
-        self.run.changes.append(f"Lançamento #{tx['id']} {done}: {describe_entry(tx)}")
+        self.run.changes.append(entry_change(done, tx))
+        # An entry recorded and then corrected in the same run is, to the person, recorded.
+        first = self.run.entries.get(tx["id"], {}).get("done", done)
+        self.run.entries[tx["id"]] = tx | {"done": first}
 
     # --- handlers --------------------------------------------------------------------------------
 
@@ -601,7 +646,13 @@ class Toolbox:
                 created_by=self.run.user.id if self.run.user else None,
             )
         self._log_change("registrado", tx)
-        return {"ok": True, "transaction": tx, "category": category, "category_created": created}
+        return {
+            "ok": True,
+            "transaction": tx,
+            "category": category,
+            "category_created": created,
+            "shown": SHOWN,
+        }
 
     async def _update_transaction(self, a: UpdateTransaction) -> dict:
         given = {k: getattr(a, k) for k in a.model_fields_set if getattr(a, k) is not None}
@@ -632,14 +683,14 @@ class Toolbox:
         if tx is None:
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
         self._log_change("atualizado", tx)
-        return {"ok": True, "transaction": tx}
+        return {"ok": True, "transaction": tx, "shown": SHOWN}
 
     async def _restore_transaction(self, a: RestoreTransaction) -> dict:
         tx = await self.store.set_transaction_status(a.transaction_id, "confirmed")
         if tx is None:
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
         self._log_change("restaurado", tx)
-        return {"ok": True, "transaction": tx}
+        return {"ok": True, "transaction": tx, "shown": SHOWN}
 
     async def _find_transactions(self, a: FindTransactions) -> dict:
         person = self._person(a.person) if a.person else None
@@ -675,7 +726,12 @@ class Toolbox:
             and await self.store.get_transaction(a.transaction_id) is None
         ):
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
-        self.run.outbox.append(OutQuestion(a.question, list(a.options), a.transaction_id))
+        entry = None
+        if a.entry is not None and a.transaction_id is None:
+            # With nothing said about when, an entry gets the day its message was sent.
+            day = a.entry.date or self.run.input_at.date()
+            entry = a.entry.model_dump() | {"currency": self.settings.currency, "date": day}
+        self.run.outbox.append(OutQuestion(a.question, list(a.options), a.transaction_id, entry))
         self.run.asked_first = not self.run.changes and a.transaction_id is None
         return {
             "ok": True,
@@ -713,11 +769,11 @@ class Toolbox:
 
     async def _rename_category(self, a: RenameCategory) -> dict:
         result = await self.store.rename_category(a.category, a.new_name, a.description)
-        self.run.changes.append(f"Categoria {a.category} renomeada para {result['name']}")
+        self.run.changes.append(Change(f"Categoria {a.category} renomeada para {result['name']}"))
         return {"ok": True, **result}
 
     async def _remember(self, a: Remember) -> dict:
         user_id = self.run.user.id if self.run.user else None
         note_id = await self.store.add_note(a.text, user_id)
-        self.run.changes.append(f"Nota de memória registrada: {a.text}")
+        self.run.changes.append(Change(f"Nota de memória registrada: {a.text}"))
         return {"ok": True, "note_id": note_id}

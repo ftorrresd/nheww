@@ -12,7 +12,8 @@ from zoneinfo import ZoneInfo
 
 from nheww.engine import MSG_EMPTY, MSG_ERROR, MSG_LIMIT
 from nheww.models import Attachment, Inbound
-from tests.helpers import ANA, BRUNO, ago, say, use, wall_clock
+from nheww.prompts import EARLIER_HEADING
+from tests.helpers import ANA, BRUNO, ago, card, say, use, wall_clock
 
 LUNCH = {
     "kind": "expense", "amount": 45, "date": "2026-12-01", "description": "Almoço no Sabor Mineiro",
@@ -140,26 +141,33 @@ async def test_a_typing_signal_on_its_way_reaches_telegram_before_the_answer(eng
     assert log == ["typing sent", "typing arrived", "answer"]
 
 
-async def test_a_saved_entry_the_reply_does_not_mention_is_reported_anyway(engine, llm, transport, ana):
+async def test_a_saved_entry_the_reply_does_not_mention_is_shown_anyway(engine, llm, transport, ana):
+    # Nothing is written to the ledger without the person being shown it: the entry's card is
+    # put into the reply by the engine, whatever the model wrote (test_cards.py has the rest).
     salary = {"kind": "income", "amount": 3200, "description": "Salário", "category": "Salário", "counterparty": "Empresa X"}
     llm.queue(use(("record_transaction", salary)), say("Aguardo o valor do mercado."))
     await engine.handle(text(10, "recebi 3200 de salário da Empresa X"))
-    assert transport.texts == ["Aguardo o valor do mercado.\n\n✅ Lançamento #1 registrado: Salário (Empresa X) — R$ 3.200,00, Salário"]
+    assert transport.texts == ["Aguardo o valor do mercado."]
+    assert [c["text"] for c in transport.cards] == [card("Empresa X", "R$ 3.200,00", "Salário", "", 1, label="Recebido de", date="02/12/2026")]
 
 
-async def test_a_cleared_thread_is_out_of_memory_but_its_entry_can_still_be_corrected(engine, llm, transport, store, db, ana):
+async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_always_be_corrected(engine, llm, transport, store, db, ana):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Gasto registrado com sucesso (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço"))
 
     llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54})), say("✅ Lançamento #1 atualizado."))
     await engine.handle(text(11, "foi 54, não 45"))
 
-    # A new thread: the model does not see the earlier conversation...
+    # A new thread. The subject settled a moment ago is shown to the model as background, apart
+    # from the conversation it is answering, which holds the new message alone
+    # (test_followups.py has the rules)...
     assert await db.fetchval("SELECT count(*) FROM threads") == 2
     context = llm.last_context
-    assert "paguei 45 no almoço" not in context
+    background, conversation = context.split("# This conversation (oldest first)\n")
+    assert EARLIER_HEADING in background and "[Ana] paguei 45 no almoço\n[nheww] ✅ Gasto registrado com sucesso (#1)." in background
+    assert conversation == "[Ana] foi 54, não 45\n  ↑ NEW MESSAGE: this is the one you are answering now."
     assert "# Entries made in this conversation\n(none)" in context
-    # ...but the tail of the ledger tells it which entry "foi 54" is about.
+    # ...and the tail of the ledger tells it which entry "foi 54" is about.
     assert (
         "# Latest entries of the ledger (most recent first, from any conversation)\n"
         '#1 · expense · 45.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: pix'
@@ -167,6 +175,14 @@ async def test_a_cleared_thread_is_out_of_memory_but_its_entry_can_still_be_corr
     assert (await store.get_transaction(1))["amount"] == "54.00"
     # A reply that names the entry is left exactly as the model wrote it.
     assert transport.texts[-1] == "✅ Lançamento #1 atualizado."
+
+    # Later the conversations are out of memory, and the ledger still says which entry it is.
+    await db.execute("UPDATE threads SET closed_at = ?1", ago(minutes=11))
+    llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "debit_card"})), say("✅ Lançamento #1 atualizado."))
+    await engine.handle(text(12, "na verdade foi no débito"))
+    context = llm.last_context
+    assert EARLIER_HEADING not in context and "paguei 45 no almoço" not in context and "foi 54" not in context
+    assert '#1 · expense · 54.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: pix' in context
 
 
 async def test_question_with_buttons_then_tap_completes_the_transaction(engine, llm, transport, store, db, ana, bruno):
@@ -442,7 +458,9 @@ async def test_model_failure_reports_what_was_already_saved(engine, llm, transpo
     saved = "Lançamento #1 registrado: Almoço no Sabor Mineiro — R$ 45,00, Restaurantes"
     [message] = transport.to(111)
     assert message.startswith(MSG_ERROR) and f"Ações já concluídas:\n• {saved}" in message
-    assert transport.to(222) == [f"<b>Ana</b>\n✅ {saved}"]  # saved is saved: Bruno is told too
+    # Saved is saved: Bruno is told too, as of any other entry.
+    lunch = card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date="01/12/2026")
+    assert transport.raw_to(222) == [f"<b>Ana</b>\n✅ Lançamento registrado: Almoço no Sabor Mineiro\n{lunch}"]
     assert len(await store.find_transactions()) == 1
     assert "deepseek is down" in await db.fetchval("SELECT error FROM runs")
     assert await db.fetchval("SELECT status FROM threads") == "cleared"
@@ -487,12 +505,17 @@ async def test_report_with_query_and_chart(engine, llm, transport, store, ana, b
 async def test_the_other_users_are_told_of_every_entry_and_change(engine, llm, transport, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Gasto registrado com sucesso (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço, pix"))
-    assert transport.to(222) == ["<b>Ana</b>\n✅ Lançamento #1 registrado: Almoço no Sabor Mineiro — R$ 45,00, Pix, Restaurantes"]
+    # Bruno reads who did it, what was done, and the entry as the same card Ana was shown
+    # (tests/test_cards.py has the notice in full).
+    lunch = card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Pix", 1, date="01/12/2026")
+    assert transport.raw_to(222) == [f"<b>Ana</b>\n✅ Lançamento registrado: Almoço no Sabor Mineiro\n{lunch}"]
+    assert transport.to(222) == ["<b>Ana</b>\n✅ Lançamento registrado: Almoço no Sabor Mineiro"]
     assert transport.to(111) == ["✅ Gasto registrado com sucesso (#1)."]  # the author is not told twice
 
     llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54})), say("✅ Lançamento #1 atualizado."))
     await engine.handle(text(20, "o almoço #1 foi 54", sender=BRUNO))
-    assert transport.to(111)[-1] == "<b>Bruno</b>\n✅ Lançamento #1 atualizado: Almoço no Sabor Mineiro — R$ 54,00, Pix, Restaurantes"
+    lunch = card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Pix", 1, date="01/12/2026")
+    assert transport.raw_to(111)[-1] == f"<b>Bruno</b>\n✅ Lançamento atualizado: Almoço no Sabor Mineiro\n{lunch}"
 
     # A question changes nothing, so nobody else hears of it.
     llm.queue(say("Total de gastos: R$ 54,00."))
