@@ -5,6 +5,7 @@ import { Field } from "./field";
 import { InstallSection } from "./install";
 import type { Kept } from "./kept";
 import { NotifySection } from "./notifications";
+import { ThemeSection } from "./theme-button";
 import { Title } from "./title";
 
 const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
@@ -21,6 +22,7 @@ export function Account({ unsent, kept }: { unsent: () => Promise<number>; kept:
       </a>
       <Title>Sua conta</Title>
       <NotifySection kept={kept} />
+      <ThemeSection />
       <DeviceList unsent={unsent} />
       <InstallSection />
       <Password />
