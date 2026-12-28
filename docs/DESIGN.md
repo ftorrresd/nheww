@@ -24,7 +24,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 |---|---|---|
 | Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone, and **until #9 nheww is not in the conversa**: people write to each other there, live, and nheww neither reads it nor answers. |
 | HTTP | Starlette on uvicorn, inside `nheww run` | Two small packages (most of what they need was already here), on the same event loop as the queue and the scheduler, so a live feed is one more coroutine. uvicorn knows how to take a client's address from a proxy that is trusted. |
-| The web app | TypeScript and Preact, bundled by esbuild into static files | Five files, 60 KB in all, fonts included. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
+| The web app | TypeScript and Preact, bundled by esbuild into static files | A page, a script, a style sheet, a font and a mark, some 70 KB in all, which a service worker keeps on the device (section 2, "The app on a device"), and the icons. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
@@ -190,13 +190,17 @@ losing it, it asks again from the last number it has, so nothing is missed or re
 - The browser's `EventSource` is not used: it does not say why a connection was refused, and stops
   trying for good after an error from a proxy.
 
-**Sending.** The device makes a key for each message, shows the message at once and keeps it in the
-browser's storage until the program has it. Messages go one at a time, in order, until each is
+**Sending.** The device makes a key for each message, shows the message at once and keeps it in
+its storage until the program has it. Messages go one at a time, in order, until each is
 accepted; the key makes sending one again harmless. Its place is the one the program gives it, so
 everyone sees one order. One the program will never accept goes back to the text field.
 
 **Reading.** How far a person has read is kept on each device, not on the server: read on the phone,
 a message is still unread on the computer. #38 needs it on the server and can move it there.
+
+**Without a connection** the conversa shows the last 50 messages the device had, and says "Sem
+conexão" where the names of the casa are otherwise. When the connection is back it is opened anew,
+not continued, so there is never a hole between what was kept and what is new.
 
 **The scroll** (`web/src/scroll.ts`) has one rule. At the end, new messages are followed; anywhere
 else the first message on the screen stays where it is, whatever changes around it: a page of older
@@ -229,6 +233,75 @@ place of the original (`reply_to`) and nothing of its text.
 **The keyboard** of an Android phone makes the page smaller (`interactive-widget`). An iPhone lays it
 over the page, so the conversa takes the size of what is left (`web/src/screen.ts`). That was tried
 only with a simulated keyboard, not on an iPhone.
+
+### The app on a device
+
+The app installs on the Home Screen (`web/manifest.json`; the icons come from `assets/logo` with
+`make icons`) and opens without internet. Three pieces do it.
+
+**The service worker** (`web/worker/sw.ts`, served as `/sw.js`) keeps the files the app is made of:
+the page and what it asks for, all of one version. It answers for `/` and `/assets/` and leaves every
+other request alone, so no answer of `/api/` is kept by it or comes from it. Those also carry
+`no-store`.
+
+**How one version replaces another.** The files' names carry their content's hash, and `/sw.js`
+carries a hash of them all and of the headers the program sends with the page (`web/app.py`), so
+any change makes it a different file. The browser asks the server for it, never the service worker
+nor its cache, each time the app opens. The app also asks when it comes back to the screen and when
+the live feed is made again, which is what a deploy looks like from a phone. Then:
+
+1. The new service worker fetches its files. If one is missing, or the page is already of yet another
+   version, it gives up, removes what it had fetched, and the old version stays, whole. The browser
+   tries again the next time.
+2. With everything there it takes over at once. It asks no permission of the open page, which may be
+   the very thing that is broken. **The next opening shows the new version, whatever the old page does.**
+   The files of the version before stay one round longer, for a page that was still loading.
+3. A page that is open goes on as it is. It reloads by itself (`web/src/update.ts`) if nobody has
+   touched it since it opened, or when it leaves the screen, and never with text in a field. So a page
+   that is always on the screen and in use stays on the old version until it is hidden or closed.
+
+Going back to an earlier version is the same path: it is only another file. An older app also opens
+storage that a newer one changed, as long as changes to it only add (`VERSION` in `kept.ts`).
+
+**When something goes wrong.**
+
+- *The app is broken, or shows nothing.* Deploy a version that works, or the previous one. The phones
+  take it when the app is opened, and show it at the latest the opening after, with nobody clearing
+  anything.
+- *The service worker itself is broken.* The same, because the browser fetches `/sw.js` around it. If
+  the cause is not known, set `WORKER` in `web/build.mjs` to `"none"` and deploy: `worker/none.ts` does
+  nothing but remove the files the others kept. The app then comes from the server at every opening,
+  and does not open without internet. Put `"sw"` back to have that again.
+- *Never remove `/sw.js`.* A phone that finds it missing (404, or the guard's 401) keeps the old
+  service worker, and the old app, for good. For the same reason a version from before #14 must not be
+  deployed again.
+
+**What is stored** (`web/src/kept.ts`) is in one database of the browser (IndexedDB): the last 50
+messages, those not sent, the one being written, and how far the person has read. localStorage, used
+before, holds only text and a few megabytes; this holds files as they are. Pictures and audio that wait
+(#12, #13) go with their message in `Waiting`, and the copies of the records (#18) in a store of
+their own. The installed app asks the browser not to throw it away when the device is full.
+
+- **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
+  end in the same place, the first 401 or the button "Sair": `forget` empties every store, also those
+  a later version made. Every write checks, in the same transaction, that the login it belongs to is
+  still there, so another tab, or a message arriving late, puts nothing back.
+- **Someone else's is never shown.** When a person logs in and the storage is another one's, it is
+  emptied before anything is read.
+- **The program is asked first.** At opening the app asks who is logged in, and only without an answer
+  (no connection, an error, 4 seconds) does it show what it kept. A disconnected device that has a
+  connection shows nothing. One without it shows what it kept until it gets one: nothing can reach it
+  before that.
+- With messages not sent, "Sair" says how many would be lost, and asks. Logging out needs a
+  connection: without one the device would stay valid on the server.
+- It is as protected as the phone is: the browser does not encrypt it on its own.
+
+**Installing.** Chromium tells the page when it can be installed, and the app offers it, once, above
+the messages. An iPhone tells nothing, so in Safari, and only there and while it is not installed, the
+app explains the steps. "Agora não" puts it away, and it stays under the person's name. The installed
+app on an iPhone does not share Safari's storage: the person logs in again.
+
+**In dev mode** there is no service worker, so a reload shows what `make web` just built.
 
 ### Long documents
 
@@ -1133,6 +1206,12 @@ Verified here, with the automated tests and manual runs:
   device. In Chromium, at phone and computer size, light and dark: the pages by keyboard, their
   accessibility (axe-core), nothing loaded from elsewhere, and still being logged in after the
   browser closed and the server restarted.
+- The app on a device, in Chromium with real builds of it (`test_installed.py`): opening without
+  internet; a message written then, sent once; nothing of `/api/` through the service worker; an empty
+  storage after logging out, being disconnected while offline and a password reset, in every tab;
+  one version after another with the app open, closed and in the middle of writing, one that does not
+  install, one that does not start, going back, and the way out of a broken service worker. **Not
+  verified:** any of it on a real iPhone or Android phone, and Safari's own service worker.
 - Replying, over HTTP and in Chromium: the slide with simulated touches, and that scrolling, selecting
   text and the edge of the screen come before it; the mouse and the keyboard; the quote read from the
   original as it is now, also through a reload and when the original is thousands of messages back.
