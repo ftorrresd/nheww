@@ -41,10 +41,12 @@ class Casa:
         self.phones: list[httpx.AsyncClient] = []
         self.llm = None  # without a model nheww stays out of everything that does not call it
         self.beat = 15.0  # seconds between two signs of life of a live feed
+        self.pace = 0.0  # seconds between two of its events about reading and writing alone
+        self.clock = lambda: self.now
         self.work = 2  # a cheap hash: the real one is slow on purpose
 
     async def start(self) -> None:
-        self.db = Database(self.path, "America/Sao_Paulo", clock=lambda: self.now)
+        self.db = Database(self.path, "America/Sao_Paulo", clock=lambda: self.clock())
         await self.db.connect()
         await self.db.initialize()
         self.store = Store(self.db)
@@ -54,7 +56,7 @@ class Casa:
         self.files = KeptFiles(settings.files, self.store)
         await self.files.start()
         self.engine = Engine(settings, self.store, self.llm, StoredConversa(self.store), self.files)
-        self.app = create_app(self.identity, self.store, self.engine.receive, self.files, trusted_proxies=self.proxies, beat=self.beat, dev=self.dev, **more)
+        self.app = create_app(self.identity, self.store, self.engine.receive, self.files, trusted_proxies=self.proxies, beat=self.beat, pace=self.pace, dev=self.dev, **more)
 
     async def restart(self) -> None:
         await self.engine.stop(0)

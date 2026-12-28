@@ -214,6 +214,7 @@ async def test_logging_out_says_what_was_not_sent_and_leaves_nothing_for_the_nex
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     assert await on_the_device(page) == "[]"
     await page.context.unroute("**/api/conversa")
+    casa.pass_time(seconds=10)  # Ana is not seen writing any more
     await page.get_by_label("Login").fill("Bruno")
     await page.get_by_label("Senha").fill(PASSWORD)
     await page.get_by_role("button", name="Entrar").click()

@@ -22,7 +22,7 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from ..models import MAX_CATEGORY, MAX_COUNTERPARTY, MAX_DESCRIPTION
+from ..models import MAX_CATEGORY, MAX_COUNTERPARTY, MAX_DESCRIPTION, Activity
 from ..tools import Method
 
 
@@ -295,9 +295,38 @@ class Around(Page, Newer):
     """An item with the ones before and after it."""
 
 
+Reached = Annotated[int, Field(strict=True, ge=0, le=10**15)]
+
+
+class Reach(Wire):
+    """What a device has of the conversa, and what of it was on its screen: the places of the
+    last ones."""
+
+    delivered: Reached
+    read: Reached
+
+
+class PersonReach(Reach):
+    """The same of a person: the furthest of all the devices they ever had."""
+
+    person: int
+
+
 class Opening(Page):
     people: list[Person]
+    reached: list[PersonReach]  # nobody who never had any of it
     at: int  # the number of the latest change: the live feed goes on from it
+
+
+class Doing(Wire):
+    """What a person is doing in the conversa at this moment, and nothing of what they write. A
+    device says it again while it goes on."""
+
+    what: Activity
+
+
+class PersonDoing(Doing):
+    person: int
 
 
 class News(Piece):
@@ -307,6 +336,8 @@ class News(Piece):
 
     at: int
     working: bool  # nheww is working on somebody's message at this moment
+    doing: list[PersonDoing]  # the others, at this moment
+    reached: list[PersonReach]  # as in Opening
     ledger: int  # higher after every change to the ledger, whether the conversa shows it or not
     today: str  # "2026-12-01", in the casa
 

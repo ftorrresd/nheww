@@ -7,7 +7,7 @@
 // - Pictures and documents that wait to be sent are in `Waiting`, with their message. So is audio (#13).
 // - The copies of the casa's records (#18) get a store of their own in STORES, with VERSION one higher.
 // Nothing else is needed for them to go when the person logs out: `forget` empties every store.
-import type { Painel, Person, Piece } from "./api-types";
+import type { Painel, Person, PersonReach, Piece } from "./api-types";
 
 /** A picture or a document that is ready to be sent (picture.ts). */
 export interface Chosen {
@@ -60,7 +60,7 @@ interface Owner {
 // a later one left (`open`).
 const VERSION = 2;
 const STORES: Record<string, IDBObjectStoreParameters> = {
-  kept: {}, // "owner", "last", "painel", "draft", "reply", "read" and "installRefused"
+  kept: {}, // "owner", "last", "painel", "draft", "reply", "read", "reached" and "installRefused"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
   taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
 };
@@ -182,6 +182,8 @@ export class Kept {
   waiting: Waiting[] = [];
   taps: Tap[] = [];
   last: Last | null = null;
+  /** How far everyone had the conversa when the device was last connected. */
+  reached: PersonReach[] = [];
   painel: KeptPainel | null = null;
   private noInstall = false;
   private answered: number | null = null;
@@ -241,6 +243,7 @@ export class Kept {
     get("draft", (draft) => (this.text = draft));
     get("reply", (reply) => (this.answered = reply));
     get("read", (read) => (this.place = read));
+    get("reached", (reached) => (this.reached = reached));
     get("installRefused", (refused) => (this.noInstall = refused));
     const waiting = stores.objectStore("waiting").getAll();
     waiting.onsuccess = () => {
@@ -283,6 +286,10 @@ export class Kept {
     this.put("last", last);
   }
 
+  keepReached(reached: PersonReach[]) {
+    this.put("reached", reached);
+  }
+
   keepPainel(painel: KeptPainel) {
     this.put("painel", { ...painel, version: PAINEL });
   }
@@ -316,7 +323,8 @@ export class Kept {
     this.put("installRefused", refused);
   }
 
-  /** The place of the last message that was read; null on a device that never showed any. */
+  /** The place of the last message the person read, here or on another device; null on a device
+   * that never showed any. */
   get read(): number | null {
     return this.place;
   }

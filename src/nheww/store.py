@@ -14,16 +14,17 @@ import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import suppress
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
 from decimal import ROUND_HALF_UP, Decimal
+from math import inf
 from typing import Any, NamedTuple
 
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
-from .models import Device, Inbound, User
+from .models import Activity, Device, Inbound, User
 from .text import entry_card, normalize, shortened, to_plain
 
 # The shape of a transaction everywhere outside this module (tool results, prompts). The two
@@ -143,19 +144,51 @@ class Queued(NamedTuple):
 _IN_LIST = "IN (SELECT value FROM json_each(?{n}))"
 
 
+# A device says again and again that its person is writing (EVERY in web/src/doing.ts): one that
+# stopped, or lost its connection, is not writing any more after this long.
+STILL_AT_IT = timedelta(seconds=6)
+
+
 class News:
     """Tells whoever waits that something happened. It may be told for nothing, and never says
     what: look again."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], datetime]) -> None:
+        self._clock = clock
         self._next = asyncio.Event()
         # Whose messages nheww is working on at this moment. Only in memory: it is true for as
         # long as the program is at it.
         self.at_work: set[int] = set()
+        # What each person is doing in the conversa, and until when that is believed. The same.
+        self._doing: dict[int, tuple[Activity, datetime]] = {}
 
     def working(self, person: int, on: bool) -> None:
         (self.at_work.add if on else self.at_work.discard)(person)
         self.tell()
+
+    def does(self, person: int, what: Activity) -> None:
+        """A person's device says so, now."""
+        was = self.doing().get(person)
+        self._doing[person] = what, self._clock() + STILL_AT_IT
+        if was != what:
+            self.tell()
+
+    def stopped(self, person: int) -> None:
+        """What they were writing is there."""
+        if self._doing.pop(person, None):
+            self.tell()
+
+    def doing(self) -> dict[int, Activity]:
+        """What each person is doing at this moment."""
+        now = self._clock()
+        self._doing = {who: (what, end) for who, (what, end) in self._doing.items() if end > now}
+        return {who: what for who, (what, _) in self._doing.items()}
+
+    def next_end(self) -> float:
+        """The seconds until somebody of `doing` has stopped, if they say nothing more. It is not
+        told: look again then."""
+        now = self._clock()
+        return min(((end - now).total_seconds() for _, end in self._doing.values()), default=inf)
 
     def tell(self) -> None:
         self._next.set()
@@ -178,7 +211,7 @@ class Store:
         # check and the insert are separate calls from the tools, with the model in between.)
         self.recording = asyncio.Lock()
         # Of the conversa, at every number its sequence gives out, and of the ledger.
-        self.news = News()
+        self.news = News(db.clock)
         db.on_ledger.append(self.news.tell)
 
     def _local(self, moment: datetime) -> str:
@@ -1277,6 +1310,28 @@ class Store:
     async def conversa_end(self) -> int:
         """The number of the latest change; 0 when nothing was ever said."""
         return self.db.value("SELECT COALESCE(max(changed), 0) FROM messages")
+
+    async def reach(self, user_id: int, *, delivered: int, read: int) -> None:
+        """One of a person's devices has the conversa up to a place, and showed it up to another.
+        Neither goes back: another device may have been further."""
+        end = self.db.value("SELECT COALESCE(max(id), 0) FROM messages")
+        read = min(read, end)
+        delivered = max(min(delivered, end), read)
+        if self.db.run(
+            "UPDATE users SET delivered = max(delivered, ?2), read = max(read, ?3)"
+            " WHERE id = ?1 AND (delivered < ?2 OR read < ?3)",
+            user_id,
+            delivered,
+            read,
+        ):
+            self.news.tell()
+
+    async def reached(self) -> list[dict]:
+        """How far each person has the conversa: whoever ever had some of it."""
+        rows = self.db.rows(
+            "SELECT id AS person, delivered, read FROM users WHERE delivered > 0 ORDER BY id"
+        )
+        return [dict(row) for row in rows]
 
     async def _items(self, which: str, *args: Any) -> list[dict]:
         """Items of the conversa. `which`: a condition on messages `m`, and their order.

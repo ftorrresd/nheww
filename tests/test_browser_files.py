@@ -97,7 +97,7 @@ async def test_pictures_and_a_pdf_chosen_together_are_one_message_with_its_note(
     await field(page).fill("mercado de ontem")
     await send(page)
     await expect(tray(page)).to_have_count(0)
-    await expect(page.locator("progress, .time svg")).to_have_count(0)
+    await expect(page.locator("progress, .time [aria-label='Esperando para enviar']")).to_have_count(0)
     [item] = (await bruno.get("/api/conversa")).json()["items"]
     assert item["text"] == "mercado de ontem"
     assert [(f["kind"], f["name"], f["width"]) for f in item["files"]] == [("image", None, 700), ("pdf", "fatura.pdf", None)]
@@ -179,7 +179,7 @@ async def test_what_was_sent_without_a_connection_survives_closing_the_app_and_a
 
     await page.route("**/api/conversa", lambda route: lose_the_first(route) if route.request.method == "POST" else route.continue_())
     await page.context.set_offline(False)
-    await expect(page.locator("progress, .time svg")).to_have_count(0, timeout=15_000)
+    await expect(page.locator("progress, .time [aria-label='Esperando para enviar']")).to_have_count(0, timeout=15_000)
     items = (await bruno.get("/api/conversa")).json()["items"]
     assert [len(item["files"]) for item in items] == [2] and len(on_disk(casa)) == 2
 
@@ -206,7 +206,7 @@ async def test_how_much_was_sent_is_shown_and_a_file_that_arrived_is_not_sent_ag
     await expect(bar).to_be_visible()
     await until(page, "document.querySelector('progress')?.value > 0.3")
     held.set()
-    await expect(page.locator("progress, .time svg")).to_have_count(0, timeout=10_000)
+    await expect(page.locator("progress, .time [aria-label='Esperando para enviar']")).to_have_count(0, timeout=10_000)
     assert uploads == 3 and len(on_disk(casa)) == 2
 
 
@@ -229,7 +229,7 @@ async def test_a_file_the_program_no_longer_has_is_sent_again_with_its_message(c
     await choose(page, file("a.jpg", receipt()))
     await expect(tray(page)).to_have_count(1)
     await send(page)
-    await expect(page.locator("progress, .time svg")).to_have_count(0, timeout=10_000)
+    await expect(page.locator("progress, .time [aria-label='Esperando para enviar']")).to_have_count(0, timeout=10_000)
     assert tries == 2 and len(on_disk(casa)) == 1
     [item] = await casa.store.conversa()
     assert item["files"][0]["kept"]
@@ -314,7 +314,7 @@ async def test_only_the_latest_pictures_that_were_sent_stay_in_memory(casa, new_
         await expect(tray(page)).to_have_count(4)
         await send(page)
         await expect(page.locator(".message .picture")).to_have_count(4 * (n + 1))
-        await expect(page.locator("progress, .time svg")).to_have_count(0, timeout=10_000)
+        await expect(page.locator("progress, .time [aria-label='Esperando para enviar']")).to_have_count(0, timeout=10_000)
     pictures = page.locator(".message .picture img")
     await expect(pictures.first).to_have_attribute("src", re.compile("^/api/files/"))
     from_here = await pictures.evaluate_all("all => all.map(e => e.src.startsWith('blob:'))")

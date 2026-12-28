@@ -6,6 +6,7 @@ import { EntryDetails, Exclusion } from "./entry";
 import { withLinks } from "./links";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
 import { type Brief, brief, shorten, titleOf, withFiles } from "./quote";
+import { Ticks } from "./ticks";
 
 const clock = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const date = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long" });
@@ -221,10 +222,8 @@ function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
           {progress !== undefined && (
             <progress value={progress} aria-label="Enviando" title="Enviando" />
           )}
-          {place === undefined && progress === undefined && (
-            <svg role="img" aria-label="Esperando para enviar" viewBox="0 0 14 14">
-              <path d="M7 1.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 7 1.2zM7 4v3.2l2 1.2" />
-            </svg>
+          {mine && progress === undefined && (
+            <Ticks tick={place === undefined ? "waiting" : chat.tick(place)} />
           )}
         </span>
         {item?.question && <Answers {...{ chat, item }} question={item.question} />}

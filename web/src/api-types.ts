@@ -52,6 +52,10 @@ export interface Discard {
   place: number;
 }
 
+export interface Doing {
+  what: "writing";
+}
+
 export interface Entry {
   number: number;
   kind: "expense" | "income" | "transfer";
@@ -170,6 +174,8 @@ export interface News {
   quoted: Array<Item>;
   at: number;
   working: boolean;
+  doing: Array<PersonDoing>;
+  reached: Array<PersonReach>;
   ledger: number;
   today: string;
 }
@@ -179,6 +185,7 @@ export interface Opening {
   quoted: Array<Item>;
   before: number | null;
   people: Array<Person>;
+  reached: Array<PersonReach>;
   at: number;
 }
 
@@ -238,6 +245,17 @@ export interface Person {
   name: string;
 }
 
+export interface PersonDoing {
+  what: "writing";
+  person: number;
+}
+
+export interface PersonReach {
+  delivered: number;
+  read: number;
+  person: number;
+}
+
 export interface Piece {
   items: Array<Item>;
   quoted: Array<Item>;
@@ -253,6 +271,11 @@ export interface Question {
   waits: boolean;
   answer: string | null;
   by: string | null;
+}
+
+export interface Reach {
+  delivered: number;
+  read: number;
 }
 
 export interface Seen {

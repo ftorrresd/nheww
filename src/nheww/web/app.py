@@ -41,12 +41,14 @@ def create_app(
     *,
     trusted_proxies: str = "",
     beat: float = conversa.BEAT,
+    pace: float = conversa.PACE,
     static: Path = STATIC,
     dev: DevMode | None = None,
 ) -> Starlette:
     """`receive` is given what people write (Engine.receive); `kept` has the files they send. `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
     who the client is (X-Forwarded-For) and whether it came over HTTPS (X-Forwarded-Proto). From
-    anyone else those headers mean nothing. `beat`: see conversa.py; the tests shorten it.
+    anyone else those headers mean nothing. `beat` and `pace`: see conversa.py; the tests
+    change them.
 
     `dev`: dev mode (nheww/dev.py), over plain HTTP. Its logins are known to all, so it answers only
     to a browser that calls this computer localhost: not through a proxy, nor on another name that
@@ -55,7 +57,7 @@ def create_app(
         raise ValueError("dev mode cannot be behind a proxy")
     cookie = DEV_ONLY if dev else HTTPS_ONLY
     own_name = [Middleware(TrustedHostMiddleware, allowed_hosts=DEV_HOSTS)] if dev else []
-    feeds = conversa.Feeds(identity, store, beat)
+    feeds = conversa.Feeds(identity, store, beat, pace)
     files = _files(static, dev)
     open_to_all = {("POST", "/api/login")}
     open_to_all |= {(method, route.path) for route in files for method in ("GET", "HEAD")}

@@ -47,7 +47,12 @@ The conversa works like the chats you know: your messages on the right, everyone
 and new ones appear by themselves. On a computer Enter sends and Shift+Enter breaks the line; on a
 phone the button sends. Without a connection you can go on writing: a message with a small clock is
 waiting, and goes by itself when the connection is back, also if you closed the app meanwhile: open
-it again. Without internet the app opens with the last messages and says "Sem conexão". "Mensagens não lidas" marks where you stopped reading on that device.
+it again. Without internet the app opens with the last messages and says "Sem conexão". "Mensagens não lidas" marks where you stopped reading, on any of your devices.
+
+The marks on your own messages say what became of them: a clock while it waits, one tick when nheww
+has it, two when it reached the other person's phone or computer, and two in bold blue when it was on their
+screen. With more people, two ticks mean all of them. While you are the only one who uses the app
+there is only ever one. When someone is writing, the top says "Ana está digitando…". Nobody sees what you write until you send it.
 
 To reply to one message, slide it to the right, or on a computer press the arrow that appears beside
 it. With the keyboard, Shift+Tab from the text field reaches the arrow of the last message, and the
@@ -95,7 +100,7 @@ where you left it. Without internet it shows the last figures seen and when they
 is for it: money that was spent or received, corrections, and questions about the ledger. A recorded
 entry appears as a line; tap it for the date, the person and the number. If nheww is not sure
 that money changed hands, it asks. If it is not sure that it was spoken to, it stays quiet, and
-"@nheww" calls it. While it works on a message, the top of the conversa says "nheww está digitando…".
+"@nheww" calls it. While it works on a message, the top of the conversa says "nheww está digitando…" too.
 
 **Everyone sees everything.** There is one conversa, so what someone records, changes or restores
 is there for all, with who did it. A category renamed or something nheww was asked to remember is

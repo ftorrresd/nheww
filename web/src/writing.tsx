@@ -102,7 +102,12 @@ export function Writing({ chat, field, onWrite }: Props) {
             aria-describedby={error ? "writing-error" : quoted ? "replying" : undefined}
             placeholder={chosen.length ? "Legenda" : "Mensagem"}
             value={text}
-            onInput={(event) => put(event.currentTarget.value)}
+            onInput={(event) => {
+              put(event.currentTarget.value);
+              if (event.currentTarget.value.trim() && chat.connected) {
+                chat.mineDoing.tells("writing");
+              }
+            }}
             onKeyDown={key}
           />
           <Attach chat={chat} camera={!text} onProblem={setError} />
