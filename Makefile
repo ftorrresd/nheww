@@ -10,7 +10,7 @@ REMOTE = DOCKER_HOST=ssh://$(SERVER) $(PROD)
 SQL = run --rm --no-deps --entrypoint python nheww -m sqlite3
 
 .DEFAULT_GOAL := help
-.PHONY: help up down wipe logs test test-docker examples lint fmt sql \
+.PHONY: help run login web types browser prod-login up down wipe logs test test-docker examples lint fmt sql \
         deploy prod-status prod-logs prod-stop prod-sql backup backup-pull need-server
 
 help: ## Show this list
@@ -18,10 +18,29 @@ help: ## Show this list
 
 # ---- local ----------------------------------------------------------------------------------
 
+run: web ## Run the app on this machine, without Docker: http://localhost:8000
+	uv run nheww run
+
+login: ## Create a login or reset its password: make login NAME=Ana (nheww may be running)
+	@test -n "$(NAME)" || { echo "Usage: make login NAME=Ana"; exit 1; }
+	uv run nheww login "$(NAME)"
+
+web: web/node_modules/.package-lock.json ## Build the web app into the files nheww serves
+	cd web && npm run -s build
+
+web/node_modules/.package-lock.json: web/package-lock.json
+	cd web && npm ci --no-audit --no-fund
+
+types: ## Write the web app's types again from src/nheww/web/wire.py
+	uv run python scripts/api_types.py
+
+browser: ## Download the browser of the browser tests (once)
+	uv run playwright install --only-shell chromium
+
 up: ## Start nheww (with .env); its database is data/nheww.db
 	@mkdir -p data
 	docker compose up -d --build --remove-orphans
-	@echo "Running. 'make logs' to watch, 'make down' to stop."
+	@echo "Running at http://localhost:8000. 'make logs' to watch, 'make down' to stop."
 
 down: ## Stop nheww (the database is kept)
 	docker compose down --remove-orphans
@@ -33,7 +52,7 @@ wipe: ## Stop nheww and delete the local database (backups in data/backups are k
 logs: ## Follow the local logs
 	docker compose logs -f nheww
 
-test: ## Run the tests on this machine (needs uv; each test makes its own database)
+test: web browser ## Run every test on this machine, over HTTP and in a browser (needs uv and Node)
 	uv run pytest -q
 
 test-docker: ## Run lint + tests entirely inside Docker
@@ -42,9 +61,11 @@ test-docker: ## Run lint + tests entirely inside Docker
 examples: ## Try the examples on the real model (spends DeepSeek credits; needs .env)
 	uv run python -m tests.examples $(ARGS)
 
-lint: ## Check code style and common mistakes
-	uv run ruff check src tests
+lint: web/node_modules/.package-lock.json ## Check code style and common mistakes
+	uv run ruff check src tests scripts
 	uv run ruff format --check src
+	uv run python scripts/api_types.py --check
+	cd web && npm run -s check
 
 fmt: ## Format the code
 	uv run ruff format src
@@ -71,6 +92,10 @@ prod-logs: need-server ## Follow the production logs
 
 prod-stop: need-server ## Stop nheww in production (its database volume is kept)
 	$(REMOTE) down
+
+prod-login: need-server ## Create a login on the server or reset its password: NAME=Ana
+	@test -n "$(NAME)" || { echo "Usage: make prod-login NAME=Ana SERVER=user@your-server"; exit 1; }
+	$(REMOTE) exec nheww nheww login "$(NAME)"
 
 prod-sql: need-server ## Open a SQL prompt on the production database
 	$(REMOTE) exec nheww python -m sqlite3 /data/nheww.db

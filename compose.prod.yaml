@@ -1,4 +1,5 @@
-# Production: nheww, with its database in a volume. No open ports: nothing calls in yet.
+# Production: nheww, with its database in a volume. No open ports: the app listens on port 8000
+# inside the container only, until a proxy with HTTPS is in front of it (#16).
 #
 # Run it from your laptop against the server's Docker, over SSH:
 #   make deploy SERVER=user@your-server
@@ -40,6 +41,8 @@ services:
     env_file: .env.prod
     environment:
       NHEWW_DATABASE: /data/nheww.db
+      NHEWW_HOST: 0.0.0.0
+      NHEWW_PORT: "8000"
     mem_limit: 512m
     stop_grace_period: 20s
     volumes:

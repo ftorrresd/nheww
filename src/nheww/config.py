@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     # --- secrets ---
     deepseek_api_key: str = Field("", alias="DEEPSEEK_API_KEY")
 
+    # --- the app's address ---
+    # Where the program listens, for HTTP. By default only this computer reaches it.
+    host: str = Field("127.0.0.1", alias="NHEWW_HOST")
+    port: int = Field(8000, ge=0, le=65535, alias="NHEWW_PORT")  # 0 = any free one
+    # The proxy that ends HTTPS in front of nheww: its address or network. Only its word is taken
+    # for who the client is, which is what limits wrong passwords. Empty = there is none.
+    trusted_proxies: str = Field("", alias="NHEWW_TRUSTED_PROXIES")
+
     # --- conversations ---
     # How long nheww waits for an answer. A thread it is waiting on and its question are
     # forgotten this many minutes after nheww's last message in it. A

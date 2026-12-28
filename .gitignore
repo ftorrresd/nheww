@@ -17,3 +17,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 dist/
+
+# The web app: its build (make web) and what builds it
+node_modules/
+src/nheww/web/static/
