@@ -7,6 +7,11 @@ A person is told what the others did and nothing they did themselves:
   When it comes from a message there is one notification for both, the lançamento's: a message
   that nheww is working on waits for what it comes to, up to WAIT, and then goes by itself, and
   what it comes to later is told by the conversa alone;
+- a reaction to a message of theirs, once for each person who reacts, whatever that person does with
+  it afterwards. It waits for REGRET after its last change, so that one taken back at once is told
+  to nobody, and one that was changed is told as it is then;
+- that a message was deleted, without a sound, in the place of the notification that had its words,
+  and only where that one may still be on the screen;
 - once, on the next morning, a question that still holds up a lançamento. That one is for everyone,
   because anyone may answer.
 
@@ -22,7 +27,7 @@ happens. It reads the database after the fact, where what people were not told o
 between loses the notification; none is ever sent twice. What was not marked yet is told after the
 next start.
 
-**Another kind of notification** (credits.py; later reactions, cotas, previstos) calls `send` with a
+**Another kind of notification** (credits.py; later cotas, previstos) calls `send` with a
 `Notice`: it returns at once and never raises. Whoever calls it marks, before, in the database and
 outside any open transaction, that it was told, if telling it again after a restart would be wrong.
 
@@ -52,6 +57,8 @@ log = logging.getLogger(__name__)
 # How long a message waits for what nheww makes of it. A call to the model takes some 3 seconds, and
 # an ordinary lançamento two to four of them; a message that is not for nheww waits for one.
 WAIT = timedelta(seconds=30)
+# How long a reaction has to stay as it is before anybody is told of it.
+REGRET = timedelta(seconds=8)
 # What a push service does with one for a phone that is off: it keeps it this long. After that the
 # conversa itself tells what is unread. nheww does not tell of anything older either.
 KEPT = timedelta(days=1)
@@ -69,6 +76,8 @@ _DID = {
     "excluído": "Excluiu",
     "restaurado": "Restaurou",
 }
+DELETED = "Mensagem apagada"
+_REACTED_TO = {"image": "à sua foto", "pdf": "ao seu PDF", "voice": "ao seu áudio"}
 _FILES = {"image": "Enviou uma foto", "pdf": "Enviou um PDF", "voice": "Enviou um áudio"}
 
 
@@ -76,13 +85,14 @@ _FILES = {"image": "Enviou uma foto", "pdf": "Enviou um PDF", "voice": "Enviou u
 class Notice:
     """What a device shows. `place` is the item of the conversa a tap on it opens. One with the
     same `tag` as another takes its place on the screen. A device that had the conversa on its
-    screen `at` that moment, or since, is not told."""
+    screen `at` that moment, or since, is not told. A `quiet` one makes no sound."""
 
     title: str
     body: str
     at: datetime
     place: int | None = None
     tag: str | None = None
+    quiet: bool = False
 
 
 class Post(Protocol):
@@ -201,7 +211,13 @@ class Notifications:
 
     async def _deliver(self, device: int, notice: Notice, anyway: bool) -> None:
         text = json.dumps(
-            {"title": notice.title, "body": notice.body, "place": notice.place, "tag": notice.tag},
+            {
+                "title": notice.title,
+                "body": notice.body,
+                "place": notice.place,
+                "tag": notice.tag,
+                "quiet": notice.quiet,
+            },
             ensure_ascii=False,
         ).encode()
         for pause in (0.0, *PAUSES):
@@ -212,6 +228,8 @@ class Notifications:
                 "SELECT address, p256dh, auth FROM push_subscriptions WHERE device_id = ?1", device
             )
             if to is None or (not anyway and self.showing.has_seen(device, notice.at)):
+                return
+            if not notice.quiet and self._deleted(notice.place):
                 return
             headers = {
                 "Authorization": self._key.authorization(to["address"], self._now()),
@@ -239,6 +257,9 @@ class Notifications:
                     log.warning("a push service answered %s for device %s", status, device)
                 return
         log.warning("no push service took a notification for device %s", device)
+
+    def _deleted(self, place: int | None) -> bool:
+        return bool(self._db.value("SELECT deleted_at FROM messages WHERE id = ?1", place))
 
     async def idle(self) -> None:
         """Until everything that was to be sent has been, or was given up."""
@@ -305,6 +326,23 @@ class Notifications:
                 found.append((dict(row), changes))
             for change in self._take_changes("h.thread_id IS NULL"):  # by hand, in the app
                 found.append((change, [change]))
+            recalled = self._db.rows(
+                "SELECT i.received_at AS at, i.user_id, u.name AS person, i.message_id AS place"
+                " FROM inbox i JOIN users u ON u.id = i.user_id WHERE i.recall = 1 ORDER BY i.id"
+            )
+            self._db.run("UPDATE inbox SET recall = 0 WHERE recall = 1")
+            reactions = []
+            for row in self._db.rows(
+                "SELECT r.id, r.emoji, r.at, u.name AS person, m.id AS place, m.text,"
+                " m.user_id AS writer FROM reactions r JOIN users u ON u.id = r.user_id"
+                " JOIN messages m ON m.id = r.message_id"
+                " WHERE r.notified = 0 AND r.emoji IS NOT NULL ORDER BY r.id"
+            ):
+                if now < row["at"] + REGRET:
+                    due = min(due, row["at"] + REGRET)
+                    continue
+                self._db.run("UPDATE reactions SET notified = 1 WHERE id = ?1", row["id"])
+                reactions.append(row)
         for event, changes in found:
             at = event.get("at") or event["finished_at" if changes else "received_at"]
             notice = await (
@@ -312,6 +350,14 @@ class Notifications:
             )
             if notice and now - at < KEPT:
                 self.send(notice, but=event["user_id"])
+        for row in recalled:
+            if now - row["at"] < KEPT:
+                name, place = row["person"], row["place"]
+                gone = Notice(name, DELETED, row["at"], place, _tag_of(place), quiet=True)
+                self.send(gone, but=row["user_id"])
+        for row in reactions:
+            if now - row["at"] < KEPT:
+                self.send(await self._of_reaction(row), to=[row["writer"]])
         return max(0.1, (due - now).total_seconds())
 
     def _take_changes(self, which: str, *args: Any) -> list[dict[str, Any]]:
@@ -330,13 +376,25 @@ class Notifications:
         return changes
 
     async def _of_message(self, event: Mapping[str, Any], at: datetime) -> Notice | None:
-        if event["kind"] not in ("text", "media"):
+        if event["kind"] not in ("text", "media") or self._deleted(event["place"]):
             return None
         body = shortened(event["text"] or "", LONGEST)
         if not body:
             files = await self._store.attachments(event["place"])
             body = _FILES[files[0]["kind"]] if len(files) == 1 else f"Enviou {len(files)} arquivos"
-        return Notice(event["person"], body, at, event["place"])
+        return Notice(event["person"], body, at, event["place"], _tag_of(event["place"]))
+
+    async def _of_reaction(self, row: Mapping[str, Any]) -> Notice:
+        if said := shortened(row["text"] or "", 100):
+            to = f"a “{said}”"
+        else:
+            files = await self._store.attachments(row["place"])
+            to = (
+                _REACTED_TO[files[0]["kind"]]
+                if len(files) == 1
+                else f"aos seus {len(files)} arquivos"
+            )
+        return Notice(row["person"], f"Reagiu com {row['emoji']} {to}", row["at"], row["place"])
 
     async def _of_entries(
         self, event: Mapping[str, Any], changes: Sequence[Mapping[str, Any]], at: datetime
@@ -397,6 +455,10 @@ class Notifications:
             if waiting:
                 self.send(_reminder(waiting, now))
         return today + timedelta(days=1)
+
+
+def _tag_of(place: int) -> str:
+    return f"mensagem-{place}"
 
 
 def _named(entry: Mapping[str, Any]) -> str:

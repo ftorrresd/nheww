@@ -22,14 +22,18 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 
+from ..deletion import NotTheirs, came_of
 from ..identity import Identity
 from ..models import Attachment, AttachmentKind, Device, Inbound
+from ..reactions import is_one_emoji, react
 from ..store import Store, StoreError, TooLate
 from ..text import fmt_money, method_shown, to_plain
 from .entries import entry_shown
 from .files import file_shown, harmless
 from .wire import (
     Around,
+    Came,
+    Delete,
     Discard,
     Doing,
     File,
@@ -45,6 +49,8 @@ from .wire import (
     PersonReach,
     Question,
     Reach,
+    React,
+    Reaction,
     Tap,
     answer,
     read,
@@ -138,7 +144,11 @@ class Feeds:
 Receive = Callable[[Inbound], Awaitable[tuple[int, bool]]]
 
 
-def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
+# Deletes a message, given its place and who asks (Engine.withdraw).
+Withdraw = Callable[[int, int], None]
+
+
+def routes(store: Store, receive: Receive, withdraw: Withdraw, feeds: Feeds) -> list[Route]:
     async def open_it(request: Request) -> Response:
         # The device may have read on without a connection, and the person on another device.
         reached = [PersonReach(**one) for one in await store.reached()]
@@ -229,6 +239,36 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
             await store.discard_at(sent.place, request.state.device.person.id)
         return await one(sent.place)
 
+    async def shown(place: int) -> dict[str, Any]:
+        """The item at a place, which somebody did something to."""
+        found = [item for item in await store.conversa_items([place]) if _visible(item)]
+        if not found:
+            raise HTTPException(404, "Esta mensagem não está mais na conversa.")
+        return found[0]
+
+    async def came(request: Request) -> Response:
+        """Asked before the person confirms that a message is to be deleted."""
+        place = _number(request, "place")
+        with _refused():
+            entries, pending = came_of(store, place, request.state.device.person.id)
+        return answer(Came(entries=entries, pending=pending))
+
+    async def delete(request: Request) -> Response:
+        sent = await read(request, Delete)
+        await shown(sent.place)
+        with _refused():
+            withdraw(sent.place, request.state.device.person.id)
+        return await one(sent.place)
+
+    async def reaction(request: Request) -> Response:
+        sent = await read(request, React)
+        if (await shown(sent.place))["deleted"]:
+            raise HTTPException(409, "Esta mensagem foi apagada.")
+        if sent.emoji is not None and not is_one_emoji(sent.emoji):
+            raise HTTPException(422, "Escolha um emoji só.")
+        react(store, sent.place, request.state.device.person.id, sent.emoji)
+        return await one(sent.place)
+
     async def reach(request: Request) -> Response:
         sent = await read(request, Reach)
         person = request.state.device.person.id
@@ -253,6 +293,9 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
         Route("/api/conversa", write, methods=["POST"]),
         Route("/api/conversa/answer", tap, methods=["POST"]),
         Route("/api/conversa/discard", discard, methods=["POST"]),
+        Route("/api/conversa/came", came),
+        Route("/api/conversa/delete", delete, methods=["POST"]),
+        Route("/api/conversa/react", reaction, methods=["POST"]),
         Route("/api/conversa/reached", reach, methods=["POST"]),
         Route("/api/conversa/doing", doing, methods=["POST"]),
         Route("/api/conversa/older", older),
@@ -269,6 +312,8 @@ def _refused() -> Iterator[None]:
         yield
     except TooLate as exc:
         raise HTTPException(409, str(exc)) from exc
+    except NotTheirs as exc:
+        raise HTTPException(403, "Só quem escreveu a mensagem pode apagar.") from exc
     except StoreError as exc:
         raise HTTPException(422, "Pedido inválido.") from exc
 
@@ -309,7 +354,7 @@ def _visible(item: dict[str, Any]) -> bool:
     wrote."""
     if item["kind"] == "button" or (item["again"] and item["reply_to"] is None):
         return False
-    return bool(item["text"] or item["entry"] or item["pending"] or _files(item))
+    return bool(item["deleted"] or item["text"] or item["entry"] or item["pending"] or _files(item))
 
 
 def _quotes(item: dict[str, Any]) -> bool:
@@ -334,6 +379,11 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         question=_question(item["question"]) if _asks(item) else None,
         files=_files(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
+        deleted=item["deleted"],
+        reactions=[
+            Reaction(person=Person(id=one["person_id"], name=one["person"]), emoji=one["emoji"])
+            for one in item["reactions"]
+        ],
         sent_at=item["created_at"],
     )
 

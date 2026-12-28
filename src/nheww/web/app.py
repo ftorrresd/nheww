@@ -38,6 +38,7 @@ def create_app(
     identity: Identity,
     store: Store,
     receive: conversa.Receive,
+    withdraw: conversa.Withdraw,
     kept: KeptFiles,
     notifying: Notifications,
     *,
@@ -47,7 +48,7 @@ def create_app(
     static: Path = STATIC,
     dev: DevMode | None = None,
 ) -> Starlette:
-    """`receive` is given what people write (Engine.receive); `kept` has the files they send. `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
+    """`receive` is given what people write (Engine.receive), and `withdraw` what they delete (Engine.withdraw); `kept` has the files they send. `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
     who the client is (X-Forwarded-For) and whether it came over HTTPS (X-Forwarded-Proto). From
     anyone else those headers mean nothing. `beat` and `pace`: see conversa.py; the tests
     change them.
@@ -66,7 +67,7 @@ def create_app(
     app = Starlette(
         routes=[
             *account.routes(identity, cookie),
-            *conversa.routes(store, receive, feeds),
+            *conversa.routes(store, receive, withdraw, feeds),
             *sent_files.routes(store, kept),
             *entries.routes(store),
             *notifications.routes(notifying),

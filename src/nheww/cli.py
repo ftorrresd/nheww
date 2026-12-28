@@ -183,6 +183,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         identity,
         store,
         engine.receive,
+        engine.withdraw,
         files,
         notifications,
         trusted_proxies=settings.trusted_proxies,
