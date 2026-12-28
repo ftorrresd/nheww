@@ -26,15 +26,18 @@ DEV = DevMode(logins=["Ana", "Bruno"], password=PASSWORD, assistant=False)
 async def test_without_a_model_nheww_says_it_is_unavailable_and_does_not_keep_the_message_waiting(settings, store, conversa, files, ana):
     engine = Engine(settings, store, None, conversa, files)
     assert not engine.available
-    await engine.handle(Inbound(ana.id, key="1", text="paguei 45 no almoço, pix"))
+    await engine.handle(Inbound(ana.id, key="1", text="@nheww paguei 45 no almoço, pix"))
     assert conversa.texts == [MSG_NO_MODEL]
+    # What was not said to it is only read by people.
+    await engine.handle(Inbound(ana.id, key="2", text="busco às 17h"))
+    assert conversa.texts == [MSG_NO_MODEL] and conversa.worked == []
     assert await store.queued_count() == 0 and await store.find_transactions() == []
 
 
 async def test_a_queue_held_for_credits_is_left_alone_without_a_model_and_goes_on_with_one(settings, store, conversa, files, llm, ana):
     await store.set_job_key("credits", "out")
     engine = Engine(settings, store, None, conversa, files)
-    await engine.handle(Inbound(ana.id, key="1", text="oi"))
+    await engine.handle(Inbound(ana.id, key="1", text="@nheww oi"))
     await engine.retry()
     assert conversa.texts == [MSG_NO_MODEL]
     assert await Engine(settings, store, llm, conversa, files).held()

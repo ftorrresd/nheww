@@ -118,7 +118,7 @@ exists."""
     )
     method: Method = Field("unknown", description="Payment method; unknown if it cannot be told.")
     person: str | None = Field(
-        None, description="Who paid or received. Empty = whoever sent the message."
+        None, description="Who paid or received. Empty = whoever sent the new message."
     )
     installments: int | None = Field(
         None, ge=1, le=120, description="Credit card installments, if any."
@@ -234,8 +234,7 @@ the person gets: put in it everything they need to answer."""
         None,
         description="Whenever the question is about an entry you cannot record yet (who was "
         "paid, what it was for or the amount is missing): what you already know of it. The "
-        "system shows it above the question as the entry's list, with what is missing marked "
-        "as still to be given.",
+        "system keeps it with the question.",
     )
 
 
@@ -282,6 +281,12 @@ as lasting in answer to a question of yours."""
     text: str = Field(min_length=1, max_length=300, description="In Portuguese.")
 
 
+class StayQuiet(_Args):
+    """Leaves the new message alone: no reply, nothing recorded, and nobody sees that you read it. \
+Call it, and nothing else, when the message is people talking to each other and there is nothing \
+to record or to ask about it. Refused when they called you."""
+
+
 @dataclass
 class RunState:
     """What one agent run is working on and what it has produced so far."""
@@ -307,6 +312,12 @@ class RunState:
     # A question was asked before anything was recorded or changed, and not about an existing
     # entry: nothing is recorded in the rest of the run.
     asked_first: bool = False
+    # They called nheww by its name or replied to it: the message gets an answer, whatever it is.
+    called: bool = True
+    quiet: bool = False  # the run left the message alone (StayQuiet)
+    # What an earlier attempt at this message recorded before the program stopped. Each of them
+    # stands for one entry that this run would record again.
+    before: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -351,6 +362,7 @@ _TOOLS: dict[str, type[_Args]] = {
     "set_lines_aside": SetLinesAside,
     "rename_category": RenameCategory,
     "remember": Remember,
+    "stay_quiet": StayQuiet,
 }
 
 # What a run on a part of a document can do. It answers nobody and asks nobody: that is for the
@@ -359,9 +371,9 @@ _DOCUMENT_TOOLS = ("record_transaction", "set_lines_aside", "find_transactions",
 
 # Said to the model with every entry it saves, at the moment it is about to write its reply.
 SHOWN = (
-    "The system shows this entry in the chat, under your reply, as a "
-    "list: who was paid or who paid, amount, date, category, payment method, number. Do not "
-    "write those values or the number again."
+    "The system shows this entry in the chat as a line of its own, with who was paid or who paid, "
+    "the amount, the date, the category, the payment method and the number. That line is the "
+    "confirmation. Write a reply only for what it cannot say, and never those values."
 )
 # And with one it corrects: what changed is what the person wants to read.
 CORRECTED = (
@@ -546,6 +558,18 @@ class Toolbox:
         if a.lines and receipt is None:
             raise StoreError("Pass in `receipt` the attachment those lines belong to.")
         when = self._when(a.date, a.time)
+        for entry in self.run.before:
+            if (entry["kind"], Decimal(entry["amount"]), entry["date"]) == (
+                a.kind, a.amount, f"{when:%Y-%m-%d}",
+            ):  # fmt: skip
+                self.run.before.remove(entry)
+                self._log_change("registrado", entry)
+                return {
+                    "ok": True,
+                    "transaction": entry,
+                    "status": "You had already recorded this one, before you were interrupted.",
+                    "shown": SHOWN,
+                }
         # Checking for an equal entry and saving are one step: runs of different people happen
         # at the same time, and two of them may be reporting the same purchase.
         async with self.store.recording:
@@ -712,6 +736,14 @@ class Toolbox:
             entry=a.entry if a.reason == "already_recorded" else None,
             note=a.note if a.reason == "needs_person" else None,
         )
+        return {"ok": True}
+
+    async def _stay_quiet(self, a: StayQuiet) -> dict:
+        if self.run.called:
+            raise StoreError("They called you or replied to you: answer, in one short line.")
+        if self.run.changes or self.run.outbox or self.run.before:
+            raise StoreError("You have already acted on this message: end your turn as usual.")
+        self.run.quiet = True
         return {"ok": True}
 
     async def _rename_category(self, a: RenameCategory) -> dict:

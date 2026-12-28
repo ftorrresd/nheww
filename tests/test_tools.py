@@ -25,7 +25,7 @@ BASE = {"kind": "expense", "amount": 100, "date": "2026-12-01", "description": "
 
 def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     tools = {t["function"]["name"]: t["function"] for t in toolbox.schemas}
-    assert len(tools) == 9
+    assert len(tools) == 10
     record = tools["record_transaction"]["parameters"]
     # The four things an entry cannot exist without, and what it is called.
     assert record["required"] == ["kind", "amount", "description", "counterparty", "category"]
@@ -36,7 +36,7 @@ def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     assert record["properties"]["notes"]["type"] == "string"
     # People are an enum of who actually exists; optional fields are not wrapped in anyOf.
     assert record["properties"]["person"] == {
-        "description": "Who paid or received. Empty = whoever sent the message.", "type": "string",
+        "description": "Who paid or received. Empty = whoever sent the new message.", "type": "string",
         "enum": ["Ana", "Bruno"],
     }
     assert tools["find_transactions"]["parameters"]["properties"]["person"]["enum"] == ["Ana", "Bruno"]

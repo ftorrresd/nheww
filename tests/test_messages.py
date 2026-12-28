@@ -9,12 +9,9 @@ from nheww import engine
 
 def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
     fixed = [getattr(engine, name) for name in dir(engine) if name.startswith("MSG_")]
-    assert len(fixed) == 9
-    # The ones that are built: the lines and notices about a thread.
-    built = [
-        engine.thread_waiting(3, "21:40"), engine.thread_resolved(3),
-        engine.thread_expired(3, "21:40"), engine.thread_expired(3, "21:40", recorded=False),
-    ]
+    assert len(fixed) == 10
+    # The ones that are built: the notices about a thread.
+    built = [engine.thread_expired("21:40"), engine.thread_expired("21:40", recorded=False)]
     slang = re.compile(r"\b(oi|opa|valeu|fechou|beleza|show|pra|tá|tenta|manda)\b", re.IGNORECASE)
     for text in (*fixed, *built):
         assert "!" not in text and not slang.search(text), text
@@ -28,8 +25,7 @@ def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
         engine.MSG_ERROR: "Tive um problema e não consegui", engine.MSG_EMPTY: "Não consegui concluir",
         engine.MSG_LIMIT: "Volto a atender amanhã", engine.MSG_HELD: "Guardei a sua mensagem e respondo",
         engine.MSG_CREDITS_BACK: "Estou de volta",
-        engine.thread_expired(3, "21:40"): "não recebi resposta até 21:40",
-        engine.thread_waiting(3, "21:40"): "aguardo sua resposta até 21:40",
+        engine.thread_expired("21:40"): "Não recebi resposta até 21:40",
     }
     for text, phrase in spoken.items():
         assert phrase in text, text

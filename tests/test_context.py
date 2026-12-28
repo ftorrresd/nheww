@@ -117,11 +117,13 @@ async def test_nor_can_it_in_what_the_router_is_asked(store, llm, ana):
         await store.add_message(kind="text", direction="in", user_id=ana.id, text=text, thread_id=thread)
         await store.add_question(thread, text, [text, text], user_id=ana.id)
         await store.wait_on_thread(thread, store.db.clock() + dt.timedelta(minutes=10))
-        llm.route('{"thread": null}')
-        await Router(store, llm).route(ana, Inbound(ana.id, text=text), store.db.clock())
+        llm.route('{"kind": "request"}')
+        place = await store.add_message(kind="text", direction="in", user_id=ana.id, text=text)
+        await Router(store, llm).route(ana, Inbound(ana.id, text=text), place, store.db.clock())
         await store.clear_thread(thread)
         return re.sub(r"\[\d+\]", "[n]", STRING.sub('""', llm.routed[-1]))
 
-    harmless = await asked("almoço")
+    for _ in range(3):  # until what was said before fills all the room it has
+        harmless = await asked("almoço")
     for seed in range(20):
         assert await asked(hostile(seed)[:200]) == harmless

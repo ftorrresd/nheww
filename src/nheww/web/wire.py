@@ -7,7 +7,7 @@ two differ.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from starlette.exceptions import HTTPException
@@ -62,15 +62,31 @@ class NewMessage(Wire):
     reply_to: Annotated[int, Field(strict=True, ge=1, le=10**15)] | None = None
 
 
+class Entry(Wire):
+    """A lançamento, as the ledger has it now. Its line shows it; every word is for the person."""
+
+    number: int
+    kind: Literal["expense", "income", "transfer"]
+    amount: str  # "1.234,56", in reais
+    counterparty: str
+    category: str | None
+    method: str | None  # "Crédito em 3x"; None: nobody said
+    date: str  # "2026-12-01", the household's
+    person: str | None  # who paid or received
+    excluded: bool
+    done: Literal["registrado", "alterado", "restaurado"]  # what this item tells of it
+
+
 class Item(Wire):
     """One item of the conversa. `id` is its place, and `changed` the number of its latest
-    change, from the same count."""
+    change, from the same count. The line of a lançamento has its `entry`, and no `text`."""
 
     id: int
     changed: int
     author: Person | None  # None is nheww
     key: str | None  # the one its author's device gave it
     text: str
+    entry: Entry | None
     quote: int | None  # the place of the item shown above it, which it replies to
     sent_at: datetime
 
@@ -106,6 +122,7 @@ class News(Piece):
     copy of the database was restored): it has to be opened again."""
 
     at: int
+    working: bool  # nheww is working on somebody's message at this moment
 
 
 class DevMode(Wire):

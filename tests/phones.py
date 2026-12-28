@@ -11,7 +11,11 @@ from pathlib import Path
 
 import httpx
 
+from nheww.config import Settings
+from nheww.conversa import StoredConversa
 from nheww.db import Database
+from nheww.engine import Engine
+from nheww.files import NoFiles
 from nheww.identity import Identity
 from nheww.store import Store
 from nheww.web.app import create_app
@@ -35,6 +39,7 @@ class Casa:
         self.now = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
         self.waits: list[float] = []
         self.phones: list[httpx.AsyncClient] = []
+        self.llm = None  # without a model nheww stays out of everything that does not call it
         self.beat = 15.0  # seconds between two signs of life of a live feed
 
     async def start(self) -> None:
@@ -45,9 +50,12 @@ class Casa:
         self.store = Store(self.db)
         self.identity = Identity(self.store, wait=self._wait, work=2)
         more = {} if self.static is None else {"static": self.static}
-        self.app = create_app(self.identity, self.store, trusted_proxies=self.proxies, beat=self.beat, dev=self.dev, **more)
+        settings = Settings(_env_file=None, database=self.path, timezone="America/Sao_Paulo", backup=False)
+        self.engine = Engine(settings, self.store, self.llm, StoredConversa(self.store), NoFiles())
+        self.app = create_app(self.identity, self.store, self.engine.receive, trusted_proxies=self.proxies, beat=self.beat, dev=self.dev, **more)
 
     async def restart(self) -> None:
+        await self.engine.stop(0)
         await self.db.close()
         await self.start()
         for phone in self.phones:
@@ -56,6 +64,7 @@ class Casa:
     async def stop(self) -> None:
         for phone in self.phones:
             await phone.aclose()
+        await self.engine.stop(0)
         await self.db.close()
 
     async def _wait(self, seconds: float) -> None:

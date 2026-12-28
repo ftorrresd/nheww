@@ -283,7 +283,7 @@ def bubbles(page: Page) -> Locator:
 
 async def said(casa, person: int, *texts: str) -> None:
     for text in texts:
-        await casa.store.write(Inbound(person, text=text))
+        await casa.store.receive(Inbound(person, text=text))
 
 
 def many(first: int, last: int) -> list[str]:
@@ -834,7 +834,7 @@ async def test_a_quote_is_short_and_never_cuts_an_emoji(casa, bruno, new_page):
 
 async def test_a_quote_shows_the_original_as_it_is_now(casa, bruno, new_page):
     await said(casa, 2, "antes", *many(1, 60))
-    await casa.store.write(Inbound(2, text="resposta", reply_to=1))
+    await casa.store.receive(Inbound(2, text="resposta", reply_to=1))
     page = await new_page()
     await enter(page)
     await expect(bubble(page, "antes")).to_have_count(0)  # on a page that is not loaded
@@ -850,7 +850,7 @@ async def test_a_reply_that_was_not_sent_keeps_its_quote_through_a_reload(casa, 
     await said(casa, 2, "bem antes", *many(1, 200))
     page = await new_page()
     await enter(page)
-    await casa.store.write(Inbound(2, text="veja", reply_to=1))
+    await casa.store.receive(Inbound(2, text="veja", reply_to=1))
     await quote(page, "veja").click()
     await page.get_by_role("button", name="Responder a Bruno: bem antes").focus()
     await page.keyboard.press("Enter")
@@ -886,7 +886,7 @@ async def test_a_reply_that_is_not_accepted_comes_back_with_its_quote(casa, brun
 
 async def test_a_quote_goes_to_the_original_and_marks_it(casa, bruno, new_page):
     await said(casa, 2, *many(1, 40))
-    await casa.store.write(Inbound(2, text="resposta", reply_to=5))
+    await casa.store.receive(Inbound(2, text="resposta", reply_to=5))
     page = await new_page()
     await enter(page)
     await quote(page, "resposta").click()
@@ -901,7 +901,7 @@ async def test_an_original_thousands_of_messages_back(casa, bruno, new_page):
     with casa.db.transaction():
         for text in many(1, 3000):
             casa.store._write(Inbound(2, text=text))
-    await casa.store.write(Inbound(2, text="resposta", reply_to=500))
+    await casa.store.receive(Inbound(2, text="resposta", reply_to=500))
     page = await new_page()
     asked = []
     page.on("request", lambda request: "/api/conversa/" in request.url and "live" not in request.url and asked.append(request.url))
@@ -946,7 +946,7 @@ async def test_an_original_thousands_of_messages_back(casa, bruno, new_page):
 
 async def test_the_old_messages_and_the_newest_become_one_again(casa, bruno, new_page):
     await said(casa, 2, *many(1, 260))
-    await casa.store.write(Inbound(2, text="resposta", reply_to=60))
+    await casa.store.receive(Inbound(2, text="resposta", reply_to=60))
     page = await new_page()
     await enter(page)
     await quote(page, "resposta").click()
@@ -964,7 +964,7 @@ async def test_the_old_messages_and_the_newest_become_one_again(casa, bruno, new
 
 async def test_an_original_that_cannot_be_loaded_says_why(casa, bruno, new_page):
     await said(casa, 2, *many(1, 200))
-    await casa.store.write(Inbound(2, text="resposta", reply_to=5))
+    await casa.store.receive(Inbound(2, text="resposta", reply_to=5))
     page = await new_page()
     await enter(page)
     await page.route("**/api/conversa/around*", lambda route: route.abort())
@@ -1025,7 +1025,7 @@ async def test_the_conversa_is_accessible(casa, bruno, new_page, screen, scheme)
     await said(casa, 2, "busco sim, 17h 👍🏽", "olha isto:\nhttps://example.com/um/endereco/que/nao/acaba/mais/de/tao/comprido/que/ficou")
     casa.now = datetime.fromisoformat("2026-12-01T15:00:00Z")
     await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro 🍲")
-    await casa.store.write(Inbound(2, text="que delícia, também quero ir lá um dia desses", reply_to=4))
+    await casa.store.receive(Inbound(2, text="que delícia, também quero ir lá um dia desses", reply_to=4))
     page = await new_page(**screen, color_scheme=scheme)
     await enter(page)
     await quote(page, "que delícia, também quero ir lá um dia desses").click()

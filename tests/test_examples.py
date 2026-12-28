@@ -116,7 +116,7 @@ async def test_a_question_is_expected_with_what_it_is_about(settings):
     done = [RECORD, say("✅ Registrei o almoço.")]
     asks = ana("paguei 45 no almoço, pix", where)
     llm = FakeLLM()
-    llm.route('{"thread": 1}')
+    llm.route('{"kind": "answer", "thread": 1}')
     one = await attempt(settings, Example("two", "Two messages.", asks, ana.taps("no Sabor Mineiro", recorded(AT_LUNCH))), ask, *done, llm=llm)
     assert one["held"], one["problems"]
 
@@ -313,7 +313,7 @@ async def test_examples_run_several_times_and_at_once_each_in_a_casa_of_its_own(
         assert [one["held"] for one in found["attempts"]] == [True] * 4
     assert 1 < llm.most <= 5
     one = result["examples"]["a"]["attempts"][0]
-    assert (one["calls"], one["read"], one["written"]) == (2, 100, 20)  # `say` costs nothing
+    assert (one["calls"], one["read"], one["written"]) == (3, 150, 25)  # `say` costs nothing; the first step 50 and 5
 
 
 def command(*argv, llm=None, key=KEY, examples=None):
@@ -334,7 +334,7 @@ def test_the_command_says_which_ones_held_and_keeps_the_result(home, capsys):
     known_part = out.split("Known not to hold")[1]
     assert "falha" in known_part and "#33: another reason" in known_part and "errado" not in known_part
     assert "sabido" in out.split("now hold")[1]
-    assert "800 tokens read, 160 written" in out  # 8 conversas of 100 and 20
+    assert "1,200 tokens read, 200 written" in out  # 8 conversas of 150 and 25
 
     saved = sorted((home / "data" / "examples").glob("*.json"))
     assert len(saved) == 2
@@ -432,7 +432,7 @@ async def test_every_example_reaches_the_model_as_it_is_written(settings):
             return say("ok") if "long document" in messages[0]["content"] else say("Certo.")
 
         async def classify(self, instructions, content):
-            return say('{"thread": null}')
+            return say('{"kind": "request"}')
 
     result = await run(EXAMPLES, settings, Quiet(), jobs=8)
     for name, found in result["examples"].items():
@@ -490,7 +490,7 @@ AS_IT_SHOULD = {
 @pytest.mark.parametrize("name", AS_IT_SHOULD)
 async def test_the_examples_that_take_several_steps_hold_when_nheww_does_as_it_should(settings, name):
     llm = FakeLLM()
-    llm.route('{"thread": 1}')
+    llm.route('{"kind": "answer", "thread": 1}')
     example = next(example for example in EXAMPLES if example.name == name)
     one = await attempt(settings, example, *AS_IT_SHOULD[name], llm=llm)
     assert one["held"], (one["broken"], one["problems"], one["conversa"][-1:])

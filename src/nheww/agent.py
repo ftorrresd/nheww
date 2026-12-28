@@ -51,6 +51,8 @@ async def run_agent(
                     "content": await toolbox.call(call.name, call.arguments),
                 }
             )
+        if toolbox.run.quiet:
+            return result
         if toolbox.only_asked:
             # A question is all the run did: it is the whole message. The model is not asked
             # for a reply to go with it.

@@ -56,7 +56,7 @@ async def test_a_waiting_thread_is_forgotten_when_its_time_ends(settings, store,
     # so, with the time the thread waited until.
     until = (await db.fetchval("SELECT waiting_until FROM threads")).astimezone(settings.tz)
     assert told["text"] == (
-        f"⚠️ Assunto 1: não recebi resposta até {until:%H:%M} e nenhum lançamento foi registrado. "
+        f"⚠️ Não recebi resposta até {until:%H:%M} e nenhum lançamento foi registrado. "
         "Quando puder, envie a mensagem novamente."
     )
     assert wait > timedelta(days=29).total_seconds()
@@ -140,7 +140,7 @@ async def test_a_hold_with_nothing_queued_ends_when_the_model_answers_again(sett
     # The retry asks the model something tiny. Still no credits, and nobody is told again.
     llm.route(OutOfCredits("still nothing"))
     assert await scheduler.tick(now + timedelta(seconds=60)) == 60.0
-    assert llm.routed == ["ping"] and await engine.held() and len(conversa.sent) == sent
+    assert llm.routed[1:] == ["ping"] and await engine.held() and len(conversa.sent) == sent
 
     # The next time it answers: everyone is told, once.
     llm.route('{"ok": true}')
