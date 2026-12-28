@@ -332,6 +332,7 @@ export interface News {
   restored: string;
   working: boolean;
   doing: Array<PersonDoing>;
+  people: Array<Person>;
   reached: Array<PersonReach>;
   ledger: number;
   today: string;

@@ -1113,6 +1113,32 @@ section button.main {
 .outside:empty {
   position: absolute; /* it takes no room, and a screen reader still hears of it later */
 }
+/* Who can be called with "@" (calling.tsx), over the messages and what is on their edges */
+.calling {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 4px);
+  left: var(--side);
+  right: var(--side);
+  max-width: 400px;
+  padding: 6px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 1px 8px rgb(0 0 0 / 0.28);
+}
+.calling li {
+  padding: 11px 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.calling li[aria-selected="true"] {
+  background: var(--wall);
+}
+.calling .nheww {
+  color: var(--done);
+}
 .lost {
   padding: 8px var(--side) 0;
 }

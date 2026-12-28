@@ -365,6 +365,14 @@ place of the original (`reply_to`) and nothing of its text.
   a button itself, and always a stop.
 - A message can be replied to once the program has it: until then it has no place.
 
+**Calling somebody with "@"** (`web/src/calling.tsx`). An "@" at the beginning of a word shows nheww and the other people
+over the text field, and what is typed after it narrows them. The name that is picked goes into the message as text: "@nheww"
+calls nheww by the same rule as when it is typed (`_CALLED` in `router.py`), and a person's name does nothing
+more than say it. The focus never leaves the field, so a phone's keyboard stays open; a screen reader follows the
+chosen name with `aria-activedescendant`. On a computer Enter picks while the list is open. On a phone it breaks the line,
+unless the arrows of a keyboard were used. The people come with every event of the live feed, so whoever joins the casa is there within
+15 seconds, and the names are on the device without a connection.
+
 **The tables in nheww's answers** (`web/src/tables.tsx`). The model writes light HTML, and the app gets
 only text, with the lines that were in a `<pre>` (`blocks`). It aligns with spaces, badly, and Figtree's letters have
 different widths anyway, so the app takes the figures at the end of each line for columns, however many

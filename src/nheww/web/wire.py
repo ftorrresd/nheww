@@ -503,6 +503,7 @@ class News(Piece):
     restored: str  # when it was last put back from a copy; "": never
     working: bool  # nheww is working on somebody's message at this moment
     doing: list[PersonDoing]  # the others, at this moment
+    people: list[Person]  # as in Opening: somebody may join the casa meanwhile
     reached: list[PersonReach]  # as in Opening
     ledger: int  # higher after every change to the ledger, whether the conversa shows it or not
     today: str  # "2026-12-01", in the casa
