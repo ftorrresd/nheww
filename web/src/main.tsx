@@ -4,7 +4,6 @@ import { Dev } from "./dev";
 import "./style.css";
 import { keepUpToDate } from "./update";
 
-
 render(
   <Dev>
     <App />

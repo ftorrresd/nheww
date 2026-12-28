@@ -86,5 +86,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
     // from the installed app: there it is granted, and elsewhere some browsers ask the person.
     if (isInstalled) void navigator.storage?.persist?.().catch(() => {});
   }, []);
-  return place === "#conta" ? <Account unsent={async () => Math.max(chat.waiting.length, await kept.countWaiting())} /> : <Conversa chat={chat} />;
+  if (place !== "#conta") return <Conversa chat={chat} />;
+  const unsent = async () => Math.max(chat.waiting.length, await kept.countWaiting());
+  return <Account unsent={unsent} />;
 }

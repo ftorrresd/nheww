@@ -41,9 +41,7 @@ export function Conversa({ chat }: { chat: Chat }) {
         <Mark />
         <div>
           <Title>Casa</Title>
-          <p role="status">
-            {status(chat)}
-          </p>
+          <p role="status">{status(chat)}</p>
         </div>
         <a href="#conta" aria-label={`${chat.person.name}, sua conta`}>
           {chat.person.name}

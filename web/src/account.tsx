@@ -130,7 +130,6 @@ function Leaving(props: { lost: number; onLeave: () => void; onStay: () => void 
         {lost === 1
           ? "1 mensagem ainda não foi enviada e será perdida."
           : `${lost} mensagens ainda não foram enviadas e serão perdidas.`}
-       
       </p>
       <div>
         <button type="button" class="main" ref={stay} onClick={props.onStay}>
