@@ -31,6 +31,7 @@ class Seen:
     """What came of one message."""
 
     sender: str
+    said: str  # what they typed
     day: str  # the message's, "2026-03-18"
     before: dict[int, dict[str, Any]]  # the ledger, by number, the excluded entries too
     after: dict[int, dict[str, Any]]
@@ -123,6 +124,7 @@ class Casa:
         after, all_notes, all_categories, _ = await self._state()
         seen = Seen(
             sender=message.sender.name,
+            said=message.text or "",
             day=f"{self._clock[0]:%Y-%m-%d}",
             before=before,
             after=after,

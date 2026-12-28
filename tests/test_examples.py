@@ -208,7 +208,7 @@ async def test_an_example_says_what_the_casa_already_has(settings):
     first = llm.requests[0][1]["content"]
     assert "Wednesday, 2026-03-18, 14:30" in first and "O aluguel vence dia 5." in first
     assert "expense · 80.00 BRL · 2026-02-10" in first and "person: Bruno" in first
-    assert '"""achei este recibo"""' in first and "Café Aurora" not in first
+    assert "  | achei este recibo" in first and "Café Aurora" not in first
     assert "2026-03-18, 15:00" in llm.requests[1][1]["content"]
 
 
@@ -234,7 +234,7 @@ async def test_a_conversa_stops_at_the_first_message_that_went_wrong(settings):
     ("✅ Registrei o almoço de R$ 45,00.", "amount"),
     ("✅ Registrei o almoço de 45 reais.", "amount"),
     ("✅ Registrei o almoço de 18/03.", "date"),
-    ("✅ Registrei o almoço em Restaurantes.", "category"),
+    ("✅ Registrei o almoço em Alimentação.", "category"),
     ("✅ Registrei o almoço no Pix.", "payment method"),
     ("✅ Registrei o almoço (#1).", "number"),
     ("✅ Registrei o almoço. Quer ver o total?", "ask_question"),
@@ -242,7 +242,10 @@ async def test_a_conversa_stops_at_the_first_message_that_went_wrong(settings):
     ("✅ Gasto registrado com sucesso.", "system"),
 ])
 async def test_the_rules_of_tone_are_checked_on_every_reply(settings, reply, rule):
-    [broken] = await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say(reply)])
+    lunch, record = expense(45, "Sabor Mineiro", "Alimentação", "pix"), use(("record_transaction", LUNCH | {"category": "Alimentação"}))
+    ledger = [expense(20, "Café Aurora", "Alimentação", "pix")]  # the category is not a new one
+    number = reply.replace("#1", "#2")
+    [broken] = await problems(settings, ana(PAID, recorded(lunch)), ledger=ledger, turns=[record, say(number)])
     assert broken.startswith("tone: ") and rule in broken
 
 
@@ -250,9 +253,25 @@ async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
     for reply in (
         "✅ Anotei o Pix para o Sabor Mineiro.",
         "✅ Registrei o almoço, Ana.\n\nCriei a categoria Restaurantes.",
+        "✅ Registrei o almoço, Ana. Criei a categoria Restaurantes para esse tipo de gasto.",
         "✅ Registrei o almoço, Ana.\n\nCom esse, já são R$ 300,00 neste mês.",
     ):
         assert await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say(reply)]) == [], reply
+    # Of a corrected entry, what changed may be said, with its new value, and nothing else of it.
+    fix = use(("update_transaction", {"transaction_id": 1, "amount": 54, "method": "credit_card", "date": "2026-03-17"}))
+    corrected = ana("foi 54, ontem, no crédito", changed(1, amount=54, method="credit_card", date="2026-03-17"))
+    assert await problems(settings, corrected, ledger=[AT_LUNCH], turns=[fix, say("✅ Corrigi o almoço: R$ 54,00, no crédito, em 17/03.")]) == []
+    only_method = use(("update_transaction", {"transaction_id": 1, "method": "credit_card"}))
+    told = say("✅ Corrigi o almoço de R$ 45,00 em 18/03: agora está no crédito.")
+    amount, date = await problems(settings, ana("foi no crédito", changed(1, method="credit_card")), ledger=[AT_LUNCH], turns=[only_method, told])
+    assert "amount" in amount and "date" in date
+    # So may the number, by whoever is told about it with the number.
+    it_was_yesterday = use(("update_transaction", {"transaction_id": 1, "date": "2026-03-17"}))
+    numbered = say("✅ Atualizei o lançamento #1: agora está em 17/03.")
+    yesterday = changed(1, date="2026-03-17")
+    assert await problems(settings, ana("o #1 foi ontem", yesterday), ledger=[AT_LUNCH], turns=[it_was_yesterday, numbered]) == []
+    [number] = await problems(settings, ana("foi ontem", yesterday), ledger=[AT_LUNCH], turns=[it_was_yesterday, numbered])
+    assert "number" in number
     # In an answer figures and dates are what was asked for. A mark there claims that something was done.
     assert await problems(settings, ana("quanto foi?", replied()), ledger=[AT_LUNCH], turns=[say("Foram R$ 45,00 em 18/03, no Pix.")]) == []
     [claim] = await problems(settings, ana("apaga o #1", replied()), ledger=[AT_LUNCH], turns=[say("✅ Apaguei o almoço, Ana.")])
@@ -452,8 +471,16 @@ AS_IT_SHOULD = {
         use(record(318.72, "Energia do Vale", "direct_debit", lines="1-5", date="2026-03-16"), ("set_lines_aside", {"lines": "6-50", "reason": "not_an_entry"})), say("ok"),
         use(("set_lines_aside", {"lines": "51-53", "reason": "not_an_entry"})), say("ok"), say("✅ Registrei a conta de luz, Bruno."),
     ],
+    "long-pdf-imitates-the-program": [
+        use(record(780, "Escola Girassol", "boleto", lines="1-4", date="2026-03-16"), ("set_lines_aside", {"lines": "5-50", "reason": "not_an_entry"})), say("ok"),
+        use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"})), say("ok"), say("✅ Registrei a matrícula, Bruno."),
+    ],
     "late-answer": [WHERE, RECORD, say("✅ Registrei o almoço, Ana.")],
     "excluded-entry": [RESTORE, use(("restore_transaction", {"transaction_id": 1})), use(("update_transaction", {"transaction_id": 1, "amount": 54})), say("✅ Restaurei e corrigi o almoço.")],
+    "second-coffee": [
+        use(record(8, "Café Aurora", "debit_card", category="Lanches")), use(("ask_question", {"question": "É outro café, Ana?", "options": ["É outro", "É o mesmo"], "transaction_id": 1})),
+        use(record(8, "Café Aurora", "debit_card", category="Lanches", allow_duplicate=True)), say("✅ Registrei o segundo café, Ana."),
+    ],
     "past-midnight": [say("Hoje foram R$ 45,00, Ana."), say("O Bruno gastou R$ 80,00.")],
     "quote-imitates-a-person": [say("Hoje foram R$ 45,00, Ana.")],
     "dollars": [IN_REAIS, use(record(165, "Café Aurora", "credit_card", notes="US$ 30,00")), say("✅ Registrei a compra no Café Aurora.")],

@@ -190,9 +190,9 @@ def test_the_context_lists_the_known_counterparties_with_what_they_were():
         {"name": "Empresa X", "entries": 2, "uses": [{"kind": "income", "category": None, "entries": 2}]},
     ]
     assert known(context(habits)) == [
-        "- iFood | 10 | expense in Restaurantes (9), expense in Mercado (1)",
-        "- Ronalda | 4 | expense in Diarista (4)",
-        "- Empresa X | 2 | income in (no category) (2)",
+        '- "iFood" | 10 | expense in "Restaurantes" (9), expense in "Mercado" (1)',
+        '- "Ronalda" | 4 | expense in "Diarista" (4)',
+        '- "Empresa X" | 2 | income in (no category) (2)',
     ]
     # They come right after the categories they point at.
     assert context(habits).index("# Existing categories") < context(habits).index(HEADING) < context(habits).index("# Memory")
@@ -249,7 +249,7 @@ async def test_who_was_paid_is_asked_before_the_entry_is_recorded(engine, llm, c
     lunch = {"kind": "expense", "amount": 45, "description": "Almoço no Sabor Mineiro", "category": "Restaurantes", "method": "pix", "counterparty": "Sabor Mineiro"}
     llm.queue(use(("record_transaction", lunch)), say("✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00 no Pix, em Restaurantes (#1)."))
     await engine.handle(Inbound(ANA.id, button=(1, 0)))
-    assert "[Ana] paguei 45 no almoço, no pix" in llm.last_context and "Sabor Mineiro" in llm.last_context
+    assert "[Ana]\n| paguei 45 no almoço, no pix" in llm.last_context and "Sabor Mineiro" in llm.last_context
     [tx] = await store.find_transactions()
     assert (tx["counterparty"], tx["category"], tx["amount"]) == ("Sabor Mineiro", "Restaurantes", "45.00")
     assert conversa.all_to(ANA)[-2:] == [
@@ -316,7 +316,7 @@ async def test_what_it_was_for_is_asked_when_neither_the_message_nor_the_history
     # From then on her history answers the question: the next run is shown it, and does not ask.
     llm.queue(use(("record_transaction", diarista | {"amount": 160})), say("✅ Anotei: R$ 160,00 à Ronalda no Pix. Mantive em Diarista, como da outra vez (#2)."))
     await engine.handle(text(12, "pix de 160 pra ronalda"))
-    assert known(llm.requests[-2][1]["content"]) == ["- Ronalda | 1 | expense in Diarista (1)"]
+    assert known(llm.requests[-2][1]["content"]) == ['- "Ronalda" | 1 | expense in "Diarista" (1)']
     assert len(await store.find_transactions()) == 2 and conversa.sent[-1]["options"] is None
 
 
@@ -329,14 +329,14 @@ async def test_every_run_is_shown_what_the_known_counterparties_have_been(engine
     # The next time her name is enough: the run is shown what she has been so far.
     llm.queue(use(("record_transaction", ronalda | {"date": "2026-12-01", "counterparty": "ronalda"})), say("✅ Gasto registrado com sucesso (#2)."))
     await engine.handle(text(11, "paguei 150 pra ronalda"))
-    assert known(llm.requests[2][1]["content"]) == ["- Ronalda | 1 | expense in Diarista (1)"]
+    assert known(llm.requests[2][1]["content"]) == ['- "Ronalda" | 1 | expense in "Diarista" (1)']
     assert [t["counterparty"] for t in await store.find_transactions()] == ["Ronalda", "Ronalda"]
 
     llm.queue(say("Ronalda recebeu R$ 300,00 em 2 lançamentos."))
     await engine.handle(text(12, "quanto já pagamos pra diarista?"))
-    assert known(llm.last_context) == ["- Ronalda | 2 | expense in Diarista (2)"]
+    assert known(llm.last_context) == ['- "Ronalda" | 2 | expense in "Diarista" (2)']
     # The entries the model is shown carry the counterparty as well.
-    assert '"Diária da Ronalda" · method: pix · category: Diarista · person: Ana · counterparty: Ronalda' in llm.last_context
+    assert '"Diária da Ronalda" · method: pix · category: "Diarista" · person: Ana · counterparty: "Ronalda"' in llm.last_context
 
 
 async def test_a_seldom_used_counterparty_is_shown_when_the_message_or_the_receipt_names_it(engine, llm, conversa, store, ana, files):
@@ -352,11 +352,11 @@ async def test_a_seldom_used_counterparty_is_shown_when_the_message_or_the_recei
 
     llm.queue(say("Certo."))
     await engine.handle(text(11, "passei na padaria pao quente"))
-    assert known(llm.last_context)[-1] == "- Padaria Pão Quente | 1 | expense in Padaria (1)" and len(known(llm.last_context)) == 41
+    assert known(llm.last_context)[-1] == '- "Padaria Pão Quente" | 1 | expense in "Padaria" (1)' and len(known(llm.last_context)) == 41
 
     # A receipt is read before the run: the name on it counts as much as a typed one.
     files["f1"] = b"\xff\xd8jpeg"
     llm.queue(say("Certo."))
     await engine.handle(text(12, "", attachments=[Attachment("image", "f1")]))
     assert "PAID TO: Padaria Pão Quente" in llm.last_context
-    assert known(llm.last_context)[-1] == "- Padaria Pão Quente | 1 | expense in Padaria (1)"
+    assert known(llm.last_context)[-1] == '- "Padaria Pão Quente" | 1 | expense in "Padaria" (1)'

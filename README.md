@@ -47,11 +47,12 @@ How it is built and why: [docs/DESIGN.md](docs/DESIGN.md).
 
 | You do | nheww does |
 |---|---|
-| Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer |
+| Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer. An amount in another currency is asked for in reais |
 | Send a receipt photo or PDF | Reads the receipt and records it; the receipt stays linked to the entry |
 | Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or scanned) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
+| Say any of this in a voice note | The same as in writing |
 | "apaga o #42" | Says that it cannot exclude yet (see below) |
 | Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |

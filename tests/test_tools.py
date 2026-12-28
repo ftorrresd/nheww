@@ -113,6 +113,17 @@ async def test_duplicate_is_refused_until_explicitly_allowed(toolbox, store):
     assert len(await store.find_transactions()) == 2
 
 
+async def test_a_refused_repeat_only_names_tools_the_run_has(toolbox, store):
+    """A run on a part of a document answers nobody, so it cannot be told to ask."""
+    await call(toolbox, "record_transaction", **BASE)
+    assert "ask_question" in (await call(toolbox, "record_transaction", **BASE))["hint"]
+    toolbox.run.document = 1
+    refused = await call(toolbox, "record_transaction", **BASE, lines="1")
+    offered = {tool["function"]["name"] for tool in toolbox.schemas}
+    assert refused["status"] == "possible_duplicate" and "ask_question" not in offered
+    assert "ask_question" not in refused["hint"] and "set_lines_aside" in refused["hint"]
+
+
 async def test_bad_calls_explain_themselves(toolbox):
     unknown = (await call(toolbox, "record_transaction", **BASE | {"person": "Carlos"}))["error"]
     assert unknown == "Unknown person 'Carlos'. The registered people are: Ana, Bruno."

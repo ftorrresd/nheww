@@ -124,7 +124,7 @@ async def test_one_persons_messages_are_worked_one_at_a_time_in_the_order_they_w
     # Every run saw one message, its own: six threads, none mixed with another.
     for request in llm.requests:
         conversation = request[1]["content"].split("# This conversation")[1]
-        assert [line for line in conversation.splitlines() if line.startswith("[")] == [said(request)]
+        assert [line for line in conversation.splitlines() if line.startswith("| ")] == ["| " + said(request).split("] ")[1]]
     assert await db.fetchval("SELECT count(*) FROM threads WHERE status = 'cleared'") == 6
     assert await db.fetchval("SELECT count(*) FROM inbox WHERE status = 'done'") == 6
 

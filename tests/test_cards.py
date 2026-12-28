@@ -393,7 +393,7 @@ async def test_a_reply_to_an_entry_tells_the_model_which_entry_is_meant(engine, 
     # one is meant.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "debit_card"})), say("✅ Corrigi o lançamento."))
     await engine.handle(text(11, "foi no débito", reply_to=shown["id"]))
-    assert 'in reply to this quoted message: """• Pago a: Sabor Mineiro' in llm.last_context
+    assert 'in reply to this quoted message:\n  | • Pago a: Sabor Mineiro' in llm.last_context
     assert "• Lançamento: #1" in llm.last_context
     assert last_turn(conversa) == ("✅ Corrigi o lançamento.", [card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Débito", 1, date=D1)])
 
