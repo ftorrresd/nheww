@@ -528,7 +528,7 @@ section button.main {
     transform 0.18s ease,
     background-color 0.3s ease;
 }
-.line button {
+.line > button {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;
   align-content: center;
@@ -598,6 +598,68 @@ section button.main {
   .entry .line {
     padding-right: 52px;
   }
+}
+
+/* One that waits for a detail: its coin is hollow until it is recorded, and then fills. */
+.pending .line .coin {
+  border-color: var(--quiet);
+  background: none;
+}
+.pending .line .amount {
+  color: var(--quiet);
+}
+.filled .line .coin {
+  animation: fill 0.6s ease;
+}
+@keyframes fill {
+  from {
+    border-color: var(--quiet);
+    background: transparent;
+  }
+}
+.asks {
+  padding: 0 0 8px 24px;
+}
+.asks p {
+  margin: 0;
+}
+.asks .answered,
+.bubble .answered {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--soft);
+}
+.answers {
+  clear: both;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+.answers button {
+  display: block;
+  width: auto;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 18px;
+  border-radius: 22px;
+  background: var(--wall);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.answers .other {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--quiet);
+}
+.line .discard {
+  display: block;
+  width: auto;
+  padding: 0;
+  font-weight: 600;
+  color: var(--danger);
 }
 
 .quote {

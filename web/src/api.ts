@@ -2,6 +2,7 @@
 import type {
   Around,
   Devices,
+  Discard,
   Item,
   LogIn,
   NewMessage,
@@ -12,6 +13,7 @@ import type {
   Page,
   Person,
   Problem,
+  Tap,
 } from "./api-types";
 
 /** Something that did not work, in words for the person. */
@@ -90,6 +92,11 @@ export const around = (place: number) =>
   read<Around>(ask("GET", `/api/conversa/around?place=${place}`, undefined, soon()));
 export const write = (sent: NewMessage) =>
   read<Item>(ask("POST", "/api/conversa", sent, soon()));
+
+export const tap = (sent: Tap) =>
+  read<Item>(ask("POST", "/api/conversa/answer", sent, soon()));
+export const discard = (sent: Discard) =>
+  read<Item>(ask("POST", "/api/conversa/discard", sent, soon()));
 
 /** The live feed: what happens after a number of the conversa's sequence, until the connection
  * ends, however it ends. Throws only when it could not begin. */

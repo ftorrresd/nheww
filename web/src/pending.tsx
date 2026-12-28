@@ -1,0 +1,126 @@
+// What nheww asks: the line of a lançamento that cannot be recorded yet, which waits for an answer
+// for as long as it takes, and the ready answers under any question.
+import { useLayoutEffect, useState } from "preact/hooks";
+import type { Item, Pending, Question } from "./api-types";
+import type { Chat } from "./chat";
+import { shorten, titleOf } from "./quote";
+
+const longDate = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" });
+
+/** A tap on an answer leaves nothing under the finger, and the line becomes another one when it is
+ * recorded. Whoever moves with a keyboard or a screen reader stays on that item. */
+export function useFocusOnItem() {
+  const item = document.activeElement?.closest<HTMLElement>("[data-place]");
+  useLayoutEffect(() => {
+    if (!item || document.activeElement !== document.body) return;
+    const now = document.querySelector(`[data-place="${item.dataset.place}"]`);
+    const button = now?.querySelector<HTMLElement>("button:not(.reply)") ?? now;
+    (button as HTMLElement | null)?.focus({ preventScroll: true });
+  });
+}
+
+interface AnswersProps {
+  chat: Chat;
+  item: Item;
+  question: Question;
+  onReply?: () => void; // to answer something else, in words
+}
+
+/** The ready answers to a question. Whoever of the casa taps first answers it. */
+export function Answers({ chat, item, question, onReply }: AnswersProps) {
+  const tapped = chat.taps.find((tap) => tap.place === item.id);
+  if (tapped) {
+    const answer = tapped.option === null ? null : question.options[tapped.option];
+    return (
+      <p class="answered">
+        {answer ? `Você respondeu: ${answer}` : "Você descartou"}
+        {!chat.connected && ". Envio quando houver conexão."}
+      </p>
+    );
+  }
+  if (!question.waits) {
+    // Under a question that is no line, what was written is right there to be read.
+    const ready = question.answer !== null && question.options.includes(question.answer);
+    if (!question.answer || !(ready || item.pending)) return null;
+    const who = question.by === chat.person.name ? "Você" : (question.by ?? "Alguém");
+    return <p class="answered">{`${who} respondeu: ${shorten(question.answer, 80)}`}</p>;
+  }
+  if (!question.options.length && !onReply) return null;
+  return (
+    <div class="answers" role="group" aria-label="Respostas">
+      {question.options.map((option, number) => (
+        <button key={option} type="button" onClick={() => chat.choose(item, question.id, number)}>
+          {option}
+        </button>
+      ))}
+      {onReply && (
+        <button type="button" class="other" onClick={onReply}>
+          {question.options.length ? "Outra resposta" : "Responder"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface PendingLineProps {
+  chat: Chat;
+  item: Item;
+  pending: Pending;
+  onReply: () => void;
+}
+
+/** The line of a pending lançamento: it is no entry of the ledger, and says so. */
+export function PendingLine({ chat, item, pending, onReply }: PendingLineProps) {
+  const [open, setOpen] = useState(false);
+  const { kind, amount, category, description, method, person, discarded_by: by } = pending;
+  const { question } = item;
+  const waits = question?.waits && !chat.taps.some((tap) => tap.place === item.id);
+  const details = [
+    ["Descrição", description],
+    ["Data", longDate.format(new Date(`${pending.date}T12:00`))],
+    ["Categoria", category ?? "Falta informar"],
+    ["Pagamento", method ?? "Não informado"],
+    [kind === "income" ? "Quem recebeu" : "Quem pagou", person ?? "Não informado"],
+  ].filter(([, value]) => value);
+  return (
+    <div class="line">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span class="coin" role="img" aria-label={by ? "Descartado" : "Falta uma informação"} />
+        <span>
+          <b>{titleOf(pending)}</b>{" "}
+          <span class="meta">{by ? `Descartado por ${by}` : "Ainda não registrado"}</span>
+        </span>
+        {amount && (
+          <span class="amount">
+            <span class="hidden">{kind === "income" ? "a receber, R$ " : "R$ "}</span>
+            {kind === "income" && <span aria-hidden="true">+</span>}
+            {amount}
+          </span>
+        )}
+      </button>
+      {question && (
+        <div class="asks">
+          <p>{item.text}</p>
+          <Answers {...{ chat, item, question, onReply }} />
+        </div>
+      )}
+      {open && (
+        <dl>
+          {details.map(([name, value]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {open && waits && (
+        <div class="asks">
+          <button type="button" class="discard" onClick={() => chat.choose(item, question.id, null)}>
+            Descartar
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
