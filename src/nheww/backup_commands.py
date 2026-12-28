@@ -326,4 +326,5 @@ def _choose(copies: list[str]) -> str:
 def _told(held: restore.Held) -> str:
     if held.empty:
         return "nothing"
-    return f"{held.entries} lançamentos, {held.messages} messages, the last of {held.last}"
+    last = f", the last of {held.last}" if held.last else ""
+    return f"{held.people} logins, {held.entries} lançamentos, {held.messages} messages{last}"

@@ -210,9 +210,9 @@ async def test_nights_nheww_was_off_are_told_once(nights, google, key):
     await nights.pass_to("2026-12-02 05:00")
     assert nights.conversa.texts == []
     await nights.pass_to("2026-12-03 10:00")
-    assert nights.conversa.texts == ["⚠️ Não houve cópia de segurança na madrugada de 03/12: eu estava desligado. Faço uma agora."]
+    assert nights.conversa.texts == ["⚠️ Fiquei sem fazer backup na madrugada de 03/12, porque estava desligado. Vou fazer um agora."]
     await nights.pass_to("2026-12-07 04:00")
-    assert nights.conversa.texts[1:] == ["⚠️ Não houve cópia de segurança em 3 madrugadas, de 04/12 a 06/12: eu estava desligado. Faço uma agora."]
+    assert nights.conversa.texts[1:] == ["⚠️ Fiquei 3 noites sem fazer backup, de 04/12 a 06/12, porque estava desligado. Vou fazer um agora."]
     await nights.pass_to("2026-12-08 03:00")
     assert len(nights.conversa.texts) == 2 and nights.records() == ["12-01", "12-02", "12-03", "12-07", "12-08"]
 

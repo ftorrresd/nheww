@@ -19,6 +19,15 @@ _Avoid_: private chat, group
 A browser or installed app one person is logged in with. Each is disconnected on its own.
 _Avoid_: session, dispositivo
 
+**Backup**:
+The database and the files people sent, as they were at one moment, encrypted and kept away from the
+server. "Copy" in the documents in English.
+_Avoid_: cópia de segurança, export
+
+**Recovery key**:
+What opens the backups. It belongs to a person of the casa, and the server does not have it.
+_Avoid_: password, encryption key
+
 ### The ledger
 
 **Lançamento**:

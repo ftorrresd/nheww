@@ -165,7 +165,7 @@ async def test_an_empty_server_gets_back_the_same_figures_and_the_same_receipts(
     try:
         assert await as_seen(back) == before
         said = (await (await back.logged_in()).get("/api/conversa")).json()["items"][-1]
-        assert said["text"] == "Os registros e a conversa foram restaurados da cópia de 02/12/2026 às 03:00. O que veio depois não está aqui."
+        assert said["text"] == "A conversa e os lançamentos voltaram a ser como eram em 02/12/2026, às 03:00. O que veio depois não está mais aqui."
         # The next nights go on with the same key, and say nothing about the days in between.
         await copied(back, key, google, "2030-01-10 03:00")
         assert key.public in new.backup_key.read_text()
@@ -314,7 +314,7 @@ async def test_a_receipt_that_is_gone_or_damaged_does_not_keep_the_rest_from_com
     assert seen["figures"]["spending"] == "1.245,90" and seen["files"] == []
     assert [file["kept"] for item in seen["items"] for file in item["files"]] == [False, False]
     text = (await (await back.logged_in()).get("/api/conversa")).json()["items"][-1]["text"]
-    assert text.endswith("Não foi possível recuperar 2 arquivos.")
+    assert text.endswith("Não deu para recuperar 2 fotos ou PDFs.")
     await back.stop()
 
 
@@ -409,6 +409,12 @@ async def test_restoring_by_command_asks_first(left, key, in_thread, monkeypatch
     code, said = await in_thread(left, "restore", typed=f"{key.text}\n\n")  # nobody answers
     assert "Nothing was changed." in str(code)
     assert everything(left.database.parent) == before and not left.restoring.exists()
+
+    # A server with a login and nothing else yet is asked about too: the password would go.
+    only_ana = left.model_copy(update={"database": left.database.parent.parent / "third" / "nheww.db", "backup_dir": None})
+    assert (await in_thread(only_ana, "login", "Ana", typed="margarida branca\n"))[0] == 0
+    code, said = await in_thread(only_ana, "restore", "--from", str(left.backups), typed=f"{key.text}\n\nno\n")
+    assert code == "Nothing was changed." and "1 logins, 0 lançamentos" in said
 
     # nheww runs: it is got ready, and put in place once it has stopped.
     running = Database(left.database)

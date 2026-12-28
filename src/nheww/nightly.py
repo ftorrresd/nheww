@@ -46,38 +46,32 @@ LATE = 60.0  # seconds after which it should have woken by now
 LONGEST_SLEEP = 3600.0  # the clock of the household can change, and that of the server be put right
 ASIDE = "before-restore-"  # the folders restore.py leaves what was there in
 
-MSG_AGAIN = " Tento de novo de hora em hora e aviso quando der certo."
-MSG_BY_HAND = " Quem cuida do servidor precisa "
-MSG_FAILED = {
-    "withdrawn": "⚠️ A cópia de segurança não chegou ao Google Drive: o acesso foi retirado ou expirou."
-    + MSG_BY_HAND
-    + "aprová-lo de novo, com <code>make backup-setup</code>.",
-    "client": "⚠️ A cópia de segurança não chegou ao Google Drive: o Google não reconhece o cliente "
-    "das configurações." + MSG_BY_HAND + "corrigir <code>NHEWW_GOOGLE_CLIENT_ID</code> e "
-    "<code>NHEWW_GOOGLE_CLIENT_SECRET</code>.",
-    "off": "⚠️ A cópia de segurança não chegou ao Google Drive: a API do Drive está desativada."
-    + MSG_BY_HAND
-    + "ativá-la no projeto do Google.",
-    "full": "⚠️ A cópia de segurança não chegou ao Google Drive: não há mais espaço. É preciso "
-    "liberar espaço no Drive de quem cuida do servidor." + MSG_AGAIN,
-    "busy": "⚠️ A cópia de segurança não chegou ao Google Drive: o Google não aceitou os pedidos."
-    + MSG_AGAIN,
-    "unreachable": "⚠️ A cópia de segurança não chegou ao Google Drive: não consegui conexão."
-    + MSG_AGAIN,
-    "refused": "⚠️ A cópia de segurança não chegou ao Google Drive: o Google recusou o pedido."
-    + MSG_AGAIN,
-    "here": "⚠️ Não consegui fazer a cópia de segurança no servidor. O disco pode estar cheio."
-    + MSG_AGAIN,
+_NOT_THERE = "⚠️ O backup de hoje não foi para o Google Drive, porque "
+_BY_HAND = " Quem cuida do servidor precisa "
+_AGAIN = " Vou tentar de novo a cada hora e aviso quando der certo."
+MSG_FAILED = {  # by the `why` of a DriveFailed; "here" is a copy that was not even made
+    "withdrawn": f"{_NOT_THERE}o Google não aceita mais a minha autorização.{_BY_HAND}"
+    "rodar <code>make backup-setup</code> e autorizar de novo.",
+    "client": f"{_NOT_THERE}o Google não reconhece os meus dados de acesso.{_BY_HAND}"
+    "conferir <code>NHEWW_GOOGLE_CLIENT_ID</code> e <code>NHEWW_GOOGLE_CLIENT_SECRET</code> no "
+    "<code>.env.prod</code> e rodar <code>make deploy</code>.",
+    "off": f"{_NOT_THERE}a Google Drive API está desligada.{_BY_HAND}"
+    "ativar essa API no projeto do Google.",
+    "full": f"{_NOT_THERE}o Drive está cheio.{_BY_HAND}liberar espaço lá.{_AGAIN}",
+    "busy": f"{_NOT_THERE}o Google não está respondendo direito.{_AGAIN}",
+    "unreachable": f"{_NOT_THERE}não consegui me conectar ao Google.{_AGAIN}",
+    "refused": f"{_NOT_THERE}o Google não aceitou o envio.{_AGAIN}",
+    "here": f"⚠️ Não consegui fazer o backup de hoje. O disco do servidor pode estar cheio.{_AGAIN}",
 }
-MSG_WORKS_AGAIN = "✅ A cópia de segurança voltou a funcionar. A de hoje está feita."
+MSG_WORKS_AGAIN = "✅ O backup voltou a funcionar, e o de hoje já está salvo."
 
 
 def msg_no_copy(nights: list[date]) -> str:
     if len(nights) == 1:
-        when = f"na madrugada de {nights[0]:%d/%m}"
+        without = f"Fiquei sem fazer backup na madrugada de {nights[0]:%d/%m}"
     else:
-        when = f"em {len(nights)} madrugadas, de {nights[0]:%d/%m} a {nights[-1]:%d/%m}"
-    return f"⚠️ Não houve cópia de segurança {when}: eu estava desligado. Faço uma agora."
+        without = f"Fiquei {len(nights)} noites sem fazer backup, de {nights[0]:%d/%m} a {nights[-1]:%d/%m}"
+    return f"⚠️ {without}, porque estava desligado. Vou fazer um agora."
 
 
 class Busy(Exception):

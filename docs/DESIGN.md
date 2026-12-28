@@ -14,7 +14,8 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
                                 │ agent.py      model loop with 13 tools         │    (chat, vision,
                                 │ money.py      every figure: Painel and answers │     speech-to-text)
                                 │ conversa.py   the one way nheww writes         │
-                                │ scheduler.py  expiry, credits, backup          │
+                                │ scheduler.py  expiry, credits, reminders       │
+                                │ nightly.py    the copy of every night          │──▶ Google Drive
                                 │      │                                         │
                                 │ /data/nheww.db  SQLite: all state, the conversa│
                                 │      and the queue too (a volume), backups/ and│
@@ -246,8 +247,9 @@ losing it, it asks again from the last number it has, so nothing is missed or re
 - Before each event the device is checked again. Disconnected in the app, its feed ends at once; by a
   password reset from the server's command, another process, within 15 s, and nothing is sent to it
   in between.
-- A device that is ahead of the conversa (a copy of the database was restored) is told so and opens
-  it again.
+- A copy of the database can be restored under a device that has a newer conversa. It opens the conversa
+  again when it is ahead of it (`at`), or when the feed's `restored`, the moment of the last restore,
+  is not the one it knows: the restored conversa may have grown past the device meanwhile.
 - The browser's `EventSource` is not used: it does not say why a connection was refused, and stops
   trying for good after an error from a proxy.
 
@@ -367,8 +369,8 @@ everything else go before them.
   written under another name and gets its own once it is complete and on the disk. Its row in `files`
   comes first, so a stop in the middle leaves a `.part`, removed at the next start, or a file no
   message has. A file on the disk that the database does not know is never
-  touched: the database may be an older copy that was put back.
-- `KeptFiles.names` lists them, for the backup (#17), and `KeptFiles.tidy` is the one place that erases
+  touched. A restore (section 5) leaves none.
+- `KeptFiles.names` lists them, for the copies (section 5), and `KeptFiles.tidy` is the one place that erases
   them: a file goes when no attachment has it, or only ones that were erased with their entry, and a day
   has passed since it last arrived (its message may be on the way). The database says which those are, so
   nothing has to be remembered: `tidy` runs at every start, when the scheduler erases an entry, and on
@@ -851,8 +853,8 @@ transaction on nobody can open it, and its message, the quotes of it and every d
 erased. The file goes from the disk once the transaction has ended (`KeptFiles.tidy`), unless another
 attachment that was not erased has it; after a stop between the two it goes at the next start, and one
 that will not go is tried again in an hour. What people and
-nheww wrote in the conversa stays as written. Copies of the database made before still have the
-entry, for as long as they are kept (section 5).
+nheww wrote in the conversa stays as written. Copies made before still have the entry and its receipt, for
+as long as they are kept: 30 days, and on the owner's computer until they are deleted (section 5).
 
 **Without a connection** the app says that editing and excluding need one, and what was typed stays
 in the form. They do not wait to be sent as messages do: they rest on what the entry is now, and an
@@ -1070,7 +1072,7 @@ that repeated a known counterparty did not.
 | `notes` | Things you asked it to remember. |
 | `audit_log` | Every tool call: arguments, result, who triggered it. |
 | `runs` | One row per agent run: steps, tokens, error. Feeds the daily limit and cost queries. |
-| `jobs` | Small states that survive a restart: the day of the last backup, and whether the queue is held for lack of credits. |
+| `jobs` | Small states that survive a restart: the days of the last copies and what was said of them, when the database was last restored, and whether the queue is held for lack of credits. |
 
 The view `ledger` (confirmed entries with names resolved, the person as `person`, the amount
 in reais) is the only relation the model is told about for its queries.
@@ -1503,7 +1505,8 @@ failed on.
 | Party | Receives |
 |---|---|
 | DeepSeek | Every message a person sends (text, receipt images, voice notes), and the ledger rows needed to answer. DeepSeek is a Chinese company and processes data under its own privacy policy. |
-| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and PDFs, its backups, which are not encrypted, and, in container memory, the DeepSeek key. |
+| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and PDFs, the copies next to it, which are not encrypted, the access to the files nheww made on Google Drive, and, in container memory, the DeepSeek key and the Google client. |
+| Google | Only if the owner sets it up: the copies, encrypted with a key that neither Google nor the server has. It sees when they come, how many files there are, how large each is, and which are pictures and which PDFs. |
 
 Only DeepSeek's API is implemented in `llm.py`. Moving to another provider with an
 OpenAI-compatible API means adjusting that one file (the thinking-mode parameters and the 402
@@ -1541,20 +1544,77 @@ check are DeepSeek-specific).
 - **Rollback** is deploying the previous version of the code. If the newer one had upgraded the
   database, the previous one refuses it, and the copy taken before the upgrade has to be put
   back as well (see "Migrations" in section 3), without what was recorded since.
-- **Backups.** The scheduler copies the database every day at 03:00 (household clock), and at
-  the first start after that hour if nheww was down, with SQLite's online backup, into
-  `/data/backups/nheww-YYYY-MM-DD_HHMM.db`; the copies of the last 30 days are kept
-  (`NHEWW_BACKUP_KEEP_DAYS`). A failed copy is tried again an hour later. `nheww backup` (and
-  `make backup`) takes one at once, from a second process while nheww runs, of the database
-  as it is, without upgrading it. A copy is a
-  complete database, opened like any other: restoring is putting it in place of
-  `nheww.db` with nheww stopped. The copies sit on the same disk as the database and are not
-  encrypted, and do not have the pictures and PDFs (#17); `make backup-pull` copies them to your
-  laptop, and that is the only copy off the server. A copy has what the database had: an entry that
-  was excluded and erased is still in the copies made before, on the server for
-  `NHEWW_BACKUP_KEEP_DAYS` and on your laptop until you delete them. Its receipt's file is in none. The
-  earlier design had a sidecar running `pg_dump`, encrypted with `age`; that went
-  with Postgres.
+- **Backups** are made by nheww itself, every night: see below.
+
+### Copies, and restoring one
+
+Every night at 03:00 (household clock), or at the first start after it, `nightly.py` copies the database
+with SQLite's online backup into `/data/backups/nheww-YYYY-MM-DD_HHMM.db`, while nheww works. After
+`nheww backup-setup` it then closes that copy and sends it to the owner's Google Drive, with the
+pictures and PDFs. `nheww backup` (`make backup`) does the same at once, from a second process.
+It has a task of its own, apart from the scheduler: the first night can take hours.
+
+**What a copy is** (`copies.py`, which knows nothing of Drive).
+
+- The records are the whole database, `gzip` and then [age](https://age-encryption.org), in one file. A
+  receipt is one file closed with age. Nothing is of our own making, and `age` and `gunzip` open them
+  without nheww. `pyrage` is the binding of `rage`, an implementation of age in Rust.
+- age's X25519 keys have two halves. The server has the public one (`/data/backup-key.txt`), which only
+  closes. The recovery key is shown once, by `backup-setup`, which goes on only after two groups of it
+  were typed back. It has a checksum, so a letter copied wrong is noticed.
+- A receipt is called `receipt-<HMAC of its name>.jpg.age`, with the public half as the key. The name on the
+  server is the hash of the content, by which Google could tell that the casa has a file it knows. The
+  same receipt always has the same name, so what is on Drive already is known from the list alone.
+- Everything goes from file to file in pieces: closing and opening 400 MB peaked at 35 MiB of memory for the whole
+  process, the same as before it began.
+- The newest closed copy also stays in `/data/backups`, for the phones (#18).
+
+**On Drive** (`drive.py`, `nightly.py`).
+
+- The permission is `drive.file`: nheww reaches the files it made, and does not see the others.
+- **The approval** is the flow for desktop apps with PKCE. Google sends the browser to `127.0.0.1` on the
+  owner's computer, where nobody listens, and the owner pastes that address in the terminal. A server
+  has no browser and Personal mode offers no flow for devices without one; a program on the owner's
+  computer to catch the answer would have been one more thing to install.
+- The refresh token is in `/data/google-drive.json`, which only nheww's user can read (0600). It is not in the
+  database, because that is in every copy, and no log or error has it.
+- There is one folder for each recovery key, so that a new key never meets copies of the old one. What is
+  there is asked of Drive every night and kept nowhere here. A file somebody deleted goes again, and
+  after a restore there is nothing to put right.
+- The records go first. A receipt goes once. Uploads are resumable: after a line that drops, nheww asks how
+  much arrived and goes on from there, within a night's try; a file cut off by a restart begins again,
+  and those that arrived stay.
+- **What leaves.** Records go after `NHEWW_BACKUP_KEEP_DAYS` (30). A receipt the casa no longer has is marked
+  on Drive with that day, and deleted once no copy of the records can show it. So what was erased
+  for good is on Drive at most as long as the copies made before. The folder of an old key goes with
+  the last of its records. Deleted means deleted, not moved to the trash. What was erased while a copy
+  was being made, or while nheww was off, counts from the next one.
+
+**When it does not work.** Being busy (429, 5xx, rate limits) and dropped connections are tried again within the
+run, with pauses that double, for about two minutes without progress. Then the conversa is told, once a night,
+what is wrong and who has to do what: the approval was withdrawn or expired, the Drive is full, the API
+is off. It is tried again every hour, without another word until it works again. A night in which nheww was
+off is told at the next start, if that is after 06:00; a start before that is still in time.
+
+**Restoring** (`restore.py`, `nheww restore`, `make restore`) has two steps.
+
+1. *Get ready*, in a folder of its own, while nheww may be running: fetch the copy, open it, have SQLite check
+   it, run the migrations it is missing, and fetch the receipts, except those the server still has. Each is
+   compared with its hash. Another key, a damaged copy or one from a newer nheww ends here, with nothing changed.
+   A receipt that is missing or damaged does not: the owner is told how many and decides.
+2. *Swap*, with nheww stopped (it takes the lock of "One nheww per database"). What was there gets second names
+   (hard links) in `/data/before-restore-...`, the restored receipts join the others, and one rename
+   changes the database. A stop anywhere leaves the old database or the restored one, whole, and running
+   the step again finishes it. The test stops it at every step.
+
+If anything is there, even one login, it goes on only when the owner types `restore`. What was put aside is a copy like
+any other and goes after 30 days. The restored conversa says in it from when it is. Passwords and devices are
+the copy's too, so a device disconnected since then is connected again; docs/SERVER.md says to look.
+Copies on the owner's computer (`make backup-pull`) go back the same way: they travel over SSH as a tar, of
+which only files with the name of a copy are taken.
+
+In dev mode there is no nightly copy, whatever the settings and the files next to the database say, and
+Google is never contacted.
 
 ### Where a message's time goes
 
@@ -1649,9 +1709,18 @@ Verified here, with the automated tests and manual runs:
   without a name, a shared name, a message taken twice, a number used twice in the conversa, an
   entry's day not its moment's, money in fractions of a cent or zero, an entry without a
   counterparty, a queued event or message pointing at nothing); a sum of 300 amounts exact to
-  the cent; a backup that is a complete database, and copies older than the kept days
-  removed while the rest of the folder is left; the daily backup at 03:00, once a day across
-  a restart, and a failed one tried again an hour later.
+  the cent; a copy that is a complete database, and copies older than the kept days
+  removed while the rest of the folder is left.
+- **Copies**, against a stand-in for Google that keeps files in memory (`tests/google.py`): the whole round, from a
+  casa with lançamentos and receipts to an empty server that shows the same figures, conversa and
+  pictures; one a night across restarts; 30 days kept; receipts sent once and gone with the last copy
+  that shows them; uploads and downloads whose line drops; every failure told once a night, and its end;
+  the nights nheww was off; a swap stopped at each of its steps; wrong keys, damaged and newer copies
+  that change nothing; the real program sending its copy, with no secret in its log; dev mode, set up for
+  copies, asking Google for nothing. On 28 December 2026 the `make` commands were run against real Docker
+  29 with that stand-in, and the real `age` opened a copy. **Not verified:** Google itself, from the
+  console's pages to a night's copy, and whether nheww still reaches its files after an approval was
+  withdrawn and given again. If not, it makes a new folder and sends everything again.
 - What strangers can take, over HTTP against the real application (`test_flood.py`), and the whole of
   it on a stand-in for the server (`make flood`; section 4, "Under a flood"). **Not verified:** a
   flood over the internet, and what the provider's own filter does.
@@ -1826,7 +1895,6 @@ Verified here, with the automated tests and manual runs:
   engine, drops the `Secure` one and keeps the one of dev mode.
 - The production compose file brought up locally (before this redesign): hardening flags in
   effect, healthy, backup taken, graceful stop.
-- Backup, encrypted backup, and restore into a fresh database (before this redesign).
 - **SQLite in production and with the real model**, on 2 December 2026. The production
   stack, started on an empty volume, created the database and took its first
   backup; the demonstration ledger (7,328 entries, ten expenses on each of 730
@@ -1941,7 +2009,9 @@ Not verified:
 ## 8. Known limits and next steps
 
 - Audio cannot be sent until #13.
-- The files people sent are on the server's disk only, in no copy, until #17.
+- Without `make backup-setup` the only copies are on the server's own disk, without the files people
+  sent, and nothing in the app says so.
+- A copy on Google Drive needs the recovery key of its time. nheww cannot check that somebody still has it.
 - If one of several files in a message cannot be read, nothing of that message is recorded, and the
   answer says which one it was.
 - A message with files holds the ones written after it on the same device until it has gone.
@@ -2006,5 +2076,4 @@ Not verified:
 - No export command yet; `make prod-sql`, or opening a backup copy, is the way
   to get data out.
 - One machine. The database is a file on nheww's server: nheww cannot run on two
-  machines at once, and the server's disk holds the only live copy. The backups are on that
-  same disk, unencrypted, until `make backup-pull` copies them off.
+  machines at once. What was written since the last night is only on the server's disk.

@@ -94,10 +94,11 @@ class Held:
     entries: int
     messages: int
     last: str | None  # the moment of its last message, by the household's clock
+    people: int
 
     @property
     def empty(self) -> bool:
-        return not self.entries and not self.messages
+        return not self.entries and not self.messages and not self.people
 
 
 @dataclass(frozen=True)
@@ -194,13 +195,13 @@ async def _make_usable(
         await store.set_job_key("backup broken", "no")
         await store.set_job_key("restored", now.isoformat(timespec="seconds"))
         text = (
-            f"Os registros e a conversa foram restaurados da cópia de {taken(name):%d/%m/%Y às %H:%M}."
-            " O que veio depois não está aqui."
+            f"A conversa e os lançamentos voltaram a ser como eram em {taken(name):%d/%m/%Y, às %H:%M}."
+            " O que veio depois não está mais aqui."
         )
         if missing == 1:
-            text += " Não foi possível recuperar 1 arquivo."
+            text += " Não deu para recuperar 1 foto ou PDF."
         elif missing:
-            text += f" Não foi possível recuperar {missing} arquivos."
+            text += f" Não deu para recuperar {missing} fotos ou PDFs."
         await StoredConversa(store).say(text, notice=True)
         return held, receipts, missing
     finally:
@@ -251,13 +252,14 @@ def _held(conn: sqlite3.Connection, tz: ZoneInfo) -> Held:
         one("SELECT count(*) FROM transactions WHERE status = 'confirmed'"),
         one("SELECT count(*) FROM messages"),
         f"{parse_utc(last).astimezone(tz):%Y-%m-%d %H:%M}" if last else None,
+        one("SELECT count(*) FROM users"),
     )
 
 
 def there_now(settings: Settings) -> Held | None:
     """What a restore would take the place of; None when that cannot be read."""
     if not settings.database.exists():
-        return Held(0, 0, None)
+        return Held(0, 0, None, 0)
     try:
         conn = sqlite3.connect(settings.database)
         try:

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# When the daily backup of the database is taken, on the household's clock (NHEWW_TIMEZONE).
+# When the nightly copy is made, on the household's clock (NHEWW_TIMEZONE).
 BACKUP_HOUR = 3
 
 
