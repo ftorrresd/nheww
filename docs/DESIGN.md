@@ -339,6 +339,13 @@ else the first message on the screen stays where it is, whatever changes around 
 messages, a new one, the keyboard, a taller text field. What arrives while the page is hidden or
 disconnected is not followed: the first unread message is marked and brought into view.
 
+What stays is a message, never the day or the "Carregando…" above it: those remain first when older messages arrive under
+them, and the page would stay at the top and ask for the next round, and the next. **One round comes
+for each time the person scrolls** towards an end, from a screen and a half before it, or is brought near one (the first
+unread message, a quoted one). Nothing else asks, except a page too short to scroll. A round that fails is not repeated until they
+scroll again after a pause of 200 ms. At the very end nothing moves and the browser tells of no scroll, so the
+wheel, the finger and the keys are listened to there.
+
 **Replying.** A message is slid to the right, or its reply button pressed; the reply carries the
 place of the original (`reply_to`) and nothing of its text.
 
@@ -358,13 +365,50 @@ place of the original (`reply_to`) and nothing of its text.
   goes clearly sideways in its first 8 pixels, begins more than 30 pixels from the side of the
   screen (there the phone's "back" begins), did not rest first and no text is selected. At 56 pixels
   it replies. One that stays where it is for 450 ms holds, and opens the menu (below). Tried with simulated touches in Chromium, not on a phone.
-- **With the keyboard**, only the last message's reply button is a stop of the Tab key, or there
-  would be fifty before the text field. The up and down arrows go from one message's to the next.
+- **With the keyboard**, only the last message's buttons (its menu, the face, the reply) are stops of
+  the Tab key, or there would be three for each before the text field. The up and down arrows go from
+  one message's to the next, and left and right from one button to the other. The line of a lançamento is
+  a button itself, and always a stop.
 - A message can be replied to once the program has it: until then it has no place.
 
-**Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. The right
-mouse button does the same, and so does a button on the message that appears under the mouse and that the
-keyboard reaches from the reply button with the left and right arrows.
+**Calling somebody with "@"** (`web/src/calling.tsx`). An "@" at the beginning of a word shows nheww and the other people
+over the text field, and what is typed after it narrows them. The name that is picked goes into the message as text: "@nheww"
+calls nheww by the same rule as when it is typed (`_CALLED` in `router.py`), and a person's name does nothing
+more than say it. The focus never leaves the field, so a phone's keyboard stays open; a screen reader follows the
+chosen name with `aria-activedescendant`. On a computer Enter picks while the list is open. On a phone it breaks the line,
+unless the arrows of a keyboard were used. The people come with every event of the live feed, so whoever joins the casa is there within
+15 seconds, and the names are on the device without a connection.
+
+**The tables in nheww's answers** (`web/src/tables.tsx`). The model writes light HTML, and the app gets
+only text, with the lines that were in a `<pre>` (`blocks`). It aligns with spaces, badly, and Figtree's letters have
+different widths anyway, so the app takes the figures at the end of each line for columns, however many
+spaces come before them, and shows a real table: a screen reader reads each name with its amounts.
+
+- Without a `<pre>`, two or more lines that end in a figure after a wide gap are a table too. People's own messages never
+  are: they stay as typed.
+- A block that is not made of such lines is shown as it was written, in letters of one width. All of it is
+  text, never markup.
+- Names wrap and figures do not. Where a row has no room for both, the figures go under the name, still
+  in columns. The width is estimated from the characters, so that nothing is measured on the page.
+- The model also lines up the digits after the currency sign ("R$   800,45"). Those spaces belong to the figure, which
+  is shown with one; so do the ones between a minus and its amount.
+- "R$ 300,00 de R$ 500,00", what was used of a cota, is one figure. It breaks after its "de", and only on a phone
+  too narrow for it.
+- Copying gives the text as nheww wrote it. A quote, a reminder and what a screen reader says of a new
+  message have it on one line, with the rows set apart ("Mercado R$ 45,00; Casa R$ 20,00").
+
+**Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. With a mouse
+or the keyboard reacting is apart, as in WhatsApp Web, and no arrow shows reactions:
+
+| Beside the item, under the mouse | On | Opens |
+|---|---|---|
+| An arrow | A message | The menu below, without the emojis. So does the right mouse button, also on a lançamento |
+| An arrow, which turns | A lançamento, a pending one, a line of the Painel | What is under the line. It is part of the button that the whole line is, so a screen reader meets one button, which says whether it is open. A lançamento has no button for the menu: it is replied to beside the line, and "Editar" is under it |
+| A smiling face | Both | The emojis alone |
+
+The room for them beside an amount is always kept where there is a mouse, so the amounts stay in their
+column. A touch screen shows only the arrow of a lançamento, in the margin of the line, where it takes nothing from
+the name and the amount.
 
 | On | There is |
 |---|---|
@@ -1335,7 +1379,8 @@ are shown the entry, by the program; the model takes no part. In the conversa it
 (see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
 struck through once excluded, with the word; hollow and followed by the question while it is
 pending), who was paid, category and method, and the amount
-at the right. Tapped, it opens and shows the date, the payment, the person, the number, when it was recorded, its receipt and its
+at the right, with an arrow after it. Tapped, it opens and shows the date, the payment, the person, the number, when it was
+recorded, its receipt and its
 history, with the buttons to edit and exclude it. It is
 replied to and slid like a message, and changes when the entry does. A pending one's coin fills
 when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none

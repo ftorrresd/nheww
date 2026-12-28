@@ -363,6 +363,13 @@ class MergeOffer(Wire):
     into: int
 
 
+class Lines(Wire):
+    """Some lines of a text, from the first to the last of them, counted from 0."""
+
+    first: int
+    last: int
+
+
 class Previsto(Wire):
     """What a fixo gives in one month: expected, and in no total. One that waits and whose `date` is over
     is late, which the app says by the day it is there."""
@@ -394,6 +401,7 @@ class Item(Wire):
     by: Person | None  # who added this lançamento by hand, with the form
     key: str | None  # the one its author's device gave it
     text: str
+    blocks: list[Lines]  # what nheww laid out in its `text`: its tables, mostly
     entry: Entry | None
     pending: Pending | None
     question: Question | None
@@ -508,6 +516,7 @@ class News(Piece):
     restored: str  # when it was last put back from a copy; "": never
     working: bool  # nheww is working on somebody's message at this moment
     doing: list[PersonDoing]  # the others, at this moment
+    people: list[Person]  # as in Opening: somebody may join the casa meanwhile
     reached: list[PersonReach]  # as in Opening
     ledger: int  # higher after every change to the ledger, whether the conversa shows it or not
     today: str  # "2026-12-01", in the casa

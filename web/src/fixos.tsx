@@ -20,6 +20,7 @@ import {
 import type { Choices, Fixo, FixoGiven, Fixos, Item, Previsto } from "./api-types";
 import { why } from "./categories";
 import type { Chat } from "./chat";
+import { Arrow } from "./entry";
 import { Field } from "./field";
 import type { Panel } from "./painel";
 import { dayName, fullMonth, monthName, monthsBetween } from "./periods";
@@ -79,6 +80,7 @@ export function PrevistoLine({ one, today, folded = false, children }: PrevistoL
       {folded && can ? (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           {line}
+          <Arrow />
         </button>
       ) : (
         <div class="row">{line}</div>

@@ -5,6 +5,7 @@ import type { Entry, File, Item, Pending } from "./api-types";
 import { saysAudio } from "./audio";
 import type { Chat } from "./chat";
 import { previstoSaid } from "./fixos";
+import { inLine } from "./tables";
 
 const list = new Intl.ListFormat("pt-BR");
 const LONGEST = 200; // more than two lines on any screen
@@ -34,7 +35,7 @@ function says(item: Item): string {
   if (item.pending) return amountAndState(item.pending);
   if (item.deleted) return DELETED;
   if (item.audio && !item.text) return saysAudio(item.audio);
-  return shorten(withFiles(item.text, item.files));
+  return shorten(withFiles(inLine(item), item.files));
 }
 
 /** "Foto: almoço de ontem", "2 fotos e fatura.pdf", "Comprovante apagado" */
@@ -78,7 +79,7 @@ export function announce(item: Item): string {
   if (pending) return `${titleOf(pending)}, ${amountAndState(pending)}. ${text}`.trim();
   if (item.previsto) return `${text}.`;
   if (audio) return `${author?.name ?? "nheww"}: ${text || saysAudio(audio)}`;
-  if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(text, files)}`;
+  if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(inLine(item), files)}`;
   const done = entry.done === "a excluir" ? "para excluir" : entry.done;
   if (item.by) return `${item.by.name} adicionou: ${entry.counterparty}, ${amountAndCategory(entry)}`;
   return `Lançamento ${done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
