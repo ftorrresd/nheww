@@ -10,10 +10,10 @@ import { SpokenMark } from "./audio";
 import type { Chat } from "./chat";
 import type { Waiting } from "./kept";
 import type { Editable } from "./entry";
-import { withLinks } from "./links";
 import { audioOf } from "./messages";
 import { overlay } from "./overlay";
 import { brief } from "./quote";
+import { Words } from "./tables";
 
 const FACES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const LETTING_GO = 300; // ms after the finger that held is lifted, in which it presses nothing
@@ -313,7 +313,7 @@ function Preview({ chat, item, message }: Pick<Subject, "chat" | "item" | "messa
         <Files files={files} whose={mine ? "sua" : `de ${item?.author?.name ?? "nheww"}`} />
       )}
       {audio && <SpokenMark audio={audio} />}
-      {text && <span class="text">{withLinks(text)}</span>}
+      {text && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
     </div>
   );
 }

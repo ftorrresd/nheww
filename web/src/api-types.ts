@@ -168,6 +168,7 @@ export interface Item {
   author: Person | null;
   key: string | null;
   text: string;
+  blocks: Array<Lines>;
   entry: Entry | null;
   pending: Pending | null;
   question: Question | null;
@@ -178,6 +179,11 @@ export interface Item {
   deleted: boolean;
   reactions: Array<Reaction>;
   sent_at: string;
+}
+
+export interface Lines {
+  first: number;
+  last: number;
 }
 
 export interface LogIn {

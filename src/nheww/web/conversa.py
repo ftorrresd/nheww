@@ -27,7 +27,7 @@ from ..identity import Identity
 from ..models import Attachment, AttachmentKind, Device, Inbound
 from ..reactions import is_one_emoji, react
 from ..store import Store, StoreError, TooLate
-from ..text import fmt_money, method_shown, to_plain
+from ..text import fmt_money, laid_out, method_shown
 from .entries import entry_shown
 from .files import file_shown, harmless
 from .wire import (
@@ -39,6 +39,7 @@ from .wire import (
     Doing,
     File,
     Item,
+    Lines,
     MergeOffer,
     Newer,
     NewMessage,
@@ -380,12 +381,14 @@ def _quotes(item: dict[str, Any]) -> bool:
 def _item(item: dict[str, Any], visible: set[int]) -> Item:
     """`visible`: the originals the app can show. Another one is not quoted."""
     person = item["direction"] == "in"
+    text, blocks = (item["text"], []) if person else laid_out(item["text"] or "")
     return Item(
         id=item["id"],
         changed=item["changed"],
         author=Person(id=item["person_id"], name=item["person"]) if person else None,
         key=item["key"],
-        text=(item["text"] if person else to_plain(item["text"] or "")) or "",
+        text=text or "",
+        blocks=[Lines(first=first, last=last) for first, last in blocks],
         # A question may refer to an entry too. It is no line of it: nothing was done.
         entry=entry_shown(item["entry"], item["marks"], item["receipt"], item["done"])
         if item["entry"] and item["done"]

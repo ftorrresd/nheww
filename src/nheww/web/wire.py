@@ -298,6 +298,13 @@ class MergeOffer(Wire):
     into: int
 
 
+class Lines(Wire):
+    """Some lines of a text, from the first to the last of them, counted from 0."""
+
+    first: int
+    last: int
+
+
 class Item(Wire):
     """One item of the conversa. `id` is its place, and `changed` the number of its latest
     change, from the same count. The line of a lançamento has its `entry`, and no `text`. The
@@ -310,6 +317,7 @@ class Item(Wire):
     author: Person | None  # None is nheww
     key: str | None  # the one its author's device gave it
     text: str
+    blocks: list[Lines]  # what nheww laid out in its `text`: its tables, mostly
     entry: Entry | None
     pending: Pending | None
     question: Question | None

@@ -356,6 +356,20 @@ place of the original (`reply_to`) and nothing of its text.
   a button itself, and always a stop.
 - A message can be replied to once the program has it: until then it has no place.
 
+**The tables in nheww's answers** (`web/src/tables.tsx`). The model writes light HTML, and the app gets
+only text, with the lines that were in a `<pre>` (`blocks`). It aligns with spaces, badly, and Figtree's letters have
+different widths anyway, so the app takes the figures at the end of each line for columns, however many
+spaces come before them, and shows a real table: a screen reader reads each name with its amounts.
+
+- Without a `<pre>`, two or more lines that end in a figure after a wide gap are a table too. People's own messages never
+  are: they stay as typed.
+- A block that is not made of such lines is shown as it was written, in letters of one width. All of it is
+  text, never markup.
+- Names wrap and figures do not. Where a row has no room for both, the figures go under the name, still
+  in columns. The width is estimated from the characters, so that nothing is measured on the page.
+- Copying gives the text as nheww wrote it. A quote, a reminder and what a screen reader says of a new
+  message have it on one line, with the rows set apart ("Mercado R$ 45,00; Casa R$ 20,00").
+
 **Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. With a mouse
 or the keyboard reacting is apart, as in WhatsApp Web, and no arrow shows reactions:
 

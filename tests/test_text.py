@@ -5,6 +5,8 @@ import pytest
 from nheww.text import (
     METHOD_NAMES,
     fmt_money,
+    in_one_line,
+    laid_out,
     normalize,
     parse_amount,
     to_html,
@@ -77,3 +79,27 @@ def test_to_plain_removes_tags_and_entities():
 def test_payment_methods_have_everyday_names_and_unknown_has_none():
     assert (METHOD_NAMES["pix"], METHOD_NAMES["credit_card"], METHOD_NAMES["direct_debit"]) == ("Pix", "crédito", "débito automático")
     assert "unknown" not in METHOD_NAMES  # an unknown method is simply left out of a line
+
+
+@pytest.mark.parametrize(
+    ("written", "text", "blocks"),
+    [
+        ("Oi, <b>Ana</b>.", "Oi, Ana.", []),
+        ("Novembro:\n<pre>Mercado   R$ 1,00\nCasa  R$ 20,00</pre>\nSó isso.", "Novembro:\nMercado   R$ 1,00\nCasa  R$ 20,00\nSó isso.", [(1, 2)]),
+        # A block begins and ends its own lines, also when the model did not break them.
+        ("Novembro: <pre>\nCasa  R$ 2,00\n</pre>Só isso.", "Novembro:\nCasa  R$ 2,00\nSó isso.", [(1, 1)]),
+        ("<pre><b>Casa</b>  2 &lt; 3</pre>\n\n<pre>Mercado  1</pre>", "Casa  2 < 3\n\nMercado  1", [(0, 0), (2, 2)]),
+        ("nada <pre> </pre>aqui", "nada aqui", []),
+        # What people wrote is text, and no block.
+        ("&lt;pre&gt;a&lt;/pre&gt;", "<pre>a</pre>", []),
+    ],
+)
+def test_the_lines_of_a_block_are_known(written, text, blocks):
+    assert laid_out(written) == (text, blocks)
+    assert to_plain(written) == text
+
+
+def test_a_table_on_one_line_keeps_its_rows_apart():
+    table = "Qual destes?\n<pre>Mercado    R$ 1,00\n-------\nCasa  R$ 20,00</pre>\nDiga qual."
+    assert in_one_line(table) == "Qual destes? Mercado R$ 1,00; Casa R$ 20,00. Diga qual."
+    assert in_one_line("Foi  no\nPix?") == "Foi no Pix?"

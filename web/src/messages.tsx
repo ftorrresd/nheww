@@ -6,10 +6,10 @@ import type { Chat } from "./chat";
 import { Files, type Shown, waiting as notSent } from "./attachments";
 import { Arrow, type Editable, EntryDetails, Exclusion } from "./entry";
 import type { Waiting } from "./kept";
-import { withLinks } from "./links";
 import { openFaces, Reactions } from "./menu";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
 import { amountOf, type Brief, brief, DELETED, shorten, titleOf, withFiles } from "./quote";
+import { inLine, Words } from "./tables";
 import { Ticks } from "./ticks";
 
 const clock = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -242,7 +242,7 @@ const reacted = (item?: Item) => (item?.reactions.length ? " reacted" : "");
 function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: BubbleProps) {
   const { place, item, mine, name, text, at, quote, found, files, audio, progress } = message;
   const kind = `message${mine ? " mine" : ""}${first ? " first" : ""}${reacted(item)}${found ? " found" : ""}`;
-  const said = shorten(audio && !text ? saysAudio(audio) : withFiles(text, files), 60);
+  const said = shorten(audio && !text ? saysAudio(audio) : withFiles(item ? inLine(item) : text, files), 60);
   if (item?.deleted) {
     return (
       <li class={`${kind} deleted`} data-place={place} tabIndex={-1}>
@@ -268,7 +268,7 @@ function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: Bub
         )}
         {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${name}`} />}
         {audio && <SpokenMark audio={audio} />}
-        {(text || !(files.length || audio)) && <span class="text">{withLinks(text)}</span>}
+        {(text || !(files.length || audio)) && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
         <span class="time">
           <time dateTime={at.toISOString()}>{clock.format(at)}</time>
           {progress !== undefined && (
