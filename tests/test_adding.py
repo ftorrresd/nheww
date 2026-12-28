@@ -1,6 +1,8 @@
 """Adding a lançamento with the form of the app, which needs no model (#22): what it refuses, what it
 warns of, and what everyone sees of it. The form itself is in test_browser_list.py."""
 
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
+
 from __future__ import annotations
 
 import asyncio
@@ -110,7 +112,7 @@ async def test_what_misses_or_is_unclear_is_refused_beside_its_field_and_never_w
     assert (await casa.store.pending_entries(), await items(ana)) == ([], [])
 
 
-@pytest.mark.parametrize("fields", [{"person": 9}, {"kind": "income", "installments": 3}, {"installments": 3, "left": 4}, {"left": 2}, {"kind": "x"}, {"key": "x"}])
+@pytest.mark.parametrize("fields", [{"person": 9}, {"kind": "income", "installments": 3}, {"kind": "refund", "installments": 3}, {"installments": 3, "left": 4}, {"left": 2}, {"kind": "x"}, {"key": "x"}])
 async def test_what_the_form_cannot_send_is_refused_too(casa, ana, fields):
     assert (await sent(ana, **fields)).status_code == 422
     assert (await found(ana))["count"] == 0
@@ -124,6 +126,16 @@ async def test_amounts_are_typed_as_people_write_them(casa, ana, typed, amount):
 async def test_income_and_transfers_may_have_no_categoria(casa, ana):
     for kind in ("income", "transfer"):
         assert (await added(ana, kind=kind, category=""))["entry"]["category"] is None
+
+
+async def test_an_estorno_lowers_the_spending_and_needs_its_categoria(casa, ana):
+    await added(ana, amount="200")
+    assert (await sent(ana, kind="refund", category="")).json()["field"] == "category"
+    await added(ana, kind="refund", amount="200")  # of the same amount, and no duplicate
+    seen = await found(ana)
+    assert (seen["totals"]["spent"], seen["count"]) == ("0,00", 2)
+    await added(ana, kind="refund", amount="50")
+    assert (await found(ana, kind="refund"))["totals"]["spent"] == "-250,00"
 
 
 async def test_a_new_categoria_is_one_a_person_chose(casa, ana):

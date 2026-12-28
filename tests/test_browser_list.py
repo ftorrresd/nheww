@@ -8,6 +8,8 @@ from __future__ import annotations
 import pytest
 from playwright.async_api import Locator, Page, expect
 
+from tests.helpers import FakeLLM, use
+from tests.phones import write
 from tests.test_browser import (  # noqa: F401
     COMPUTER,
     PHONE,
@@ -25,7 +27,7 @@ from tests.test_browser import (  # noqa: F401
 )
 from tests.test_full_list import many
 from tests.test_painel import entry
-from tests.test_painel_page import amounts, december, entry_line, exclude, figure, heading, open_entry, opened
+from tests.test_painel_page import amounts, december, exclude, figure, heading, open_entry, opened  # noqa: F401 - a fixture too
 
 pytestmark = pytest.mark.browser
 
@@ -125,6 +127,19 @@ async def test_one_is_edited_and_excluded_from_the_list(december, new_page):
     await expect(sums(page)).to_have_text(["SaiuR$ 300,00"])
 
 
+async def test_one_that_waits_for_a_detail_is_told_of_with_the_way_to_it(casa, new_page):
+    casa.engine.llm = casa.llm = FakeLLM()
+    await casa.restart()
+    casa.llm.queue(use(("ask_question", {"question": "Quem recebeu?", "entry": {"kind": "expense", "amount": 45, "category": "Mercado", "description": "Compras"}})))
+    await write(await casa.logged_in(), "gastei 45 em compras", "a")
+    await casa.engine.idle()
+    page = await new_page(**PHONE)
+    await to_the_list(page)
+    await expect(page.get_by_text("1 lançamento ainda espera um detalhe. Ele não está nesta lista nem no total.")).to_be_visible()
+    await page.get_by_role("link", name="Ver na conversa").click()
+    await expect(page.get_by_text("Quem recebeu?")).to_be_visible()
+
+
 # --- adding ---------------------------------------------------------------------------------------
 
 
@@ -198,6 +213,22 @@ async def test_money_that_came_in_and_a_purchase_with_four_of_ten_to_pay(casa, n
     await form.get_by_label("Descrição").fill("Salário")
     await save(form).click()
     await expect(figure(page, "Entrou")).to_have_accessible_name("Entrou R$ 5.200,00")
+
+
+async def test_an_estorno_is_told_in_words(casa, new_page):
+    page = await new_page(**PHONE)
+    await opened(page)
+    form = await begun(page)
+    await form.get_by_role("button", name="Estorno").click()
+    await form.get_by_label("Valor em reais").fill("120")
+    await form.get_by_label("Quem devolveu").fill("Loja Azul")
+    await form.get_by_label("Categoria").select_option("Casa")
+    await form.get_by_label("Descrição").fill("Casaco")
+    await save(form).click()
+    await expect(page.get_by_text("Registrado: Loja Azul, R$ 120,00 de estorno.")).to_be_visible()
+    await figure(page, "Buscar lançamentos").click()
+    await expect(sums(page)).to_have_text(["VoltouR$ 120,00"])
+    await expect(page.get_by_text("1 lançamento. Os estornos (+) passaram do que foi gasto")).to_be_visible()
 
 
 async def test_a_probable_duplicate_is_shown_and_the_person_decides(casa, bruno, new_page):

@@ -104,7 +104,7 @@ export interface Doing {
 
 export interface Entry {
   number: number;
-  kind: "expense" | "income" | "transfer";
+  kind: "expense" | "income" | "transfer" | "refund";
   amount: string;
   counterparty: string;
   category: string | null;
@@ -223,7 +223,7 @@ export interface MonthShown {
 
 export interface NewEntry {
   key: string;
-  kind: "expense" | "income" | "transfer";
+  kind: "expense" | "income" | "transfer" | "refund";
   amount: string;
   date: string;
   description: string;
@@ -319,7 +319,7 @@ export interface Parcela {
 }
 
 export interface Pending {
-  kind: "expense" | "income" | "transfer" | null;
+  kind: "expense" | "income" | "transfer" | "refund" | null;
   amount: string | null;
   counterparty: string | null;
   description: string | null;
@@ -404,7 +404,7 @@ export interface Reaction {
 export interface Search {
   period?: string;
   words?: string;
-  kind?: "expense" | "income" | "transfer" | null;
+  kind?: "expense" | "income" | "transfer" | "refund" | null;
   category?: string | null;
   person?: string | null;
   method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown" | null;

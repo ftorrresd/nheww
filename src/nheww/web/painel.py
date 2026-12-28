@@ -126,7 +126,7 @@ def routes(store: Store) -> list[Route]:
                 amount=None,
                 totals=Totals(
                     **{
-                        name: fmt_cents(cents) if cents else None
+                        name: None if cents is None else fmt_cents(cents)
                         for name, cents in asdict(found.totals).items()
                     }
                 ),

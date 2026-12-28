@@ -8,8 +8,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { choices } from "./api";
 import type { Behind, Choices, Search } from "./api-types";
 import type { Editable } from "./entry";
-import type { Panel } from "./painel";
-import { Add, Dates, howMany, Lines, Problem } from "./painel-page";
+import { cameBack, type Panel, positive } from "./painel";
+import { Add, Dates, howMany, Lines, Problem, taken } from "./painel-page";
 import { fullMonth, periodName } from "./periods";
 import { parts, swap } from "./place";
 
@@ -101,22 +101,28 @@ const SUMS = [
   ["to_move", "Transferências futuras"],
 ] as const;
 
+/** What a spending is called when more came back in estornos. */
+const BACK: Record<string, string> = { spent: "Voltou", to_pay: "Volta nos próximos meses" };
+
 /** What all that was found comes to. What is still to come is never in what went out. */
-function Sums({ seen: { totals, count } }: { seen: Behind }) {
+function Sums({ seen: { totals, count, entries } }: { seen: Behind }) {
   const there = SUMS.filter(([name]) => totals![name] !== null);
+  const estornos = entries.some(({ kind }) => kind === "refund");
+  const passed = there.some(([name]) => cameBack(totals![name]!));
   return (
     <>
       <p class="note count" role="status">
         {count > 0 && howMany(count, "lançamento")}
+        {estornos && `. ${taken(passed)}`}
       </p>
       {there.length > 0 && (
         <dl class="sums">
           {there.map(([name, label]) => (
             <div key={name} class={name}>
-              <dt>{label}</dt>
+              <dt>{cameBack(totals![name]!) ? BACK[name] : label}</dt>
               <dd>
                 <span class="hidden">R$ </span>
-                {totals![name]}
+                {positive(totals![name]!)}
               </dd>
             </div>
           ))}
@@ -210,7 +216,7 @@ function Looking({ panel, filters }: { panel: Panel; filters: Filters }) {
     {
       name: "kind",
       label: "Tipo",
-      options: [["", "Todos"], ["expense", "Gastos"], ["income", "Receitas"], ["transfer", "Transferências"]],
+      options: [["", "Todos"], ["expense", "Gastos"], ["income", "Receitas"], ["transfer", "Transferências"], ["refund", "Estornos"]],
     },
   ];
   const active = selects.filter(({ name }) => filters[name]).length + (period ? 1 : 0);

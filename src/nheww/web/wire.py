@@ -132,8 +132,8 @@ class Entry(Wire):
     """A lançamento, as the ledger has it now. Its line shows it; every word is for the person."""
 
     number: int
-    kind: Literal["expense", "income", "transfer"]
-    amount: str  # "1.234,56", in reais
+    kind: Literal["expense", "income", "transfer", "refund"]
+    amount: str  # "1.234,56", in reais, whichever way it went
     counterparty: str
     category: str | None
     method: str | None  # "Crédito em 3x"; None: nobody said
@@ -232,7 +232,7 @@ class NewEntry(Wire):
 
     # Made on the device when the form opened: sent again with the same one, it is the same lançamento.
     key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
-    kind: Literal["expense", "income", "transfer"]
+    kind: Literal["expense", "income", "transfer", "refund"]
     amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]
     date: Annotated[str, StringConstraints(max_length=20)]
     description: Annotated[
@@ -314,7 +314,7 @@ class Question(Wire):
 class Pending(Wire):
     """What is known of a lançamento that cannot be recorded yet, because a detail is missing."""
 
-    kind: Literal["expense", "income", "transfer"] | None
+    kind: Literal["expense", "income", "transfer", "refund"] | None
     amount: str | None  # as in Entry, like the rest
     counterparty: str | None
     description: str | None
@@ -485,7 +485,7 @@ class PeriodShown(Wire):
 
 class MonthShown(Wire):
     month: str  # "2026-12"
-    spending: str  # "1.234,56"
+    spending: str  # "1.234,56"; "-50,00" when more came back in estornos than was spent
     size: int  # 1000 is the month with the most
     state: State
 
@@ -495,8 +495,8 @@ class Share(Wire):
 
     of: str  # what its lançamentos are asked for with
     name: str
-    amount: str
-    size: int  # 1000 is the largest of its list
+    amount: str  # "-50,00" when more came back in estornos than was spent
+    size: int  # 1000 is the largest of its list; 0 for nothing and for less
     entries: int
 
 
@@ -512,7 +512,7 @@ class Painel(Fresh):
     months: list[MonthShown]
     period: PeriodShown
     income: str
-    spending: str
+    spending: str  # less than nothing when more came back in estornos
     left: str  # "-500,05" when more went out than came in
     coming: str | None  # already recorded for the months after this one, and in none of the others
     entries: int
@@ -527,7 +527,7 @@ class Search(Wire):
 
     period: Annotated[str, StringConstraints(max_length=40)] = ""  # "": any day; "coming"
     words: Annotated[str, StringConstraints(max_length=200)] = ""
-    kind: Literal["expense", "income", "transfer"] | None = None
+    kind: Literal["expense", "income", "transfer", "refund"] | None = None
     category: Annotated[str, StringConstraints(pattern=r"^(\d{1,15}|none)$")] | None = None
     person: Annotated[str, StringConstraints(pattern=r"^(\d{1,15}|none)$")] | None = None
     method: Method | None = None

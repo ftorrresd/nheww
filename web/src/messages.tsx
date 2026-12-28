@@ -9,7 +9,7 @@ import type { Waiting } from "./kept";
 import { withLinks } from "./links";
 import { Reactions } from "./menu";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
-import { type Brief, brief, DELETED, shorten, titleOf, withFiles } from "./quote";
+import { amountOf, type Brief, brief, DELETED, shorten, titleOf, withFiles } from "./quote";
 import { Ticks } from "./ticks";
 
 const clock = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -307,10 +307,12 @@ export function Line(props: LineProps) {
   const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
   // In the conversa a hollow coin is one that waits for a detail.
   const coming = !message && entry.coming && !excluded;
-  const later = kind === "income" ? "a receber" : "a vencer";
+  const came = kind === "income" || kind === "refund";
+  const later = came ? "a receber" : "a vencer";
   const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
   const meta = [
     kind === "transfer" && "Transferência",
+    kind === "refund" && "Estorno",
     category,
     method,
     coming && later,
@@ -333,8 +335,10 @@ export function Line(props: LineProps) {
             <b>{counterparty}</b> <span class="meta">{meta.filter(Boolean).join(", ")}</span>
           </span>
           <span class="amount">
-            <span class="hidden">{kind === "income" ? "recebido, R$ " : "R$ "}</span>
-            {kind === "income" && <span aria-hidden="true">+</span>}
+            <span class="hidden">
+              {kind === "income" ? "recebido, R$ " : kind === "refund" ? "devolvido, R$ " : "R$ "}
+            </span>
+            {came && <span aria-hidden="true">+</span>}
             {amount}
           </span>
         </button>
@@ -345,12 +349,12 @@ export function Line(props: LineProps) {
         )}
         {chat && item && <Reactions chat={chat} item={item} />}
         {onOptions && (
-          <Options of={`do lançamento ${shorten(counterparty, 60)}, R$ ${amount}`} {...{ last, onOptions }} />
+          <Options of={`do lançamento ${shorten(counterparty, 60)}, ${amountOf(entry)}`} {...{ last, onOptions }} />
         )}
       </div>
       {onReply && (
         <Reply
-          to={`ao lançamento ${shorten(counterparty, 60)}, R$ ${amount}`}
+          to={`ao lançamento ${shorten(counterparty, 60)}, ${amountOf(entry)}`}
           last={last}
           onReply={() => onReply(place!)}
         />

@@ -5,6 +5,9 @@ here, so they cannot disagree. What a lançamento counts for is decided in db.py
 RECEIVED), which the queries the model writes use as well. A new kind of lançamento changes those
 three lines, and every figure follows.
 
+An estorno is spending taken back, so what was spent in a period, on a categoria, by a person or with a
+method can be less than nothing. The figures give it as it is, and whoever shows them says it in words.
+
 Amounts are whole cents from the table to the text that is shown. A period is made of days, and
 the day of a lançamento is already the casa's: only what day it is today needs the time zone.
 
@@ -138,7 +141,8 @@ class Part:
 
 @dataclass(frozen=True)
 class Figures:
-    """In cents. Each of the three lists of parts adds up to `spending`, largest first."""
+    """In cents. Each of the three lists of parts adds up to `spending`, largest first; the ones that
+    got back more than was spent are below zero, and last."""
 
     income: int
     spending: int
@@ -190,14 +194,15 @@ class Wanted:
 
 @dataclass(frozen=True)
 class Totals:
-    """In cents. What is after this month is in the last three alone: known, and not spent yet."""
+    """In cents, and None when there is no lançamento of the sort. What is after this month is in the
+    last three alone: known, and not spent yet."""
 
-    spent: int
-    received: int
-    moved: int  # transfers, which are neither
-    to_pay: int
-    to_receive: int
-    to_move: int
+    spent: int | None
+    received: int | None
+    moved: int | None  # transfers, which are neither
+    to_pay: int | None
+    to_receive: int | None
+    to_move: int | None
 
 
 @dataclass(frozen=True)
@@ -380,7 +385,7 @@ class Money:
             "moved": "CASE kind WHEN 'transfer' THEN amount_cents ELSE 0 END",
         }
         sums = [
-            f"COALESCE(sum({amount}) FILTER (WHERE occurred_on {when} ?1), 0)"
+            f"sum({amount}) FILTER (WHERE occurred_on {when} ?1 AND ({amount}) <> 0)"
             for when in ("<=", ">")
             for amount in amounts.values()
         ]

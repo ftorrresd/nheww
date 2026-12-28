@@ -520,8 +520,8 @@ and payment method.
 period, the `months` in it, and the entries `behind` a figure. What counts as spending and as income is
 written once, next to the ledger in `db.py` (`COUNTS`, `SPENT`, `RECEIVED`): only confirmed
 entries, so pending ones are in no figure until they are recorded, on the day they were told; and
-transfers are neither. The model's own queries get the same rule as two columns, `spent`
-and `received`. #35 (estornos) changes it there.
+transfers are neither. An estorno is spending taken back (see "Estornos"). The model's own queries get the
+same rule as two columns, `spent` and `received`.
 
 - **Periods** (`Period`) are days of the casa, never moments, whatever the device's time zone: a month,
   a week (Sunday to Saturday), a year, or from one day to another. A device only names the days it is
@@ -551,6 +551,23 @@ forgotten), and `today`. A device asks again for what it is showing when either 
 has, one request at a time and at most once a second, so a long PDF being recorded does not become a
 request per line. What a device has is kept in `web/src/painel.ts`, which lives as long as the conversa.
 
+**The full list** (`web/src/search.tsx`, `Money.search`) is the list behind a figure, of everything that is
+confirmed, with words to look for and five filters that combine: period, category, person, method and kind.
+
+- **Words** are looked for in `transactions.search`: description, counterparty and notes, in small letters and
+  without accents. What was typed is made the same way, and each word has to be somewhere in it, as part of a
+  word too. It is compared with `instr`, as a parameter, so `%` and `_` are characters like any
+  other. No index: 20,000 entries take some 20 ms.
+- **The total is of all that was found**, however many are shown, and never one number: what went out, what
+  came in and transfers are apart, and so is what is after this month ("A vencer", "A receber").
+- **A purchase in parcelas is a row a month** here too, since each month is what counts: the ones up to this month
+  first, and the others under "Próximos meses", the nearest first. The total says how much of it is to come.
+- **Pending entries** are in no total. When one of them could be what is looked for (`Money.may_be`), the list says
+  that it is missing, with a link to its line.
+- **What is looked for is in the address**, `#/painel/tudo/lancamentos?texto=…&categoria=3`, so "back", a reload
+  and a link find it again. A browser never sends what is after the "#"; the program is asked with a POST, whose
+  body no log has. Changing a filter replaces the address, so "back" leaves the list.
+
 **Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
 `#/painel/2026-03/categorias` for the list of categories, which is the same in every period
 (`web/src/place.ts`). Choosing another period replaces the address, so "back" leaves the Painel however
@@ -561,7 +578,10 @@ was, out of reach, and what arrives meanwhile counts as unread.
 **The charts** are plain HTML. Columns are filled for months that began and outlined for those to
 come, so the difference is not one of colour, and the month shown has its name in bold. Each column is a
 button whose name says month and amount; the arrow keys go along them, and the Tab key stops once.
-Amounts are written beside every bar. Dates are in words, and less than nothing is "Faltou", not a sign.
+Amounts are written beside every bar. Dates are in words, and less than nothing is "Faltou", not a sign. A spending below zero, with
+more back in estornos than was spent, is "Voltou 120,00": a categoria, a person or a method like that has no bar,
+and a month has no column but a small mark below the line, which is not to scale. The API gives such an amount
+with its sign ("-120,00"), and the app puts the word (`cameBack`, `positive`).
 
 ### The app on a device
 
@@ -1000,9 +1020,10 @@ does not hand control back to the event loop, so the callbacks never ran. It is 
 fault only repetition finds; `test_waiting_for_restarted_lines_that_have_already_finished_ends`
 pins it.
 
-### Correcting and excluding in the app
+### Adding, correcting and excluding in the app
 
-A person opens the line of an entry and corrects it, excludes it or brings it back
+A person adds an entry with a form, or opens the line of one and corrects it, excludes it or brings it
+back. None of it needs the model, and all of it works without one
 (`web/entries.py`, `web/src/entry.tsx`, `web/src/edit.tsx`).
 
 **One place for the rules.** The form and the model's `update_transaction` end in
@@ -1011,6 +1032,25 @@ the same transaction, and neither can be left empty (an income or a transfer may
 category). The form is stricter about amounts, because it
 reads what a person typed: "1.234,56", "1234,5" and "45.90", and nothing it would have to guess. A
 new category is made with the correction that uses it, so one that is refused leaves none behind.
+
+**Adding** is the same form, empty (`AddEntry`, `POST /api/entries`). It ends in `Store.insert_transaction`,
+with the parcelas of `parcelas.plan`, as `record_transaction` does. What is missing is refused in words
+beside its field. It never becomes a pending entry: the person is there to fill it in.
+
+- **A probable duplicate** is what `Store.find_duplicates` says, for the model and for the form. The answer (409)
+  is the entries that look like it, and the person says "É outro, registrar também". That is sent as the numbers
+  they were shown, not as a yes, so one that somebody else added meanwhile is asked about too. Looking and
+  recording are under the lock that the model's tool takes (`Store.recording`), so of two people who add the
+  same at once one is warned.
+- **Once.** The form has a key from the moment it opens, kept with its line in the conversa
+  (`messages.device_key`, unique for each person). Sent again, after a double tap or a lost answer, it gets what was
+  recorded. If the person had changed something in between, the form to correct that entry opens with
+  what they typed, for them to save.
+- **Its line** in the conversa has "Ana adicionou" over it (`Item.by`), and notifies the others like any
+  entry. It is no news to whoever added it. The line is what tells the model: `Store.talk` gives it as something that person
+  said, already handled, with the entry as it is now, so "foi 54, não 45" from anyone is understood.
+- **The time** of an entry is the one it was added at, on the day chosen. Notes, and the kind of one that exists,
+  are changed through nheww: the form has neither.
 
 **The history.** `entry_changes` has a row for each thing done to an entry: recorded, corrected,
 excluded, restored; by whom, when, whether nheww did it for them, and for a correction what each
@@ -1048,7 +1088,7 @@ that will not go is tried again in an hour. What people and
 nheww wrote in the conversa stays as written. Copies made before still have the entry and its receipt, for
 as long as they are kept: 30 days, and on the owner's computer until they are deleted (section 5).
 
-**Without a connection** the app says that editing and excluding need one, and what was typed stays
+**Without a connection** the app says that adding, editing and excluding need one, and what was typed stays
 in the form. They do not wait to be sent as messages do: they rest on what the entry is now, and an
 exclusion that went through hours later would take away something the person no longer sees.
 
@@ -1104,6 +1144,32 @@ once, with its total ("Registrou Loja Azul, R$ 3.000,00").
 **All or nothing.** The parcelas are inserted in one transaction, with the lines of the document and the
 pending entry they settle. A run that starts again after a stop finds the purchase by its total and day.
 
+### Estornos
+
+Money that a shop or a company gives back for a purchase lowers what was spent, and is no income (#35).
+
+**A kind of its own** (`refund`), with a positive amount like the others. `SPENT` takes it off, and that is all
+the figures need: whatever adds up `spent` (a cota, a fatura) gets it right by adding it up. It is not an
+expense below zero, because everything that shows, compares or divides an amount counts on it being
+positive; nor a mark on an expense, because whatever forgot to look at the mark would add what it should
+take off. What forgets a kind of its own leaves it out, and that shows.
+
+- **When and whose.** It counts on the day the money came back; the month of the purchase stays as people
+  saw it. nheww takes the category, the method and the person from the purchase, so it lowers what the purchase had
+  added to. Like an expense, it is not recorded without a category.
+- **No link to the purchase.** Nothing in a figure needs one, and each of the two is corrected, excluded and
+  erased by itself, leaving nothing of itself in the other. The price: a purchase moved to another category
+  leaves its estorno where it was. Merging two categories moves both.
+- **Only from who was paid.** What a friend, an employer or a health plan pays back, cashback, a sale and a loan
+  paid back are income, as before. When nobody said who gave the money, nheww asks.
+- **A purchase in parcelas.** On a real fatura the parcelas usually go on and a credit comes: that is one estorno, of
+  what came back, and the parcelas stay. If the shop cancelled the ones to come, no money came back: the
+  purchase is corrected to the number that was charged. That changes no month that is over when each goes on
+  costing the same, so `months_over` does not ask. "Devolvi a geladeira" says neither, and nheww asks which.
+- **The word** is "Estorno" on the line and "R$ 200,00 de estorno" in a sentence (notifications, quotes,
+  what a screen reader is told: `text.amount_shown`, `amountOf`). "Dinheiro de volta" would also
+  be what a friend pays back.
+
 ### How an entry is shown
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
@@ -1130,7 +1196,7 @@ when someone replies to an entry, and in what the router reads of a question abo
 ```
 
 The first line says which way the money went ("Pago a" for an expense, "Recebido de" for an
-income, "Transferido para" for a transfer), so it also tells the kind of entry, which
+income, "Transferido para" for a transfer, "Devolvido por" for an estorno), so it also tells the kind of entry, which
 has no line of its own. The date is the day the entry happened (`occurred_on`), always with
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
 message, which is the day the entry will get. The method is named as people name it, with
@@ -1162,7 +1228,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 
 | Tool | Does |
 |---|---|
-| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description and counterparty are required, and for an expense the category, which is one of the list. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
+| `record_transaction` | Adds an expense, income, transfer or refund. Kind, amount, description and counterparty are required, and for an expense or a refund the category, which is one of the list. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it; of a parcela it has to say whether the whole purchase is meant); bringing an excluded entry back. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
@@ -2052,6 +2118,11 @@ Verified here, with the automated tests and manual runs:
   the ledger wherever it is shown; a correction, a renamed category or an answered question
   moving the items that show it to the end of the changes and not of the conversa; a message
   sent twice taken once.
+- **The full list and adding:** over HTTP: words with and without accents, `%` and `_`, every filter alone and
+  together, the totals with parcelas, transfers and estornos, 20,000 entries; every field refused in words,
+  duplicates, two people at once, the same form three times at once and after a restart, with no
+  model and with one that fails. In a browser: the address, "back" and a reload, no request with the words in its
+  address, a lost connection and a lost answer.
 - **Correcting and excluding:** over HTTP with two people: every field, what is refused, a new
   category, the second of two told what the first changed; excluding and restoring, only from a
   logged-in device; the last of the 30 days on the household's clock; a database dump with nothing
@@ -2385,6 +2456,8 @@ Not verified:
   give its dates, shops and amounts far apart, and then the model has to match them.
 - One line of a long PDF makes one entry. A second purchase printed on the same line is refused.
 - While a long PDF is worked through, the same person's next messages wait.
+- An estorno does not follow its purchase: when that one gets another category, the estorno has to be
+  corrected too. Estornos told before there were any (#35) are income until somebody says what they were.
 - One currency per household. Told an amount in another, nheww asks for it in reais and keeps the
   original in the notes.
 - Conversation history with nheww is kept indefinitely; there is no retention setting yet.

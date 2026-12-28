@@ -94,7 +94,11 @@ Painel: what came in, what went out and what is left, the spending of each month
 category, person and payment method. Tap a month to see it, or choose a week, a year or two dates. Tap
 any figure to see the entries behind it, which add up to it, and tap one of those to correct or
 exclude it. Transfers, such as paying the card
-bill or saving, are neither spending nor income; an entry that still
+bill or saving, are neither spending nor income. An estorno, money that a shop gave back, lowers what was
+spent in its category in the month it came back, and is no income; when more came back than was spent, the
+Painel says so in words ("voltou 120,00"). "Buscar lançamentos" opens the full list: look for words of the
+description, the shop or the notes ("acai" finds "Açaí"), choose a period, category, person, payment
+method or kind, or several of them, and see what it all adds up to. An entry that still
 waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone. It
 changes by itself when an entry does, on every device, and nheww's answers give the same figures.
 On a computer the conversa and the Painel are side by side; on a phone "back" returns to the conversa
@@ -107,6 +111,9 @@ where you left it. Without internet it shows the last figures seen and when they
 | Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or scanned) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
 | "geladeira 3.000 em 10x no cartão", "10x de 300", "faltam 4 de 10" | Records one lançamento a month, each in its month, and shows the purchase as one line. Months to come are outlined in the Painel: committed, not spent |
+| "a loja devolveu 200 do casaco", or an estorno on a statement | Records an estorno, in the category of the purchase when it finds it, and asks when it cannot tell. Money that somebody else pays back (a friend, your employer) is income |
+| "devolvi a geladeira que foi em 10x" | Asks what the shop did: a credit is one estorno and the parcelas go on; parcelas that were cancelled leave the purchase |
+| Tap "Adicionar lançamento" in the Painel and fill in the form | Records it, also when the model is out of reach. Its line appears in the conversa with who added it. It warns when the entry looks like one already recorded, and you decide |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | Say any of this in a voice note | The same as in writing |
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
@@ -573,6 +580,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
   src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/menu.tsx   what holding a message opens  src/gestures.ts  telling a hold, a slide and a scroll apart
+  src/edit.tsx   the form of a lançamento      src/search.tsx  the full list: words and filters
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`

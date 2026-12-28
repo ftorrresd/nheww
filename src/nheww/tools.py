@@ -46,12 +46,12 @@ from .money import Figures, Money, Month, Part, Period
 from .parcelas import MOST, AmountIs, Plan, plan
 from .pending import alike, conflict
 from .prompts import LEDGER_SCHEMA
-from .store import Store, StoreError
-from .text import METHOD_NAMES, fmt_money, normalize, parcelas_shown, parse_amount
+from .store import IN_CATEGORIES, Store, StoreError
+from .text import METHOD_NAMES, amount_shown, normalize, parcelas_shown, parse_amount
 
 log = logging.getLogger(__name__)
 
-Kind = Literal["expense", "income", "transfer"]
+Kind = Literal["expense", "income", "transfer", "refund"]
 Method = Literal[
     "pix",
     "ted",
@@ -137,13 +137,13 @@ _SAID_OF_PARCELAS = tuple(_Divided.model_fields)
 
 
 class RecordTransaction(_Divided):
-    """Records an entry (expense, income or transfer) in the household ledger. Returns the \
+    """Records an entry (expense, income, transfer or refund) in the household ledger. Returns the \
 saved entry with its number, or possible_duplicate (nothing saved) when an equal one already \
 exists."""
 
     kind: Kind = Field(
         description="expense = spending; income = money received; transfer = money that only "
-        "changed place."
+        "changed place; refund = money that a shop or company gave back for a purchase."
     )
     amount: Amount
     date: dt.date | None = Field(
@@ -172,7 +172,7 @@ exists."""
         None,
         min_length=1,
         max_length=MAX_CATEGORY,
-        description="A category of the list, by its name. An expense always has one: if none fits, "
+        description="A category of the list, by its name. An expense or a refund always has one: if none fits, "
         "or it cannot be inferred, ask the person first. For income or a transfer, empty when "
         "none fits. A name that is not on the list is taken only when a person chose it.",
     )
@@ -421,7 +421,7 @@ with all the lines it applies to."""
     lines: Lines = Field(description='The numbers of the lines, such as "1-6, 9".')
     reason: Literal["not_an_entry", "already_recorded", "needs_person"] = Field(
         description="not_an_entry = a heading, a total, a balance, an address: no purchase, "
-        "payment or income of its own. already_recorded = the ledger already has it: pass its "
+        "payment, refund or income of its own. already_recorded = the ledger already has it: pass its "
         "number in entry. needs_person = it is an entry, but it cannot be recorded without "
         "something only the person knows: say what in note."
     )
@@ -673,7 +673,7 @@ def describe_entry(tx: dict) -> str:
     what, who = tx["description"], tx.get("counterparty")
     if who and normalize(who) not in normalize(what):
         what = f"{what} ({who})"
-    parts = [fmt_money(tx["amount"], tx["currency"])]
+    parts = [amount_shown(tx)]
     if tx["method"] in METHOD_NAMES:
         parts.append(METHOD_NAMES[tx["method"]])
     if parcelas := parcelas_shown(tx):
@@ -947,9 +947,9 @@ class Toolbox:
         if a.lines and receipt is None:
             raise StoreError("Pass in `receipt` the attachment those lines belong to.")
         chosen = a.category or draft.get("category")
-        if chosen is None and a.kind == "expense":
+        if chosen is None and a.kind in IN_CATEGORIES:
             raise StoreError(
-                f"Nothing was saved: an expense needs its category. {self._known()} If you cannot "
+                f"Nothing was saved: this {a.kind} needs its category. {self._known()} If you cannot "
                 "tell which it is, ask."
             )
         chosen = self._category(chosen) if chosen else None
@@ -1074,8 +1074,8 @@ class Toolbox:
                 changes[key] = value
         if not changes.keys() - {"category_description"} and day is None and time is None:
             raise StoreError("No field to change was given.")
-        if a.kind == "expense" and "category" not in changes and entry["category"] is None:
-            raise StoreError(f"An expense needs its category: give it too. {self._known()}")
+        if a.kind in IN_CATEGORIES and "category" not in changes and entry["category"] is None:
+            raise StoreError(f"This {a.kind} needs its category: give it too. {self._known()}")
         if several and whole is None:
             raise StoreError(WHICH_PARCELAS)
         whole = bool(whole)
@@ -1083,7 +1083,9 @@ class Toolbox:
             changes["each"] = changes.pop("amount")
         if whole and not a.months_over and (day is not None or changes.keys() & _IN_FIGURES):
             count = changes.get("installments", 0)
-            over = await self.store.months_over(a.transaction_id, day=day, installments=count)
+            over = await self.store.months_over(
+                a.transaction_id, day=day, installments=count, each=changes.get("each")
+            )
             if over and (several or count):
                 raise StoreError(MONTHS_OVER.format(months=", ".join(over)))
         tx = await self.store.update_transaction(
@@ -1198,6 +1200,12 @@ class Toolbox:
             told["note"] = (
                 f"{told.get('note', '')} `coming` is what the ledger already holds for the months "
                 "after this one, such as installments: it is not spent yet and is in no other figure."
+            ).strip()
+        parts = [*figures.categories, *figures.people, *figures.methods]
+        if any(one.spending < 0 for one in (figures, *parts)):
+            told["note"] = (
+                f"{told.get('note', '')} A spending below zero means that shops gave back more in "
+                "refunds than was spent. Say that in words, without the minus sign."
             ).strip()
         whole = Period.month(period.first).first == period.first
         whole = whole and Period.month(period.last).last == period.last

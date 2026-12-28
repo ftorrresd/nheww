@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .text import fmt_day, fmt_money, parcelas_shown, quoted
+from .text import KINDS, fmt_day, fmt_money, parcelas_shown, quoted
 
 # The most that is read of one file. A page that would pass a limit is left out whole, with the
 # ones after it, and the person is told which pages those are.
@@ -104,7 +104,7 @@ shown, and there is no question to ask. Handle the lines under "Lines to handle 
 your turn with the single word "ok". The reply to the person is written in a later run, after \
 the last part.
 - Every numbered line has to be accounted for, exactly once. A line that is a purchase, a \
-payment or income: record_transaction, with the line's number in `lines`. Any other line: \
+payment, a refund ("ESTORNO") or income: record_transaction, with the line's number in `lines`. Any other line: \
 set_lines_aside, one call for all the lines with the same reason. Make all the calls together, \
 in one turn.
 - An entry may be written over several lines (the date, the shop and the amount apart): give \
@@ -126,7 +126,7 @@ a heading: "Lines for reference" shows those. They are accounted for already.
 - What the person wrote with the document applies to its lines ("tudo no crédito da Ana"). If \
 they wrote that it is not to be recorded, set the lines aside as not_an_entry. Anything else \
 they asked for is dealt with in the later run.
-- If the kind, the amount in reais, the counterparty or the category of an expense cannot be told \
+- If the kind, the amount in reais, the counterparty or the category of an expense or a refund cannot be told \
 or inferred, do not guess: \
 set_lines_aside with needs_person. The same when it is clear what was bought and no category of the \
 list covers it: the note says what it is ("ração, nenhuma categoria serve"), and the people decide \
@@ -283,7 +283,7 @@ def entry_line(entry: Mapping[str, Any]) -> str:
     if parcelas := parcelas_shown(entry):
         parts.append(parcelas)
     if entry["kind"] != "expense":
-        parts.append({"income": "receita", "transfer": "transferência"}[entry["kind"]])
+        parts.append(KINDS[entry["kind"]].lower())
     return "• " + " · ".join(parts)
 
 

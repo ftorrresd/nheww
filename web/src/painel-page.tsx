@@ -3,7 +3,7 @@ import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./ap
 import { CategoryList } from "./categories";
 import type { Editable } from "./entry";
 import { Line } from "./messages";
-import { CATEGORIES, type Panel } from "./painel";
+import { CATEGORIES, cameBack, type Panel, positive } from "./painel";
 import { useFigures } from "./painel-line";
 import { dayName, fullMonth, periodName, shortMonth } from "./periods";
 import { backTo, parts, swap } from "./place";
@@ -133,7 +133,8 @@ function Figures({ panel, onAdd }: { panel: Panel; onAdd: () => void }) {
       </h1>
       {/* Said when it changes, also by the other person. */}
       <p class="hidden" aria-live="polite">
-        {name}: saiu R$ {seen.spending}, entrou R$ {seen.income}
+        {name}: {cameBack(seen.spending) ? "voltou" : "saiu"} R$ {positive(seen.spending)}, entrou R${" "}
+        {seen.income}
       </p>
       {(chat.connected || other) && <Problem of={figures} />}
       <Choice period={period} />
@@ -258,6 +259,19 @@ export function Dates({ period, onChoose }: DatesProps) {
   );
 }
 
+const BACK = { over: "voltou", running: "voltou", coming: "volta" };
+
+/** What was spent or, when more came back in estornos, how much more, with the word for it. */
+function Spending({ amount, state }: { amount: string; state: PeriodShown["state"] }) {
+  return (
+    <>
+      {cameBack(amount) && `${BACK[state]} `}
+      <span class="hidden">R$ </span>
+      {positive(amount)}
+    </>
+  );
+}
+
 const SPENT = { over: "gastos", running: "gastos até agora", coming: "já comprometidos" };
 
 /** What was spent each month, as columns: past ones filled, coming ones outlined. */
@@ -286,7 +300,14 @@ function Months({ months, period }: { months: MonthShown[]; period: PeriodShown 
   return (
     <>
       <p class="note caption" aria-hidden="true">
-        {pointed ? `${fullMonth(pointed.month)}: ${pointed.spending}` : "Gastos por mês"}
+        {pointed ? (
+          <>
+            {fullMonth(pointed.month)}: {cameBack(pointed.spending) && `${BACK[pointed.state]} `}
+            {positive(pointed.spending)}
+          </>
+        ) : (
+          "Gastos por mês"
+        )}
       </p>
       <div
         class="months"
@@ -300,7 +321,7 @@ function Months({ months, period }: { months: MonthShown[]; period: PeriodShown 
           <button
             type="button"
             key={shown.month}
-            class={shown.state}
+            class={`${shown.state}${cameBack(shown.spending) ? " below" : ""}`}
             tabIndex={n === stop ? 0 : -1}
             aria-pressed={isIn(shown)}
             onClick={() => goTo(shown.month)}
@@ -312,7 +333,9 @@ function Months({ months, period }: { months: MonthShown[]; period: PeriodShown 
               {shown.size > 0 && <span style={{ height: `${shown.size / 10}%` }} />}
             </span>
             <span class="hidden">
-              {`${fullMonth(shown.month)}: R$ ${shown.spending} ${SPENT[shown.state]}`}
+              {cameBack(shown.spending)
+                ? `${fullMonth(shown.month)}: ${BACK[shown.state]} R$ ${positive(shown.spending)}`
+                : `${fullMonth(shown.month)}: R$ ${shown.spending} ${SPENT[shown.state]}`}
             </span>
             <span aria-hidden="true">{shortMonth(shown.month)}</span>
             <span aria-hidden="true">{(n === 0 || shown.month.endsWith("-01")) && shown.month.slice(0, 4)}</span>
@@ -324,26 +347,28 @@ function Months({ months, period }: { months: MonthShown[]; period: PeriodShown 
 }
 
 const WORDS = {
-  over: { income: "Entrou", spending: "Saiu", left: "Sobrou", short: "Faltou" },
+  over: { income: "Entrou", spending: "Saiu", back: "Voltou", left: "Sobrou", short: "Faltou" },
   running: {
     income: "Entrou",
     spending: "Saiu",
+    back: "Voltou",
     left: "Sobra até agora",
     short: "Falta até agora",
   },
-  coming: { income: "Entra", spending: "Sai", left: "Sobra", short: "Falta" },
+  coming: { income: "Entra", spending: "Sai", back: "Volta", left: "Sobra", short: "Falta" },
 };
 
 const COMING = "Próximos meses";
-
-/** An amount that is less than nothing is said in words, never only with a sign. */
-const positive = (amount: string) => amount.replace("-", "");
 
 function Summary({ seen: { period, today, income, spending, left, coming } }: { seen: Painel }) {
   const words = WORDS[period.state];
   const rows = [
     { of: "income", name: words.income, amount: income },
-    { of: "spending", name: words.spending, amount: spending },
+    {
+      of: "spending",
+      name: cameBack(spending) ? words.back : words.spending,
+      amount: positive(spending),
+    },
     { of: "left", name: left.startsWith("-") ? words.short : words.left, amount: positive(left) },
     ...(coming ? [{ of: "coming", name: COMING, amount: coming }] : []),
   ];
@@ -358,8 +383,7 @@ function Summary({ seen: { period, today, income, spending, left, coming } }: { 
             <a href={listOf(period, of)} data-of={of}>
               <span>{name}</span>{" "}
               <b>
-                <span class="hidden">R$ </span>
-                {amount}
+                <Spending amount={amount} state="coming" />
               </b>
             </a>
           </li>
@@ -403,8 +427,7 @@ function Shares({ title, parts, period }: SharesProps) {
             <a href={listOf(period, of)} data-of={of}>
               <span>{name}</span>{" "}
               <b>
-                <span class="hidden">R$ </span>
-                {amount}
+                <Spending amount={amount} state={period.state} />
               </b>
               <span class="bar" style={{ width: `${size / 10}%` }} />
             </a>
@@ -428,19 +451,30 @@ function List({ panel, onEdit }: Pick<PainelPageProps, "panel" | "onEdit">) {
       </>
     );
   }
-  const { count, today, of } = seen;
+  const { entries, count, today, of } = seen;
   const [amount, period] = [seen.amount!, seen.period!]; // a figure has them
   const { name, note } = figureName(seen);
+  const estornos = entries.some(({ kind }) => kind === "refund");
+  const spendings = seen.name !== null && !estornos; // and nothing else
   return (
     <>
       <h1 tabIndex={-1}>{name}</h1>
       <p class="total">
-        <span class="hidden">R$ </span>
-        {positive(amount)}
+        {seen.name !== null || of === "coming" ? (
+          <Spending amount={amount} state={of === "coming" ? "coming" : period.state} />
+        ) : (
+          <>
+            <span class="hidden">R$ </span>
+            {positive(amount)}
+          </>
+        )}
       </p>
       <p class="note">
-        {periodName(period, today)}, {howMany(count, seen.name === null && of !== "coming" ? "lançamento" : "gasto")}
+        {periodName(period, today)}, {howMany(count, spendings || (of === "coming" && !estornos) ? "gasto" : "lançamento")}
         {note && `. ${note}`}
+        {estornos &&
+          of !== "left" &&
+          `. ${taken(cameBack(amount))}`}
       </p>
       {panel.chat.connected && <Problem of={list} />}
       <Lines {...{ panel, seen, onEdit }} />
@@ -462,6 +496,7 @@ export function Lines({ panel, seen, onEdit }: { panel: Panel; seen: Behind; onE
   const latest = [...days.keys()].sort().reverse();
   const coming = latest.filter(ahead).reverse();
   const order = [...latest.filter((day) => !ahead(day)), ...coming];
+  if (!order.length) return null;
   return (
     <>
       <ul class="entries" aria-label="Lançamentos">
@@ -501,20 +536,25 @@ export function Lines({ panel, seen, onEdit }: { panel: Panel; seen: Behind; onE
   );
 }
 
+/** What the estornos did to a spending they are in. */
+export const taken = (passed: boolean) =>
+  passed ? "Os estornos (+) passaram do que foi gasto" : "Os estornos (+) já estão descontados";
+
 export function howMany(count: number, what: string): string {
   if (count === 0) return `nenhum ${what}`;
   return `${count.toLocaleString("pt-BR")} ${what}${count === 1 ? "" : "s"}`;
 }
 
-function figureName({ of, name, amount, period }: Behind): { name: string; note?: string } {
+function figureName({ of, name, amount, period, entries }: Behind): { name: string; note?: string } {
   const words = WORDS[period!.state];
   if (of === "income") return { name: words.income };
-  if (of === "spending") return { name: words.spending };
+  if (of === "spending") return { name: cameBack(amount!) ? words.back : words.spending };
   if (of === "coming") {
     return { name: COMING, note: "O que já está registrado para depois deste mês. Não entra no que saiu até agora" };
   }
   if (of === "left") {
-    const less = "O que entrou (+) menos o que saiu";
+    const back = entries.some(({ kind }) => kind === "refund") ? " ou voltou" : "";
+    const less = `O que entrou${back} (+) menos o que saiu`;
     return { name: amount!.startsWith("-") ? words.short : words.left, note: less };
   }
   return { name: name! };

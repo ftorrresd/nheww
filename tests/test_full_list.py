@@ -1,6 +1,8 @@
 """The full list of lançamentos over HTTP: searched, filtered, and added up (#22). The page itself is in
 test_browser_list.py, and the form that adds one in test_adding.py."""
 
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
+
 from __future__ import annotations
 
 import time

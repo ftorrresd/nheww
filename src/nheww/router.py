@@ -45,11 +45,11 @@ before it is there so that you understand it.
 The kinds:
 - "money": it says that money changed hands. Somebody paid, bought, spent, received, sent or got \
 back money: "paguei 45 no almoço", "80 de gasolina no débito", "🍕 45 no Sabor Mineiro, pix", "caiu \
-o salário", a list of purchases. The amount may be missing ("comprei gás"), and it may be said to \
+o salário", "a loja devolveu 200 do casaco", a list of purchases. The amount may be missing ("comprei gás"), and it may be said to \
 the other person ("foi 45", after "e o almoço, quanto deu?"). So is a purchase in installments \
 that is still being paid, told by what is left of it ("a TV é 200 por mês, faltam 4 de 10").
 - "unsure": money may have changed hands, and the message does not settle it ("200 do encanador", \
-"o conserto ficou em 300").
+"o conserto ficou em 300", "devolvi a geladeira").
 - "request": it wants what only nheww does: a figure or a list from the ledger ("quanto gastamos \
 no mercado?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito"), \
 deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), a \

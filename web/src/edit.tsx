@@ -268,6 +268,7 @@ const KINDS = [
   ["expense", "Gasto"],
   ["income", "Receita"],
   ["transfer", "Transferência"],
+  ["refund", "Estorno"],
 ] as const;
 
 interface FormProps {
@@ -536,7 +537,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
             >
               {!is.category && (
                 <option value="">
-                  {adding && kind === "expense" ? "Escolha uma categoria" : "Sem categoria"}
+                  {adding && (kind === "expense" || kind === "refund") ? "Escolha uma categoria" : "Sem categoria"}
                 </option>
               )}
               {options(offer.categories, is.category).map((name) => (

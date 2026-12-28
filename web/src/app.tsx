@@ -14,6 +14,7 @@ import { Panel } from "./painel";
 import { useFigures } from "./painel-line";
 import { PainelPage } from "./painel-page";
 import { messageAt, parts, SHARED, swap, usePlace } from "./place";
+import { amountOf } from "./quote";
 import { useWide } from "./screen";
 
 type Who = { person: Person; kept: Kept } | "asking" | "nobody" | { problem: string };
@@ -122,7 +123,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
         {adding && (
           <AddEntry
             me={person.id}
-            onAdded={({ entry }) => panel.tell(`Registrado: ${entry.counterparty}, R$ ${entry.amount}.`)}
+            onAdded={({ entry }) => panel.tell(`Registrado: ${entry.counterparty}, ${amountOf(entry)}.`)}
             onAlready={setEditing}
             onClose={() => setAdding(false)}
           />

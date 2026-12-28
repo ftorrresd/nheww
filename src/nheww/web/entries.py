@@ -27,9 +27,9 @@ from starlette.routing import Route
 from .. import exclusion
 from ..money import FIRST_YEAR, LAST_YEAR, Period
 from ..parcelas import Plan, plan
-from ..store import NotDivisible, Store, TooSmall
+from ..store import IN_CATEGORIES, NotDivisible, Store, TooSmall
 from ..store import Outdated as ChangedMeanwhile
-from ..text import METHOD_NAMES, fmt_day, fmt_money, method_shown, normalize, parse_amount
+from ..text import KINDS, METHOD_NAMES, fmt_day, fmt_money, method_shown, normalize, parse_amount
 from .files import file_shown
 from .wire import (
     Added,
@@ -79,7 +79,6 @@ _LABELS = {
     "category": "Categoria",
     "notes": "Observações",
 }
-_KINDS = {"expense": "Gasto", "income": "Receita", "transfer": "Transferência"}
 
 
 def entry_shown(
@@ -206,7 +205,7 @@ def routes(store: Store) -> list[Route]:
         looked for, and it is recorded, while nobody else records: nheww waits for the same lock."""
         sent, me = await read(request, NewEntry), request.state.device.person.id
         fields = sent.model_dump(include={"amount", "date", "counterparty", "description"})
-        if sent.category or sent.kind == "expense":
+        if sent.category or sent.kind in IN_CATEGORIES:
             fields["category"] = sent.category
         if wrong := _wrong(fields):
             return answer(wrong, 422)
@@ -360,8 +359,10 @@ def _changes(fields: list[dict[str, Any]], entry: Mapping[str, Any]) -> list[Cha
             before, after = (f"arquivo {number}" if number else None for number in (before, after))
         elif name in ("counterparty", "person"):
             # The casa is on one side of it, and the counterparty on the other.
-            paid = (name == "person") != (entry["kind"] == "income")
-            what = "Quem pagou" if paid else "Quem recebeu"
+            if (name == "person") != (entry["kind"] in ("income", "refund")):
+                what = "Quem devolveu" if entry["kind"] == "refund" else "Quem pagou"
+            else:
+                what = "Quem recebeu"
         else:
             what = _LABELS[name]
         if name == "amount":
@@ -369,7 +370,7 @@ def _changes(fields: list[dict[str, Any]], entry: Mapping[str, Any]) -> list[Cha
         elif name == "date":
             before, after = fmt_day(before), fmt_day(after)
         elif name == "kind":
-            before, after = _KINDS[before], _KINDS[after]
+            before, after = KINDS[before], KINDS[after]
         out.append(Changed(what=what, before=before, after=after))
     return out
 

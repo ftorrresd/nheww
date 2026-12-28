@@ -60,9 +60,10 @@ BUSY_TIMEOUT_MS = 5000  # how long a write waits for another process holding the
 
 
 # What a lançamento counts for, by its `kind`, in whichever unit {amount} is in: the rule behind every
-# figure, those of money.py and those the model works out with SQL. A transfer counts for nothing.
-COUNTS = "kind IN ('expense', 'income')"
-SPENT = "CASE kind WHEN 'expense' THEN {amount} ELSE 0 END"
+# figure, those of money.py and those the model works out with SQL. A transfer counts for nothing. An
+# estorno ('refund') is spending taken back: what was spent can be less than nothing.
+COUNTS = "kind IN ('expense', 'income', 'refund')"
+SPENT = "CASE kind WHEN 'expense' THEN {amount} WHEN 'refund' THEN -{amount} ELSE 0 END"
 RECEIVED = "CASE kind WHEN 'income' THEN {amount} ELSE 0 END"
 # In the ledger the model queries, which has no period to go by: what is on a day after this month (a
 # parcela, as a rule) is neither yet, but `coming`.
