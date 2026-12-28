@@ -12,7 +12,7 @@ that hears nothing for longer knows that it lost it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from starlette.exceptions import HTTPException
@@ -42,6 +42,11 @@ from .wire import (
 # after a little more than two (web/src/chat.ts).
 BEAT = 15.0
 
+# Live feeds of one device; a new one takes the place of the oldest. A browser has 6 connections
+# for nheww, all its pages together, and each feed keeps one: this leaves it as many to send and
+# load with. And a phone that changes networks leaves a feed behind that looks open for minutes.
+DEVICE_FEEDS = 3
+
 PAGE = 50
 LARGEST_OPENING = 1000  # items, for whoever comes back to that many unread
 
@@ -52,6 +57,7 @@ class Feeds:
     def __init__(self, identity: Identity, store: Store, beat: float) -> None:
         self._identity, self._store, self._beat = identity, store, beat
         self._ended = False
+        self._open: dict[int, list[object]] = {}  # by device, the oldest first
 
     def end(self) -> None:
         """nheww is stopping."""
@@ -60,14 +66,31 @@ class Feeds:
 
     async def follow(self, device: Device, after: int) -> AsyncIterator[str]:
         """What happens after a number, for as long as the device is logged in."""
+        mine, this = self._open.setdefault(device.id, []), object()
+        mine.append(this)
+        if len(mine) > DEVICE_FEEDS:
+            del mine[0]
+            self._store.news.tell()  # it looks, and ends
+        try:
+            async for news in self._news(device, after, lambda: not self._ended and this in mine):
+                yield news
+        finally:
+            if this in mine:
+                mine.remove(this)
+            if not mine and self._open.get(device.id) is mine:
+                del self._open[device.id]
+
+    async def _news(
+        self, device: Device, after: int, wanted: Callable[[], bool]
+    ) -> AsyncIterator[str]:
         after = min(after, await self._store.conversa_end())
-        while not self._ended and await self._identity.connected(device):
+        while wanted() and await self._identity.connected(device):
             found = await self._store.conversa(after)
             after = found[-1]["changed"] if found else after
             news = News(at=after, **await _shown(self._store, found))
             yield f"data: {news.model_dump_json()}\n\n"
             # Sending took time: only what is still up to date waits.
-            if not self._ended and await self._store.conversa_end() == after:
+            if wanted() and await self._store.conversa_end() == after:
                 await self._store.news.wait(self._beat)
 
 

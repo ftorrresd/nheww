@@ -218,7 +218,12 @@ The tests need no keys, and each makes its own database:
 ```sh
 make test          # every test, over HTTP and in a real browser, which it downloads the first time
 make test-docker   # the same without the browser tests, inside Docker, which is all it needs
+make flood         # apart from the others: two people go on writing while strangers flood the production setup
 ```
+
+`make flood` makes its own server on this computer, in containers with no way out, and takes 2 to 3
+minutes, of which 40 seconds of flood. It needs [podman](https://podman.io), or a Docker your user
+can reach.
 
 How well nheww follows its instructions is tried apart from the tests, on the real model, with about
 sixty short invented conversas (`tests/examples/cases.py`), each with what should come of it. This
@@ -265,13 +270,16 @@ your password.
 
 After three wrong passwords in a row each attempt takes longer, and after ten that login is
 refused for 15 minutes, from anywhere; an address is refused after thirty. Devices already logged
-in are not affected.
+in are not affected. When many people try passwords at the same moment, a login may be told to try again
+in a few seconds.
 
 ## Deploy
 
 One small server (2 GB of memory is plenty) runs two containers: nheww, with its database in a
 Docker volume on the same machine, and [Caddy](https://caddyserver.com) in front of it, which gets
-the HTTPS certificate, renews it, and is all that the internet reaches.
+the HTTPS certificate, renews it, and is all that the internet reaches. It is made to go on working
+for whoever is logged in while strangers flood it; docs/SERVER.md says what to do if that is not
+enough.
 
 **[docs/SERVER.md](docs/SERVER.md) goes from an empty server to a working address**, one command
 at a time. It ends with three lines in `.env.prod` on your computer (`DEEPSEEK_API_KEY`,
@@ -414,7 +422,8 @@ and can be deleted.
 src/nheww/
   web/           the HTTP interface: guard.py (every request passes it), account.py (login,
                  password, devices), conversa.py (messages and the live feed), wire.py (what is
-                 sent and received), app.py, server.py
+                 sent and received), strangers.py (what requests without a login may take),
+                 app.py, server.py
   identity.py    logins, passwords, devices, limits on guessing
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
@@ -438,7 +447,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   worker/        the service worker: opens the app without internet
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
-                 connection to the server
+                 connection to the server; flood/ is `make flood`
 tests/           unit tests, database tests, a conversa that records, and a fake DeepSeek;
                  test_login.py is over HTTP, test_browser.py and test_installed.py in a browser
                  (phones.py)

@@ -971,7 +971,8 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
   included, and carry JSON. Behind a proxy the scheme is the one the proxy reports, so the proxy has
   to be named in `NHEWW_TRUSTED_PROXIES`, or nobody can log in.
 - **Passwords** are kept as scrypt hashes (32 MB and about 0.2 s each), calculated one at a time so
-  that a burst of logins cannot use up the server's memory.
+  that a burst of logins cannot use up the server's memory. Five more logins wait in line; after
+  that they are refused at once, and told to try again in a few seconds.
 - **Guessing.** Wrong passwords are counted per login and per address (for IPv6, per /64). From the
   fourth on a login, or the eleventh from an address, each attempt waits 1, 2, 4 and then 8 seconds;
   after 10 and 30 they are refused, the right one included, until 15 minutes pass without another.
@@ -1010,7 +1011,8 @@ password everybody knows, so it must never face anyone else:
 Caddy tells nheww who the client is, dropping what the client says of itself, and nheww takes the
 word only of the small network the two share. That network has IPv6 of its own: without it Docker
 passes IPv6 connections on as if they were its own, and everyone's wrong passwords would be counted
-together. HTTP/3 is off, because it would need one more open port.
+together. HTTP/3 is off, because it would need one more open port, and HTTP/2 because of floods
+(below).
 
 **The server** lets in SSH, by key only, and those two ports. Its firewall (`server/nftables.conf`)
 has a chain for what goes to containers, because a port that Docker publishes never passes the chain
@@ -1026,6 +1028,63 @@ and 443, other firewall rules, and the client's address, which limits wrong pass
 reaches the containers only since RootlessKit 3.0 and with Docker's userland proxy off
 ([Docker's documentation](https://docs.docker.com/engine/security/rootless/troubleshoot/)); whether
 it does over IPv6 was not tried.
+
+### Under a flood
+
+The provider filters what would fill the line to the server. The rest reaches a small server from
+strangers, who can open connections, ask for things, send slowly, send too much, or guess passwords,
+from one address or from many. The aim is that whoever is logged in goes on as if nothing happened.
+Three places have a limit each, and each file gives the reason for its numbers:
+
+| Where | What it stops |
+|---|---|
+| The firewall, `server/nftables.conf` | Connections: at a time and per second for each address (an IPv6 /64 is one), and 4000 in all, which is what fits in Caddy's memory. |
+| Caddy, `Caddyfile` | Whoever is slow, silent, does not read the answer, or sends too much. nheww gets a request when it is complete. Of requests without a device's cookie, 100 at a time go through. Whoever is refused has to connect again. |
+| nheww, `web/strangers.py` and `identity.py` | Requests without a login: 300 for each address and then 10 a second, and 64 at a time in all. Logins: the line above. |
+
+- **A device that is logged in is not counted by nheww**, wherever it is: a stranger behind the same
+  address (a mobile network has thousands) takes nothing from it there. Only the firewall, which
+  cannot tell them apart, counts them together.
+- **HTTP/1.1 only.** One HTTP/2 connection carries up to 250 requests at a time, the firewall cannot
+  see them, and stock Caddy has no setting for how many. Fifteen addresses stopped Caddy for
+  lack of memory within five seconds. With HTTP/1.1 a connection is one request at a time, so counting
+  connections is enough. The price: a browser has 6 connections for all its pages together, and a
+  live feed keeps one. So a device has at most 3 live feeds, the oldest gives way to a new one, and a
+  page nobody is looking at does not ask for its place back until someone does.
+- **No Caddy of our own.** A module that counts requests exists, but the family would have to build it
+  and keep it up to date. nheww counts them, and Caddy ends the connection of whoever is over.
+- **A slow phone is not a slow attacker**: what is sent gets 15 seconds and one more for each KB that
+  arrived, so there is no limit on the time a large file takes.
+- **Passwords** are checked by a thread with the lowest claim on the processor.
+- **Nothing is left behind**: strangers write nothing to the database and reach no model. Neither
+  program writes a line for each request, Caddy writes at most 20 lines a minute of each kind, and
+  Docker keeps 30 MB of logs of each container.
+- **The health check** asks from inside the container and is never refused, so a flood does not look
+  like a program that stopped.
+
+`make flood` tries it (`scripts/flood/`), on a stand-in server with 2 processors and 2 GB, this
+firewall and a Docker of its own. In 30 seconds of every kind of flood at once, from 100 IPv4
+addresses and 50 IPv6 networks, on 28 December 2026:
+
+| | Before these limits | With them | With them, and HTTP/2 |
+|---|---|---|---|
+| A message, from sending it to the other person's screen | half within 1.1 s, up to 10 s | half within 0.06 s, up to 0.22 s | half within 2.5 s, up to 19 s |
+| Live feeds lost | 14 | 0 | 2 |
+| Caddy stopped for lack of memory | 7 times | never (259 of 512 MB) | once |
+| nheww's memory, of 512 MB | 318 MB | 108 MB | 143 MB |
+
+(The last column is from 20 seconds.) SSH answered within 0.1 s in all of them.
+
+**What this does not stop:**
+
+- **More than the line can carry.** Nothing on the server helps then, SSH included. Only the
+  provider can.
+- **Hundreds of addresses at once.** They can hold all 4000 connections. From 600 addresses, whoever
+  was connected went on writing as before, but half of the attempts to open the app anew failed
+  while it lasted. The app tries again by itself, and keeps what was written until it is through.
+- **Logging in on a new device** during a flood of guesses: the line is full most of the time. A
+  stranger who knows a login can also keep it refused, as said above.
+- **A stranger behind the casa's own address** shares its 64 connections.
 
 **What the model can do** is limited to the 9 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
@@ -1104,7 +1163,7 @@ check are DeepSeek-specific).
   the containers that changed, and fails unless nheww turns healthy. No registry, no CI, no git
   checkout on the server. The volumes `nheww-prod_data` (on an empty one the first start creates the
   database) and `nheww-prod_certificates` stay; Let's Encrypt issues 5 certificates a week for a name.
-- **Memory**, measured on 28 December 2026 with Docker 29 on a Debian 13 stand-in limited to 2 cores
+- **Memory**, without a flood, measured on 28 December 2026 with Docker 29 on a Debian 13 stand-in limited to 2 cores
   and 2 GB without swap: the whole system peaked at 411 MiB in a first deployment, caches not
   counted. Running, nheww takes 58 MiB and Caddy 14.
 - **Stopping** is graceful: on `docker stop` a message being processed gets 15 seconds to
@@ -1232,6 +1291,9 @@ Verified here, with the automated tests and manual runs:
   the cent; a backup that is a complete database, and copies older than the kept days
   removed while the rest of the folder is left; the daily backup at 03:00, once a day across
   a restart, and a failed one tried again an hour later.
+- What strangers can take, over HTTP against the real application (`test_flood.py`), and the whole of
+  it on a stand-in for the server (`make flood`; section 4, "Under a flood"). **Not verified:** a
+  flood over the internet, and what the provider's own filter does.
 - Logging in, over HTTP against the real application: the limits on guessing, disconnected and
   unused devices, requests from other sites, and every address refusing a request without a
   device. In Chromium, at phone and computer size, light and dark: the pages by keyboard, their

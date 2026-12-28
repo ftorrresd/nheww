@@ -21,13 +21,14 @@ class Pause {
   private skip = false;
   private end = () => {};
 
-  async wait() {
+  /** `timed` false: until it is cut short. */
+  async wait(timed = true) {
     if (this.skip) {
       this.skip = false;
       return;
     }
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, this.next);
+      const timer = timed ? setTimeout(resolve, this.next) : undefined;
       this.end = () => {
         clearTimeout(timer);
         resolve();
@@ -205,7 +206,9 @@ export class Chat {
       this.offline = !this.connected || !navigator.onLine;
       this.connected = false;
       this.changed();
-      await this.listening.wait();
+      // A device has few feeds (DEVICE_FEEDS in web/conversa.py), and the oldest gives way. A page
+      // nobody looks at does not take its place back until someone does (`back`, above).
+      await this.listening.wait(document.visibilityState === "visible");
     }
   }
 

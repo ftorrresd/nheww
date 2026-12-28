@@ -3,7 +3,7 @@
 PROD := docker compose --env-file .env.prod -f compose.prod.yaml
 
 .DEFAULT_GOAL := help
-.PHONY: help dev dev-clear dev-sql web icons types browser prod-login test test-docker examples lint fmt \
+.PHONY: help dev dev-clear dev-sql web icons types browser prod-login test test-docker flood examples lint fmt \
         deploy prod-status prod-logs prod-stop prod-sql backup backup-pull need-server
 
 help: ## Show this list
@@ -44,6 +44,9 @@ test: web browser ## Run every test on this machine, over HTTP and in a browser 
 
 test-docker: ## Run lint + tests entirely inside Docker
 	docker compose run --rm --build tests
+
+flood: ## Flood the production setup on this computer, and time the casa's messages (podman or Docker)
+	python3 scripts/flood/flood.py $(ARGS)
 
 examples: ## Try the examples on the real model (spends DeepSeek credits; needs .env)
 	uv run python -m tests.examples $(ARGS)

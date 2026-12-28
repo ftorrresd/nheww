@@ -279,6 +279,31 @@ async def test_a_feed_ends_when_its_device_is_disconnected(served):
     assert (await lost.get("/api/conversa/live?after=0")).status_code == 401
 
 
+async def said(news) -> list[dict]:
+    """The next items; what comes without any only says that the feed is alive."""
+    while not (items := (await anext(news))["items"]):
+        pass
+    return items
+
+
+async def test_a_device_has_three_feeds_and_the_oldest_gives_way(served):
+    """A phone that changes networks leaves feeds behind that nobody reads any more."""
+    ana, other = await served.logged_in(), await served.logged_in()
+    async with live(other, 0) as elsewhere, live(ana, 0) as first, live(ana, 0) as second, live(ana, 0) as third:
+        for news in (elsewhere, first, second, third):
+            await anext(news)
+        async with live(ana, 0) as fourth:
+            await anext(fourth)
+            assert [piece async for piece in first] == []  # it ended
+            sent = (await write(ana, "oi", "a")).json()
+            for news in (elsewhere, second, third, fourth):
+                assert await said(news) == [sent]
+        async with live(ana, 0) as fifth:  # the fourth left, so there is room
+            await anext(fifth)
+            again = (await write(ana, "oi", "b")).json()
+            assert await said(second) == [again]
+
+
 async def test_a_quiet_feed_ends_soon_after_a_password_reset_by_another_process(served):
     from nheww.db import Database
     from nheww.identity import Identity

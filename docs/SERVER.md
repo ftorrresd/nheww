@@ -82,7 +82,8 @@ Leave that session open. In a **second terminal**, `ssh root@192.0.2.10 echo it 
 To undo later, as root: `systemctl disable --now nftables`. After changing `/etc/nftables.conf`, always
 `systemctl reload nftables`.
 
-Only SSH reaches the server itself. Ports 80 and 443 already pass, to containers only, and nothing
+The firewall also limits how many connections each address may open, and all of them together; the
+file gives the numbers and why. Only SSH reaches the server itself. Ports 80 and 443 already pass, to containers only, and nothing
 answers there until step 7. Any other port that a container publishes stays closed.
 
 If your provider has a firewall of its own on its website, let TCP ports 22, 80 and 443 in there.
@@ -206,3 +207,39 @@ Caddy goes on trying by itself, so there is nothing to restart.
 - **A copy of the data on your computer:** `make backup-pull`.
 - **After a crash or a reboot** everything comes back by itself. If you stop a container by hand
   with `docker stop` or `docker kill`, it stays stopped until the next `make deploy` or reboot.
+
+## If someone floods it
+
+nheww goes on working for whoever is logged in while strangers send it more than they should; what
+it withstands, and what it does not, is in [DESIGN.md](DESIGN.md) ("Under a flood"). What was
+recorded is safe either way. If the app does not connect, or a new device is told "Muitos pedidos
+ao mesmo tempo" for more than a few minutes, on your computer:
+
+```sh
+make prod-status      # both "Up", nheww "(healthy)": the program is well, and it is the way there that is full
+make prod-logs        # only a sample of what is refused is written down
+```
+
+Then `ssh nheww@192.0.2.10`, `su -`, and:
+
+```sh
+grep -c 'ESTABLISHED.*dport=443 ' /proc/net/nf_conntrack       # connections now; 4000 is the most
+grep 'ESTABLISHED.*dport=443 ' /proc/net/nf_conntrack | sed 's/ dst=.*//; s/.*src=//' | sort | uniq -c | sort -rn | head
+```
+
+The second one says who has the most of them. 64 is as many as one address can have.
+
+- **A few addresses, or one network:** shut them out until the next reload or reboot. Check first
+  that it is not your own (`echo $SSH_CONNECTION` starts with it).
+  `nft insert rule inet host forward ip saddr 198.51.100.0/24 drop`, or
+  `ip6 saddr 2001:db8::/32 drop`. `systemctl reload nftables` lets them in again.
+- **Hundreds of them:** wait. Messages written meanwhile stay on the device and go out by themselves.
+  Do not restart or deploy: whoever is connected stays connected, and would have to get in again.
+- **Not even SSH answers:** the line to the server is full, and nothing on the server can help. Open
+  the provider's console, which does not need that line, to see that the server is well, and ask the
+  provider's support to filter the attack: that is done in their network.
+- **For days on end:** `make prod-stop` closes nheww and keeps the data. A new name (step 6, then
+  `NHEWW_ADDRESS` and `make deploy`) helps only if the server's address changes too, which the
+  provider can do.
+
+After an attack there is nothing to put back.
