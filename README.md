@@ -124,7 +124,7 @@ never sees the key, and a message that is the key never reaches it.
 | Answer nheww's question by tapping a button, by replying, or by just typing the answer | Completes the entry it asked about |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | "apaga o #42" | Asks for the access key and then for a "sim" before deleting (see below) |
-| Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, with a chart when it helps |
+| Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |
 | "anota no #41 que foi presente da mãe" | Adds a note to the entry; notes are searchable later |
 | Anything else: "oi", "me conta uma piada", "qual é a capital da França?" | Answers in one line that it only looks after the household's finances ("valeu" gets "De nada."). It records nothing, and it does not answer the question |
@@ -192,8 +192,7 @@ asked, or for the key and the "sim" of a deletion. Then, and only then, the last
 sends ends with the subject's number and the time it waits until, 10 minutes later
 (`NHEWW_THREAD_MINUTES`): "Assunto 12: aguardo sua resposta até 21:40." When your answer
 settles it, the last message says "Assunto 12 resolvido." (An error does not say that: it
-resolved nothing.) The numbers are shared by the whole household and by the reports, so yours
-have gaps.
+resolved nothing.) The numbers are shared by the whole household, so yours have gaps.
 
 When the time runs out, nheww forgets the subject and says so, in the only message that is
 about a subject and nothing else: "⚠️ Assunto 12: não recebi resposta até 21:40. O que já
@@ -207,18 +206,12 @@ question.
 You can have several subjects open at once (three receipts in a row, each with a question
 pending). nheww works out which one a message belongs to. Telegram's **Reply** settles it for
 certain: a reply to any message of an open subject continues it, and a reply to anything else
-(a notice about someone's entry, a report, an old message) starts a new subject about the
+(a notice about someone's entry, an old message) starts a new subject about the
 message you replied to, with the conversation that message was part of in mind.
 
 **Several people at once.** People are served at the same time: one person's long request does
 not make anyone else wait. Your own messages are worked one after the other, in the order you
 sent them.
-
-**Reports.** Everyone gets three, on the household's clock (`NHEWW_TIMEZONE`, Manaus unless
-you change it): a daily report at 10:00 with yesterday's entries and totals and the month so
-far; the week's summary on Mondays at 16:00; and the month's closing on the 1st at 15:00. A
-report that comes due while nheww is switched off is sent when it is back, once; days that
-were missed are not made up. Each can be turned off (see Settings).
 
 **Deleting needs the key.** Three operations destroy something: deleting an entry, merging two
 categories, and deleting a memory note. For these nheww first shows exactly what will happen
@@ -244,7 +237,7 @@ nheww:  ✅ Lançamento #2 excluído: Salário de dezembro (Empresa X) — R$ 3.
         Assunto 7 resolvido.
 ```
 
-A deleted entry is hidden from reports, not erased: "restaura o #2" brings it back, and that
+A deleted entry is left out of every answer and total, not erased: "restaura o #2" brings it back, and that
 needs no key.
 
 **When the DeepSeek credits run out**, nheww tells every user, once, and stops answering.
@@ -268,38 +261,13 @@ make test          # runs the test suite (no keys needed; each test makes its ow
 make test-docker   # the same, entirely inside Docker
 ```
 
-To talk to it you need a DeepSeek API key (<https://platform.deepseek.com>):
+To talk to it you need a DeepSeek API key (<https://platform.deepseek.com>) and a Telegram bot:
 
 ```sh
 cp .env.example .env      # put DEEPSEEK_API_KEY and NHEWW_ACCESS_KEY in it
-make console              # a chat in your terminal: no Telegram involved
 ```
 
-In the terminal chat you are "pessoa 1" and log in like anyone else: `/entrar` (or anything
-else), the key, a name. Each message of nheww's is shown with a number (`[#109]`), which is
-what `/b` and `/r` take.
-
-```
-pessoa 1> /entrar
-pessoa 1> (the access key)
-pessoa 1> Ana
-Ana> paguei 45 no almoço no Sabor Mineiro
-Ana> /b 109 2                           tap button 2 of message #109
-Ana> /r 109 foi no débito               reply to message #109
-Ana> /foto /samples/recibo.jpg          put files in ./samples first
-Ana> /audio /samples/gasto.ogg
-Ana> /eu 2                              speak as a second person, who logs in too
-```
-
-A terminal has no typing indicator, so while the model works on a message the terminal chat
-prints one line, `(nheww está digitando para a pessoa 1…)`. In Telegram no such line exists:
-the app shows its own indicator.
-
-Charts from the terminal chat are saved in `./out`. The terminal chat has its own database
-(`data/console.db`), separate from the local bot's and from production; `make wipe` deletes
-both local databases.
-
-To test in real Telegram, create a **second bot** just for development (next section), put its
+Create a **second bot** just for development (see "Create the Telegram bot" below), put its
 token in `.env`, then:
 
 ```sh
@@ -317,7 +285,7 @@ There is nothing to install, sign up for or connect to, and no network between t
 data: a message's queries take milliseconds in all.
 
 One bot per database: a running nheww holds a lock on `nheww.db.lock` next to the file, and a
-second `nheww run` (or `make console` on the same file) refuses to start with "Cannot start:
+second `nheww run` on the same file refuses to start with "Cannot start:
 another nheww is already running on ...". Short visits from other programs are fine while it
 runs: `make sql`, `make backup`, a script. Their writes and the bot's wait for each other for
 up to 5 seconds; nothing is ever read half-written.
@@ -440,7 +408,7 @@ make deploy SERVER=...
 | Server (bot and database) | US$0–5 a month |
 
 **A run** is the unit of cost: one time nheww puts the model to work on one thing, which is
-a message from a logged-in person, a button tap, or a scheduled report. In a run the program
+a message from a logged-in person or a button tap. In a run the program
 builds the context from the database and calls the model; the model either answers or asks
 for a tool (record an entry, query the ledger, ask a question), the program carries that out
 and calls the model again with the result, and so on until there is an answer (at most
@@ -456,8 +424,7 @@ The model cost is an estimate from DeepSeek's price list and the size of nheww's
 Every message from a logged-in person costs a run, small talk and off-topic questions included;
 a message sent while a question of nheww's is pending costs one more small call, to decide
 which thread it belongs to (a Telegram reply decides that without a call), and a receipt photo
-or a voice note one more, to read or hear it. Each report is one run: the daily one adds about
-30 a month. Messages from people who are not logged in, the key and "sim" steps, `/ajuda`, and
+or a voice note one more, to read or hear it. Messages from people who are not logged in, the key and "sim" steps, `/ajuda`, and
 the lines about threads call no model and cost nothing; neither does the history of who was
 paid, which is a database query. `NHEWW_DAILY_RUN_LIMIT` (default
 300) is the most runs in one day, everyone's together; past it nheww says that the daily limit
@@ -482,10 +449,12 @@ explanations. The ones you may want to change:
 | `NHEWW_REASONING_EFFORT` | `high` | `low` or `off` is faster and cheaper |
 | `NHEWW_CREDIT_RETRY_SECONDS` | `60` | while the model has no credits, how often nheww tries again |
 | `NHEWW_STT_PROVIDER` | `deepseek` | `openai` + the `NHEWW_STT_*` settings to use Whisper elsewhere |
-| `NHEWW_DAILY_SUMMARY`, `NHEWW_WEEKLY_SUMMARY`, `NHEWW_MONTHLY_SUMMARY` | `true` | the reports: every day at 10:00, Mondays at 16:00, the 1st at 15:00; `false` turns one off |
-| `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hours of the reports and of the backup |
+| `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hour of the backup |
 | `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file |
 | `NHEWW_BACKUP`, `NHEWW_BACKUP_KEEP_DAYS` | `true`, `30` | the daily copy of the database, and how many days of copies are kept |
+
+A settings file from an earlier version keeps working: settings that no longer exist (those of
+the scheduled reports, `NHEWW_*_SUMMARY`) are ignored and can be deleted.
 
 ## Code map
 
@@ -502,7 +471,7 @@ src/nheww/
   store.py       all SQL                 db.py       SQLite: types, schema creation, the
                                                      read-only guard for the model's queries,
                                                      backups
-  charts.py      report charts           scheduler.py  expiry, credit retries, reports, backup
-  console.py     the terminal chat       schema.sql    the database schema, created once
+  scheduler.py   expiry, credit          schema.sql  the database schema, created once
+                 retries, backup
 tests/           unit tests, database tests, a fake Telegram and a fake DeepSeek
 ```

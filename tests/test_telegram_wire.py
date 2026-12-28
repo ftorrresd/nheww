@@ -264,19 +264,22 @@ async def test_album_is_handled_as_one_message(settings, store, llm, telegram, m
     assert llm.images == [b"first", b"second"] and len(llm.requests) == 1
 
 
-async def test_chart_is_uploaded_as_a_photo(settings, store, llm, telegram, ana):
+async def test_a_stored_receipt_is_sent_back_as_a_photo(settings, store, llm, telegram, ana):
+    telegram.files["big"] = b"\xff\xd8\xff-jpeg-bytes"
+    size = [{"file_id": "big", "file_unique_id": "u-big", "width": 800, "height": 600}]
     llm.queue(
-        use(("send_chart", {"kind": "bar", "title": "Gastos por categoria", "labels": ["Mercado"], "series": [{"name": "Gastos", "values": [900]}]})),
-        say("Segue o gráfico."),
+        use(("record_transaction", LUNCH | {"receipt": 1})), say("✅ Registrei o almoço, Ana."),
+        use(("send_receipt", {"transaction_id": 1})), say("Aqui está o comprovante."),
     )
     async with running(settings, store, llm, telegram):
-        telegram.push(message=telegram.message(10, text="gráfico do mês"))
+        telegram.push(message=telegram.message(10, photo=size))
+        await telegram.until(lambda: telegram.sent())
+        telegram.push(message=telegram.message(11, text="manda o comprovante do almoço"))
         await telegram.until(lambda: telegram.sent("sendPhoto"))
-    [photo] = telegram.sent("sendPhoto")
-    assert photo["photo"].startswith(b"\x89PNG") and photo["caption"] == "Gastos por categoria"
     # Settled at once: the caption says nothing about the subject.
-    assert telegram.raw("sendPhoto")[0]["caption"] == "Gastos por categoria"
-    assert telegram.raw("sendPhoto")[0]["parse_mode"] == "HTML"
+    [photo] = telegram.raw("sendPhoto")
+    assert (photo["photo"], photo["caption"]) == ("big", "Comprovante do lançamento #1: Almoço")
+    assert photo["parse_mode"] == "HTML"
 
 
 async def test_formatting_telegram_rejects_falls_back_to_plain_text(settings, store, llm, telegram, ana):

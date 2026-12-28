@@ -23,7 +23,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
-from .config import DAILY_HOUR, MONTHLY_HOUR, WEEKLY_HOUR, Settings
+from .config import Settings
 from .models import Change, Inbound, User
 from .store import Store, StoreError
 from .text import normalize
@@ -98,17 +98,6 @@ def help_text(settings: Settings) -> str:
         "• Excluir um lançamento exige a chave de acesso e uma confirmação.",
         "• Aviso os demais usuários de cada lançamento e de cada alteração.",
     ]
-    reports = [
-        text
-        for wanted, text in (
-            (settings.daily_summary, f"diário, todos os dias às {DAILY_HOUR}h"),
-            (settings.weekly_summary, f"semanal, às segundas-feiras às {WEEKLY_HOUR}h"),
-            (settings.monthly_summary, f"mensal, no dia 1º às {MONTHLY_HOUR}h"),
-        )
-        if wanted
-    ]
-    if reports:
-        lines.append(f"• Relatórios (horário de {settings.place}): {'; '.join(reports)}.")
     return (
         "Sou o <b>nheww</b>. Registro os gastos e as receitas da casa e respondo a perguntas "
         "sobre eles.\n\n" + "\n".join(lines)

@@ -1,7 +1,6 @@
 # nheww — everyday commands. `make help` lists them.
 
-# Local files written by containers (the database in data/, charts in out/) belong to you,
-# not to root.
+# Local files written by containers (the database in data/) belong to you, not to root.
 export NHEWW_UID := $(shell id -u)
 export NHEWW_GID := $(shell id -g)
 
@@ -11,7 +10,7 @@ REMOTE = DOCKER_HOST=ssh://$(SERVER) $(PROD)
 SQL = run --rm --no-deps --entrypoint python bot -m sqlite3
 
 .DEFAULT_GOAL := help
-.PHONY: help up down wipe logs console test test-docker lint fmt sql \
+.PHONY: help up down wipe logs test test-docker lint fmt sql \
         deploy prod-status prod-logs prod-stop prod-sql backup backup-pull need-server
 
 help: ## Show this list
@@ -20,26 +19,19 @@ help: ## Show this list
 # ---- local ----------------------------------------------------------------------------------
 
 up: ## Start the bot (your dev Telegram bot, from .env); its database is data/nheww.db
-	@mkdir -p data out
+	@mkdir -p data
 	docker compose up -d --build --remove-orphans
 	@echo "Running. 'make logs' to watch, 'make down' to stop."
 
 down: ## Stop the bot (the database is kept)
 	docker compose down --remove-orphans
 
-wipe: ## Stop the bot and delete the local databases (backups in data/backups are kept)
+wipe: ## Stop the bot and delete the local database (backups in data/backups are kept)
 	docker compose down --remove-orphans
 	rm -f data/nheww.db data/nheww.db-wal data/nheww.db-shm
-	rm -f data/console.db data/console.db-wal data/console.db-shm
 
 logs: ## Follow the local bot's logs
 	docker compose logs -f bot
-
-# The terminal chat has its own database: the people you pretend to be there are registered
-# as users, and must not become users (or queue messages) of the local Telegram bot.
-console: ## Chat with nheww in the terminal, no Telegram needed (uses the DeepSeek key in .env)
-	@mkdir -p data out
-	docker compose run --rm --build -e NHEWW_DATABASE=/data/console.db -e NHEWW_BACKUP=false bot console
 
 test: ## Run the tests on this machine (needs uv; each test makes its own database)
 	uv run pytest -q

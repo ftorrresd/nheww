@@ -15,7 +15,7 @@ from decimal import Decimal
 
 import pytest
 
-from nheww.models import Attachment, Inbound
+from nheww.models import Attachment, Inbound, User
 from nheww.prompts import SYSTEM_PROMPT, build_context, said_by_people
 from nheww.store import StoreError
 from nheww.tools import RunState, Toolbox
@@ -176,7 +176,7 @@ def test_names_are_looked_for_in_what_people_wrote_and_sent_not_in_what_nheww_sa
 def test_the_context_lists_the_known_counterparties_with_what_they_were():
     def context(counterparties: list[dict]) -> str:
         return build_context(
-            now=dt.datetime(2026, 12, 2, 15, 30), currency="BRL", user=None, users=[], categories=[],
+            now=dt.datetime(2026, 12, 2, 15, 30), currency="BRL", user=User(1, 111, 111, "active", "Ana"), users=[], categories=[],
             notes=[], transcript=[], transactions=[], counterparties=counterparties,
         )
 

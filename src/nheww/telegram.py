@@ -21,7 +21,6 @@ from aiogram.enums import ChatAction, ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 from aiogram.types import (
     BotCommand,
-    BufferedInputFile,
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -172,13 +171,6 @@ class TelegramTransport:
             message = await self._retry(
                 lambda: self.bot.send_message(chat_id, to_plain(text), parse_mode=None, **options)
             )
-        return message.message_id
-
-    async def send_photo(self, chat_id: int, png: bytes, caption: str) -> int:
-        photo = BufferedInputFile(png, filename="nheww.png")
-        message = await self._retry(
-            lambda: self.bot.send_photo(chat_id, photo, caption=caption or None)
-        )
         return message.message_id
 
     async def send_file(self, chat_id: int, kind: str, file_id: str, caption: str) -> int:

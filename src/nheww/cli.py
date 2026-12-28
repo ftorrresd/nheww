@@ -1,5 +1,5 @@
-"""Command line: `nheww run` (the Telegram bot), `nheww console` (terminal chat), `nheww init`
-(create the database), `nheww backup` (copy it now)."""
+"""Command line: `nheww run` (the Telegram bot), `nheww init` (create the database),
+`nheww backup` (copy it now)."""
 
 from __future__ import annotations
 
@@ -106,26 +106,6 @@ async def _run(settings: Settings) -> None:
         await db.close()
 
 
-async def _console(settings: Settings, people: int, out_dir: Path) -> None:
-    from .console import ConsoleTransport, run_console
-    from .engine import Engine
-    from .llm import DeepSeek
-    from .scheduler import Scheduler
-
-    _require(settings, "deepseek_api_key")
-    db = await _database(settings, claim=True)
-    store, llm, transport = Store(db), DeepSeek(settings), ConsoleTransport(out_dir)
-    engine = Engine(settings, store, llm, transport)
-    background = [asyncio.create_task(Scheduler(settings, store, engine).run())]
-    try:
-        await engine.start()
-        await run_console(engine, transport, people)
-    finally:
-        await _stop(background)
-        await llm.close()
-        await db.close()
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="nheww", description="nheww: a household finance assistant on Telegram"
@@ -134,9 +114,6 @@ def main() -> None:
     commands.add_parser("run", help="run the Telegram bot (default)")
     commands.add_parser("init", help="create the schema in an empty database and exit")
     commands.add_parser("backup", help="copy the database into the backup folder now and exit")
-    console = commands.add_parser("console", help="chat with nheww in the terminal (local testing)")
-    console.add_argument("--people", type=int, default=2, help="how many pretend people can talk")
-    console.add_argument("--out", default="out", help="folder where charts are saved")
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -144,7 +121,7 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         stream=sys.stderr,
     )
-    for noisy in ("httpx", "httpx2", "aiogram.event", "matplotlib"):  # one line per HTTP call
+    for noisy in ("httpx", "httpx2", "aiogram.event"):  # one line per HTTP call
         logging.getLogger(noisy).setLevel(logging.WARNING)
     try:
         settings = Settings()
@@ -157,9 +134,6 @@ def main() -> None:
             asyncio.run(_init(settings))
         elif args.command == "backup":
             asyncio.run(_backup(settings))
-        elif args.command == "console":
-            logging.getLogger().setLevel(logging.WARNING)  # keep the terminal chat readable
-            asyncio.run(_console(settings, max(1, args.people), Path(args.out)))
         else:
             asyncio.run(_run(settings))
     except (SchemaMismatch, InUse) as exc:

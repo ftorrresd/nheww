@@ -22,7 +22,7 @@ FROM base AS test
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked
 COPY tests ./tests
-ENV PATH="/app/.venv/bin:$PATH" MPLCONFIGDIR=/tmp/mpl
+ENV PATH="/app/.venv/bin:$PATH"
 CMD ["sh", "-c", "ruff check src tests && pytest -q"]
 
 # ---- runtime: only Python and the virtualenv, as an unprivileged user ----------------------
@@ -36,8 +36,7 @@ COPY --from=base /app/.venv /app/.venv
 ENV NHEWW_DATABASE=/data/nheww.db \
     PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    MPLCONFIGDIR=/tmp/mpl
+    PYTHONUNBUFFERED=1
 USER 10001
 # The bot touches /tmp/nheww.alive every 30 s while its event loop is running.
 HEALTHCHECK --interval=60s --timeout=5s --start-period=60s --retries=3 \

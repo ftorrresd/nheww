@@ -112,7 +112,7 @@ async def test_a_reply_goes_where_the_message_it_answers_is(router, store, llm, 
     assert (await router.route(ana, message("na verdade 260", reply_to_message_id=40), now)).thread_id == market
     assert (await router.route(ana, message("260", reply_to_message_id=902), now)).thread_id == market
 
-    # To a message that is in no waiting thread (a notice about someone's entry, a report, a
+    # To a message that is in no waiting thread (a notice about someone's entry, a
     # message from before): a new subject, although two threads are waiting. She pointed
     # elsewhere, so it is not about them.
     elsewhere = message("esse foi no crédito", reply_to_message_id=7777, quoted="Bruno\n✅ Lançamento #7 registrado")

@@ -120,14 +120,9 @@ class FakeTelegram:
     async def _method(self, request: web.Request) -> web.Response:
         method = request.match_info["method"]
         form = await request.post()
-        uploads = {k: v.file.read() for k, v in form.items() if isinstance(v, web.FileField)}
         params = {}
         for key, value in form.items():
-            if isinstance(value, web.FileField):
-                continue
-            if value.startswith("attach://"):  # how the Bot API refers to an uploaded file
-                params[key] = uploads[value.removeprefix("attach://")]
-            elif value[:1] in ("[", "{"):
+            if value[:1] in ("[", "{"):
                 params[key] = json.loads(value)
             else:
                 params[key] = value

@@ -41,11 +41,7 @@ def settings(db_path: Path) -> Settings:
         deepseek_api_key="sk-test",
         access_key=KEY,
         timezone=TIMEZONE,  # the same clock as the test database, whatever the default
-        # On by default in production; the tests that are about them turn them on.
-        daily_summary=False,
-        weekly_summary=False,
-        monthly_summary=False,
-        backup=False,
+        backup=False,  # on by default in production; the tests that are about it turn it on
     )
 
 
