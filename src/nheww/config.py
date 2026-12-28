@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import cached_property
 from pathlib import Path
 from typing import Literal
@@ -79,6 +80,9 @@ class Settings(BaseSettings):
     daily_run_limit: int = Field(300, alias="NHEWW_DAILY_RUN_LIMIT")
     # While the model has no credits, how often the queue is tried again.
     credit_retry_seconds: int = Field(60, ge=5, alias="NHEWW_CREDIT_RETRY_SECONDS")
+    # People are warned when less than this is left, in the currency of the account with the
+    # provider. 0 = never.
+    low_credits: Decimal = Field(Decimal("1.00"), ge=0, alias="NHEWW_LOW_CREDITS")
 
     @cached_property
     def tz(self) -> ZoneInfo:

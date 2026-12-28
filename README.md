@@ -196,7 +196,12 @@ nheww cannot merge two categories or forget something it was asked to remember, 
 **At the daily limit** (`NHEWW_DAILY_RUN_LIMIT`) people also go on writing, and a message that needed
 nheww is answered with a notice to send it again the next day.
 
-**When the DeepSeek credits run out**, nheww says so in the conversa, once, and stops reading.
+**When the DeepSeek credits are running low** (less than 1.00 in the currency of your account, or
+`NHEWW_LOW_CREDITS`), nheww says in the conversa how much is left, with a link to add more, and everyone is
+notified. It says so once, and again only after credits were added and ran low again. It looks once a
+day, and at most once an hour while it is used.
+
+**When they run out**, nheww says so in the conversa, once, notifies everyone, and stops reading.
 People go on writing; messages are kept in a queue, in order, and whoever calls nheww is told so. Every minute
 nheww tries one of them; once credits are added that one goes through, nheww says it is back, and
 the rest of the queue is worked from where it stopped.
@@ -232,7 +237,7 @@ removed when it next connects. If some messages were not sent yet, logging out s
 
 Each device can tell you what the others did while the conversa is not on its screen: what they write,
 and the lançamentos they record, edit, exclude or restore. You are never told of what you did
-yourself. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
+yourself. Everyone is told when the model's credits are running low and when they run out. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
 morning.
 
 - **Turn them on** with "Ativar", above the conversa, or later under your name, in "Notificações". Say
@@ -471,6 +476,7 @@ explanations. The ones you may want to change:
 | `NHEWW_AGENT_MODEL` | `deepseek-flash` | currently DeepSeek V4.1 Flash; `deepseek-v4-pro` is stronger and about 4x the price |
 | `NHEWW_REASONING_EFFORT` | `high` | `low` or `off` is faster and cheaper |
 | `NHEWW_CREDIT_RETRY_SECONDS` | `60` | while the model has no credits, how often nheww tries again |
+| `NHEWW_LOW_CREDITS` | `1.00` | everyone is warned when less than this is left of the model's credits, in the currency of the DeepSeek account; `0` = never |
 | `NHEWW_STT_PROVIDER` | `deepseek` | `openai` + the `NHEWW_STT_*` settings to use Whisper elsewhere |
 | `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hour of the backup |
 | `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file (dev mode has its own) |
@@ -511,6 +517,7 @@ src/nheww/
   showing.py     which devices have the conversa on their screen
   health.py      what Docker asks to know whether nheww works
   exclusion.py   what a person excludes, and what is erased 30 days later
+  credits.py     the warning before the model's credits run out
   scheduler.py   expiry, credit          migrations/  the database schema, step by step
                  retries, backup
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
