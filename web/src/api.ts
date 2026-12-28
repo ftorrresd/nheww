@@ -2,6 +2,8 @@
 import type {
   Around,
   Behind,
+  Categories,
+  CategoryGiven,
   Choices,
   Devices,
   Discard,
@@ -10,6 +12,7 @@ import type {
   EntryDetail,
   Item,
   LogIn,
+  Merging,
   NewMessage,
   NewPassword,
   Newer,
@@ -175,6 +178,18 @@ export const exclude = (number: number, sent: Seen) =>
   read<EntryDetail>(ask("POST", `/api/entries/${number}/exclude`, sent, soon()));
 export const restore = (number: number) =>
   read<EntryDetail>(ask("POST", `/api/entries/${number}/restore`, undefined, soon()));
+
+/** The list of categorias. Whatever is done to it is answered with the list as it is then. */
+export const categories = () =>
+  read<Categories>(ask("GET", "/api/categories", undefined, soon()));
+export const addCategory = (sent: CategoryGiven) =>
+  read<Categories>(ask("POST", "/api/categories", sent, soon()));
+export const changeCategory = (id: number, sent: CategoryGiven) =>
+  read<Categories>(ask("PATCH", `/api/categories/${id}`, sent, soon()));
+export const mergeCategory = (id: number, sent: Merging) =>
+  read<Categories>(ask("POST", `/api/categories/${id}/merge`, sent, soon()));
+export const removeCategory = (id: number) =>
+  read<Categories>(ask("DELETE", `/api/categories/${id}`, undefined, soon()));
 
 /** How the lançamento is, when somebody changed it meanwhile and so nothing was done to it. */
 export const now = (problem: unknown) =>

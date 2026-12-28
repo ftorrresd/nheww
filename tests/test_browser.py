@@ -1409,9 +1409,11 @@ CLEANING = use(("record_transaction", PIX | {"description": "Faxina", "category"
 
 @pytest.fixture
 async def llm(casa) -> FakeLLM:
-    """nheww with a model, which does as it is told here."""
+    """nheww with a model, which does as it is told here, and a casa with two categorias of its own."""
     casa.llm = FakeLLM()
     await casa.restart()
+    for name in ("Diarista", "Jardim"):
+        casa.store.add_category(name)
     return casa.llm
 
 

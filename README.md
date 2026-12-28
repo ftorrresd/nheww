@@ -116,9 +116,17 @@ uses a plain one: "Estacionamento", "Ambulante". Each counterparty is kept under
 name, however it is written the next time ("ifood", "IFOOD"), so you can ask "quanto já
 pagamos pra Ronalda?". A counterparty can be corrected, never removed.
 
-**What it was for.** Categories are not a fixed list and nobody sets up what each
-counterparty is. Both are created as you write, and before every answer nheww is shown what
-the entries with each counterparty have been so far. If Ronalda was always paid as "Diarista"
+**What it was for.** nheww files each expense under one of the categories on your list. A new
+household starts with eleven: Mercado, Restaurantes, Delivery, Casa, Contas, Transporte, Saúde,
+Educação, Diversão com a criança, Assinaturas and Outros. When none fits, the entry waits and nheww
+asks, with the closest ones and a new one to tap ("Criar a categoria Animais"). It adds no category
+that nobody chose, and puts nothing in Outros by itself. Money that came in or was moved may have no
+category. In the Painel, "Editar categorias" is where either of you adds and renames them, says what
+belongs in each (nheww goes by it), merges two, and removes one; one in use is removed by choosing
+where its entries go. Merging has no undo, and says how many entries move before you confirm.
+
+Nobody sets up what each counterparty is. Before every answer nheww is shown what
+the entries with each counterparty have been so far. If Ronalda was always filed under "Casa"
 and iFood was always "Restaurantes", then "pix de 160 pra ronalda" and "ifood 38,50" are filed
 that way without a question. What you say wins over the history ("comprei remédio pelo iFood"
 goes to health, not to restaurants), and a correction ("o #42 é Mercado") changes the history
@@ -191,7 +199,8 @@ while excluded. After that the entry, its history and its receipt are erased for
 wrote about it in the conversa stays, and so do the copies in the backups (see "Backups"). Both
 need a connection.
 
-nheww cannot merge two categories or forget something it was asked to remember, and says so.
+Asked to merge two categories, nheww puts a "Juntar" button in the conversa, and a person taps and
+confirms. It cannot forget something it was asked to remember, and says so.
 
 **At the daily limit** (`NHEWW_DAILY_RUN_LIMIT`) people also go on writing, and a message that needed
 nheww is answered with a notice to send it again the next day.
@@ -210,8 +219,7 @@ the rest of the queue is worked from where it stopped.
 the day and the time from the receipt or from what you say ("ontem", "às 20h"); whatever it
 does not know is copied from the moment you sent the message.
 
-Categories are created as you go and can be renamed by asking. Voice notes can be up to
-2 minutes.
+Categories can also be renamed by asking. Voice notes can be up to 2 minutes.
 
 ## Install the app
 

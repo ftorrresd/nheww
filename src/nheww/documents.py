@@ -122,9 +122,11 @@ a heading: "Lines for reference" shows those. They are accounted for already.
 - What the person wrote with the document applies to its lines ("tudo no crédito da Ana"). If \
 they wrote that it is not to be recorded, set the lines aside as not_an_entry. Anything else \
 they asked for is dealt with in the later run.
-- If the kind, the amount in reais, the counterparty or the category cannot be told or \
-inferred, do not guess: \
-set_lines_aside with needs_person. A payment method that cannot be told is "unknown".
+- If the kind, the amount in reais, the counterparty or the category of an expense cannot be told \
+or inferred, do not guess: \
+set_lines_aside with needs_person. The same when it is clear what was bought and no category of the \
+list covers it: the note says what it is ("ração, nenhuma categoria serve"), and the people decide \
+later. "Outros" is not the place for it. A payment method that cannot be told is "unknown".
 - possible_duplicate means an entry that no other line of this document accounts for: if it \
 is the same purchase, set the line aside as already_recorded with that entry's number; if it \
 clearly is another one, record it with allow_duplicate."""

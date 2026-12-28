@@ -1,14 +1,16 @@
 // The figures of the Painel as this device has them. The program works all of them out (money.py);
 // here they are asked for again when the live feed says that the ledger changed or the day did.
 // It lives as long as the conversa, so that both know the same, whichever is on the screen.
-import { behind, entryDetail, painel, Refused } from "./api";
-import type { Behind, Entry, Fresh, Painel } from "./api-types";
+import { behind, categories, entryDetail, painel, Refused } from "./api";
+import type { Behind, Categories, Entry, Fresh, Painel } from "./api-types";
 import type { Chat } from "./chat";
 import type { Kept } from "./kept";
 import { parts } from "./place";
 
 const FIRST = 100; // lançamentos of a list; each "show more" is MORE times as many
 const MORE = 4;
+/** What the address says, in place of a figure, for the list of categorias. */
+export const CATEGORIES = "categorias";
 const APART = 1000; // ms between two answers about the same, while a long PDF is being recorded
 
 /** Something the program was asked, kept up to date for as long as it is wanted. */
@@ -73,6 +75,13 @@ class Current<T extends Fresh> {
     void this.refresh(); // it may have changed, or something else be wanted, in the meantime
   }
 
+  /** What the program answered to a change made here is the latest there is. */
+  take(answer: T) {
+    this.seen = answer;
+    this.since = Date.now();
+    this.changed();
+  }
+
   stop() {
     this.wanted = null;
     clearTimeout(this.later);
@@ -84,9 +93,11 @@ export class Panel {
   place = "#/painel";
   readonly figures: Current<Painel>;
   readonly list: Current<Behind>;
+  readonly categories: Current<Categories>;
   /** When what is shown was up to date, by this device's clock. */
   at = 0;
-  /** The page one is at: "" is the figures, whatever their period, and otherwise the list of one. */
+  /** The page one is at: "" is the figures, whatever their period, and otherwise the list of one,
+   * or the one of categorias. */
   of = "";
   /** How far down the person was, by page. */
   readonly scrolls = new Map<string, number>();
@@ -127,6 +138,7 @@ export class Panel {
       },
       changed,
     );
+    this.categories = new Current(chat, categories, changed);
     if (kept.painel) {
       this.figures.seen = kept.painel.answer;
       this.figures.answers = kept.painel.period;
@@ -138,16 +150,20 @@ export class Panel {
   start(): () => void {
     let { connected } = this.chat;
     const stop = this.chat.watch(() => {
-      if (this.chat.connected && !connected) this.figures.problem = this.list.problem = null;
+      if (this.chat.connected && !connected) {
+        this.figures.problem = this.list.problem = this.categories.problem = null;
+      }
       connected = this.chat.connected;
       void this.figures.refresh();
       void this.list.refresh();
+      void this.categories.refresh();
     });
     this.go(this.place);
     return () => {
       stop();
       this.figures.stop();
       this.list.stop();
+      this.categories.stop();
     };
   }
 
@@ -169,7 +185,8 @@ export class Panel {
     if (of) this.opened = of;
     // The figures of the list are most often there, asked for as "this month".
     if (!of || this.figures.seen?.period.text !== period) this.figures.want(period);
-    this.list.want(of ? `${period}/${of}/${this.sizes.get(place) ?? FIRST}` : null);
+    this.categories.want(of === CATEGORIES ? of : null);
+    this.list.want(of && of !== CATEGORIES ? `${period}/${of}/${this.sizes.get(place) ?? FIRST}` : null);
   }
 
   showMore() {

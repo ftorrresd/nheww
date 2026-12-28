@@ -53,6 +53,7 @@ class Conversa(Protocol):
         pending: int | None = None,
         told_at: datetime | None = None,
         reply_to: int | None = None,
+        new_category: str | None = None,
     ) -> int:
         """A question, with the options that can be tapped. It may be `about` an entry, which
         is shown with it unless `show` is False (the item before already does).
@@ -60,7 +61,15 @@ class Conversa(Protocol):
         With a `draft` it holds up an entry that is not recorded yet: the item is the line of a new
         pending entry, of which the draft is what is known, and `told_at` when it was told. With
         `pending` it asks again about one, whose line shows this question from now on, and what
-        the draft corrects; then it is an item to be seen only as a reply (`reply_to`)."""
+        the draft corrects; then it is an item to be seen only as a reply (`reply_to`).
+
+        `new_category`: the name of a categoria that one of the options creates."""
+        ...
+
+    async def offer_merge(
+        self, source: int, target: int, *, person: int, thread_id: int | None = None
+    ) -> int:
+        """The button that merges a categoria into another, for anyone to press and confirm."""
         ...
 
     async def show_file(
@@ -123,6 +132,7 @@ class StoredConversa:
         pending: int | None = None,
         told_at: datetime | None = None,
         reply_to: int | None = None,
+        new_category: str | None = None,
     ) -> int:
         return await self.store.add_question(
             thread_id,
@@ -135,7 +145,13 @@ class StoredConversa:
             pending=pending,
             told_at=told_at,
             reply_to=reply_to,
+            new_category=new_category,
         )
+
+    async def offer_merge(
+        self, source: int, target: int, *, person: int, thread_id: int | None = None
+    ) -> int:
+        return await self.store.offer_merge(source, target, user_id=person, thread_id=thread_id)
 
     async def show_file(
         self,

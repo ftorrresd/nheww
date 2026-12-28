@@ -19,12 +19,22 @@ import datetime as dt
 import json
 from decimal import Decimal
 
+import pytest
+
 from nheww.engine import MSG_EMPTY, MSG_ERROR
 from nheww.models import Inbound, OutQuestion
 from nheww.router import Router
 from nheww.text import entry_card, to_plain
 from nheww.tools import RunState, Toolbox
 from tests.helpers import ANA, BRUNO, TEST_TZ, card, excluded, say, use
+
+
+@pytest.fixture(autouse=True)
+async def added(store):
+    """The categorias this casa added to the ones it started with."""
+    for name in ("Salário", "Padaria", "Diarista"):
+        store.add_category(name)
+
 
 LUNCH = {
     "kind": "expense", "amount": 45, "date": "2026-12-01", "description": "Almoço",

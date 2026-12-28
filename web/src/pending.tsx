@@ -48,11 +48,19 @@ export function Answers({ chat, item, question, onReply }: AnswersProps) {
   if (!question.options.length && !onReply) return null;
   return (
     <div class="answers" role="group" aria-label="Respostas">
-      {question.options.map((option, number) => (
-        <button key={option} type="button" onClick={() => chat.choose(item, question.id, number)}>
-          {option}
-        </button>
-      ))}
+      {question.options.map(
+        (option, number) =>
+          // Two categorias that were offered may have become one since.
+          question.options.indexOf(option) === number && (
+            <button
+              key={option}
+              type="button"
+              onClick={() => chat.choose(item, question.id, number)}
+            >
+              {option}
+            </button>
+          ),
+      )}
       {onReply && (
         <button type="button" class="other" onClick={onReply}>
           {question.options.length ? "Outra resposta" : "Responder"}
