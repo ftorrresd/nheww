@@ -220,7 +220,7 @@ up to 5 seconds; nothing is ever read half-written.
 A person exists because someone on the server created their login. Nothing on the web can:
 
 ```sh
-make prod-login NAME=Ana SERVER=...
+make prod-login NAME=Ana
 ```
 
 It asks for the password, which has at least 10 characters. The same command on a login that exists
@@ -238,49 +238,33 @@ in are not affected.
 
 ## Deploy
 
-One small server runs one container, nheww, with its database in a Docker volume on the same
-machine. Nothing listens on the internet yet: the app has no open port until HTTPS is in front of
-it ([#16](https://github.com/ftorrresd/nheww/issues/16)).
+One small server (2 GB of memory is plenty) runs two containers: nheww, with its database in a
+Docker volume on the same machine, and [Caddy](https://caddyserver.com) in front of it, which gets
+the HTTPS certificate, renews it, and is all that the internet reaches.
 
-**1. Server.** Any Linux VPS with 1 GB of RAM works, and the database is on the server's own
-disk. Once, on the server:
-
-```sh
-curl -fsSL https://get.docker.com | sh
-sudo ufw allow OpenSSH && sudo ufw enable      # SSH is the only way in
-```
-
-Log in with an SSH key, not a password. The user you deploy with must be allowed to run
-`docker` (root, or a member of the `docker` group).
-
-**2. Secrets.** On your laptop:
+**[docs/SERVER.md](docs/SERVER.md) goes from an empty server to a working address**, one command
+at a time. It ends with three lines in `.env.prod` on your computer (`DEEPSEEK_API_KEY`,
+`NHEWW_ADDRESS` and `SERVER`) and:
 
 ```sh
-cp .env.example .env.prod
+make deploy
 ```
 
-Fill in the DeepSeek key. This file stays on your
-laptop. It is never copied to the server or baked into the image, and git ignores it.
-
-**3. Ship it.**
-
-```sh
-make deploy SERVER=user@your-server
-```
-
-This builds the image on the server over SSH and starts nheww. On its first start nheww
-creates the database in the volume. Run the same command again after any change to update; if
+This builds the images on the server over SSH, starts them and waits until nheww works. Run it
+again after any change to update, or after changing `NHEWW_ADDRESS` to move to another address. If
 the new version needs a different database schema, it upgrades the database itself (see
-"Upgrades" below).
+"Upgrades" below). `.env.prod` is never copied to the server or baked into the image.
 
 ```sh
-make prod-status SERVER=...     # is it up and healthy?
-make prod-logs SERVER=...
-make prod-sql SERVER=...        # a SQL prompt on the production database
-make backup SERVER=...          # copy the database into the backup folder right now
-make backup-pull SERVER=...     # copy the server's backups to ./backups on your laptop
-make prod-stop SERVER=...       # stop nheww; the database volume is kept
+make prod-status      # is it up and healthy?
+make prod-logs
+make prod-sql         # a SQL prompt on the production database
+make backup           # copy the database into the backup folder right now
+make backup-pull      # copy the server's backups to ./backups on your computer
+make prod-stop        # stop everything; the database and the certificates are kept
 ```
+
+Each of them also takes another server: `make prod-status SERVER=user@host`.
 
 ### Backups
 
@@ -294,10 +278,10 @@ laptop. They are not encrypted.
 To restore one, stop nheww, put the copy in the place of the database, and start it again:
 
 ```sh
-make prod-stop SERVER=...
+make prod-stop
 DOCKER_HOST=ssh://user@your-server docker run --rm -v nheww-prod_data:/data -v "$PWD/backups:/b:ro" \
   alpine sh -c 'rm -f /data/nheww.db-wal /data/nheww.db-shm && cp /b/nheww-2026-12-02_0300.db /data/nheww.db && chown 10001:10001 /data/nheww.db'
-make deploy SERVER=...
+make deploy
 ```
 
 A copy from an earlier version of nheww is upgraded when nheww starts on it. One from a newer
@@ -327,9 +311,9 @@ as it was; erase it, and the next start creates a new one.
 - Production: stop nheww and delete its volume, then deploy:
 
 ```sh
-make prod-stop SERVER=...
+make prod-stop
 DOCKER_HOST=ssh://user@your-server docker volume rm nheww-prod_data
-make deploy SERVER=...
+make deploy
 ```
 
 `nheww init` creates the database, or upgrades it, without starting nheww.
@@ -385,7 +369,9 @@ explanations. The ones you may want to change:
 | `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hour of the backup |
 | `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file (dev mode has its own) |
 | `NHEWW_HOST`, `NHEWW_PORT` | `127.0.0.1`, `8000` | where the app listens, for HTTP (Docker sets them) |
-| `NHEWW_TRUSTED_PROXIES` | none | the address or network of the proxy with HTTPS in front of nheww, whose word is taken for who the client is |
+| `NHEWW_ADDRESS` | none | the address of the app in production, such as `example.duckdns.org` |
+| `SERVER` | none | the server the `make` commands of production go to, `user@host`; nheww itself never sees it |
+| `NHEWW_TRUSTED_PROXIES` | none | the address or network of the proxy with HTTPS in front of nheww, whose word is taken for who the client is (Docker sets it) |
 | `NHEWW_BACKUP`, `NHEWW_BACKUP_KEEP_DAYS` | `true`, `30` | the daily copy of the database, and how many days of copies are kept |
 
 A settings file from an earlier version keeps working: settings that no longer exist are ignored
@@ -411,10 +397,14 @@ src/nheww/
   store.py       all SQL                 db.py       SQLite: types, upgrades, the
                                                      model's queries (the ledger, read-only,
                                                      and nothing else), backups
+  health.py      what Docker asks to know whether nheww works
   scheduler.py   expiry, credit          migrations/  the database schema, step by step
                  retries, backup
+server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
+Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
-scripts/         api_types.py writes the web app's types from wire.py
+scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
+                 connection to the server
 tests/           unit tests, database tests, a conversa that records, and a fake DeepSeek;
                  test_login.py is over HTTP and test_browser.py in a browser (phones.py)
   examples/      conversas for the real model, with what should come of each (`make examples`)

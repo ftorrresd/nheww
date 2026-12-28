@@ -2,7 +2,7 @@
 # docs/SERVER.md goes from an empty server to a working address.
 #
 # Run it from your computer against the server's Docker, over SSH:
-#   make deploy SERVER=user@your-server
+#   make deploy        (the server is SERVER in .env.prod)
 #
 # .env.prod stays on your computer. Compose reads it there and hands the values to the server's
 # Docker as container environment; the file itself is never copied to the server or the image.
@@ -16,7 +16,9 @@
 name: nheww-prod
 
 x-hardening: &hardening
-  restart: unless-stopped
+  # Not unless-stopped: with that, a reboot just after a crash of Docker itself left both down, as
+  # if someone had stopped them. `make prod-stop` removes them, so they do not come back.
+  restart: always
   read_only: true                 # the container cannot change its own files
   tmpfs:
     - /tmp:size=64m,mode=1777     # writable, in memory, gone on restart
@@ -44,6 +46,7 @@ services:
       NHEWW_HOST: 0.0.0.0
       NHEWW_PORT: "8000"
       NHEWW_TRUSTED_PROXIES: 172.31.253.0/29   # the network below: Caddy is all there is in it
+      SERVER: ""                               # in .env.prod for make; nheww has no use for it
     healthcheck:                  # when it fails; the rest is in the Dockerfile
       test: ["CMD", "python", "-m", "nheww.health", "--restart"]
     mem_limit: 512m

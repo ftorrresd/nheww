@@ -1,7 +1,6 @@
 # nheww — everyday commands. `make help` lists them.
 
 PROD := docker compose --env-file .env.prod -f compose.prod.yaml
-REMOTE = DOCKER_HOST=ssh://$(SERVER) $(PROD)
 
 .DEFAULT_GOAL := help
 .PHONY: help dev dev-clear dev-sql web types browser prod-login test test-docker examples lint fmt \
@@ -53,38 +52,49 @@ fmt: ## Format the code
 	uv run ruff format src
 	uv run ruff check --fix src tests
 
-# ---- production (SERVER=user@host) ----------------------------------------------------------
+# ---- production ------------------------------------------------------------------------------
+# The server is SERVER in .env.prod, or on the command line: make deploy SERVER=user@host
+
+ON_SERVER := deploy prod-status prod-logs prod-stop prod-login prod-sql backup backup-pull
+
+# Only that one line is read: the other values are secrets, and may hold what make would expand.
+SERVER ?= $(shell sed -n 's/^SERVER=//p' .env.prod 2>/dev/null | tail -n 1 | tr -d "\"' \t\r")
+
+$(ON_SERVER): need-server
+$(ON_SERVER): export DOCKER_HOST = ssh://$(SERVER)
+$(ON_SERVER): export PATH := $(CURDIR)/scripts/one-ssh:$(PATH)
 
 need-server:
-	@test -n "$(SERVER)" || { echo "Usage: make $(MAKECMDGOALS) SERVER=user@your-server"; exit 1; }
 	@test -f .env.prod || { echo "Create .env.prod first (see .env.example)"; exit 1; }
+	@test -n "$(SERVER)" || { echo "Which server? Put this line in .env.prod: SERVER=user@your-server"; exit 1; }
+	@"$(CURDIR)/scripts/one-ssh/ssh" -T "ssh://$(SERVER)" true
 
-deploy: need-server ## Build on the server, start the new version and wait until it works
-	$(REMOTE) build --pull
-	$(REMOTE) up -d --remove-orphans --wait --wait-timeout 180
-	DOCKER_HOST=ssh://$(SERVER) docker image prune -f --filter label=nheww
-	$(REMOTE) ps
+deploy: ## Build on the server, start the new version and wait until it works
+	$(PROD) build --pull
+	$(PROD) up -d --remove-orphans --wait --wait-timeout 180
+	docker image prune -f --filter label=nheww
+	$(PROD) ps
 
-prod-status: need-server ## Show what is running on the server
-	$(REMOTE) ps
+prod-status: ## Show what is running on the server
+	$(PROD) ps
 
-prod-logs: need-server ## Follow the production logs
-	$(REMOTE) logs -f --tail 100 nheww
+prod-logs: ## Follow the production logs, nheww's and the proxy's
+	$(PROD) logs -f --tail 100
 
-prod-stop: need-server ## Stop nheww in production (its database volume is kept)
-	$(REMOTE) down
+prod-stop: ## Stop everything in production (the database and the certificates are kept)
+	$(PROD) down
 
-prod-login: need-server ## Create a login on the server or reset its password: NAME=Ana
-	@test -n "$(NAME)" || { echo "Usage: make prod-login NAME=Ana SERVER=user@your-server"; exit 1; }
-	$(REMOTE) exec nheww nheww login "$(NAME)"
+prod-login: ## Create a login on the server or reset its password: NAME=Ana
+	@test -n "$(NAME)" || { echo "Usage: make prod-login NAME=Ana"; exit 1; }
+	$(PROD) exec nheww nheww login "$(NAME)"
 
-prod-sql: need-server ## Open a SQL prompt on the production database
-	$(REMOTE) exec nheww python -m sqlite3 /data/nheww.db
+prod-sql: ## Open a SQL prompt on the production database
+	$(PROD) exec nheww python -m sqlite3 /data/nheww.db
 
-backup: need-server ## Copy the production database into its backup folder right now
-	$(REMOTE) exec nheww nheww backup
+backup: ## Copy the production database into its backup folder right now
+	$(PROD) exec nheww nheww backup
 
-backup-pull: need-server ## Copy the server's backups into ./backups on this machine
+backup-pull: ## Copy the server's backups into ./backups on this computer
 	mkdir -p backups
-	$(REMOTE) cp nheww:/data/backups/. backups/
+	$(PROD) cp nheww:/data/backups/. backups/
 	@ls -lh backups | tail -5
