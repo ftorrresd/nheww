@@ -3,8 +3,9 @@
 It makes a stand-in for the server: a container with 2 processors and 2 GB of memory, with SSH, the
 firewall of server/nftables.conf and a Docker of its own, which runs compose.prod.yaml as the real
 one does. Around it, on a network with no way out, a container for the casa and one for the
-strangers. Everything is made for the occasion and removed at the end, and nothing else is touched.
-It needs podman, or a Docker that this user can reach; the first time it downloads the images.
+strangers. All of them are made for the occasion and removed at the end, and nothing else is touched.
+What stays is what makes the next build fast: the images downloaded the first time, and the stages
+of the build. It needs podman, or a Docker that this user can reach.
 
 There is no option for an address to flood: only the server it made, whose address is private
 (target.py checks it again).

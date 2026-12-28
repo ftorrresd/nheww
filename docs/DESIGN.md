@@ -1065,7 +1065,7 @@ Three places have a limit each, and each file gives the reason for its numbers:
   and keep it up to date. nheww counts them, and Caddy ends the connection of whoever is over.
 - **A slow phone is not a slow attacker**: what is sent gets 15 seconds and one more for each KB that
   arrived, so there is no limit on the time a large file takes.
-- **Passwords** are checked by a thread with the lowest claim on the processor.
+- **Passwords** are checked by a thread that gives way to everything else nheww does.
 - **Nothing is left behind**: strangers write nothing to the database and reach no model. Neither
   program writes a line for each request, Caddy writes at most 20 lines a minute of each kind, and
   Docker keeps 30 MB of logs of each container.
