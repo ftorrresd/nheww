@@ -213,7 +213,8 @@ export class Recorder {
 
   private made(wav: Wav): Chosen {
     const seconds = Math.ceil(wav.seconds);
-    return { kind: "voice", name: null, blob: wav.file(), original: "", width: null, height: null, seconds };
+    const recorded = Date.now();
+    return { kind: "voice", name: null, blob: wav.file(), original: "", width: null, height: null, seconds, recorded };
   }
 
   private pause(hint: string) {

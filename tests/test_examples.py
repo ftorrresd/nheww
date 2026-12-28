@@ -209,6 +209,18 @@ async def test_attachments_need_no_picture_no_sound_and_no_reader(settings):
     assert llm.images == llm.audio == []  # the model was asked to read nothing
 
 
+async def test_a_message_of_an_example_may_come_long_after_it_was_written(settings):
+    llm = FakeLLM()
+    late = {"written": "2026-03-31 22:15"}
+    first = ana(PAID, recorded(AT_LUNCH), **late)
+    example = Example("late", "Two that waited.", first, ana("quanto deu hoje?", replied(figures=[45]), **late), now="2026-04-01 08:10")
+    seen = say("É a primeira vez que o Sabor Mineiro aparece por aqui.")
+    one = await attempt(settings, example, RECORD, seen, say("Hoje foram R$ 45,00."), llm=llm)
+    assert one["held"], one["problems"]
+    # The answer to the first is of the next day, and the second is read with it.
+    assert "Tuesday, 2026-03-31, 22:15" in llm.last_context and "aparece por aqui" in llm.last_context
+
+
 async def test_an_example_says_what_the_casa_already_has(settings):
     llm = FakeLLM()
     example = Example(
@@ -543,6 +555,8 @@ AS_IT_SHOULD = {
     "fits-nowhere-goes-in-one-of-the-list": [use(NO_PLACE), use(record(80, "Pet Shop Pata Leve", "pix", "Casa")), say("-")],
     "a-person-names-a-new-one": [use(record(80, "Pet Shop Pata Leve", "pix", "Animais")), say("-")],
     "merge-categories": [use(("offer_merge", {"category": "Lanches", "into": "Restaurantes"})), say("Toque em Juntar e confirme, Ana."), say("Falta tocar em Juntar, Ana.")],
+    "late-purchase": [RECORD, say("É a primeira vez que o Sabor Mineiro aparece por aqui."), use(("get_figures", {"period": "2026-03-31"})), say("Hoje foram R$ 45,00, Ana."), use(record(80, "Posto Boa Rota", "debit_card", "Transporte", date="2026-03-30")), say("-")],
+    "late-question-this-month": [use(("get_figures", {"period": "2026-03"})), say("Em março foram R$ 760,50, Ana."), use(("get_figures", {"period": "2026-04"})), say("Em abril foram R$ 62,30, Bruno.")],
     "dollars": [IN_REAIS, use(record(165, "Café Aurora", "credit_card", notes="US$ 30,00")), say("-")],
 }
 

@@ -73,6 +73,7 @@ that must always hold are code, and the model is only told that they exist:
 | A message is handled exactly once, whatever happens to the program | `engine.py`: what an event came to is written, and the event finished, in one transaction; what an interrupted run recorded is known to the next |
 | What waits for a detail is in no total and in no query | It is a row of `pending_entries`, not of the ledger, so there is nothing to leave out. The copy the model queries does not have that table |
 | An answer never lands on the wrong pending entry | `pending.py`, `tools.py`: only one that the message answers, was asked about minutes ago or is named can be settled by it. Which of those is meant is the model's reading, and it is told to ask |
+| A message counts from when it was written, by the difference between two readings of the device's own clock, and never from before the device was logged in or after the message arrived | `made_at` in `web/wire.py`. The model is told the result, and `today()` in its queries is that day |
 | Of two people who answer, the first counts, and the other is told | `store.receive` (taps), `engine.py` (one message at a time in a thread) and `_settle_pending` |
 | Every message nheww acts on is assigned to one thread before the run; the model answers that thread and nothing else | `router.py`, `engine.py` |
 | Which earlier subjects the model is shown as background to a possible follow-up: everyone's, settled in the last `NHEWW_THREAD_MINUTES` (three at most), and the one of the message it replies to | `store.earlier_threads`, `engine.py`. Whether the new message follows one of them is the model's decision |
@@ -121,7 +122,7 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    The reading is stored next to the attachment, so every entry can be traced back to what the
    model saw. A file is known by its content, so one that is sent again is recognised.
 4. **Agent run.** The model receives one system prompt and one context message built fresh from
-   the database: the moment the message was sent, the registered people and who is talking,
+   the database: the moment the message was written, the registered people and who is talking,
    the list of categories, the known counterparties with what their entries have been (see
    "Counterparties" below), remembered notes, the entries already made in this thread, the
    five latest entries of the ledger, the subjects this message may be a follow-up of (see
@@ -165,7 +166,7 @@ For the rest, one small call (JSON mode, no thinking, no tools, 15 seconds) says
 is: `money`, `unsure`, `request`, `answer` or `talk`. Only `talk` is left alone. An `answer` comes
 with the number of the thread it continues, or with 0 when it fits several and does not say which.
 It is shown the threads it may continue, whoever they began with (of the pending entries, only the
-ones a message like this can be about: see "Pending entries"), the last eight messages of the 12 hours before (cut to 300 characters each) and the
+ones a message like this can be about: see "Pending entries"), the last eight messages of the 12 hours before it was written (cut to 300 characters each) and the
 new message whole. Texts reach it only through `quoted`, and it has no tool: the most a message
 can talk it into is a run that was not needed, or silence about that same message.
 
@@ -183,7 +184,9 @@ can talk it into is a run that was not needed, or silence about that same messag
   became of them (left alone, handled, still to be handled). That is what makes "foi 45" after "e o
   almoço, quanto deu?" a lunch.
 - **It is no run.** Its tokens are in `inbox`, not in `runs`, and the daily limit does not count it.
-- Messages are judged as of the moment they arrived, not the moment the queue got to them.
+- Messages are judged as of the moment they arrived, not the moment the queue got to them. What is about
+  the message itself, such as what had been said before it, counts from when it was written: see "When
+  a message was written".
 
 When nheww cannot work, people go on writing to each other, and only what was meant for it is
 answered about: without a key, whoever calls it is told so and the rest is left alone; without credits,
@@ -282,11 +285,13 @@ losing it, it asks again from the last number it has, so nothing is missed or re
 **Sending.** The device makes a key for each message, shows the message at once and keeps it in
 its storage until the program has it. Messages go one at a time, in order, until each is
 accepted; the key makes sending one again harmless. Its place is the one the program gives it, so
-everyone sees one order. One the program will never accept goes back to the text field.
+everyone sees one order. One the program will never accept goes back to the text field. With each one goes
+when it was written, or when the recording of an audio stopped, and what the device's clock says now: see "When
+a message was written". One that goes back to the text field is written when it is sent again.
 
 **Tapping.** A tap is shown at once and kept in the device's storage (`taps`) until the program
 takes it or says that it came too late, which is then said to the person. It needs no key: a question
-is answered once, and the same tap again gets the same answer.
+is answered once, and the same tap again gets the same answer. It says when it was made, as a message does.
 
 **Delivered and read.** Two places in the conversa for each person (`users.delivered`, `users.read`),
 not a row for each message and device: the last item that reached one of their devices, and the last
@@ -830,6 +835,56 @@ At most 60 pages, 1,500 lines and 150,000 characters are read of a file. The pag
 pass a limit is left out whole, with those after it. The daily limit of runs is checked before
 the first part only: a document is not left halfway.
 
+### When a message was written
+
+A message may reach nheww long after it was written: the phone had no signal, or the queue was held. "Hoje" in
+it is still the day it was written, and a purchase written on the 31st is of that month when it is
+delivered on the 1st.
+
+**What a device says.** With every message and tap, when it was made and what its clock says at that
+moment of sending (`madeAt` in `web/src/api.ts`). The program takes the difference, and counts it back from
+its own clock (`made_at` in `web/wire.py`). So a clock that is a year off gives the right moment, and time
+zones play no part. For an audio it is when the recording stopped, also if the person sent it later.
+
+- **It is left aside, and the message counts from its arrival,** when the result is later than the
+  arrival or earlier than the login of that device, when it is no number, and when nothing is said (an
+  older version of the app). The person is told nothing: the message arrived, and that is what they need.
+- **The first time stays.** A message that is sent again, because the answer was lost, is known by its key before
+  its time is looked at.
+- **It travels in two headers,** and not in the body. The program refuses a field it does not know (422), and
+  the app gives a message that was refused back to the person. During a deploy a new app may talk to an old
+  program for a moment: that one ignores the headers, and takes the message by its arrival.
+- **It is believed no further than that.** Within those limits a device can say what it likes about its own messages,
+  which its person can do in words as well.
+
+It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there means the arrival
+(`received_at`). In SQL the function `written(payload, arrived)` says which of the two it is.
+
+**Which moment counts for what:**
+
+| | Moment | Why |
+|---|---|---|
+| "Now" in the context, and so "hoje", "ontem", "sexta" | Written | It is what the person meant |
+| `today()` in the model's queries; what is running, over or `coming` in `get_figures`; which parcela stands for a purchase in a search | Written | They have to agree with "now", or "este mês" would be one month in the question and another in the answer |
+| The day and hour of an entry, `input_at`, and when a pending entry was told | Written | Also when a detail comes days later, or the program stopped in the middle: the event is still there with its time |
+| Which previstos are late or near, as the model is told, and the month a new fixo it offers begins in | Written | The same as "now" |
+| The cotas in `get_figures`: which month has begun and shows its own, and the note that there is none | Written | The same: "quanto ainda dá este mês" is about that month, with the limit it had |
+| Every part of a long PDF | Written | It is one message |
+| When an earlier subject or this conversation began, as the model reads it | Its first message written | What was said then counts its days from then |
+| What else had been said (`Store.talk`), and when | Written, of both | Whoever wrote it had not read what others said while it waited, so it cannot be about that |
+| The subjects it may follow | Settled up to 10 minutes before it was written, or since, if they had begun before it | The person goes on from what they had just read. Two late messages in a row arrive together, and the second follows the first |
+| Whether a pending entry's question was fresh | Written | The same. The entry waits as long as it takes, so nothing is taken back |
+| How long nheww waits for the answer to any other question | Arrival | The conversa has said by then that the subject was closed |
+| Which of two answers was first | Arrival | The entry is recorded by then |
+| Its place, its hour in the conversa (`created_at`), ticks and notifications | Arrival | They tell what happened in the conversa. Sorted in later, a message would be missed |
+| The limit of runs a day, credits, tries of an audio, how long an exclusion can be undone | Now | They are about nheww's work, not about what was said |
+| Confirming a previsto with its button, and adding an entry with the form | Now | The app does not keep either when there is no connection: it says at once that it did not work |
+| The cotas in the Painel and above the conversa, and who is told that one reached 80% or 100% | Now | People see them as they are. A late purchase of a month that is over counts in that month's cota, and tells nobody |
+| The Painel, and whether a correction changes months that are over (`months_over`) | Now | Both are for whoever reads them now |
+
+A late message is read with "now" in the past, and may be shown an answer of nheww's that is later than
+that: the one to the message before it, which waited on the same phone.
+
 ### Threads
 
 A thread is one subject, begun by one person, and it is what the model answers. Anyone may go on with it. Nothing else of
@@ -867,7 +922,7 @@ it may be a follow-up of:
 
 | Which | Until when |
 |---|---|
-| The subjects that were settled (`cleared`) and in which nheww said or showed something, whoever they were with, the three most recent | `NHEWW_THREAD_MINUTES` (10) after each was settled, counted to the moment the new message arrived |
+| The subjects that were settled (`cleared`) and in which nheww said or showed something, whoever they were with, the three most recent | `NHEWW_THREAD_MINUTES` (10) after each was settled, counted to the moment the new message was written. Of the ones settled since, those that had begun before it |
 | The subject of the message the person replied to, settled or expired, theirs or another person's | Always |
 
 `store.earlier_threads` picks them and `engine.py` loads each one: when it began, its last
@@ -915,8 +970,8 @@ Choices made here, and why:
 - **A subject that expired is shown only when pointed at.** A late answer sent as a reply to the
   question brings what had been said, marked as ended without its answer. Without the reply it stays
   out.
-- **The time counts from the arrival of the thread's first message.** A follow-up that
-  waited in the queue (no credits, a restart) still gets its background, and every run of
+- **The time counts from when the thread's first message was written.** A follow-up that
+  waited on the phone or in the queue (no credits, a restart) still gets its background, and every run of
   that thread gets the same one, also when its own question is answered much later.
 - **What an earlier subject says of time is its own.** Each is shown with the moment it
   began, and the note above them says that "hoje" or "este mês" in it counts from then: a
@@ -967,7 +1022,7 @@ worse than one more question, so the program (`pending.py`) decides which entrie
 |---|---|
 | A tap | That one |
 | A reply to the line, or to anything else of its thread | The ones of that thread |
-| Any other, within `NHEWW_THREAD_MINUTES` of the question | The ones asked about in that time |
+| Any other, written within `NHEWW_THREAD_MINUTES` of the question | The ones asked about in that time, if they had been told before it was written |
 | Any other, later | The ones it names: the counterparty, the amount, or a word of four letters or more of what was told that is not a common one |
 
 "45", said between the two people an hour later, is none of these: the first step is not even shown the question.
@@ -1650,7 +1705,7 @@ December 2026 the schema was one file, and any change to it meant a new, empty d
 | Column | Meaning |
 |---|---|
 | `occurred_at` (text, household time) | When the expense or income happened: `'2026-11-30 21:10:00'`. |
-| `input_at` (text, household time) | When the message that reported it was sent (the time on the message, not when the queue got to it). |
+| `input_at` (text, household time) | When the message that reported it was written: see "When a message was written" in section 2. |
 | `occurred_on` (`DATE`) | The calendar day of `occurred_at`, `'2026-11-30'`. Reports filter and group on it. |
 
 The model passes a day and a time of day only when the receipt or the message gives them.
@@ -1664,8 +1719,8 @@ Whatever is missing is copied from `input_at`:
 | Both | a receipt printed 30/11 21:10 | as printed |
 
 A correction moves only what it names: "foi ontem" keeps the time, "foi às 20h" keeps the day,
-and neither touches `input_at`. Because `input_at` is the send time, a message that waited in
-a held queue for hours still records "hoje" as the day it was written.
+and neither touches `input_at`. Because `input_at` is when the message was written, one that waited for
+hours, on a phone without a signal or in a held queue, still records "hoje" as the day it was written.
 
 These two are stored as the household's wall clock (`NHEWW_TIMEZONE`), not as moments in UTC
 like the program's own timestamps. "The day" of an entry depends on the time zone (23:50 on
@@ -1678,7 +1733,7 @@ household that stays put.
 `occurred_on` repeats the first ten characters of `occurred_at` on purpose: a plain date
 column is what the report indexes below are built on. The store writes both from one value,
 and a `CHECK` rejects a row where they differ. The model's queries get a `today()` function
-that returns the household's date; SQLite's own `date('now')` is UTC, and late in the evening
+that returns the household's date when the message being answered was written; SQLite's own `date('now')` is UTC, and late in the evening
 in Brazil it is already tomorrow, so the model is told not to use it.
 
 `notes` is free text for whatever has no column of its own ("presente da mãe", "a empresa
@@ -2278,6 +2333,13 @@ Verified here, with the automated tests and manual runs:
   address; a reply to nheww, to a lançamento and to a person; a lone emoji; only `talk` left alone;
   every unusable answer and a provider that fails leading to a run; what it is shown of the talk;
   only the person's own waiting threads as candidates; a message judged by its arrival time.
+- **When a message was written:** over HTTP: a purchase written on the 31st and delivered on the 1st, with
+  both months; figures and queries that agree with "now"; a clock half a day and a year off; times that cannot be, none, and from
+  before the login; the same message and the same tap twice; a pending entry completed days later; an audio;
+  what a late message is read with; a repeat that arrives days later; a program that stops before and in the
+  middle of it; the order and hours of the conversa. In Chromium: a message, a tap and an audio
+  made without a connection or sent later. **Not verified:** how the
+  real model reads a "now" in the past: there are two examples (`late-purchase`, `late-question-this-month`), not run yet.
 - **nheww in the conversa:** a talk that leaves no trace; a run that stays out, also of a thread
   with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
   a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen
@@ -2330,7 +2392,7 @@ Verified here, with the automated tests and manual runs:
 - **Follow-ups:** a message sent after a settled subject has that subject as background, apart
   from the conversation it is answered in, with when it began, what was said and the entries it
   recorded or changed as they are now (also the ones it only changed); the three most recent
-  subjects, oldest first; none after the waiting time, counted from when the message arrived and
+  subjects, oldest first; none after the waiting time, counted from when the message was written and
   not from when the queue got to it; the same background for every run of a thread; everyone's
   subjects, not one still waiting and not one that expired; a reply to an old answer bringing its subject whatever its
   age, once; a reply to a question that expired bringing what had been said, marked as left

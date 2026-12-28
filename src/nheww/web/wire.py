@@ -6,8 +6,9 @@ two differ.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Annotated, Literal
+import re
+from datetime import datetime, timedelta
+from typing import Annotated, Literal, cast
 
 from pydantic import (
     BaseModel,
@@ -27,6 +28,7 @@ from ..models import (
     MAX_COUNTERPARTY,
     MAX_DESCRIPTION,
     Activity,
+    Device,
 )
 from ..tools import Method
 
@@ -825,6 +827,25 @@ async def read[SENT: Wire](request: Request, shape: type[SENT]) -> SENT:
         return shape.model_validate_json(await request.body())
     except ValidationError as exc:
         raise HTTPException(422, "Pedido inválido.") from exc
+
+
+# When a device made what it sends (a message was written, an option tapped), and what its clock says
+# while it sends it: both in milliseconds, as `Date.now()` has them. They are headers and not fields,
+# because a server of another version ignores a header, and refuses a field it does not know. The
+# web app has the same names (web/src/api.ts).
+MADE_AT, CLOCK = "nheww-made-at", "nheww-clock"
+
+
+def made_at(request: Request, now: datetime) -> datetime | None:
+    """When the device made what it sends in this request: as long before `now`, the server's time, as its
+    own clock says, right or wrong. None, for the moment of arrival, when it does not say, or says
+    what cannot be: a time to come, or one before this device was logged in."""
+    said = [request.headers.get(name, "") for name in (MADE_AT, CLOCK)]
+    if not all(re.fullmatch(r"\d{1,15}", text, re.ASCII) for text in said):
+        return None
+    made, clock = map(int, said)
+    age, device = timedelta(milliseconds=clock - made), cast(Device, request.state.device)
+    return now - age if timedelta(0) <= age <= now - device.logged_in_at else None
 
 
 def answer(body: Wire, status: int = 200) -> Response:

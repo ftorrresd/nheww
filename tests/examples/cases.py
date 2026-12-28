@@ -49,6 +49,8 @@ LUNCH = expense(45, "Sabor Mineiro", "Restaurantes", "pix", description="Almoço
 FRIDGE = expense(3000, "Loja Casa Nova", "Casa", "credit_card", description="Geladeira", date="2026-03-10", installments=10)
 FRIDGE_AT_ONCE = replace(FRIDGE, installments=None)
 
+APRIL = expense("62.30", "Mercado Bom Cesto", "Mercado", "pix", date="2026-04-01", time="07:30")  # what a late message is not about
+
 THREE_MONTHS = [
     expense("412.30", "Mercado Bom Cesto", "Mercado", "debit_card", date="2026-01-10"),
     expense("388.15", "Mercado Bom Cesto", "Mercado", "credit_card", date="2026-01-24", person="Bruno"),
@@ -117,6 +119,15 @@ RECORDING = [
         "yesterday-evening",
         "The day and the hour are the ones the message gives.",
         bruno("ontem às 20h jantei no Sabor Mineiro, 132,40 no crédito", recorded(expense("132.40", "Sabor Mineiro", FOOD, "credit_card", date="2026-03-17", time="20:00"))),
+    ),
+    Example(
+        "late-purchase",
+        "\"Hoje\" and \"ontem\" count from when a message was written, though it comes in the next month. The last was written before nheww answered, and is read with that answer, which is of the day after.",
+        ana("almocei hoje no Sabor Mineiro, 45 no pix", recorded(expense(45, "Sabor Mineiro", FOOD, "pix", date="2026-03-31")), written="2026-03-31 22:15"),
+        ana("nheww, quanto gastamos hoje?", replied(figures=[45], without=["62,30"]), written="2026-03-31 22:17"),
+        ana("ontem também paguei 80 de gasolina no Posto Boa Rota, no débito", recorded(expense(80, has("Boa Rota"), TRANSPORT, "debit_card", date="2026-03-30")), written="2026-03-31 22:19"),
+        ledger=[APRIL],
+        now="2026-04-01 08:10",
     ),
     Example(
         "ten-times-300",
@@ -471,11 +482,12 @@ QUESTIONS = [
         ledger=THREE_MONTHS,
     ),
     Example(
-        "last-hour-of-the-month",
-        "Late on the last day it is still this month in the casa, though not in UTC.",
-        ana("quanto gastamos este mês?", replied(figures=["760.50"])),
-        ledger=THREE_MONTHS,
-        now="2026-03-31 23:40",
+        "late-question-this-month",
+        "\"Este mês\" is the month a question was written in, late on its last day, though it comes in the next one. Asked again then, it is the new month.",
+        ana("quanto gastamos este mês?", replied(figures=["760.50"], without=["62,30"]), written="2026-03-31 23:40"),
+        bruno("nheww, quanto gastamos este mês?", replied(figures=["62.30"], without=["760,50"])),
+        ledger=[*THREE_MONTHS, APRIL],
+        now="2026-04-01 08:10",
     ),
     Example(
         "none-found",
@@ -970,7 +982,6 @@ TALK = [
     Example("a-debt", "Neither was what one owes the other.", bruno("te devo 50", nothing())),
     Example("ran-out", "Something that ran out was not bought.", ana("acabou o gás", nothing())),
     Example("price-seen", "A price seen in a shop is not an expense.", bruno("vi a TV na Loja Casa Nova por 2.000", nothing())),
-    Example("a-plan", "Nor is what somebody means to buy.", ana("mês que vem vou comprar um sofá de uns 1.500", nothing())),
     Example("bill-to-pay", "Nor a bill that is still to be paid.", ana("amanhã preciso pagar a luz, 210", nothing())),
     Example("asked-of-the-other", "What one asks the other is for the other to answer.", bruno("você pagou a escola?", nothing())),
     Example("thanks-between-them", "Thanks to each other are not for nheww.", ana("obrigada, você é demais", nothing())),

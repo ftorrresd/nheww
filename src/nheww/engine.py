@@ -668,7 +668,7 @@ class Engine:
         stopped = job["thread_id"] is not None
         if not stopped:
             attempt = await self.held()
-            # Routed as of when the message arrived, however long it waited in the queue.
+            # nheww waited for an answer until the message arrived, however long it was in the queue.
             route = await self.router.route(user, ev, job["message_id"], job["received_at"])
             if route.by == "model":
                 self._told_unread = False
@@ -995,10 +995,10 @@ class Engine:
             await self._last_word(job, MSG_LIMIT, reply_to)
             return
 
-        # The moment of the input: when the message was sent (now, for a button
-        # tap). It is what "hoje" and "ontem" are counted from, and the input
-        # timestamp of whatever this run records, even if nheww only got to it later.
-        # A message kept in the queue for hours is still from when it was sent.
+        # The moment of the input: when the message was written or the option tapped, by what
+        # the device says; when it arrived, if that is not known. It is what "hoje" and "ontem" are
+        # counted from, and the input timestamp of whatever this run records, however long the
+        # message waited on the phone or in the queue.
         moment = (ev.sent_at or job["received_at"]).astimezone(self.settings.tz)
         run = RunState(
             thread_id=thread_id, user=user, input_at=moment, called=called, before=list(before),
@@ -1017,7 +1017,7 @@ class Engine:
         for thread in threads:
             earlier.append(
                 {
-                    "at": thread["created_at"].astimezone(self.settings.tz),
+                    "at": thread["began"].astimezone(self.settings.tz),
                     "unanswered": thread["status"] == "expired",
                     "messages": await self.store.thread_transcript(thread["id"], EARLIER_MESSAGES),
                     "entries": await self.store.thread_entries(thread["id"]),
@@ -1036,14 +1036,16 @@ class Engine:
         said = " ".join([said, *(one["text"] or "" for one in talk if one["person"])])
         pending = await self.store.pending_entries()
         here = [one["id"] for one in pending if one["thread_id"] == thread_id]
-        since = job["received_at"] - timedelta(minutes=self.settings.thread_minutes)
+        fresh = timedelta(minutes=self.settings.thread_minutes)
         own_words = said_by_people(transcript)
         # A tap is about what was tapped, and nothing else.
         run.answerable = (
             {target}
             if tapped and target
             else {
-                one["id"] for one in pending if may_settle(one, since=since, said=own_words)
+                one["id"]
+                for one in pending
+                if may_settle(one, written=moment, fresh=fresh, said=own_words)
             }.union(here)
         )
         first = {target} if target else run.answerable
@@ -1069,7 +1071,7 @@ class Engine:
             thread_id=thread_id,
             answers=target,
             tapped=tapped,
-            fixos=previstos.told(self.store.db, now.date()),
+            fixos=previstos.told(self.store.db, moment.date()),
         )
 
         async def record(steps: int, prompt: int, completion: int, error: str | None) -> None:
