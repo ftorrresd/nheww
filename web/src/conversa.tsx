@@ -5,6 +5,7 @@ import { useGestures } from "./gestures";
 import { InstallHint } from "./install";
 import { Mark } from "./logo";
 import { Messages } from "./messages";
+import { NotifyHint, useOnScreen } from "./notifications";
 import type { Panel } from "./painel";
 import { MonthLine } from "./painel-line";
 import { announce } from "./quote";
@@ -36,6 +37,7 @@ export function Conversa({ chat, panel, covered, onEdit }: ConversaProps) {
   };
   useGestures(list, reply);
   useVisibleScreen(page);
+  useOnScreen(covered);
   useLayoutEffect(
     () =>
       chat.watch(() => {
@@ -70,7 +72,9 @@ export function Conversa({ chat, panel, covered, onEdit }: ConversaProps) {
       </header>
       <MonthLine panel={panel} />
       <main>
-        <InstallHint kept={chat.kept} />
+        <InstallHint kept={chat.kept}>
+          <NotifyHint chat={chat} />
+        </InstallHint>
         {/* It scrolls, so the keyboard has to reach it */}
         <div
           class="messages"

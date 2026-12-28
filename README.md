@@ -8,8 +8,8 @@ money. It talks in Brazilian Portuguese.
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
 > is tested, and people can log in to the app, write to each other in the conversa and have nheww
-> record what they spend from words, pictures and PDFs, tap an answer to its questions, and see where
-> the money goes in the Painel. Audio is still to come.
+> record what they spend from words, audio, pictures and PDFs, tap an answer to its questions, see where the
+> money goes in the Painel, and be notified of what the others did.
 
 ```
 Bruno:  busca as crianças às 17h?
@@ -68,6 +68,13 @@ What you chose and did not send is forgotten when the app closes. Tap a picture 
 PDF is saved or opened by the device. The receipt of an entry is among its details: tap its line.
 Long paper receipt? Fill the picture with it from side to side, and take two if it does not fit. A
 PDF with a password is refused: save a copy without it.
+
+**Audio.** Hold the microphone, speak, and let go to send. Slide to the side to cancel, or up to go on
+without holding. A tap works too: tap to start, and tap again to send; on a keyboard, Enter and Esc. The
+browser asks for the microphone the first time. What you said appears as the text of your message, and
+the audio itself is erased. If it cannot be transcribed, nheww tries twice more in the next quarter of an hour or so and
+then asks for another one. It lasts up to 2 minutes, and stops if you leave the app: what was recorded waits
+there for you to send it.
 
 **The Painel.** The line at the top of the conversa says what was spent this month, and opens the
 Painel: what came in, what went out and what is left, the spending of each month as columns, and by
@@ -196,7 +203,12 @@ nheww cannot merge two categories or forget something it was asked to remember, 
 **At the daily limit** (`NHEWW_DAILY_RUN_LIMIT`) people also go on writing, and a message that needed
 nheww is answered with a notice to send it again the next day.
 
-**When the DeepSeek credits run out**, nheww says so in the conversa, once, and stops reading.
+**When the DeepSeek credits are running low** (less than 1.00 in the currency of your account, or
+`NHEWW_LOW_CREDITS`), nheww says in the conversa how much is left, with a link to add more, and everyone is
+notified. It says so once, and again only after credits were added and ran low again. It looks once a
+day, and at most once an hour while it is used.
+
+**When they run out**, nheww says so in the conversa, once, notifies everyone, and stops reading.
 People go on writing; messages are kept in a queue, in order, and whoever calls nheww is told so. Every minute
 nheww tries one of them; once credits are added that one goes through, nheww says it is back, and
 the rest of the queue is worked from where it stopped.
@@ -205,28 +217,43 @@ the rest of the queue is worked from where it stopped.
 the day and the time from the receipt or from what you say ("ontem", "às 20h"); whatever it
 does not know is copied from the moment you sent the message.
 
-Categories are created as you go and can be renamed by asking. Voice notes can be up to
+Categories are created as you go and can be renamed by asking. An audio can be up to
 2 minutes.
 
 ## Install the app
 
+**[docs/INSTALAR.md](docs/INSTALAR.md) is for the people of the casa**, in Portuguese: from an address and a
+login to the app installed on an Android phone or an iPhone, with notifications that arrive. It also
+says what to do when the app was removed, the phone was changed or lost, or the address changed. Send
+them that page, with nheww's address, their login and their password.
+
 nheww is a web page that installs like an app: its icon on the Home Screen, no browser bars, and it
-opens without internet. Open nheww's address on the phone, log in, and:
-
-- **Android** (Chrome): tap "Instalar" in the message above the conversa, or "Instalar app" in the
-  browser's menu.
-- **iPhone** (Safari; other browsers and links opened inside other apps do not show these steps):
-  1. Tap Compartilhar. If it is not in sight, tap ••• first.
-  2. Choose "Adicionar à Tela de Início".
-  3. If "Abrir como App da Web" shows, leave it on. Tap "Adicionar".
-  4. Open nheww from the new icon and log in again: the app does not share Safari's login.
-
-The app says this too, until "Agora não"; afterwards it is under your name, at the top of the
-conversa. New versions arrive by themselves, and never while you are writing.
+opens without internet. The app itself says how to install it, until "Agora não"; afterwards that is
+under your name, at the top of the conversa. New versions arrive by themselves, and never while you are
+writing.
 
 What a device keeps (the last messages, the last Painel, and what was not sent) is removed when you log out of it,
 when it is disconnected, and when your password is reset. If it is offline at that moment, it is
 removed when it next connects. If some messages were not sent yet, logging out says so first.
+
+## Notifications
+
+Each device can tell you what the others did while the conversa is not on its screen: what they write,
+and the lançamentos they record, edit, exclude or restore. You are never told of what you did
+yourself. Everyone is told when the model's credits are running low and when they run out. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
+morning.
+
+- **Turn them on** with "Ativar", above the conversa, or later under your name, in "Notificações". Say
+  yes to the phone's question. "As notificações estão ativas neste aparelho." arrives at once: if it
+  does not, look at the phone's own settings for nheww.
+- **On an iPhone or iPad** they need the app on the Home Screen and iOS 16.4 or later.
+- **Turn them off** in the same place, for that device only. Logging out, or disconnecting the device,
+  does it too.
+- **If the phone says they are blocked**, allow them in its settings (or the browser's) and open the app
+  again.
+
+Tapping one opens the conversa at what it is about. They need nothing set up on the server, which
+must be able to reach the internet over HTTPS.
 
 ## Run it on your computer
 
@@ -250,7 +277,8 @@ the terminal and the login page say their password. Ctrl+C stops it.
   `nheww dev`. If you also deploy from here, `.env` can be a link to `.env.prod`
   (`ln -s .env.prod .env`): dev mode does not use the server's address.
 - **What it cannot show you** is nheww on a phone: installing the app, opening it without internet, notifications and the
-  microphone need HTTPS there, so try those on a real phone after deploying. HTTPS itself and
+  microphone need HTTPS there, so try those on a real phone after deploying. In a browser on this
+  computer notifications do work, through that browser's push service, if it is online. HTTPS itself and
   backups are not part of it either.
 
 The tests need no keys, and each makes its own database:
@@ -451,11 +479,12 @@ explanations. The ones you may want to change:
 | `NHEWW_AGENT_MODEL` | `deepseek-flash` | currently DeepSeek V4.1 Flash; `deepseek-v4-pro` is stronger and about 4x the price |
 | `NHEWW_REASONING_EFFORT` | `high` | `low` or `off` is faster and cheaper |
 | `NHEWW_CREDIT_RETRY_SECONDS` | `60` | while the model has no credits, how often nheww tries again |
+| `NHEWW_LOW_CREDITS` | `1.00` | everyone is warned when less than this is left of the model's credits, in the currency of the DeepSeek account; `0` = never |
 | `NHEWW_STT_PROVIDER` | `deepseek` | `openai` + the `NHEWW_STT_*` settings to use Whisper elsewhere |
 | `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hour of the backup |
 | `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file (dev mode has its own) |
 | `NHEWW_HOST`, `NHEWW_PORT` | `127.0.0.1`, `8000` | where the app listens, for HTTP (Docker sets them) |
-| `NHEWW_ADDRESS` | none | the address of the app in production, such as `example.duckdns.org` |
+| `NHEWW_ADDRESS` | none | the address of the app in production, such as `example.duckdns.org`; push services are given it as the contact of who sends |
 | `SERVER` | none | the server the `make` commands of production go to, `user@host`; nheww itself never sees it |
 | `NHEWW_TRUSTED_PROXIES` | none | the address or network of the proxy with HTTPS in front of nheww, whose word is taken for who the client is (Docker sets it) |
 | `NHEWW_BACKUP`, `NHEWW_BACKUP_KEEP_DAYS` | `true`, `30` | the daily copy of the database, and how many days of copies are kept |
@@ -469,12 +498,13 @@ and can be deleted.
 src/nheww/
   web/           the HTTP interface: guard.py (every request passes it), account.py (login,
                  password, devices), conversa.py (messages and the live feed), files.py (sending and
-                 opening files), wire.py (what is sent and received), strangers.py (what requests
-                 without a login may take), app.py, server.py
+                 opening files), notifications.py, wire.py (what is sent and received), strangers.py
+                 (what requests without a login may take), app.py, server.py
   identity.py    logins, passwords, devices, limits on guessing
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
   files.py       the files people sent: taking them in, keeping, listing and erasing them
+  audio.py       what an audio has to be, and how long it is
   apart.py       opening those files, in a process of its own
   engine.py      the queue (people in parallel, each person in order) -> the first step -> one
                  agent run -> the reply, the entries, the question
@@ -487,15 +517,19 @@ src/nheww/
   store.py       all SQL                 db.py       SQLite: types, upgrades, the
                                                      model's queries (the ledger, read-only,
                                                      and nothing else), backups
+  notifications.py  who is told of what, and when   push.py  Web Push: encrypting and delivering
+  showing.py     which devices have the conversa on their screen
   health.py      what Docker asks to know whether nheww works
   exclusion.py   what a person excludes, and what is erased 30 days later
+  credits.py     the warning before the model's credits run out
   scheduler.py   expiry, credit          migrations/  the database schema, step by step
                  retries, backup
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
 Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
-  worker/        the service worker: opens the app without internet
+  worker/        the service worker: opens the app without internet, shows notifications
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
+  src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`

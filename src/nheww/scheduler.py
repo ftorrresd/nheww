@@ -1,11 +1,12 @@
 """Things nheww does on its own clock: forgetting threads nobody came back to, trying the queue
-again while the model has no credits, listening again to an audio that could not be
-transcribed, erasing what was excluded 30 days ago, and the daily backup
-of the database.
+again while the model has no credits, listening again to an audio that could not be transcribed,
+erasing what was excluded 30 days ago, reminding of questions nobody answered, reading what is left
+of the model's credits (credits.py), and the daily backup of the database.
 
 The loop sleeps until the next moment something is due instead of polling. It looks at the
 database only when a thread starts waiting, when a waiting time ends, while the queue is held,
-when an exclusion becomes final, or when a backup is due.
+when an exclusion becomes final, at 10:00 for the reminders, when the credits are to be read, or when
+a backup is due.
 
 The backup is taken every day at 03:00 (BACKUP_HOUR in config.py) on the household's clock
 (NHEWW_TIMEZONE, by default America/Manaus).
@@ -19,9 +20,11 @@ from datetime import datetime, timedelta
 
 from . import exclusion
 from .config import BACKUP_HOUR, Settings
+from .credits import Credits
 from .db import backup_now
 from .engine import STOPPED_AFTER, Engine
 from .files import KeptFiles
+from .notifications import Notifications
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -32,11 +35,21 @@ BLOCKED_SWEEP = 60  # seconds before looking again at a thread that could not be
 
 
 class Scheduler:
-    def __init__(self, settings: Settings, store: Store, engine: Engine, files: KeptFiles) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        store: Store,
+        engine: Engine,
+        files: KeptFiles,
+        notifications: Notifications | None = None,
+        credits: Credits | None = None,
+    ) -> None:
         self.settings = settings
         self.store = store
         self.engine = engine
         self.files = files
+        self.notifications = notifications
+        self.credits = credits
         self._wake = asyncio.Event()
         self._sweep_at: datetime | None = None  # None = look now
         self._erase_at: datetime | None = None  # None = look now
@@ -92,10 +105,14 @@ class Scheduler:
         if self._erase_at is None or now >= self._erase_at:
             self._erase_at = await self._erase(now)
         due = [self._sweep_at, self._erase_at, self._again_at]
+        if self.notifications is not None:
+            due.append(self._remind(self.notifications, now))
 
         retry = await self._credits(now)
         if retry is not None:
             due.append(retry)
+        if self.credits is not None:
+            due.append(await self.credits.look(now))
         if self.settings.backup:
             due.append(await self._backup(now))
         return max(MIN_DELAY, (min(due) - now).total_seconds())
@@ -118,6 +135,13 @@ class Scheduler:
             await self.store.set_job_key("backup", key)
             log.info("backup written: %s", copy)
         return today + timedelta(days=1)
+
+    def _remind(self, notifications: Notifications, now: datetime) -> datetime:
+        try:
+            return notifications.remind(now)
+        except Exception:
+            log.exception("could not remind of the questions that wait; trying again in an hour")
+            return now + timedelta(hours=1)
 
     async def _erase(self, now: datetime) -> datetime:
         """Erase for good what was excluded too long ago to be brought back, and then the

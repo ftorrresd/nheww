@@ -31,7 +31,9 @@ const TOUCH_AGAIN = "Pronto, o microfone está liberado. Segure o botão enquant
 const TOO_SHORT = "Segure o botão enquanto fala ou toque uma vez para gravar sem segurar.";
 const NOTHING_HEARD = "O microfone não captou nenhum som, então não enviei o áudio. Veja se ele está ligado e tente de novo.";
 const STOPPED = "A gravação parou. Você pode enviar o que já gravou ou descartar.";
-const FULL = "O áudio chegou a 2 minutos, que é o máximo. Envie ou descarte.";
+const FULL = "O áudio chegou a 2 minutos, que é o máximo. ";
+const LET_GO = "Solte para enviar.";
+const DECIDE = "Envie ou descarte.";
 
 interface Owner {
   readonly connected: boolean;
@@ -169,7 +171,7 @@ export class Recorder {
 
   private hears(wav: Wav, heard: Float32Array) {
     wav.add(heard);
-    if (wav.full) return this.pause(FULL);
+    if (wav.full) return this.pause(FULL + (this.held ? LET_GO : DECIDE));
     const second = Math.floor(wav.seconds * 2); // twice, so that none is skipped on the screen
     if (second === this.second) return;
     this.second = second;
@@ -180,7 +182,7 @@ export class Recorder {
   /** Go on without the finger. */
   lock() {
     this.handsFree = true;
-    this.set({ held: false });
+    this.set({ held: false, hint: this.hint.replace(LET_GO, DECIDE) });
   }
 
   /** The finger was lifted. -> whether something was sent. */

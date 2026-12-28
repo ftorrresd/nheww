@@ -134,6 +134,7 @@ export class Chat {
   private latest: Item[] = []; // the newest messages, also while `items` are older ones
   private newest = stretch(null, null);
   private past: Stretch | null = null; // around an old message, far from the newest
+  private wanted: number | null = null; // where a notification leads, until it is shown
   private trip = 0; // to the last message the person asked for
   private at = 0; // the feed goes on from here
   private lastRead: number | null;
@@ -253,6 +254,7 @@ export class Chat {
             break;
           }
           this.take(news, missed);
+          if (missed) this.goWanted();
         }
       } catch (problem) {
         if (!(problem instanceof Refused)) throw problem;
@@ -264,6 +266,7 @@ export class Chat {
       this.working = false;
       this.doing = [];
       this.changed();
+      this.goWanted();
       // A device has few feeds (DEVICE_FEEDS in web/conversa.py), and the oldest gives way. A page
       // nobody looks at does not take its place back until someone does (`back`, above).
       await this.listening.wait(document.visibilityState === "visible");
@@ -457,6 +460,7 @@ export class Chat {
    * what lies in between only when the person scrolls there. */
   async show(place: number) {
     const trip = ++this.trip;
+    if (this.wanted !== place) this.wanted = null; // the person chose to go elsewhere
     const among = (items: Item[]) => items.some((item) => item.id === place);
     this.lost = null;
     if (!among(this.items)) {
@@ -470,12 +474,16 @@ export class Chat {
           this.merge(page);
         } catch (problem) {
           if (!(problem instanceof Refused)) throw problem;
-          if (trip === this.trip) this.complain(problem.message);
+          if (trip !== this.trip) return;
+          if (problem.status === 0 && this.wanted === place) return; // once there is a connection
+          this.wanted = null;
+          this.complain(problem.message);
           return;
         }
       }
       this.arrange();
     }
+    this.wanted = null;
     const goal = { place };
     this.goal = goal;
     this.changed();
@@ -484,6 +492,20 @@ export class Chat {
       this.goal = null;
       this.changed();
     }, MARKED);
+  }
+
+  /** Go to a message as soon as it can be done: when a notification is tapped the app may only be
+   * opening, or the phone may have no network yet. */
+  goTo(place: number) {
+    this.wanted = place;
+    if (this.connected || this.offline) this.goWanted();
+  }
+
+  private goWanted() {
+    const place = this.wanted;
+    if (place === null) return;
+    // Without a connection only what is here can be shown; the rest waits for one.
+    if (this.connected || this.latest.some((item) => item.id === place)) void this.show(place);
   }
 
   private complain(why: string) {
@@ -498,6 +520,7 @@ export class Chat {
 
   /** Back to the newest messages. */
   leavePast() {
+    this.wanted = null;
     this.trip++;
     if (!this.past) return;
     this.past = null;

@@ -1,5 +1,6 @@
 // Installing the app. Android's browsers say when they can, and ask the person when told to. An
 // iPhone has no such thing: there the app explains how, only where it works (Safari).
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { Kept } from "./kept";
 
@@ -32,7 +33,7 @@ const agent = navigator.userAgent;
 // themselves, either have no "Version/" or add a name of their own.
 export const isApple =
   /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
-const isSafari =
+export const isSafari =
   /Version\/.* Safari\//.test(agent) &&
   !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|DuckDuckGo|YaBrowser|Instagram|FBAN|FBAV/.test(agent);
 const isPhone = matchMedia("(pointer: coarse)").matches;
@@ -59,6 +60,7 @@ function ask() {
   void asked?.prompt().catch(() => {});
 }
 
+// The names are those of docs/INSTALAR.md, and of Apple's guide to the iPhone.
 function Steps() {
   return (
     <ol class="steps">
@@ -68,10 +70,14 @@ function Steps() {
           <path d="M10 12.5V2.5M6.5 5.5L10 2l3.5 3.5M7 8.5H4.5v9h11v-9H13" />
         </svg>
         <strong>Compartilhar</strong>. Se o botão não estiver à vista, toque antes em{" "}
-        <strong>•••</strong>.
+        <strong>•••</strong> ou, no iOS 27, em
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
+          <path d="M2.5 5h15M2.5 10h15M2.5 15h10" />
+        </svg>
+        <strong>Menu da Página</strong>.
       </li>
       <li>
-        Escolha <strong>Adicionar à Tela de Início</strong>.
+        Role a lista para baixo e escolha <strong>Adicionar à Tela de Início</strong>.
       </li>
       <li>
         Se aparecer <strong>Abrir como App da Web</strong>, deixe ligado. Toque em{" "}
@@ -82,16 +88,20 @@ function Steps() {
   );
 }
 
-/** On a phone, above the messages, until the person installs it or says "not now". */
-export function InstallHint({ kept }: { kept: Kept }) {
+/** On a phone, above the messages, until the person installs it or says "not now". `children` have
+ * the place when it is not needed: one thing is asked at a time. */
+export function InstallHint({ kept, children }: { kept: Kept; children?: ComponentChildren }) {
   const way = useWay();
   const [open, setOpen] = useState(false);
   const [refused, setRefused] = useState(kept.installRefused);
-  if (!way || !isPhone || refused) return null;
+  if (!way || !isPhone || refused) return <>{children}</>;
   return (
     <section class="install" aria-labelledby="install">
       <h2 id="install">Instale o nheww</h2>
-      <p>Ele abre como os outros apps, também sem internet.</p>
+      <p>
+        Ele abre como os outros apps, também sem internet.
+        {way === "explain" && " No iPhone, as notificações só chegam com ele instalado."}
+      </p>
       {open && <Steps />}
       <div>
         {way === "ask" ? (

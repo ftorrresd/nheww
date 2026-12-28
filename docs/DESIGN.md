@@ -27,10 +27,11 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 | Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. People also use it to talk to each other, so nheww acts only on what is for it (section 2, "The first step"). nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone. |
 | HTTP | Starlette on uvicorn, inside `nheww run` | Two small packages (most of what they need was already here), on the same event loop as the queue and the scheduler, so a live feed is one more coroutine. uvicorn knows how to take a client's address from a proxy that is trusted. |
 | The web app | TypeScript and Preact, bundled by esbuild into static files | A page, a script, a style sheet, a font and a mark, some 95 KB in all, which a service worker keeps on the device (section 2, "The app on a device"), and the icons. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
+| Notifications | Web Push, sent by nheww itself | The standard all browsers share: no app store, no account and no service of ours in the middle. `cryptography` encrypts them and `httpcore` delivers them (section 2, "Notifications"). |
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
-| Speech to text | DeepSeek ASR | Same key, accepts Ogg Opus voice notes directly. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
+| Speech to text | DeepSeek ASR | Same key. It takes 16-bit WAV, which every device can make. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
 | Agent runtime | A loop inside the program | The model picks tools; the program runs them. Nothing else to host. |
 | Database | SQLite, one file in a Docker volume | In nheww's own process: no network between the program and its data, nothing to run or pay for. A household's ledger is small and has one writer. See "The database" in section 3. |
 | Hosting | One small VPS, Docker Compose | Cheapest thing that stays up; deploy is one command over SSH. |
@@ -45,7 +46,7 @@ and `KeptFiles`, which keeps them on the disk; the tests use a conversa that als
 written, and files held in memory.
 
 nheww writes only in answer to someone, or to say that a subject expired or that the credits
-ended or returned. It used to send daily, weekly and monthly reports, and charts as images;
+are running low, ended or returned. It used to send daily, weekly and monthly reports, and charts as images;
 both were removed, along with a terminal chat for trying it locally, because the shared-chat app
 (issue #1) does their work: its Painel shows the figures, and it runs locally. Asked for a
 chart, nheww answers with the figures in text and points to the Painel: it has no tool that sends
@@ -77,6 +78,7 @@ that must always hold are code, and the model is only told that they exist:
 | Everyone sees every change, and who made it | `engine.py`: every entry touched is shown in the conversa, and any other change is a notice there, from the record of what the tools did, not from the model's reply |
 | An entry is always shown as the ledger has it, never as the model tells it | The conversa holds a reference to the entry; the model writes a sentence and never the values |
 | Without credits the queue stops and the conversa says so, once | `engine.py`, `scheduler.py` |
+| When little is left of the credits, everyone is told while there is time to add more, once | `credits.py`, fixed text |
 
 The database repeats some of them as constraints: everyone has a name, names are unique, an
 item of the conversa that shows an entry names the entry, and a queued event must belong to a
@@ -102,7 +104,8 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    - **Photo or screenshot** → sent to `deepseek-flash` (vision) with instructions to
      transcribe the receipt into labelled lines: type, total, date, who paid, who received,
      method, items. No separate OCR engine.
-   - **Voice note** → DeepSeek speech-to-text (up to 2 minutes).
+   - **Audio** → DeepSeek speech-to-text (up to 2 minutes). It comes before the first step, and its
+     words take the place of the text of the message: see "Audio" below.
    - **PDF** → text extracted locally with `pypdf`, no model call, page by page and line by
      line, in the document's order. A scanned page has no text layer and is not readable this
      way; nheww names such pages and asks for a photo. A PDF too long for one run is worked
@@ -179,6 +182,22 @@ When nheww cannot work, people go on writing to each other, and only what was me
 answered about: without a key, whoever calls it is told so and the rest is left alone; without credits,
 whoever calls it is told that the message is kept, and every message is read later, in order; over the daily limit
 the first step goes on, and a message that needed a run is answered with `MSG_LIMIT`.
+
+**Before the credits run out** (`credits.py`) the conversa says how much is left and where to add more,
+when it is less than `NHEWW_LOW_CREDITS`, and everyone is notified.
+
+- **What is read.** The provider's own account, by the scheduler, so no message waits for it: once a day, or an
+  hour after the last reading if nheww was used since. After a start it counts as used. The time is kept before
+  asking, so a restart or a failed attempt never makes it more than one an hour.
+- **Once.** The database keeps whether the last reading was "low" or "enough" (`jobs`, never the amount),
+  in one transaction with the warning. Only a reading that found enough lets a warning come again, so
+  adding credits that stay below the limit does not.
+- **None left is no warning.** The engine says that when a call is refused, and nothing is read while
+  the queue is held.
+- **Several currencies.** A DeepSeek account can have more than one. They cannot be added up, so the limit is a
+  number in any of them: enough in one is enough, and the warning names each that has something left.
+- **Whatever goes wrong** (no answer in 20 seconds, a refusal, an answer that is not as documented) is a line in
+  the log with the kind of error alone, and another attempt an hour later.
 
 ### Exactly once
 
@@ -282,7 +301,7 @@ that was on the screen of one.
 whether nheww is at work, and is never told to the person's own devices. A device says only that its person
 writes (`POST /api/conversa/doing`), and the request has no room for a word of it. It is believed for
 6 s, so it ends by itself when they stop or lose the connection, and at once when the message comes.
-"gravando áudio…" (#13) is another `Activity` in `models.py`, with its words in `web/src/doing.ts`.
+"gravando áudio…" is another `Activity` in `models.py`, with its words in `web/src/doing.ts`.
 
 **How often.** None of this is an item of the conversa or a change to one, and nheww never sees it.
 Both ends are bounded:
@@ -382,6 +401,57 @@ everything else go before them.
 small to read. So a picture with more is cut from top to bottom into pieces within that, each with
 the last 100 points of the one before, all in the same question (`apart.pieces`).
 
+### Audio
+
+An audio is a way to write. What was said becomes the text of the message (`messages.text`), and the
+sound is erased. So everything that works with written words works with it: quoting, answering, the
+first step, notifications, the thread the model reads (which says "in an audio", because names and
+figures may have been misheard).
+
+**On the device** (`web/src/recorder.ts`, `wav.ts`, `samples.ts`, `audio.tsx`).
+
+- **One format.** `MediaRecorder` gives a different one in each browser, so the page takes the samples
+  themselves from an `AudioWorklet` and writes the file: WAV, 16-bit, mono, 16,000 samples a second. That is
+  32 KB a second, 3.8 MB at most. Firefox does not take a microphone at another rate than its own, so
+  the page changes the rate itself, with a filter: without one, what is too high for the new rate would
+  come back as noise in the voice.
+- **Holding** records and letting go sends; 90 pixels to the side cancels, 70 up goes on without the
+  finger. **A tap, a key or a screen reader** starts without holding, and then the same button
+  sends and another cancels, as Escape does. It is one element all the while, because a finger that is lifted presses
+  whatever is under it by then.
+- **The microphone is asked for at the first touch of the button**, and its light goes off at the end of each
+  recording. An iPhone asks often, also in an installed app. A finger lifted to answer has said
+  nothing yet: nothing is recorded, and the app says that now it can. The same text shows if Chrome does not let
+  sound start while a finger is down for the first time on the page.
+- **It stops by itself** at two minutes, after a warning in the last 15 seconds; and when the page is
+  hidden, the screen locks, a call or another app takes the microphone, the Painel covers the conversa on a phone, or
+  nothing comes for 3 seconds. iPhones silence a hidden page and others do not; here it is the
+  same everywhere. What was recorded then waits for the person to send it or not. The screen is asked to stay lit
+  meanwhile. Until it is sent it is only in memory: if the phone ends the app, it is lost.
+- Less than half a second is a slip, and total silence a microphone that is off: neither is sent.
+- Sent, it waits like any message and survives the app being closed. It goes alone in its message.
+
+**On the server** (`audio.py`, `files.py`). The 44 bytes of the header have to be exactly the ones the
+device writes, with the length the file has; from that length come the seconds. Anything else
+is refused, whatever it is called. It cannot be opened again from the conversa.
+
+**Its words** (`Engine._hear`). `attachments.heard` says what became of it:
+
+| `heard` | The message shows | |
+|---|---|---|
+| nothing yet | "Áudio, 0:12" and "Transcrevendo…" | |
+| `later` | "Ainda não deu para transcrever. Vou tentar de novo." | The service failed, or the credits ran out |
+| `heard` | The words, after a small microphone | The audio is erased |
+| `nothing` | "Não deu para entender este áudio." | Erased; nheww asks for another one, and the model is not called |
+| `failed` | "Não deu para transcrever este áudio." | Erased; the same |
+
+- **Three tries**: at once, after 1 minute and after 15 more (`AUDIO_PAUSES`). `inbox.not_before` holds the
+  next one, so it survives a restart, and the person's later messages do not wait for it. An audio the service
+  refuses (400, 413) is not tried again. Without credits it waits with the queue, and that is not a try.
+- **Erased** means when its words are written, or it is given up: in the same moment the file stops being wanted,
+  and `KeptFiles.tidy` does not give it the day other files have. A message sent again
+  after that, because the answer was lost, is known by its key and does not need the file.
+
 ### The Painel
 
 What came in, what went out and what is left in a period, and the spending by month, category, person
@@ -474,7 +544,7 @@ messages, those not sent and the answers tapped meanwhile, the one being written
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
 from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
 before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
-wait, and audio (#13), go with their message in `Waiting`, and the copies of the records (#18) in a store of
+wait, and audio, go with their message in `Waiting`, and the copies of the records (#18) in a store of
 their own. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
@@ -496,7 +566,90 @@ the messages. An iPhone tells nothing, so in Safari, and only there and while it
 app explains the steps. "Agora não" puts it away, and it stays under the person's name. The installed
 app on an iPhone does not share Safari's storage: the person logs in again.
 
-**In dev mode** there is no service worker, so a reload shows what `make web` just built.
+The instructions for people are a page of their own, `docs/INSTALAR.md`, in Portuguese: who needs them has
+never seen a README. They and the app use the same names, those of the
+[iPhone's guide](https://support.apple.com/pt-br/guide/iphone/iphea86e5236/ios) and of
+[Chrome's help](https://support.google.com/chrome/answer/9658361?hl=pt-BR&co=GENIE.Platform%3DAndroid), as read in
+December 2026. Safari's layout decides where "Compartilhar" is: in the bar, or behind ••• in iOS 26 and
+behind "Menu da Página" in iOS 27. When a new version of either system renames something, both change;
+a test compares the steps for the iPhone.
+
+**In dev mode** there is no service worker, so a reload shows what `make web` just built. Turning
+notifications on asks for one that does nothing else (`/sw.js?dev`): it keeps no file.
+
+### Notifications
+
+A person is told what the *others* did while the conversa is not on their screen: a message, or a
+lançamento recorded, edited, excluded or restored, with its name and amount. They are standard Web
+Push, sent by the program (`notifications.py`, `push.py`) to the service each browser belongs to
+(Apple's, Google's, Mozilla's), and shown by the service worker.
+
+**It reads the database after the fact.** Nothing calls it when something happens. `inbox` and
+`entry_changes` have a column `notified`, and a task of its own looks for what is 0 there whenever
+the conversa changes. So the conversa, the queue and their transactions neither wait for it nor can
+be broken by it. Each device has its own line, at most 50 long, so its notifications arrive in order
+and a push service that hangs (10 seconds at most) holds up no other device.
+
+**Once, or not at all.** What is told is marked first, in a transaction, and sent after it.
+
+| nheww stops | Then |
+|---|---|
+| before it was marked | It is told after the start, if it is less than a day old. |
+| between marking and sending, or while trying again | It is lost. A normal stop first gives what is on its way a moment. |
+| after sending, before the answer | It arrived or not; it is not sent again. |
+
+The other order would repeat notifications after a crash. A lost one costs little, because the conversa
+still shows what is unread; a repeated one looks like a second payment. For the same reason
+only what was certainly not taken is tried again, after 10 seconds and after 60: no connection was
+made, or the answer was 429 or 503. A timeout is not certain, so it is lost.
+
+**One for each thing that happened.** A message nheww is working on waits for what comes of it, up to
+30 seconds. If that is a lançamento, only the lançamento is told. After 30 seconds the message goes by
+itself, and a lançamento that comes later is seen in the conversa only: one notification, never two.
+While the queue is held for lack of credits, messages do not wait. Several lançamentos from one message
+are one notification, with the first three. A tapped answer is told only for the lançamento it completes.
+
+**nheww's own words do not notify**: not its answers, nor its questions, nor that the credits are back.
+They follow from what a person did, and the others were told of that. There are two exceptions. That
+the credits are running low, or ran out, goes to everyone, whoever's message met it: somebody has to add more. The
+second takes the place of the first on the screen. The other is a pending
+entry: a question that still holds one up is reminded of once, at 10:00 on the next calendar
+day, by the casa's clock. It goes to everyone, because anyone may answer; several are one reminder. A
+nheww that was off at 10:00 does it when it starts, until 20:00, and after that the next morning.
+The other questions expire after ten minutes, so there is nothing to remind of.
+
+**On the screen.** An open live feed does not mean that someone is looking, so the app says when the
+conversa comes on the screen and when it leaves (`PUT /api/on-screen`), and repeats it every 20
+seconds; `showing.py` believes it for 45. That is per page, so a hidden tab does not speak for a
+visible one, and on a phone the Painel and the account are not the conversa. A device that had the
+conversa on its screen when the thing happened, or since, is not told, but the person's other
+devices are. It is only in memory.
+
+**Another kind of notification** (the credits; later reactions, cotas, previstos) has one way in:
+`Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. It returns at once and never
+raises. If telling it again after a restart would be wrong, the caller marks that it was told, first.
+
+**Where a tap leads.** A notification carries a place in the conversa. The service worker gives it to
+an open app, or opens `/#/mensagem/<place>`. The app goes there once it is connected, loading the messages
+around it if they are old; without a connection it waits for one, and after a login it still goes.
+
+**Turning them on.** Above the messages, on a device that can have them, until the person answers; under
+their name, always. One thing is asked at a time, so installing comes first. The browser's own question comes only after a
+tap. A first notification then says that they work. The app gives the server its address again
+at each opening, because browsers may change it.
+
+What the services and browsers ask for, as read in December 2026:
+
+| Rule | Where | Here |
+|---|---|---|
+| At most 4096 bytes. Mozilla may allow only 2744 for some phones | [RFC 8291](https://www.rfc-editor.org/rfc/rfc8291), [Mozilla](https://mozilla-services.github.io/autopush-rs/http.html), [Apple](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers) | Text cut at 200 characters, and padded so that all have one size, near 2 KB |
+| `sub` is an https: or mailto: address; the token lasts at most 24 hours, and Apple wants it renewed at most once an hour | [RFC 8292](https://www.rfc-editor.org/rfc/rfc8292), Apple | The app's own address, never an e-mail; `https://example.com` in dev mode. Valid for 12 hours, renewed after 6 |
+| `TTL` is required, and at most 30 days | Apple | One day |
+| `Urgency: high` to deliver at once | Apple | Always: people are writing to each other |
+| `Topic` lets one replace another that was not delivered yet | Apple | Not used: it would tell the service which ones belong together. The `tag` inside the encrypted text replaces them on the screen |
+| 404 and 410: the address is gone | Mozilla, [Google](https://web.dev/articles/push-notifications-web-push-protocol) | It is deleted |
+| iPhone and iPad: from 16.4, only in an app on the Home Screen, after a tap | [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) | The app says so where it explains how to install |
+| A push that shows nothing costs the permission in Safari, and makes Chrome show words of its own | Apple, [WebKit](https://webkit.org/blog/12945/meet-web-push/), [Google](https://web.dev/articles/push-notifications-handling-messages) | The service worker always shows one, also when it cannot read what came |
 
 ### Long documents
 
@@ -978,15 +1131,17 @@ that repeated a known counterparty did not.
 |---|---|
 | `users` | The people of the casa: their name, the same name in lower case (unique), which is also their login, their password's hash, and how far they have the conversa: delivered and read. |
 | `devices` | The browsers each person is logged in with: the token's hash, a name such as "Chrome no Android", and when it was last used. |
+| `push_subscriptions` | For each device with notifications on: the address they go to and the keys to encrypt them with. It goes with the device. |
+| `push_key` | The one key pair push services know nheww by, made at the first start. |
 | `categories` | Name, accent-free slug (unique), optional description. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
 | `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
-| `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), and the tokens of the first step. |
-| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay). Not the file. |
-| `files` | One row for each file that is on the disk: its name, kind, size and measures. An attachment without one shows that there is nothing to open. |
+| `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
+| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay); of an audio, its seconds and what became of it. Not the file. |
+| `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
 | `questions` | The questions of a thread: options, the answer, and the entry or pending entry each is about. |
@@ -994,7 +1149,7 @@ that repeated a known counterparty did not.
 | `notes` | Things you asked it to remember. |
 | `audit_log` | Every tool call: arguments, result, who triggered it. |
 | `runs` | One row per agent run: steps, tokens, error. Feeds the daily limit and cost queries. |
-| `jobs` | Small states that survive a restart: the day of the last backup, and whether the queue is held for lack of credits. |
+| `jobs` | Small states that survive a restart: the day of the last backup, whether the queue is held for lack of credits, when the balance was last read and whether it was enough. |
 
 The view `ledger` (confirmed entries with names resolved, the person as `person`, the amount
 in reais) is the only relation the model is told about for its queries.
@@ -1225,6 +1380,20 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
 Changing one's own password does not log out the other devices: the list next to it does that, one
 by one. A person sees and disconnects only their own devices.
 
+**Notifications** leave the server, so:
+
+- What one says is encrypted for one browser (RFC 8291). The push service sees where it goes, when, and
+  that it is from nheww's address; neither the text nor its length.
+- The text is made when it is sent and kept nowhere, so what is erased for good has nothing left here.
+  A device that was told something may still show it: that cannot be taken back.
+- The logs name the device's number, a status and a kind of error, never the text or the address.
+- The address a device gives is hostile input: a logged-in person could aim it at the server's own
+  network. Only https on port 443 is taken, by name. At each sending the name is looked up, refused
+  if any answer is not a public address, and the connection goes to the address that was checked.
+  Redirects are not followed, the answer's body is not read, and all of it has 10 seconds.
+- The private key is in the database, so also in its copies: whoever has one has the whole ledger
+  already. Without the key, everybody would have to turn notifications on again.
+
 **Dev mode** (`nheww dev`, `dev.py`) is nheww at `http://localhost` with two invented people whose
 password everybody knows, so it must never face anyone else:
 
@@ -1416,8 +1585,8 @@ failed on.
 | Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and PDFs, its backups, which are not encrypted, and, in container memory, the DeepSeek key. |
 
 Only DeepSeek's API is implemented in `llm.py`. Moving to another provider with an
-OpenAI-compatible API means adjusting that one file (the thinking-mode parameters and the 402
-check are DeepSeek-specific).
+OpenAI-compatible API means adjusting that one file (the thinking-mode parameters, the 402
+check, the balance and the page to add credits are DeepSeek-specific).
 
 ## 5. Deployment strategy
 
@@ -1720,6 +1889,10 @@ Verified here, with the automated tests and manual runs:
   it; a run cut short after a save is not repeated; a held event continues from the stage it
   reached; HTTP 402 on each of the four kinds of call raises `OutOfCredits`, and HTTP 400 does
   not.
+- **Credits running low:** the warning and its notifications, once through restarts and too small a
+  top-up, and again after enough was added; two currencies; credits that run out first, or while the balance is
+  read; how often it is read; an answer given while the provider hangs; failures and eleven unexpected
+  answers; no key, no reading; neither key nor balance in the logs, also of the real program.
 - **Nothing unasked:** through the start of a day, a week and a month, hour by hour, nothing is
   sent and the model is not called. Asked for a chart, the model has no tool for one, an
   attempt is refused, and the answer goes out as text.
@@ -1820,6 +1993,8 @@ Not verified:
   measured about how DeepSeek answers a larger number of calls made together.
 - **A real HTTP 402.** The hold is tested against fakes that answer 402 the way DeepSeek
   documents it. The account has not actually run dry.
+- **A real balance.** Its answer is checked against DeepSeek's documentation, which shows one currency and does
+  not say which one pays when there are two.
 - **How well the first step decides on real conversas.** On 105 invented messages, three times each,
   it took no payment for talk but "achei 50 reais na rua kkk", and let 8 kinds of talk through to a
   run, which can still stay out. That was in December 2026, with messages of one or two lines.
@@ -1829,24 +2004,30 @@ Not verified:
   how well: ambiguous messages, corrections of older entries without their number, real
   receipts and photos of paper ones. Expect to adjust `prompts.py` after the first real
   conversations, and to add an example for each thing that goes wrong.
-- **DeepSeek speech-to-text.** The endpoint follows DeepSeek's documentation but no voice note
-  has been sent to it.
+- **DeepSeek speech-to-text.** The endpoint follows DeepSeek's documentation but no audio
+  has been sent to it. What it answers to one without speech is not documented: an empty text is taken as
+  nothing understandable, and words it made up would be taken as said.
+- **The microphone of a real phone.** The browser tests simulate it, one of them through Chromium's own
+  audio. The permission, calls, the lock and headsets were not tried.
 - **How well it hears Brazilian Portuguese.** No published measurement
   was found. The only independent test found covers Mandarin and English (1.9% character
   error rate and 6.4% word error rate on 50 FLEURS clips, November 2026) and reports that very
   quiet recordings lose words. For comparison, a Brazilian Portuguese benchmark that does not
   include DeepSeek puts Whisper large-v3-turbo at 6.7% word error rate. Try a dozen of your
-  own voice notes once there is a way to send them; what was heard is kept in
-  `attachments.extracted`.
+  own; what was heard is the text of each message.
 - A deploy to the real server, with a certificate of Let's Encrypt. Everything else about
   deploying was tried on stand-ins with Debian 13 and Ubuntu 24.04.
 - The app in Safari itself, on a real phone, and with a real screen reader. Of pictures and documents:
   the camera apps, a refused camera, HEIC from real phones, and the share sheet for a PDF.
 - **How well DeepSeek reads real paper receipts**, and long ones cut into pieces.
+- **Notifications through a real push service.** The encryption gives the example of RFC 8291 byte for
+  byte, and the tests decrypt with a second implementation, but no notification has gone through
+  Apple, Google or Mozilla. In the browser tests, the browser's own part (permission, address, and the
+  list on the screen) is faked.
 
 ## 8. Known limits and next steps
 
-- Audio cannot be sent until #13.
+- An audio that is being recorded is lost if the phone ends the app.
 - The files people sent are on the server's disk only, in no copy, until #17.
 - If one of several files in a message cannot be read, nothing of that message is recorded, and the
   answer says which one it was.
@@ -1862,8 +2043,12 @@ Not verified:
   other: a second message waits for the first one's answer. In the live check a message took
   1.3 to 4.7 seconds with a local database; a receipt photo adds one more model call to that.
 - An entry that needs a question before it can be recorded (who was paid, what it was for)
-  is in no total until the question is answered, and nothing reminds people of it yet (#15). There is no
+  is in no total until the question is answered, and people are reminded of it once. There is no
   list of what is pending: "o que está pendente, nheww?" shows ten at most.
+- When a browser changes a device's push address by itself, notifications stop until the app is next
+  opened there. Not all browsers tell of the change, so opening the app is what puts it right.
+- A phone that loses its connection with the conversa on the screen counts as showing it for up to 45
+  seconds, and is not told of what happens in them.
 - A pending entry given up by mistake is told again; it cannot be brought back.
 - A run that does nothing but ask sends nothing but the question: whatever the model would
   have written next to it (a greeting, a remark) is never requested. A run that recorded,

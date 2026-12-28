@@ -4,6 +4,7 @@ import type { Person } from "./api-types";
 import { DevLogins } from "./dev";
 import { Field } from "./field";
 import { Logo } from "./logo";
+import { messageAt } from "./place";
 
 export function Login({ onDone }: { onDone: (person: Person) => void }) {
   const [login, setLogin] = useState("");
@@ -25,7 +26,8 @@ export function Login({ onDone }: { onDone: (person: Person) => void }) {
     setError("");
     try {
       const person = await logIn({ login, password });
-      if (location.hash) location.hash = ""; // the conversa, wherever one was logged out
+      // The conversa, wherever one was logged out; at the message, if a notification led here.
+      if (location.hash && messageAt(location.hash) === null) location.hash = "";
       onDone(person);
     } catch (problem) {
       setError(words(problem));

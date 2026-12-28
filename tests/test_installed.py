@@ -42,6 +42,7 @@ from tests.test_browser import (  # noqa: F401
 pytestmark = pytest.mark.browser
 
 WEB = Path(__file__).parents[1] / "web"
+INSTRUCTIONS = Path(__file__).parents[1] / "docs" / "INSTALAR.md"
 
 
 async def installed(page: Page) -> None:
@@ -572,6 +573,23 @@ async def test_on_an_iphone_safari_says_how_to_install_until_told_not_now(casa, 
     await page.get_by_role("link", name="Ana, sua conta").click()
     await expect(page.get_by_role("heading", name="Instalar o app")).to_be_visible()
     await expect(page.get_by_text("Adicionar à Tela de Início")).to_be_visible()
+
+
+async def test_the_steps_on_an_iphone_are_those_of_its_versions_and_of_the_instructions(new_page):
+    page = await new_page(**SAFARI)
+    await enter(page)
+    await page.get_by_role("button", name="Como instalar").click()
+    steps = page.get_by_role("region", name="Instale o nheww").get_by_role("listitem")
+    # As Apple's guide to the iPhone calls them: ••• in iOS 26, Menu da Página in iOS 27.
+    for step, names in enumerate([
+        ["Compartilhar", "•••", "Menu da Página"],
+        ["Adicionar à Tela de Início"],
+        ["Abrir como App da Web", "Adicionar"],
+    ]):
+        await expect(steps.nth(step).locator("strong")).to_have_text(names)
+        for name in names:
+            assert f"**{name}**" in INSTRUCTIONS.read_text(encoding="utf-8")
+    await expect(steps.nth(1)).to_contain_text("Role a lista")  # it is below what shows at first
 
 
 CHROME_IPHONE = IPHONE.replace("Version/26.1", "CriOS/159.0.0.0")

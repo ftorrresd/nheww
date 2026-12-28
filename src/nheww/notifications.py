@@ -1,0 +1,421 @@
+"""Notifications: what each person's devices are told while the conversa is not on their screen.
+
+A person is told what the others did and nothing they did themselves:
+
+- a message somebody else wrote;
+- a lançamento somebody else recorded, edited, excluded or restored, with its name and amount.
+  When it comes from a message there is one notification for both, the lançamento's: a message
+  that nheww is working on waits for what it comes to, up to WAIT, and then goes by itself, and
+  what it comes to later is told by the conversa alone;
+- once, on the next morning, a question that still holds up a lançamento. That one is for everyone,
+  because anyone may answer.
+
+That the model's credits are running low or ran out is told to everyone too (credits.py). Of nheww's
+own words nothing else notifies: its answers, questions and notices follow from what a
+person did, of which the others are told already.
+
+**Nothing here can hold up or break what it tells of.** Nobody calls this module when something
+happens. It reads the database after the fact, where what people were not told of yet has
+`notified = 0`, and sends in tasks of its own.
+
+**Once, or not at all.** What is told is marked first, and sent after that is written. A stop in
+between loses the notification; none is ever sent twice. What was not marked yet is told after the
+next start.
+
+**Another kind of notification** (credits.py; later reactions, cotas, previstos) calls `send` with a
+`Notice`: it returns at once and never raises. Whoever calls it marks, before, in the database and
+outside any open transaction, that it was told, if telling it again after a restart would be wrong.
+
+What a notification says is made when it is sent, is encrypted for one browser, and is kept nowhere
+nor written to any log.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Protocol
+
+from .identity import DEVICE_DAYS
+from .models import Device
+from .push import ServerKey, Unreachable, check, encrypt, new_key, reader
+from .showing import Showing
+from .store import Store
+from .text import fmt_money, shortened, to_plain
+
+log = logging.getLogger(__name__)
+
+# How long a message waits for what nheww makes of it. A call to the model takes some 3 seconds, and
+# an ordinary lançamento two to four of them; a message that is not for nheww waits for one.
+WAIT = timedelta(seconds=30)
+# What a push service does with one for a phone that is off: it keeps it this long. After that the
+# conversa itself tells what is unread. nheww does not tell of anything older either.
+KEPT = timedelta(days=1)
+PAUSES = (10.0, 60.0)  # seconds, before trying again what was certainly not taken
+IN_LINE = 50  # notifications that may wait for one device; more are dropped
+REMIND_AT, REMIND_UNTIL = 10, 20  # hours of the casa's clock
+LONGEST = 200  # characters
+
+GONE = (404, 410)  # the browser does not take them any more
+NOT_TAKEN = (429, 503)
+
+_DID = {
+    "registrado": "Registrou",
+    "atualizado": "Atualizou",
+    "excluído": "Excluiu",
+    "restaurado": "Restaurou",
+}
+_FILES = {"image": "Enviou uma foto", "pdf": "Enviou um PDF", "voice": "Enviou um áudio"}
+
+
+@dataclass(frozen=True)
+class Notice:
+    """What a device shows. `place` is the item of the conversa a tap on it opens. One with the
+    same `tag` as another takes its place on the screen. A device that had the conversa on its
+    screen `at` that moment, or since, is not told."""
+
+    title: str
+    body: str
+    at: datetime
+    place: int | None = None
+    tag: str | None = None
+
+
+class Post(Protocol):
+    """PushServices.post."""
+
+    def __call__(self, address: str, headers: Mapping[str, str], body: bytes) -> Awaitable[int]: ...
+
+
+async def _never() -> bool:
+    return False
+
+
+class Notifications:
+    """`held`: is nheww not reading at all now (Engine.held)? `contact` goes to push services. `wait`
+    is there for the tests."""
+
+    def __init__(
+        self,
+        store: Store,
+        post: Post,
+        contact: str,
+        *,
+        held: Callable[[], Awaitable[bool]] = _never,
+        wait: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        self._store, self._db, self._post, self._held = store, store.db, post, held
+        self._now, self._wait = store.db.clock, wait
+        self.showing = Showing(self._now)
+        self._db.run("INSERT OR IGNORE INTO push_key (id, private) VALUES (1, ?1)", new_key())
+        self._key = ServerKey(self._db.value("SELECT private FROM push_key"), contact)
+        self._sending: set[asyncio.Task] = set()
+        # One line for each device, so that its notifications arrive in order and a push service
+        # that hangs holds up nobody else.
+        self._lines: dict[int, asyncio.Lock] = {}
+        self._in_line: dict[int, int] = {}
+        self._ended = False
+
+    # --- a device turns them on and off ----------------------------------------------------------
+
+    @property
+    def public_key(self) -> str:
+        return self._key.public
+
+    def turn_on(self, device: Device, address: str, p256dh: str, auth: str) -> bool:
+        """-> False if they were on, for this same address. Raises push.Unusable."""
+        check(address)
+        reader(p256dh, auth)
+        with self._db.transaction():
+            known = self._db.value(
+                "SELECT address FROM push_subscriptions WHERE device_id = ?1", device.id
+            )
+            # A browser where somebody else was logged in before: theirs do not come here any more.
+            self._db.run("DELETE FROM push_subscriptions WHERE address = ?1", address)
+            self._db.run(
+                "INSERT OR REPLACE INTO push_subscriptions (device_id, address, p256dh, auth)"
+                " VALUES (?1, ?2, ?3, ?4)",
+                device.id,
+                address,
+                p256dh,
+                auth,
+            )
+        if known == address:
+            return False
+        # The person sees at once that they arrive, also with the conversa on the screen.
+        self._hand_over(
+            device.id,
+            Notice("nheww", "As notificações estão ativas neste aparelho.", self._now()),
+            anyway=True,
+        )
+        return True
+
+    def turn_off(self, device: Device) -> None:
+        self._db.run("DELETE FROM push_subscriptions WHERE device_id = ?1", device.id)
+
+    # --- sending ---------------------------------------------------------------------------------
+
+    def send(
+        self, notice: Notice, *, to: Collection[int] | None = None, but: int | None = None
+    ) -> None:
+        """Tell the people `to`, or everyone, `but` one: whoever did it. Returns at once, whatever
+        becomes of it, and never raises."""
+        try:
+            devices = self._db.rows(
+                "SELECT d.id, d.user_id FROM push_subscriptions s JOIN devices d ON d.id = s.device_id"
+                " WHERE d.last_used_at > ?1 ORDER BY d.id",
+                self._now() - timedelta(days=DEVICE_DAYS),
+            )
+            for device in devices:
+                if device["user_id"] != but and (to is None or device["user_id"] in to):
+                    self._hand_over(device["id"], notice)
+        except Exception as exc:
+            log.error("could not send a notification: %s", type(exc).__name__)
+
+    def _hand_over(self, device: int, notice: Notice, anyway: bool = False) -> None:
+        if self._in_line.get(device, 0) >= IN_LINE:
+            log.warning("too many notifications wait for device %s: one was dropped", device)
+            return
+        self._in_line[device] = self._in_line.get(device, 0) + 1
+        task = asyncio.create_task(self._in_turn(device, notice, anyway))
+        self._sending.add(task)
+        task.add_done_callback(self._sending.discard)
+
+    async def _in_turn(self, device: int, notice: Notice, anyway: bool) -> None:
+        """Never raises. What goes wrong is told without what the notification says or where it
+        goes, and an error can carry either: its text is left out."""
+        try:
+            async with self._lines.setdefault(device, asyncio.Lock()):
+                await self._deliver(device, notice, anyway)
+        except Exception as exc:
+            log.warning("a notification for device %s was lost: %s", device, type(exc).__name__)
+        finally:
+            self._in_line[device] -= 1
+            if not self._in_line[device]:
+                del self._in_line[device]
+                self._lines.pop(device, None)
+
+    async def _deliver(self, device: int, notice: Notice, anyway: bool) -> None:
+        text = json.dumps(
+            {"title": notice.title, "body": notice.body, "place": notice.place, "tag": notice.tag},
+            ensure_ascii=False,
+        ).encode()
+        for pause in (0.0, *PAUSES):
+            if pause:
+                await self._wait(pause)
+            # As it is by now: turned off, disconnected, or with the conversa on its screen.
+            to = self._db.row(
+                "SELECT address, p256dh, auth FROM push_subscriptions WHERE device_id = ?1", device
+            )
+            if to is None or (not anyway and self.showing.has_seen(device, notice.at)):
+                return
+            headers = {
+                "Authorization": self._key.authorization(to["address"], self._now()),
+                "Content-Encoding": "aes128gcm",
+                "Content-Type": "application/octet-stream",
+                "TTL": str(int(KEPT.total_seconds())),
+                "Urgency": "high",  # people write to each other; "normal" may wait for a phone at rest
+            }
+            try:
+                status = await self._post(
+                    to["address"], headers, encrypt(text, to["p256dh"], to["auth"])
+                )
+            except Unreachable:
+                continue
+            if status in GONE:
+                self._db.run(
+                    "DELETE FROM push_subscriptions WHERE device_id = ?1 AND address = ?2",
+                    device,
+                    to["address"],
+                )
+                log.info("device %s takes no notifications any more", device)
+                return
+            if status not in NOT_TAKEN:
+                if not 200 <= status < 300:
+                    log.warning("a push service answered %s for device %s", status, device)
+                return
+        log.warning("no push service took a notification for device %s", device)
+
+    async def idle(self) -> None:
+        """Until everything that was to be sent has been, or was given up."""
+        while self._sending:
+            tasks = list(self._sending)
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self._sending.difference_update(tasks)
+
+    async def stop(self, grace: float) -> None:
+        """nheww is stopping: what is on its way has `grace` seconds, and is lost after them."""
+        if tasks := set(self._sending):
+            _, late = await asyncio.wait(tasks, timeout=grace)
+            for task in late:
+                task.cancel()
+            await asyncio.gather(*late, return_exceptions=True)
+
+    # --- what people did -------------------------------------------------------------------------
+
+    async def run(self) -> None:
+        """Look whenever something happened, for as long as the program runs."""
+        try:
+            while True:
+                try:
+                    seconds = await self.look()
+                except Exception:
+                    log.exception("could not look for what to notify of")
+                    seconds = 60.0
+                # Nothing is missed in between: after it reads the database, `look` awaits only the
+                # store, which never gives way to another task.
+                await self._store.news.wait(seconds)
+        finally:
+            self._ended = True
+
+    async def stopped(self) -> bool:
+        return self._ended
+
+    async def look(self) -> float:
+        """Tell what people were not told of yet. -> seconds until something that waits is due."""
+        now, held = self._now(), await self._held()
+        due = now + timedelta(hours=1)
+        found: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+        with self._db.transaction():
+            for row in self._db.rows(
+                "SELECT i.id, i.status, i.user_id, i.thread_id, i.received_at, i.finished_at,"
+                " u.name AS person, m.id AS place, m.kind, m.text FROM inbox i"
+                " JOIN users u ON u.id = i.user_id LEFT JOIN messages m ON m.id = i.message_id"
+                " WHERE i.notified = 0 ORDER BY i.id"
+            ):
+                changes: list[dict[str, Any]] = []
+                if row["status"] == "queued":
+                    if row["kind"] == "button":
+                        continue  # a tap is no message: only what it comes to is told
+                    if not held and now < row["received_at"] + WAIT:
+                        due = min(due, row["received_at"] + WAIT)
+                        continue
+                else:
+                    changes = self._take_changes(
+                        "h.thread_id = ?1 AND h.at BETWEEN ?2 AND ?3",
+                        row["thread_id"],
+                        row["received_at"],
+                        row["finished_at"],
+                    )
+                self._db.run("UPDATE inbox SET notified = 1 WHERE id = ?1", row["id"])
+                found.append((dict(row), changes))
+            for change in self._take_changes("h.thread_id IS NULL"):  # by hand, in the app
+                found.append((change, [change]))
+        for event, changes in found:
+            at = event.get("at") or event["finished_at" if changes else "received_at"]
+            notice = await (
+                self._of_entries(event, changes, at) if changes else self._of_message(event, at)
+            )
+            if notice and now - at < KEPT:
+                self.send(notice, but=event["user_id"])
+        return max(0.1, (due - now).total_seconds())
+
+    def _take_changes(self, which: str, *args: Any) -> list[dict[str, Any]]:
+        """What was done to lançamentos and nobody was told of, marked as told."""
+        changes = [
+            dict(row)
+            for row in self._db.rows(
+                "SELECT h.id, h.transaction_id, h.done, h.user_id, h.at, u.name AS person"
+                " FROM entry_changes h LEFT JOIN users u ON u.id = h.user_id"
+                f" WHERE h.notified = 0 AND {which} ORDER BY h.id",
+                *args,
+            )
+        ]
+        for change in changes:
+            self._db.run("UPDATE entry_changes SET notified = 1 WHERE id = ?1", change["id"])
+        return changes
+
+    async def _of_message(self, event: Mapping[str, Any], at: datetime) -> Notice | None:
+        if event["kind"] not in ("text", "media"):
+            return None
+        body = shortened(event["text"] or "", LONGEST)
+        if not body:
+            files = await self._store.attachments(event["place"])
+            body = _FILES[files[0]["kind"]] if len(files) == 1 else f"Enviou {len(files)} arquivos"
+        return Notice(event["person"], body, at, event["place"])
+
+    async def _of_entries(
+        self, event: Mapping[str, Any], changes: Sequence[Mapping[str, Any]], at: datetime
+    ) -> Notice | None:
+        """One notification for all that came of one message, or was done with one tap."""
+        done: dict[int, str] = {}
+        for change in changes:  # recorded and then completed: it was recorded
+            if done.get(change["transaction_id"]) != "registrado":
+                done[change["transaction_id"]] = change["done"]
+        entries = [await self._store.get_transaction(number) for number in done]
+        named = [_named(entry) for entry in entries if entry is not None]
+        if not named:
+            return None
+        did = _DID[done[changes[0]["transaction_id"]]] if len(set(done.values())) == 1 else "Salvou"
+        if len(named) == 1:
+            body = f"{did} {named[0]}"
+        else:
+            more = f"; e mais {len(named) - 3}" if len(named) > 3 else ""
+            body = f"{did} {len(named)} lançamentos: {'; '.join(named[:3])}{more}"
+        return Notice(
+            event["person"] or "nheww",
+            body,
+            at,
+            self._line_of(done),
+            f"lancamento-{changes[0]['transaction_id']}" if len(named) == 1 else None,
+        )
+
+    def _line_of(self, numbers: Collection[int]) -> int | None:
+        """The place of the newest line of a lançamento in the conversa; of several, the first."""
+        return self._db.value(
+            "SELECT min(place) FROM (SELECT max(m.id) AS place FROM messages m"
+            " LEFT JOIN pending_entries p ON p.message_id = m.id"
+            " WHERE m.transaction_id IN (SELECT value FROM json_each(?1))"
+            " AND (m.kind = 'entry' OR p.id IS NOT NULL) GROUP BY m.transaction_id)",
+            json.dumps(list(numbers)),
+        )
+
+    # --- the morning after -----------------------------------------------------------------------
+
+    def remind(self, now: datetime) -> datetime:
+        """Remind everyone, once, of the questions of the days before that nobody answered (the
+        scheduler calls this). `now` is on the casa's clock. -> when to look again.
+
+        A nheww that was not running at that hour does it when it starts, if that is not at night."""
+        today = now.replace(hour=REMIND_AT, minute=0, second=0, microsecond=0)
+        if now < today:
+            return today
+        if now.hour < REMIND_UNTIL:
+            with self._db.transaction():
+                waiting = self._db.rows(
+                    "SELECT q.id, q.text, p.draft, p.message_id FROM questions q"
+                    " JOIN pending_entries p ON p.id = q.pending_id AND p.status = 'open'"
+                    " WHERE q.status = 'open' AND q.reminded = 0 AND q.asked_at < ?1 ORDER BY q.id",
+                    today.replace(hour=0),
+                )
+                for question in waiting:
+                    self._db.run("UPDATE questions SET reminded = 1 WHERE id = ?1", question["id"])
+            if waiting:
+                self.send(_reminder(waiting, now))
+        return today + timedelta(days=1)
+
+
+def _named(entry: Mapping[str, Any]) -> str:
+    sign = "+" if entry["kind"] == "income" else ""  # as on its line
+    return f"{shortened(entry['counterparty'], 60)}, {sign}{fmt_money(entry['amount'], entry['currency'])}"
+
+
+def _reminder(waiting: Sequence[Mapping[str, Any]], now: datetime) -> Notice:
+    first = waiting[0]
+    if len(waiting) > 1:
+        body = f"{len(waiting)} lançamentos ainda esperam uma resposta para serem registrados."
+    else:
+        draft = first["draft"]
+        known = [draft.get("counterparty") or draft.get("description")]
+        known.append(fmt_money(draft["amount"]) if draft.get("amount") is not None else None)
+        about = ", ".join(part for part in known if part)
+        question = " ".join(to_plain(first["text"]).split())
+        start = (
+            f"Ainda não registrei {about}." if about else "Um lançamento ainda não foi registrado."
+        )
+        body = shortened(f"{start} {question}", LONGEST)
+    return Notice("nheww", body, now, first["message_id"], "pergunta")

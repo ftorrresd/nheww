@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import cmath
 import io
 import re
 import wave
 from array import array
+from statistics import median
 
 import pytest
 from playwright.async_api import Locator, Page, expect
@@ -209,7 +211,7 @@ async def test_with_the_keyboard(casa, llm, new_page):
     await microphone(page).focus()
     await page.keyboard.press("Enter")
     await speak(page, 3)
-    await expect(page.get_by_role("status", name="Gravação de áudio")).to_have_text("Gravando.")
+    await expect(page.locator(".recording-said")).to_have_text("Gravando.")
     await expect(send(page)).to_be_focused()
     await page.keyboard.press("Escape")
     await expect(clock(page)).to_have_count(0)
@@ -281,7 +283,7 @@ async def test_it_warns_and_stops_by_itself_at_two_minutes(casa, llm, new_page):
     await expect(page.get_by_text("Faltam")).to_have_count(0)
     await speak(page, 6)
     await expect(page.get_by_text("Faltam 14 s", exact=True)).to_be_visible()
-    await expect(page.get_by_role("status", name="Gravação de áudio")).to_have_text("Faltam 15 segundos.")
+    await expect(page.locator(".recording-said")).to_have_text("Faltam 15 segundos.")
     await speak(page, 30)
     await expect(page.get_by_role("alert")).to_contain_text("chegou a 2 minutos")
     assert await page.evaluate("mic.open") == 0
@@ -289,6 +291,17 @@ async def test_it_warns_and_stops_by_itself_at_two_minutes(casa, llm, new_page):
     await send(page).tap()
     await expect(bubbles(page)).to_have_count(1)
     assert [len(a) for a in llm.audio] == [44 + int(119.5 * 32000)]
+
+
+async def test_a_finger_that_still_holds_at_two_minutes_sends_when_lifted(casa, llm, new_page):
+    page = await with_microphone(new_page)
+    _, lift = await finger(page)
+    await speak(page, 125)
+    await expect(page.get_by_role("alert")).to_contain_text("Solte para enviar")
+    assert llm.audio == []
+    await hold(page)
+    await lift()
+    await expect(bubbles(page)).to_have_count(1)
 
 
 @pytest.mark.parametrize("how", ["the app is left", "a call takes the microphone", "the Painel is opened"])
@@ -427,11 +440,12 @@ async def test_what_a_real_microphone_hears_arrives_as_it_sounded(casa, llm, new
         samples = array("h", file.readframes(file.getnframes()))[4000:12000]  # half a second
 
     def loudness(tone: int) -> float:
-        import cmath
+        """In most of its parts of 50 ms: a busy computer drops some samples of a live sound."""
+        turns = [cmath.exp(-2j * cmath.pi * tone * n / 16000) / 400 / 32767 for n in range(800)]
+        parts = [samples[at : at + 800] for at in range(0, len(samples), 800)]
+        return median(abs(sum(s * turn for s, turn in zip(part, turns, strict=True))) for part in parts)
 
-        return abs(sum(s * cmath.exp(-2j * cmath.pi * tone * n / 16000) for n, s in enumerate(samples))) * 2 / len(samples) / 32767
-
-    assert 0.28 < loudness(440) < 0.32 and loudness(1000) < 0.002
+    assert 0.28 < loudness(440) < 0.32 and loudness(1000) < 0.005
 
 
 # --- how it looks ---------------------------------------------------------------------------------

@@ -126,9 +126,12 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     """Work until the process is told to stop (SIGTERM, or Ctrl+C). Dev mode is known here by its
     command alone, and `settings` are then those of dev.dev_settings."""
     from .conversa import StoredConversa
+    from .credits import Credits
     from .engine import Engine
     from .files import KeptFiles
     from .llm import DeepSeek
+    from .notifications import Notifications
+    from .push import PushServices
     from .scheduler import Scheduler
     from .web.app import create_app
     from .web.server import WebServer, listen
@@ -153,20 +156,37 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     files = KeptFiles(settings.files, store)
     await files.start()
     engine = Engine(settings, store, llm, StoredConversa(store), files)
-    scheduler = Scheduler(settings, store, engine, files)
+    services = PushServices()
+    # Whoever runs a push service finds nheww at the app's address. Without one (dev mode) it is an
+    # address that belongs to nobody.
+    contact = f"https://{settings.address or 'example.com'}"
+    notifications = Notifications(store, services.post, contact, held=engine.held)
+    credits = Credits(settings.low_credits, store, engine, llm, notifications)
+    scheduler = Scheduler(settings, store, engine, files, notifications, credits)
 
     async def scheduler_stopped() -> bool:
         return scheduler.stopped()
 
     port = listening.getsockname()[1]
-    parts = {"the queue": engine.stopped, "the scheduler": scheduler_stopped}
+    parts = {
+        "the queue": engine.stopped,
+        "the scheduler": scheduler_stopped,
+        "notifications": notifications.stopped,
+    }
     background = [
         asyncio.create_task(health.beat(port, parts)),
         asyncio.create_task(scheduler.run()),
+        asyncio.create_task(notifications.run()),
     ]
     queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop
     app = create_app(
-        identity, store, engine.receive, files, trusted_proxies=settings.trusted_proxies, dev=told
+        identity,
+        store,
+        engine.receive,
+        files,
+        notifications,
+        trusted_proxies=settings.trusted_proxies,
+        dev=told,
     )
     web = WebServer(app)
     serving = asyncio.create_task(web.serve(listening))
@@ -181,12 +201,16 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         web.stop()
         # What nheww is at may end within the same time; the rest waits in the queue.
         await asyncio.gather(
-            asyncio.wait({queue, serving}, timeout=STOP_GRACE), engine.stop(STOP_GRACE)
+            asyncio.wait({queue, serving}, timeout=STOP_GRACE),
+            engine.stop(STOP_GRACE),
+            notifications.stop(STOP_GRACE / 3),
         )
         if serving.done():
             serving.result()  # raises what made it stop by itself, if anything did
     finally:
         await _stop([*background, queue, serving])
+        await notifications.stop(0)
+        await services.close()
         if llm is not None:
             await llm.close()
         await db.close()

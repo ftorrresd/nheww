@@ -271,6 +271,8 @@ class Engine:
         # Called when a thread starts waiting or the queue is held, so the scheduler can
         # recompute when it has to look again.
         self.on_wait: Callable[[], None] = lambda: None
+        # Called once when the credits run out, with the place in the conversa that says so.
+        self.on_hold: Callable[[int | None], None] = lambda place: None
         self._held: bool | None = None  # None = not read from the database yet
 
     # --- entry points ----------------------------------------------------------------------------
@@ -521,7 +523,7 @@ class Engine:
                 log.warning("the model is out of credits: the queue is held")
         self.on_wait()
         if not already:
-            await self._say(MSG_NO_CREDITS)
+            self.on_hold(await self._say(MSG_NO_CREDITS))
 
     async def _release(self) -> None:
         """The model answered again: the hold is over, the conversa says so, and every line is
@@ -1187,12 +1189,14 @@ class Engine:
 
     # --- small helpers ---------------------------------------------------------------------------
 
-    async def _say(self, text: str, **where: Any) -> None:
-        """Say a fixed message; failures are logged, because this is already the fallback path."""
+    async def _say(self, text: str, **where: Any) -> int | None:
+        """Say a fixed message. -> its place. Failures are logged, because this is already the
+        fallback path."""
         try:
-            await self.conversa.say(text, **where)
+            return await self.conversa.say(text, **where)
         except Exception:
             log.exception("could not write in the conversa")
+            return None
 
     async def _working(self, person: int, on: bool) -> None:
         """Tell the conversa that nheww started or stopped working on what a person sent, once

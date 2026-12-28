@@ -177,7 +177,7 @@ export function RecordingBar({ recorder }: { recorder: Recorder }) {
 /** For a screen reader: what it does not hear of from the buttons. */
 export function RecordingSaid({ recorder }: { recorder: Recorder }) {
   return (
-    <p class="hidden" role="status" aria-label="Gravação de áudio">
+    <p class="hidden recording-said" aria-live="polite">
       {recorder.left !== null ? "Faltam 15 segundos." : recorder.phase === "recording" ? "Gravando." : ""}
     </p>
   );

@@ -6,10 +6,13 @@ Everything provider-specific lives in this file; the rest of the program sees th
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+import re
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Protocol
 
 import httpx
@@ -21,6 +24,8 @@ log = logging.getLogger(__name__)
 
 PAYMENT_REQUIRED = 402  # what DeepSeek answers when the balance is used up
 NOT_THIS_AUDIO = (400, 413, 415, 422)  # another try with the same one ends the same way
+TOP_UP = "https://platform.deepseek.com/top_up"  # where its error page sends whoever has none left
+BALANCE_SECONDS = 20  # the longest that reading the balance may take
 
 
 class OutOfCredits(Exception):
@@ -33,6 +38,25 @@ class OutOfCredits(Exception):
 
 class Unacceptable(Exception):
     """The provider does not take this audio, however often it is sent."""
+
+
+class UnexpectedAnswer(Exception):
+    """The provider answered something other than what it documents. It never says what."""
+
+
+@dataclass(frozen=True)
+class Balance:
+    """What is left in the account with the provider."""
+
+    available: bool  # does the provider say that it is enough for calls to the model?
+    left: Mapping[str, Decimal]  # by currency ("USD"); an account can have more than one
+    add_at: str  # the page where a person adds credits
+
+
+class Account(Protocol):
+    async def balance(self) -> Balance:
+        """Raises whatever went wrong. Its text may tell of the account: it is for no log."""
+        ...
 
 
 @dataclass
@@ -81,6 +105,26 @@ async def _paid[T](call: Callable[[], Awaitable[T]]) -> T:
         if exc.response.status_code == PAYMENT_REQUIRED:
             raise OutOfCredits(str(exc)) from exc
         raise
+
+
+def _balance(answer: Any) -> Balance:
+    """From what GET /user/balance answers (https://api-docs.deepseek.com/api/get-user-balance).
+
+    `total_balance` is the granted and the topped-up credits together, and both pay for calls.
+    Amounts are text there, and never become a float here."""
+    try:
+        available = answer["is_available"]
+        left = {one["currency"]: one["total_balance"] for one in answer["balance_infos"]}
+    except (KeyError, TypeError) as exc:
+        raise UnexpectedAnswer("a balance without its fields") from exc
+    if not isinstance(available, bool) or not left:
+        raise UnexpectedAnswer("a balance without its values")
+    for currency, amount in left.items():
+        if not (isinstance(currency, str) and re.fullmatch(r"[A-Z]{3}", currency)):
+            raise UnexpectedAnswer("a balance in no currency")
+        if not (isinstance(amount, str) and re.fullmatch(r"-?[0-9]{1,15}(\.[0-9]{1,9})?", amount)):
+            raise UnexpectedAnswer("a balance that is no amount")
+    return Balance(available, {name: Decimal(amount) for name, amount in left.items()}, TOP_UP)
 
 
 def _image_mime(data: bytes) -> str:
@@ -250,3 +294,16 @@ class DeepSeek:
             return response
 
         return str((await _paid(deepseek_asr)).json()["text"]).strip()
+
+    async def balance(self) -> Balance:
+        async with asyncio.timeout(BALANCE_SECONDS):
+            response = await self._asr_http.get(
+                f"{self._s.llm_base_url.rstrip('/')}/user/balance",
+                headers={"Authorization": f"Bearer {self._s.deepseek_api_key}"},
+            )
+        response.raise_for_status()
+        try:
+            answer = response.json()
+        except ValueError as exc:
+            raise UnexpectedAnswer("a balance that is no JSON") from exc
+        return _balance(answer)
