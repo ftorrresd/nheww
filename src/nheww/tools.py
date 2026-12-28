@@ -19,6 +19,7 @@ import datetime as dt
 import inspect
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -27,6 +28,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 
 from .config import Settings
 from .db import QueryRejected
+from .documents import MAX_LINES
 from .models import Change, OutFile, OutItem, OutQuestion, User
 from .prompts import LEDGER_SCHEMA
 from .store import Store, StoreError
@@ -53,6 +55,25 @@ Amount = Annotated[
     BeforeValidator(parse_amount),
     WithJsonSchema({"type": "number", "description": "Positive amount, e.g. 45.9"}),
 ]
+
+
+def _line_numbers(value: Any) -> list[int]:
+    """ "12-14, 16" -> [12, 13, 14, 16]. A number or a list of numbers is taken as well."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        value = str(value)
+    if isinstance(value, list):
+        value = ",".join(str(item) for item in value)
+    numbers: set[int] = set()
+    for part in str(value).split(","):
+        found = re.fullmatch(r"\s*(\d{1,6})\s*(?:-\s*(\d{1,6})\s*)?", part)
+        first, last = (int(found[1]), int(found[2] or found[1])) if found else (1, 0)
+        if last < first or last - first > MAX_LINES:
+            raise ValueError('line numbers look like "12" or "12-14, 16"')
+        numbers.update(range(first, last + 1))
+    return sorted(numbers)
+
+
+Lines = Annotated[list[int], BeforeValidator(_line_numbers), WithJsonSchema({"type": "string"})]
 
 
 class _Args(BaseModel):
@@ -112,6 +133,12 @@ exists."""
     )
     receipt: int | None = Field(
         None, description="Number of the attachment (#) that documents this entry."
+    )
+    lines: Lines | None = Field(
+        None,
+        description="Only for an entry read from a PDF whose lines are numbered in the context: "
+        'the numbers of the lines it is written on, such as "12" or "12-14, 16". With it, '
+        "receipt is the attachment number of that PDF.",
     )
     allow_duplicate: bool = Field(
         False, description="true only after confirming it is not a repeat."
@@ -234,6 +261,28 @@ class SendReceipt(_Args):
     transaction_id: int
 
 
+class SetLinesAside(_Args):
+    """Accounts for lines of the document that lead to no new entry. Call it once per reason, \
+with all the lines it applies to."""
+
+    lines: Lines = Field(description='The numbers of the lines, such as "1-6, 9".')
+    reason: Literal["not_an_entry", "already_recorded", "needs_person"] = Field(
+        description="not_an_entry = a heading, a total, a balance, an address: no purchase, "
+        "payment or income of its own. already_recorded = the ledger already has it: pass its "
+        "number in entry. needs_person = it is an entry, but it cannot be recorded without "
+        "something only the person knows: say what in note."
+    )
+    entry: int | None = Field(
+        None, description="already_recorded: the number of the entry the ledger has."
+    )
+    note: str | None = Field(
+        None,
+        max_length=200,
+        description="needs_person: what is missing, in Portuguese, in a few words. The person "
+        "reads it next to the line.",
+    )
+
+
 class RenameCategory(_Args):
     """Renames a category; all its entries follow."""
 
@@ -286,6 +335,8 @@ class RunState:
     # A lookup (find_transactions, query_ledger) returned something: the run may have an answer
     # to give, whatever else it does.
     found: bool = False
+    # The document this run works through a part of; None in an ordinary run.
+    document: int | None = None
     # A question was asked before anything was recorded or changed, and not about an existing
     # entry: nothing is recorded in the rest of the run.
     asked_first: bool = False
@@ -331,6 +382,7 @@ _TOOLS: dict[str, type[_Args]] = {
     "query_ledger": QueryLedger,
     "ask_question": AskQuestion,
     "send_receipt": SendReceipt,
+    "set_lines_aside": SetLinesAside,
     "rename_category": RenameCategory,
     "merge_categories": MergeCategories,
     "remember": Remember,
@@ -338,6 +390,10 @@ _TOOLS: dict[str, type[_Args]] = {
 }
 # The tools that destroy something. The model can only request them; see the module docstring.
 DESTRUCTIVE = ("delete_transaction", "merge_categories", "forget")
+
+# What a run on a part of a document can do. It answers nobody and asks nobody: that is for the
+# ordinary run that follows the last part, which has every tool but set_lines_aside.
+_DOCUMENT_TOOLS = ("record_transaction", "set_lines_aside", "find_transactions", "query_ledger")
 
 # Said to the model with every entry it saves, at the moment it is about to write its reply.
 SHOWN = (
@@ -424,10 +480,19 @@ class Toolbox:
         )
 
     @property
+    def _offered(self) -> dict[str, type[_Args]]:
+        in_document = self.run.document is not None
+        return {
+            name: model
+            for name, model in _TOOLS.items()
+            if (name in _DOCUMENT_TOOLS if in_document else name != "set_lines_aside")
+        }
+
+    @property
     def schemas(self) -> list[dict[str, Any]]:
         names = [u.name for u in self.users if u.name]
         tools = []
-        for name, model in _TOOLS.items():
+        for name, model in self._offered.items():
             parameters = _schema(model)
             if "person" in parameters["properties"] and names:
                 parameters["properties"]["person"]["enum"] = names  # only people who exist
@@ -446,7 +511,7 @@ class Toolbox:
     async def call(self, name: str, arguments: str) -> str:
         """Run one tool call and return the JSON the model reads back."""
         self.calls += 1
-        model = _TOOLS.get(name)
+        model = self._offered.get(name)
         ok = False
         try:
             if model is None:
@@ -576,13 +641,22 @@ class Toolbox:
                 "arrives."
             )
         person = self._person(a.person)
-        receipt = await self._receipt(a.receipt)
+        if self.run.document is not None and not a.lines:
+            raise StoreError(
+                "Say in `lines` which lines of the document this entry is written on. Only what "
+                "is in the document is recorded now."
+            )
+        receipt = self.run.document or await self._receipt(a.receipt)
+        if a.lines and receipt is None:
+            raise StoreError("Pass in `receipt` the attachment those lines belong to.")
         when = self._when(a.date, a.time)
         # Checking for an equal entry and saving are one step: runs of different people happen
         # at the same time, and two of them may be reporting the same purchase.
         async with self.store.recording:
             if not a.allow_duplicate:
-                candidates = await self.store.find_duplicates(a.kind, a.amount, when.date())
+                candidates = await self.store.find_duplicates(
+                    a.kind, a.amount, when.date(), receipt if a.lines else None
+                )
                 if candidates:
                     return {
                         "ok": False,
@@ -609,8 +683,12 @@ class Toolbox:
                 notes=a.notes,
                 thread_id=self.run.thread_id,
                 attachment_id=receipt,
+                document_lines=a.lines,
                 created_by=self.run.user.id,
             )
+        if self.run.document is not None:
+            # Hundreds of these may follow one another: the answer is as short as it can be.
+            return {"ok": True, "entry": tx["id"], "category": category}
         self._log_change("registrado", tx)
         return {
             "ok": True,
@@ -717,6 +795,29 @@ class Toolbox:
         caption = f"Comprovante do lançamento #{tx['id']}: {tx['description']}"
         self.run.outbox.append(OutFile(attachment["kind"], attachment["file_id"], caption))
         return {"ok": True, "status": "The receipt will be sent along with your reply."}
+
+    async def _set_lines_aside(self, a: SetLinesAside) -> dict:
+        if self.run.document is None:
+            raise StoreError("There is no document to set lines of aside.")
+        if a.reason == "already_recorded" and (
+            a.entry is None or await self.store.get_transaction(a.entry) is None
+        ):
+            raise StoreError("Pass in `entry` the number of the entry the ledger already has.")
+        if a.reason == "needs_person" and not a.note:
+            raise StoreError("Say in `note`, in Portuguese, what is missing.")
+        outcome = {
+            "not_an_entry": "nothing",
+            "already_recorded": "existing",
+            "needs_person": "pending",
+        }[a.reason]
+        await self.store.settle_lines(
+            self.run.document,
+            a.lines,
+            outcome,
+            entry=a.entry if a.reason == "already_recorded" else None,
+            note=a.note if a.reason == "needs_person" else None,
+        )
+        return {"ok": True}
 
     async def _rename_category(self, a: RenameCategory) -> dict:
         result = await self.store.rename_category(a.category, a.new_name, a.description)

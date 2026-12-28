@@ -11,12 +11,14 @@ import asyncio
 import json
 import re
 import sqlite3
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from .db import Database, jsonable, parse_utc
+from .documents import Document, Line
 from .models import Sender, User
 from .text import normalize
 
@@ -346,7 +348,8 @@ class Store:
         """Add an entry. `occurred_at` is when it happened; `input_at` is when it was reported
         (now, if not given). The entry's day is the household's calendar day of occurred_at.
         `counterparty` is a name: the known counterparty of that name, or a new one. Every
-        entry has one."""
+        entry has one. `document_lines` are the lines of the document `attachment_id` it was
+        made from: they are marked as recorded in the same transaction."""
         occurred_at = self._local(f["occurred_at"])
         input_at = self._local(f.get("input_at") or datetime.now(self.tz))
         with self.db.transaction():
@@ -383,6 +386,8 @@ class Store:
                 f.get("attachment_id"),
                 f.get("created_by"),
             )
+            if f.get("document_lines"):
+                self._settle_lines(f["attachment_id"], f["document_lines"], "recorded", tx_id)
         return self._tx(self.db.row(_TX_SELECT + " WHERE t.id = ?1", tx_id))
 
     async def get_transaction(self, tx_id: int) -> dict | None:
@@ -470,14 +475,23 @@ class Store:
         )
         return await self.get_transaction(tx_id)
 
-    async def find_duplicates(self, kind: str, amount: Decimal, occurred_on: date) -> list[dict]:
+    async def find_duplicates(
+        self, kind: str, amount: Decimal, occurred_on: date, document: int | None = None
+    ) -> list[dict]:
+        """Entries of the same kind and amount, a day around `occurred_on`. For an entry read
+        from a `document`, the ones that other lines of it already account for are not
+        candidates: a statement lists each purchase once, and two equal lines are two."""
         rows = self.db.rows(
             _TX_SELECT + " WHERE t.status = 'confirmed' AND t.kind = ?1 AND t.amount_cents = ?2"
-            " AND t.occurred_on BETWEEN ?3 AND ?4 ORDER BY t.id DESC LIMIT 5",
+            " AND t.occurred_on BETWEEN ?3 AND ?4"
+            " AND NOT EXISTS (SELECT 1 FROM document_lines l"
+            "                 WHERE l.attachment_id = ?5 AND l.transaction_id = t.id)"
+            " ORDER BY t.id DESC LIMIT 5",
             kind,
             _cents(amount),
             occurred_on - timedelta(days=1),
             occurred_on + timedelta(days=1),
+            document,
         )
         return [self._tx(r) for r in rows]
 
@@ -801,6 +815,112 @@ class Store:
         )
         return dict(row) if row else None
 
+    # --- documents: the PDFs, and the lines of the long ones --------------------------------------
+
+    async def add_document(
+        self,
+        attachment_id: int,
+        pages: int,
+        beyond: list[int],
+        blank: list[int],
+        lines: Sequence[tuple[int, str]] = (),
+    ) -> None:
+        """Keep what was read of a PDF. `lines` (page, text) only when it is too long for one
+        run: then each line is accounted for."""
+        with self.db.transaction():
+            self.db.run(
+                "INSERT INTO documents (attachment_id, pages, beyond, blank)"
+                " VALUES (?1, ?2, ?3, ?4)",
+                attachment_id,
+                pages,
+                list(beyond),
+                list(blank),
+            )
+            for number, (page, text) in enumerate(lines, start=1):
+                self.db.run(
+                    "INSERT INTO document_lines (attachment_id, line, page, text)"
+                    " VALUES (?1, ?2, ?3, ?4)",
+                    attachment_id,
+                    number,
+                    page,
+                    text,
+                )
+
+    async def documents(
+        self, *, message_id: int | None = None, thread_id: int | None = None
+    ) -> list[Document]:
+        """The PDFs of a message, or of a whole thread, oldest first."""
+        return [
+            Document(
+                id=r["attachment_id"],
+                pages=r["pages"],
+                beyond=r["beyond"],
+                blank=r["blank"],
+                lines=[
+                    Line(**dict(line))
+                    for line in self.db.rows(
+                        "SELECT line AS number, page, text, outcome, transaction_id AS entry, note"
+                        " FROM document_lines WHERE attachment_id = ?1 ORDER BY line",
+                        r["attachment_id"],
+                    )
+                ],
+            )
+            for r in self.db.rows(
+                "SELECT d.* FROM documents d JOIN attachments a ON a.id = d.attachment_id"
+                " JOIN messages m ON m.id = a.message_id"
+                " WHERE m.id = ?1 OR m.thread_id = ?2 ORDER BY d.attachment_id",
+                message_id,
+                thread_id,
+            )
+        ]
+
+    async def settle_lines(
+        self,
+        attachment_id: int,
+        lines: Sequence[int],
+        outcome: str,
+        *,
+        entry: int | None = None,
+        note: str | None = None,
+    ) -> None:
+        with self.db.transaction():
+            self._settle_lines(attachment_id, lines, outcome, entry, note)
+
+    def _settle_lines(
+        self,
+        attachment_id: int,
+        lines: Sequence[int],
+        outcome: str,
+        entry: int | None,
+        note: str | None = None,
+    ) -> None:
+        """All of the lines, or none: a line that already belongs to an entry keeps it."""
+        found = {
+            r["line"]: r["transaction_id"]
+            for r in self.db.rows(
+                "SELECT line, transaction_id FROM document_lines WHERE attachment_id = ?1"
+                f" AND line {_IN_LIST.format(n=2)}",
+                attachment_id,
+                list(lines),
+            )
+        }
+        unknown = sorted(set(lines) - set(found))
+        if unknown:
+            raise StoreError(f"Attachment #{attachment_id} has no numbered lines {unknown}.")
+        taken = {line: made for line, made in found.items() if made is not None}
+        if taken:
+            which = ", ".join(f"line {line} is entry #{made}" for line, made in taken.items())
+            raise StoreError(f"Nothing was saved: {which} already. Leave those lines out.")
+        self.db.run(
+            "UPDATE document_lines SET outcome = ?3, transaction_id = ?4, note = ?5"
+            f" WHERE attachment_id = ?1 AND line {_IN_LIST.format(n=2)}",
+            attachment_id,
+            list(lines),
+            outcome,
+            entry,
+            note,
+        )
+
     async def transactions_for_file(self, file_unique_id: str) -> list[int] | None:
         """None if this exact file was never sent before; else the live transactions made from it."""
         rows = self.db.rows(
@@ -841,9 +961,14 @@ class Store:
             " JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ?1 ORDER BY a.id",
             thread_id,
         )
+        documents = {
+            document.id: document for document in await self.documents(thread_id=thread_id)
+        }
         by_message: dict[int, list[dict]] = {}
         for a in attachments:
-            by_message.setdefault(a["message_id"], []).append(dict(a))
+            by_message.setdefault(a["message_id"], []).append(
+                dict(a) | {"document": documents.get(a["id"])}
+            )
         return [
             dict(m) | {"options": _json(m["options"]), "attachments": by_message.get(m["id"], [])}
             for m in messages

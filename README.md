@@ -121,6 +121,7 @@ never sees the key, and a message that is the key never reaches it.
 |---|---|
 | Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer |
 | Send a receipt photo or PDF | Reads the receipt and records it; the receipt stays linked to the entry |
+| Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or scanned) and quotes the lines it could not record |
 | Answer nheww's question by tapping a button, by replying, or by just typing the answer | Completes the entry it asked about |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | "apaga o #42" | Asks for the access key and then for a "sim" before deleting (see below) |
@@ -435,6 +436,7 @@ happens.
 
 The model cost is an estimate from DeepSeek's price list and the size of nheww's prompts.
 Every message from a logged-in person costs a run, small talk and off-topic questions included;
+a PDF of more than 50 lines costs one more for every 50 lines or so;
 a message sent while a question of nheww's is pending costs one more small call, to decide
 which thread it belongs to (a Telegram reply decides that without a call), and a receipt photo
 or a voice note one more, to read or hear it. Messages from people who are not logged in, the key and "sim" steps, `/ajuda`, and
@@ -479,6 +481,7 @@ src/nheww/
                  run -> replies, with the lines that open and close a thread
   router.py      new thread, or the continuation of one that is waiting?
   perception.py  receipt photo / voice note / PDF -> text
+  documents.py   a PDF too long for one run: its parts, and what is said of it
   agent.py       the model loop          llm.py      DeepSeek client
   tools.py       what the model may do   prompts.py  what the model is told (in English)
   store.py       all SQL                 db.py       SQLite: types, upgrades, the
