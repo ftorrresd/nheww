@@ -344,6 +344,17 @@ class Person:
         return Message(self.user, option, expected=expected, tap=True, **how)
 
 
+@dataclass(frozen=True)
+class Cota:
+    limit: int  # reais
+    categories: tuple[str, ...]
+
+
+def cota(limit: int, *categories: str) -> Cota:
+    """What the casa means to spend in a month on these categorias."""
+    return Cota(limit, categories)
+
+
 ana, bruno = Person(ANA), Person(BRUNO)
 
 
@@ -354,6 +365,7 @@ class Example:
     conversa: tuple[Message, ...]
     ledger: Sequence[Entry] = field(default=())  # numbered from 1, in this order
     memory: Sequence[str] = field(default=())
+    cotas: Sequence[Cota] = field(default=())  # since before anything here happened
     fixos: Sequence[Fixo] = field(default=())
     before: str | None = None  # an old message of Ana's, which nheww did not answer
     now: str = NOW
@@ -361,7 +373,7 @@ class Example:
     known: str | None = None
 
     def __init__(self, name: str, about: str, *conversa: Message, **more: Any) -> None:
-        unknown = more.keys() - {"ledger", "memory", "fixos", "before", "now", "known"}
+        unknown = more.keys() - {"ledger", "memory", "fixos", "cotas", "before", "now", "known"}
         if unknown:
             raise TypeError(f"{name}: an example has no {', '.join(sorted(unknown))}")
         for key, value in {"name": name, "about": about, "conversa": conversa, **more}.items():

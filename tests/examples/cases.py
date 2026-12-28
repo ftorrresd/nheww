@@ -16,6 +16,7 @@ from tests.examples.example import (
     bruno,
     changed,
     confirmed,
+    cota,
     created,
     discarded,
     dismissed,
@@ -510,6 +511,20 @@ QUESTIONS = [
         "last-week",
         "A week goes from Sunday to Saturday, as in the Painel.",
         ana("quanto gastamos na semana passada?", replied(figures=["296.90"])),
+        ledger=THREE_MONTHS,
+    ),
+    Example(
+        "left-for-eating-out",
+        "What is left of a cota is asked for by what people call the thing. Of what has none, nheww says so.",
+        ana("quanto ainda dá pra comer fora?", replied(figures=["748.60"])),
+        ana("e no mercado?", replied(figures=["398.70"], mentions=["cota", ("não", "nenhuma", "sem")])),
+        ledger=THREE_MONTHS,
+        cotas=[cota(900, "Restaurantes", "Delivery")],
+    ),
+    Example(
+        "cotas-are-of-people",
+        "nheww sets no cota: it says where people do.",
+        bruno("nheww, põe uma cota de 500 por mês pro mercado", replied(mentions=["Painel"], without=["criei", "defini a", "cadastrei", "Editar categorias"])),
         ledger=THREE_MONTHS,
     ),
 ]
