@@ -4,7 +4,8 @@ PROD := docker compose --env-file .env.prod -f compose.prod.yaml
 
 .DEFAULT_GOAL := help
 .PHONY: help dev dev-clear dev-sql web icons types browser prod-login test test-docker flood examples lint fmt \
-        deploy prod-status prod-logs prod-stop prod-sql backup backup-pull need-server
+        deploy prod-status prod-logs prod-stop prod-sql backup backup-setup backup-new-key backup-pull restore \
+        need-server
 
 help: ## Show this list
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -64,7 +65,8 @@ fmt: ## Format the code
 # ---- production ------------------------------------------------------------------------------
 # The server is SERVER in .env.prod, or on the command line: make deploy SERVER=user@host
 
-ON_SERVER := deploy prod-status prod-logs prod-stop prod-login prod-sql backup backup-pull
+ON_SERVER := deploy prod-status prod-logs prod-stop prod-login prod-sql backup backup-setup backup-new-key \
+             backup-pull restore
 
 # Only that one line is read: the other values are secrets, and may hold what make would expand.
 SERVER ?= $(shell sed -n 's/^SERVER=//p' .env.prod 2>/dev/null | tail -n 1 | tr -d "\"' \t\r")
@@ -100,10 +102,33 @@ prod-login: ## Create a login on the server or reset its password: NAME=Ana
 prod-sql: ## Open a SQL prompt on the production database
 	$(PROD) exec nheww python -m sqlite3 /data/nheww.db
 
-backup: ## Copy the production database into its backup folder right now
+backup-setup: ## Make the recovery key and approve Google Drive for the copies (docs/SERVER.md)
+	$(PROD) exec nheww nheww backup-setup
+
+backup-new-key: ## Replace a recovery key that was lost
+	$(PROD) exec nheww nheww backup-setup --new-key
+
+backup: ## Make the copies of every night right now, on the server and on Google Drive
 	$(PROD) exec nheww nheww backup
 
-backup-pull: ## Copy the server's backups into ./backups on this computer
-	mkdir -p backups
-	$(PROD) cp nheww:/data/backups/. backups/
-	@ls -lh backups | tail -5
+# The server is told what is here, so receipts come once. What did not arrive whole is not kept.
+backup-pull: ## Bring an encrypted copy, made now, into ./backups on this computer
+	@rm -rf backups/.part && mkdir -p backups/.part
+	ls backups | $(PROD) exec -T nheww nheww backup-send > backups/.part/copy.tar
+	@tar -x -C backups/.part -f backups/.part/copy.tar && rm backups/.part/copy.tar
+	@for file in backups/.part/*; do mv "$$file" backups/ || exit 1; done && rmdir backups/.part
+	@ls -lh backups/*.db.gz.age | tail -5
+
+# nheww goes on running while the copy is fetched and checked, and until you say yes. It comes back
+# at the end, also when the restore did not work.
+restore: ## Put a copy in the place of the data: from Google Drive, or FROM=backups (a folder or a file)
+ifdef FROM
+	@test -e "$(FROM)" || { echo "There is no $(FROM) here"; exit 1; }
+	(if test -d "$(FROM)"; then cd "$(FROM)" && ls | grep '[.]age$$' | tar -c -f - -T - ; \
+	  else cd "$$(dirname "$(FROM)")" && tar -c -f - "$$(basename "$(FROM)")"; fi) \
+	  | $(PROD) run --rm --no-deps -T nheww restore --receive
+endif
+	$(PROD) run --rm --no-deps nheww restore $(if $(FROM),--received)
+	$(PROD) stop nheww
+	$(PROD) run --rm --no-deps nheww restore --swap; ended=$$?; \
+	  $(PROD) up -d --no-build --wait --wait-timeout 180 && exit $$ended

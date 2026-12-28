@@ -134,6 +134,7 @@ export class Chat {
   private wanted: number | null = null; // where a notification leads, until it is shown
   private trip = 0; // to the last message the person asked for
   private at = 0; // the feed goes on from here
+  private restored = ""; // which conversa it is: another one after a copy was put back
   private lastRead: number | null;
   private old = 0; // up to here nothing is news, read or not: it was there before this person was
   private readonly telling = new Telling(() =>
@@ -245,7 +246,7 @@ export class Chat {
             this.changed();
             void this.recall();
           }
-          if (news.at < this.at) {
+          if (news.at < this.at || news.restored !== this.restored) {
             this.open = false; // another conversa: a copy of the database was restored
             break;
           }
@@ -284,6 +285,7 @@ export class Chat {
     this.past = null;
     this.trip++;
     this.at = opening.at;
+    this.restored = opening.restored;
     this.open = true;
     this.merge(opening);
     this.keep();

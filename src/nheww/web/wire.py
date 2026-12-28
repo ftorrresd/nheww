@@ -330,6 +330,7 @@ class Opening(Page):
     people: list[Person]
     reached: list[PersonReach]  # nobody who never had any of it
     at: int  # the number of the latest change: the live feed goes on from it
+    restored: str  # as in News
 
 
 class Doing(Wire):
@@ -345,10 +346,11 @@ class PersonDoing(Doing):
 
 class News(Piece):
     """One event of the live feed. `items` were added or changed, and with them the device is at
-    `at`. One with a lower `at` than the device's own says that the conversa is another one (a
-    copy of the database was restored): it has to be opened again."""
+    `at`. One with a lower `at` than the device's own, or another `restored`, says that the conversa
+    is another one (a copy of the database was restored): it has to be opened again."""
 
     at: int
+    restored: str  # when it was last put back from a copy; "": never
     working: bool  # nheww is working on somebody's message at this moment
     doing: list[PersonDoing]  # the others, at this moment
     reached: list[PersonReach]  # as in Opening
