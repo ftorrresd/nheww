@@ -1,5 +1,7 @@
 // Everything the web app asks of the program. The shapes come from it (api-types.ts).
 import type {
+  Added,
+  Alike,
   Around,
   Behind,
   Came,
@@ -20,6 +22,7 @@ import type {
   Item,
   LogIn,
   Merging,
+  NewEntry,
   NewFixo,
   NewMessage,
   NewPassword,
@@ -37,6 +40,7 @@ import type {
   PushKey,
   Reach,
   React,
+  Search,
   Seen,
   Tap,
   Unfit,
@@ -48,7 +52,7 @@ export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly answer?: Partial<Outdated & Unfit>, // what else the program said
+    readonly answer?: Partial<Outdated & Unfit & Alike>, // what else the program said
   ) {
     super(message);
   }
@@ -88,7 +92,7 @@ async function ask(
 
 function refused(status: number, answer: string): Refused {
   if (status === 401) dispatchEvent(new Event(LOGGED_OUT));
-  let said: Problem & Partial<Outdated & Unfit> = {
+  let said: Problem & Partial<Outdated & Unfit & Alike> = {
     error: "O nheww teve um problema. Tente de novo em alguns instantes.",
   };
   try {
@@ -197,11 +201,17 @@ export const behind = (period: string, of: string, size: number) =>
     ask("GET", `/api/painel/entries?period=${period}&of=${of}&size=${size}`, undefined, soon()),
   );
 
+/** The full list, or what of it is wanted. */
+export const search = (wanted: Search) =>
+  read<Behind>(ask("POST", "/api/painel/search", wanted, soon()));
+
 export const choices = () => read<Choices>(ask("GET", "/api/choices", undefined, soon()));
 const ofAll = (whole?: boolean) => (whole ? "?whole=1" : "");
 /** `whole`: the purchase it is a parcela of, with all of them. */
 export const entryDetail = (number: number, whole?: boolean) =>
   read<EntryDetail>(ask("GET", `/api/entries/${number}${ofAll(whole)}`, undefined, soon()));
+export const addEntry = (sent: NewEntry) =>
+  read<Added>(ask("POST", "/api/entries", sent, soon()));
 export const correct = (number: number, sent: EntryCorrection) =>
   read<EntryDetail>(ask("PATCH", `/api/entries/${number}`, sent, soon()));
 export const exclude = (number: number, sent: Seen) =>
@@ -244,6 +254,12 @@ export const now = (problem: unknown) =>
 /** The field of a form that cannot be as it is. */
 export const unfit = (problem: unknown) =>
   problem instanceof Refused ? problem.answer?.field : undefined;
+
+/** The lançamentos and the previstos that may be what the person is adding, which was not recorded. */
+export const alikeOf = (problem: unknown) => {
+  const { alike, previstos } = (problem instanceof Refused && problem.answer) || {};
+  return alike && previstos ? { alike, previstos } : undefined;
+};
 
 /** The live feed: what happens after a number of the conversa's sequence, until the connection
  * ends, however it ends. Throws only when it could not begin. */

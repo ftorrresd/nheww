@@ -51,7 +51,7 @@ from .parcelas import MOST, AmountIs, Plan, plan
 from .pending import alike, conflict
 from .previstos import Previsto, Terms, month_of, months_after, offer_said
 from .prompts import LEDGER_SCHEMA
-from .store import Store, StoreError, TooLate
+from .store import IN_CATEGORIES, Store, StoreError, TooLate
 from .text import METHOD_NAMES, amount_shown, normalize, parcelas_shown, parse_amount
 
 log = logging.getLogger(__name__)
@@ -694,8 +694,6 @@ MONTHS_OVER = (
     "the figures of those months would change too. Tell the person so and ask with ask_question "
     "whether to go on. If they agree, call again with months_over=true."
 )
-# The kinds that add to the spending of a categoria, or lower it.
-_IN_CATEGORIES = ("expense", "refund")
 # What a correction can change that moves a figure of a month.
 _IN_FIGURES = {"kind", "amount", "each", "category", "method", "user_id", "installments"}
 
@@ -1043,7 +1041,7 @@ class Toolbox:
         if a.lines and receipt is None:
             raise StoreError("Pass in `receipt` the attachment those lines belong to.")
         chosen = a.category or draft.get("category")
-        if chosen is None and a.kind in _IN_CATEGORIES:
+        if chosen is None and a.kind in IN_CATEGORIES:
             raise StoreError(
                 f"Nothing was saved: this {a.kind} needs its category. {self._known()} If you cannot "
                 "tell which it is, ask."
@@ -1219,7 +1217,7 @@ class Toolbox:
                 changes[key] = value
         if not changes.keys() - {"category_description"} and day is None and time is None:
             raise StoreError("No field to change was given.")
-        if a.kind in _IN_CATEGORIES and "category" not in changes and entry["category"] is None:
+        if a.kind in IN_CATEGORIES and "category" not in changes and entry["category"] is None:
             raise StoreError(f"This {a.kind} needs its category: give it too. {self._known()}")
         if several and whole is None:
             raise StoreError(WHICH_PARCELAS)

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Literal
@@ -179,6 +179,41 @@ class Listed:
     entries: list[dict[str, Any]]
 
 
+@dataclass(frozen=True)
+class Wanted:
+    """What of the ledger is looked for, everything that is said here at once. `when`: "coming" is
+    what is after this month, and None is any day. `category` and `person` are ids, or "none"."""
+
+    when: Period | Literal["coming"] | None = None
+    words: str = ""  # each of them is in the description, the counterparty or the notes
+    kind: str | None = None
+    category: str | None = None
+    person: str | None = None
+    method: str | None = None
+
+
+@dataclass(frozen=True)
+class Totals:
+    """In cents, and None when there is no lançamento of the sort. What is after this month is in the
+    last three alone: known, and not spent yet."""
+
+    spent: int | None
+    received: int | None
+    moved: int | None  # transfers, which are neither
+    to_pay: int | None
+    to_receive: int | None
+    to_move: int | None
+
+
+@dataclass(frozen=True)
+class Found:
+    """`entries` may be only the first of them; the others are of all there are."""
+
+    totals: Totals
+    count: int
+    entries: list[dict[str, Any]]
+
+
 class Money:
     def __init__(self, store: Store) -> None:
         self._store = store
@@ -316,6 +351,86 @@ class Money:
         )
         entries = self._store.entries([row["id"] for row in ids])
         return Listed(name, total["amount"], total["n"], entries)
+
+    def search(self, wanted: Wanted, size: int) -> Found:
+        """The entries that are what is wanted: those that count by now, the latest first, and then
+        those of the months to come, the nearest first. Raises NoSuchFigure when there is no such
+        categoria or person."""
+        args: list[Any] = [self._db.month_end()]
+        where = ["t.status = 'confirmed'"]
+
+        def add(clause: str, value: Any) -> None:
+            args.append(value)
+            where.append(clause.format(n=len(args)))
+
+        if isinstance(wanted.when, Period):
+            add("t.occurred_on >= ?{n}", wanted.when.first)
+            add("t.occurred_on <= ?{n}", wanted.when.last)
+        elif wanted.when == "coming":
+            where.append("t.occurred_on > ?1")
+        for column, value in (("category_id", wanted.category), ("user_id", wanted.person)):
+            if value is not None:
+                by: By = "category" if column == "category_id" else "person"
+                key = self._key(by, value)
+                if key is not None and self._names(by)(key) is None:
+                    raise NoSuchFigure(f"{by}:{value}")
+                add(f"t.{column} IS ?{{n}}", key)
+        if wanted.kind is not None:
+            add("t.kind = ?{n}", wanted.kind)
+        if wanted.method is not None:
+            add("t.method = ?{n}", wanted.method)
+        for word in normalize(wanted.words).split():
+            add("instr(t.search, ?{n}) > 0", word)
+        which = f"FROM transactions t WHERE {' AND '.join(where)}"
+        amounts = {
+            "spent": f"CASE WHEN {COUNTS} THEN {SPENT.format(amount='amount_cents')} ELSE 0 END",
+            "received": f"CASE WHEN {COUNTS} THEN {RECEIVED.format(amount='amount_cents')} ELSE 0 END",
+            "moved": "CASE kind WHEN 'transfer' THEN amount_cents ELSE 0 END",
+        }
+        sums = [
+            f"sum({amount}) FILTER (WHERE occurred_on {when} ?1 AND ({amount}) <> 0)"
+            for when in ("<=", ">")
+            for amount in amounts.values()
+        ]
+        count, *total = self._db.row(f"SELECT count(*), {', '.join(sums)} {which}", *args)
+        ids = [
+            row["id"]
+            for row in self._db.rows(
+                f"SELECT t.id {which} ORDER BY t.occurred_on > ?1,"
+                " CASE WHEN t.occurred_on > ?1 THEN t.occurred_on END,"
+                f" t.occurred_on DESC, t.id DESC LIMIT ?{len(args) + 1}",
+                *args,
+                size,
+            )
+        ]
+        entries = {entry["id"]: entry for entry in self._store.entries(ids)}
+        return Found(Totals(*total), count, [entries[one] for one in ids])
+
+    def may_be(self, pending: Mapping[str, Any], wanted: Wanted) -> bool:
+        """Could a pending entry be one of those, once it is complete? What is not known of it yet
+        does not say no."""
+        draft = pending["draft"]
+        day = date.fromisoformat(draft["date"])
+        if isinstance(wanted.when, Period) and not wanted.when.first <= day <= wanted.when.last:
+            return False
+        if wanted.when == "coming" and day <= self._db.month_end():
+            return False
+        said = " ".join(normalize(draft.get(one) or "") for one in ("description", "counterparty"))
+        if any(word not in said for word in normalize(wanted.words).split()):
+            return False
+        for value, known in (
+            (wanted.kind, draft.get("kind")),
+            (wanted.method, draft.get("method")),
+            (self._called("category", wanted.category), draft.get("category")),
+            (self._called("person", wanted.person), draft.get("person") or pending["person"]),
+        ):
+            if value is not None and known and normalize(known) != normalize(value):
+                return False
+        return True
+
+    def _called(self, by: By, key: str | None) -> str | None:
+        """The name of what is wanted; "" for the ones without any."""
+        return None if key is None else self._names(by)(self._key(by, key)) or ""
 
     @staticmethod
     def _key(by: str, key: str) -> int | str | None:

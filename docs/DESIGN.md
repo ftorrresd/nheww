@@ -558,6 +558,23 @@ forgotten), and `today`. A device asks again for what it is showing when either 
 has, one request at a time and at most once a second, so a long PDF being recorded does not become a
 request per line. What a device has is kept in `web/src/painel.ts`, which lives as long as the conversa.
 
+**The full list** (`web/src/search.tsx`, `Money.search`) is the list behind a figure, of everything that is
+confirmed, with words to look for and five filters that combine: period, category, person, method and kind.
+
+- **Words** are looked for in `transactions.search`: description, counterparty and notes, in small letters and
+  without accents. What was typed is made the same way, and each word has to be somewhere in it, as part of a
+  word too. It is compared with `instr`, as a parameter, so `%` and `_` are characters like any
+  other. No index: 20,000 entries take some 20 ms.
+- **The total is of all that was found**, however many are shown, and never one number: what went out, what
+  came in and transfers are apart, and so is what is after this month ("A vencer", "A receber").
+- **A purchase in parcelas is a row a month** here too, since each month is what counts: the ones up to this month
+  first, and the others under "Próximos meses", the nearest first. The total says how much of it is to come.
+- **Pending entries** are in no total. When one of them could be what is looked for (`Money.may_be`), the list says
+  that it is missing, with a link to its line.
+- **What is looked for is in the address**, `#/painel/tudo/lancamentos?texto=…&categoria=3`, so "back", a reload
+  and a link find it again. A browser never sends what is after the "#"; the program is asked with a POST, whose
+  body no log has. Changing a filter replaces the address, so "back" leaves the list.
+
 **Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
 `#/painel/2026-03/categorias` for the list of categories, or `fixos` for the list of fixos, which are the same in every period
 (`web/src/place.ts`). Choosing another period replaces the address, so "back" leaves the Painel however
@@ -857,7 +874,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 | Which of two answers was first | Arrival | The entry is recorded by then |
 | Its place, its hour in the conversa (`created_at`), ticks and notifications | Arrival | They tell what happened in the conversa. Sorted in later, a message would be missed |
 | The limit of runs a day, credits, tries of an audio, how long an exclusion can be undone | Now | They are about nheww's work, not about what was said |
-| Confirming a previsto with its button | Now | The app does not keep that tap when there is no connection: it says at once that it did not work |
+| Confirming a previsto with its button, and adding an entry with the form | Now | The app does not keep either when there is no connection: it says at once that it did not work |
 | The Painel, and whether a correction changes months that are over (`months_over`) | Now | Both are for whoever reads them now |
 
 A late message is read with "now" in the past, and may be shown an answer of nheww's that is later than
@@ -1060,9 +1077,10 @@ does not hand control back to the event loop, so the callbacks never ran. It is 
 fault only repetition finds; `test_waiting_for_restarted_lines_that_have_already_finished_ends`
 pins it.
 
-### Correcting and excluding in the app
+### Adding, correcting and excluding in the app
 
-A person opens the line of an entry and corrects it, excludes it or brings it back
+A person adds an entry with a form, or opens the line of one and corrects it, excludes it or brings it
+back. None of it needs the model, and all of it works without one
 (`web/entries.py`, `web/src/entry.tsx`, `web/src/edit.tsx`).
 
 **One place for the rules.** The form and the model's `update_transaction` end in
@@ -1071,6 +1089,31 @@ the same transaction, and neither can be left empty (an income or a transfer may
 category). The form is stricter about amounts, because it
 reads what a person typed: "1.234,56", "1234,5" and "45.90", and nothing it would have to guess. A
 new category is made with the correction that uses it, so one that is refused leaves none behind.
+
+**Adding** is the same form, empty (`AddEntry`, `POST /api/entries`). It ends in `Store.insert_transaction`,
+with the parcelas of `parcelas.plan`, as `record_transaction` does. What is missing is refused in words
+beside its field. It never becomes a pending entry: the person is there to fill it in.
+
+- **A probable duplicate** is what `Store.find_duplicates` says, for the model and for the form. The answer (409)
+  is the entries that look like it, and the person says "É outro, registrar também". That is sent as the numbers
+  they were shown, not as a yes, so one that somebody else added meanwhile is asked about too. Looking and
+  recording are under the lock that the model's tool takes (`Store.recording`), so of two people who add the
+  same at once one is warned.
+- **Once.** The form has a key from the moment it opens, kept with its line in the conversa
+  (`messages.device_key`, unique for each person). Sent again, after a double tap or a lost answer, it gets what was
+  recorded. If the person had changed something in between, the form to correct that entry opens with
+  what they typed, for them to save.
+- **A previsto** is compared as when somebody tells of a payment (`confirming.match`, see "Fixos and previstos"). The one it
+  surely is, it settles. When it may be one, the answer (409) has them, and the person says "É esse" or "É
+  outro"; what they said goes along by fixo and month, like the duplicates. If somebody confirmed that one in between, its
+  lançamento is shown as a probable duplicate. The previsto's line becomes the entry's, where it is, with
+  who added it and the key of the form, so there is one line and all that follows is said of it. The app also says "Era o previsto
+  do dia 05/12: Aluguel." The full list does not mention previstos: they are in no total, and the Painel has them.
+- **Its line** in the conversa has "Ana adicionou" over it (`Item.by`), and notifies the others like any
+  entry. It is no news to whoever added it. The line is what tells the model: `Store.talk` gives it as something that person
+  said when they added it, already handled, with the entry as it is now, so "foi 54, não 45" from anyone is understood.
+- **The time** of an entry is the one it was added at, on the day chosen. Notes, and the kind of one that exists,
+  are changed through nheww: the form has neither.
 
 **The history.** `entry_changes` has a row for each thing done to an entry: recorded, corrected,
 excluded, restored; by whom, when, whether nheww did it for them, and for a correction what each
@@ -1108,7 +1151,7 @@ that will not go is tried again in an hour. What people and
 nheww wrote in the conversa stays as written. Copies made before still have the entry and its receipt, for
 as long as they are kept: 30 days, and on the owner's computer until they are deleted (section 5).
 
-**Without a connection** the app says that editing and excluding need one, and what was typed stays
+**Without a connection** the app says that adding, editing and excluding need one, and what was typed stays
 in the form. They do not wait to be sent as messages do: they rest on what the entry is now, and an
 exclusion that went through hours later would take away something the person no longer sees.
 
@@ -2180,6 +2223,11 @@ Verified here, with the automated tests and manual runs:
   the ledger wherever it is shown; a correction, a renamed category or an answered question
   moving the items that show it to the end of the changes and not of the conversa; a message
   sent twice taken once.
+- **The full list and adding:** over HTTP: words with and without accents, `%` and `_`, every filter alone and
+  together, the totals with parcelas, transfers and estornos, 20,000 entries; every field refused in words,
+  duplicates, two people at once, the same form three times at once and after a restart, with no
+  model and with one that fails. In a browser: the address, "back" and a reload, no request with the words in its
+  address, a lost connection and a lost answer.
 - **Correcting and excluding:** over HTTP with two people: every field, what is refused, a new
   category, the second of two told what the first changed; excluding and restoring, only from a
   logged-in device; the last of the 30 days on the household's clock; a database dump with nothing

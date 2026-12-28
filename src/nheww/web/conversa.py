@@ -390,6 +390,9 @@ def _item(item: dict[str, Any], visible: set[int], today: date) -> Item:
         id=item["id"],
         changed=item["changed"],
         author=Person(id=item["person_id"], name=item["person"]) if person else None,
+        by=Person(id=item["person_id"], name=item["person"])
+        if item["kind"] == "entry" and item["key"]
+        else None,
         key=item["key"],
         text=(item["text"] if person else to_plain(item["text"] or "")) or "",
         # A question may refer to an entry too. It is no line of it: nothing was done.

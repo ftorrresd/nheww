@@ -330,3 +330,14 @@ async def test_what_is_expected_is_as_it_was_when_a_late_message_was_written(cas
     assert "waits: 2026-11 on 2026-11-30" in casa.llm.last_context and "(late)" not in casa.llm.last_context
     await deliver(casa, ana, "nheww, e agora?", "b", MORNING, say("Venceu ontem, Ana."))
     assert "2026-11-30 (late)" in casa.llm.last_context
+
+
+async def test_what_was_added_with_the_form_while_a_message_waited_is_not_what_it_is_about(casa, ana, bruno):
+    form = {"kind": "expense", "date": "2026-11-30", "description": "", "category": "Restaurantes", "method": "pix", "person": 2}
+    for moment, key, shop, amount in ((at("2026-11-30T22:10"), "a", "Sabor Mineiro", "45,00"), (MORNING, "b", "Café Aurora", "8,00")):
+        casa.now = moment
+        answer = await bruno.post("/api/entries", json=form | {"key": f"message-{key}", "counterparty": shop, "amount": amount, "description": shop})
+        assert answer.status_code == 201, answer.text
+    await deliver(casa, ana, "foi 54, não 45", "c", EVENING, say("-"))
+    [shown] = casa.llm.routed
+    assert "- 30/11 22:10 Bruno: " in shown and "Sabor Mineiro" in shown and "Café Aurora" not in shown

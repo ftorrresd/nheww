@@ -114,9 +114,14 @@ def _waiting(store: Store, fixo: int, month: str, person: int) -> Previsto | Non
         raise NotExpected
     if one.status == "waiting":
         return one
+    raise too_late(one, person)
+
+
+def too_late(one: Previsto, person: int) -> TooLate:
+    """It does not wait any more, in words for a person."""
     did = "já confirmou" if one.status == "confirmed" else "já disse que não teve"
     who = "Você" if one.by_id == person else (one.by or "Alguém")
-    raise TooLate(f"{who} {did}: {one.name}, {one.day:%d/%m}.")
+    return TooLate(f"{who} {did}: {one.name}, {one.day:%d/%m}.")
 
 
 async def confirm(
@@ -179,9 +184,12 @@ async def confirm(
     return entry
 
 
-def settle(store: Store, one: Previsto, transaction_id: int, person: int) -> bool:
+def settle(
+    store: Store, one: Previsto, transaction_id: int, person: int, *, key: str | None = None
+) -> bool:
     """A lançamento is what was expected: inside the transaction that records it. Its line, if it waits
-    in the conversa, is the one of the lançamento from now on. -> was there one?"""
+    in the conversa, is the one of the lançamento from now on. `key`: of the form it was added with, as
+    in Store.add_message. -> was there one?"""
     _keep(
         store,
         one.key,
@@ -193,10 +201,11 @@ def settle(store: Store, one: Previsto, transaction_id: int, person: int) -> boo
     if one.place is not None:
         store.db.run(
             "UPDATE messages SET kind = 'entry', done = 'registrado', text = NULL,"
-            " transaction_id = ?2, user_id = ?3 WHERE id = ?1",
+            " transaction_id = ?2, user_id = ?3, device_key = ?4 WHERE id = ?1",
             one.place,
             transaction_id,
             person,
+            key,
         )
         store.items_changed([one.place])
     reword(store, one.fixo)  # what a later one is estimated at

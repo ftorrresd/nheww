@@ -11,7 +11,10 @@ import type { Entry, EntryDetail, Happened, Parcela } from "./api-types";
 import { Receipt } from "./attachments";
 
 /** What the form to correct a lançamento is opened with. */
-export type Editable = Pick<Entry, "number" | "whole">;
+export type Editable = Pick<Entry, "number" | "whole"> & {
+  /** What the person had typed in the form that adds one, when that had been recorded already. */
+  typed?: Record<string, string>;
+};
 
 const day = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" });
 const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
