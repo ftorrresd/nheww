@@ -17,11 +17,12 @@ from typing import Any
 
 from .documents import summary
 from .models import User
+from .previstos import Told
 from .text import barred, quoted
 
 # The instructions follow what nheww does with a message. DESIGN.md ("The instructions") says where
 # a new rule goes. What only some messages need is not here: it comes with what it is about, in the
-# context (PENDING_NOTE, EARLIER_NOTE), in a tool's result (tools.py) or for a long document
+# context (FIXOS_NOTE, PENDING_NOTE, EARLIER_NOTE), in a tool's result (tools.py) or for a long document
 # (documents.INSTRUCTIONS).
 
 _WHO = """\
@@ -140,14 +141,20 @@ each one costs, and amount_is="each".
 transaction_id and the options "Veio um crédito", "Cancelaram as parcelas" and "Ainda não \
 devolveram".
 
+## What comes every month
+A fixo is what they pay or receive every month: a rent, a salary. "A academia é 90 todo dia 10" asks for \
+one, and "todo mês pago 90 de academia" suggests one: call offer_fixo, and record no entry. Ask \
+first for what it lacks, without `entry`, because nothing was paid yet. To change or end one, call it \
+too.
+
 ## Correcting
 "Foi 54, não 45" or "esse foi no crédito" is about the entry it replies to or names, the one of this \
 conversation or of the one just before, or else the latest entry of whoever wrote. When it may be \
 another, ask. Use update_transaction. Ask first before you change several entries.
 
 ## Deleting, merging, forgetting
-You only show the button that deletes an entry (offer_exclusion) or merges two categories \
-(offer_merge), and a person presses it. A "sim" in the chat confirms nothing: say that it was done \
+You only show the button that deletes an entry (offer_exclusion), merges two categories \
+(offer_merge) or creates, changes or ends a fixo (offer_fixo), and a person presses it. A "sim" in the chat confirms nothing: say that it was done \
 only when the ledger or the list shows it.
 There is no tool to forget a memory note, nor to add an empty category or remove one, which people do \
 in the Painel, under "Editar categorias". Say so in one line and change nothing: never mark \
@@ -354,6 +361,40 @@ def _pending_name(msg: Mapping[str, Any]) -> str:
     return f"the pending entry P{msg['pending']}{settled.get(msg['pending_status'], '')}"
 
 
+FIXOS_HEADING = (
+    "# Fixos: what they pay or receive every month (what waits is expected, and not in the ledger)"
+)
+
+FIXOS_NOTE = """\
+Each fixo (F2) gives one previsto a month ("F2 2026-12"), which is in no total until it is confirmed. \
+A payment of one that was made is an entry: record it as any other, and the system compares it with \
+what waits and says so. When they say that there was none this month, call dismiss_previsto: the \
+fixo goes on."""
+
+
+def _fixo_line(told: Told) -> str:
+    terms = told.terms
+    parts = [
+        f"- F{told.fixo.id}",
+        told.fixo.kind,
+        quoted(terms.name),
+        f"{'about ' if terms.varies else ''}{terms.cents / 100:.2f}"
+        + (" (another amount every month)" if terms.varies else ""),
+        f"every month on day {terms.day}",
+        f"counterparty: {quoted(terms.counterparty)}",
+        f"category: {quoted(terms.category) if terms.category else '(none)'}",
+    ]
+    if told.fixo.first > told.month:
+        parts.append(f"from {told.fixo.first} on")
+    if told.fixo.last:
+        parts.append(f"until {told.fixo.last}")
+    parts += [f"changes in {one.month}" for one in told.fixo.terms if one.month > terms.month]
+    parts += [
+        f"waits: {one.month} on {one.day}{' (late)' if late else ''}" for one, late in told.waiting
+    ]
+    return " · ".join(parts)
+
+
 PENDING_HEADING = "# Pending entries (not in the ledger: a detail is missing)"
 PENDING_NOTE = """\
 Each waits until somebody answers its question, which stays in sight of everyone, and counts in no \
@@ -522,6 +563,7 @@ def build_context(
     thread_id: int | None = None,
     answers: int | None = None,
     tapped: bool = False,
+    fixos: Sequence[Told] = (),
 ) -> str:
     """Everything the agent needs for one run, rebuilt from the database each time. Text from
     outside goes in only through `quoted` and `barred`; people's names (one line, checked when
@@ -539,6 +581,7 @@ def build_context(
     this run is to work on (documents.part_context). `pending` are the pending entries to show, of
     the `pending_count` there are, `thread_id` tells the ones of this conversation, and `answers`
     is the one that the new message certainly answers. `tapped`: it is a tap on an option.
+    `fixos` are what the casa pays or receives every month, with what is expected (previstos.told).
     """
     out = [
         "# Now",
@@ -576,6 +619,9 @@ def build_context(
 
     out += ["", "# Latest entries of the ledger (most recent first, from any conversation)"]
     out += [_transaction_line(tx, currency) for tx in latest] or ["(none)"]
+
+    if fixos:
+        out += ["", FIXOS_HEADING, FIXOS_NOTE, *map(_fixo_line, fixos)]
 
     if pending:
         out += ["", PENDING_HEADING, PENDING_NOTE]

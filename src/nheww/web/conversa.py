@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from datetime import date
 from typing import Any, cast
 
 from starlette.exceptions import HTTPException
@@ -28,7 +29,7 @@ from ..models import Attachment, AttachmentKind, Device, Inbound
 from ..reactions import is_one_emoji, react
 from ..store import Store, StoreError, TooLate
 from ..text import fmt_money, method_shown, to_plain
-from .entries import entry_shown
+from .entries import entry_shown, previsto_shown
 from .files import file_shown, harmless
 from .wire import (
     Around,
@@ -355,9 +356,10 @@ async def _shown(store: Store, items: list[dict[str, Any]]) -> dict[str, list[It
     quoted = await originals(items)
     # An item reads the same wherever it is sent, so one that is quoted says what it quotes too.
     await originals(quoted)
+    today = store.db.today()
     return {
-        "items": [_item(item, places) for item in items],
-        "quoted": [_item(item, places) for item in quoted],
+        "items": [_item(item, places, today) for item in items],
+        "quoted": [_item(item, places, today) for item in quoted],
     }
 
 
@@ -377,7 +379,7 @@ def _quotes(item: dict[str, Any]) -> bool:
     return item["reply_to"] is not None and (item["direction"] == "in" or item["interrupted"])
 
 
-def _item(item: dict[str, Any], visible: set[int]) -> Item:
+def _item(item: dict[str, Any], visible: set[int], today: date) -> Item:
     """`visible`: the originals the app can show. Another one is not quoted."""
     person = item["direction"] == "in"
     return Item(
@@ -393,6 +395,8 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         pending=_pending(item["pending"]) if item["pending"] else None,
         question=_question(item["question"]) if _asks(item) else None,
         merge=MergeOffer(source=item["merge"][0], into=item["merge"][1]) if item["merge"] else None,
+        previsto=previsto_shown(item["previsto"], today) if item["previsto"] else None,
+        fixo=item["fixo"],
         files=_files(item),
         audio=_audio(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,

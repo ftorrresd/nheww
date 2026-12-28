@@ -127,7 +127,18 @@ class OutMerge:
     target: int
 
 
-OutItem = OutQuestion | OutFile | OutExclusion | OutMerge
+@dataclass
+class OutFixo:
+    """The button that creates, changes or ends a fixo from a month on: also for a person."""
+
+    what: Literal["create", "change", "end"]
+    month: str
+    said: str  # what it does, in pt-BR
+    fixo: int | None = None
+    terms: dict[str, Any] | None = None  # all of a new one, or what is to change
+
+
+OutItem = OutQuestion | OutFile | OutExclusion | OutMerge | OutFixo
 
 
 # --- what was saved, as people are told of it ---------------------------------------------------

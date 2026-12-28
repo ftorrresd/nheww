@@ -89,7 +89,7 @@ async def test_nobody_is_told_to_confirm_what_is_not_there(engine, llm, conversa
     ready = say("É só confirmar no lançamento abaixo, Ana.")
     llm.queue(ready, use(("offer_exclusion", {"transaction_id": 1})), ready)
     await engine.handle(text(2, "@nheww apaga o almoço"))
-    assert "neither offer_exclusion nor offer_merge was called" in llm.requests[-1][3]["content"]
+    assert "neither offer_exclusion, offer_merge nor offer_fixo was called" in llm.requests[-1][3]["content"]
     assert conversa.texts == ["É só confirmar no lançamento abaixo, Ana."]
     assert conversa.items[-1]["done"] == "a excluir"
     # If it insists, nobody is told.

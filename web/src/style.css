@@ -812,6 +812,35 @@ section button.main {
     background: transparent;
   }
 }
+/* What a fixo gives in a month (fixos.tsx) */
+.line > .row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: baseline;
+  padding: 8px 0;
+  line-height: 1.35;
+}
+.line .about {
+  font-size: 15px;
+  font-weight: 400;
+}
+.expected .line .coin:not(.is-confirmed) {
+  border-color: var(--quiet);
+  background: none;
+}
+.answers .yes {
+  background: var(--send);
+  color: #ffffff;
+}
+.varies {
+  margin: -10px 0 6px;
+}
+.real .field {
+  max-width: 280px;
+}
+.real input {
+  background: var(--wall);
+}
 .asks {
   padding: 0 0 8px 24px;
 }
@@ -1779,7 +1808,8 @@ form.dates :is(button, .error) {
 
 /* The list of categorias (categories.tsx) */
 .manage {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
   align-items: center;
   min-height: 44px;
   font-weight: 600;

@@ -13,6 +13,7 @@ interface Props {
   autocapitalize?: "none";
   spellcheck?: boolean;
   maxLength?: number;
+  inputMode?: "decimal";
 }
 
 /** A labelled text field, with what is wrong with it said under it. */

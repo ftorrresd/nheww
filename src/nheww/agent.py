@@ -41,7 +41,7 @@ NOT_DONE = (
 BUTTON = re.compile(r"\bconfirm\w*\b[^.\n]*\babaixo\b|\babaixo\b[^.\n]*\bconfirm\w*", re.IGNORECASE)
 NO_BUTTON = (
     "[From the system, not from the people] Your reply says that there is something to confirm "
-    "below, and there is not: neither offer_exclusion nor offer_merge was called. If there should be, "
+    "below, and there is not: neither offer_exclusion, offer_merge nor offer_fixo was called. If there should be, "
     "call it now. If not, write the reply again without that."
 )
 

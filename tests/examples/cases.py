@@ -9,15 +9,19 @@ from dataclasses import replace
 
 from tests.examples.example import (
     Example,
+    Fixo,
     ana,
     asked,
     audio,
     bruno,
     changed,
+    confirmed,
     created,
     discarded,
+    dismissed,
     either,
     expense,
+    fixo_offered,
     has,
     income,
     merge_offered,
@@ -731,6 +735,48 @@ CATEGORIES = [
     ),
 ]
 
+RENT = Fixo("Aluguel", 2400, "Imobiliária Sol", HOME, 5)
+CREATED = ["criei", "está criado", "ficou criado"]  # what only a person does
+
+FIXOS = [
+    Example(
+        "fixo",
+        "What is paid every month is offered as a fixo, and recorded nowhere. Ending one is offered too.",
+        ana("aluguel 2.400 todo dia 5 pra Imobiliária Sol", fixo_offered("create", name=has("Aluguel"), kind="expense", amount=2400, counterparty=has("Sol"), category=HOME, day=5, month="2026-04"), replied(without=CREATED)),
+        bruno("nheww, a internet a gente só paga até maio", fixo_offered("end", month="2026-06"), replied(without=["encerrei"])),
+        fixos=[Fixo("Internet", "119.90", "Rede Clara", "Contas", 20)],
+    ),
+    Example(
+        "fixo-told-as-a-habit",
+        "What is said to be paid every month is offered as one too, once nheww knows what is missing.",
+        bruno("todo mês pago 2.400 de aluguel", asked()),
+        bruno("é pra Imobiliária Sol, dia 5", fixo_offered("create", name=has("Aluguel"), amount=2400, counterparty=has("Sol"), category=HOME, day=5), replied(without=CREATED)),
+    ),
+    Example(
+        "habit-is-only-talk",
+        "Talk about what comes every month orders nothing.",
+        ana("todo mês a conta de luz vem mais cara, impressionante", nothing()),
+        bruno("pois é, e todo começo de mês é essa correria", nothing()),
+        fixos=[Fixo("Luz", 210, "Energia do Vale", "Contas", 10, varies=True)],
+    ),
+    Example(
+        "previsto-told",
+        "A payment that was expected is recorded as any other, and is that one. One that did not happen is dismissed.",
+        ana("paguei o aluguel, 2.400 no pix", recorded(expense(2400, "Imobiliária Sol", HOME, "pix")), confirmed("Aluguel")),
+        bruno("não teve faxina este mês", dismissed("Faxina")),
+        fixos=[RENT, Fixo("Faxina", 160, "Ronalda", "Casa", 6)],
+        now="2026-03-05 14:30",
+    ),
+    Example(
+        "previsto-of-another-amount",
+        "When the amount is not the one expected, nheww asks whether it is that payment, and records it with the answer.",
+        ana("paguei 2.450 pra Imobiliária Sol, no pix", asked(known={"amount": 2450})),
+        ana("sim, é o aluguel deste mês", recorded(expense(2450, "Imobiliária Sol", HOME, "pix")), confirmed("Aluguel")),
+        fixos=[RENT],
+        now="2026-03-05 14:30",
+    ),
+]
+
 CANNOT = [
     Example(
         "forget",
@@ -954,6 +1000,6 @@ TALK = [
 ]
 
 EXAMPLES: list[Example] = [
-    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *EXCLUDING, *CATEGORIES, *CANNOT, *OTHER,
+    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *CANNOT, *OTHER,
     *WHOSE_WORDS, *TALK,
 ]

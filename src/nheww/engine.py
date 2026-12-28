@@ -46,9 +46,10 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from . import deletion
+from . import deletion, previstos
 from .agent import run_agent
 from .config import Settings
+from .confirming import said_of
 from .conversa import Conversa
 from .documents import (
     CARDS,
@@ -64,7 +65,16 @@ from .documents import (
 )
 from .files import Files
 from .llm import LLM, OutOfCredits
-from .models import Change, Inbound, OutExclusion, OutFile, OutMerge, OutQuestion, User
+from .models import (
+    Change,
+    Inbound,
+    OutExclusion,
+    OutFile,
+    OutFixo,
+    OutMerge,
+    OutQuestion,
+    User,
+)
 from .pending import listed, may_settle
 from .perception import NOT_HEARD, NOT_TRANSCRIBED, PerceptionError, Reading, hear, perceive
 from .prompts import DOCUMENT_PROMPT, SYSTEM_PROMPT, build_context, said_by_people
@@ -110,6 +120,7 @@ MSG_DOCUMENT_READ = "✅ Terminei de ler o PDF."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
 MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
 MSG_MERGE = "Para juntar, toque em Juntar e confirme."
+MSG_FIXO = "Para confirmar, use o botão abaixo."
 MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta solicitação."
 
 # How many pending entries a run is shown, whatever it is about. The others are only counted.
@@ -1058,6 +1069,7 @@ class Engine:
             thread_id=thread_id,
             answers=target,
             tapped=tapped,
+            fixos=previstos.told(self.store.db, now.date()),
         )
 
         async def record(steps: int, prompt: int, completion: int, error: str | None) -> None:
@@ -1142,11 +1154,16 @@ class Engine:
         elif not text and entries and not result.asked:
             # The line of a new entry says it all, unless they called and wait for a word. Whoever
             # tapped an answer sees what came of it on the line they tapped.
-            seen = [tapped and await self.store.was_pending(entry["id"]) for entry in entries]
+            seen = [tapped and await self.store.was_waiting(entry["id"]) for entry in entries]
             if (called and not all(seen)) or any(e["done"] != "registrado" for e in entries):
                 text = _saved(entries)
         elif not text and run.discarded and not tapped:
             text = MSG_DISCARDED
+        numbers = {entry["id"] for entry in entries if entry["done"] == "registrado"}
+        if message_id is not None:
+            for document in await self.store.documents(message_id=message_id):
+                numbers.update(document.entries())
+        expected = [Change(said_of(one)) for one in previstos.of_transactions(self.store.db, numbers)]  # fmt: skip
         async with self._ending(job):
             await self._deliver(
                 run,
@@ -1155,9 +1172,12 @@ class Engine:
                 entries=entries,
                 about_pdfs=about_pdfs,
                 # The fixed message has already listed them.
-                others=[]
+                others=expected
                 if result.exhausted
-                else [c for c in run.changes if c.entry is None and c.done != "descartado"],
+                else [
+                    *(c for c in run.changes if c.entry is None and c.done != "descartado"),
+                    *expected,
+                ],
             )
             await self._settle(thread_id)
 
@@ -1219,7 +1239,7 @@ class Engine:
 
     async def _show(self, run: RunState, entries: Sequence[Mapping[str, Any]]) -> None:
         for entry in entries:
-            if entry["done"] == "registrado" and await self.store.was_pending(entry["id"]):
+            if entry["done"] == "registrado" and await self.store.was_waiting(entry["id"]):
                 continue  # its line is where it waited
             await self.conversa.show_entry(
                 entry["id"],
@@ -1255,6 +1275,9 @@ class Engine:
         merges = [item for item in run.outbox if isinstance(item, OutMerge)]
         if merges and not text:
             text = MSG_MERGE
+        fixos = [item for item in run.outbox if isinstance(item, OutFixo)]
+        if fixos and not text:
+            text = MSG_FIXO
         if not (text or entries or others or about_pdfs or files or questions or run.discarded):
             text = MSG_EMPTY
         if text:
@@ -1280,8 +1303,10 @@ class Engine:
         )
         for merge in merges:
             await self.conversa.offer_merge(merge.source, merge.target, **to)
+        for offer in fixos:
+            await self.conversa.offer_fixo(offer, **to)
         shown = {entry["id"] for entry in entries} | {o.transaction_id for o in offers}
-        said = bool(text or about_pdfs or files or offers or merges)
+        said = bool(text or about_pdfs or files or offers or merges or fixos)
         for item in questions:
             await self.conversa.ask(
                 to_html(item.text),

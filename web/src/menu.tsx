@@ -32,7 +32,7 @@ export function openMenu(subject: Subject, held: boolean) {
   const { chat, item, row } = subject;
   if (held) ignoreLettingGo();
   overlay(
-    item?.entry || item?.pending ? "Opções do lançamento" : "Opções da mensagem",
+    item?.entry || item?.pending || item?.previsto ? "Opções do lançamento" : "Opções da mensagem",
     (close) => <Menu {...subject} close={close} />,
     { look: `menu${!item || chat.mine(item) ? " mine" : ""}`, shut: "Fechar as opções" },
   );
@@ -123,7 +123,7 @@ function Menu({ close, ...subject }: Subject & { close: () => void }) {
             Editar
           </button>
         )}
-        {text && !item?.pending && (
+        {text && !item?.pending && !item?.previsto && (
           <button type="button" onClick={then(() => void copy(chat, text))}>
             Copiar
           </button>
@@ -247,7 +247,7 @@ function isEmoji(text: string): boolean {
 /** The message itself. Here a finger held on its words selects them, and on a link opens what the
  * phone has for links: on the page both are the menu's. */
 function Preview({ chat, item, message }: Pick<Subject, "chat" | "item" | "message">) {
-  if (item && (item.entry || item.pending)) {
+  if (item && (item.entry || item.pending || item.previsto)) {
     const { name, text } = brief(chat, item.id);
     return (
       <p class="bubble">

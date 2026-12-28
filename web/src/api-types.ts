@@ -40,6 +40,7 @@ export interface Category {
   description: string;
   entries: number;
   others: number;
+  fixos: number;
 }
 
 export interface CategoryGiven {
@@ -58,6 +59,13 @@ export interface Choices {
   counterparties: Array<string>;
   methods: Array<MethodName>;
   people: Array<Person>;
+}
+
+export interface Confirmed {
+  fixo: number;
+  month: string;
+  seen: string;
+  amount?: string | null;
 }
 
 export interface Delete {
@@ -85,8 +93,17 @@ export interface Discard {
   place: number;
 }
 
+export interface Dismissed {
+  fixo: number;
+  month: string;
+}
+
 export interface Doing {
   what: "writing" | "recording";
+}
+
+export interface Ending {
+  month: string;
 }
 
 export interface Entry {
@@ -147,6 +164,36 @@ export interface File {
   erased: boolean;
 }
 
+export interface Fixo {
+  id: number;
+  kind: "expense" | "income";
+  name: string;
+  counterparty: string;
+  category: string | null;
+  day: number;
+  amount: string;
+  varies: boolean;
+  first: string;
+  last: string | null;
+  changes: string | null;
+}
+
+export interface FixoGiven {
+  month: string;
+  name: string;
+  counterparty: string;
+  category: string;
+  day: number;
+  amount: string;
+  varies: boolean;
+}
+
+export interface Fixos {
+  ledger: number;
+  today: string;
+  fixos: Array<Fixo>;
+}
+
 export interface Fresh {
   ledger: number;
   today: string;
@@ -172,6 +219,8 @@ export interface Item {
   pending: Pending | null;
   question: Question | null;
   merge: MergeOffer | null;
+  previsto: Previsto | null;
+  fixo: "create" | "change" | "end" | null;
   files: Array<File>;
   audio: Audio | null;
   quote: number | null;
@@ -207,6 +256,17 @@ export interface MonthShown {
   state: "over" | "running" | "coming";
 }
 
+export interface NewFixo {
+  month: string;
+  name: string;
+  counterparty: string;
+  category: string;
+  day: number;
+  amount: string;
+  varies: boolean;
+  kind: "expense" | "income";
+}
+
 export interface NewMessage {
   key: string;
   text: string;
@@ -235,6 +295,11 @@ export interface News {
   reached: Array<PersonReach>;
   ledger: number;
   today: string;
+}
+
+export interface OfferTaken {
+  place: number;
+  accepted: boolean;
 }
 
 export interface OnScreen {
@@ -277,6 +342,7 @@ export interface Painel {
   categories: Array<Share>;
   people: Array<Share>;
   methods: Array<Share>;
+  previstos: Array<Previsto> | null;
 }
 
 export interface Parcela {
@@ -332,6 +398,21 @@ export interface PersonReach {
 export interface Piece {
   items: Array<Item>;
   quoted: Array<Item>;
+}
+
+export interface Previsto {
+  fixo: number;
+  month: string;
+  kind: "expense" | "income";
+  name: string;
+  counterparty: string;
+  category: string | null;
+  date: string;
+  amount: string;
+  estimate: boolean;
+  state: "waiting" | "confirmed" | "dismissed";
+  by: string | null;
+  soon: boolean;
 }
 
 export interface Problem {
@@ -397,7 +478,7 @@ export interface Tap {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "day";
 }
 
 export interface Uploaded {

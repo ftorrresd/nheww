@@ -24,11 +24,22 @@ const LONGEST_DESCRIPTION = 200;
 const lancamentos = (count: number) =>
   `${count.toLocaleString("pt-BR")} lançamento${count === 1 ? "" : "s"}`;
 
-/** All that has it, also what counts nowhere: the excluded, which can come back, and the pending. */
-const all = ({ entries, others }: Category) => entries + others;
+/** All that has it, also what counts nowhere: the excluded, which can come back, the pending, and the fixos. */
+const all = ({ entries, others, fixos }: Category) => entries + others + fixos;
+
+const things = ({ entries, others, fixos }: Category) =>
+  [
+    entries + others > 0 && lancamentos(entries + others),
+    fixos > 0 && `${fixos} fixo${fixos === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(" e ");
+/** What moves, as a name for it. */
+const named = ({ entries, others, fixos }: Category) =>
+  !fixos ? "os lançamentos" : entries + others ? "os lançamentos e os fixos" : "os fixos";
 
 /** Why it was not done. */
-const why = (problem: unknown) =>
+export const why = (problem: unknown) =>
   problem instanceof Refused && problem.status === 0
     ? "Sem conexão com o nheww. Tente de novo quando ela voltar."
     : words(problem);
@@ -36,10 +47,10 @@ const why = (problem: unknown) =>
 /** What merging one into another does, for whoever is about to do it. */
 function whatMoves(source: Category, into: Category): string {
   const { others } = source;
-  const count = all(source);
+  const count = source.entries + others;
   let what = `${source.name} não tem lançamentos`;
-  if (count) what = `${lancamentos(count)} ${count === 1 ? "vai" : "vão"} para ${into.name}`;
-  if (others === 1) what += count === 1 ? " (pendente ou excluído)" : " (1 está pendente ou excluído)";
+  if (all(source)) what = `${things(source)} ${all(source) === 1 ? "vai" : "vão"} para ${into.name}`;
+  if (others === 1) what += count === 1 && !source.fixos ? " (pendente ou excluído)" : " (1 está pendente ou excluído)";
   if (others > 1) what += ` (${others} estão pendentes ou excluídos)`;
   return `${what}. ${source.name} sai da lista. Não dá para desfazer.`;
 }
@@ -265,7 +276,7 @@ function Leave({ one, list, verb, onDone, onBack }: LeaveProps) {
       if (plain) onDone(await removeCategory(one.id), `${one.name} saiu da lista.`);
       else if (into) {
         const now = await mergeCategory(one.id, { into: into.id, seen: all(one) });
-        const where = all(one) ? ` Os lançamentos foram para ${into.name}.` : "";
+        const where = all(one) ? ` ${named(one)[0]!.toUpperCase()}${named(one).slice(1)} foram para ${into.name}.` : "";
         onDone(now, `${one.name} saiu da lista.${where}`);
       }
     } catch (problem) {
@@ -280,7 +291,7 @@ function Leave({ one, list, verb, onDone, onBack }: LeaveProps) {
       ) : (
         <>
           <div class="field">
-            <label for={id}>Para onde vão os lançamentos</label>
+            <label for={id}>Para onde vão {named(one)}</label>
             <select id={id} value={chosen} onChange={(event) => setChosen(event.currentTarget.value)}>
               <option value="">Escolha a categoria</option>
               {list
