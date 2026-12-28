@@ -128,6 +128,11 @@ class SentReceipt:
 
 
 @dataclass(frozen=True)
+class Offered:
+    entries: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class Nothing:
     pass
 
@@ -137,7 +142,7 @@ class Either:
     outcomes: tuple[tuple[Any, ...], ...]
 
 
-Expected = Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Nothing | Either
+Expected = Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Offered | Nothing | Either
 
 
 def recorded(*entries: Entry) -> Recorded:
@@ -177,6 +182,11 @@ def renamed(old: str, new: str) -> Renamed:
 def sent_receipt(entry: int) -> SentReceipt:
     """The receipt of an entry was shown."""
     return SentReceipt(entry)
+
+
+def offered(*entries: int) -> Offered:
+    """These entries were shown with the button that excludes them, and no other."""
+    return Offered(entries)
 
 
 def nothing() -> Nothing:

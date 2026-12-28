@@ -39,6 +39,7 @@ class Seen:
     after: dict[int, dict[str, Any]]
     replies: list[str] = field(default_factory=list)  # plain text, without the program's notices
     shown: list[dict[str, Any]] = field(default_factory=list)  # entries shown under the reply
+    offered: list[int] = field(default_factory=list)  # entries shown with the button that excludes them
     receipts: list[str] = field(default_factory=list)  # files shown again, by name
     question: dict[str, Any] | None = None  # text, options, about (an entry's number), draft
     notes: list[str] = field(default_factory=list)  # new in the memory
@@ -149,6 +150,8 @@ class Casa:
             seen.replies.append(to_plain(item["text"]))
         elif item["kind"] == "entry":
             seen.shown.append(item["entry"])
+            if item["done"] == "a excluir":
+                seen.offered.append(item["entry"]["id"])
             self._places[item["entry"]["id"]] = item["id"]
         elif item["kind"] == "file":
             seen.receipts += [file["file"] for file in item["files"]]
