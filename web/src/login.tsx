@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { logIn, words } from "./api";
 import type { Person } from "./api-types";
+import { DevLogins } from "./dev";
 import { Field } from "./field";
 import { Logo } from "./logo";
 
@@ -61,6 +62,7 @@ export function Login({ onDone }: { onDone: (person: Person) => void }) {
         <button type="submit" class="main" aria-disabled={busy}>
           {busy ? "Entrando…" : "Entrar"}
         </button>
+        <DevLogins />
       </form>
     </main>
   );

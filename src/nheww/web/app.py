@@ -3,40 +3,56 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from html import escape
 from http import HTTPStatus
 from pathlib import Path
 
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, Response
 from starlette.routing import Route
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from ..identity import Identity
 from . import account
-from .guard import Guard
-from .wire import problem
+from .guard import DEV_ONLY, HTTPS_ONLY, Guard
+from .wire import DevMode, problem
 
 STATIC = Path(__file__).parent / "static"
+DEV_HOSTS = ["localhost", "127.0.0.1"]
 LARGEST_BODY = 64 * 1024  # everything sent so far is a few lines of JSON
 
 
 def create_app(
-    identity: Identity, *, trusted_proxies: str = "", static: Path = STATIC
+    identity: Identity,
+    *,
+    trusted_proxies: str = "",
+    static: Path = STATIC,
+    dev: DevMode | None = None,
 ) -> Starlette:
     """`trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
     who the client is (X-Forwarded-For) and whether it came over HTTPS (X-Forwarded-Proto). From
-    anyone else those headers mean nothing."""
-    files = _files(static)
+    anyone else those headers mean nothing.
+
+    `dev`: dev mode (nheww/dev.py), over plain HTTP. Its logins are known to all, so it answers only
+    to a browser that calls this computer localhost: not through a proxy, nor on another name that
+    points here."""
+    if dev and trusted_proxies:
+        raise ValueError("dev mode cannot be behind a proxy")
+    cookie = DEV_ONLY if dev else HTTPS_ONLY
+    own_name = [Middleware(TrustedHostMiddleware, allowed_hosts=DEV_HOSTS)] if dev else []
+    files = _files(static, dev)
     open_to_all = {("POST", "/api/login")}
     open_to_all |= {(method, route.path) for route in files for method in ("GET", "HEAD")}
     return Starlette(
-        routes=[*account.routes(identity), *files],
+        routes=[*account.routes(identity, cookie), *files],
         middleware=[
+            *own_name,
             Middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies),
-            Middleware(Guard, identity=identity, open_to_all=open_to_all),
+            Middleware(Guard, identity=identity, open_to_all=open_to_all, cookie=cookie),
         ],
         exception_handlers={HTTPException: _refused},
         max_body_size=LARGEST_BODY,
@@ -51,14 +67,14 @@ async def _refused(request: Request, exc: Exception) -> Response:
     return problem(exc.status_code, error, dict(exc.headers or {}))
 
 
-def _files(static: Path) -> list[Route]:
+def _files(static: Path, dev: DevMode | None) -> list[Route]:
     """One address for each file of the built web app, so that nothing else on the disk can be
     asked for. They are open to all: they are the login page, and hold nothing of the casa.
     Those in assets/ have their content's hash in the name, so a browser keeps them for good."""
     page = static / "index.html"
     if not page.is_file():
         return [Route("/", _not_built)]
-    routes = [Route("/", _file(page, "no-cache"))]
+    routes = [Route("/", _dev_page(page, dev) if dev else _file(page, "no-cache"))]
     for file in sorted(static.rglob("*")):
         path = file.relative_to(static).as_posix()
         if file.is_file() and file != page:
@@ -72,6 +88,16 @@ def _files(static: Path) -> list[Route]:
 def _file(file: Path, kept: str) -> Callable[[Request], Response]:
     def serve(request: Request) -> Response:
         return FileResponse(file, headers={"cache-control": kept})
+
+    return serve
+
+
+def _dev_page(page: Path, dev: DevMode) -> Callable[[Request], Response]:
+    told = f'<meta name="nheww-dev" content="{escape(dev.model_dump_json())}">'
+    text = page.read_text(encoding="utf-8").replace("</head>", f"{told}\n</head>", 1)
+
+    def serve(request: Request) -> Response:
+        return HTMLResponse(text, headers={"cache-control": "no-cache"})
 
     return serve
 

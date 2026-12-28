@@ -9,6 +9,7 @@ import pytest
 from playwright.async_api import Page, async_playwright, expect
 
 from nheww.web.app import STATIC
+from nheww.web.wire import DevMode
 from tests.phones import PASSWORD, ServedCasa
 
 pytestmark = pytest.mark.browser
@@ -34,8 +35,14 @@ async def chromium(playwright):
 
 
 @pytest.fixture
-async def casa(tmp_path):
-    casa = ServedCasa(tmp_path / "nheww.db")
+def dev() -> DevMode | None:
+    """Not in dev mode, unless a test says so."""
+    return None
+
+
+@pytest.fixture
+async def casa(tmp_path, dev):
+    casa = ServedCasa(tmp_path / "nheww.db", dev=dev)
     await casa.start()
     await casa.identity.set_login("Ana", PASSWORD)
     yield casa
@@ -174,27 +181,32 @@ async def test_without_a_connection_it_says_so_and_tries_again(casa, new_page):
     await expect(page.get_by_role("heading", name="Conversa")).to_be_visible()
 
 
+async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
+    """The page with this heading, as it is now, breaks no rule in this mode and at any width."""
+    await expect(page.get_by_role("heading", name=name)).to_be_visible()
+    await page.evaluate(AXE.read_text(encoding="utf-8"))
+    found = await page.evaluate("axe.run()")
+    assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == [], name
+    ground = await page.evaluate("getComputedStyle(document.body).backgroundColor")
+    assert ground == {"light": "rgb(255, 255, 255)", "dark": "rgb(20, 24, 29)"}[scheme]
+    assert await page.evaluate("document.fonts.check('17px Figtree')")
+    # Touch targets, and nothing wider than the screen, even a narrow one.
+    small = """[...document.querySelectorAll('a, button, input')]
+        .map(e => e.type === 'checkbox' ? e.closest('label') : e)
+        .filter(e => e.offsetHeight < 44).map(e => e.outerHTML)"""
+    assert await page.evaluate(small) == []
+    await page.set_viewport_size({"width": 320, "height": 568})
+    assert await page.evaluate("document.documentElement.scrollWidth") == 320
+    await page.set_viewport_size(screen["viewport"])
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_every_page_is_accessible_in_light_and_dark(new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
 
     async def check(name: str) -> None:
-        await expect(page.get_by_role("heading", name=name)).to_be_visible()
-        await page.evaluate(AXE.read_text(encoding="utf-8"))
-        found = await page.evaluate("axe.run()")
-        assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == [], name
-        ground = await page.evaluate("getComputedStyle(document.body).backgroundColor")
-        assert ground == {"light": "rgb(255, 255, 255)", "dark": "rgb(20, 24, 29)"}[scheme]
-        assert await page.evaluate("document.fonts.check('17px Figtree')")
-        # Touch targets, and nothing wider than the screen, even a narrow one.
-        small = """[...document.querySelectorAll('a, button, input')]
-            .map(e => e.type === 'checkbox' ? e.closest('label') : e)
-            .filter(e => e.offsetHeight < 44).map(e => e.outerHTML)"""
-        assert await page.evaluate(small) == []
-        await page.set_viewport_size({"width": 320, "height": 568})
-        assert await page.evaluate("document.documentElement.scrollWidth") == 320
-        await page.set_viewport_size(screen["viewport"])
+        await accessible(page, name, screen, scheme)
 
     await check("Entrar no nheww")
     await log_in(page, "não é esta")
@@ -205,3 +217,34 @@ async def test_every_page_is_accessible_in_light_and_dark(new_page, screen, sche
     await page.get_by_role("link", name="Ana, sua conta").click()
     await expect(page.get_by_role("listitem")).to_have_count(1)
     await check("Sua conta")
+
+
+@pytest.mark.parametrize("dev", [DevMode(logins=["Ana", "Bruno"], password=PASSWORD, assistant=False)], ids=["without-the-key"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_dev_mode_shows_on_every_page_and_says_who_can_log_in(casa, new_page, screen, scheme):
+    page = await new_page(**screen, color_scheme=scheme)
+    line = page.get_by_role("complementary", name="Modo de desenvolvimento")
+
+    async def check(name: str) -> None:
+        await accessible(page, name, screen, scheme)
+        await expect(line).to_be_in_viewport()
+        await expect(line).to_contain_text("O nheww está indisponível")
+        # The line takes its own room: the page fits in what is left.
+        assert await page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+
+    await check("Entrar no nheww")
+    await expect(page.get_by_text(f"Entre como Ana ou Bruno, com a senha {PASSWORD}.")).to_be_visible()
+    await log_in(page)
+    await check("Conversa")
+    await casa.restart()
+    await page.reload()
+    await page.get_by_role("link", name="Ana, sua conta").click()
+    await check("Sua conta")
+
+
+async def test_outside_dev_mode_nothing_says_dev_mode(new_page):
+    page = await new_page()
+    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await expect(page.get_by_role("complementary")).to_have_count(0)
+    await expect(page.get_by_text("Entre como")).to_have_count(0)

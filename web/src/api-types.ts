@@ -1,5 +1,11 @@
 // Made by `make types` from src/nheww/web/wire.py. Do not edit.
 
+export interface DevMode {
+  logins: Array<string>;
+  password: string;
+  assistant: boolean;
+}
+
 export interface DeviceInfo {
   id: number;
   name: string;

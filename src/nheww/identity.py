@@ -191,6 +191,11 @@ class Identity:
         logged_out = await self.store.set_password(person.id, hashed, log_out=True)
         return NewLogin(person, not (found and found[1]), logged_out)
 
+    async def is_password(self, name: str, password: str) -> bool:
+        """For the program itself: whoever asks over the web goes through `log_in`."""
+        found = await self.store.login(name)
+        return bool(found and found[1]) and await self._check(password, found[1])
+
     async def log_in(
         self, name: str, password: str, *, address: str, device: str, replacing: str | None = None
     ) -> tuple[Device, str]:
