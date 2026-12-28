@@ -1,11 +1,12 @@
 // The figures of the Painel as this device has them. The program works all of them out (money.py);
 // here they are asked for again when the live feed says that the ledger changed or the day did.
 // It lives as long as the conversa, so that both know the same, whichever is on the screen.
-import { behind, categories, entryDetail, fixos, painel, Refused } from "./api";
+import { behind, categories, entryDetail, fixos, painel, Refused, search } from "./api";
 import type { Behind, Categories, Entry, Fixos, Fresh, Painel } from "./api-types";
 import type { Chat } from "./chat";
 import type { Kept } from "./kept";
 import { parts } from "./place";
+import { ALL, wantedAt } from "./search";
 
 const FIRST = 100; // lançamentos of a list; each "show more" is MORE times as many
 const MORE = 4;
@@ -115,6 +116,8 @@ export class Panel {
   /** The ones of them that were excluded since: they stay where they were until the person leaves
    * the list, so that it can be undone there. */
   private excluded: Entry[] = [];
+  /** What was just done on this page, in words. */
+  told = "";
   private order: number[] = []; // of the lines, as they were last shown
   private readonly sizes = new Map<string, number>();
   private readonly watchers = new Set<() => void>();
@@ -123,9 +126,7 @@ export class Panel {
     readonly chat: Chat,
     kept: Kept,
   ) {
-    const changed = () => {
-      for (const watcher of this.watchers) watcher();
-    };
+    const { changed } = this;
     const load = async (period: string) => {
       const answer = await painel(period);
       this.at = Date.now();
@@ -136,11 +137,15 @@ export class Panel {
     this.list = new Current(
       chat,
       async (wanted) => {
-        const [period, of, size] = wanted.split("/");
-        const answer = await behind(period!, of!, Number(size));
-        const { of: here } = this;
+        const [path, query] = wanted.split("?");
+        const [period, of, size] = path!.split("/");
+        const answer =
+          of === ALL
+            ? await search({ ...wantedAt(period!, query!), size: Number(size) })
+            : await behind(period!, of!, Number(size));
+        const { place: here } = this;
         const excluded = await this.excludedOf(answer.entries);
-        if (this.of === here) this.excluded = excluded;
+        if (this.place === here) this.excluded = excluded;
         return answer;
       },
       changed,
@@ -153,6 +158,10 @@ export class Panel {
       this.at = kept.painel.at;
     }
   }
+
+  private readonly changed = () => {
+    for (const watcher of this.watchers) watcher();
+  };
 
   /** -> what stops it. */
   start(): () => void {
@@ -185,20 +194,35 @@ export class Panel {
 
   /** Have what an address of the Painel shows. */
   go(place: string) {
+    const { period, of, query } = parts(place);
+    const all = of === ALL;
+    // The full list is one page, whatever its filters.
+    const here = all ? `#/painel//${ALL}` : of ? place : "";
+    const other = here !== this.of || (all && place !== this.place);
+    if (other) this.told = "";
     this.place = place;
-    const { period, of } = parts(place);
-    const here = of ? place : "";
-    if (here !== this.of) {
+    if (other) {
       this.held.clear();
       this.excluded = this.order = [];
     }
     this.of = here;
     if (of) this.opened = of;
     // The figures of the list are most often there, asked for as "this month".
-    if (!of || this.figures.seen?.period.text !== period) this.figures.want(period);
-    this.categories.want(of === CATEGORIES ? of : null);
+    if (all) this.figures.want(this.figures.wanted ?? "");
+    else if (!of || this.figures.seen?.period.text !== period) this.figures.want(period);
+    this.categories.want(of === CATEGORIES || all ? CATEGORIES : null);
     this.fixos.want(of === FIXOS ? of : null);
-    this.list.want(of && of !== CATEGORIES && of !== FIXOS ? `${period}/${of}/${this.sizes.get(place) ?? FIRST}` : null);
+    this.list.want(
+      of && of !== CATEGORIES && of !== FIXOS
+        ? `${period}/${of}/${this.sizes.get(place) ?? FIRST}?${query}`
+        : null,
+    );
+  }
+
+  /** Say on the page one is at what was just done there. */
+  tell(what: string) {
+    this.told = what;
+    this.changed();
   }
 
   showMore() {
@@ -248,10 +272,12 @@ export class Panel {
     return all.find((entry) => entry.number === number)?.revision;
   }
 
-  /** The list of the address one is at, once there is one. */
+  /** The list of the address one is at, once there is one. The full list stays as it was until what
+   * was just asked for is there. */
   get listed(): Behind | null {
     const { period, of } = parts(this.place);
     const { seen, answers } = this.list;
-    return seen && answers?.startsWith(`${period}/${of}/`) ? seen : null;
+    const one = of === ALL ? answers?.split("/")[1] === ALL : answers?.startsWith(`${period}/${of}/`);
+    return seen && one ? seen : null;
   }
 }

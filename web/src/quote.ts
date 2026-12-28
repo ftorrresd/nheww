@@ -80,6 +80,7 @@ export function announce(item: Item): string {
   if (audio) return `${author?.name ?? "nheww"}: ${text || saysAudio(audio)}`;
   if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(text, files)}`;
   const done = entry.done === "a excluir" ? "para excluir" : entry.done;
+  if (item.by) return `${item.by.name} adicionou: ${entry.counterparty}, ${amountAndCategory(entry)}`;
   return `Lançamento ${done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
 }
 
