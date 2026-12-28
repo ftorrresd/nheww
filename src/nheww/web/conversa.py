@@ -65,14 +65,17 @@ class Feeds:
         while not self._ended and await self._identity.connected(device):
             found = await self._store.conversa(after)
             after = found[-1]["changed"] if found else after
-            working = bool(self._store.news.at_work)
-            news = News(at=after, working=working, **await _shown(self._store, found))
+            working, ledger = bool(self._store.news.at_work), self._store.db.ledger
+            today = str(self._store.db.today())
+            shown = await _shown(self._store, found)
+            news = News(at=after, working=working, ledger=ledger, today=today, **shown)
             yield f"data: {news.model_dump_json()}\n\n"
             # Sending took time: only what is still up to date waits.
             if (
                 not self._ended
                 and await self._store.conversa_end() == after
                 and bool(self._store.news.at_work) == working
+                and self._store.db.ledger == ledger
             ):
                 await self._store.news.wait(self._beat)
 
@@ -198,13 +201,13 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         author=Person(id=item["person_id"], name=item["person"]) if person else None,
         key=item["key"],
         text=(item["text"] if person else to_plain(item["text"] or "")) or "",
-        entry=_entry(item["entry"], item["done"]) if item["entry"] else None,
+        entry=shown_entry(item["entry"], item["done"]) if item["entry"] else None,
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
         sent_at=item["created_at"],
     )
 
 
-def _entry(entry: dict[str, Any], done: str) -> Entry:
+def shown_entry(entry: dict[str, Any], done: str = "registrado") -> Entry:
     return Entry(
         number=entry["id"],
         kind=entry["kind"],

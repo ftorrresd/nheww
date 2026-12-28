@@ -7,6 +7,17 @@ export interface Around {
   before: number | null;
 }
 
+export interface Behind {
+  ledger: number;
+  today: string;
+  period: PeriodShown;
+  of: string;
+  name: string | null;
+  amount: string;
+  count: number;
+  entries: Array<Entry>;
+}
+
 export interface DevMode {
   logins: Array<string>;
   password: string;
@@ -37,6 +48,11 @@ export interface Entry {
   done: "registrado" | "alterado" | "restaurado";
 }
 
+export interface Fresh {
+  ledger: number;
+  today: string;
+}
+
 export interface Item {
   id: number;
   changed: number;
@@ -51,6 +67,13 @@ export interface Item {
 export interface LogIn {
   login: string;
   password: string;
+}
+
+export interface MonthShown {
+  month: string;
+  spending: string;
+  size: number;
+  state: "over" | "running" | "coming";
 }
 
 export interface NewMessage {
@@ -75,6 +98,8 @@ export interface News {
   quoted: Array<Item>;
   at: number;
   working: boolean;
+  ledger: number;
+  today: string;
 }
 
 export interface Opening {
@@ -91,6 +116,34 @@ export interface Page {
   before: number | null;
 }
 
+export interface Painel {
+  ledger: number;
+  today: string;
+  this_month: MonthShown;
+  months: Array<MonthShown>;
+  period: PeriodShown;
+  income: string;
+  spending: string;
+  left: string;
+  entries: number;
+  categories: Array<Share>;
+  people: Array<Share>;
+  methods: Array<Share>;
+}
+
+export interface PeriodShown {
+  text: string;
+  kind: "month" | "week" | "year" | "dates";
+  first: string;
+  last: string;
+  state: "over" | "running" | "coming";
+  earlier: string;
+  later: string;
+  month: string;
+  week: string;
+  year: string;
+}
+
 export interface Person {
   id: number;
   name: string;
@@ -103,4 +156,12 @@ export interface Piece {
 
 export interface Problem {
   error: string;
+}
+
+export interface Share {
+  of: string;
+  name: string;
+  amount: string;
+  size: number;
+  entries: number;
 }

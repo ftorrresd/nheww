@@ -19,7 +19,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from ..identity import Identity
 from ..store import Store
-from . import account, conversa
+from . import account, conversa, painel
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
 
@@ -54,7 +54,12 @@ def create_app(
     open_to_all = {("POST", "/api/login")}
     open_to_all |= {(method, route.path) for route in files for method in ("GET", "HEAD")}
     app = Starlette(
-        routes=[*account.routes(identity, cookie), *conversa.routes(store, receive, feeds), *files],
+        routes=[
+            *account.routes(identity, cookie),
+            *conversa.routes(store, receive, feeds),
+            *painel.routes(store),
+            *files,
+        ],
         middleware=[
             *own_name,
             Middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies),

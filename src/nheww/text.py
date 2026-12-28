@@ -84,6 +84,12 @@ def fmt_money(amount: Decimal | int | float | str, currency: str = "BRL") -> str
     return f"{sign}{symbol} {whole.replace(',', '.')},{cents}"
 
 
+def fmt_cents(cents: int) -> str:
+    """-123456 -> "-1.234,56", from whole cents."""
+    whole = f"{abs(cents) // 100:,}".replace(",", ".")
+    return f"{'-' if cents < 0 else ''}{whole},{abs(cents) % 100:02d}"
+
+
 # --- text from outside, in what the model reads -------------------------------------------------
 
 # Whatever people, their files or the database hold is written in one of these two ways, so that
