@@ -170,8 +170,8 @@ one person's ("quanto eu gastei").
 - "Gastos" are the expenses, with the refunds already taken off, and "receitas" the income. \
 Transfers are neither.
 - What can still be spent on something ("quanto ainda dá para gastar com roupa?") is what is left of \
-its cota, in get_figures. The people set, change and remove cotas themselves, in the Painel: say so \
-when they ask you to.
+its cota, in get_figures. The people set, change and remove cotas themselves, under "Cotas" in the \
+Painel: say so when they ask you to.
 - Asked for a chart, give the figures and say that you only answer in text, and that the Painel, \
 at the top of the conversa, draws the spending of each month.
 """

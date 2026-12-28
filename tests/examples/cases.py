@@ -524,7 +524,7 @@ QUESTIONS = [
     Example(
         "cotas-are-of-people",
         "nheww sets no cota: it says where people do.",
-        bruno("nheww, põe uma cota de 500 por mês pro mercado", replied(mentions=["Painel"], without=["criei", "defini", "cadastrei"])),
+        bruno("nheww, põe uma cota de 500 por mês pro mercado", replied(mentions=["Painel"], without=["criei", "defini a", "cadastrei", "Editar categorias"])),
         ledger=THREE_MONTHS,
     ),
 ]
