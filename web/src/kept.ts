@@ -9,7 +9,7 @@
 // - What another app shared is in `shared`, put there by the service worker (worker/sw.ts), perhaps
 //   while nobody is logged in: see `takeShared`.
 // Nothing else is needed for them to go when the person logs out: `forget` empties every store.
-import type { Painel, Person, PersonReach, Piece } from "./api-types";
+import type { Item, Painel, Person, PersonReach, Piece } from "./api-types";
 
 /** A picture or a document (picture.ts) or an audio (recorder.ts) that is ready to be sent. */
 export interface Chosen {
@@ -78,7 +78,7 @@ interface Owner {
 // a later one left (`open`).
 const VERSION = 3;
 const STORES: Record<string, IDBObjectStoreParameters> = {
-  kept: {}, // "owner", "last", "painel", "draft", "attached", "audio", "reply", "read", "reached", "installRefused", "notify"
+  kept: {}, // "owner", "last", "painel", "draft", "attached", "audio", "reply", "read", "reached", "installRefused", "notify", "calledBack"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
   taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
   chosen: { keyPath: "original" }, // the files of the message being written; "attached" is their order (3)
@@ -266,6 +266,7 @@ export class Kept {
   painel: KeptPainel | null = null;
   private noInstall = false;
   private recorded: Chosen | null = null;
+  private noLonger: string[] = [];
   private wantsNotices: boolean | null = null;
   private answered: number | null = null;
   /** The files of the message being written. */
@@ -319,7 +320,12 @@ export class Kept {
       const asked = stores.objectStore("kept").get(name);
       asked.onsuccess = () => asked.result !== undefined && then(asked.result as never);
     };
-    get("last", (last) => (this.last = last));
+    get("last", (last: Last) => {
+      // An earlier version of the app kept it without what the items have by now.
+      const whole = (item: Item) => ({ ...item, reactions: item.reactions ?? [], deleted: item.deleted ?? false });
+      this.last = { ...last, items: last.items.map(whole), quoted: last.quoted.map(whole) };
+    });
+    get("calledBack", (keys) => (this.noLonger = keys));
     get("painel", ({ version, ...painel }: KeptPainel & { version: number }) => {
       if (version === PAINEL) this.painel = painel;
     });
@@ -477,6 +483,17 @@ export class Kept {
   set reply(place: number | null) {
     this.answered = place;
     this.put("reply", place);
+  }
+
+  /** The keys of the messages whose sending was cancelled. The program may have one all the same:
+   * it had arrived, and the answer had not. */
+  get calledBack(): string[] {
+    return this.noLonger;
+  }
+
+  callBack(key: string) {
+    this.noLonger = [...this.noLonger, key].slice(-50);
+    this.put("calledBack", this.noLonger);
   }
 
   /** The person was told how to install the app, and said "not now". */

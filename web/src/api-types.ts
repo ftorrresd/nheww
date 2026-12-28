@@ -23,6 +23,11 @@ export interface Behind {
   entries: Array<Entry>;
 }
 
+export interface Came {
+  entries: number;
+  pending: number;
+}
+
 export interface Categories {
   ledger: number;
   today: string;
@@ -53,6 +58,10 @@ export interface Choices {
   counterparties: Array<string>;
   methods: Array<MethodName>;
   people: Array<Person>;
+}
+
+export interface Delete {
+  place: number;
 }
 
 export interface DevMode {
@@ -166,6 +175,8 @@ export interface Item {
   files: Array<File>;
   audio: Audio | null;
   quote: number | null;
+  deleted: boolean;
+  reactions: Array<Reaction>;
   sent_at: string;
 }
 
@@ -348,6 +359,16 @@ export interface Question {
 export interface Reach {
   delivered: number;
   read: number;
+}
+
+export interface React {
+  place: number;
+  emoji: string | null;
+}
+
+export interface Reaction {
+  person: Person;
+  emoji: string;
 }
 
 export interface Seen {
