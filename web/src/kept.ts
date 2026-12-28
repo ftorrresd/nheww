@@ -67,7 +67,7 @@ export interface KeptPainel {
   at: number; // when, by this device's clock
   answer: Painel;
 }
-const PAINEL = 2;
+const PAINEL = 3;
 
 /** Whose all of this is. `login` is another one each time somebody logs in. */
 interface Owner {

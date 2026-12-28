@@ -155,7 +155,7 @@ async def test_five_people_writing_at_once_get_their_own_entries_in_their_own_or
     llm.respond = respond
     # Four purchases each, twenty messages at once: Ana's first, Bruno's first, ..., Elisa's fourth.
     sent = [
-        text(100 * (index + 1) + number, f"compra {number}", sender=sender)
+        text(100 * (index + 1) + number, f"@nheww compra {number}", sender=sender)
         for number in (1, 2, 3, 4)
         for index, sender in enumerate(people.values())
     ]
@@ -187,7 +187,7 @@ async def test_five_people_writing_at_once_get_their_own_entries_in_their_own_or
     for index, (name, person) in enumerate(people.items()):
         answers = [m["answers"] for m in conversa.sent if m["person"] == person.id]
         assert answers == [100 * (index + 1) + number for number in (1, 2, 3, 4)]
-        assert [m for m in watch.order if m.startswith(f"[{name}]")] == [f"[{name}] compra {n}" for n in (1, 2, 3, 4)]
+        assert [m for m in watch.order if m.startswith(f"[{name}]")] == [f"[{name}] @nheww compra {n}" for n in (1, 2, 3, 4)]
         # Each settled at its first answer: four answers, and no line about a subject.
         mine = own_messages(conversa, person)
         assert len(mine) == 4 and not any(m.startswith("Assunto") for m in mine)
@@ -213,7 +213,7 @@ async def test_the_same_purchase_reported_by_two_people_at_once_is_saved_once(en
 
     llm.respond = respond
     await asyncio.wait_for(
-        asyncio.gather(engine.handle(text(10, "250 no mercado")), engine.handle(text(20, "mercado, 250", sender=BRUNO))),
+        asyncio.gather(engine.handle(text(10, "@nheww 250 no mercado")), engine.handle(text(20, "@nheww mercado, 250", sender=BRUNO))),
         2 * PATIENCE,
     )
 

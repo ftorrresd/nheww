@@ -90,7 +90,7 @@ the audio itself is erased. If it cannot be transcribed, nheww tries twice more 
 then asks for another one. It lasts up to 2 minutes, and stops if you leave the app: what was recorded waits
 there for you to send it.
 
-**The Painel.** The line at the top of the conversa says what was spent this month, and opens the
+**The Painel.** The line at the top of the conversa says what was spent this month (or how the cotas are, below), and opens the
 Painel: what came in, what went out and what is left, the spending of each month as columns, and by
 category, person and payment method. Tap a month to see it, or choose a week, a year or two dates. Tap
 any figure to see the entries behind it, which add up to it, and tap one of those to correct or
@@ -184,6 +184,14 @@ it was told. If both answer, the first counts and nheww tells the other. "Deixa 
 
 The other details are asked after recording (the payment method, usually), so those
 entries exist even if you never answer.
+
+**Cotas.** A cota is how much you mean to spend in a month on one or more categories. Create one in the
+Painel, under "Cotas", with "Nova cota"; tap it to see its lançamentos, change it or remove it. A category
+can be in one cota only. The bar shows how much was used, with a mark for how far the month is, and says it
+in words from 80% on. nheww never refuses a lançamento because of a cota: at 80% and at 100% it notifies you both, once
+each in a month. A change counts from this month on, and the months before keep the limit they had. Once
+there is a cota, the line at the top of the conversa shows all of them together. Ask "quanto ainda dá pra
+comer fora?" and nheww answers with the same number.
 
 **Fixos.** What you pay or receive every month (rent, electricity, a salary) is a fixo. Tell nheww, or use "Editar fixos" in
 the Painel. On its day it appears in the conversa:
@@ -290,7 +298,7 @@ removed when it next connects. If some messages were not sent yet, logging out s
 
 Each device can tell you what the others did while the conversa is not on its screen: what they write,
 and the lançamentos they record, edit, exclude or restore. You are never told of what you did
-yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
+yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out, and when a cota reaches 80% and 100%. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
 morning.
 
 - **Turn them on** with "Ativar", above the conversa, or later under your name, in "Notificações". Say
@@ -586,7 +594,7 @@ src/nheww/
   restore.py     putting a copy back         backup_commands.py  the commands about copies
   health.py      what Docker asks to know whether nheww works
   previstos.py   what the fixos make each month expect   confirming.py  what becomes of it
-  fixos.py       what a person does to a fixo
+  fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
   exclusion.py   what a person excludes, and what is erased 30 days later
   deletion.py    a message its writer deletes for everyone     reactions.py  reactions to messages
   credits.py     the warning before the model's credits run out

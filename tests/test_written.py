@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 import httpx
 import pytest
 
+from nheww.cotas import Cotas
 from nheww.models import Inbound
 from tests.helpers import FakeLLM, say, use
 from tests.phones import PASSWORD, Casa
@@ -117,6 +118,27 @@ async def test_what_was_coming_when_a_late_question_was_written_is_still_coming_
 ASK_WHAT = use(("ask_question", {"question": "Foi referente a quê?", "options": ["Diarista", "Jardim"], "entry": {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix"}}))
 CLEANING = use(("record_transaction", {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix", "description": "Faxina", "category": "Diarista"}))
 TALK = '{"kind": "talk"}'
+
+
+async def test_what_the_cotas_say_is_of_the_month_the_question_was_written_in(casa, ana):
+    """The model is told of them as of then, and people see them as of now."""
+    eating = casa.store.find_category("Restaurantes")["id"]
+    Cotas(casa.store).add(10_000, [eating], 1)
+    await deliver(casa, ana, "paguei 45 no almoço no Sabor Mineiro, pix", "a", None, RECORDED, say("-"))
+    casa.now = MORNING
+    look = use(*(("get_figures", asked) for asked in ({"period": NOVEMBER}, {"period": NOVEMBER, "category": "Mercado"}, {"period": DECEMBER})))
+    await deliver(casa, ana, "nheww, quanto ainda dá pra comer fora este mês?", "b", EVENING, look, say("R$ 55,00, Ana."))
+    november, groceries, december = casa.llm.tool_results()
+    assert [(one["spent"], one["left"]) for one in november["cotas"]] == [("45.00", "55.00")]
+    assert "There is no cota for this" in groceries["note"]
+    assert december["state"] == "coming" and "cotas" not in december
+
+    seen = (await ana.get("/api/painel")).json()
+    assert seen["cotas"]["each"][0]["spent"] == seen["cotas_now"]["spent"] == "0,00"
+    # A late purchase is of a month that is over by now: no cota of this one, and nobody is told.
+    await deliver(casa, ana, "paguei 50 no jantar no Café Aurora, pix", "c", EVENING, use(("record_transaction", LUNCH | {"amount": 50, "description": "Jantar", "counterparty": "Café Aurora"})), say("-"))
+    assert (await spent(ana, NOVEMBER), await spent(ana, DECEMBER)) == ("95,00", "0,00")
+    assert Cotas(casa.store).crossed() == []
 
 
 async def test_a_pending_entry_keeps_the_time_it_was_written_whenever_it_is_completed(casa, ana, bruno):

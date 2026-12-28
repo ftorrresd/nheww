@@ -107,6 +107,7 @@ interface Notice {
   body: string;
   place: number | null; // in the conversa
   tag: string | null; // one takes the place of another with the same
+  address?: string | null; // what a tap opens when it is no item of the conversa: "#/painel"
   quiet: boolean; // it only takes the words of that one away
 }
 
@@ -120,13 +121,13 @@ function received(event: PushEvent): Notice {
 
 /** Always one, whatever arrived: an iPhone takes the permission away from an app that is sent
  * something and shows nothing, and Chrome shows words of its own. */
-async function show({ title, body, place, tag, quiet }: Notice) {
+async function show({ title, body, place, address, tag, quiet }: Notice) {
   const more = tag ? { tag, renotify: !quiet, silent: quiet } : {}; // it sounds again: it is news
   await self.registration.showNotification(title, {
     body,
     icon: ICON,
     lang: "pt-BR",
-    data: place,
+    data: address ?? place,
     ...more,
   });
 }
@@ -134,7 +135,8 @@ async function show({ title, body, place, tag, quiet }: Notice) {
 /** Open the conversa at what the notification is about: in the app if it is open, which knows how
  * to get there without losing anything (src/app.tsx). */
 async function open(place: unknown) {
-  const address = typeof place === "number" ? `#/mensagem/${place}` : "#";
+  let address = typeof place === "number" ? `#/mensagem/${place}` : "#";
+  if (typeof place === "string" && place.startsWith("#/")) address = place;
   const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const page = pages.find((one) => one.visibilityState === "visible") ?? pages[0];
   if (!page) {

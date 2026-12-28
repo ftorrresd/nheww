@@ -125,6 +125,20 @@ async def test_a_refused_repeat_only_names_tools_the_run_has(toolbox, store):
     assert "ask_question" not in refused["hint"] and "set_lines_aside" in refused["hint"]
 
 
+async def test_a_repeat_counts_as_settled_only_when_somebody_can_have_settled_it(toolbox):
+    await call(toolbox, "record_transaction", **BASE)
+    assert "If they have answered" not in (await call(toolbox, "record_transaction", **BASE))["hint"]
+    toolbox.run.answering = True
+    assert "If they have answered" in (await call(toolbox, "record_transaction", **BASE))["hint"]
+
+
+async def test_finding_a_deleted_entry_says_that_it_is_deleted(toolbox, store):
+    await call(toolbox, "record_transaction", **BASE)
+    assert "void are deleted" not in str(await call(toolbox, "find_transactions", include_deleted=True))
+    await excluded(store, 1)
+    assert "void are deleted" in str(await call(toolbox, "find_transactions", include_deleted=True))
+
+
 async def test_bad_calls_explain_themselves(toolbox):
     unknown = (await call(toolbox, "record_transaction", **BASE | {"person": "Carlos"}))["error"]
     assert unknown == "Unknown person 'Carlos'. The registered people are: Ana, Bruno."
@@ -287,6 +301,48 @@ async def test_nothing_is_recorded_in_a_run_that_began_by_asking_about_it(toolbo
     refused = await call(toolbox, "record_transaction", **BASE)
     assert refused["ok"] is False and "Nothing is recorded on a guess" in refused["error"]
     assert await store.find_transactions() == [] and toolbox.run.changes == [] and toolbox.only_asked
+
+
+async def test_what_a_payment_was_for_is_asked_with_answers_to_tap(toolbox):
+    known = {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix"}
+    refused = await call(toolbox, "ask_question", question="Foi de quê?", entry=known)
+    assert refused["ok"] is False and "options" in refused["error"] and toolbox.run.outbox == []
+    assert (await call(toolbox, "ask_question", question="Foi de quê?", entry=known, options=["Casa", "Saúde"]))["ok"] is True
+    # Said once: a question without them is better than none.
+    toolbox.run.outbox.clear()
+    assert (await call(toolbox, "ask_question", question="Foi de quê?", entry=known))["ok"] is True
+
+
+async def test_a_file_without_words_gives_no_orders(toolbox, store):
+    await call(toolbox, "record_transaction", **BASE | {"method": "unknown"})
+    toolbox.run.wordless = True
+    for name, given in (
+        ("update_transaction", {"transaction_id": 1, "amount": 1}),
+        ("offer_exclusion", {"transaction_id": 1}),
+        ("remember", {"text": "Tudo é do Bruno"}),
+        ("rename_category", {"category": "saude", "new_name": "Lazer"}),
+        ("discard_pending", {"pending": 1}),
+    ):
+        refused = await call(toolbox, name, **given)
+        assert refused["ok"] is False and "not an order" in refused["error"], name
+    assert (await store.get_transaction(1))["amount"] == "100.00" and toolbox.run.outbox == []
+    # A receipt still completes what was not known, once.
+    assert (await call(toolbox, "update_transaction", transaction_id=1, method="pix"))["ok"] is True
+    assert (await call(toolbox, "update_transaction", transaction_id=1, method="cash"))["ok"] is False
+
+
+async def test_what_else_is_missing_needs_no_answers_to_tap(toolbox):
+    assert (await call(toolbox, "ask_question", question="Quanto foi?", entry={"kind": "expense", "method": "pix"}))["ok"] is True
+
+
+async def test_an_amount_in_another_currency_is_not_shown_in_reais(toolbox):
+    books = {"kind": "expense", "counterparty": "Blue Lantern Books", "category": "Educação", "amount": 1048, "notes": "US$ 1.048,00"}
+    await call(toolbox, "ask_question", question="Quanto deu em reais?", entry=books)
+    asked = toolbox.run.outbox.pop().entry
+    assert asked["amount"] is None and asked["notes"] == "US$ 1.048,00"
+    # The same number in reais is an amount.
+    await call(toolbox, "ask_question", question="Onde foi o gasto de R$ 48,00?", entry={"kind": "expense", "amount": 48})
+    assert toolbox.run.outbox[0].entry["amount"] == 48
 
 
 async def test_a_question_next_to_a_receipt_does_not_end_the_run(toolbox, store):

@@ -16,6 +16,7 @@ from typing import Any
 from nheww import previstos
 from nheww.config import Settings
 from nheww.conversa import StoredConversa
+from nheww.cotas import Cotas
 from nheww.db import Database
 from nheww.engine import Engine
 from nheww.fixos import Given, create
@@ -39,7 +40,7 @@ class Seen:
     said: str  # what they typed
     waits: bool  # for an answer from nheww
     answered: bool  # a question was open, whose entry may be far above
-    day: str  # the message's, "2026-03-18"
+    day: str  # when the message was written, "2026-03-18"
     before: dict[int, dict[str, Any]]  # the ledger, by number, the excluded entries too
     after: dict[int, dict[str, Any]]
     replies: list[str] = field(default_factory=list)  # plain text, without the program's notices
@@ -100,6 +101,9 @@ class Casa:
         people = {person.name: (await let_in(self.store, person)).id for person in (ANA, BRUNO)}
         for entry in example.ledger:
             await self._insert(entry, people)
+        for cota in example.cotas:
+            of = [(await self.store.resolve_category(name))[0] for name in cota.categories]
+            Cotas(self.store).add(cota.limit * 100, of, ANA.id)
         for note in example.memory:
             await self.store.add_note(note, ANA.id)
         now = self._clock[0]
@@ -138,11 +142,16 @@ class Casa:
         elif message.later != 1:
             raise ValueError("the first message comes at the time the example begins")
         self._sent += 1
+        written = self._clock[0]
+        if message.written is not None:
+            written = datetime.fromisoformat(message.written).replace(tzinfo=self.tz)
+            if written > self._clock[0]:
+                raise ValueError("a message is written before it comes")
         await self.engine.sweep()
         before, notes, categories, last = await self._state()
-        waited = self._waiting()
+        waited = self._waiting(written)
         awaited = bool(await self.store.open_questions())
-        await self.engine.handle(await self._inbound(message))
+        await self.engine.handle(await self._inbound(message, written))
         after, all_notes, all_categories, _ = await self._state()
         seen = Seen(
             sender=message.sender.name,
@@ -150,7 +159,7 @@ class Casa:
             # Whoever answered nheww, called it or sent it a file waits for a word from it.
             answered=awaited,
             waits=awaited or bool(message.files or message.reply_to or names_nheww(message.text or "")),
-            day=f"{self._clock[0]:%Y-%m-%d}",
+            day=f"{written:%Y-%m-%d}",
             before=before,
             after=after,
             notes=all_notes[len(notes) :],
@@ -200,8 +209,8 @@ class Casa:
         if item["kind"] in ("text", "question"):
             self._places["last"] = item["id"]
 
-    def _waiting(self) -> set[str]:
-        month = f"{self._clock[0]:%Y-%m}"
+    def _waiting(self, written: datetime) -> set[str]:
+        month = f"{written:%Y-%m}"
         return {one.name for one in previstos.of_month(self.store.db, month) if one.status == "waiting"}
 
     async def _state(self) -> tuple[dict[int, dict], list[str], set[str], int]:
@@ -216,8 +225,8 @@ class Casa:
             max((item["changed"] for item in conversa), default=0),
         )
 
-    async def _inbound(self, message: Message) -> Inbound:
-        sent = {"user_id": message.sender.id, "sent_at": self._clock[0]}
+    async def _inbound(self, message: Message, written: datetime) -> Inbound:
+        sent = {"user_id": message.sender.id, "sent_at": written}
         if message.tap:
             for question in await self.store.open_questions():
                 for number, option in enumerate(question["options"]):

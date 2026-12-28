@@ -19,9 +19,10 @@ of its figures and says apart how much is `coming`.
 
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Literal
@@ -322,9 +323,18 @@ class Money:
         last = date.fromisoformat(str(row["last"])) if row["last"] else today
         return self.months(min(first, _months_on(today, 1 - FEWEST_MONTHS)), max(last, today))
 
-    def behind(self, period: Period, of: str, size: int) -> Listed:
+    def behind(
+        self,
+        period: Period,
+        of: str,
+        size: int,
+        *,
+        within: Collection[int] | None = None,
+        without: Collection[int] | None = None,
+    ) -> Listed:
         """The lançamentos a figure is made of. `of`: "income", "spending", "left", "coming", or a part:
-        "category:3", "person:1", "method:pix", "category:none". Raises NoSuchFigure."""
+        "category:3", "person:1", "method:pix", "category:none". `within`, `without`: only of these
+        categorias, or of all but these (cotas.py). Raises NoSuchFigure."""
         by, _, key = of.partition(":")
         name, only = None, {}
         if by in ("category", "person", "method") and key:
@@ -337,6 +347,13 @@ class Money:
         which, values = _only(only)
         amount = {"income": "received", "left": "received - spent"}.get(of, "spent")
         counted = f"({_COUNTED}){which} {'AND' if which else 'WHERE'} ({amount}) <> 0"
+        for some, among in ((within, "IN"), (without, "NOT IN")):
+            if some is not None:
+                values = [*values, json.dumps(sorted(some))]
+                counted += (
+                    f" AND COALESCE(category, 0) {among}"
+                    f" (SELECT value FROM json_each(?{len(values) + 2}))"
+                )
         first, last = period.first, self._counts_until(period, self._db.today())
         if of == "coming":
             first, last = last + timedelta(days=1), period.last

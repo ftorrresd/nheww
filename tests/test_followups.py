@@ -134,7 +134,7 @@ async def test_the_settled_subjects_of_everyone_are_background(engine, llm, db, 
 
 async def test_a_correction_sent_soon_after_sees_the_entry_the_subject_was_about(engine, llm, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana."))
-    await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
+    await engine.handle(text(10, "@nheww paguei 45 no almoço no sabor mineiro, pix"))
     # Someone else's entry comes in between: "the latest entry" is no longer hers.
     llm.queue(use(("record_transaction", LUNCH | {"amount": 30, "counterparty": "Posto Shell", "category": "Transporte"})), say("✅ Registrei, Bruno."))
     await engine.handle(text(20, "30 de gasolina no posto shell, pix", sender=BRUNO))
@@ -144,7 +144,7 @@ async def test_a_correction_sent_soon_after_sees_the_entry_the_subject_was_about
     await engine.handle(text(11, "foi 54, não 45"))
     shown = background(llm.last_context)
     assert (
-        "[Ana]\n| paguei 45 no almoço no sabor mineiro, pix\n[nheww]\n| ✅ Registrei o almoço, Ana.\n"
+        "[Ana]\n| @nheww paguei 45 no almoço no sabor mineiro, pix\n[nheww]\n| ✅ Registrei o almoço, Ana.\n"
         "entries it recorded or changed, as they are now:\n"
         '  #1 · expense · 45.00 BRL · 2026-12-01 12:30 · "Almoço" · method: pix · category: "Restaurantes" · person: Ana · counterparty: "Sabor Mineiro"\n'
     ) in shown

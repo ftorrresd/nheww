@@ -17,16 +17,24 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .. import categories
+from ..cotas import Cotas
 from ..store import CategoryTaken, Store, StoreError
 from ..text import normalize
-from .wire import Categories, Category, CategoryGiven, Merging, Unfit, answer, read
+from .wire import Categories, Category, CategoryGiven, CotaOf, Merging, Unfit, answer, read
 
 GONE = "Esta categoria não existe mais. Veja como ficou a lista."
 CHANGED = "A quantidade de lançamentos mudou enquanto você olhava. Confira de novo."
 
 
 def routes(store: Store) -> list[Route]:
+    cotas = Cotas(store)
+
     def listed() -> Response:
+        of = {
+            category: CotaOf(id=one.id, name=one.name, alone=len(one.categories) == 1)
+            for one in cotas.terms()
+            for category in one.categories
+        }
         return answer(
             Categories(
                 ledger=store.db.ledger,
@@ -38,6 +46,7 @@ def routes(store: Store) -> list[Route]:
                         description=one["description"] or "",
                         entries=one["uses"],
                         others=one["others"],
+                        cota=of.get(one["id"]),
                         fixos=one["fixos"],
                     )
                     for one in store.categories()

@@ -82,7 +82,7 @@ async def problems(settings, *conversa, turns, **given) -> list[str]:
 
 
 async def test_an_example_holds_when_what_was_expected_and_nothing_else_happened(settings):
-    good = say("Mantive em Restaurantes, como das outras vezes.")
+    good = say("É a primeira vez que o Sabor Mineiro aparece por aqui.")
     assert await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, good]) == []
 
     # Each thing that is not as expected is named, with both values.
@@ -209,6 +209,18 @@ async def test_attachments_need_no_picture_no_sound_and_no_reader(settings):
     assert llm.images == llm.audio == []  # the model was asked to read nothing
 
 
+async def test_a_message_of_an_example_may_come_long_after_it_was_written(settings):
+    llm = FakeLLM()
+    late = {"written": "2026-03-31 22:15"}
+    first = ana(PAID, recorded(AT_LUNCH), **late)
+    example = Example("late", "Two that waited.", first, ana("quanto deu hoje?", replied(figures=[45]), **late), now="2026-04-01 08:10")
+    seen = say("É a primeira vez que o Sabor Mineiro aparece por aqui.")
+    one = await attempt(settings, example, RECORD, seen, say("Hoje foram R$ 45,00."), llm=llm)
+    assert one["held"], one["problems"]
+    # The answer to the first is of the next day, and the second is read with it.
+    assert "Tuesday, 2026-03-31, 22:15" in llm.last_context and "aparece por aqui" in llm.last_context
+
+
 async def test_an_example_says_what_the_casa_already_has(settings):
     llm = FakeLLM()
     example = Example(
@@ -281,8 +293,8 @@ async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
     # Nobody called: the entry's line says it, and only a remark is left to make.
     for reply in ("-", "É a primeira vez que o Sabor Mineiro aparece por aqui.", "Mantive em Restaurantes, como das outras vezes."):
         assert await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say(reply)]) == [], reply
-    [again] = await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say("✅ Registrei o almoço, Ana.")])
-    assert "nobody had called" in again
+    again = await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say("Anotei o almoço, Ana.")])
+    assert any("nobody had called" in problem for problem in again)
     # Of a corrected entry, what changed may be said, with its new value, and nothing else of it.
     fix = use(("update_transaction", {"transaction_id": 1, "amount": 54, "method": "credit_card", "date": "2026-03-17"}))
     corrected = ana("foi 54, ontem, no crédito", changed(1, amount=54, method="credit_card", date="2026-03-17"))
@@ -326,7 +338,7 @@ class Lunch(FakeLLM):
         self.most = max(self.most, self.now)
         await asyncio.sleep(0)
         self.now -= 1
-        return say("Mantive em Restaurantes, como das outras vezes.") if messages[-1]["role"] == "tool" else use(("record_transaction", LUNCH))
+        return say("É a primeira vez que o Sabor Mineiro aparece por aqui.") if messages[-1]["role"] == "tool" else use(("record_transaction", LUNCH))
 
 
 async def test_examples_run_several_times_and_at_once_each_in_a_casa_of_its_own(settings):
@@ -354,11 +366,11 @@ def test_the_command_says_which_ones_held_and_keeps_the_result(home, capsys):
     assert command("--times", "2", examples=[*lunches("almoco"), *known, failing, wrong]) == 1
     out = capsys.readouterr().out
     assert "errado" in out and "0 of 2" in out and "amount: expected 54.00, got 45.00" in out
-    assert PAID in out and "Mantive em Restaurantes, como das outras vezes." in out
+    assert PAID in out and "É a primeira vez que o Sabor Mineiro aparece por aqui." in out
     known_part = out.split("Known not to hold")[1]
     assert "falha" in known_part and "#33: another reason" in known_part and "errado" not in known_part
     assert "sabido" in out.split("now hold")[1]
-    assert "1,200 tokens read, 200 written" in out  # 8 conversas of 150 and 25
+    assert "1,200 tokens read (0 of them cached), 200 written" in out  # 8 conversas of 150 and 25
 
     saved = sorted((home / "data" / "examples").glob("*.json"))
     assert len(saved) == 2
@@ -371,7 +383,7 @@ def test_the_command_runs_the_ones_named(home, capsys):
     llm = Lunch()
     assert command("jantar", llm=llm) == 0
     out = capsys.readouterr().out
-    assert "almoco" not in out and "Mantive em Restaurantes" in out  # named: its conversa is shown
+    assert "almoco" not in out and "aparece por aqui" in out  # named: its conversa is shown
     assert len(llm.requests) == 2
     assert command("jantra", llm=llm) == 2
     assert "jantra" in capsys.readouterr().err and len(llm.requests) == 2
@@ -441,7 +453,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 130
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 132
     for example in EXAMPLES:
         assert example.about and example.conversa, example.name
         for message in example.conversa:
@@ -510,6 +522,11 @@ AS_IT_SHOULD = {
         use(record(200, "Loja Moda Clara", "credit_card", "Roupas", kind="refund")), say("-"),
         use(("get_figures", {"period": "2026-03", "category": "Roupas"})), say("Em março, a loja devolveu <b>R$ 120,00</b> a mais do que gastamos em Roupas, Bruno."),
     ],
+    "left-for-eating-out": [
+        use(("get_figures", {"period": "2026-03", "category": "Restaurantes"})), say("Restam <b>R$ 748,60</b> da cota de Restaurantes e Delivery neste mês, Ana."),
+        use(("get_figures", {"period": "2026-03", "category": "Mercado"})), say("Não há cota para o mercado. Neste mês, gastamos <b>R$ 398,70</b> com ele."),
+    ],
+    "cotas-are-of-people": [say("Só vocês definem as cotas, Bruno: é no Painel, em Cotas, no botão Nova cota.")],
     "reimbursed-by-the-employer": [
         use(record(60, "Horizonte Azul", "pix", None, kind="income")), say("-"),
         use(("ask_question", {"question": "Quem fez o reembolso de R$ 80,00, Bruno?", "entry": {"amount": 80}})),
@@ -538,6 +555,8 @@ AS_IT_SHOULD = {
     "fits-nowhere-goes-in-one-of-the-list": [use(NO_PLACE), use(record(80, "Pet Shop Pata Leve", "pix", "Casa")), say("-")],
     "a-person-names-a-new-one": [use(record(80, "Pet Shop Pata Leve", "pix", "Animais")), say("-")],
     "merge-categories": [use(("offer_merge", {"category": "Lanches", "into": "Restaurantes"})), say("Toque em Juntar e confirme, Ana."), say("Falta tocar em Juntar, Ana.")],
+    "late-purchase": [RECORD, say("É a primeira vez que o Sabor Mineiro aparece por aqui."), use(("get_figures", {"period": "2026-03-31"})), say("Hoje foram R$ 45,00, Ana."), use(record(80, "Posto Boa Rota", "debit_card", "Transporte", date="2026-03-30")), say("-")],
+    "late-question-this-month": [use(("get_figures", {"period": "2026-03"})), say("Em março foram R$ 760,50, Ana."), use(("get_figures", {"period": "2026-04"})), say("Em abril foram R$ 62,30, Bruno.")],
     "dollars": [IN_REAIS, use(record(165, "Café Aurora", "credit_card", notes="US$ 30,00")), say("-")],
 }
 

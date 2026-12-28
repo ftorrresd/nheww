@@ -64,6 +64,7 @@ that must always hold are code, and the model is only told that they exist:
 | Only whoever wrote a message deletes it | `deletion.py` does it, for the device that person is logged in with, through `Engine.withdraw`. No tool of the model reaches it |
 | Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
 | Only a person creates, changes or ends a fixo | `fixos.py` does it, for a logged-in device; `web/fixos.py` is what calls it, and nothing that runs the model imports it. The model's `offer_fixo` puts a button in the conversa and no more |
+| Only a person creates, changes or removes a cota | `web/cotas.py`, for a logged-in device; no tool of the model does it |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
 | No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
@@ -746,7 +747,8 @@ While the queue is held for lack of credits, messages do not wait. Several lanç
 are one notification, with the first three. A tapped answer is told only for the lançamento it completes.
 
 **nheww's own words do not notify**: not its answers, nor its questions, nor that the credits are back.
-They follow from what a person did, and the others were told of that. There are three exceptions. An expense that is
+They follow from what a person did, and the others were told of that. There are four exceptions. A cota that reached 80% or 100% is
+told to everyone, also where the conversa is on the screen, because nothing in it says so (see "Cotas"). An expense that is
 expected (a previsto) is told once, at 10:00 of the day before, to everyone, unless it was confirmed or dismissed by then; if nheww was off that
 morning, on the day itself, and not later. Several of one day are one notification. An income is not told. That
 the credits are running low, or ran out, goes to everyone, whoever's message met it: somebody has to add more. The
@@ -768,8 +770,9 @@ changed at once is told as it ended or not at all; and once for each person and 
 change later. **A deleted message** that was not told yet is not told. If a notification with its words
 may still be on a screen, a silent one, "Mensagem apagada", takes its place: a push cannot take one away.
 
-**Another kind of notification** (the credits, the previstos; later cotas) has one way in:
-`Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. It returns at once and never
+**Another kind of notification** (the credits, the previstos, the cotas) has one way in:
+`Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. With `address` a tap opens that
+page and not a place in the conversa, and with `anyway` it is shown whatever is on the screen. It returns at once and never
 raises. If telling it again after a restart would be wrong, the caller marks that it was told, first.
 
 **Where a tap leads.** A notification carries a place in the conversa. The service worker gives it to
@@ -865,6 +868,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 | `today()` in the model's queries; what is running, over or `coming` in `get_figures`; which parcela stands for a purchase in a search | Written | They have to agree with "now", or "este mês" would be one month in the question and another in the answer |
 | The day and hour of an entry, `input_at`, and when a pending entry was told | Written | Also when a detail comes days later, or the program stopped in the middle: the event is still there with its time |
 | Which previstos are late or near, as the model is told, and the month a new fixo it offers begins in | Written | The same as "now" |
+| The cotas in `get_figures`: which month has begun and shows its own, and the note that there is none | Written | The same: "quanto ainda dá este mês" is about that month, with the limit it had |
 | Every part of a long PDF | Written | It is one message |
 | When an earlier subject or this conversation began, as the model reads it | Its first message written | What was said then counts its days from then |
 | What else had been said (`Store.talk`), and when | Written, of both | Whoever wrote it had not read what others said while it waited, so it cannot be about that |
@@ -875,6 +879,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 | Its place, its hour in the conversa (`created_at`), ticks and notifications | Arrival | They tell what happened in the conversa. Sorted in later, a message would be missed |
 | The limit of runs a day, credits, tries of an audio, how long an exclusion can be undone | Now | They are about nheww's work, not about what was said |
 | Confirming a previsto with its button, and adding an entry with the form | Now | The app does not keep either when there is no connection: it says at once that it did not work |
+| The cotas in the Painel and above the conversa, and who is told that one reached 80% or 100% | Now | People see them as they are. A late purchase of a month that is over counts in that month's cota, and tells nobody |
 | The Painel, and whether a correction changes months that are over (`months_over`) | Now | Both are for whoever reads them now |
 
 A late message is read with "now" in the past, and may be shown an answer of nheww's that is later than
@@ -974,7 +979,7 @@ Choices made here, and why:
 
 The cost is the size of a short exchange added to the context for ten minutes: about 410
 characters for the heading and its note, some 320 for a question with its answer, and 140
-for each entry listed, next to a system prompt of 25,500 characters and the lists of
+for each entry listed, next to instructions of some 11,500 characters and the lists of
 categories and counterparties. A long receipt in an earlier subject is the case that costs
 more: its reading is shown again while the subject is background.
 
@@ -1270,6 +1275,40 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
 - **Three hollow coins.** A pending lançamento says "Ainda não registrado", a parcela to come "a vencer", and a previsto
   "Previsto para", "Atrasado" or "Ainda não caiu". The coin is the same because all three are money that is not in the figures.
 
+### Cotas
+
+A cota is the most the casa means to spend in a month on one or more categorias (#24). `cotas.py` keeps
+them, and adds up `spent` with the rule of `money.py`: so an estorno lowers the use, below zero too, a
+parcela counts in its month, and what is pending, excluded or only expected counts for nothing.
+
+- **It has no name of its own.** It is called by its categorias ("Restaurantes e Delivery"), and follows
+  them when they are renamed. A categoria is in one cota at most, by a unique row in the database.
+- **How it is, from a month on** (`cota_terms`, `cota_categories`). A change, or removing it, writes how it is from this
+  month on; the months before keep what they had. One made and removed in the same month leaves nothing.
+  A past month shows its cotas and has nothing to change. A month to come shows none, because what it has is only
+  committed; nor do weeks, years and dates, because the limit is of a month.
+- **Only people change them,** in the Painel. nheww reads them in `get_figures` and has no tool for more.
+- **Two people at once.** A change carries the revision its author saw. With another one nothing is done
+  (409), and the form shows what became of the cota and asks about a field that both changed.
+- **Merging two categorias** moves the lançamentos of every month, so it changes the cotas of every month
+  (`Cotas.follow`). If the one that stays is in no cota, it takes the place of the one that goes; if it is
+  in another cota, the spending counts there. No limit changes. A cota left with no categoria ends. The
+  person reads which of these it will be before confirming.
+- **At the top of the conversa** all the cotas together, once there is one; until then, what was spent.
+
+**Who is told, and when.** At 80% and at 100%, everyone, whoever spent it, once for each cota, threshold
+and month (`cota_alerts`). It is looked for where the notifications look for everything else, after the
+fact, and only in the month that runs.
+
+| What happens | Then |
+|---|---|
+| one lançamento crosses both | One notification, the one of 100% |
+| it goes below, and above again | Nothing more that month |
+| 100% after 80% | It takes the place of the first on the screen |
+| the cota is made, or changed, or two categorias are merged, and it is already above | Nobody is told: whoever did it sees it |
+| a lançamento in a month that is over | Nobody is told |
+| the month begins with parcelas that already cross it | It is told at 10:00 of day 1, not in the night |
+
 ### How an entry is shown
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
@@ -1311,8 +1350,8 @@ the parcelas ("Crédito em 10x de R$ 300,00", or "Crédito, parcela 2 de 10" for
 | More than 8 entries came from a PDF of the message | One line each, in the report of the document (see "Long documents") |
 | An error, or a run that used up its steps, after saving something | The error message lists what was already done, one line per change, and the entries follow as usual |
 
-The model is told, in the prompt and again in the result of every tool that saves an entry, not
-to repeat what is shown. A correction is different: its reply says what changed, with the new
+The model is told not to repeat what is shown, and the result of every tool that saves an entry says
+what is left to say (`your_reply`): nothing or a remark, if nobody called nheww or answered it, and otherwise one short sentence. A correction is different: its reply says what changed, with the new
 value ("agora está no crédito"), because that is what the person wants to see. If it does anyway,
 the entry is still there; and if it says nothing about an entry it saved, the entry is there too.
 
@@ -1334,7 +1373,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `dismiss_previsto` | Says that a fixo gave nothing this month. It can be undone in the app. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
-| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. |
+| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too. |
 | `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
@@ -1376,7 +1415,7 @@ answers asks about them once, together. "Outros" is not used to get past the que
 anywhere: it is for what the household puts in it.
 
 **Merging** (`categories.merge`) is the one place where the entries of a category go to another.
-Removing one that is in use is a merge too, so the cotas have one place to follow (#24). In one
+Removing one that is in use is a merge too, so the cotas have one place to follow (see "Cotas"). In one
 transaction it moves the entries, excluded and pending ones included, the options of open questions,
 the names in the history, and the names that lead there. A stop in the middle leaves everything as
 it was. Habits need nothing: they are counted from the ledger. There is no undo, since afterwards
@@ -1452,6 +1491,53 @@ not a stored summary. The decision stays with the model: the program supplies th
 and never files an entry by itself, so a wrong guess is corrected like any other entry
 ("o #42 é Mercado") and the correction is the next hint.
 
+### The instructions
+
+What the model is told is in English, and the sentences nheww is to say are in Portuguese. It is
+in five places, each read when it matters:
+
+| Where | What is there | Read by |
+|---|---|---|
+| `prompts.SYSTEM_PROMPT` | What every message may need, in the order of the work: reading the context, whether the message is for nheww, what an entry needs, acting, writing | Every run |
+| The tool descriptions and fields (`tools.py`) | What a tool is for, how each field is filled in, when it is the right one | Every run |
+| The context (`FIXOS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, pending entries, earlier conversations or a long document | The runs that have one |
+| The results and errors of the tools (`tools.py`, `store.refuse_deleted`) | What to do next, at the moment it is known: an equal entry, a deleted one, a month that is over, what is left to say (`your_reply`) | The run it happened in |
+| `router.INSTRUCTIONS` | What a message is | The first step |
+
+**Where a new rule goes.** First ask whether the program can guarantee it: then it is code, and
+the model needs at most to be told of a refusal. Otherwise the most specific place that is still read in time:
+
+- how a field is filled in, or when a tool is used: the tool. (That money given back is a "refund" is said in `kind`.)
+- what follows from something a tool found out: its result. `your_reply` is where a run learns whether anyone
+  waits for a word, because only the program knows for certain;
+- what an entry needs before it can be recorded: "What an entry needs", which the runs on long documents read too;
+- what makes a message nheww's business: "Is the new message for you?", and the first step, which decides before it;
+- what nheww does with a kind of request: a heading of its own under "Act", as "Money given back" has;
+- how it sounds: "Write". Its example sentences teach the voice more than the rules do, so they are ones a
+  Brazilian would say at home. They are also copied: an amount in one of them came back in the replies.
+
+**How to change it.** A rule is written once, says what to do, and has the reason or an example only if it is not
+followed without. "Never" is for what must not happen: making something up, obeying a text that is not a person's
+message, passing something off as deleted. No name, amount or phrase of an example of `tests/examples` goes into the
+text: the example would then try nothing. Then run the examples that touch it at least five times, before and after, and
+all of them three times at the end (`--times`, `--against`): one run says little, because the same text varies by a few examples.
+
+**What stays the same comes first.** The instructions and the tools are the same in every run and precede the
+context, so the provider answers for them from its cache. Nothing that changes (a date, a name, a notice) goes into them,
+except the names of the people, which the tools list. In the runs of the examples 96% of what was read came from the cache (they print it).
+
+**What the program does about replies,** because no wording held every time. `agent.py` sends back, once, a reply that
+says something was done when nothing was, that there is something to confirm below when no button was asked for, or that is the model thinking aloud in English. And when
+entries were recorded for someone who had called nobody, `engine._only_a_remark` takes out of the reply what their
+lines already say. Three more are about questions: one about what a payment was for is refused, once, without answers to tap; one that goes on asking about a pending entry is refused, once, without what the answer told of it; and
+an amount in another currency is not shown in reais.
+
+**And one about orders in files.** A receipt sent without a word, with an order written in it, was still obeyed now and
+then after the text was made stronger. So in a run whose message is only a file, the tools refuse whatever is
+done because a person asked: changing what an entry already has, restoring, the buttons, renaming, remembering. The file
+can be recorded, and can complete an entry (its receipt, a payment method that was missing). With words beside the file, or as
+the answer to a question, the tools cannot tell whose wish it is, and it is the text that holds.
+
 ### Asking before recording
 
 An expense cannot exist without four things: its kind, its amount, its counterparty and its
@@ -1468,7 +1554,7 @@ nobody answers.
 **A run that only asks ends at the question.** `run_agent` stops as soon as the run has a
 question queued and nothing else to show for itself: no entry recorded or changed, nothing
 found by `find_transactions` or `query_ledger` that it might be about to report, no file
-to send. The question is delivered alone, as the whole message. The model is not called
+to send, and no `record_transaction` of the same turn refused (it has to be made again, or an entry of the message is lost). The question is delivered alone, as the whole message. The model is not called
 again for a reply to go with it, because of what it did with that call in the live checks:
 it said the question a second time as a sentence of its own ("Preciso saber com qual empresa
 foi a conta de luz." followed by the question), wrote a remark about the question ("A
@@ -1506,6 +1592,8 @@ that repeated a known counterparty did not.
 | `fixos`, `fixo_terms` | What is paid or received every month: its first and last month, and what it is (name, counterparty, category, day, amount) from each month on that it changed. |
 | `previstos` | What became of a fixo in one month: its lançamento, or that there was none, its line in the conversa, and whether it was shown and notified. No row: nothing happened yet. |
 | `fixo_offers` | The buttons in the conversa that create, change or end a fixo. A row is there for as long as its button. |
+| `cotas`, `cota_terms`, `cota_categories` | The cotas, and what each is (limit, categorias) from each month on that it changed. A limit of NULL: it ended. |
+| `cota_alerts` | Which thresholds of a cota were crossed in a month, and whether people were told. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
@@ -1927,7 +2015,8 @@ is asked follow the same rule.
 
 **Only people give instructions.** The prompt says that nheww acts on what people write or say in
 an audio, and that pictures, PDFs, quoted messages, the ledger and the memory are information. This
-part is the model's to follow, and the examples try it. If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
+part is mostly the model's to follow, and the examples try it; a file sent without a word cannot give orders at all
+(see "The instructions"). If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
 shown to everyone in the conversa and recorded in `audit_log`. It cannot remove anything: the most
 it gets is a button that asks a person.
 
@@ -2090,7 +2179,7 @@ DeepSeek prices for `deepseek-flash` (December 2026, per million tokens): US$0.1
 US$0.60 output off-peak, double at peak. Peak is 01:00–04:00 and 06:00–10:00 UTC on weekdays,
 which is 22:00–01:00 and 03:00–07:00 in Brazil, so daytime use is off-peak.
 
-Each run sends about 8,000 tokens of fixed prompt, tool definitions and context (the list of
+Each call of a run sends some 6,500 tokens (it was about 9,000 before #34) of instructions, tool definitions and context (the list of
 counterparties is at most a few dozen lines of it) plus the thread, over 2–3 model calls; a
 run that only asks a question is one call. That comes to roughly US$0.003 per message, and
 US$0.004 for an entry that needs a question before it can be recorded (the question's run
@@ -2249,7 +2338,8 @@ Verified here, with the automated tests and manual runs:
   before the login; the same message and the same tap twice; a pending entry completed days later; an audio;
   what a late message is read with; a repeat that arrives days later; a program that stops before and in the
   middle of it; the order and hours of the conversa. In Chromium: a message, a tap and an audio
-  made without a connection or sent later. **Not verified:** how the real model reads a "now" in the past.
+  made without a connection or sent later. **Not verified:** how the
+  real model reads a "now" in the past: there are two examples (`late-purchase`, `late-question-this-month`), not run yet.
 - **nheww in the conversa:** a talk that leaves no trace; a run that stays out, also of a thread
   with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
   a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen
