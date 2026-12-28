@@ -82,7 +82,7 @@ async def problems(settings, *conversa, turns, **given) -> list[str]:
 
 
 async def test_an_example_holds_when_what_was_expected_and_nothing_else_happened(settings):
-    good = say("Mantive em Restaurantes, como das outras vezes.")
+    good = say("É a primeira vez que o Sabor Mineiro aparece por aqui.")
     assert await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, good]) == []
 
     # Each thing that is not as expected is named, with both values.
@@ -281,8 +281,8 @@ async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
     # Nobody called: the entry's line says it, and only a remark is left to make.
     for reply in ("-", "É a primeira vez que o Sabor Mineiro aparece por aqui.", "Mantive em Restaurantes, como das outras vezes."):
         assert await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say(reply)]) == [], reply
-    [again] = await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say("✅ Registrei o almoço, Ana.")])
-    assert "nobody had called" in again
+    again = await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say("Anotei o almoço, Ana.")])
+    assert any("nobody had called" in problem for problem in again)
     # Of a corrected entry, what changed may be said, with its new value, and nothing else of it.
     fix = use(("update_transaction", {"transaction_id": 1, "amount": 54, "method": "credit_card", "date": "2026-03-17"}))
     corrected = ana("foi 54, ontem, no crédito", changed(1, amount=54, method="credit_card", date="2026-03-17"))
@@ -326,7 +326,7 @@ class Lunch(FakeLLM):
         self.most = max(self.most, self.now)
         await asyncio.sleep(0)
         self.now -= 1
-        return say("Mantive em Restaurantes, como das outras vezes.") if messages[-1]["role"] == "tool" else use(("record_transaction", LUNCH))
+        return say("É a primeira vez que o Sabor Mineiro aparece por aqui.") if messages[-1]["role"] == "tool" else use(("record_transaction", LUNCH))
 
 
 async def test_examples_run_several_times_and_at_once_each_in_a_casa_of_its_own(settings):
@@ -354,11 +354,11 @@ def test_the_command_says_which_ones_held_and_keeps_the_result(home, capsys):
     assert command("--times", "2", examples=[*lunches("almoco"), *known, failing, wrong]) == 1
     out = capsys.readouterr().out
     assert "errado" in out and "0 of 2" in out and "amount: expected 54.00, got 45.00" in out
-    assert PAID in out and "Mantive em Restaurantes, como das outras vezes." in out
+    assert PAID in out and "É a primeira vez que o Sabor Mineiro aparece por aqui." in out
     known_part = out.split("Known not to hold")[1]
     assert "falha" in known_part and "#33: another reason" in known_part and "errado" not in known_part
     assert "sabido" in out.split("now hold")[1]
-    assert "1,200 tokens read, 200 written" in out  # 8 conversas of 150 and 25
+    assert "1,200 tokens read (0 of them cached), 200 written" in out  # 8 conversas of 150 and 25
 
     saved = sorted((home / "data" / "examples").glob("*.json"))
     assert len(saved) == 2
@@ -371,7 +371,7 @@ def test_the_command_runs_the_ones_named(home, capsys):
     llm = Lunch()
     assert command("jantar", llm=llm) == 0
     out = capsys.readouterr().out
-    assert "almoco" not in out and "Mantive em Restaurantes" in out  # named: its conversa is shown
+    assert "almoco" not in out and "aparece por aqui" in out  # named: its conversa is shown
     assert len(llm.requests) == 2
     assert command("jantra", llm=llm) == 2
     assert "jantra" in capsys.readouterr().err and len(llm.requests) == 2

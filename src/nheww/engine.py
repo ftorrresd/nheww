@@ -37,8 +37,9 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import re
 import time
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -65,10 +66,10 @@ from .llm import LLM, OutOfCredits
 from .models import Change, Inbound, OutExclusion, OutFile, OutMerge, OutQuestion, User
 from .pending import listed, may_settle
 from .perception import NOT_HEARD, NOT_TRANSCRIBED, PerceptionError, Reading, hear, perceive
-from .prompts import SYSTEM_PROMPT, build_context, said_by_people
+from .prompts import DOCUMENT_PROMPT, SYSTEM_PROMPT, build_context, said_by_people
 from .router import TALK, Router
 from .store import Queued, Store, TooLate
-from .text import to_html
+from .text import METHOD_NAMES, to_html
 from .tools import RunState, Toolbox, entry_change
 
 log = logging.getLogger(__name__)
@@ -136,6 +137,26 @@ def thread_expired(until: str, recorded: bool = True) -> str:
         f"⚠️ Não recebi resposta até {until} e nenhum lançamento foi registrado. "
         "Quando puder, envie a mensagem novamente."
     )
+
+
+def _only_a_remark(text: str, entries: Iterable[Mapping[str, Any]]) -> str:
+    """The reply to a message nobody waits for an answer to, when entries were recorded and nothing
+    else was done. Their lines say it all, so "✅ Registrei o almoço." goes, and so does a sentence that
+    tells the number, the category or the payment method again. Any other remark stays."""
+    told = []
+    for entry in entries:
+        told += [rf"#\s?{entry['id']}\b", rf"\blançamento {entry['id']}\b"]
+        if entry["category"]:
+            told.append(rf"\b(?:em|categoria)\s+{re.escape(html.escape(entry['category']))}\b")
+        if method := METHOD_NAMES.get(entry["method"]):
+            told.append(rf"\b(?:no|na|em|por|via|com)\s+(?:cartão de\s+)?{re.escape(method)}\b")
+    again = re.compile("|".join(told) or r"(?!)", re.IGNORECASE)
+    paragraphs = []
+    for paragraph in text.split("\n\n"):
+        sentences = re.split(r"(?<=\.)\s+", paragraph.strip())
+        kept = [one for one in sentences if not one.startswith("✅") and not again.search(one)]
+        paragraphs.append(" ".join(kept))
+    return "\n\n".join(filter(None, paragraphs))
 
 
 # An answer without words, as people are told of it: "Ana respondeu: com uma foto".
@@ -816,7 +837,7 @@ class Engine:
         attempt = await self.held()
         result = await run_agent(
             self.llm,
-            SYSTEM_PROMPT + INSTRUCTIONS,
+            DOCUMENT_PROMPT + INSTRUCTIONS,
             context,
             toolbox,
             max_steps=self.settings.max_steps,
@@ -901,6 +922,8 @@ class Engine:
         moment = (ev.sent_at or job["received_at"]).astimezone(self.settings.tz)
         run = RunState(
             thread_id=thread_id, user=user, input_at=moment, called=called, before=list(before),
+            awaited=not tapped and (called or job["route"] == "continuation"),
+            answering=tapped or job["route"] == "continuation",
             message_id=job["message_id"], target=target,
         )  # fmt: skip
         toolbox = Toolbox(self.store, self.settings, run, users)
@@ -1040,6 +1063,8 @@ class Engine:
         entries += [entry | {"done": "registrado"} for entry in run.before]
         entries += run.entries.values()
         text = to_html(result.text)
+        if not run.awaited and not run.outbox and all(c.done == "registrado" for c in run.changes):
+            text = _only_a_remark(text, run.entries.values()) if run.changes else text
         if result.exhausted:
             text = _with_changes(MSG_EMPTY, run.changes)
         elif not text and in_parts and not result.asked:

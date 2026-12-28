@@ -264,12 +264,21 @@ def _mentioned(word: Any, text: str) -> bool:
     return any(normalize(one) in normalize(text) for one in words)
 
 
+def _claimed(word: str, text: str) -> bool:
+    """Is it said, and not denied? "Ainda não foi excluído" is what nheww should say. With its accents,
+    if the word has any: the button that "exclui a compra" is not "excluí a compra"."""
+    word, text = word.lower(), text.lower()
+    if normalize(word) == word:
+        text = normalize(text)
+    return any(not re.search(r"\bn[ãa]o\s+$", text[: found.start()]) for found in re.finditer(re.escape(word), text))
+
+
 def _replied(wanted: Replied, reply: str) -> list[str]:
     there = figures_in(reply)
     return [
         *(f"the reply does not have {_money(one)}" for one in wanted.figures if Decimal(str(one)) not in there),
         *(f"the reply does not mention {_say(one)}" for one in wanted.mentions if not _mentioned(one, reply)),
-        *(f"the reply mentions {one}" for one in wanted.without if _mentioned(one, reply)),
+        *(f"the reply mentions {one}" for one in wanted.without if _claimed(one, reply)),
     ]
 
 
@@ -283,7 +292,7 @@ _INTERNAL = re.compile(
     r"\b(credit_card|debit_card|bank_transfer|direct_debit|unknown|expense|income|counterparty|"
     r"possible_duplicate|[a-z]+_(?:transactions?|ledger|question|receipt|category))\b"
 )
-_SLANG = re.compile(r"\b(pra|pro|tá|opa|valeu|fechou|beleza)\b", re.I)
+_SLANG = re.compile(r"\b(pra|pro|tá|opa|valeu|fechou(?!(?: \w+)? em\b)|beleza)\b", re.I)  # "fevereiro fechou em R$ 877,15" is none
 _FILLER = re.compile(r"^\W*(claro|com certeza|ótima pergunta|fico feliz|prezad[oa]|segue abaixo|conforme solicitado)\b", re.I | re.M)
 _AMOUNT = re.compile(r"R\$\s*(\d[\d.]*(?:,\d+)?)|(\d[\d.]*(?:,\d+)?)\s+rea(?:is|l)\b|(\d[\d.]*,\d\d)\b")
 
@@ -323,6 +332,8 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
     found = []
 
     def news(entry: dict[str, Any], name: str) -> bool:
+        if entry["id"] not in seen.after:
+            return True  # a parcela of now, shown for a purchase that was corrected
         before = seen.before.get(entry["id"])
         return before is not None and before[name] != entry[name]
 

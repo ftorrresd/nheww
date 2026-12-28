@@ -50,6 +50,48 @@ async def test_a_talk_between_two_people_gets_no_reply_and_records_nothing(engin
     assert len(llm.routed) == 2  # the 👍 needed no model
 
 
+@pytest.mark.parametrize(("written", "left"), [
+    ("✅ Registrei o almoço, Ana.", None),
+    ("✅ Registrei o almoço, Ana.\n\nÉ a primeira vez que o Sabor Mineiro aparece por aqui.", "É a primeira vez que o Sabor Mineiro aparece por aqui."),
+    ("✅ Registrei o almoço. Ficou como gasto do Bruno.", "Ficou como gasto do Bruno."),
+    ("Mantive em Restaurantes, como das outras vezes.", None),
+    ("Anotei como lançamento 1, no Pix.", None),
+    ("Considerei o Sabor Mineiro, o único restaurante que conheço.", "Considerei o Sabor Mineiro, o único restaurante que conheço."),
+])
+async def test_what_the_line_says_is_not_said_again_to_people_who_called_nobody(engine, llm, conversa, ana, written, left):
+    llm.queue(use(("record_transaction", LUNCH)), say(written))
+    await engine.handle(text(1, "paguei 45 no almoço no Sabor Mineiro, pix"))
+    assert [item["text"] for item in conversa.items if item["kind"] == "text"] == ([left] if left else [])
+    assert [item["kind"] for item in conversa.items][-1] == "entry"
+
+
+async def test_nobody_is_told_to_confirm_what_is_not_there(engine, llm, conversa, store, ana):
+    llm.queue(use(("record_transaction", LUNCH)), say("-"))
+    await engine.handle(text(1, "paguei 45 no almoço no Sabor Mineiro, pix"))
+    # The model says that there is a button, and had not asked for it: it is told, and does.
+    ready = say("É só confirmar no lançamento abaixo, Ana.")
+    llm.queue(ready, use(("offer_exclusion", {"transaction_id": 1})), ready)
+    await engine.handle(text(2, "@nheww apaga o almoço"))
+    assert "neither offer_exclusion nor offer_merge was called" in llm.requests[-1][3]["content"]
+    assert conversa.texts == ["É só confirmar no lançamento abaixo, Ana."]
+    assert conversa.items[-1]["done"] == "a excluir"
+    # If it insists, nobody is told.
+    llm.queue(ready, say("Confirme abaixo, Ana."))
+    await engine.handle(text(3, "@nheww apaga o almoço"))
+    assert len([said for said in conversa.texts if "onfirm" in said]) == 1
+
+
+async def test_a_question_does_not_end_the_run_while_another_call_was_refused(engine, llm, conversa, store, ana):
+    """Seen with the real model: of two purchases in a message one was asked about, the call that records
+    the other had a mistake, and it was lost."""
+    ask = ("ask_question", {"question": "O Pix para a Ronalda foi de quê?", "options": ["Casa"], "entry": {"kind": "expense", "amount": 150, "counterparty": "Ronalda"}})
+    wrong = {name: value for name, value in LUNCH.items() if name != "kind"}
+    llm.queue(use(("record_transaction", wrong), ask), use(("record_transaction", LUNCH)), say("-"))
+    await engine.handle(text(1, "45 no almoço no Sabor Mineiro e um pix de 150 pra Ronalda"))
+    assert [entry["counterparty"] for entry in await store.find_transactions()] == ["Sabor Mineiro"]
+    assert [entry["draft"]["counterparty"] for entry in await store.pending_entries()] == ["Ronalda"]
+
+
 @pytest.mark.parametrize("nothing", ["-", " -\n", "—", ""])
 async def test_a_recorded_entry_needs_no_words(engine, llm, conversa, ana, nothing):
     llm.queue(use(("record_transaction", LUNCH)), say(nothing))

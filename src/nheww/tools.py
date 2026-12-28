@@ -106,9 +106,10 @@ class _Divided(_Args):
     )
     amount_is: AmountIs | None = Field(
         None,
-        description="Only with installments: what `amount` is, as it was said. total = the whole "
-        'purchase ("3.000 em 10x"); each = one installment ("10x de 300"); left = all that is still '
-        "to be paid, with installments_left. Empty = total. Never multiply or divide it yourself.",
+        description="Only with installments: what the number they said is. The system multiplies and "
+        'divides, so pass it in `amount` as it is: "3.000 em 10x" is amount 3000, total (or empty); '
+        '"10x de 300" is amount 300, each. left = all that is still to be paid, with '
+        "installments_left.",
     )
     installment: int | None = Field(
         None,
@@ -137,50 +138,50 @@ _SAID_OF_PARCELAS = tuple(_Divided.model_fields)
 
 
 class RecordTransaction(_Divided):
-    """Records an entry (expense, income or transfer) in the household ledger. Returns the \
-saved entry with its number, or possible_duplicate (nothing saved) when an equal one already \
-exists."""
+    """Records one entry in the household ledger. A purchase in installments is one call: the system \
+makes an entry of each month. Returns the entry with its number, or possible_duplicate (nothing \
+saved) when there is an equal one."""
 
     kind: Kind = Field(
-        description="expense = spending; income = money received; transfer = money that only "
-        "changed place."
+        description="expense = money left the household, also a Pix to anyone outside it; income = "
+        "money came in; transfer = it only changed place: from one person of the household to "
+        "another, between accounts of theirs, paying the credit card bill, into or out of an "
+        "investment."
     )
     amount: Amount
     date: dt.date | None = Field(
         None,
-        description="The day it happened, YYYY-MM-DD, when the receipt or the message says. "
+        description="The day it happened, YYYY-MM-DD, when the receipt or the message says it. "
         "Empty = the day the message was sent.",
     )
     time: dt.time | None = Field(
         None,
         description="The time of day it happened, HH:MM (24h), only when the receipt or the "
-        "message says. Empty = the time the message was sent. Never guess it.",
+        "message says it. Empty = the time the message was sent.",
     )
     description: str = Field(
         min_length=1,
         max_length=MAX_DESCRIPTION,
-        description="Short and recognizable, in Portuguese.",
+        description="What it was, short and recognizable, in Portuguese.",
     )
     counterparty: str = Field(
         min_length=1,
         max_length=MAX_COUNTERPARTY,
-        description="The shop, company or person that was paid, or that paid: its short "
-        "everyday name. For a known counterparty, its name exactly as listed. If it is not "
-        "known and cannot be inferred, do not call this tool: ask the person first.",
+        description="The shop, company or person that was paid, or that paid, by its short "
+        'everyday name, as people say it ("iFood", not "IFOOD.COM AGENCIA DE RESTAURANTES ONLINE S.A."); for a '
+        "transfer, where the money went: the card, the bank, the investment, the other person.",
     )
     category: str | None = Field(
         None,
         min_length=1,
         max_length=MAX_CATEGORY,
-        description="A category of the list, by its name. An expense always has one: if none fits, "
-        "or it cannot be inferred, ask the person first. For income or a transfer, empty when "
-        "none fits. A name that is not on the list is taken only when a person chose it.",
+        description="Its name on the list, or a new one that a person chose. Required for an "
+        "expense.",
     )
     category_description: str | None = Field(
         None,
         max_length=MAX_CATEGORY_DESCRIPTION,
-        description="What belongs in it, in one line, in Portuguese; only with a new category that "
-        "a person chose.",
+        description="With a new category: what belongs in it, in one line, in Portuguese.",
     )
     method: Method = Field("unknown", description="Payment method; unknown if it cannot be told.")
     person: str | None = Field(
@@ -189,10 +190,11 @@ exists."""
     notes: str | None = Field(
         None,
         max_length=500,
-        description="Anything worth keeping that has no field of its own, in Portuguese.",
+        description="What they said that is worth keeping and has no field of its own, in "
+        "Portuguese: what it was for, who was there, who pays it back.",
     )
     receipt: int | None = Field(
-        None, description="Number of the attachment (#) that documents this entry."
+        None, description="Number of the attachment (#) this entry was read from."
     )
     lines: Lines | None = Field(
         None,
@@ -201,14 +203,13 @@ exists."""
         "receipt is the attachment number of that PDF.",
     )
     allow_duplicate: bool = Field(
-        False, description="true only after confirming it is not a repeat."
+        False, description="Only after possible_duplicate, when it is another one."
     )
     pending: Pending | None = Field(
         None,
-        description="The number of the pending entry that this one is, now that nothing is missing "
-        "(3 for P3). Leave date, time and person empty then, unless they were said: they are the "
-        "pending entry's own. 0 = it is none of the pending entries, however much it looks like "
-        "one.",
+        description="The number of the pending entry that this one is (3 for P3). It keeps its own "
+        "date, time and person: pass those only when the answer says otherwise. 0 = it is none of "
+        "them, however much it looks like one.",
     )
 
 
@@ -225,7 +226,7 @@ class UpdateTransaction(_Args):
         None,
         min_length=1,
         max_length=MAX_CATEGORY,
-        description="A category of the list, or a new one that a person chose.",
+        description="Its name on the list, or a new one that a person chose.",
     )
     category_description: str | None = Field(
         None, max_length=MAX_CATEGORY_DESCRIPTION, description="Only with a new category."
@@ -246,7 +247,10 @@ class UpdateTransaction(_Args):
         "divided again.",
     )
     notes: str | None = Field(
-        None, max_length=500, description='Replaces the notes of the entry; "" removes them.'
+        None,
+        max_length=500,
+        description="Replaces the notes: to add to them, pass the old text with what is new. "
+        '"" removes them.',
     )
     receipt: int | None = None
     whole: bool | None = Field(
@@ -267,28 +271,29 @@ class UpdateTransaction(_Args):
 
 
 class RestoreTransaction(_Args):
-    """Restores a deleted entry, with the installments that were deleted together with it."""
+    """Restores an entry deleted in the last 30 days, with the installments that were deleted \
+together with it: when a person asked for it back, or agreed when you asked."""
 
     transaction_id: int
 
 
 class OfferExclusion(_Args):
-    """Shows an entry in the chat with an "Excluir" button, when the person asked to delete it. \
-It deletes nothing: only a person can, by pressing the button and confirming. One call for each \
-entry."""
+    """Shows an entry in the chat with the button that deletes it, when a person asked for that. Look \
+up first what fits. Up to five entries: one call for each, in the same turn, and they choose. More \
+than five: offer none, and say how many there are and that each is deleted by opening it in the \
+app. None: say so."""
 
     transaction_id: int
     whole: bool = Field(
         False,
         description="true when they want a whole purchase in installments gone. Otherwise the "
-        "button lets them choose between that installment and the purchase.",
+        "button lets them choose.",
     )
 
 
 class FindTransactions(_Args):
     """Looks up entries (most recent first) to check or correct. A purchase in installments is \
-listed once, by the installment of now: for the one of another month, give the dates of that month. \
-For sums and reports use get_figures or query_ledger."""
+listed once, by the installment of now: for the one of another month, give the dates of that month."""
 
     text: str | None = Field(
         None, description="Part of the description, of the merchant's name or of the notes."
@@ -315,9 +320,9 @@ def _period(value: Any) -> Any:
 
 class GetFigures(_Args):
     """What was spent, what came in and what is left in a period, with the spending by category, \
-by person and by payment method, and month by month when the period is of several whole months. \
-These are the figures the app itself shows, so an answer about any of them comes from here. Call \
-it once for each period to compare. Transfers and deleted entries are in none of them."""
+by person and by payment method, and month by month when it has several whole months. The app shows \
+these same figures, so whatever is among them comes from here. Call it once for each period to \
+compare. Transfers and deleted entries are in none of them."""
 
     period: Annotated[Period, BeforeValidator(_period), WithJsonSchema({"type": "string"})] = Field(
         description='The month "2026-03", the year "2026", the week (Sunday to Saturday) with a '
@@ -339,71 +344,72 @@ class QueryLedger(_Args):
     sql: str = Field(description="A single SELECT (or WITH ... SELECT) in SQLite SQL.")
 
 
+def _unexplained(schema: dict[str, Any]) -> None:
+    for field_schema in schema["properties"].values():
+        field_schema.pop("description", None)
+    schema["properties"]["amount"]["description"] = "In reais. Not one in another currency."
+
+
 class EntrySoFar(_Divided):
-    """What is already known of an entry that cannot be recorded yet. Leave out what is not \
-known."""
+    """What is already known of an entry that cannot be recorded yet. The fields are those of \
+record_transaction; leave out what is not known."""
+
+    # What a field is, is said once, in record_transaction.
+    model_config = ConfigDict(json_schema_extra=_unexplained)
 
     kind: Kind | None = None
     amount: Amount | None = None
-    description: str | None = Field(
-        None, max_length=200, description="What it was, short, in Portuguese, when that was said."
-    )
-    date: dt.date | None = Field(
-        None, description="The day it happened, YYYY-MM-DD, only when it is not the message's."
-    )
-    time: dt.time | None = Field(None, description="HH:MM (24h), only when it was said.")
-    person: str | None = Field(
-        None, description="Who paid or received, only when it is not whoever sent the message."
-    )
-    counterparty: str | None = Field(
-        None, max_length=MAX_COUNTERPARTY, description="Who was paid, or who paid."
-    )
+    description: str | None = Field(None, max_length=200)
+    date: dt.date | None = None
+    time: dt.time | None = None
+    person: str | None = None
+    counterparty: str | None = Field(None, max_length=MAX_COUNTERPARTY)
     category: str | None = Field(None, max_length=MAX_CATEGORY)
     method: Method | None = None
+    notes: str | None = Field(None, max_length=500)
 
 
 class AskQuestion(_Args):
-    """Asks a question, which anyone of the household may answer, and keeps this conversation open \
-for the answer. It is the only way to wait for an answer: without it the conversation closes when \
-your turn ends. At most one question per turn, but for a message with several entries that cannot \
-be recorded yet: then one for each of them, all in the same turn. If it is the only thing you do in a turn (nothing recorded, changed or \
-found in the ledger), calling it ends the turn at once and the question is the only message \
-the person gets: put in it everything they need to answer."""
+    """Asks a question that anyone of the household may answer, as a message of its own, and keeps \
+this conversation open for the answer. Without it the conversation closes when your turn ends. One \
+question a turn, or one for each entry that cannot be recorded yet. It has to be understood by \
+itself: often it is all they get."""
 
     question: str = Field(min_length=1, max_length=500, description="In Portuguese.")
     options: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
         default_factory=list,
         max_length=8,
-        description="Possible answers, in Portuguese; they become buttons. The app adds a button "
-        "for any other answer by itself.",
+        description="Likely answers, in Portuguese, to be tapped: the easiest way to answer. Leave "
+        "them out only when you can think of none, as with an amount. The app itself adds one for "
+        "any other answer.",
     )
     new_category: str | None = Field(
         None,
         min_length=1,
         max_length=MAX_CATEGORY,
         description="When no category of the list fits: a short name for a new one, in Portuguese. "
-        "The system adds the button that creates it after your options, which are the closest "
-        "categories of the list.",
+        "The system adds the option that creates it after yours.",
     )
     transaction_id: int | None = Field(
         None, description="The recorded entry the question is about."
     )
     entry: EntrySoFar | None = Field(
         None,
-        description="Whenever the question is about an entry you cannot record yet (who was "
-        "paid, what it was for or the amount is missing): what you already know of it. It "
-        "becomes a pending entry, which waits for as long as it takes.",
+        description="Always, when the question is about an entry that is not recorded: all that is "
+        "known of it, however little (kind expense and method debit_card for "
+        '"passei no debito"). It becomes a '
+        "pending entry, which waits for the answer. What you leave out is lost.",
     )
     pending: Pending | None = Field(
         None,
-        description="The number of the pending entry the question is about (3 for P3), to ask "
-        "again about it. Pass in entry only what the person corrected of it.",
+        description="The number of the pending entry the question is about (3 for P3), when there is "
+        "one already. Then `entry` has what the new message adds to it or corrects.",
     )
 
 
 class DiscardPending(_Args):
-    """Gives up a pending entry, when a person says to leave it, that it did not happen, or that it \
-is one the ledger already has. Nothing of it was recorded, so nothing is deleted."""
+    """Gives up a pending entry: a person says to leave it, that it did not happen, or that the \
+ledger already has it."""
 
     pending: Pending = Field(description="Its number (3 for P3).")
 
@@ -446,24 +452,23 @@ class RenameCategory(_Args):
 
 class OfferMerge(_Args):
     """Shows in the chat the button that merges two categories, when a person asked for it: all the \
-entries of one go to the other, and it leaves the list. It merges nothing: only a person can, by \
-pressing the button and confirming."""
+entries of one go to the other, and it leaves the list."""
 
-    category: str = Field(description="The one that leaves the list.")
+    category: str = Field(
+        description="The one that leaves the list: the one with fewer entries, unless they said."
+    )
     into: str = Field(description="The one that stays, with the entries of both.")
 
 
 class Remember(_Args):
-    """Stores in memory a lasting fact or preference that a person asked you to remember, or gave \
-as lasting in answer to a question of yours."""
+    """Keeps a lasting fact or preference that saves questions later ("a Netflix e no credito da \
+Ana"), only when a person asks you to remember it or says, answering you, that it holds from now on."""
 
     text: str = Field(min_length=1, max_length=300, description="In Portuguese.")
 
 
 class StayQuiet(_Args):
-    """Leaves the new message alone: no reply, nothing recorded, and nobody sees that you read it. \
-Call it, and nothing else, when the message is people talking to each other and there is nothing \
-to record or to ask about it. Refused when they called you."""
+    """Leaves the new message alone: no reply, nothing recorded, and nobody sees that you read it."""
 
 
 @dataclass
@@ -493,6 +498,11 @@ class RunState:
     asked_first: bool = False
     # They called nheww by its name or replied to it: the message gets an answer, whatever it is.
     called: bool = True
+    # Does somebody wait for a word of nheww's: did they call it, or answer it other than by a tap?
+    # The line of an entry it recorded is enough for everyone else.
+    awaited: bool = True
+    answering: bool = False  # the message goes on from a question, which it may have answered
+    told_to_offer: bool = False  # it was told once that a question lacks options
     quiet: bool = False  # the run left the message alone (StayQuiet)
     # What an earlier attempt at this message recorded before the program stopped. Each of them
     # stands for one entry that this run would record again.
@@ -567,38 +577,44 @@ MAX_OFFERS = 5
 # How the button that creates a category is written, after the options of the question.
 CREATE = "Criar a categoria {}"
 
-# Said to the model with every entry it saves, at the moment it is about to write its reply.
-SHOWN = (
-    "The system shows this entry in the chat as a line of its own, with who was paid or who paid, "
-    "the amount, the date, the category, the payment method and the number. That line is the "
-    'confirmation. Unless the new message calls or answers you, reply with "-", or with a remark on what the '
-    "line cannot say and nothing else. Never write those values."
+# Said to the model with what it saves, at the moment it is about to write its reply. Only the program
+# knows for certain whether anybody waits for one.
+RECORDED = (
+    'One short sentence with "✅" that only says what it was: "✅ Registrei o almoço, Ana.". Leave out '
+    "what they have just told you: the entry's line in the chat has the amount, the installments, the "
+    "category and all the rest."
 )
-# With one that was pending until now.
-SETTLED = (
-    "The line of the pending entry shows it as recorded now, in the place where it waited, with "
-    'all its values. If the new message is a tap, reply with "-". Otherwise say in one short '
-    "sentence what you recorded, without those values."
+RECORDED_UNASKED = (
+    'Nobody waits for one, and the entry\'s line in the chat has everything, the category too: "-". '
+    "Only if you assumed who was paid or who paid, or something is unusual, that remark alone."
 )
-# And with one it corrects: what changed is what the person wants to read.
 CORRECTED = (
-    "The system shows this entry in the chat, under your reply, as it is now. Say what changed, "
-    "with the new value, and nothing else that the entry has."
+    'One short sentence with "✅" that says which entry, by what it was and not by its amount ("o '
+    'almoço"), and what changed, with the new value: "✅ Pronto, Ana: o almoço agora está no crédito.". '
+    "The entry's line in the chat has the rest."
+)
+RESTORED = (
+    'One short sentence with "✅" that says what it was and that it is back. The entry\'s line in the '
+    "chat has the rest."
 )
 
 # Said when an equal entry was found and nothing was saved. In a run on a part of a document
 # there is nobody to ask.
-REPEATED = (
-    "Nothing was saved, so do not say that it was. If this may be one more like the candidate, "
-    "ask now, with ask_question and the candidate's transaction_id, whether it is another one or "
-    "the same. Only if it clearly is something else that cost the same, or the person said that "
-    "it is another one, call again with allow_duplicate=true."
+ASK_REPEATED = (
+    "Nothing was saved. Only a person can say whether it is the same one, told twice, or another: "
+    "ask with ask_question, with the candidate's transaction_id and the two answers as options. Only if "
+    "it clearly is something else that cost the same, call again with allow_duplicate=true."
+)
+SETTLED_REPEATED = (
+    " If they have answered that it is another one, do that too. If they have answered that it is "
+    "the same, or the same receipt came again, say that it was already recorded, and use "
+    "discard_pending if it is a pending entry."
 )
 REPEATED_IN_DOCUMENT = (
-    "Nothing was saved. If it is the same purchase, use set_lines_aside with already_recorded; if "
-    "it clearly is another one, call again with allow_duplicate=true."
+    "Nothing was saved, and no other line of this document accounts for the candidate. If it is the "
+    "same purchase, use set_lines_aside with already_recorded; if it clearly is another one, call "
+    "again with allow_duplicate=true."
 )
-
 
 WHICH_PARCELAS = (
     "Nothing was changed: this is one installment of a purchase that has others. Pass whole=true to "
@@ -613,6 +629,12 @@ MONTHS_OVER = (
 )
 # What a correction can change that moves a figure of a month.
 _IN_FIGURES = {"kind", "amount", "each", "category", "method", "user_id", "installments"}
+
+
+def _foreign_amounts(text: str) -> set[Decimal]:
+    """The amounts of a text that are in another currency: "US$ 48,00"."""
+    found = re.findall(r"(?:US\$|USD|EUR|GBP|€|£)\s*(\d[\d.]*(?:,\d+)?)", text)
+    return {parse_amount(number.rstrip(".")) for number in found if number.strip(".0,")}
 
 
 def _divide(said: dict[str, Any], day: dt.date) -> Plan | None:
@@ -697,6 +719,7 @@ class Toolbox:
         self.users = users
         self.money = Money(store)
         self.calls = 0
+        self.refused = 0  # calls that did nothing: the model was told what is wrong with them
 
     @property
     def only_asked(self) -> bool:
@@ -717,6 +740,11 @@ class Toolbox:
         """Did the run do anything that its reply may say was done? A question does nothing, and
         neither does an offer to exclude or to merge: people do that themselves."""
         return bool(self.run.changes) or any(isinstance(item, OutFile) for item in self.run.outbox)
+
+    @property
+    def offers(self) -> bool:
+        """Is there a button to confirm something under the reply?"""
+        return any(isinstance(item, OutExclusion | OutMerge) for item in self.run.outbox)
 
     @property
     def _offered(self) -> dict[str, type[_Args]]:
@@ -769,6 +797,7 @@ class Toolbox:
         except Exception:
             log.exception("tool %s crashed", name)
             result = {"ok": False, "error": "Internal error while running the tool."}
+        self.refused += not ok
         text = json.dumps(result, ensure_ascii=False, default=str)
         try:
             logged = json.loads(arguments or "{}")
@@ -832,7 +861,8 @@ class Toolbox:
             raise StoreError(
                 f"Nothing was done: the new message does not say that it is about P{number}. If it "
                 "may be, ask with ask_question which entry they mean, with the entries as options "
-                '("Ronalda, R$ 150,00"). If it is not for you, stay out of it.'
+                '("Ronalda, R$ 150,00"). If it answers what they had just asked each other, it is not for '
+                "you: call stay_quiet."
             )
         return pending
 
@@ -926,7 +956,7 @@ class Toolbox:
             entry = await self.store.as_recorded(pending["transaction_id"])
             self.run.before = [one for one in self.run.before if one["id"] != entry["id"]]
             self._log_change("registrado", entry)
-            return {"ok": True, "transaction": entry, "status": "You had already recorded this one, before you were interrupted.", "shown": SETTLED}  # fmt: skip
+            return {"ok": True, "transaction": entry, "status": "You had already recorded this one, before you were interrupted.", "your_reply": self._reply_to_recorded()}  # fmt: skip
         draft = pending["draft"] if pending else {}
         if a.installments in (None, draft.get("installments")):
             for name in _SAID_OF_PARCELAS:
@@ -976,7 +1006,7 @@ class Toolbox:
                     "ok": True,
                     "transaction": entry,
                     "status": "You had already recorded this one, before you were interrupted.",
-                    "shown": SHOWN,
+                    "your_reply": self._reply_to_recorded(),
                 }
         # Checking for an equal entry and saving are one step: runs of different people happen
         # at the same time, and two of them may be reporting the same purchase.
@@ -996,7 +1026,7 @@ class Toolbox:
                         "ok": False,
                         "status": "possible_duplicate",
                         "candidates": candidates,
-                        "hint": REPEATED if self.run.document is None else REPEATED_IN_DOCUMENT,
+                        "hint": self._hint_of_repeated(a),
                     }
             category_id, category, created = (
                 await self.store.resolve_category(chosen, a.category_description)
@@ -1017,7 +1047,7 @@ class Toolbox:
                 method=a.method,
                 user_id=person.id,
                 category_id=category_id,
-                notes=a.notes,
+                notes=a.notes or draft.get("notes"),
                 thread_id=self.run.thread_id,
                 attachment_id=receipt,
                 document_lines=a.lines,
@@ -1039,8 +1069,17 @@ class Toolbox:
                 if created
                 else {}
             ),
-            "shown": SETTLED if pending else SHOWN,
+            "your_reply": self._reply_to_recorded(),
         }
+
+    def _hint_of_repeated(self, a: RecordTransaction) -> str:
+        if self.run.document is not None:
+            return REPEATED_IN_DOCUMENT
+        # Only then can anybody have said, or a receipt have shown, which of the two it is.
+        return ASK_REPEATED + (SETTLED_REPEATED if self.run.answering or a.receipt else "")
+
+    def _reply_to_recorded(self) -> str:
+        return RECORDED if self.run.awaited else RECORDED_UNASKED
 
     async def _update_transaction(self, a: UpdateTransaction) -> dict:
         self.store.refuse_deleted(a.transaction_id)  # whatever else is wrong with the call
@@ -1099,7 +1138,7 @@ class Toolbox:
         if created:
             self._new_category(tx["category"])
         self._log_change("atualizado", tx)
-        return {"ok": True, "transaction": tx, "shown": CORRECTED}
+        return {"ok": True, "transaction": tx, "your_reply": CORRECTED}
 
     async def _restore_transaction(self, a: RestoreTransaction) -> dict:
         tx = await self.store.restore_transaction(
@@ -1108,7 +1147,7 @@ class Toolbox:
         if tx is None:
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
         self._log_change("restaurado", tx)
-        return {"ok": True, "transaction": tx, "shown": SHOWN}
+        return {"ok": True, "transaction": tx, "your_reply": RESTORED}
 
     async def _offer_exclusion(self, a: OfferExclusion) -> dict:
         tx = await self.store.get_transaction(a.transaction_id)
@@ -1130,9 +1169,11 @@ class Toolbox:
             self.run.outbox.append(offer)
         return {
             "ok": True,
-            "status": "Nothing was deleted. The entry will be shown under your reply with the "
-            "button. Say in one short sentence that they can confirm there, without repeating "
-            "what the entry has.",
+            "status": "Nothing was deleted: only the button does that. The entry will be shown "
+            "with it under your reply.",
+            "your_reply": "One short sentence that says where to confirm: 'É só confirmar no "
+            "lançamento abaixo, Ana.', or, with several, 'Encontrei dois, Ana. Confirme abaixo o "
+            "que quer excluir.'. The entry's line has all the rest.",
         }
 
     async def _find_transactions(self, a: FindTransactions) -> dict:
@@ -1149,7 +1190,13 @@ class Toolbox:
             limit=a.limit,
         )
         self.run.found = self.run.found or bool(rows)
-        return {"ok": True, "count": len(rows), "transactions": rows}
+        found = {"ok": True, "count": len(rows), "transactions": rows}
+        if any(row["status"] == "void" for row in rows):
+            found["note"] = (
+                "The ones with status void are deleted. When they want one corrected, call only "
+                "update_transaction: it says what to ask them."
+            )
+        return found
 
     async def _get_figures(self, a: GetFigures) -> dict:
         period, today = a.period, self.store.db.today()
@@ -1185,8 +1232,8 @@ class Toolbox:
         }
         if state == "running":
             told["note"] = (
-                f"This period is not over: today is {today}. Do not compare it with a whole one; "
-                "compare the same days of each."
+                f"This period is not over: today is {today}. Compare it with the same days of "
+                "another one, and say up to which day."
             )
         if state == "coming":
             told["note"] = (
@@ -1197,7 +1244,8 @@ class Toolbox:
             told["coming"] = _reais(figures.coming)
             told["note"] = (
                 f"{told.get('note', '')} `coming` is what the ledger already holds for the months "
-                "after this one, such as installments: it is not spent yet and is in no other figure."
+                "after this one, such as installments: it is not spent yet and is in no other "
+                'figure. Say it apart, if at all ("janeiro já tem R$ 300,00 em parcelas").'
             ).strip()
         whole = Period.month(period.first).first == period.first
         whole = whole and Period.month(period.last).last == period.last
@@ -1235,6 +1283,13 @@ class Toolbox:
                 )
             options.append(CREATE.format(" ".join(a.new_category.split())))
         entry, pending = await self._held_up(a)
+        if not options and not self.run.told_to_offer and await self._only_what_for(entry, pending):
+            self.run.told_to_offer = True
+            raise StoreError(
+                "Nothing was asked yet. What it was is all that is missing: call again with the two "
+                "to four categories of the list that it most likely is as options, so that a tap "
+                "answers it."
+            )
         others = [item for item in self.run.outbox if isinstance(item, OutQuestion)]
         if others and (
             entry is None
@@ -1250,17 +1305,28 @@ class Toolbox:
         self.run.asked_first = not self.run.changes and a.transaction_id is None
         return {
             "ok": True,
-            "status": "The question will be written as a message of its own, after your reply, and "
-            "this conversation stays open for the answer. End your turn now: the reply confirms "
-            "what you recorded or changed, or answers what was asked, and does not announce, "
-            "explain or repeat the question. Record nothing about what you asked until the "
-            "answer arrives.",
+            "status": "The question will be shown after your reply, with nothing recorded of what "
+            "you asked until the answer arrives. End your turn now.",
+            "your_reply": "Only what the question does not say: what you recorded or changed, or "
+            'the answer to what they had asked. If there is none of that, "-".',
         }
+
+    async def _only_what_for(self, entry: dict[str, Any] | None, pending: int | None) -> bool:
+        """Is the category the one thing missing of the expense a question holds up?"""
+        if entry is None:
+            return False
+        if pending is not None:
+            entry = (await self._pending(pending))["draft"] | {k: v for k, v in entry.items() if v}
+        known = (entry.get(name) for name in ("amount", "counterparty"))
+        return entry.get("kind") == "expense" and all(known) and not entry.get("category")
 
     async def _held_up(self, a: AskQuestion) -> tuple[dict[str, Any] | None, int | None]:
         """What is known of the entry a question holds up, and its number if it is pending already.
         For one that is, only what the question corrects of it."""
         so_far = a.entry.model_dump() if a.entry is not None else {}
+        said = " ".join(filter(None, (a.question, so_far.get("notes"), so_far.get("description"))))
+        if so_far.get("amount") in _foreign_amounts(said):
+            so_far["amount"] = None  # people would be shown "R$ 48,00" for US$ 48,00
         if a.entry is not None and a.entry.installments:
             day = a.entry.date or self.run.input_at.date()
             so_far = _as_total(a.entry.model_dump(), day)
@@ -1299,8 +1365,8 @@ class Toolbox:
         self.run.changes.append(Change("Lançamento pendente descartado", done="descartado"))
         return {
             "ok": True,
-            "status": "Its line in the chat says that it was discarded. If the new message is a "
-            'tap, reply with "-". Otherwise say so in one short sentence.',
+            "status": "Its line in the chat says that it was discarded.",
+            "your_reply": "One short sentence that says so." if self.run.awaited else '"-"',
         }
 
     async def _send_receipt(self, a: SendReceipt) -> dict:
@@ -1364,9 +1430,9 @@ class Toolbox:
             self.run.outbox.append(OutMerge(source["id"], target["id"]))
         return {
             "ok": True,
-            "status": "Nothing was merged: they are still two categories. The button that merges them, "
-            "with which goes where, will be shown under your reply. The whole reply is that it is "
-            "left to confirm there: 'Para juntar, é só confirmar abaixo, Ana.'",
+            "status": "Nothing was merged: only the button does that. It will be shown under your "
+            "reply, with which one goes where.",
+            "your_reply": "Only that it is left to confirm: 'Para juntar, é só confirmar abaixo, Ana.'",
         }
 
     async def _remember(self, a: Remember) -> dict:

@@ -289,6 +289,30 @@ async def test_nothing_is_recorded_in_a_run_that_began_by_asking_about_it(toolbo
     assert await store.find_transactions() == [] and toolbox.run.changes == [] and toolbox.only_asked
 
 
+async def test_what_a_payment_was_for_is_asked_with_answers_to_tap(toolbox):
+    known = {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix"}
+    refused = await call(toolbox, "ask_question", question="Foi de quê?", entry=known)
+    assert refused["ok"] is False and "options" in refused["error"] and toolbox.run.outbox == []
+    assert (await call(toolbox, "ask_question", question="Foi de quê?", entry=known, options=["Casa", "Saúde"]))["ok"] is True
+    # Said once: a question without them is better than none.
+    toolbox.run.outbox.clear()
+    assert (await call(toolbox, "ask_question", question="Foi de quê?", entry=known))["ok"] is True
+
+
+async def test_what_else_is_missing_needs_no_answers_to_tap(toolbox):
+    assert (await call(toolbox, "ask_question", question="Quanto foi?", entry={"kind": "expense", "method": "pix"}))["ok"] is True
+
+
+async def test_an_amount_in_another_currency_is_not_shown_in_reais(toolbox):
+    books = {"kind": "expense", "counterparty": "Blue Lantern Books", "category": "Educação", "amount": 1048, "notes": "US$ 1.048,00"}
+    await call(toolbox, "ask_question", question="Quanto deu em reais?", entry=books)
+    asked = toolbox.run.outbox.pop().entry
+    assert asked["amount"] is None and asked["notes"] == "US$ 1.048,00"
+    # The same number in reais is an amount.
+    await call(toolbox, "ask_question", question="Onde foi o gasto de R$ 48,00?", entry={"kind": "expense", "amount": 48})
+    assert toolbox.run.outbox[0].entry["amount"] == 48
+
+
 async def test_a_question_next_to_a_receipt_does_not_end_the_run(toolbox, store):
     photo = await store.receive(Inbound(toolbox.run.user.id, attachments=[Attachment("image", "f1")]))
     receipt = (await store.attachments(photo.message_id))[0]["id"]
