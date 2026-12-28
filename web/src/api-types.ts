@@ -232,6 +232,7 @@ export interface EntryDetail {
   method_code: string;
   installments: number | null;
   person_id: number | null;
+  recorded_at: string;
   restorable_until: string | null;
   history: Array<Happened>;
   purchase: Array<Parcela>;

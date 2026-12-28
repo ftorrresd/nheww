@@ -187,6 +187,7 @@ class EntryDetail(Wire):
     method_code: str
     installments: int | None
     person_id: int | None
+    recorded_at: datetime  # when nheww put it in the ledger, whenever it happened
     restorable_until: str | None  # of an excluded one, the last day: "2026-12-31"
     history: list[Happened]
     purchase: list[

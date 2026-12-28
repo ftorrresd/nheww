@@ -31,7 +31,7 @@ def ago(**delta: float) -> datetime:
 
 
 def wall_clock(text: str, tz: tzinfo) -> datetime:
-    """An entry's occurred_at or input_at, household time as stored, as an aware datetime."""
+    """An entry's occurred_at, household time as stored, as an aware datetime."""
     return datetime.fromisoformat(text).replace(tzinfo=tz)
 
 

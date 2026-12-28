@@ -1075,7 +1075,7 @@ async def recorded(casa, person: int = 1, done: str = "registrado", **fields) ->
     of = {"kind": "expense", "amount": 45, "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "installments": None} | fields
     category, _, _ = await casa.store.resolve_category(of.pop("category"), None)
     entry = await casa.store.insert_transaction(
-        **of, currency="BRL", occurred_at=casa.now, input_at=casa.now, description="Almoço", user_id=person,
+        **of, currency="BRL", occurred_at=casa.now, description="Almoço", user_id=person,
         category_id=category, notes=None, created_by=person,
     )
     await StoredConversa(casa.store).show_entry(entry["id"], done, person=person)
@@ -1098,6 +1098,7 @@ async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
     await button.click()
     await expect(page.locator("dl div")).to_have_text([
         "Data1 de dezembro de 2026", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}", "DescriçãoAlmoço",
+        "Registrado em01/12/2026, 12:00",
     ])
     # It follows the entry, and stays open.
     await casa.store.update_transaction(number, {"amount": 54, "method": "credit_card", "installments": 3})

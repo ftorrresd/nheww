@@ -72,7 +72,7 @@ async def entry(casa, category: str, amount: int = 45, counterparty: str = "Sabo
     """A lançamento, and its line in the conversa. -> its number."""
     of, _, _ = await casa.store.resolve_category(category)
     made = await casa.store.insert_transaction(
-        kind="expense", amount=amount, currency="BRL", occurred_at=casa.now, input_at=casa.now, description="Almoço",
+        kind="expense", amount=amount, currency="BRL", occurred_at=casa.now, description="Almoço",
         counterparty=counterparty, method="pix", user_id=person, category_id=of, created_by=person, **more,
     )  # fmt: skip
     await StoredConversa(casa.store).show_entry(made["id"], "registrado", person=person)

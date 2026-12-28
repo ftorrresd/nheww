@@ -168,7 +168,6 @@ async def confirm(
             occurred_at=at.replace(year=one.day.year, month=one.day.month, day=one.day.day)
             if one.day < at.date()
             else at,
-            input_at=at,
             description=one.name,
             counterparty=one.counterparty,
             method=before["method"] if before else "unknown",

@@ -67,6 +67,7 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
     ["Lançamento", `#${number}`],
     ...(detail ? [["Descrição", detail.description]] : []),
     ...(detail?.notes ? [["Observações", detail.notes]] : []),
+    ...(detail ? [["Registrado em", moment.format(new Date(detail.recorded_at))]] : []),
   ];
   return (
     <div class="details">

@@ -35,7 +35,7 @@ async def lunch(casa, person: int = 1, *, shown: bool = True, **fields) -> int:
     """A lançamento someone told nheww of, and its line in the conversa. -> its number."""
     of = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "installments": None} | fields
     category, _, _ = await casa.store.resolve_category(of.pop("category"), None)
-    entry = await casa.store.insert_transaction(**{"currency": "BRL", "occurred_at": casa.now, "input_at": casa.now, "user_id": person, "category_id": category, "created_by": person} | of)
+    entry = await casa.store.insert_transaction(**{"currency": "BRL", "occurred_at": casa.now, "user_id": person, "category_id": category, "created_by": person} | of)
     if shown:
         await StoredConversa(casa.store).show_entry(entry["id"], "registrado", person=person)
     return entry["id"]

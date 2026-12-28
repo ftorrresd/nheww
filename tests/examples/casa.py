@@ -122,7 +122,7 @@ class Casa:
         person = people[entry.person or ANA.name]
         saved = await self.store.insert_transaction(
             kind=entry.kind, amount=entry.amount, currency="BRL",
-            occurred_at=when.replace(tzinfo=self.tz), input_at=when.replace(tzinfo=self.tz),
+            occurred_at=when.replace(tzinfo=self.tz),
             description=entry.description or entry.counterparty, counterparty=entry.counterparty,
             method=entry.method, user_id=person, category_id=category,
             installments=None if entry.installment else entry.installments,

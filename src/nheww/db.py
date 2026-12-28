@@ -256,8 +256,18 @@ class Database:
         conn.execute("PRAGMA secure_delete = ON")  # what is erased for good is overwritten
         conn.execute("PRAGMA temp_store = MEMORY")  # the container's /tmp is small
         conn.create_function("now", 0, lambda: utc_text(self.clock()))
+        # For the migrations, which read times that were kept on the household's clock (0019).
+        conn.create_function("moment", 1, self._moment, deterministic=True)
         conn.create_function("normalize", 1, lambda text: normalize(text or ""), deterministic=True)
         self._conn = conn
+
+    def _moment(self, wall_clock: str) -> str:
+        """A time on the household's clock, '2026-12-01 23:50:00', as the text of a TIMESTAMP."""
+        return utc_text(datetime.fromisoformat(wall_clock).replace(tzinfo=self.tz))
+
+    def _wall_clock(self, moment: str) -> str:
+        """The text of a TIMESTAMP as a time on the household's clock."""
+        return parse_utc(moment).astimezone(self.tz).isoformat(" ", "seconds")[:19]
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -502,7 +512,7 @@ class Database:
         - a progress handler stops it after `timeout_ms`; at most `limit` rows are read.
         It runs in a thread, so a slow query does not stop the program.
 
-        Times in the ledger are the household's wall clock already. today() is the household's
+        Times in it are on the household's wall clock. today() is the household's
         current date; SQLite's own date('now') is UTC and is better avoided.
         """
         statement = sql.strip().rstrip(";").strip()
@@ -518,6 +528,7 @@ class Database:
             conn.create_function("today", 0, lambda: today)
             end = self.month_end().isoformat()
             conn.create_function("month_end", 0, lambda: end)
+            conn.create_function("wall_clock", 1, self._wall_clock, deterministic=True)
             spent, received = SPENT.format(amount="amount"), RECEIVED.format(amount="amount")
             deadline = time.monotonic() + timeout_ms / 1000
             conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
@@ -529,6 +540,8 @@ class Database:
                     f" {_COMING.format(counted=spent)} AS coming FROM household.ledger"
                 )
                 conn.execute("DETACH DATABASE household")
+                # Kept in UTC, unlike when things happened: here all of them are on one clock.
+                conn.execute("UPDATE ledger SET recorded_at = wall_clock(recorded_at)")
                 conn.execute("PRAGMA query_only = ON")
                 conn.set_authorizer(_ledger_only)
                 cursor = conn.execute(statement)

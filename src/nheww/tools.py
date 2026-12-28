@@ -1117,13 +1117,13 @@ class Toolbox:
                 "tell which it is, ask."
             )
         chosen = self._category(chosen) if chosen else None
-        when, input_at = self._when(a.date, a.time), self.run.input_at
+        when = self._when(a.date, a.time)
         if pending is not None:
             # It happened when it was told, however much later the missing detail came.
-            input_at = pending["told_at"].astimezone(self.settings.tz)
+            told_at = pending["told_at"].astimezone(self.settings.tz)
             day = a.date or dt.date.fromisoformat(draft["date"])
             hour = a.time or (dt.time.fromisoformat(draft["time"]) if draft.get("time") else None)
-            when = self._when(day, hour, input_at)
+            when = self._when(day, hour, told_at)
         if said["purchase_date"] and not said["installments"]:
             raise StoreError("purchase_date goes with installments. For any other entry use date.")
         divided, amount = _divide(said, when.date()), a.amount
@@ -1185,7 +1185,6 @@ class Toolbox:
                     currency=self.settings.currency,
                     occurred_at=when,
                     plan=divided,
-                    input_at=input_at,
                     description=a.description,
                     counterparty=a.counterparty,
                     method=a.method,
