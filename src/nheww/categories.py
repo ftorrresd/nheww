@@ -25,20 +25,21 @@ class Gone(Exception):
 
 
 class NotAsSeen(Exception):
-    """How many lançamentos it has is not what the person was told. Nothing was done."""
+    """How much it has is not what the person was told. Nothing was done."""
 
 
 def _in_use(store: Store, category_id: int) -> tuple[dict[str, Any], int]:
-    """-> the categoria, and how many lançamentos have it: with the excluded ones and the pending."""
+    """-> the categoria, and how many lançamentos and fixos have it: with the excluded ones, the
+    pending, and the fixos that ended."""
     found = [one for one in store.categories() if one["id"] == category_id]
     if not found:
         raise Gone
-    return found[0], found[0]["uses"] + found[0]["others"]
+    return found[0], found[0]["uses"] + found[0]["others"] + found[0]["fixos"]
 
 
 def merge(store: Store, source: int, target: int, device: Device, seen: int) -> None:
     """Everything of `source` goes to `target`, and `source` off the list. `seen` is how many
-    lançamentos the person of this device was told would move, the excluded and pending included."""
+    lançamentos and fixos the person of this device was told would move, all of them (_in_use)."""
     db = store.db
     if source == target:
         raise ValueError("a categoria cannot be merged into itself")
@@ -52,6 +53,7 @@ def merge(store: Store, source: int, target: int, device: Device, seen: int) -> 
             source,
             target,
         )
+        db.run("UPDATE fixo_terms SET category_id = ?2 WHERE category_id = ?1", source, target)
         store.category_now_called(old["name"], new["name"])
         db.run(
             "UPDATE former_categories SET category_id = ?2 WHERE category_id = ?1", source, target

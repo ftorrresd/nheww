@@ -23,11 +23,21 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import exclusion
+from .. import exclusion, previstos
 from ..money import Period
+from ..previstos import month_of, months_after
 from ..store import NotDivisible, Store, TooSmall
 from ..store import Outdated as ChangedMeanwhile
-from ..text import KINDS, METHOD_NAMES, fmt_day, fmt_money, method_shown, normalize, parse_amount
+from ..text import (
+    KINDS,
+    METHOD_NAMES,
+    fmt_cents,
+    fmt_day,
+    fmt_money,
+    method_shown,
+    normalize,
+    parse_amount,
+)
 from .files import file_shown
 from .wire import (
     Changed,
@@ -40,6 +50,7 @@ from .wire import (
     Outdated,
     Parcela,
     Person,
+    Previsto,
     Seen,
     Unfit,
     answer,
@@ -71,6 +82,23 @@ _LABELS = {
     "category": "Categoria",
     "notes": "Observações",
 }
+
+
+def previsto_shown(one: previstos.Previsto, today: date) -> Previsto:
+    return Previsto(
+        fixo=one.fixo,
+        month=one.month,
+        kind=one.kind,
+        name=one.name,
+        counterparty=one.counterparty,
+        category=one.category,
+        date=str(one.day),
+        amount=fmt_cents(one.cents),
+        estimate=one.estimate,
+        state=one.status,
+        by=one.by,
+        soon=one.month <= months_after(month_of(today), 1),
+    )
 
 
 def entry_shown(
@@ -240,13 +268,18 @@ def _whole(request: Request) -> bool:
     return request.query_params.get("whole") == "1"
 
 
+def amount_error(typed: str) -> str | None:
+    """What is wrong with an amount as a person typed it."""
+    if not _AMOUNT.fullmatch(typed):
+        return "Escreva o valor assim: 1.234,56."
+    if Decimal(re.sub(r"\D", "", typed)) == 0:
+        return "O valor precisa ser maior que zero."
+    return None
+
+
 def _wrong(fields: Mapping[str, Any]) -> Unfit | None:
-    if "amount" in fields:
-        typed = fields["amount"]
-        if not _AMOUNT.fullmatch(typed):
-            return Unfit(field="amount", error="Escreva o valor assim: 1.234,56.")
-        if Decimal(re.sub(r"\D", "", typed)) == 0:
-            return Unfit(field="amount", error="O valor precisa ser maior que zero.")
+    if "amount" in fields and (error := amount_error(fields["amount"])):
+        return Unfit(field="amount", error=error)
     for name, error in _MISSING.items():
         if name in fields and not normalize(fields[name]):
             return Unfit(field=name, error=error)  # type: ignore[arg-type]

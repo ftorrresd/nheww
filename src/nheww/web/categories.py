@@ -38,6 +38,7 @@ def routes(store: Store) -> list[Route]:
                         description=one["description"] or "",
                         entries=one["uses"],
                         others=one["others"],
+                        fixos=one["fixos"],
                     )
                     for one in store.categories()
                 ],
