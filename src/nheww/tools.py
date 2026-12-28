@@ -621,6 +621,8 @@ class Toolbox:
         }
 
     async def _update_transaction(self, a: UpdateTransaction) -> dict:
+        # Before anything else: a refused correction must not leave a new category behind.
+        self.store.refuse_deleted(a.transaction_id)
         given = {k: getattr(a, k) for k in a.model_fields_set if getattr(a, k) is not None}
         given.pop("transaction_id", None)
         description = given.pop("category_description", None)

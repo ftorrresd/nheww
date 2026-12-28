@@ -243,6 +243,10 @@ on the entry meant: one of this conversation, one of the latest entries listed i
 or one you find with find_transactions. Notes are replaced as a whole: to add to them ("anota \
 no #31 que foi presente"), pass the old text plus the addition. Before changing several entries \
 at once, confirm with the person.
+A deleted entry cannot be corrected: update_transaction refuses and changes nothing. Then use \
+ask_question, with its transaction_id, to say that it is deleted and offer to restore it ("O \
+lançamento #31 está excluído, então não o corrigi. Quer que eu o restaure com o valor de \
+R$ 54,00?"). If they accept, call restore_transaction and then make the correction.
 
 ### Destructive operations
 Deleting an entry (delete_transaction), merging categories (merge_categories) and deleting a \

@@ -178,6 +178,29 @@ async def test_update_and_restore_change_the_ledger_at_once(toolbox, store):
     assert not toolbox.halted and toolbox.run.pending == []
 
 
+async def test_a_correction_to_an_excluded_entry_changes_nothing_until_it_is_restored(toolbox, store):
+    await call(toolbox, "record_transaction", **BASE)
+    excluded = await store.set_transaction_status(1, "void")
+    changes = list(toolbox.run.changes)
+
+    correction = {"transaction_id": 1, "amount": 54, "category": "Remédios", "counterparty": "Pague Menos"}
+    refused = await call(toolbox, "update_transaction", **correction)
+    assert refused["ok"] is False
+    # The model is told why, and what to offer the person.
+    assert "Entry #1 is deleted" in refused["error"] and "Nothing was changed" in refused["error"]
+    assert "offer to restore it" in refused["error"]
+    # Not the entry, nor a category made for it; and nobody is told of a change.
+    assert await store.get_transaction(1) == excluded
+    assert [c["name"] for c in await store.list_categories()] == ["Saúde"]
+    assert toolbox.run.changes == changes
+
+    # Once it is back, the same correction works and counts.
+    assert (await call(toolbox, "restore_transaction", transaction_id=1))["ok"] is True
+    assert (await call(toolbox, "update_transaction", **correction))["transaction"]["amount"] == "54.00"
+    totals = await call(toolbox, "query_ledger", sql="SELECT category, counterparty, sum(amount) FROM ledger GROUP BY 1, 2")
+    assert totals["rows"] == [["Remédios", "Pague Menos", 54.0]]
+
+
 async def test_destructive_tools_execute_nothing_and_park_the_request(toolbox, store, db):
     await call(toolbox, "record_transaction", **BASE)
     await call(toolbox, "record_transaction", **BASE | {"category": "Remédios", "amount": 7})
