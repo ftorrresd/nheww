@@ -186,6 +186,21 @@ async def test_it_closes_and_opens_with_the_keyboard_alone(december, new_page):
     await expect(switch(page)).to_be_focused()
 
 
+async def test_its_button_never_lies_on_what_is_in_it(december, new_page):
+    for _ in range(30):
+        await entry(december, "10")
+    page = await new_page(**COMPUTER)
+    await enter(page)
+    await figure(page, "Saiu").click()
+    await expect(page.locator(".painel .entry").last).to_be_attached()
+    box = await close(page).bounding_box()
+    await page.locator(".painel").evaluate("e => { e.scrollTop = 300 }")
+    under = "([x, y]) => document.elementFromPoint(x, y).closest('.close') === null"
+    assert await page.evaluate(under, [box["x"] + 22, box["y"] + 22])
+    await top(page).click()  # still at hand
+    await expect(pane(page)).to_have_count(0)
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 async def test_closed_and_open_it_is_accessible(december, new_page, scheme):
     page = await new_page(**COMPUTER, color_scheme=scheme)

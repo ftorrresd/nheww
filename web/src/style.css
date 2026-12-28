@@ -1637,11 +1637,9 @@ button.month-line {
 .painel ul {
   list-style: none;
 }
-/* In sight however far down one is, and what is beside it goes around it. */
+/* What is beside it goes around it. It scrolls away, or it would lie on the amounts: further down, the
+   line of the month closes the Painel. */
 .painel > .close {
-  position: sticky;
-  z-index: 1;
-  top: -6px;
   float: right;
   display: grid;
   place-items: center;
@@ -1650,7 +1648,6 @@ button.month-line {
   margin: -6px -12px 0 8px;
   padding: 0;
   border-radius: 50%;
-  background: var(--ground);
 }
 .painel > .close svg {
   fill: none;
