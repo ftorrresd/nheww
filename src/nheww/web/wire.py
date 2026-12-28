@@ -74,7 +74,7 @@ class Entry(Wire):
     date: str  # "2026-12-01", the household's
     person: str | None  # who paid or received
     excluded: bool
-    done: Literal["registrado", "alterado", "restaurado"]  # what this item tells of it
+    done: Literal["registrado", "atualizado", "restaurado"]  # what this item tells of it
 
 
 class Question(Wire):

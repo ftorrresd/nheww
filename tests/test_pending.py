@@ -506,3 +506,19 @@ async def test_a_tap_counts_once_wherever_the_program_stops(tmp_path, settings, 
         assert came == whole, f"stopped at statement {at}"
         at += 1
     assert at > 20
+
+
+async def test_what_the_model_corrects_brings_back_and_asks_about_is_shown(casa, ana, bruno):
+    """Each thing the engine writes in the conversa, read by the app."""
+    known = LUNCH | {"counterparty": "Sabor Mineiro", "description": "Almoço"}
+    await tell(casa, ana, "paguei 45 no Sabor Mineiro, pix", "one", use(("record_transaction", known)), say("-"))
+    fix = use(("update_transaction", {"transaction_id": 1, "amount": 54}))
+    await tell(casa, ana, "@nheww foi 54", "two", fix, say("✅ Corrigi o valor: R$ 54,00."))
+    ask = use(("ask_question", {"question": "O almoço foi no Pix?", "options": ["Sim"], "transaction_id": 1}))
+    await tell(casa, ana, "@nheww confere o almoço", "three", ask)
+    await casa.store.set_transaction_status(1, "void")
+    await tell(casa, ana, "@nheww restaura o almoço", "four", use(("restore_transaction", {"transaction_id": 1})), say("✅ Restaurei o almoço, Ana."), route='{"kind": "request"}')
+    said = await items(ana)
+    assert [item["entry"]["done"] for item in said if item["entry"]] == ["registrado", "atualizado", "restaurado"]
+    [asked] = [item for item in said if item["question"]]
+    assert (asked["text"], asked["entry"]) == ("O almoço foi no Pix?", None)

@@ -38,7 +38,7 @@ export interface Entry {
   date: string;
   person: string | null;
   excluded: boolean;
-  done: "registrado" | "alterado" | "restaurado";
+  done: "registrado" | "atualizado" | "restaurado";
 }
 
 export interface Item {

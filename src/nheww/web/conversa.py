@@ -237,7 +237,8 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         author=Person(id=item["person_id"], name=item["person"]) if person else None,
         key=item["key"],
         text=(item["text"] if person else to_plain(item["text"] or "")) or "",
-        entry=_entry(item["entry"], item["done"]) if item["entry"] else None,
+        # A question may refer to an entry too. It is no line of it: nothing was done.
+        entry=_entry(item["entry"], item["done"]) if item["entry"] and item["done"] else None,
         pending=_pending(item["pending"]) if item["pending"] else None,
         question=_question(item["question"]) if _asks(item) else None,
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
