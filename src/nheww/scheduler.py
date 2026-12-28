@@ -1,10 +1,10 @@
 """Things nheww does on its own clock: forgetting threads nobody came back to, trying the queue
-again while the model has no credits, erasing what was excluded 30 days ago, and the daily backup
-of the database.
+again while the model has no credits, erasing what was excluded 30 days ago, reminding of questions
+nobody answered, and the daily backup of the database.
 
 The loop sleeps until the next moment something is due instead of polling. It looks at the
 database only when a thread starts waiting, when a waiting time ends, while the queue is held,
-when an exclusion becomes final, or when a backup is due.
+when an exclusion becomes final, at 10:00 for the reminders, or when a backup is due.
 
 The backup is taken every day at 03:00 (BACKUP_HOUR in config.py) on the household's clock
 (NHEWW_TIMEZONE, by default America/Manaus).
@@ -20,6 +20,7 @@ from . import exclusion
 from .config import BACKUP_HOUR, Settings
 from .db import backup_now
 from .engine import STOPPED_AFTER, Engine
+from .notifications import Notifications
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -30,10 +31,17 @@ BLOCKED_SWEEP = 60  # seconds before looking again at a thread that could not be
 
 
 class Scheduler:
-    def __init__(self, settings: Settings, store: Store, engine: Engine) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        store: Store,
+        engine: Engine,
+        notifications: Notifications | None = None,
+    ) -> None:
         self.settings = settings
         self.store = store
         self.engine = engine
+        self.notifications = notifications
         self._wake = asyncio.Event()
         self._sweep_at: datetime | None = None  # None = look now
         self._erase_at: datetime | None = None  # None = look now
@@ -85,6 +93,8 @@ class Scheduler:
         if self._erase_at is None or now >= self._erase_at:
             self._erase_at = self._erase(now)
         due = [self._sweep_at, self._erase_at]
+        if self.notifications is not None:
+            due.append(self._remind(self.notifications, now))
 
         retry = await self._credits(now)
         if retry is not None:
@@ -111,6 +121,13 @@ class Scheduler:
             await self.store.set_job_key("backup", key)
             log.info("backup written: %s", copy)
         return today + timedelta(days=1)
+
+    def _remind(self, notifications: Notifications, now: datetime) -> datetime:
+        try:
+            return notifications.remind(now)
+        except Exception:
+            log.exception("could not remind of the questions that wait; trying again in an hour")
+            return now + timedelta(hours=1)
 
     def _erase(self, now: datetime) -> datetime:
         """Erase for good what was excluded too long ago to be brought back; return when to look

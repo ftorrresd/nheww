@@ -18,8 +18,9 @@ from starlette.routing import Route
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from ..identity import Identity
+from ..notifications import Notifications
 from ..store import Store
-from . import account, conversa, entries
+from . import account, conversa, entries, notifications
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
 
@@ -35,6 +36,7 @@ def create_app(
     identity: Identity,
     store: Store,
     receive: conversa.Receive,
+    notifying: Notifications,
     *,
     trusted_proxies: str = "",
     beat: float = conversa.BEAT,
@@ -61,6 +63,7 @@ def create_app(
             *account.routes(identity, cookie),
             *conversa.routes(store, receive, feeds),
             *entries.routes(store),
+            *notifications.routes(notifying),
             *files,
         ],
         middleware=[

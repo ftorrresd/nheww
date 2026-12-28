@@ -135,6 +135,11 @@ export interface News {
   working: boolean;
 }
 
+export interface OnScreen {
+  page: string;
+  showing: boolean;
+}
+
 export interface Opening {
   items: Array<Item>;
   quoted: Array<Item>;
@@ -178,6 +183,16 @@ export interface Piece {
 
 export interface Problem {
   error: string;
+}
+
+export interface PushAddress {
+  address: string;
+  p256dh: string;
+  auth: string;
+}
+
+export interface PushKey {
+  key: string;
 }
 
 export interface Question {
