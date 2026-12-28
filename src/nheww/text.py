@@ -226,8 +226,11 @@ def to_plain(text: str) -> str:
 
 
 def in_one_line(text: str) -> str:
-    """Light HTML -> plain text on one line, with the rows of a table set apart."""
+    """Light HTML -> plain text on one line, with the rows of a table set apart. A minus that was
+    lined up apart from its amount goes back to it, as in the app (web/src/tables.tsx)."""
     plain, blocks = laid_out(text)
+    plain = re.sub(r"(R\$|US\$|€)[ \t]*([+\-−])[ \t]+(?=\d)", r"\1 \2", plain)
+    plain = re.sub(r"([ \t]{2,}|\t)([+\-−]) (?=R\$|US\$|€)", r"\1\2", plain)
     lines = plain.split("\n")
     for first, last in blocks:
         rows = [line for line in lines[first : last + 1] if re.search(r"\w", line)]

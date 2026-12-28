@@ -117,6 +117,35 @@ async def test_without_a_block_wide_gaps_are_a_table_too(casa, new_page):
     assert await page.locator(".bubble .text").last.inner_text() == "pão    3,00\nleite  12,00"
 
 
+async def test_spaces_after_the_currency_sign_belong_to_the_figure(casa, new_page):
+    # As the real model wrote them
+    await says(casa, """Neste ano, até hoje:
+<pre>Janeiro     R$   800,45
+Fevereiro   R$   877,15
+Março       R$   760,50</pre>""")
+    await says(casa, """<pre>Março (até 18/03)     R$ 760,50
+Fevereiro (até 18/02) R$ 575,90</pre>""")
+    await says(casa, "Janeiro     R$   800,45\nFevereiro   R$ 1.877,15")
+    await says(casa, """<pre>Abril   -R$   45,00   R$      -
+Maio    R$  -  45,00  R$    300,00 de R$   500,00
+Junho   - R$   45,00  R$  5,00</pre>""")
+    place = (await casa.store.conversa())[0]["id"]
+    await casa.store.receive(Inbound(1, text="obrigada", reply_to=place))
+    page = await new_page(**PHONE)
+    await enter(page)
+    await expect(page.get_by_role("table")).to_have_count(4)
+    assert await cells(page) == [["Janeiro", "R$ 800,45"], ["Fevereiro", "R$ 877,15"], ["Março", "R$ 760,50"]]
+    assert await cells(page, 1) == [["Março (até 18/03)", "R$ 760,50"], ["Fevereiro (até 18/02)", "R$ 575,90"]]
+    assert await cells(page, 2) == [["Janeiro", "R$ 800,45"], ["Fevereiro", "R$ 1.877,15"]]
+    assert await cells(page, 3) == [
+        ["Abril", "-R$ 45,00", "R$ -"], ["Maio", "R$ -45,00", "R$ 300,00 de R$ 500,00"], ["Junho", "-R$ 45,00", "R$ 5,00"],
+    ]  # fmt: skip
+    await expect(quote(page, "obrigada")).to_contain_text("Neste ano, até hoje: Janeiro R$ 800,45; Fevereiro R$ 877,15; Março R$ 760,50")
+    if SHOTS:
+        await page.locator(".messages").evaluate("e => e.scrollTop = 0")
+        await page.screenshot(path=f"{SHOTS}/tables-real-390.png")
+
+
 async def test_what_was_used_of_a_cota_is_one_figure(casa, new_page):
     await says(casa, "<pre>Mercado   R$ 300,00 de R$ 500,00   60%\nRestaurantes e bares R$ 1.250,00 de R$ 1.000,00 125%\nTotal  R$ 1.550,00</pre>")
     page = await new_page(**PHONE)

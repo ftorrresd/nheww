@@ -22,17 +22,26 @@ type Part = { text: string } | { block: string } | { table: Table };
 // What is surely a figure: "R$ 1.234,56", "-R$ 45,00", "1.234,56", "62%", "(62%)".
 const FIGURE = String.raw`[+\-−]?(?:R\$|US\$|€)\s?[+\-−]?\d[\d.]*(?:,\d+)?|[+\-−]?\d[\d.]*,\d+|[+\-−]?\d[\d.,]*\s?%`;
 // What is one only where a wide gap comes before it: "12", "3x", or a dash for nothing.
-const LOOSE = String.raw`[+\-−]?\d[\d.]*x?|[-−–—]`;
+const LOOSE = String.raw`[+\-−]?\d[\d.]*x?|(?:R\$ )?[-−–—]`;
 // "R$ 300,00 de R$ 500,00", as of a cota, is one: what was used means nothing apart from its limit.
 const LAST = new RegExp(String.raw`^(?:(.*?)\s+)?((?:(?:${FIGURE})\s+de\s+)?(?:${FIGURE})|\((?:${FIGURE})\))$`);
 const LAST_LOOSE = new RegExp(String.raw`^(.*?)(?:\s{2,}|\t)(${LOOSE})$`);
 const RULE = /^[\s\-−–—=_.·+|]{3,}$/;
 const GAP = /\s{2,}|\t/;
 
+/** The line with each amount in one piece. A model also lines up the digits after the currency sign
+ * ("R$   800,45"), and sets a minus apart: after the sign, or before it at the start of a column. The
+ * same is done for notifications (text.py). */
+const whole = (line: string) =>
+  line
+    .replace(/(R\$|US\$|€)\s+(?=[+\-−–—]?\s*\d|[-−–—](?:\s|$))/g, "$1 ")
+    .replace(/(R\$|US\$|€) ?([+\-−])\s+(?=\d)/g, "$1 $2")
+    .replace(/(\s{2,}|\t)([+\-−]) (?=R\$|US\$|€)/g, "$1$2");
+
 /** A line as a name and the figures at its end. A sign that is set apart ("- R$ 45,00") could be one or
  * only a dash: it stays, with the name. */
 function split(line: string, after: boolean): Row {
-  let name = line.trim();
+  let name = whole(line).trim();
   // The way Markdown writes a row
   if (/^\|.*\|$/.test(name)) name = name.slice(1, -1).replaceAll("|", "   ").trim();
   const values: string[] = [];

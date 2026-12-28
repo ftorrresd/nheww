@@ -103,3 +103,14 @@ def test_a_table_on_one_line_keeps_its_rows_apart():
     table = "Qual destes?\n<pre>Mercado    R$ 1,00\n-------\nCasa  R$ 20,00</pre>\nDiga qual."
     assert in_one_line(table) == "Qual destes? Mercado R$ 1,00; Casa R$ 20,00. Diga qual."
     assert in_one_line("Foi  no\nPix?") == "Foi no Pix?"
+
+
+def test_an_amount_with_spaces_inside_is_one_figure_on_one_line():
+    table = """<pre>Janeiro     R$   800,45
+Março (até 18/03)     R$ 760,50
+Abril   -R$   45,00
+Maio   R$  -  45,00
+Junho   - R$  45,00</pre>"""
+    assert in_one_line(table) == (
+        "Janeiro R$ 800,45; Março (até 18/03) R$ 760,50; Abril -R$ 45,00; Maio R$ -45,00; Junho -R$ 45,00"
+    )
