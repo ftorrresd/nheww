@@ -12,6 +12,8 @@ Every file has its row in the table `files`, from before it has its name on the 
 it is gone. So a stop at any moment leaves at most a `.part`, which goes at the next start, or a
 file that nobody has. `tidy` finds those in the database and erases them, a day after they arrived:
 until then the device may still send the message.
+
+An audio is here only until it was listened to: its message has its words then, and it goes at once.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
 
+from . import audio
 from .apart import NotOpened, apart
 from .store import Store
 
@@ -37,7 +40,7 @@ log = logging.getLogger(__name__)
 LARGEST_FILE = 25 * 1024 * 1024  # the web app has the same number (web/src/picture.ts)
 UNSENT = timedelta(days=1)  # how long a file waits for the message it came for
 
-_NAME = re.compile(r"[0-9a-f]{64}\.(jpg|pdf)")
+_NAME = re.compile(r"[0-9a-f]{64}\.(jpg|pdf|wav)")
 _HEIF_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"}
 
 
@@ -50,6 +53,10 @@ class Files(Protocol):
 
     async def pieces(self, file: str) -> list[bytes]:
         """A picture as the model reads it: in one piece, or in several from top to bottom."""
+        ...
+
+    async def tidy(self) -> object:
+        """Erase what nobody has any more."""
         ...
 
 
@@ -68,25 +75,30 @@ class Kept:
     size: int
     width: int | None = None  # of a picture
     height: int | None = None
+    seconds: int | None = None  # of an audio
 
 
 def kind_of(head: bytes) -> str | None:
-    """What a file is, by how it begins. Audio (#13) is one more line here."""
+    """What a file is, by how it begins."""
     if head.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"GIF87a", b"GIF89a")):
         return "image"
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return "image"
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return "voice"
     if head[4:8] == b"ftyp" and head[8:12] in _HEIF_BRANDS:
         return "image"
     return "pdf" if head.startswith(b"%PDF-") else None
 
 
 TOO_LARGE = f"O arquivo passa de {LARGEST_FILE // 1024**2} MB, o máximo que aceito."
+TOO_LONG = f"O áudio passa de {audio.LONGEST // 60} minutos, o máximo que aceito."
 _UNKNOWN = "Não consigo ler este tipo de arquivo. Envie uma imagem ou um PDF."
 _WHY = {
     ("image", "broken"): "Não consegui abrir esta imagem. Tire outra foto ou envie outro arquivo.",
     ("image", "large"): "Esta imagem é grande demais. Envie uma com menos resolução.",
     ("image", "stopped"): "Esta imagem é pesada demais para mim. Envie uma com menos resolução.",
+    ("voice", "broken"): "Não consegui abrir este áudio. Grave outra vez.",
     ("pdf", "broken"): "Não consegui abrir este PDF. Envie outro arquivo ou uma foto.",
     ("pdf", "password"): "Este PDF tem senha. Envie uma cópia sem senha ou uma foto.",
     ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida-o ou envie uma foto.",
@@ -119,10 +131,13 @@ class KeptFiles:
             try:
                 if kind == "image":
                     return await self._keep_picture(part)
-                await apart("pdf", part)
+                if kind == "voice":
+                    kept = Kept(f"{digest}.wav", kind, size, seconds=_seconds(part, size))
+                else:
+                    await apart("pdf", part)
+                    kept = Kept(f"{digest}.pdf", kind, size)
             except NotOpened as exc:
                 raise Refused(422, _WHY[kind, exc.why]) from exc
-            kept = Kept(f"{digest}.pdf", kind, size)
             await self._keep(kept, {kept.file: part})
             return kept
         finally:
@@ -140,6 +155,8 @@ class KeptFiles:
                     head += piece[:12]
                     if len(head) >= 12 and kind_of(head) is None:
                         raise Refused(415, _UNKNOWN)
+                if size > audio.LARGEST and kind_of(head) == "voice":
+                    raise Refused(413, TOO_LONG)
                 digest.update(piece)
                 out.write(piece)
         kind = kind_of(head)
@@ -180,7 +197,9 @@ class KeptFiles:
                 os.close(folder)
 
         async with self._changing:
-            await self._store.keep_file(kept.file, kept.kind, kept.size, kept.width, kept.height)
+            await self._store.keep_file(
+                kept.file, kept.kind, kept.size, kept.width, kept.height, kept.seconds
+            )
             await asyncio.to_thread(name_them)
 
     # --- giving them -----------------------------------------------------------------------------
@@ -213,7 +232,8 @@ class KeptFiles:
     async def tidy(self, now: datetime | None = None) -> datetime | None:
         """Erase for good the files nobody has any more: the receipts that were erased with their
         lançamento (exclusion.py), and what was sent for a message that never came. One that
-        arrived in the last day stays, because its message may be on the way. -> when the next
+        arrived in the last day stays, because its message may be on the way; an audio that was
+        listened to had its message, and does not. -> when the next
         one is due.
 
         The database says which they are, so a stop in the middle, or a file that would not go,
@@ -237,3 +257,11 @@ class KeptFiles:
             path.with_suffix(".small.jpg").unlink(missing_ok=True)
             path.unlink(missing_ok=True)
             await self._store.forget_file(file)
+
+
+def _seconds(part: Path, size: int) -> int:
+    with part.open("rb") as written:
+        found = audio.seconds(written.read(audio.HEADER), size)
+    if found is None:
+        raise NotOpened("broken")
+    return found

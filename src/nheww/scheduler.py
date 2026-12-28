@@ -1,5 +1,6 @@
 """Things nheww does on its own clock: forgetting threads nobody came back to, trying the queue
-again while the model has no credits, erasing what was excluded 30 days ago, and the daily backup
+again while the model has no credits, listening again to an audio that could not be
+transcribed, erasing what was excluded 30 days ago, and the daily backup
 of the database.
 
 The loop sleeps until the next moment something is due instead of polling. It looks at the
@@ -39,6 +40,7 @@ class Scheduler:
         self._wake = asyncio.Event()
         self._sweep_at: datetime | None = None  # None = look now
         self._erase_at: datetime | None = None  # None = look now
+        self._again_at: datetime | None = None  # None = look now
         self._retry_at: datetime | None = None  # next attempt at a held queue
         self._tick_began: float | None = None  # on the engine's clock; None = asleep
         self._wakes_by = float("inf")
@@ -46,8 +48,9 @@ class Scheduler:
         engine.on_wait = self.notify
 
     def notify(self) -> None:
-        """A thread started waiting, or the queue was held: recompute what is due next."""
-        self._sweep_at = None
+        """A thread started waiting, an event waits for another try, or the queue was held:
+        recompute what is due next."""
+        self._sweep_at = self._again_at = None
         self._wake.set()
 
     async def run(self) -> None:
@@ -82,11 +85,13 @@ class Scheduler:
 
     async def tick(self, now: datetime) -> float:
         """Do what is due and return how many seconds until the next thing is."""
+        if self._again_at is None or now >= self._again_at:
+            self._again_at = await self._again(now)  # first: threads may wait after it
         if self._sweep_at is None or now >= self._sweep_at:
             self._sweep_at = await self._sweep(now)
         if self._erase_at is None or now >= self._erase_at:
             self._erase_at = await self._erase(now)
-        due = [self._sweep_at, self._erase_at]
+        due = [self._sweep_at, self._erase_at, self._again_at]
 
         retry = await self._credits(now)
         if retry is not None:
@@ -137,6 +142,16 @@ class Scheduler:
             # Kept on purpose: its person has a message in the queue that may be the answer.
             return now + timedelta(seconds=BLOCKED_SWEEP)
         return ends.astimezone(self.settings.tz)
+
+    async def _again(self, now: datetime) -> datetime:
+        """Work on the events whose time for another try has come; return when the next one's
+        does. While the queue is held they wait with the rest of it, and go on with it."""
+        at = await self.store.next_try()
+        if at is not None and at <= now:
+            if not await self.engine.held():
+                await self.engine.drain()
+            at = await self.store.next_try()
+        return at if at is not None and at > now else now + timedelta(days=30)
 
     async def _credits(self, now: datetime) -> datetime | None:
         """While the queue is held, try it again from time to time; return the next attempt."""

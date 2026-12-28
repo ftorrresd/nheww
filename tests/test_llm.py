@@ -9,7 +9,7 @@ import httpx
 import httpx2
 import pytest
 
-from nheww.llm import DeepSeek, OutOfCredits
+from nheww.llm import DeepSeek, OutOfCredits, Unacceptable
 
 
 def chat_reply(message: dict, finish_reason: str = "stop") -> dict:
@@ -121,7 +121,7 @@ async def test_payment_required_means_out_of_credits_on_every_kind_of_call(setti
     with pytest.raises(OutOfCredits):
         await deepseek.read_image([b"\x89PNG\r\n\x1a\nfake"], "leia")
     with pytest.raises(OutOfCredits):
-        await deepseek.transcribe(b"OggS-voice-bytes")
+        await deepseek.transcribe(b"RIFF-audio-bytes")
     await deepseek.close()
 
 
@@ -148,7 +148,7 @@ async def test_receipt_photo_goes_to_the_vision_model_as_a_data_url(client, wire
     assert wire.body["model"] == "deepseek-flash" and wire.body["thinking"] == {"type": "disabled"}
 
 
-async def test_voice_note_goes_to_deepseek_asr(settings):
+async def test_an_audio_goes_to_deepseek_asr(settings):
     seen: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -156,10 +156,22 @@ async def test_voice_note_goes_to_deepseek_asr(settings):
         return httpx.Response(200, json={"request_id": "r", "text": " gastei trinta reais ", "duration_ms": 2100})
 
     deepseek = DeepSeek(settings, asr_http=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
-    assert await deepseek.transcribe(b"OggS-voice-bytes") == "gastei trinta reais"
+    assert await deepseek.transcribe(b"RIFF-audio-bytes") == "gastei trinta reais"
     [request] = seen
     assert str(request.url) == "https://api.deepseek.com/v1/tools/asr"
     assert request.headers["authorization"] == "Bearer sk-test"
     assert request.headers["content-type"].startswith("multipart/form-data")
-    assert b'name="file"; filename="voice.ogg"' in request.content and b"OggS-voice-bytes" in request.content
+    assert b'name="file"; filename="audio.wav"' in request.content and b"RIFF-audio-bytes" in request.content
+    await deepseek.close()
+
+
+async def test_an_audio_that_is_not_taken_is_told_from_a_service_that_fails(settings):
+    answers = [400, 413, 503, 504, 429]
+    deepseek = DeepSeek(settings, asr_http=httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(answers.pop(0)))))
+    for _ in range(2):
+        with pytest.raises(Unacceptable):
+            await deepseek.transcribe(b"RIFF")
+    for _ in range(3):
+        with pytest.raises(httpx.HTTPStatusError):
+            await deepseek.transcribe(b"RIFF")
     await deepseek.close()

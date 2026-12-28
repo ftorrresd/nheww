@@ -203,6 +203,9 @@ class FakeFiles:
     async def pieces(self, file: str) -> list[bytes]:
         return [self.kept[file]]
 
+    async def tidy(self) -> None:
+        """What is erased when: test_files.py and test_audio.py."""
+
 
 class RecordingConversa(StoredConversa):
     """The real conversa, with a record of everything the engine wrote in it, in order.

@@ -1,4 +1,4 @@
-"""Turning what people send (photo, voice note, PDF) into text the agent can read."""
+"""Turning what people send (photo, audio, PDF) into text the agent can read."""
 
 from __future__ import annotations
 
@@ -9,17 +9,38 @@ from dataclasses import dataclass, field
 from .apart import apart
 from .documents import MAX_LINES, MAX_PAGES
 from .files import Files
-from .llm import LLM, MAX_VOICE_SECONDS, OutOfCredits
+from .llm import LLM, OutOfCredits, Unacceptable
 from .models import Attachment
 from .prompts import VISION_INSTRUCTIONS, VISION_PIECES
 
 log = logging.getLogger(__name__)
 
-MAX_EXTRACTED_CHARS = 6000  # of a photo or a voice note; a PDF has the limits of documents.py
+MAX_EXTRACTED_CHARS = 6000  # of a photo or an audio; a PDF has the limits of documents.py
 
 
 class PerceptionError(Exception):
     """The attachment could not be read; the message is shown to the user as is (pt-BR)."""
+
+
+NOT_HEARD = "⚠️ Não entendi nada neste áudio. Grave novamente ou escreva a mensagem, por favor."
+NOT_TRANSCRIBED = (
+    "❌ Não consegui transcrever este áudio. Grave novamente ou escreva a mensagem, por favor."
+)
+
+
+async def hear(llm: LLM, files: Files, file: str) -> str:
+    """The words said in an audio, "" when there is nothing understandable in it. Raises
+    PerceptionError when no other try would help; after any other exception one may."""
+    try:
+        audio = await files.read(file)
+    except FileNotFoundError as exc:
+        raise PerceptionError(NOT_TRANSCRIBED) from exc
+    try:
+        words = (await llm.transcribe(audio)).strip()[:MAX_EXTRACTED_CHARS]
+    except Unacceptable as exc:
+        log.warning("the audio was not accepted: %s", exc)
+        raise PerceptionError(NOT_TRANSCRIBED) from exc
+    return words if any(char.isalnum() for char in words) else ""
 
 
 @dataclass
@@ -39,31 +60,12 @@ class Reading:
 
 
 async def perceive(llm: LLM, files: Files, attachment: Attachment, names: Sequence[str]) -> Reading:
-    """Return the receipt reading or transcript for one attachment.
+    """Return the reading of one picture or PDF. (An audio is heard before: `hear`.)
 
     `names` are the people of the household, so the reader can recognise them on a receipt.
     OutOfCredits is not a reading failure: it passes through, and the message waits in the queue.
     """
-    if attachment.kind == "voice":
-        if attachment.duration and attachment.duration > MAX_VOICE_SECONDS:
-            raise PerceptionError(
-                "⚠️ O áudio excede o limite de 2 minutos. "
-                "Envie um áudio mais curto ou escreva a mensagem."
-            )
-        try:
-            text = await llm.transcribe(await files.read(attachment.file))
-        except OutOfCredits:
-            raise
-        except Exception as exc:
-            log.exception("transcription failed")
-            raise PerceptionError(
-                "❌ Não foi possível transcrever o áudio. Envie novamente ou escreva a mensagem."
-            ) from exc
-        if not text:
-            raise PerceptionError(
-                "❌ Não foi possível entender o áudio. Envie novamente ou escreva a mensagem."
-            )
-    elif attachment.kind == "pdf":
+    if attachment.kind == "pdf":
         try:
             found = await apart("pdf_pages", await files.read(attachment.file))
             found["texts"] = {int(page): text for page, text in found["texts"].items()}

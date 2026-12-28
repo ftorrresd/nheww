@@ -373,3 +373,25 @@ async def test_what_waited_for_an_answer_goes_on_waiting_as_a_pending_entry(db_p
     assert [gone["thread_id"] for gone in await store.expire_threads(datetime(2027, 1, 1, tzinfo=UTC))] == [3]
     assert len(await store.pending_entries()) == 1
     await db.close()
+
+
+async def test_the_words_of_the_audios_of_before_go_to_their_messages(db_path, release):
+    """0011 (#13)."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:10]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
+        INSERT INTO messages (id, changed, turn, user_id, direction, kind, text) VALUES
+            (1, 1, 1, 1, 'in', 'media', NULL), (2, 2, 2, 1, 'in', 'media', NULL), (3, 3, 3, 1, 'in', 'media', NULL);
+        INSERT INTO attachments (message_id, kind, file, extracted) VALUES
+            (1, 'voice', 'a', 'paguei a luz'), (2, 'voice', 'b', NULL), (3, 'image', 'c', 'TOTAL 45');
+    """)
+    conn.close()
+    db = Database(db_path)
+    await db.connect()
+    assert "0011_audio" in await db.initialize()
+    store = Store(db)
+    assert [(item["text"], item["files"][0]["heard"]) for item in await store.conversa()] == [("paguei a luz", "heard"), (None, "failed"), (None, None)]
+    assert [a["extracted"] for n in (1, 2, 3) for a in await store.attachments(n)] == [None, None, "TOTAL 45"]
+    await db.close()

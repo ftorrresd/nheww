@@ -7,6 +7,11 @@ export interface Around {
   before: number | null;
 }
 
+export interface Audio {
+  seconds: number;
+  state: "waiting" | "later" | "heard" | "nothing" | "failed";
+}
+
 export interface Behind {
   ledger: number;
   today: string;
@@ -53,7 +58,7 @@ export interface Discard {
 }
 
 export interface Doing {
-  what: "writing";
+  what: "writing" | "recording";
 }
 
 export interface Entry {
@@ -130,6 +135,7 @@ export interface Item {
   pending: Pending | null;
   question: Question | null;
   files: Array<File>;
+  audio: Audio | null;
   quote: number | null;
   sent_at: string;
 }
@@ -246,7 +252,7 @@ export interface Person {
 }
 
 export interface PersonDoing {
-  what: "writing";
+  what: "writing" | "recording";
   person: number;
 }
 
