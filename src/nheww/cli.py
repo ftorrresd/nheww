@@ -163,7 +163,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         asyncio.create_task(scheduler.run()),
     ]
     queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop
-    web = WebServer(create_app(identity, trusted_proxies=settings.trusted_proxies, dev=told))
+    web = WebServer(create_app(identity, store, trusted_proxies=settings.trusted_proxies, dev=told))
     serving = asyncio.create_task(web.serve(listening))
     serving.add_done_callback(lambda _: stop.set())  # without it nobody can reach nheww
     if dev_mode:

@@ -17,14 +17,45 @@ export interface Devices {
   devices: Array<DeviceInfo>;
 }
 
+export interface Item {
+  id: number;
+  changed: number;
+  author: Person | null;
+  key: string | null;
+  text: string;
+  sent_at: string;
+}
+
 export interface LogIn {
   login: string;
   password: string;
 }
 
+export interface NewMessage {
+  key: string;
+  text: string;
+}
+
 export interface NewPassword {
   current: string;
   new: string;
+}
+
+export interface News {
+  at: number;
+  items: Array<Item>;
+}
+
+export interface Opening {
+  items: Array<Item>;
+  before: number | null;
+  people: Array<Person>;
+  at: number;
+}
+
+export interface Page {
+  items: Array<Item>;
+  before: number | null;
 }
 
 export interface Person {

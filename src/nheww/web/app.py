@@ -17,25 +17,28 @@ from starlette.routing import Route
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from ..identity import Identity
-from . import account
+from ..store import Store
+from . import account, conversa
 from .guard import DEV_ONLY, HTTPS_ONLY, Guard
 from .wire import DevMode, problem
 
 STATIC = Path(__file__).parent / "static"
 DEV_HOSTS = ["localhost", "127.0.0.1"]
-LARGEST_BODY = 64 * 1024  # everything sent so far is a few lines of JSON
+LARGEST_BODY = 64 * 1024  # everything sent so far is JSON; the longest is a message
 
 
 def create_app(
     identity: Identity,
+    store: Store,
     *,
     trusted_proxies: str = "",
+    beat: float = conversa.BEAT,
     static: Path = STATIC,
     dev: DevMode | None = None,
 ) -> Starlette:
     """`trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
     who the client is (X-Forwarded-For) and whether it came over HTTPS (X-Forwarded-Proto). From
-    anyone else those headers mean nothing.
+    anyone else those headers mean nothing. `beat`: see conversa.py; the tests shorten it.
 
     `dev`: dev mode (nheww/dev.py), over plain HTTP. Its logins are known to all, so it answers only
     to a browser that calls this computer localhost: not through a proxy, nor on another name that
@@ -44,11 +47,12 @@ def create_app(
         raise ValueError("dev mode cannot be behind a proxy")
     cookie = DEV_ONLY if dev else HTTPS_ONLY
     own_name = [Middleware(TrustedHostMiddleware, allowed_hosts=DEV_HOSTS)] if dev else []
+    feeds = conversa.Feeds(identity, store, beat)
     files = _files(static, dev)
     open_to_all = {("POST", "/api/login")}
     open_to_all |= {(method, route.path) for route in files for method in ("GET", "HEAD")}
-    return Starlette(
-        routes=[*account.routes(identity, cookie), *files],
+    app = Starlette(
+        routes=[*account.routes(identity, cookie), *conversa.routes(store, feeds), *files],
         middleware=[
             *own_name,
             Middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies),
@@ -57,6 +61,8 @@ def create_app(
         exception_handlers={HTTPException: _refused},
         max_body_size=LARGEST_BODY,
     )
+    app.state.feeds = feeds  # server.py ends them when nheww stops
+    return app
 
 
 async def _refused(request: Request, exc: Exception) -> Response:

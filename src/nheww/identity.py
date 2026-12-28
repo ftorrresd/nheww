@@ -229,6 +229,12 @@ class Identity:
         await self.store.device_used(device.id, now)
         return Seen(replace(device, last_used_at=now), renewed=True)
 
+    async def connected(self, device: Device) -> bool:
+        """Is a device that was let in before still logged in? For what stays open after its
+        request was let in. It does not count as a use: that also renews the browser's cookie,
+        which only the start of an answer can do."""
+        return any(d.id == device.id for d in await self.devices(device.person))
+
     async def change_password(self, person: User, current: str, new: str) -> None:
         """Raises WrongPassword, UnusablePassword and TooManyAttempts. The person's devices stay
         logged in: each can be disconnected on its own."""

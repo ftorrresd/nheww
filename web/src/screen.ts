@@ -1,0 +1,27 @@
+import type { RefObject } from "preact";
+import { useEffect } from "preact/hooks";
+
+/** Keep an element that fills the screen on the part of it the keyboard leaves. Android makes the
+ * page smaller by itself (interactive-widget in index.html). An iPhone lays the keyboard over the
+ * page, and may push the page up under the top of the screen. */
+export function useVisibleScreen(element: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const visible = window.visualViewport;
+    if (!visible) return;
+    const fit = () => {
+      const { style, dataset } = element.current!;
+      const covered = visible.scale < 1.01 && innerHeight - visible.height > 100;
+      style.height = covered ? `${visible.height}px` : "";
+      style.top = covered ? `${visible.offsetTop}px` : "";
+      if (covered) dataset.keyboard = "";
+      else delete dataset.keyboard;
+    };
+    fit();
+    visible.addEventListener("resize", fit);
+    visible.addEventListener("scroll", fit);
+    return () => {
+      visible.removeEventListener("resize", fit);
+      visible.removeEventListener("scroll", fit);
+    };
+  }, [element]);
+}
