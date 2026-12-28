@@ -271,3 +271,30 @@ async def test_private_chats_become_one_conversa(db_path, release):
     # New people do not take the number of one who never finished logging in.
     assert (await store.add_person("Carla")).id == 4
     await db.close()
+
+
+async def test_a_queue_goes_on_when_nheww_comes_into_the_conversa(db_path, release):
+    """0005 (#9), on a database with a message in the queue and one that was handled."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:4]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
+        INSERT INTO threads (user_id, status) VALUES (1, 'cleared');
+        INSERT INTO messages (id, changed, turn, thread_id, direction, user_id, kind, text, standing) VALUES
+            (1, 1, 1, 1, 'in', 1, 'text', 'oi', NULL), (2, 2, 2, 1, 'out', 1, 'text', 'Bom dia.', 'Assunto 1 resolvido.'),
+            (3, 3, 3, NULL, 'in', 1, 'text', 'paguei 45', NULL);
+        INSERT INTO inbox (user_id, message_id, payload, status, thread_id, route, routed_by) VALUES
+            (1, 1, '{}', 'done', 1, 'new', 'no-waiting-thread'), (1, 3, '{"text": "paguei 45"}', 'queued', NULL, NULL, NULL);
+    """)
+    conn.close()
+    db = Database(db_path)
+    await db.connect()
+    assert "0005_nheww_in_the_conversa" in await db.initialize()
+    store = Store(db)
+    assert [i["text"] for i in await store.conversa()] == ["oi", "Bom dia.", "paguei 45"]
+    queued = await store.next_queued(1)
+    assert (queued["id"], queued["message_id"], await store.queued_count()) == (2, 3, 1)
+    await store.leave(2, "model", db.clock(), (900, 10))
+    assert await store.queued_count() == 0
+    await db.close()

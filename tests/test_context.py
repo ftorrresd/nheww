@@ -55,6 +55,9 @@ def context(text: str) -> str:
         counterparties=[{"name": text, "entries": 1, "uses": [{"kind": "expense", "category": text, "entries": 1}]}],
         hints=["Attachment #1 is a file that was already sent before."],
         earlier=[{"at": NOW, "messages": transcript, "entries": [entry], "unanswered": True}],
+        talk=[
+            {"person": "Bruno", "text": text, "at": NOW, "state": state} for state in (None, "waiting", "handled", "failed")
+        ] + [{"person": None, "text": text, "at": NOW, "state": None}],
         part=part_context(long, lines[2:]),
     )
 
