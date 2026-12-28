@@ -132,6 +132,21 @@ async def test_a_migration_that_fails_half_way_leaves_everything_as_it_was(db_pa
     assert await start(db_path, corrected) == ["0002_pets", "0003_city"]
 
 
+async def test_dev_mode_upgrades_without_a_copy_and_a_failure_still_changes_nothing(db_path, release):
+    await start(db_path, release(m0001_people=PEOPLE))
+    before = dump(db_path)
+    broken = release(m0001_people=PEOPLE, m0002_pets=PETS, m0003_city=CITY + "INSERT INTO people (name) VALUES (NULL);\n")
+    db = Database(db_path)
+    await db.connect()
+    with pytest.raises(MigrationFailed, match="0003_city"):
+        await db.initialize(migrations=broken, copy=False)
+    assert dump(db_path) == before
+    corrected = release(m0001_people=PEOPLE, m0002_pets=PETS, m0003_city=CITY)
+    assert await db.initialize(migrations=corrected, copy=False) == ["0002_pets", "0003_city"]
+    await db.close()
+    assert not (db_path.parent / "backups").exists()
+
+
 async def test_without_a_copy_there_is_no_upgrade(db_path, release):
     await start(db_path, release(m0001_people=PEOPLE))
     before = dump(db_path)

@@ -40,7 +40,7 @@ CMD ["sh", "-c", "ruff check src tests && pytest -q -m 'not browser'"]
 FROM python:3.12-slim AS runtime
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin nheww \
     && mkdir /data && chown 10001:10001 /data
-# The database lives here: a volume in production, ./data locally. A new named volume takes
+# The database lives here: a volume in production. A new named volume takes
 # this folder's owner, so the unprivileged user can write the database into it.
 WORKDIR /app
 COPY --from=base /app/.venv /app/.venv

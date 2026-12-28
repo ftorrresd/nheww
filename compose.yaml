@@ -1,33 +1,10 @@
-# Local development and testing. Production uses compose.prod.yaml.
-#
-#   make up             start nheww; its database is ./data/nheww.db
-#                       and the app is at http://localhost:8000
-#   make test-docker    run the test suite inside Docker
-#   make down           stop (the database stays in ./data; make wipe deletes it)
+# The test suite inside Docker: `make test-docker`. nheww itself runs on your computer without
+# Docker (`make dev`), and in production with compose.prod.yaml.
 
 name: nheww
 
 services:
-  nheww:
-    build:
-      context: .
-      target: runtime
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      NHEWW_DATABASE: /data/nheww.db
-      NHEWW_HOST: 0.0.0.0        # inside the container; see "ports"
-      NHEWW_PORT: "8000"
-    ports:
-      - "127.0.0.1:8000:8000"    # only this computer reaches it
-    user: "${NHEWW_UID:-1000}:${NHEWW_GID:-1000}"   # so files in ./data belong to you
-    stop_grace_period: 20s       # work in progress gets 15 s to finish
-    volumes:
-      - ./data:/data             # the database and its daily backups
-
   tests:
-    profiles: ["test"]
     build:
       context: .
       target: test

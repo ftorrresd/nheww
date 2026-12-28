@@ -49,6 +49,14 @@ class Devices(Wire):
     devices: list[DeviceInfo]
 
 
+class DevMode(Wire):
+    """What the page is told in dev mode, inside itself. Outside dev mode it is told nothing."""
+
+    logins: list[str]  # the invented people
+    password: str  # of all of them
+    assistant: bool  # False: there is no key for the model, and nheww is unavailable
+
+
 class Problem(Wire):
     """Every answer that is not a success. `error` is for the person to read."""
 

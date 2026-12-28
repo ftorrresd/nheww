@@ -1,5 +1,11 @@
 import { render } from "preact";
 import { App } from "./app";
+import { Dev } from "./dev";
 import "./style.css";
 
-render(<App />, document.getElementById("app")!);
+render(
+  <Dev>
+    <App />
+  </Dev>,
+  document.getElementById("app")!,
+);
