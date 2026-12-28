@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -58,6 +58,8 @@ class NewMessage(Wire):
     # Made on the device: a message sent again with the same one is the same message.
     key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
     text: Annotated[str, StringConstraints(max_length=LONGEST_MESSAGE, pattern=r"\S")]
+    # The place of the item it replies to.
+    reply_to: Annotated[int, Field(strict=True, ge=1, le=10**15)] | None = None
 
 
 class Item(Wire):
@@ -69,12 +71,28 @@ class Item(Wire):
     author: Person | None  # None is nheww
     key: str | None  # the one its author's device gave it
     text: str
+    quote: int | None  # the place of the item shown above it, which it replies to
     sent_at: datetime
 
 
-class Page(Wire):
-    items: list[Item]  # by place
+class Piece(Wire):
+    """Some of the conversa. What a quote shows is read from the original, which may be far from
+    the reply: `quoted` are the originals of `items` that are not among them."""
+
+    items: list[Item]
+    quoted: list[Item]
+
+
+class Newer(Piece):
+    after: int | None  # what to ask for to get the page after this one; None: there is none
+
+
+class Page(Piece):  # by place
     before: int | None  # what to ask for to get the page before this one; None: there is none
+
+
+class Around(Page, Newer):
+    """An item with the ones before and after it."""
 
 
 class Opening(Page):
@@ -82,13 +100,12 @@ class Opening(Page):
     at: int  # the number of the latest change: the live feed goes on from it
 
 
-class News(Wire):
+class News(Piece):
     """One event of the live feed. `items` were added or changed, and with them the device is at
     `at`. One with a lower `at` than the device's own says that the conversa is another one (a
     copy of the database was restored): it has to be opened again."""
 
     at: int
-    items: list[Item]
 
 
 class DevMode(Wire):

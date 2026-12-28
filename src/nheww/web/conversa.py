@@ -12,7 +12,7 @@ that hears nothing for longer knows that it lost it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator
 from typing import Any
 
 from starlette.exceptions import HTTPException
@@ -24,7 +24,18 @@ from ..identity import Identity
 from ..models import Device, Inbound
 from ..store import Store
 from ..text import to_plain
-from .wire import Item, NewMessage, News, Opening, Page, Person, answer, read
+from .wire import (
+    Around,
+    Item,
+    Newer,
+    NewMessage,
+    News,
+    Opening,
+    Page,
+    Person,
+    answer,
+    read,
+)
 
 # Seconds. Also the longest a quiet feed outlives its device: a password reset by the command on
 # the server is noticed here, and no news is sent before looking. The web app gives a feed up
@@ -53,7 +64,8 @@ class Feeds:
         while not self._ended and await self._identity.connected(device):
             found = await self._store.conversa(after)
             after = found[-1]["changed"] if found else after
-            yield f"data: {News(at=after, items=_shown(found)).model_dump_json()}\n\n"
+            news = News(at=after, **await _shown(self._store, found))
+            yield f"data: {news.model_dump_json()}\n\n"
             # Sending took time: only what is still up to date waits.
             if not self._ended and await self._store.conversa_end() == after:
                 await self._store.news.wait(self._beat)
@@ -66,7 +78,7 @@ def routes(store: Store, feeds: Feeds) -> list[Route]:
         items, more = await store.conversa_page(since=since, size=PAGE, most=LARGEST_OPENING)
         return answer(
             Opening(
-                items=_shown(items),
+                **await _shown(store, items),
                 before=items[0]["id"] if more else None,
                 people=[Person(id=p.id, name=p.name) for p in await store.people()],
                 at=at,
@@ -76,16 +88,38 @@ def routes(store: Store, feeds: Feeds) -> list[Route]:
     async def older(request: Request) -> Response:
         before = _number(request, "before")
         items, more = await store.conversa_page(before=before, size=PAGE, most=PAGE)
-        return answer(Page(items=_shown(items), before=items[0]["id"] if more else None))
+        shown = await _shown(store, items)
+        return answer(Page(**shown, before=items[0]["id"] if more else None))
+
+    async def newer(request: Request) -> Response:
+        after = _number(request, "after")
+        items, more = await store.conversa_next(after, PAGE)
+        shown = await _shown(store, items)
+        return answer(Newer(**shown, after=items[-1]["id"] if more else None))
+
+    async def around(request: Request) -> Response:
+        """The way to an old message without everything in between."""
+        place = _number(request, "place")
+        items, older = await store.conversa_page(before=place + 1, size=PAGE, most=PAGE)
+        following, newer = await store.conversa_next(place, PAGE)
+        return answer(
+            Around(
+                **await _shown(store, items + following),
+                before=items[0]["id"] if older else None,
+                after=following[-1]["id"] if newer else None,
+            )
+        )
 
     async def write(request: Request) -> Response:
         """nheww is not in the conversa yet, so the message goes into no queue: one that did
         would be worked on at the next start, and paid for. #9 has it `receive`d instead."""
         sent = await read(request, NewMessage)
-        message = Inbound(request.state.device.person.id, key=sent.key, text=sent.text)
+        message = Inbound(
+            request.state.device.person.id, key=sent.key, text=sent.text, reply_to=sent.reply_to
+        )
         place, new = await store.write(message)
-        [item] = _shown([await store.conversa_item(place)])
-        return answer(item, 201 if new else 200)
+        shown = await _shown(store, [await store.conversa_item(place)])
+        return answer(shown["items"][0], 201 if new else 200)
 
     async def live(request: Request) -> Response:
         after = _number(request, "after")
@@ -99,6 +133,8 @@ def routes(store: Store, feeds: Feeds) -> list[Route]:
         Route("/api/conversa", open_it, methods=["GET"]),
         Route("/api/conversa", write, methods=["POST"]),
         Route("/api/conversa/older", older),
+        Route("/api/conversa/newer", newer),
+        Route("/api/conversa/around", around),
         Route("/api/conversa/live", live),
     ]
 
@@ -113,22 +149,46 @@ def _number(request: Request, name: str, *default: None) -> Any:
     return int(text)
 
 
-def _shown(items: Iterable[dict[str, Any]]) -> list[Item]:
-    """The items as the app gets them: what has words. Lançamentos, questions with their answers
-    and files are shown by the tickets that bring them (#9, #10, #12)."""
-    return [
-        Item(
-            id=item["id"],
-            changed=item["changed"],
-            author=(
-                Person(id=item["person_id"], name=item["person"])
-                if item["direction"] == "in"
-                else None
-            ),
-            key=item["key"],
-            text=item["text"] if item["direction"] == "in" else to_plain(item["text"]),
-            sent_at=item["created_at"],
-        )
-        for item in items
-        if item["text"]
-    ]
+async def _shown(store: Store, items: list[dict[str, Any]]) -> dict[str, list[Item]]:
+    """The items as the app gets them, with the originals they quote: the fields of a `Piece`."""
+    items = [item for item in items if _visible(item)]
+    places = {item["id"] for item in items}
+
+    async def originals(of: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        wanted = {item["reply_to"] for item in of if _quotes(item)} - places
+        found = [item for item in await store.conversa_items(wanted) if _visible(item)]
+        places.update(item["id"] for item in found)
+        return found
+
+    quoted = await originals(items)
+    # An item reads the same wherever it is sent, so one that is quoted says what it quotes too.
+    await originals(quoted)
+    return {
+        "items": [_item(item, places) for item in items],
+        "quoted": [_item(item, places) for item in quoted],
+    }
+
+
+def _visible(item: dict[str, Any]) -> bool:
+    """What has words. Lançamentos, questions with their answers and files are shown by the
+    tickets that bring them (#9, #10, #12)."""
+    return bool(item["text"])
+
+
+def _quotes(item: dict[str, Any]) -> bool:
+    """A plain question and its answer stay clean: nheww quotes only what is not right above."""
+    return item["reply_to"] is not None and (item["direction"] == "in" or item["interrupted"])
+
+
+def _item(item: dict[str, Any], visible: set[int]) -> Item:
+    """`visible`: the originals the app can show. Another one is not quoted."""
+    person = item["direction"] == "in"
+    return Item(
+        id=item["id"],
+        changed=item["changed"],
+        author=Person(id=item["person_id"], name=item["person"]) if person else None,
+        key=item["key"],
+        text=item["text"] if person else to_plain(item["text"]),
+        quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
+        sent_at=item["created_at"],
+    )

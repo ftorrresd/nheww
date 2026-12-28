@@ -1,5 +1,12 @@
 // Made by `make types` from src/nheww/web/wire.py. Do not edit.
 
+export interface Around {
+  items: Array<Item>;
+  quoted: Array<Item>;
+  after: number | null;
+  before: number | null;
+}
+
 export interface DevMode {
   logins: Array<string>;
   password: string;
@@ -23,6 +30,7 @@ export interface Item {
   author: Person | null;
   key: string | null;
   text: string;
+  quote: number | null;
   sent_at: string;
 }
 
@@ -34,6 +42,7 @@ export interface LogIn {
 export interface NewMessage {
   key: string;
   text: string;
+  reply_to?: number | null;
 }
 
 export interface NewPassword {
@@ -41,13 +50,21 @@ export interface NewPassword {
   new: string;
 }
 
-export interface News {
-  at: number;
+export interface Newer {
   items: Array<Item>;
+  quoted: Array<Item>;
+  after: number | null;
+}
+
+export interface News {
+  items: Array<Item>;
+  quoted: Array<Item>;
+  at: number;
 }
 
 export interface Opening {
   items: Array<Item>;
+  quoted: Array<Item>;
   before: number | null;
   people: Array<Person>;
   at: number;
@@ -55,12 +72,18 @@ export interface Opening {
 
 export interface Page {
   items: Array<Item>;
+  quoted: Array<Item>;
   before: number | null;
 }
 
 export interface Person {
   id: number;
   name: string;
+}
+
+export interface Piece {
+  items: Array<Item>;
+  quoted: Array<Item>;
 }
 
 export interface Problem {

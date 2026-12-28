@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
+import { useGestures } from "./gestures";
 import { Mark } from "./logo";
 import { Messages } from "./messages";
 import { useVisibleScreen } from "./screen";
@@ -15,6 +16,12 @@ export function Conversa({ chat }: { chat: Chat }) {
   const [, render] = useState(0);
   const page = useRef<HTMLDivElement>(null);
   const { list, away, look, toEnd } = useScroll(chat);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const reply = (place: number) => {
+    chat.answer(place);
+    field.current?.focus();
+  };
+  useGestures(list, reply);
   useVisibleScreen(page);
   useLayoutEffect(
     () =>
@@ -51,7 +58,7 @@ export function Conversa({ chat }: { chat: Chat }) {
           aria-label="Conversa"
           onScroll={look}
         >
-          <Messages chat={chat} />
+          <Messages chat={chat} onReply={reply} />
           {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
         </div>
         <p class="hidden" role="log">
@@ -66,7 +73,12 @@ export function Conversa({ chat }: { chat: Chat }) {
               </svg>
             </button>
           )}
-          <Writing chat={chat} onWrite={toEnd} />
+          {chat.lost && (
+            <p class="error lost" role="alert">
+              {chat.lost}
+            </p>
+          )}
+          <Writing chat={chat} field={field} onWrite={toEnd} />
         </div>
       </main>
     </div>

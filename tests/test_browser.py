@@ -639,6 +639,338 @@ async def test_going_to_the_account_and_back_loses_nothing(casa, bruno, new_page
     await expect(field(page)).to_have_value("rascunho")
 
 
+# --- replying -------------------------------------------------------------------------------------
+
+
+class Finger:
+    """One finger on the screen, as the browser gets it from a real one: it decides by itself
+    whether a touch scrolls."""
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+
+    async def _send(self, kind: str, *points: tuple[float, float]) -> None:
+        if not hasattr(self, "session"):
+            self.session = await self.page.context.new_cdp_session(self.page)
+        await self.session.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y} for x, y in points]})
+
+    async def down(self, on: Locator, *, x: float | None = None) -> None:
+        box = await on.bounding_box()
+        self.x, self.y = x if x is not None else box["x"] + 20, box["y"] + box["height"] / 2
+        await self._send("touchStart", (self.x, self.y))
+
+    async def move(self, dx: float, dy: float = 0) -> None:
+        """In steps, as a finger moves."""
+        for n in range(1, 9):
+            await self._send("touchMove", (self.x + dx * n / 8, self.y + dy * n / 8))
+        self.x, self.y = self.x + dx, self.y + dy
+
+    async def up(self) -> None:
+        await self._send("touchEnd")
+
+    async def slide(self, on: Locator, dx: float, dy: float = 0, **where: float) -> None:
+        await self.down(on, **where)
+        await self.move(dx, dy)
+        await self.up()
+
+
+def bubble(page: Page, text: str) -> Locator:
+    return page.locator(".bubble").filter(has=page.locator(".text").get_by_text(text, exact=True))
+
+
+def replying(page: Page) -> Locator:
+    return page.get_by_role("group", name="Respondendo a")
+
+
+def quote(page: Page, text: str) -> Locator:
+    """The one inside the message with this text."""
+    return bubble(page, text).locator(".quote")
+
+
+async def slid(message: Locator, far: int) -> None:
+    """The browser hands a finger's moves over once per frame."""
+    async with asyncio.timeout(5):
+        while await moved(message) != far:
+            await asyncio.sleep(0.01)
+
+
+async def moved(message: Locator) -> float:
+    return await message.evaluate("e => new DOMMatrix(getComputedStyle(e).transform).m41")
+
+
+async def test_sliding_a_message_replies_to_it(casa, bruno, new_page):
+    await said(casa, 2, "você busca na escola?")
+    page = await new_page()
+    await enter(page)
+    finger, message = Finger(page), bubble(page, "você busca na escola?")
+    await finger.down(message)
+    await finger.move(40)
+    await slid(message, 40)  # with the finger
+    mark = page.locator(".message .reply")
+    assert 0.5 < float(await mark.evaluate("e => getComputedStyle(e).opacity")) < 0.9
+    await finger.move(80)
+    await slid(message, 72)  # and no farther
+    await finger.up()
+    await expect(replying(page)).to_contain_text("Bruno você busca na escola?")
+    await expect(field(page)).to_be_focused()
+    await expect(message).to_have_css("transform", "none")
+
+    await page.keyboard.type("busco")
+    await page.get_by_role("button", name="Enviar").click()
+    await expect(replying(page)).to_have_count(0)
+    await expect(quote(page, "busco")).to_have_text("Em resposta a Bruno você busca na escola?")
+    await expect(page.get_by_role("img", name="Esperando para enviar")).to_have_count(0)
+    await expect(quote(page, "busco")).to_have_count(1)
+    assert [i["reply_to"] for i in await casa.store.conversa()] == [None, 1]
+
+
+async def test_a_slide_that_is_let_go_early_or_taken_back_does_nothing(casa, new_page):
+    await said(casa, 1, "oi")
+    page = await new_page()
+    await enter(page)
+    finger, message = Finger(page), bubble(page, "oi")
+    await finger.slide(message, 50)
+    await finger.down(message)
+    await finger.move(70)
+    await finger.move(-40)
+    await finger.up()
+    await expect(message).to_have_css("transform", "none")
+    await expect(replying(page)).to_have_count(0)
+
+
+async def test_scrolling_selecting_and_going_back_come_before_sliding(casa, bruno, new_page):
+    await said(casa, 2, *many(1, 40))
+    page = await new_page()
+    await enter(page)
+    await scroll(page, "600")
+    finger, message = Finger(page), bubble(page, "mensagem 20")
+    top = "e => e.scrollTop"
+    before = await page.locator(".messages").evaluate(top)
+    # Down, and sideways when it already scrolls.
+    await finger.down(message)
+    await finger.move(5, 60)
+    await finger.move(100, 10)
+    assert await moved(message) == 0
+    await finger.up()
+    async with asyncio.timeout(5):
+        while await page.locator(".messages").evaluate(top) >= before - 20:
+            await page.wait_for_timeout(20)
+    # As much down as sideways; to the left; from the edge of the screen.
+    for dx, dy, where in ((70, 60, {}), (-70, 0, {"x": 200}), (100, 0, {"x": 14})):
+        await finger.down(message, **where)
+        await finger.move(dx, dy)
+        assert await moved(message) == 0
+        await finger.up()
+    # With text selected, or a finger that rested on it to select.
+    assert await message.evaluate("e => getComputedStyle(e).userSelect") != "none"
+    await message.evaluate("e => getSelection().selectAllChildren(e.querySelector('.text'))")
+    await finger.slide(message, 100)
+    await page.evaluate("getSelection().removeAllRanges()")
+    await finger.down(message)
+    await page.wait_for_timeout(450)  # the browser's own clock for a hold
+    await finger.move(100)
+    await finger.up()
+    await expect(replying(page)).to_have_count(0)
+
+
+async def test_with_less_motion_a_message_goes_back_at_once(casa, new_page):
+    await said(casa, 1, "oi")
+    page = await new_page(**PHONE, reduced_motion="reduce")
+    await enter(page)
+    finger, message = Finger(page), bubble(page, "oi")
+    await finger.down(message)
+    await finger.move(40)
+    await slid(message, 40)
+    await finger.up()
+    assert await message.evaluate("e => [getComputedStyle(e).transitionDuration, e.getAnimations().length]") == ["0s", 0]
+    assert await moved(message) == 0
+
+
+async def test_replying_with_the_mouse_and_with_the_keyboard(casa, bruno, new_page):
+    await said(casa, 2, "um", "dois", "três")
+    page = await new_page(**COMPUTER)
+    await enter(page)
+    button = page.get_by_role("button", name="Responder a Bruno: dois")
+    await expect(button).to_have_css("opacity", "0")
+    await bubble(page, "dois").hover()
+    await expect(button).to_have_css("opacity", "1")
+    await button.click()
+    await expect(replying(page)).to_contain_text("Bruno dois")
+    await expect(field(page)).to_be_focused()
+    await page.get_by_role("button", name="Não responder a esta mensagem").click()
+    await expect(replying(page)).to_have_count(0)
+    await expect(field(page)).to_be_focused()
+
+    # One stop of the Tab key before the text field, and the arrows from there.
+    await page.keyboard.press("Shift+Tab")
+    last = page.get_by_role("button", name="Responder a Bruno: três")
+    await expect(last).to_be_focused()
+    await expect(last).to_have_css("opacity", "1")
+    await page.keyboard.press("ArrowUp")
+    await page.keyboard.press("ArrowUp")
+    await page.keyboard.press("Enter")
+    await expect(replying(page)).to_contain_text("Bruno um")
+    await page.keyboard.press("Escape")
+    await expect(replying(page)).to_have_count(0)
+    await expect(field(page)).to_be_focused()
+
+
+async def test_a_quote_is_short_and_never_cuts_an_emoji(casa, bruno, new_page):
+    family = "👩🏽‍👩🏽‍👧🏽"
+    await said(casa, 2, "linha\n\n" + family * 300)
+    page = await new_page()
+    await enter(page)
+    await page.get_by_role("button", name="Responder a Bruno").focus()
+    await page.keyboard.press("Enter")
+    await field(page).fill("que família")
+    await page.get_by_role("button", name="Enviar").click()
+    shown = quote(page, "que família")
+    assert await shown.locator(".said").inner_text() == "linha " + family * 194 + "…"
+    lines = "e => Math.round(e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight))"
+    assert await shown.locator(".said").evaluate(lines) == 2
+
+
+async def test_a_quote_shows_the_original_as_it_is_now(casa, bruno, new_page):
+    await said(casa, 2, "antes", *many(1, 60))
+    await casa.store.write(Inbound(2, text="resposta", reply_to=1))
+    page = await new_page()
+    await enter(page)
+    await expect(bubble(page, "antes")).to_have_count(0)  # on a page that is not loaded
+    await expect(quote(page, "resposta")).to_contain_text("Bruno antes")
+    # No ticket changes a text yet: as the store does it for a lançamento.
+    with casa.db.transaction():
+        casa.db.run("UPDATE messages SET text = 'depois' WHERE id = 1")
+        casa.store._changed(1)
+    await expect(quote(page, "resposta")).to_contain_text("Bruno depois")
+
+
+async def test_a_reply_that_was_not_sent_keeps_its_quote_through_a_reload(casa, bruno, new_page):
+    await said(casa, 2, "bem antes", *many(1, 200))
+    page = await new_page()
+    await enter(page)
+    await casa.store.write(Inbound(2, text="veja", reply_to=1))
+    await quote(page, "veja").click()
+    await page.get_by_role("button", name="Responder a Bruno: bem antes").focus()
+    await page.keyboard.press("Enter")
+    await page.route("**/api/conversa", lambda route: route.abort() if route.request.method == "POST" else route.continue_())
+    await field(page).fill("guardada")
+    await page.get_by_role("button", name="Enviar").click()
+    await expect(quote(page, "guardada")).to_contain_text("Bruno bem antes")
+    # And the one still being written.
+    await page.get_by_role("button", name="Responder a Bruno: veja").focus()
+    await page.keyboard.press("Enter")
+    await field(page).fill("rascunho")
+    await page.reload()
+    await expect(quote(page, "guardada")).to_contain_text("Bruno bem antes")
+    await expect(replying(page)).to_contain_text("Bruno veja")
+    await expect(field(page)).to_have_value("rascunho")
+    await page.unroute("**/api/conversa")
+    await expect(page.get_by_role("img", name="Esperando para enviar")).to_have_count(0, timeout=15_000)
+    assert (await casa.store.conversa())[-1]["reply_to"] == 1
+
+
+async def test_a_reply_that_is_not_accepted_comes_back_with_its_quote(casa, bruno, new_page):
+    await said(casa, 2, "oi")
+    page = await new_page()
+    await enter(page)
+    await page.route("**/api/conversa", lambda route: route.fulfill(status=422, json={"error": "Pedido inválido."}))
+    await Finger(page).slide(bubble(page, "oi"), 80)
+    await field(page).fill("oi?")
+    await page.get_by_role("button", name="Enviar").click()
+    await expect(page.get_by_role("alert")).to_have_text("Pedido inválido.")
+    await expect(field(page)).to_have_value("oi?")
+    await expect(replying(page)).to_contain_text("Bruno oi")
+
+
+async def test_a_quote_goes_to_the_original_and_marks_it(casa, bruno, new_page):
+    await said(casa, 2, *many(1, 40))
+    await casa.store.write(Inbound(2, text="resposta", reply_to=5))
+    page = await new_page()
+    await enter(page)
+    await quote(page, "resposta").click()
+    original = bubble(page, "mensagem 5")
+    await expect(page.locator(".message.found .text")).to_have_text("mensagem 5")
+    await expect(original).to_be_in_viewport()
+    await expect(page.locator(".message.found")).to_have_count(0)
+    await expect(original).to_be_in_viewport()
+
+
+async def test_an_original_thousands_of_messages_back(casa, bruno, new_page):
+    with casa.db.transaction():
+        for text in many(1, 3000):
+            casa.store._write(Inbound(2, text=text))
+    await casa.store.write(Inbound(2, text="resposta", reply_to=500))
+    page = await new_page()
+    asked = []
+    page.on("request", lambda request: "/api/conversa/" in request.url and "live" not in request.url and asked.append(request.url))
+    await enter(page)
+    await expect(quote(page, "resposta")).to_be_in_viewport()
+    asked.clear()
+    await quote(page, "resposta").click()
+    original, newest = bubble(page, "mensagem 500"), page.locator("button.newest")
+    await expect(original).to_be_in_viewport()
+    assert len(asked) == 1, asked  # nothing of what lies in between
+    await expect(newest).to_have_accessible_name("Ir para a mensagem mais recente")
+
+    # What arrives is counted, and does not appear among the old ones.
+    before = await on_screen(original)
+    await write(bruno, "nova", "1")
+    await expect(newest).to_have_accessible_name("Ir para a mensagem nova")
+    await expect(bubble(page, "nova")).to_have_count(0)
+    assert abs(await on_screen(original) - before) < 1.5
+
+    # Scrolling down goes on from there, without a hole.
+    async with asyncio.timeout(5):
+        while not await bubble(page, "mensagem 620").count():
+            await scroll(page, "e.scrollHeight")
+            await page.wait_for_timeout(20)
+    shown = await bubbles(page).all_inner_texts()
+    first = int(shown[0].split()[1])
+    assert shown == many(first, first + len(shown) - 1)
+    await expect(newest).to_have_text("1")
+
+    await newest.click()
+    await expect(bubble(page, "nova")).to_be_in_viewport()
+    await expect(newest).to_have_count(0)
+    shown = await bubbles(page).all_inner_texts()
+    assert shown[-2:] == ["resposta", "nova"] and shown[-3] == "mensagem 3000"
+    # Writing from among the old ones goes to the end as well.
+    await quote(page, "resposta").click()
+    await expect(original).to_be_in_viewport()
+    await field(page).fill("minha")
+    await page.get_by_role("button", name="Enviar").click()
+    await expect(bubble(page, "minha")).to_be_in_viewport()
+
+
+async def test_the_old_messages_and_the_newest_become_one_again(casa, bruno, new_page):
+    await said(casa, 2, *many(1, 260))
+    await casa.store.write(Inbound(2, text="resposta", reply_to=60))
+    page = await new_page()
+    await enter(page)
+    await quote(page, "resposta").click()
+    await expect(bubble(page, "mensagem 60")).to_be_in_viewport()
+    async with asyncio.timeout(10):
+        while await page.locator("button.newest").count():
+            await scroll(page, "e.scrollHeight")
+            await page.wait_for_timeout(20)
+    await expect(bubble(page, "resposta")).to_be_in_viewport()
+    shown = await bubbles(page).all_inner_texts()
+    assert shown == [*many(int(shown[0].split()[1]), 260), "resposta"]
+    await write(bruno, "nova", "1")  # followed, as always at the end
+    await expect(bubble(page, "nova")).to_be_in_viewport()
+
+
+async def test_an_original_that_cannot_be_loaded_says_why(casa, bruno, new_page):
+    await said(casa, 2, *many(1, 200))
+    await casa.store.write(Inbound(2, text="resposta", reply_to=5))
+    page = await new_page()
+    await enter(page)
+    await page.route("**/api/conversa/around*", lambda route: route.abort())
+    await quote(page, "resposta").click()
+    await expect(page.get_by_role("alert")).to_contain_text("Não consegui falar com o nheww.")
+    await expect(bubble(page, "resposta")).to_be_in_viewport()
+
+
 # --- the keyboard of a phone ----------------------------------------------------------------------
 
 
@@ -691,8 +1023,13 @@ async def test_the_conversa_is_accessible(casa, bruno, new_page, screen, scheme)
     await said(casa, 2, "busco sim, 17h 👍🏽", "olha isto:\nhttps://example.com/um/endereco/que/nao/acaba/mais/de/tao/comprido/que/ficou")
     casa.now = datetime.fromisoformat("2026-12-01T15:00:00Z")
     await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro 🍲")
+    await casa.store.write(Inbound(2, text="que delícia, também quero ir lá um dia desses", reply_to=4))
     page = await new_page(**screen, color_scheme=scheme)
     await enter(page)
+    await quote(page, "que delícia, também quero ir lá um dia desses").click()
+    await expect(page.locator(".message.found")).to_have_count(1)
+    await page.evaluate(AXE.read_text(encoding="utf-8"))
+    assert (await page.evaluate("axe.run()"))["violations"] == []
     await page.goto("about:blank")
     await said(casa, 2, *many(1, 30))
     await page.goto(casa.site)
@@ -715,4 +1052,7 @@ async def test_the_conversa_is_accessible(casa, bruno, new_page, screen, scheme)
     await page.get_by_role("button", name="Enviar").click()
     await expect(page.get_by_role("img", name=re.compile("Esperando"))).to_be_visible()
     await field(page).fill("e outra")
+    await page.get_by_role("button", name="Responder a Bruno: mensagem 30").focus()
+    await page.keyboard.press("Enter")
+    await expect(replying(page)).to_be_visible()
     await check()

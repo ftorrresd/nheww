@@ -51,6 +51,11 @@ phone the button sends. Without a connection you can go on writing: a message wi
 waiting, and goes by itself when the connection is back, also if you closed the page meanwhile and
 open it again. "Mensagens não lidas" marks where you stopped reading on that device.
 
+To reply to one message, slide it to the right, or on a computer press the arrow that appears beside
+it. With the keyboard, Shift+Tab from the text field reaches the arrow of the last message, and the
+up and down keys the others. The message you reply to is quoted above yours; tap a quote to go to
+the original.
+
 | You do | nheww does |
 |---|---|
 | Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer. An amount in another currency is asked for in reais |
