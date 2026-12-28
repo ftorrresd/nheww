@@ -14,12 +14,15 @@ import type {
   NewPassword,
   Newer,
   News,
+  OnScreen,
   Opening,
   Outdated,
   Page,
   Painel,
   Person,
   Problem,
+  PushAddress,
+  PushKey,
   Reach,
   Tap,
   Seen,
@@ -47,12 +50,14 @@ async function ask(
   address: string,
   body?: unknown,
   signal?: AbortSignal,
+  keepalive = false, // it goes even if the page is closed meanwhile
 ): Promise<Response> {
   let answer: Response;
   try {
     answer = await fetch(address, {
       method,
       signal,
+      keepalive,
       ...(body === undefined
         ? {}
         : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
@@ -198,6 +203,11 @@ export async function* live(after: number, signal: AbortSignal): AsyncGenerator<
     for (const event of events) yield JSON.parse(event.slice("data: ".length)) as News;
   }
 }
+
+export const pushKey = () => read<PushKey>(ask("GET", "/api/notifications", undefined, soon()));
+export const takePushes = (sent: PushAddress) => ask("PUT", "/api/notifications", sent, soon());
+export const turnPushesOff = () => ask("DELETE", "/api/notifications", undefined, soon());
+export const onScreen = (sent: OnScreen) => ask("PUT", "/api/on-screen", sent, soon(), true);
 
 /** What to tell the person about anything that was thrown. */
 export function words(problem: unknown): string {

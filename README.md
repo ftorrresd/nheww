@@ -8,8 +8,8 @@ money. It talks in Brazilian Portuguese.
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
 > is tested, and people can log in to the app, write to each other in the conversa and have nheww
-> record what they spend from words, pictures and PDFs, tap an answer to its questions, and see where
-> the money goes in the Painel. Audio is still to come.
+> record what they spend from words, pictures and PDFs, tap an answer to its questions, see where the
+> money goes in the Painel, and be notified of what the others did. Audio is still to come.
 
 ```
 Bruno:  busca as crianças às 17h?
@@ -228,6 +228,25 @@ What a device keeps (the last messages, the last Painel, and what was not sent) 
 when it is disconnected, and when your password is reset. If it is offline at that moment, it is
 removed when it next connects. If some messages were not sent yet, logging out says so first.
 
+## Notifications
+
+Each device can tell you what the others did while the conversa is not on its screen: what they write,
+and the lançamentos they record, edit, exclude or restore. You are never told of what you did
+yourself. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
+morning.
+
+- **Turn them on** with "Ativar", above the conversa, or later under your name, in "Notificações". Say
+  yes to the phone's question. "As notificações estão ativas neste aparelho." arrives at once: if it
+  does not, look at the phone's own settings for nheww.
+- **On an iPhone or iPad** they need the app on the Home Screen (above) and iOS 16.4 or later.
+- **Turn them off** in the same place, for that device only. Logging out, or disconnecting the device,
+  does it too.
+- **If the phone says they are blocked**, allow them in its settings (or the browser's) and open the app
+  again.
+
+Tapping one opens the conversa at what it is about. They need nothing set up on the server, which
+must be able to reach the internet over HTTPS.
+
 ## Run it on your computer
 
 You need [uv](https://docs.astral.sh/uv/) and [Node](https://nodejs.org) 26.
@@ -250,7 +269,8 @@ the terminal and the login page say their password. Ctrl+C stops it.
   `nheww dev`. If you also deploy from here, `.env` can be a link to `.env.prod`
   (`ln -s .env.prod .env`): dev mode does not use the server's address.
 - **What it cannot show you** is nheww on a phone: installing the app, opening it without internet, notifications and the
-  microphone need HTTPS there, so try those on a real phone after deploying. HTTPS itself and
+  microphone need HTTPS there, so try those on a real phone after deploying. In a browser on this
+  computer notifications do work, through that browser's push service, if it is online. HTTPS itself and
   backups are not part of it either.
 
 The tests need no keys, and each makes its own database:
@@ -455,7 +475,7 @@ explanations. The ones you may want to change:
 | `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hour of the backup |
 | `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file (dev mode has its own) |
 | `NHEWW_HOST`, `NHEWW_PORT` | `127.0.0.1`, `8000` | where the app listens, for HTTP (Docker sets them) |
-| `NHEWW_ADDRESS` | none | the address of the app in production, such as `example.duckdns.org` |
+| `NHEWW_ADDRESS` | none | the address of the app in production, such as `example.duckdns.org`; push services are given it as the contact of who sends |
 | `SERVER` | none | the server the `make` commands of production go to, `user@host`; nheww itself never sees it |
 | `NHEWW_TRUSTED_PROXIES` | none | the address or network of the proxy with HTTPS in front of nheww, whose word is taken for who the client is (Docker sets it) |
 | `NHEWW_BACKUP`, `NHEWW_BACKUP_KEEP_DAYS` | `true`, `30` | the daily copy of the database, and how many days of copies are kept |
@@ -469,8 +489,8 @@ and can be deleted.
 src/nheww/
   web/           the HTTP interface: guard.py (every request passes it), account.py (login,
                  password, devices), conversa.py (messages and the live feed), files.py (sending and
-                 opening files), wire.py (what is sent and received), strangers.py (what requests
-                 without a login may take), app.py, server.py
+                 opening files), notifications.py, wire.py (what is sent and received), strangers.py
+                 (what requests without a login may take), app.py, server.py
   identity.py    logins, passwords, devices, limits on guessing
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
@@ -487,6 +507,8 @@ src/nheww/
   store.py       all SQL                 db.py       SQLite: types, upgrades, the
                                                      model's queries (the ledger, read-only,
                                                      and nothing else), backups
+  notifications.py  who is told of what, and when   push.py  Web Push: encrypting and delivering
+  showing.py     which devices have the conversa on their screen
   health.py      what Docker asks to know whether nheww works
   exclusion.py   what a person excludes, and what is erased 30 days later
   scheduler.py   expiry, credit          migrations/  the database schema, step by step
@@ -494,7 +516,7 @@ src/nheww/
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
 Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
-  worker/        the service worker: opens the app without internet
+  worker/        the service worker: opens the app without internet, shows notifications
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one

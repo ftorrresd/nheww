@@ -27,6 +27,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 | Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. People also use it to talk to each other, so nheww acts only on what is for it (section 2, "The first step"). nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone. |
 | HTTP | Starlette on uvicorn, inside `nheww run` | Two small packages (most of what they need was already here), on the same event loop as the queue and the scheduler, so a live feed is one more coroutine. uvicorn knows how to take a client's address from a proxy that is trusted. |
 | The web app | TypeScript and Preact, bundled by esbuild into static files | A page, a script, a style sheet, a font and a mark, some 95 KB in all, which a service worker keeps on the device (section 2, "The app on a device"), and the icons. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
+| Notifications | Web Push, sent by nheww itself | The standard all browsers share: no app store, no account and no service of ours in the middle. `cryptography` encrypts them and `httpcore` delivers them (section 2, "Notifications"). |
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
@@ -496,7 +497,80 @@ the messages. An iPhone tells nothing, so in Safari, and only there and while it
 app explains the steps. "Agora não" puts it away, and it stays under the person's name. The installed
 app on an iPhone does not share Safari's storage: the person logs in again.
 
-**In dev mode** there is no service worker, so a reload shows what `make web` just built.
+**In dev mode** there is no service worker, so a reload shows what `make web` just built. Turning
+notifications on asks for one that does nothing else (`/sw.js?dev`): it keeps no file.
+
+### Notifications
+
+A person is told what the *others* did while the conversa is not on their screen: a message, or a
+lançamento recorded, edited, excluded or restored, with its name and amount. They are standard Web
+Push, sent by the program (`notifications.py`, `push.py`) to the service each browser belongs to
+(Apple's, Google's, Mozilla's), and shown by the service worker.
+
+**It reads the database after the fact.** Nothing calls it when something happens. `inbox` and
+`entry_changes` have a column `notified`, and a task of its own looks for what is 0 there whenever
+the conversa changes. So the conversa, the queue and their transactions neither wait for it nor can
+be broken by it. Each device has its own line, at most 50 long, so its notifications arrive in order
+and a push service that hangs (10 seconds at most) holds up no other device.
+
+**Once, or not at all.** What is told is marked first, in a transaction, and sent after it.
+
+| nheww stops | Then |
+|---|---|
+| before it was marked | It is told after the start, if it is less than a day old. |
+| between marking and sending, or while trying again | It is lost. A normal stop first gives what is on its way a moment. |
+| after sending, before the answer | It arrived or not; it is not sent again. |
+
+The other order would repeat notifications after a crash. A lost one costs little, because the conversa
+still shows what is unread; a repeated one looks like a second payment. For the same reason
+only what was certainly not taken is tried again, after 10 seconds and after 60: no connection was
+made, or the answer was 429 or 503. A timeout is not certain, so it is lost.
+
+**One for each thing that happened.** A message nheww is working on waits for what comes of it, up to
+30 seconds. If that is a lançamento, only the lançamento is told. After 30 seconds the message goes by
+itself, and a lançamento that comes later is seen in the conversa only: one notification, never two.
+While the queue is held for lack of credits, messages do not wait. Several lançamentos from one message
+are one notification, with the first three. A tapped answer is told only for the lançamento it completes.
+
+**nheww's own words do not notify**: not its answers, its questions, nor its notices about credits.
+They follow from what a person did, and the others were told of that. The exception is a pending
+entry: a question that still holds one up is reminded of once, at 10:00 on the next calendar
+day, by the casa's clock. It goes to everyone, because anyone may answer; several are one reminder. A
+nheww that was off at 10:00 does it when it starts, until 20:00, and after that the next morning.
+The other questions expire after ten minutes, so there is nothing to remind of.
+
+**On the screen.** An open live feed does not mean that someone is looking, so the app says when the
+conversa comes on the screen and when it leaves (`PUT /api/on-screen`), and repeats it every 20
+seconds; `showing.py` believes it for 45. That is per page, so a hidden tab does not speak for a
+visible one, and on a phone the Painel and the account are not the conversa. A device that had the
+conversa on its screen when the thing happened, or since, is not told, but the person's other
+devices are. It is only in memory.
+
+**Another kind of notification** (reactions, credits, cotas, previstos) has one way in:
+`Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. It returns at once and never
+raises. If telling it again after a restart would be wrong, the caller marks that it was told, first.
+
+**Where a tap leads.** A notification carries a place in the conversa. The service worker gives it to
+an open app, or opens `/#/mensagem/<place>`. The app goes there once it is connected, loading the messages
+around it if they are old; without a connection it waits for one, and after a login it still goes.
+
+**Turning them on.** Above the messages, on a device that can have them, until the person answers; under
+their name, always. One thing is asked at a time, so installing comes first. The browser's own question comes only after a
+tap. A first notification then says that they work. The app gives the server its address again
+at each opening, because browsers may change it.
+
+What the services and browsers ask for, as read in December 2026:
+
+| Rule | Where | Here |
+|---|---|---|
+| At most 4096 bytes. Mozilla may allow only 2744 for some phones | [RFC 8291](https://www.rfc-editor.org/rfc/rfc8291), [Mozilla](https://mozilla-services.github.io/autopush-rs/http.html), [Apple](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers) | Text cut at 200 characters, and padded so that all have one size, near 2 KB |
+| `sub` is an https: or mailto: address; the token lasts at most 24 hours, and Apple wants it renewed at most once an hour | [RFC 8292](https://www.rfc-editor.org/rfc/rfc8292), Apple | The app's own address, never an e-mail; `https://example.com` in dev mode. Valid for 12 hours, renewed after 6 |
+| `TTL` is required, and at most 30 days | Apple | One day |
+| `Urgency: high` to deliver at once | Apple | Always: people are writing to each other |
+| `Topic` lets one replace another that was not delivered yet | Apple | Not used: it would tell the service which ones belong together. The `tag` inside the encrypted text replaces them on the screen |
+| 404 and 410: the address is gone | Mozilla, [Google](https://web.dev/articles/push-notifications-web-push-protocol) | It is deleted |
+| iPhone and iPad: from 16.4, only in an app on the Home Screen, after a tap | [WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) | The app says so where it explains how to install |
+| A push that shows nothing costs the permission in Safari, and makes Chrome show words of its own | Apple, [WebKit](https://webkit.org/blog/12945/meet-web-push/), [Google](https://web.dev/articles/push-notifications-handling-messages) | The service worker always shows one, also when it cannot read what came |
 
 ### Long documents
 
@@ -978,6 +1052,8 @@ that repeated a known counterparty did not.
 |---|---|
 | `users` | The people of the casa: their name, the same name in lower case (unique), which is also their login, their password's hash, and how far they have the conversa: delivered and read. |
 | `devices` | The browsers each person is logged in with: the token's hash, a name such as "Chrome no Android", and when it was last used. |
+| `push_subscriptions` | For each device with notifications on: the address they go to and the keys to encrypt them with. It goes with the device. |
+| `push_key` | The one key pair push services know nheww by, made at the first start. |
 | `categories` | Name, accent-free slug (unique), optional description. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
@@ -1224,6 +1300,20 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
 
 Changing one's own password does not log out the other devices: the list next to it does that, one
 by one. A person sees and disconnects only their own devices.
+
+**Notifications** leave the server, so:
+
+- What one says is encrypted for one browser (RFC 8291). The push service sees where it goes, when, and
+  that it is from nheww's address; neither the text nor its length.
+- The text is made when it is sent and kept nowhere, so what is erased for good has nothing left here.
+  A device that was told something may still show it: that cannot be taken back.
+- The logs name the device's number, a status and a kind of error, never the text or the address.
+- The address a device gives is hostile input: a logged-in person could aim it at the server's own
+  network. Only https on port 443 is taken, by name. At each sending the name is looked up, refused
+  if any answer is not a public address, and the connection goes to the address that was checked.
+  Redirects are not followed, the answer's body is not read, and all of it has 10 seconds.
+- The private key is in the database, so also in its copies: whoever has one has the whole ledger
+  already. Without the key, everybody would have to turn notifications on again.
 
 **Dev mode** (`nheww dev`, `dev.py`) is nheww at `http://localhost` with two invented people whose
 password everybody knows, so it must never face anyone else:
@@ -1843,6 +1933,10 @@ Not verified:
 - The app in Safari itself, on a real phone, and with a real screen reader. Of pictures and documents:
   the camera apps, a refused camera, HEIC from real phones, and the share sheet for a PDF.
 - **How well DeepSeek reads real paper receipts**, and long ones cut into pieces.
+- **Notifications through a real push service.** The encryption gives the example of RFC 8291 byte for
+  byte, and the tests decrypt with a second implementation, but no notification has gone through
+  Apple, Google or Mozilla. In the browser tests, the browser's own part (permission, address, and the
+  list on the screen) is faked.
 
 ## 8. Known limits and next steps
 
@@ -1862,8 +1956,12 @@ Not verified:
   other: a second message waits for the first one's answer. In the live check a message took
   1.3 to 4.7 seconds with a local database; a receipt photo adds one more model call to that.
 - An entry that needs a question before it can be recorded (who was paid, what it was for)
-  is in no total until the question is answered, and nothing reminds people of it yet (#15). There is no
+  is in no total until the question is answered, and people are reminded of it once. There is no
   list of what is pending: "o que está pendente, nheww?" shows ten at most.
+- When a browser changes a device's push address by itself, notifications stop until the app is next
+  opened there. Not all browsers tell of the change, so opening the app is what puts it right.
+- A phone that loses its connection with the conversa on the screen counts as showing it for up to 45
+  seconds, and is not told of what happens in them.
 - A pending entry given up by mistake is told again; it cannot be brought back.
 - A run that does nothing but ask sends nothing but the question: whatever the model would
   have written next to it (a greeting, a remark) is never requested. A run that recorded,
