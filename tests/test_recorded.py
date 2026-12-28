@@ -13,9 +13,12 @@ import pytest
 
 from nheww.tools import RunState, Toolbox
 from tests.helpers import say, use
+from tests.pdfs import pdf
 from tests.phones import write
 from tests.test_adding import sent
+from tests.test_documents import careful, statement
 from tests.test_entries import opened
+from tests.test_files import send
 from tests.test_painel import painel
 from tests.test_parcelas import FRIDGE, casa  # noqa: F401 - the fixture too
 from tests.test_parcelas import tool as tool_
@@ -64,6 +67,15 @@ async def test_what_was_pending_happened_when_it_was_told_and_is_recorded_when_i
     await ana.post("/api/conversa/answer", json={"question": question, "option": 0})
     await casa.engine.idle()
     assert await recorded(ana) == ("2026-12-01", "2026-12-03T15:00:00Z")
+
+
+async def test_every_line_of_a_document_is_recorded_when_nheww_reads_it(casa, ana):
+    casa.llm.respond = careful
+    await send(ana, pdf(statement(60)), text="@nheww fatura")
+    casa.pass_time(hours=2)
+    await casa.engine.idle()
+    entries = [await recorded(ana, number) for number in range(1, 61)]
+    assert {moment for _, moment in entries} == {"2026-12-01T17:00:00Z"} and len({day for day, _ in entries}) == 28
 
 
 async def test_what_the_form_adds_is_recorded_when_it_is_saved_and_the_form_cannot_say_otherwise(casa, ana):
