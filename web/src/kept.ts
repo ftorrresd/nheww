@@ -6,6 +6,7 @@ export interface Waiting {
   key: string;
   text: string;
   at: number; // when it was written, by this device's clock
+  reply_to?: number; // the place of the message it replies to
 }
 
 export class Kept {
@@ -24,7 +25,7 @@ export class Kept {
         .filter((name) => name.startsWith(start))
         .map((name) => ({
           key: name.slice(start.length),
-          ...(JSON.parse(localStorage.getItem(name)!) as { text: string; at: number }),
+          ...(JSON.parse(localStorage.getItem(name)!) as Omit<Waiting, "key">),
         }))
         .sort((a, b) => a.at - b.at);
     } catch {
@@ -46,6 +47,15 @@ export class Kept {
 
   set draft(text: string) {
     this.set("draft", text);
+  }
+
+  /** The place of the message that the one being written replies to. */
+  get reply(): number | null {
+    return Number(this.get("reply")) || null;
+  }
+
+  set reply(place: number | null) {
+    this.set("reply", place === null ? "" : String(place));
   }
 
   /** The place of the last message that was read; null on a device that never showed any. */

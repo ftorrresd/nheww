@@ -6,6 +6,7 @@ import asyncio
 
 import pytest
 
+from nheww.conversa import StoredConversa
 from nheww.models import Inbound
 from tests.helpers import FakeFiles, FakeLLM, RecordingConversa
 from tests.phones import PASSWORD, Casa, ServedCasa, live, write
@@ -107,10 +108,88 @@ async def test_it_opens_with_everything_since_what_was_read(casa):
     assert texts(await opened(ana, read=119))[0] == "71"  # a page, at least
 
 
-@pytest.mark.parametrize("address", ["/api/conversa?read=x", "/api/conversa/older", "/api/conversa/older?before=x", "/api/conversa/live", "/api/conversa/live?after=9999999999999999999999"])
+@pytest.mark.parametrize("address", ["/api/conversa?read=x", "/api/conversa/older", "/api/conversa/older?before=x", "/api/conversa/around", "/api/conversa/newer?after=x", "/api/conversa/live", "/api/conversa/live?after=9999999999999999999999"])
 async def test_an_address_that_makes_no_sense_is_refused(casa, address):
     ana = await casa.logged_in()
     assert (await ana.get(address)).status_code == 422
+
+
+# --- replies --------------------------------------------------------------------------------------
+
+
+async def reply(phone, text: str, key: str, to: int) -> dict:
+    answer = await phone.post("/api/conversa", json={"key": f"message-{key}", "text": text, "reply_to": to})
+    assert answer.status_code == 201, answer.text
+    return answer.json()
+
+
+def quotes(answer: dict) -> list[int | None]:
+    return [item["quote"] for item in answer["items"]]
+
+
+async def test_a_reply_says_what_it_quotes_and_brings_an_original_from_another_page(casa):
+    ana, bruno = await casa.logged_in(), await casa.logged_in("Bruno")
+    original = (await write(bruno, "você busca na escola?", "a")).json()
+    near = await reply(ana, "busco", "b", original["id"])
+    assert near["quote"] == original["id"]
+    page = await opened(bruno)
+    assert (quotes(page), page["quoted"]) == ([None, original["id"]], [])  # it is on the page
+
+    for n in range(60):
+        await casa.store.write(Inbound(1, text=str(n)))
+    await reply(ana, "já busquei", "c", original["id"])
+    page = await opened(bruno)
+    assert texts(page)[0] == "11" and page["quoted"] == [original]
+    # An original that is a reply itself says so there too.
+    await reply(bruno, "ótimo", "d", near["id"])
+    assert (await opened(bruno))["quoted"] == [original, near]
+
+
+async def test_a_reply_to_something_that_is_not_there_quotes_nothing(casa):
+    ana = await casa.logged_in()
+    assert (await reply(ana, "oi", "a", 99))["quote"] is None
+
+
+@pytest.mark.parametrize("to", ["1", 0, -1, 10**15 + 1, 1.5])
+async def test_a_reply_to_what_is_no_place_is_refused(casa, to):
+    ana = await casa.logged_in()
+    assert (await ana.post("/api/conversa", json={"key": "message-a", "text": "oi", "reply_to": to})).status_code == 422
+
+
+async def test_an_answer_from_nheww_quotes_only_when_something_else_came_in_between(casa):
+    ana, conversa = await casa.logged_in(), StoredConversa(casa.store)
+    thread = await casa.store.create_thread(1)
+    first = (await write(ana, "quanto gastei?", "a")).json()["id"]
+    await conversa.say("Gastou R$ 45,00.", thread_id=thread, reply_to=first)
+    assert quotes(await opened(ana)) == [None, None]
+    # More of the same answer is nothing else.
+    await conversa.say("E mais isto.", thread_id=thread)
+    await conversa.say("É isso.", thread_id=thread, reply_to=first)
+    assert quotes(await opened(ana))[-1] is None
+
+    second = (await write(ana, "e em maio?", "b")).json()["id"]
+    third = (await write(ana, "e em junho?", "c")).json()["id"]
+    await conversa.say("Em maio, nada.", thread_id=thread, reply_to=second)
+    await conversa.say("Em junho, também.", thread_id=thread, reply_to=third)
+    assert quotes(await opened(ana))[-2:] == [second, third]
+
+
+async def test_the_messages_around_an_old_one_and_the_ones_after_them(casa):
+    ana = await casa.logged_in()
+    for n in range(1, 301):
+        await casa.store.write(Inbound(1, text=str(n)))
+    around = (await ana.get("/api/conversa/around", params={"place": 100})).json()
+    assert texts(around) == [str(n) for n in range(51, 151)]
+    assert (around["before"], around["after"]) == (51, 150)
+    read, after = [], around["after"]
+    while after is not None:
+        page = (await ana.get("/api/conversa/newer", params={"after": after})).json()
+        read, after = read + texts(page), page["after"]
+    assert read == [str(n) for n in range(151, 301)]
+    ends = (await ana.get("/api/conversa/around", params={"place": 300})).json()
+    assert (ends["before"], ends["after"]) == (251, None)
+    start = (await ana.get("/api/conversa/around", params={"place": 1})).json()
+    assert (start["before"], start["after"]) == (None, 51)
 
 
 # --- nheww is not in it yet -----------------------------------------------------------------------
@@ -137,7 +216,16 @@ async def test_a_message_appears_on_the_other_devices_by_itself(served):
     async with live(bruno, at) as news:
         assert (await anext(news))["items"] == []  # connected
         sent = (await write(ana, "oi\nBruno", "a")).json()
-        assert await anext(news) == {"at": sent["changed"], "items": [sent]}
+        assert await anext(news) == {"at": sent["changed"], "items": [sent], "quoted": []}
+
+
+async def test_a_reply_that_arrives_brings_its_original(served):
+    ana, bruno = await served.logged_in(), await served.logged_in("Bruno")
+    original = (await write(ana, "oi", "a")).json()
+    async with live(bruno, original["changed"]) as news:
+        assert (await anext(news))["quoted"] == []
+        sent = await reply(ana, "oi?", "b", original["id"])
+        assert await anext(news) == {"at": sent["changed"], "items": [sent], "quoted": [original]}
 
 
 async def test_a_device_catches_up_from_the_last_thing_it_had(served):
@@ -177,7 +265,7 @@ async def test_a_quiet_feed_gives_a_sign_of_life(served):
     await served.restart()
     ana = await served.logged_in()
     async with live(ana, 0) as news:
-        assert [await anext(news) for _ in range(3)] == [{"at": 0, "items": []}] * 3
+        assert [await anext(news) for _ in range(3)] == [{"at": 0, "items": [], "quoted": []}] * 3
 
 
 async def test_a_feed_ends_when_its_device_is_disconnected(served):
@@ -213,7 +301,7 @@ async def test_a_device_ahead_of_the_conversa_is_told_where_it_is(served):
     ana = await served.logged_in()
     await write(ana, "oi", "a")
     async with live(ana, 50) as news:
-        assert await anext(news) == {"at": 1, "items": []}
+        assert await anext(news) == {"at": 1, "items": [], "quoted": []}
 
 
 async def test_nheww_stops_at_once_with_feeds_open(served):

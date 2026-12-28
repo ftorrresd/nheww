@@ -203,6 +203,29 @@ else the first message on the screen stays where it is, whatever changes around 
 messages, a new one, the keyboard, a taller text field. What arrives while the page is hidden or
 disconnected is not followed: the first unread message is marked and brought into view.
 
+**Replying.** A message is slid to the right, or its reply button pressed; the reply carries the
+place of the original (`reply_to`) and nothing of its text.
+
+- **A quote is read from the original**, as it is now. An item says which one it quotes (`quote`),
+  and whatever brings items brings the originals that are not among them (`quoted`), however old.
+  The device keeps those too, and the feed tells it when one changes. `web/src/quote.ts` is the one
+  place that says how an item is quoted. An original the app cannot show yet is not quoted.
+- **nheww's answers quote only when something came in between** the message and the answer
+  (`interrupted` in `Store._items`). More of the same answer does not count. Items never move, so
+  what was decided once stays true.
+- **Going to an original that is far away** loads the 50 messages before and after it, in one
+  request. The device then holds two stretches of the conversa: the newest messages, which the feed
+  goes on adding to and the unread count is taken from, and the old ones on the screen. Scrolling
+  down extends the old stretch until it meets the newest, and they become one.
+- **The gestures** are told apart in one place, `web/src/gestures.ts`. Up and down belongs to the
+  browser (`touch-action`), which takes the touch away when it scrolls. A touch is a slide only if it
+  goes clearly sideways in its first 8 pixels, begins more than 30 pixels from the side of the
+  screen (there the phone's "back" begins), did not rest first and no text is selected. At 56 pixels
+  it replies. Tried with simulated touches in Chromium, not on a phone.
+- **With the keyboard**, only the last message's reply button is a stop of the Tab key, or there
+  would be fifty before the text field. The up and down arrows go from one message's to the next.
+- A message can be replied to once the program has it: until then it has no place.
+
 **The keyboard** of an Android phone makes the page smaller (`interactive-widget`). An iPhone lays it
 over the page, so the conversa takes the size of what is left (`web/src/screen.ts`). That was tried
 only with a simulated keyboard, not on an iPhone.
@@ -1110,6 +1133,9 @@ Verified here, with the automated tests and manual runs:
   device. In Chromium, at phone and computer size, light and dark: the pages by keyboard, their
   accessibility (axe-core), nothing loaded from elsewhere, and still being logged in after the
   browser closed and the server restarted.
+- Replying, over HTTP and in Chromium: the slide with simulated touches, and that scrolling, selecting
+  text and the edge of the screen come before it; the mouse and the keyboard; the quote read from the
+  original as it is now, also through a reload and when the original is thousands of messages back.
 - The read-only query guard against writes (directly, inside a `WITH`, after a first statement),
   `ATTACH`, `PRAGMA` in both forms, loading an extension, and a runaway recursive query, which is
   stopped at its time limit while the rest of nheww keeps running; against reading anything but

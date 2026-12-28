@@ -1,10 +1,12 @@
 // Everything the web app asks of the program. The shapes come from it (api-types.ts).
 import type {
+  Around,
   Devices,
   Item,
   LogIn,
   NewMessage,
   NewPassword,
+  Newer,
   News,
   Opening,
   Page,
@@ -80,6 +82,11 @@ export const conversa = (lastRead: number | null) =>
   );
 export const older = (before: number) =>
   read<Page>(ask("GET", `/api/conversa/older?before=${before}`, undefined, soon()));
+export const newer = (after: number) =>
+  read<Newer>(ask("GET", `/api/conversa/newer?after=${after}`, undefined, soon()));
+/** The messages before and after one of them, which is there as well. */
+export const around = (place: number) =>
+  read<Around>(ask("GET", `/api/conversa/around?place=${place}`, undefined, soon()));
 export const write = (sent: NewMessage) =>
   read<Item>(ask("POST", "/api/conversa", sent, soon()));
 

@@ -1,14 +1,16 @@
 // The conversa as this device has it: what was said, what still has to be sent, and the
 // connection that keeps it up to date. It lives for as long as the person is logged in, whatever
 // page is open; the page (conversa.tsx) shows it and is told when it changed.
-import { conversa, live, older, Refused, write } from "./api";
-import type { Item, News, Person } from "./api-types";
+import { around, conversa, live, newer, older, Refused, write } from "./api";
+import type { Item, News, Person, Piece } from "./api-types";
 import { Kept, type Waiting } from "./kept";
 
 // The program says something at least every 15 s (BEAT in web/conversa.py).
 const SILENCE = 40_000; // the connection is dead, whatever the browser thinks
 const ASLEEP = 25_000; // the device was not listening: what comes now is what was missed
 const LONGEST_PAUSE = 15_000; // between two attempts
+const MARKED = 1500; // how long the message one went to stands out
+const COMPLAINT = 5000; // how long it is said that one could not go
 const NEVER_ACCEPTED = [413, 415, 422];
 
 /** The pause before trying again, longer every time. It can be cut short. */
@@ -46,9 +48,23 @@ class Pause {
   }
 }
 
+/** A stretch of the conversa that is loaded without holes, between two places; null is the end
+ * of the conversa on that side. */
+interface Stretch {
+  before: number | null;
+  after: number | null;
+  loading: boolean;
+}
+
+const stretch = (before: number | null, after: number | null): Stretch => ({
+  before,
+  after,
+  loading: false,
+});
+
 export class Chat {
   people: Person[] = [];
-  /** What was said, by place, without holes from the oldest one loaded to the newest. */
+  /** What was said, by place, without holes: up to the newest, unless `inPast`. */
   items: Item[] = [];
   /** What this person wrote and the program does not have yet. */
   waiting: Waiting[];
@@ -64,12 +80,21 @@ export class Chat {
   openings = 0;
   /** A message the program did not accept, back to be written again. */
   returned: { error: string } | null = null;
+  /** The place of the message that the one being written replies to. */
+  reply: number | null;
+  /** The message the person went to. It stands out for a moment. */
+  goal: { place: number } | null = null;
+  /** Why going to a message did not work, for a moment. */
+  lost: string | null = null;
   /** The last message that arrived from someone else, for a screen reader. */
   arrived: Item | null = null;
 
   readonly kept: Kept;
   private readonly known = new Map<number, Item>();
-  private before: number | null = null;
+  private latest: Item[] = []; // the newest messages, also while `items` are older ones
+  private newest = stretch(null, null);
+  private past: Stretch | null = null; // around an old message, far from the newest
+  private trip = 0; // to the last message the person asked for
   private at = 0; // the feed goes on from here
   private lastRead: number | null;
   private heard = 0; // when the program last said something
@@ -78,7 +103,6 @@ export class Chat {
   private readonly listening = new Pause();
   private readonly sending = new Pause();
   private delivering = false;
-  private loading = false;
   private stopped = false;
   private readonly watchers = new Set<() => void>();
 
@@ -86,6 +110,7 @@ export class Chat {
     this.kept = new Kept(person.id);
     this.waiting = this.kept.waiting();
     this.lastRead = this.kept.read;
+    this.reply = this.kept.reply;
   }
 
   /** -> what stops it. */
@@ -148,6 +173,7 @@ export class Chat {
             this.connected = true;
             this.sending.cut();
             this.changed();
+            void this.recall();
           }
           if (news.at < this.at) {
             this.open = false; // another conversa: a copy of the database was restored
@@ -177,11 +203,13 @@ export class Chat {
     if (this.stopped) return;
     this.known.clear();
     this.people = opening.people;
-    this.before = opening.before;
+    this.newest = stretch(opening.before, null);
+    this.past = null;
+    this.trip++;
     this.at = opening.at;
     this.open = true;
-    this.merge(opening.items);
-    const last = this.items.at(-1)?.id ?? 0;
+    this.merge(opening);
+    const last = this.latest.at(-1)?.id ?? 0;
     // On a device that never showed the conversa, what is there is not news.
     this.setRead(Math.min(this.lastRead ?? last, last));
     this.opened();
@@ -190,27 +218,33 @@ export class Chat {
   private take(news: News, missed: boolean) {
     this.at = news.at;
     if (!news.items.length) return;
-    const had = this.items.at(-1)?.id ?? 0;
-    this.merge(news.items);
+    const had = this.latest.at(-1)?.id ?? 0;
+    this.merge(news);
     const fresh = news.items.filter((item) => item.id > had && !this.mine(item));
     this.arrived = fresh.at(-1) ?? this.arrived;
     if (missed && fresh.length) this.opened();
     else this.changed();
   }
 
-  private merge(items: Item[]) {
-    for (const item of items) {
+  private merge({ items, quoted }: Piece) {
+    for (const item of [...items, ...quoted]) {
       if ((this.known.get(item.id)?.changed ?? 0) < item.changed) this.known.set(item.id, item);
       if (this.mine(item) && item.key) this.kept.sent(item.key);
     }
-    // One older than what is loaded is known, and shown when its page is: a page that was on its
-    // way when the item changed would bring it as it was.
-    this.items = [...this.known.values()]
-      .filter((item) => item.id >= (this.before ?? 0))
-      .sort((a, b) => a.id - b.id);
-    this.more = this.before !== null;
+    this.arrange();
     const sent = new Set(items.filter((item) => this.mine(item)).map((item) => item.key));
     this.waiting = this.waiting.filter((message) => !sent.has(message.key));
+  }
+
+  /** One that is in no stretch is known, and shown when its page is: a page that was on its way
+   * when the item changed would bring it as it was, and a quote shows it already. */
+  private arrange() {
+    const known = [...this.known.values()].sort((a, b) => a.id - b.id);
+    const within = ({ before, after }: Stretch) =>
+      known.filter(({ id }) => id >= (before ?? 0) && id <= (after ?? Infinity));
+    this.latest = within(this.newest);
+    this.items = this.past ? within(this.past) : this.latest;
+    this.more = (this.past ?? this.newest).before !== null;
   }
 
   mine(item: Item): boolean {
@@ -218,20 +252,111 @@ export class Chat {
   }
 
   /** Load the page before the oldest message there is. */
-  async older() {
-    if (this.before === null || this.loading) return;
-    this.loading = true;
+  older = () =>
+    this.extend(async (loaded) => {
+      if (loaded.before === null) return null;
+      const page = await older(loaded.before);
+      loaded.before = page.before;
+      return page;
+    });
+
+  /** Load the page after the last one, when that is not the newest. */
+  newer = () =>
+    this.extend(async (loaded) => {
+      if (loaded.after === null) return null;
+      const page = await newer(loaded.after);
+      loaded.after = page.after;
+      return page;
+    });
+
+  private async extend(load: (loaded: Stretch) => Promise<Piece | null>) {
+    const loaded = this.past ?? this.newest;
+    if (loaded.loading) return;
+    loaded.loading = true;
     try {
-      const page = await older(this.before);
-      this.before = page.before;
-      this.merge(page.items);
+      const page = await load(loaded);
+      // The person may have left it, or the conversa may be another one by now.
+      if (!page || (loaded !== this.past && loaded !== this.newest)) return;
+      this.join();
+      this.merge(page);
       this.changed();
     } catch (problem) {
       if (!(problem instanceof Refused)) throw problem;
       // Scrolling asks again.
     } finally {
-      this.loading = false;
+      loaded.loading = false;
     }
+  }
+
+  // --- going to a message --------------------------------------------------------------------
+
+  /** `items` are older ones, and there are others between them and the newest. */
+  get inPast(): boolean {
+    return this.past !== null;
+  }
+
+  /** Any item this device has heard of, as it is now. */
+  original(place: number): Item | undefined {
+    return this.known.get(place);
+  }
+
+  /** Go to a message. One that is far from what is loaded comes with the ones around it, and
+   * what lies in between only when the person scrolls there. */
+  async show(place: number) {
+    const trip = ++this.trip;
+    const among = (items: Item[]) => items.some((item) => item.id === place);
+    this.lost = null;
+    if (!among(this.items)) {
+      if (among(this.latest)) this.past = null;
+      else {
+        try {
+          const page = await around(place);
+          if (trip !== this.trip) return;
+          this.past = stretch(page.before, page.after);
+          this.join();
+          this.merge(page);
+        } catch (problem) {
+          if (!(problem instanceof Refused)) throw problem;
+          if (trip === this.trip) this.complain(problem.message);
+          return;
+        }
+      }
+      this.arrange();
+    }
+    const goal = { place };
+    this.goal = goal;
+    this.changed();
+    setTimeout(() => {
+      if (this.goal !== goal) return;
+      this.goal = null;
+      this.changed();
+    }, MARKED);
+  }
+
+  private complain(why: string) {
+    this.lost = why;
+    this.changed();
+    setTimeout(() => {
+      if (this.lost !== why) return;
+      this.lost = null;
+      this.changed();
+    }, COMPLAINT);
+  }
+
+  /** Back to the newest messages. */
+  leavePast() {
+    this.trip++;
+    if (!this.past) return;
+    this.past = null;
+    this.arrange();
+    this.changed();
+  }
+
+  /** The old messages have reached the newest: from here on they are one stretch. */
+  private join() {
+    if (!this.past || (this.past.after ?? Infinity) < (this.newest.before ?? 0)) return;
+    this.newest.before = this.past.before;
+    this.past = null;
   }
 
   // --- reading -------------------------------------------------------------------------------
@@ -239,7 +364,7 @@ export class Chat {
   /** The messages of others that were not on the screen yet. */
   get unread(): number {
     const read = this.lastRead ?? 0;
-    return this.items.filter((item) => item.id > read && !this.mine(item)).length;
+    return this.latest.filter((item) => item.id > read && !this.mine(item)).length;
   }
 
   /** Is this place among the ones not read yet? */
@@ -268,9 +393,10 @@ export class Chat {
   }
 
   private opened() {
-    const first = this.items.find((item) => this.isUnread(item.id) && !this.mine(item));
+    const first = this.latest.find((item) => this.isUnread(item.id) && !this.mine(item));
     // After a very long time away the first one is on a page that is not loaded.
-    const certain = this.before === null || !this.isUnread(this.before);
+    const { before } = this.newest;
+    const certain = before === null || !this.isUnread(before);
     this.mark = first && certain ? first.id : null;
     this.openings++;
     this.changed();
@@ -278,17 +404,40 @@ export class Chat {
 
   // --- writing -------------------------------------------------------------------------------
 
+  /** What is being written replies to this message, or to none. */
+  answer(place: number | null) {
+    this.reply = place;
+    this.kept.reply = place;
+    this.changed();
+  }
+
+  /** What is not sent yet was kept with the place of the message it replies to and no more. */
+  private async recall() {
+    const places = new Set([this.reply, ...this.waiting.map((message) => message.reply_to)]);
+    try {
+      for (const place of places) {
+        if (!place || this.known.has(place)) continue;
+        this.merge(await around(place));
+        if (this.reply === place && !this.known.has(place)) this.answer(null);
+        this.changed();
+      }
+    } catch (problem) {
+      if (!(problem instanceof Refused)) throw problem;
+      // The next connection asks again.
+    }
+  }
+
   write(text: string) {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     const key = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     // Two written in the same millisecond keep their order.
     const at = Math.max(Date.now(), (this.waiting.at(-1)?.at ?? 0) + 1);
-    const message = { key, text, at };
+    const message = { key, text, at, ...(this.reply && { reply_to: this.reply }) };
     this.kept.wait(message);
     this.waiting = [...this.waiting, message];
     this.mark = null;
     this.returned = null;
-    this.changed();
+    this.answer(null);
     void this.deliver();
   }
 
@@ -298,14 +447,15 @@ export class Chat {
     this.delivering = true;
     try {
       while (!this.stopped && this.waiting.length) {
-        const { key, text } = this.waiting[0]!;
+        const message = this.waiting[0]!;
+        const { key, text, reply_to = null } = message;
         try {
-          this.merge([await write({ key, text })]);
+          this.merge({ items: [await write({ key, text, reply_to })], quoted: [] });
           this.sending.worked();
           this.changed();
         } catch (problem) {
           if (!(problem instanceof Refused)) throw problem;
-          if (NEVER_ACCEPTED.includes(problem.status)) this.giveBack(key, text, problem.message);
+          if (NEVER_ACCEPTED.includes(problem.status)) this.giveBack(message, problem.message);
           else if (!this.stopped) await this.sending.wait();
         }
       }
@@ -314,11 +464,11 @@ export class Chat {
     }
   }
 
-  private giveBack(key: string, text: string, error: string) {
+  private giveBack({ key, text, reply_to }: Waiting, error: string) {
     this.kept.sent(key);
     this.waiting = this.waiting.filter((message) => message.key !== key);
     this.kept.draft = [text, this.kept.draft].filter(Boolean).join("\n");
     this.returned = { error };
-    this.changed();
+    this.answer(this.reply ?? reply_to ?? null);
   }
 }
