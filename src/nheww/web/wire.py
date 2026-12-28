@@ -6,7 +6,6 @@ two differ.
 
 from __future__ import annotations
 
-from datetime import date as Day
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -209,7 +208,7 @@ class EntryCorrection(Wire):
     amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)] = (
         ""  # as it was typed: "1.234,56"
     )
-    date: Day = Field(default=None)
+    date: Annotated[str, StringConstraints(max_length=20)] = ""
     description: Annotated[
         str, StringConstraints(max_length=MAX_DESCRIPTION, strip_whitespace=True)
     ] = ""
@@ -225,6 +224,45 @@ class EntryCorrection(Wire):
     # The whole purchase, and not only this parcela: then `amount` is what all of them cost, and
     # `date` the day of the first. A new number of parcelas is always of the whole.
     whole: bool = False
+
+
+class NewEntry(Wire):
+    """The same form, empty until a person filled it in. What is missing is refused in words
+    (`Unfit`), so nothing here says what has to be there."""
+
+    # Made on the device when the form opened: sent again with the same one, it is the same lançamento.
+    key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
+    kind: Literal["expense", "income", "transfer"]
+    amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]
+    date: Annotated[str, StringConstraints(max_length=20)]
+    description: Annotated[
+        str, StringConstraints(max_length=MAX_DESCRIPTION, strip_whitespace=True)
+    ]
+    counterparty: Annotated[
+        str, StringConstraints(max_length=MAX_COUNTERPARTY, strip_whitespace=True)
+    ]
+    category: Annotated[str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)]
+    method: Method
+    person: Annotated[int, Field(strict=True, ge=1, le=10**15)]
+    # In parcelas: how many it was divided into, how many of them are still to be paid ("faltam 4 de
+    # 10": only those are recorded, the next one on `date`), and whether `amount` is of each one.
+    installments: Annotated[int, Field(strict=True, ge=1, le=120)] | None = None
+    left: Annotated[int, Field(strict=True, ge=1, le=120)] | None = None
+    each: bool = False
+    # The lançamentos like it that the person was shown (`Alike`), and said are others.
+    seen: Annotated[list[int], Field(max_length=100)] = []
+
+
+class Added(Wire):
+    detail: EntryDetail
+    new: bool  # False: this form had been sent before, and this is what was recorded then
+
+
+class Alike(Wire):
+    """It may be one of these, and nothing was recorded: the person says."""
+
+    error: str
+    alike: list[Entry]
 
 
 class Seen(Wire):
@@ -246,13 +284,14 @@ class Choices(Wire):
     counterparties: list[str]
     methods: list[MethodName]
     people: list[Person]
+    today: str  # in the casa
 
 
 class Unfit(Wire):
     """A form that cannot be saved as it is."""
 
     error: str
-    field: Literal["amount", "description", "counterparty", "category", "name"]
+    field: Literal["amount", "description", "counterparty", "category", "name", "date"]
 
 
 class Outdated(Wire):
@@ -308,6 +347,7 @@ class Item(Wire):
     id: int
     changed: int
     author: Person | None  # None is nheww
+    by: Person | None  # who added this lançamento by hand, with the form
     key: str | None  # the one its author's device gave it
     text: str
     entry: Entry | None
@@ -481,13 +521,41 @@ class Painel(Fresh):
     methods: list[Share]
 
 
-class Behind(Fresh):
-    """The lançamentos behind a figure: the latest of them, and what all of them come to."""
+class Search(Wire):
+    """What of the full list is wanted, all of it at once. It travels in the body, because what
+    people look for must not be in an address, which a server writes down."""
 
-    period: PeriodShown
-    of: str
+    period: Annotated[str, StringConstraints(max_length=40)] = ""  # "": any day; "coming"
+    words: Annotated[str, StringConstraints(max_length=200)] = ""
+    kind: Literal["expense", "income", "transfer"] | None = None
+    category: Annotated[str, StringConstraints(pattern=r"^(\d{1,15}|none)$")] | None = None
+    person: Annotated[str, StringConstraints(pattern=r"^(\d{1,15}|none)$")] | None = None
+    method: Method | None = None
+    size: Annotated[int, Field(strict=True, ge=1, le=10_000)] = 100
+
+
+class Totals(Wire):
+    """What a list comes to. None: there is nothing of that. What is after this month is only in the
+    last three."""
+
+    spent: str | None
+    received: str | None
+    moved: str | None  # transfers
+    to_pay: str | None
+    to_receive: str | None
+    to_move: str | None
+
+
+class Behind(Fresh):
+    """The lançamentos behind a figure: the latest of them, and what all of them come to. The full
+    list (`Search`) is the same, with `totals` in the place of the amount of a figure."""
+
+    period: PeriodShown | None  # None: any day, or all that is to come
+    of: str  # "all": the full list
     name: str | None  # of the categoria, the person or the method
-    amount: str
+    amount: str | None
+    totals: Totals | None
+    pending: list[int]  # the places of the entries that wait for a detail, and are not in it
     count: int
     entries: list[Entry]
 

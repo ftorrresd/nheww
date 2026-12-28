@@ -1837,9 +1837,11 @@ class Store:
         whole: bool = True,
         done: str | None = None,
         attachment_id: int | None = None,
+        key: str | None = None,
     ) -> int:
         """Put an item at the end of the conversa. -> its place. `whole`: it shows all of the purchase
-        that `transaction_id` is a parcela of."""
+        that `transaction_id` is a parcela of. `key`: of the form that `user_id` added the entry with
+        in the app; no line that nheww shows has one."""
         with self.db.transaction():
             return self._add_message(
                 kind=kind,
@@ -1852,7 +1854,18 @@ class Store:
                 whole=whole,
                 done=done,
                 attachment_id=attachment_id,
+                device_key=key,
             )
+
+    def added_with(self, user_id: int, key: str) -> tuple[int | None, bool] | None:
+        """The entry a person added with this form, and whether it is a whole purchase; None for the
+        entry when it was erased since. None: the form was never sent."""
+        row = self.db.row(
+            "SELECT transaction_id, whole FROM messages WHERE user_id = ?1 AND device_key = ?2",
+            user_id,
+            key,
+        )
+        return (row["transaction_id"], bool(row["whole"])) if row else None
 
     async def conversa(self, after: int = 0) -> list[dict]:
         """What happened in the conversa after a number of its sequence: the items added or
@@ -2047,16 +2060,20 @@ class Store:
         nheww: the last `limit` messages, oldest first, leaving out the threads in `without`. nheww's answers to
         those messages are among them even if they came after this one, which was waiting then.
 
+        An entry that a person added with the form of the app is among them, as something they said.
+
         `state` is what became of a person's message: "waiting" (nheww has yet to get to it, or is
         at it now), "handled", "failed", or None when nheww stayed out of it."""
         rows = self.db.rows(
             f"""
             SELECT * FROM (
-                SELECT m.id, m.direction, m.text, m.created_at, u.name AS person, i.route, i.status
+                SELECT m.id, m.direction, m.text, m.created_at, u.name AS person, i.route, i.status,
+                       m.transaction_id, m.whole, m.kind = 'entry' AS added
                 FROM messages m
                 LEFT JOIN users u ON u.id = m.user_id
                 LEFT JOIN inbox i ON i.message_id = m.id
-                WHERE m.kind IN ('text', 'media', 'question') AND m.id <> ?1
+                WHERE (m.kind IN ('text', 'media', 'question')
+                       OR (m.kind = 'entry' AND m.device_key IS NOT NULL)) AND m.id <> ?1
                   AND m.deleted_at IS NULL
                   AND m.created_at >= ?4
                   AND (m.id < ?1 OR (m.direction = 'out' AND EXISTS (
@@ -2075,6 +2092,13 @@ class Store:
         states = {"queued": "waiting", "done": "handled", "failed": "failed"}
         return [
             {
+                "person": r["person"],
+                "text": self._as_said(r["transaction_id"], whole=bool(r["whole"])),
+                "at": r["created_at"],
+                "state": "handled",
+            }
+            if r["added"]
+            else {
                 "person": r["person"] if r["direction"] == "in" else None,
                 "text": to_plain(r["text"] or "") if r["direction"] == "out" else r["text"],
                 "at": r["created_at"],
@@ -2082,6 +2106,16 @@ class Store:
             }
             for r in rows
         ]
+
+    def _as_said(self, tx_id: int, *, whole: bool) -> str:
+        """An entry added in the app, as its person would tell of it: it is in the ledger."""
+        entry = self._transaction(tx_id, whole=whole)
+        assert entry is not None  # noqa: S101 - its line refers to it
+        done = "e depois foi excluído" if entry["status"] == "void" else "e já está registrado"
+        return (
+            f"Adicionei o lançamento #{tx_id} pelo formulário do Painel, {done}: {entry['description']}\n"
+            + to_plain(entry_card(entry))
+        )
 
     async def quote(self, message_id: int) -> dict | None:
         """An item of the conversa as a reply to it quotes it: whether nheww wrote it (`out`), its

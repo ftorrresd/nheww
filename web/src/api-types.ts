@@ -1,5 +1,15 @@
 // Made by `make types` from src/nheww/web/wire.py. Do not edit.
 
+export interface Added {
+  detail: EntryDetail;
+  new: boolean;
+}
+
+export interface Alike {
+  error: string;
+  alike: Array<Entry>;
+}
+
 export interface Around {
   items: Array<Item>;
   quoted: Array<Item>;
@@ -15,10 +25,12 @@ export interface Audio {
 export interface Behind {
   ledger: number;
   today: string;
-  period: PeriodShown;
+  period: PeriodShown | null;
   of: string;
   name: string | null;
-  amount: string;
+  amount: string | null;
+  totals: Totals | null;
+  pending: Array<number>;
   count: number;
   entries: Array<Entry>;
 }
@@ -58,6 +70,7 @@ export interface Choices {
   counterparties: Array<string>;
   methods: Array<MethodName>;
   people: Array<Person>;
+  today: string;
 }
 
 export interface Delete {
@@ -166,6 +179,7 @@ export interface Item {
   id: number;
   changed: number;
   author: Person | null;
+  by: Person | null;
   key: string | null;
   text: string;
   entry: Entry | null;
@@ -205,6 +219,22 @@ export interface MonthShown {
   spending: string;
   size: number;
   state: "over" | "running" | "coming";
+}
+
+export interface NewEntry {
+  key: string;
+  kind: "expense" | "income" | "transfer";
+  amount: string;
+  date: string;
+  description: string;
+  counterparty: string;
+  category: string;
+  method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
+  person: number;
+  installments?: number | null;
+  left?: number | null;
+  each?: boolean;
+  seen?: Array<number>;
 }
 
 export interface NewMessage {
@@ -371,6 +401,16 @@ export interface Reaction {
   emoji: string;
 }
 
+export interface Search {
+  period?: string;
+  words?: string;
+  kind?: "expense" | "income" | "transfer" | null;
+  category?: string | null;
+  person?: string | null;
+  method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown" | null;
+  size?: number;
+}
+
 export interface Seen {
   revision: number;
   whole?: boolean;
@@ -395,9 +435,18 @@ export interface Tap {
   option: number;
 }
 
+export interface Totals {
+  spent: string | null;
+  received: string | null;
+  moved: string | null;
+  to_pay: string | null;
+  to_receive: string | null;
+  to_move: string | null;
+}
+
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "date";
 }
 
 export interface Uploaded {

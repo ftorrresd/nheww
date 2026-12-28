@@ -1,8 +1,9 @@
 """A lançamento over HTTP: all there is about it, and what a person on a logged-in device does to
-it: correct it, exclude it and bring it back.
+it: add it, correct it, exclude it and bring it back. None of it needs the model.
 
-What a lançamento may be is the store's to say (Store.update_transaction), for nheww's corrections
-and for these. Here is only what is particular to a form: amounts as people type them, and words
+What a lançamento may be is the store's to say (Store.insert_transaction, Store.update_transaction),
+what is like another one too (Store.find_duplicates), and parcelas.py divides, for nheww and for
+these. Here is only what is particular to a form: amounts as people type them, and words
 for what is missing.
 
 Who changes something sends the `revision` of the lançamento they were looking at. If somebody
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -24,12 +25,15 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .. import exclusion
-from ..money import Period
+from ..money import FIRST_YEAR, LAST_YEAR, Period
+from ..parcelas import Plan, plan
 from ..store import NotDivisible, Store, TooSmall
 from ..store import Outdated as ChangedMeanwhile
 from ..text import METHOD_NAMES, fmt_day, fmt_money, method_shown, normalize, parse_amount
 from .files import file_shown
 from .wire import (
+    Added,
+    Alike,
     Changed,
     Choices,
     Entry,
@@ -37,6 +41,7 @@ from .wire import (
     EntryDetail,
     Happened,
     MethodName,
+    NewEntry,
     Outdated,
     Parcela,
     Person,
@@ -52,11 +57,14 @@ NOT_DIVISIBLE = (
     "Não dá para mudar em quantas vezes foi. Se precisar, exclua e conte de novo na conversa."
 )
 TOO_SMALL = "O valor é baixo demais para dividir em tantas parcelas."
+ALIKE = "Parece que este lançamento já foi registrado."
 CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
 
 # "1.234,56", "1234,5", "1.234", "R$ 45" and "45.90". What a tool may be sent is wider, because
 # the model writes numbers; of what a person typed nothing is guessed.
-_AMOUNT = re.compile(r"(R\$\s*)?(\d{1,3}(\.\d{3}){1,3}(,\d{1,2})?|\d{1,10}([.,]\d{1,2})?)", re.I)
+_AMOUNT = re.compile(
+    r"(R\$\s*)?(\d{1,3}(\.\d{3}){1,3}(,\d{1,2})?|\d{1,10}([.,]\d{1,2})?)", re.I | re.ASCII
+)
 _MISSING = {
     "description": "Escreva o que foi.",
     "counterparty": "Escreva quem recebeu ou pagou.",
@@ -173,7 +181,7 @@ def routes(store: Store) -> list[Route]:
             fields["user_id"] = fields.pop("person")
             if await store.person(fields["user_id"]) is None:
                 raise HTTPException(422, "Pedido inválido.")
-        day = fields.pop("date", None)
+        day = date.fromisoformat(fields.pop("date")) if "date" in fields else None
         if before.entry.excluded and sent.revision == before.entry.revision:
             raise HTTPException(409, EXCLUDED)
         try:
@@ -192,6 +200,78 @@ def routes(store: Store) -> list[Route]:
         except TooSmall:
             return answer(Unfit(field="amount", error=TOO_SMALL), 422)
         return answer(await detail(number, whole or "installments" in fields))
+
+    async def add(request: Request) -> Response:
+        """One form is one lançamento, however often it is sent. What is like it in the ledger is
+        looked for, and it is recorded, while nobody else records: nheww waits for the same lock."""
+        sent, me = await read(request, NewEntry), request.state.device.person.id
+        fields = sent.model_dump(include={"amount", "date", "counterparty", "description"})
+        if sent.category or sent.kind == "expense":
+            fields["category"] = sent.category
+        if wrong := _wrong(fields):
+            return answer(wrong, 422)
+        divided = sent.installments is not None and sent.installments > 1
+        if await store.person(sent.person) is None or (
+            (sent.kind != "expense" or (sent.left or 1) > (sent.installments or 1))
+            if divided
+            else sent.left is not None
+        ):
+            raise HTTPException(422, "Pedido inválido.")
+        amount, day = parse_amount(sent.amount), date.fromisoformat(sent.date)
+        parcelas: Plan | None = None
+        if divided:
+            try:
+                parcelas = plan(
+                    int(amount * 100),
+                    sent.installments or 1,
+                    amount_is="each" if sent.each else "total",
+                    left=sent.left,
+                    day=day,
+                )
+            except ValueError:
+                return answer(Unfit(field="amount", error=TOO_SMALL), 422)
+            amount = Decimal(parcelas.total) / 100
+        async with store.recording:
+            if (known := store.added_with(me, sent.key)) is not None:
+                number, whole = known
+                if number is None:
+                    raise HTTPException(404, GONE)
+                return answer(Added(detail=await detail(number, whole), new=False))
+            alike = await store.find_duplicates(sent.kind, amount, day, None, parcelas)
+            if any(one["id"] not in sent.seen for one in alike):
+                return answer(Alike(error=ALIKE, alike=[await line(one) for one in alike]), 409)
+            now = store.db.clock().astimezone(store.tz)
+            with store.db.transaction():
+                category = await store.resolve_category(sent.category) if sent.category else [None]
+                entry = await store.insert_transaction(
+                    kind=sent.kind,
+                    amount=amount,
+                    currency="BRL",
+                    occurred_at=datetime.combine(day, now.timetz()),
+                    plan=parcelas,
+                    description=sent.description,
+                    counterparty=sent.counterparty,
+                    method=sent.method,
+                    user_id=sent.person,
+                    category_id=category[0],
+                    created_by=me,
+                )
+                await store.add_message(
+                    kind="entry",
+                    transaction_id=entry["id"],
+                    whole=entry.get("whole", False),
+                    done="registrado",
+                    user_id=me,
+                    key=sent.key,
+                )
+        return answer(
+            Added(detail=await detail(entry["id"], entry.get("whole", False)), new=True), 201
+        )
+
+    async def line(entry: dict[str, Any]) -> Entry:
+        whole = entry.get("whole", False)
+        marks = (await store.marks([entry["id"]], whole=whole))[entry["id"]]
+        return entry_shown(entry, marks, await store.receipt(entry), None)
 
     async def exclude(request: Request) -> Response:
         number = request.path_params["number"]
@@ -224,11 +304,13 @@ def routes(store: Store) -> list[Route]:
                     MethodName(code="unknown", name="Não informado"),
                 ],
                 people=[Person(id=p.id, name=p.name) for p in await store.people()],
+                today=str(store.db.today()),
             )
         )
 
     return [
         Route("/api/choices", choices, methods=["GET"]),
+        Route("/api/entries", add, methods=["POST"]),
         Route("/api/entries/{number:int}", look, methods=["GET"]),
         Route("/api/entries/{number:int}", correct, methods=["PATCH"]),
         Route("/api/entries/{number:int}/exclude", exclude, methods=["POST"]),
@@ -248,6 +330,13 @@ def _wrong(fields: Mapping[str, Any]) -> Unfit | None:
             return Unfit(field="amount", error="Escreva o valor assim: 1.234,56.")
         if Decimal(re.sub(r"\D", "", typed)) == 0:
             return Unfit(field="amount", error="O valor precisa ser maior que zero.")
+    if "date" in fields:
+        try:
+            year = date.fromisoformat(fields["date"]).year
+        except ValueError:
+            return Unfit(field="date", error="Escolha o dia.")
+        if not FIRST_YEAR <= year <= LAST_YEAR:
+            return Unfit(field="date", error="Confira o ano.")
     for name, error in _MISSING.items():
         if name in fields and not normalize(fields[name]):
             return Unfit(field=name, error=error)  # type: ignore[arg-type]

@@ -127,7 +127,7 @@ async def test_what_nheww_changed_says_who_asked_for_it(casa):
     ({"amount": ""}, "amount"), ({"amount": "0"}, "amount"), ({"amount": "-5"}, "amount"), ({"amount": "45 e 12"}, "amount"),
     ({"amount": "1,234"}, "amount"), ({"amount": "9" * 15}, "amount"), ({"counterparty": "  "}, "counterparty"), ({"category": " "}, "category"),
     ({"description": " "}, "description"), ({"person": 9}, None), ({"amount": None}, None), ({"installments": 0}, None),
-    ({"method": "cheque"}, None), ({"date": "30/11/2026"}, None), ({"status": "void"}, None), ({"kind": "income"}, None),
+    ({"method": "cheque"}, None), ({"date": "30/11/2026"}, "date"), ({"status": "void"}, None), ({"kind": "income"}, None),
 ])
 async def test_what_a_lancamento_cannot_be_is_refused_whole(casa, fields, wrong):
     ana = await casa.logged_in()

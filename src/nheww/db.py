@@ -398,6 +398,9 @@ class Database:
             ("categories", "DELETE"),
             ("counterparties", "UPDATE"),
             ("users", "UPDATE OF name"),
+            ("pending_entries", "INSERT"),  # in no figure: a list says that they wait
+            ("pending_entries", "UPDATE"),
+            ("pending_entries", "DELETE"),
         ):
             if table in tables:  # some tests have migrations of their own
                 self.conn.execute(
