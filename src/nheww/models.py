@@ -30,6 +30,7 @@ class Device:
 
 # The longest texts of an entry, whoever writes them.
 MAX_DESCRIPTION, MAX_COUNTERPARTY, MAX_CATEGORY = 200, 80, 60
+MAX_CATEGORY_DESCRIPTION = 200
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,8 @@ class OutQuestion:
     entry: dict[str, Any] | None = None
     # The question is about this pending entry, which was there before; `entry` corrects it.
     pending: int | None = None
+    # The name of a categoria that is not on the list, which one of the options creates.
+    new_category: str | None = None
 
 
 @dataclass
@@ -108,7 +111,15 @@ class OutExclusion:
     transaction_id: int
 
 
-OutItem = OutQuestion | OutFile | OutExclusion
+@dataclass
+class OutMerge:
+    """The button that merges a categoria into another, by their ids: also for a person."""
+
+    source: int
+    target: int
+
+
+OutItem = OutQuestion | OutFile | OutExclusion | OutMerge
 
 
 # --- what was saved, as people are told of it ---------------------------------------------------

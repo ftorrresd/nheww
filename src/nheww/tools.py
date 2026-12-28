@@ -5,7 +5,9 @@ an error message it can correct, and every call (good or bad) is written to the 
 
 Nothing here destroys anything. An entry is excluded by a person, in the app (exclusion.py, which
 nothing here imports): offer_exclusion only puts the entry in the conversa with the button.
-Merging categories and forgetting a note cannot be done yet, and the prompt has the model say so.
+Two categories are merged by a person too (categories.py): offer_merge puts the button there. And only
+a person adds a category to the list: a name that is not on it is refused unless one of them chose it.
+Forgetting a note cannot be done yet, and the prompt has the model say so.
 
 Descriptions, errors and statuses are read by the model, so they are in English. The texts
 kept in `RunState.changes` and the receipt caption are read by people, so they are in pt-BR.
@@ -29,12 +31,14 @@ from .db import QueryRejected
 from .documents import MAX_LINES
 from .models import (
     MAX_CATEGORY,
+    MAX_CATEGORY_DESCRIPTION,
     MAX_COUNTERPARTY,
     MAX_DESCRIPTION,
     Change,
     OutExclusion,
     OutFile,
     OutItem,
+    OutMerge,
     OutQuestion,
     User,
 )
@@ -125,14 +129,19 @@ exists."""
         "everyday name. For a known counterparty, its name exactly as listed. If it is not "
         "known and cannot be inferred, do not call this tool: ask the person first.",
     )
-    category: str = Field(
+    category: str | None = Field(
+        None,
         min_length=1,
         max_length=MAX_CATEGORY,
-        description="An existing category, or the name of a new one. If it cannot be inferred, "
-        "do not call this tool: ask the person first.",
+        description="A category of the list, by its name. An expense always has one: if none fits, "
+        "or it cannot be inferred, ask the person first. For income or a transfer, empty when "
+        "none fits. A name that is not on the list is taken only when a person chose it.",
     )
     category_description: str | None = Field(
-        None, description="One line, in Portuguese; only when creating a new category."
+        None,
+        max_length=MAX_CATEGORY_DESCRIPTION,
+        description="What belongs in it, in one line, in Portuguese; only with a new category that "
+        "a person chose.",
     )
     method: Method = Field("unknown", description="Payment method; unknown if it cannot be told.")
     person: str | None = Field(
@@ -176,8 +185,15 @@ class UpdateTransaction(_Args):
     date: dt.date | None = Field(None, description="New day, YYYY-MM-DD. The time of day is kept.")
     time: dt.time | None = Field(None, description="New time of day, HH:MM. The day is kept.")
     description: str | None = Field(None, min_length=1, max_length=MAX_DESCRIPTION)
-    category: str | None = Field(None, min_length=1, max_length=MAX_CATEGORY)
-    category_description: str | None = None
+    category: str | None = Field(
+        None,
+        min_length=1,
+        max_length=MAX_CATEGORY,
+        description="A category of the list, or a new one that a person chose.",
+    )
+    category_description: str | None = Field(
+        None, max_length=MAX_CATEGORY_DESCRIPTION, description="Only with a new category."
+    )
     method: Method | None = None
     person: str | None = Field(None, description="Who paid or received.")
     counterparty: str | None = Field(
@@ -298,6 +314,14 @@ the person gets: put in it everything they need to answer."""
         description="Possible answers, in Portuguese; they become buttons. The app adds a button "
         "for any other answer by itself.",
     )
+    new_category: str | None = Field(
+        None,
+        min_length=1,
+        max_length=MAX_CATEGORY,
+        description="When no category of the list fits: a short name for a new one, in Portuguese. "
+        "The system adds the button that creates it after your options, which are the closest "
+        "categories of the list.",
+    )
     transaction_id: int | None = Field(
         None, description="The recorded entry the question is about."
     )
@@ -354,7 +378,16 @@ class RenameCategory(_Args):
 
     category: str
     new_name: str = Field(min_length=1, max_length=MAX_CATEGORY)
-    description: str | None = None
+    description: str | None = Field(None, max_length=MAX_CATEGORY_DESCRIPTION)
+
+
+class OfferMerge(_Args):
+    """Shows in the chat the button that merges two categories, when a person asked for it: all the \
+entries of one go to the other, and it leaves the list. It merges nothing: only a person can, by \
+pressing the button and confirming."""
+
+    category: str = Field(description="The one that leaves the list.")
+    into: str = Field(description="The one that stays, with the entries of both.")
 
 
 class Remember(_Args):
@@ -456,6 +489,7 @@ _TOOLS: dict[str, type[_Args]] = {
     "send_receipt": SendReceipt,
     "set_lines_aside": SetLinesAside,
     "rename_category": RenameCategory,
+    "offer_merge": OfferMerge,
     "remember": Remember,
     "stay_quiet": StayQuiet,
 }
@@ -466,6 +500,9 @@ _DOCUMENT_TOOLS = ("record_transaction", "set_lines_aside", "find_transactions",
 
 # More than these are not offered for exclusion at once: a wall of buttons is pressed unread.
 MAX_OFFERS = 5
+
+# How the button that creates a category is written, after the options of the question.
+CREATE = "Criar a categoria {}"
 
 # Said to the model with every entry it saves, at the moment it is about to write its reply.
 SHOWN = (
@@ -560,7 +597,7 @@ class Toolbox:
     @property
     def saved(self) -> bool:
         """Did the run do anything that its reply may say was done? A question does nothing, and
-        neither does an offer to exclude: people do that themselves."""
+        neither does an offer to exclude or to merge: people do that themselves."""
         return bool(self.run.changes) or any(isinstance(item, OutFile) for item in self.run.outbox)
 
     @property
@@ -714,6 +751,34 @@ class Toolbox:
             )
         return None
 
+    def _category(self, name: str) -> str:
+        """The name of the category on the list that the model means, or of a new one that a person
+        chose: nheww itself adds none."""
+        if found := self.store.find_category(name):
+            return found["name"]
+        if self.run.document is None and self.store.may_create_category(
+            name, self.run.thread_id, self.run.answerable, self.run.message_id
+        ):
+            return " ".join(name.split())
+        there = f"Nothing was saved: {name!r} is not on the list of categories. {self._known()} "
+        if self.run.document is not None:
+            raise StoreError(
+                f"{there}If the description of one takes this in, use it. If none does, use "
+                "set_lines_aside with needs_person and say in the note what it is."
+            )
+        raise StoreError(
+            f"{there}If the description of one takes this in, use it. If none does, ask with "
+            "ask_question: the closest ones as options, and a short name for a new one in "
+            "new_category."
+        )
+
+    def _known(self) -> str:
+        return "The categories: " + ", ".join(c["name"] for c in self.store.categories()) + "."
+
+    def _new_category(self, name: str) -> None:
+        """The program tells everyone, in a notice: the list is the whole casa's."""
+        self.run.changes.append(Change(f"Categoria {name} criada"))
+
     def _log_change(self, done: str, tx: dict) -> None:
         self.run.changes.append(entry_change(done, tx))
         # An entry recorded and then corrected in the same run is, to the person, recorded.
@@ -750,6 +815,13 @@ class Toolbox:
         receipt = self.run.document or await self._receipt(a.receipt, pending)
         if a.lines and receipt is None:
             raise StoreError("Pass in `receipt` the attachment those lines belong to.")
+        chosen = a.category or draft.get("category")
+        if chosen is None and a.kind == "expense":
+            raise StoreError(
+                f"Nothing was saved: an expense needs its category. {self._known()} If you cannot "
+                "tell which it is, ask."
+            )
+        chosen = self._category(chosen) if chosen else None
         when, input_at = self._when(a.date, a.time), self.run.input_at
         if pending is not None:
             # It happened when it was told, however much later the missing detail came.
@@ -788,9 +860,13 @@ class Toolbox:
                         "candidates": candidates,
                         "hint": REPEATED if self.run.document is None else REPEATED_IN_DOCUMENT,
                     }
-            category_id, category, created = await self.store.resolve_category(
-                a.category, a.category_description
+            category_id, category, created = (
+                await self.store.resolve_category(chosen, a.category_description)
+                if chosen
+                else (None, None, False)
             )
+            if created:
+                self._new_category(category)
             tx = await self.store.insert_transaction(
                 kind=a.kind,
                 amount=a.amount,
@@ -820,7 +896,7 @@ class Toolbox:
             "ok": True,
             "transaction": tx,
             "category": category,
-            "category_created": created,
+            **({"category_created": "The system tells everyone of it."} if created else {}),
             "shown": SETTLED if pending else SHOWN,
         }
 
@@ -830,17 +906,25 @@ class Toolbox:
         given.pop("transaction_id", None)
         day, time = given.pop("date", None), given.pop("time", None)
         changes: dict[str, Any] = {}
+        created = False
         for key, value in given.items():
             if key == "person":
                 changes["user_id"] = self._person(value).id
             elif key == "receipt":
                 changes["attachment_id"] = await self._receipt(value)
+            elif key == "category":
+                changes[key] = self._category(value)
+                created = self.store.find_category(value) is None
             elif key == "notes":
                 changes[key] = value or None  # an empty string removes them
             else:
                 changes[key] = value
         if not changes.keys() - {"category_description"} and day is None and time is None:
             raise StoreError("No field to change was given.")
+        if a.kind == "expense" and "category" not in changes:
+            entry = await self.store.get_transaction(a.transaction_id)
+            if entry is not None and entry["category"] is None:
+                raise StoreError(f"An expense needs its category: give it too. {self._known()}")
         tx = await self.store.update_transaction(
             a.transaction_id,
             changes,
@@ -851,6 +935,8 @@ class Toolbox:
         )
         if tx is None:
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
+        if created:
+            self._new_category(tx["category"])
         self._log_change("atualizado", tx)
         return {"ok": True, "transaction": tx, "shown": CORRECTED}
 
@@ -905,10 +991,9 @@ class Toolbox:
         period, today = a.period, self.store.db.today()
         only: dict[str, Any] = {}
         if a.category:
-            category = await self.store.get_category(a.category)
+            category = self.store.find_category(a.category)
             if category is None:
-                known = ", ".join(c["name"] for c in await self.store.list_categories())
-                raise StoreError(f"There is no category {a.category!r}. The categories: {known}.")
+                raise StoreError(f"There is no category {a.category!r}. {self._known()}")
             only["category"] = category["id"]
         if a.person:
             only["person"] = self._person(a.person).id
@@ -965,6 +1050,14 @@ class Toolbox:
             and await self.store.get_transaction(a.transaction_id) is None
         ):
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
+        options = list(a.options)
+        if a.new_category is not None:
+            if there := self.store.find_category(a.new_category):
+                raise StoreError(
+                    f"{there['name']!r} is on the list already: if it may fit, it is one of the "
+                    "options, and new_category is for a name that is not there."
+                )
+            options.append(CREATE.format(" ".join(a.new_category.split())))
         entry, pending = await self._held_up(a)
         others = [item for item in self.run.outbox if isinstance(item, OutQuestion)]
         if others and (
@@ -976,7 +1069,7 @@ class Toolbox:
                 "answer."
             )
         self.run.outbox.append(
-            OutQuestion(a.question, list(a.options), a.transaction_id, entry, pending)
+            OutQuestion(a.question, options, a.transaction_id, entry, pending, a.new_category)
         )
         self.run.asked_first = not self.run.changes and a.transaction_id is None
         return {
@@ -1075,6 +1168,24 @@ class Toolbox:
         result = await self.store.rename_category(a.category, a.new_name, a.description)
         self.run.changes.append(Change(f"Categoria {a.category} renomeada para {result['name']}"))
         return {"ok": True, **result}
+
+    async def _offer_merge(self, a: OfferMerge) -> dict:
+        source, target = (self.store.find_category(name) for name in (a.category, a.into))
+        if source is None or target is None:
+            missing = a.category if source is None else a.into
+            raise StoreError(f"There is no category {missing!r}. {self._known()}")
+        if source["id"] == target["id"]:
+            raise StoreError(f"Both names are the same category, {source['name']!r}: say so.")
+        offers = [item for item in self.run.outbox if isinstance(item, OutMerge)]
+        if not any(item.source == source["id"] for item in offers):
+            if len(offers) == MAX_OFFERS:
+                raise StoreError(f"At most {MAX_OFFERS} merges are offered at once.")
+            self.run.outbox.append(OutMerge(source["id"], target["id"]))
+        return {
+            "ok": True,
+            "status": "Nothing was merged. The button will be shown under your reply. Say in one "
+            "short sentence that they can confirm there.",
+        }
 
     async def _remember(self, a: Remember) -> dict:
         note_id = await self.store.add_note(a.text, self.run.user.id)

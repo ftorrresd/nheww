@@ -15,7 +15,12 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from ..models import MAX_CATEGORY, MAX_COUNTERPARTY, MAX_DESCRIPTION
+from ..models import (
+    MAX_CATEGORY,
+    MAX_CATEGORY_DESCRIPTION,
+    MAX_COUNTERPARTY,
+    MAX_DESCRIPTION,
+)
 from ..tools import Method
 
 
@@ -163,7 +168,7 @@ class Unfit(Wire):
     """A form that cannot be saved as it is."""
 
     error: str
-    field: Literal["amount", "description", "counterparty", "category"]
+    field: Literal["amount", "description", "counterparty", "category", "name"]
 
 
 class Outdated(Wire):
@@ -197,6 +202,13 @@ class Pending(Wire):
     discarded_by: str | None  # who gave it up; None: it waits
 
 
+class MergeOffer(Wire):
+    """nheww was asked to merge two categorias, and leaves it to a person: their ids."""
+
+    source: int  # its lançamentos go to the other one, and it off the list
+    into: int
+
+
 class Item(Wire):
     """One item of the conversa. `id` is its place, and `changed` the number of its latest
     change, from the same count. The line of a lançamento has its `entry`, and no `text`. The
@@ -211,6 +223,7 @@ class Item(Wire):
     entry: Entry | None
     pending: Pending | None
     question: Question | None
+    merge: MergeOffer | None  # what a person can confirm under its `text`
     quote: int | None  # the place of the item shown above it, which it replies to
     sent_at: datetime
 
@@ -329,6 +342,35 @@ class Behind(Fresh):
     amount: str
     count: int
     entries: list[Entry]
+
+
+class Category(Wire):
+    id: int
+    name: str
+    description: str  # what belongs in it: for people, and for nheww
+    entries: int  # the lançamentos that have it
+    others: int  # the excluded ones, which can come back, and the pending ones: counted nowhere
+
+
+class Categories(Fresh):
+    """The list the casa keeps, the most used first."""
+
+    categories: list[Category]
+
+
+class CategoryGiven(Wire):
+    name: Annotated[str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)]
+    description: Annotated[
+        str, StringConstraints(max_length=MAX_CATEGORY_DESCRIPTION, strip_whitespace=True)
+    ]
+
+
+class Merging(Wire):
+    """A person confirmed that everything of one categoria goes to another."""
+
+    into: Annotated[int, Field(strict=True, ge=1, le=10**15)]
+    # `entries` and `others` together, as the person was told.
+    seen: Annotated[int, Field(strict=True, ge=0, le=10**15)]
 
 
 class DevMode(Wire):

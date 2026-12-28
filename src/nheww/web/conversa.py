@@ -30,6 +30,7 @@ from .wire import (
     Around,
     Discard,
     Item,
+    MergeOffer,
     Newer,
     NewMessage,
     News,
@@ -269,6 +270,7 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         else None,
         pending=_pending(item["pending"]) if item["pending"] else None,
         question=_question(item["question"]) if _asks(item) else None,
+        merge=MergeOffer(source=item["merge"][0], into=item["merge"][1]) if item["merge"] else None,
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
         sent_at=item["created_at"],
     )

@@ -1,0 +1,86 @@
+"""Merging two categorias, and taking one off the list, which only a person does.
+
+Merging has no undo: afterwards nothing says which lançamentos came from where. So it is as excluding
+(exclusion.py): both functions ask for the device a person is logged in with, the HTTP interface
+(web/categories.py) is the only one that calls them, and nothing a run of the model can reach imports
+this module: a test looks. What nheww can do is to put the button in the conversa (tools.OfferMerge).
+
+`merge` is the one place where lançamentos go from one categoria to another together, and removing one
+that is in use is a merge too. Whatever else comes to point at a categoria (the cotas, #24) moves there,
+in the same transaction: a stop in the middle leaves everything as it was, and asking again for one
+that was done finds nothing to do.
+"""
+
+from __future__ import annotations
+
+import html
+from typing import Any
+
+from .models import Device
+from .store import Store
+
+
+class Gone(Exception):
+    """It is not on the list any more."""
+
+
+class NotAsSeen(Exception):
+    """How many lançamentos it has is not what the person was told. Nothing was done."""
+
+
+def _in_use(store: Store, category_id: int) -> tuple[dict[str, Any], int]:
+    """-> the categoria, and how many lançamentos have it: with the excluded ones and the pending."""
+    found = [one for one in store.categories() if one["id"] == category_id]
+    if not found:
+        raise Gone
+    return found[0], found[0]["uses"] + found[0]["others"]
+
+
+def merge(store: Store, source: int, target: int, device: Device, seen: int) -> None:
+    """Everything of `source` goes to `target`, and `source` off the list. `seen` is how many
+    lançamentos the person of this device was told would move, the excluded and pending included."""
+    db = store.db
+    if source == target:
+        raise ValueError("a categoria cannot be merged into itself")
+    with db.transaction():
+        (old, held), (new, _) = _in_use(store, source), _in_use(store, target)
+        if held != seen:
+            raise NotAsSeen
+        store.entries_changed("category_id = ?1", source)
+        db.run(
+            "UPDATE transactions SET category_id = ?2, updated_at = now() WHERE category_id = ?1",
+            source,
+            target,
+        )
+        store.category_now_called(old["name"], new["name"])
+        db.run(
+            "UPDATE former_categories SET category_id = ?2 WHERE category_id = ?1", source, target
+        )
+        _leave(
+            store,
+            old,
+            f"{device.person.name} juntou {old['name']} em {new['name']}.",
+            device,
+            {"category": old["name"], "into": new["name"], "entries": held},
+        )
+        store.lead_to(old["slug"], target)
+
+
+def remove(store: Store, category_id: int, device: Device) -> None:
+    """Off the list, with nothing in it. One that is in use has to be merged: NotAsSeen."""
+    with store.db.transaction():
+        old, held = _in_use(store, category_id)
+        if held:
+            raise NotAsSeen
+        said = f"{device.person.name} removeu a categoria {old['name']}."
+        _leave(store, old, said, device, {"category": old["name"]})
+
+
+def _leave(
+    store: Store, old: dict[str, Any], said: str, device: Device, logged: dict[str, Any]
+) -> None:
+    """The end of a categoria nothing points at. The buttons that were to merge it, or something
+    into it, say what became of it."""
+    store.close_merge_offers(old["id"], html.escape(said, quote=False))
+    store.db.run("DELETE FROM categories WHERE id = ?1", old["id"])
+    store.log(None, device.person.id, "merge_category" if "into" in logged else "remove_category", logged, True, "in the app")  # fmt: skip
