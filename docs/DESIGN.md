@@ -2366,8 +2366,8 @@ Verified here, with the automated tests and manual runs:
   before the login; the same message and the same tap twice; a pending entry completed days later; an audio;
   what a late message is read with; a repeat that arrives days later; a program that stops before and in the
   middle of it; the order and hours of the conversa. In Chromium: a message, a tap and an audio
-  made without a connection or sent later. **Not verified:** how the
-  real model reads a "now" in the past: there are two examples (`late-purchase`, `late-question-this-month`), not run yet.
+  made without a connection or sent later. On 28 December 2026
+  the real model read a "now" in the past as it should: the examples `late-purchase` and `late-question-this-month` held 3 of 3.
 - **nheww in the conversa:** a talk that leaves no trace; a run that stays out, also of a thread
   with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
   a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen

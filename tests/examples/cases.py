@@ -338,7 +338,7 @@ PENDING = [
         "An answer that may be about either of two is not guessed: nheww asks which.",
         ana("pix de 150 pra Ronalda", WHAT_FOR),
         ana("pix de 90 pro Raimundo", asked(missing=["category"], known={"amount": 90})),
-        bruno("foi presente de aniversário", asked(mentions=[("qual", "Ronalda", "Raimundo")])),
+        bruno("foi presente de aniversário", asked(mentions=[("qual", "quem", "Ronalda", "Raimundo")])),
     ),
     Example(
         "a-number-an-hour-later",
