@@ -445,20 +445,22 @@ export class Chat {
       return page;
     });
 
-  private async extend(load: (loaded: Stretch) => Promise<Piece | null>) {
+  /** -> whether it could be loaded; null when there was nothing to load, or it is on its way. */
+  private async extend(load: (loaded: Stretch) => Promise<Piece | null>): Promise<boolean | null> {
     const loaded = this.past ?? this.newest;
-    if (!this.open || loaded.loading) return;
+    if (!this.open || loaded.loading) return null;
     loaded.loading = true;
     try {
       const page = await load(loaded);
       // The person may have left it, or the conversa may be another one by now.
-      if (!page || (loaded !== this.past && loaded !== this.newest)) return;
+      if (!page || (loaded !== this.past && loaded !== this.newest)) return null;
       this.join();
       this.merge(page);
       this.changed();
+      return true;
     } catch (problem) {
       if (!(problem instanceof Refused)) throw problem;
-      // Scrolling asks again.
+      return false;
     } finally {
       loaded.loading = false;
     }

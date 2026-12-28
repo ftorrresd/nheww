@@ -331,6 +331,13 @@ else the first message on the screen stays where it is, whatever changes around 
 messages, a new one, the keyboard, a taller text field. What arrives while the page is hidden or
 disconnected is not followed: the first unread message is marked and brought into view.
 
+What stays is a message, never the day or the "Carregando…" above it: those remain first when older messages arrive under
+them, and the page would stay at the top and ask for the next round, and the next. **One round comes
+for each time the person scrolls** towards an end, from a screen and a half before it, or is brought near one (the first
+unread message, a quoted one). Nothing else asks, except a page too short to scroll. A round that fails is not repeated until they
+scroll again after a pause of 200 ms. At the very end nothing moves and the browser tells of no scroll, so the
+wheel, the finger and the keys are listened to there.
+
 **Replying.** A message is slid to the right, or its reply button pressed; the reply carries the
 place of the original (`reply_to`) and nothing of its text.
 
