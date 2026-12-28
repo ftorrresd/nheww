@@ -23,6 +23,25 @@ export interface Behind {
   entries: Array<Entry>;
 }
 
+export interface Categories {
+  ledger: number;
+  today: string;
+  categories: Array<Category>;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  description: string;
+  entries: number;
+  others: number;
+}
+
+export interface CategoryGiven {
+  name: string;
+  description: string;
+}
+
 export interface Changed {
   what: string;
   before: string | null;
@@ -134,6 +153,7 @@ export interface Item {
   entry: Entry | null;
   pending: Pending | null;
   question: Question | null;
+  merge: MergeOffer | null;
   files: Array<File>;
   audio: Audio | null;
   quote: number | null;
@@ -143,6 +163,16 @@ export interface Item {
 export interface LogIn {
   login: string;
   password: string;
+}
+
+export interface MergeOffer {
+  source: number;
+  into: number;
+}
+
+export interface Merging {
+  into: number;
+  seen: number;
 }
 
 export interface MethodName {
@@ -179,6 +209,7 @@ export interface News {
   items: Array<Item>;
   quoted: Array<Item>;
   at: number;
+  restored: string;
   working: boolean;
   doing: Array<PersonDoing>;
   reached: Array<PersonReach>;
@@ -198,6 +229,7 @@ export interface Opening {
   people: Array<Person>;
   reached: Array<PersonReach>;
   at: number;
+  restored: string;
 }
 
 export interface Outdated {
@@ -324,7 +356,7 @@ export interface Tap {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category";
+  field: "amount" | "description" | "counterparty" | "category" | "name";
 }
 
 export interface Uploaded {

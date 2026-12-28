@@ -26,10 +26,10 @@ BASE = {"kind": "expense", "amount": 100, "date": "2026-12-01", "description": "
 
 def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     tools = {t["function"]["name"]: t["function"] for t in toolbox.schemas}
-    assert len(tools) == 13
+    assert len(tools) == 14
     record = tools["record_transaction"]["parameters"]
-    # The four things an entry cannot exist without, and what it is called.
-    assert record["required"] == ["kind", "amount", "description", "counterparty", "category"]
+    # What an entry cannot exist without, and what it is called. Only an expense needs a category.
+    assert record["required"] == ["kind", "amount", "description", "counterparty"]
     assert "counterparty" not in tools["update_transaction"]["parameters"]["required"]
     assert record["additionalProperties"] is False
     assert record["properties"]["amount"]["type"] == "number"
@@ -57,13 +57,13 @@ def test_the_tools_offered_destroy_nothing(toolbox):
     assert "restore_transaction" in names and not names & {"delete_transaction", "merge_categories", "forget"}
 
 
-async def test_record_defaults_to_the_sender_and_creates_the_category(toolbox, store, bruno):
+async def test_record_defaults_to_the_sender(toolbox, store, bruno):
     result = await call(toolbox, "record_transaction", **BASE)
-    assert result["ok"] and result["category_created"] is True
+    assert result["ok"] and result["category"] == "Saúde"
     assert result["transaction"]["person"] == "Ana" and result["transaction"]["method"] == "unknown"
     other = await call(toolbox, "record_transaction", **BASE | {"amount": "1.234,56", "person": "bruno", "category": "saude", "method": "pix"})
     assert other["transaction"]["person"] == "Bruno" and other["transaction"]["amount"] == "1234.56"
-    assert other["category"] == "Saúde" and other["category_created"] is False
+    assert other["category"] == "Saúde"
     # What was done is kept in plain words, for the reply and for the other users.
     # Who was paid is named, unless the description already says it.
     await call(toolbox, "record_transaction", **BASE | {"amount": 3, "description": "Remédio na DROGASIL"})
@@ -157,9 +157,9 @@ async def test_there_is_no_entry_without_a_counterparty(toolbox, store):
 
 async def test_update_and_restore_change_the_ledger_at_once(toolbox, store):
     await call(toolbox, "record_transaction", **BASE)
-    updated = await call(toolbox, "update_transaction", transaction_id=1, amount=120.5, category="Farmácia", date="2026-11-30", person="Bruno")
+    updated = await call(toolbox, "update_transaction", transaction_id=1, amount=120.5, category="Transporte", date="2026-11-30", person="Bruno")
     tx = updated["transaction"]
-    assert (tx["amount"], tx["category"], tx["date"], tx["person"]) == ("120.50", "Farmácia", "2026-11-30", "Bruno")
+    assert (tx["amount"], tx["category"], tx["date"], tx["person"]) == ("120.50", "Transporte", "2026-11-30", "Bruno")
     # A new day keeps the hour, a new hour keeps the day, and neither touches the input time.
     assert tx["time"] == "15:30"
     later = (await call(toolbox, "update_transaction", transaction_id=1, time="20:15"))["transaction"]
@@ -169,7 +169,7 @@ async def test_update_and_restore_change_the_ledger_at_once(toolbox, store):
     await excluded(store, 1)
     assert (await call(toolbox, "restore_transaction", transaction_id=1))["transaction"]["status"] == "confirmed"
     restored = toolbox.run.changes[-1]
-    assert restored.line == "Lançamento #1 restaurado: Farmácia (Drogasil) — R$ 120,50, Farmácia"
+    assert restored.line == "Lançamento #1 restaurado: Farmácia (Drogasil) — R$ 120,50, Transporte"
     assert restored.done == "restaurado" and restored.entry["status"] == "confirmed"
 
 
@@ -186,10 +186,11 @@ async def test_a_correction_to_an_excluded_entry_changes_nothing_until_it_is_res
     assert "offer to restore it" in refused["error"]
     # Not the entry, nor a category made for it; and nobody is told of a change.
     assert await store.get_transaction(1) == gone
-    assert [c["name"] for c in await store.list_categories()] == ["Saúde"]
+    assert store.find_category("Remédios") is None
     assert toolbox.run.changes == changes
 
     # Once it is back, the same correction works and counts.
+    store.add_category("Remédios")
     assert (await call(toolbox, "restore_transaction", transaction_id=1))["ok"] is True
     assert (await call(toolbox, "update_transaction", **correction))["transaction"]["amount"] == "54.00"
     totals = await call(toolbox, "query_ledger", sql="SELECT category, counterparty, sum(amount) FROM ledger GROUP BY 1, 2")
@@ -197,6 +198,7 @@ async def test_a_correction_to_an_excluded_entry_changes_nothing_until_it_is_res
 
 
 async def test_no_tool_excludes_merges_or_forgets(toolbox, store):
+    store.add_category("Remédios")
     await call(toolbox, "record_transaction", **BASE)
     await call(toolbox, "record_transaction", **BASE | {"category": "Remédios", "amount": 7})
     note = (await call(toolbox, "remember", text="Farmácia é no débito"))["note_id"]
@@ -209,9 +211,9 @@ async def test_no_tool_excludes_merges_or_forgets(toolbox, store):
         assert await call(toolbox, name, **args) == {"ok": False, "error": f"Unknown tool: {name}."}
     # Nor does one that corrects take a status, and the rename of a category does not merge.
     assert (await call(toolbox, "update_transaction", transaction_id=1, status="void"))["ok"] is False
-    assert "cannot be merged yet" in (await call(toolbox, "rename_category", category="Remédios", new_name="saude"))["error"]
+    assert "already exists" in (await call(toolbox, "rename_category", category="Remédios", new_name="saude"))["error"]
     assert (await store.get_transaction(1))["status"] == "confirmed"
-    assert len(await store.list_categories()) == 2 and len(await store.list_notes()) == 1
+    assert store.find_category("Remédios")["name"] == "Remédios" and len(await store.list_notes()) == 1
     assert toolbox.run.changes == changes
 
 

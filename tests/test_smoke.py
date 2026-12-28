@@ -21,8 +21,11 @@ import httpx
 import pytest
 
 from nheww.conversa import StoredConversa
+from nheww.copies import RecoveryKey
 from nheww.db import FOLDER, Database
+from nheww.drive import Approval
 from nheww.models import Inbound
+from tests.google import CLIENT_ID, CLIENT_SECRET, FakeGoogle
 
 
 class FakeDeepSeek:
@@ -95,6 +98,12 @@ def environment(deepseek: FakeDeepSeek, database: Path, **extra: str) -> dict[st
     }
 
 
+def where_it_is_noon() -> str:
+    """A time zone where the night, with its copy, is over, whenever the tests run."""
+    ahead = 12 - datetime.now(UTC).hour
+    return f"Etc/GMT{-ahead:+d}"
+
+
 async def until(condition, process: asyncio.subprocess.Process, seconds: float = 30) -> None:
     """Wait for something the process does, and no longer than it lives."""
     async with asyncio.timeout(seconds):
@@ -151,7 +160,7 @@ async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, an
     step, first, second = deepseek.requests
     assert step["thinking"] == {"type": "disabled"} and "tools" not in step
     assert first["authorization"] == "Bearer sk-smoke" and first["model"] == "deepseek-flash"
-    assert first["thinking"] == {"type": "enabled"} and len(first["tools"]) == 13
+    assert first["thinking"] == {"type": "enabled"} and len(first["tools"]) == 14
     assert "paguei 45 no almoço, pix" in first["messages"][1]["content"]
     assert second["messages"][2]["reasoning_content"] == "hmm"
     assert json.loads(second["messages"][3]["content"])["transaction"]["id"] == 1
@@ -399,7 +408,15 @@ async def test_dev_mode_starts_with_the_settings_of_the_server_and_leaves_every_
     # One settings file for both: the server's, with .env a link to it. Its address is not dev mode's.
     (tmp_path / ".env.prod").write_text("SERVER=root@192.0.2.7\nNHEWW_ADDRESS=example.duckdns.org\nNHEWW_TRUSTED_PROXIES=127.0.0.1\n")
     (tmp_path / ".env").symlink_to(".env.prod")
-    env = environment(deepseek, real, DEEPSEEK_API_KEY="", NHEWW_BACKUP="true", NHEWW_BACKUP_DIR=str(tmp_path / "copies"))
+    # The copies are set up too, and it is long past three: only dev mode keeps them from being made.
+    google = FakeGoogle()
+    for folder in (real.parent, dev.parent):
+        RecoveryKey.new().save(folder / "backup-key.txt")
+        Approval(folder / "google-drive.json").save(google.refresh_token)
+    env = environment(
+        deepseek, real, DEEPSEEK_API_KEY="", NHEWW_BACKUP="true", NHEWW_BACKUP_DIR=str(tmp_path / "copies"), NHEWW_TIMEZONE=where_it_is_noon(),
+        NHEWW_GOOGLE_CLIENT_ID=CLIENT_ID, NHEWW_GOOGLE_CLIENT_SECRET=CLIENT_SECRET, NHEWW_GOOGLE_URL=await google.serve(),
+    )
 
     async def start() -> tuple[asyncio.subprocess.Process, str, str]:
         process = await asyncio.create_subprocess_exec(
@@ -449,7 +466,45 @@ async def test_dev_mode_starts_with_the_settings_of_the_server_and_leaves_every_
 
     assert real.read_bytes() == before
     left = {str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*") if path.is_file()}
-    assert left == {".env", ".env.prod", "earlier/0001_first_schema.sql", "data/nheww.db", "data/dev/nheww-dev.db", "data/dev/nheww-dev.db.lock"}
+    keys = {f"{folder}/{name}" for folder in ("data", "data/dev") for name in ("backup-key.txt", "google-drive.json")}
+    assert left == keys | {".env", ".env.prod", "earlier/0001_first_schema.sql", "data/nheww.db", "data/dev/nheww-dev.db", "data/dev/nheww-dev.db.lock"}
+    await google.stop()
+    assert google.requests == []
+
+
+async def test_the_process_makes_its_copy_on_google_drive_and_no_secret_is_in_the_log(db, store, ana, deepseek, tmp_path):
+    google, key = FakeGoogle(), RecoveryKey.new()
+    key.save(tmp_path / "backup-key.txt")
+    Approval(tmp_path / "google-drive.json").save(google.refresh_token)
+    env = environment(
+        deepseek, db.path, NHEWW_BACKUP="true", NHEWW_TIMEZONE=where_it_is_noon(), TMPDIR=str(tmp_path),
+        NHEWW_GOOGLE_CLIENT_ID=CLIENT_ID, NHEWW_GOOGLE_CLIENT_SECRET=CLIENT_SECRET, NHEWW_GOOGLE_URL=await google.serve(),
+    )
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "nheww", "run", env=env, cwd=tmp_path, stderr=asyncio.subprocess.PIPE,
+    )
+
+    async def copied() -> bool:
+        return await store.job_key("drive") is not None
+
+    try:
+        await until(copied, process)
+    finally:
+        if process.returncode is None:
+            process.send_signal(signal.SIGTERM)
+        _, stderr = await asyncio.wait_for(process.communicate(), 30)
+        await google.stop()
+    log = stderr.decode()
+    assert process.returncode == 0 and "Traceback" not in log, log
+    [name] = google.names()
+    (tmp_path / "copy").write_bytes(google.named(name)["content"])
+    key.open_records(tmp_path / "copy", tmp_path / "opened.db")
+    opened = Database(tmp_path / "opened.db")
+    await opened.connect()
+    assert await opened.fetchval("SELECT name FROM users") == "Ana"
+    await opened.close()
+    for secret in (google.refresh_token, "access-for", CLIENT_SECRET, "/session/"):
+        assert secret not in log
 
 
 async def test_the_terminal_chat_is_gone(deepseek, tmp_path):

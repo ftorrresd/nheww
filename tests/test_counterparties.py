@@ -195,7 +195,7 @@ def test_the_context_lists_the_known_counterparties_with_what_they_were():
         '- "Empresa X" | 2 | income in (no category) (2)',
     ]
     # They come right after the categories they point at.
-    assert context(habits).index("# Existing categories") < context(habits).index(HEADING) < context(habits).index("# Memory")
+    assert context(habits).index("# Categories") < context(habits).index(HEADING) < context(habits).index("# Memory")
 
 
 @pytest.fixture
@@ -304,7 +304,8 @@ async def test_what_it_was_for_is_asked_when_neither_the_message_nor_the_history
     assert known(llm.last_context) == ["(none yet)"]
     assert conversa.to(ANA) == [what["question"]] and await store.find_transactions() == []
 
-    # The answer names what it was, in the person's words: it becomes the category.
+    # The answer says what it was, which is one of the list: this casa has it.
+    store.add_category("Diarista")
     llm.route('{"thread": 1}')
     diarista = {"kind": "expense", "amount": 150, "description": "Diária da Ronalda", "category": "Diarista", "category_description": "faxina da casa", "method": "pix", "counterparty": "Ronalda"}
     llm.queue(use(("record_transaction", diarista)), say("✅ Registrei a diária da Ronalda: R$ 150,00 no Pix, em Diarista (#1)."))
@@ -319,6 +320,7 @@ async def test_what_it_was_for_is_asked_when_neither_the_message_nor_the_history
 
 
 async def test_every_run_is_shown_what_the_known_counterparties_have_been(engine, llm, conversa, store, ana):
+    store.add_category("Diarista")
     ronalda = {"kind": "expense", "amount": 150, "description": "Diária da Ronalda", "category": "Diarista", "method": "pix", "counterparty": "Ronalda"}
     llm.queue(use(("record_transaction", ronalda | {"date": "2026-11-24"})), say("✅ Gasto registrado com sucesso (#1)."))
     await engine.handle(text(10, "paguei 150 pra Ronalda, a diarista, no pix"))

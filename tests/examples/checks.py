@@ -14,10 +14,12 @@ from tests.examples.casa import Seen
 from tests.examples.example import (
     Asked,
     Changed,
+    Created,
     Discarded,
     Either,
     Entry,
     Expected,
+    MergeOffered,
     Nothing,
     Offered,
     Recorded,
@@ -100,6 +102,10 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     found += _changed(of(Changed), of(Renamed), seen)
     found += _asked(of(Asked), seen)
     found += _others(of(Remembered), of(Renamed), of(SentReceipt), seen)
+    found += _created(of(Created), of(Renamed), seen)
+    merges = [f"Juntar {one.category} com {one.into}? Fica tudo em {one.into}." for one in of(MergeOffered)]
+    if sorted(merges) != sorted(seen.merges):
+        found.append(f"merges offered: {', '.join(seen.merges) or 'none'}, not {', '.join(merges) or 'none'}")
     if seen.discarded != len(of(Discarded)):
         found.append(f"pending entries given up: {seen.discarded}, not {len(of(Discarded))}")
     found += _offered({number for one in of(Offered) for number in one.entries}, set(seen.offered))
@@ -233,6 +239,18 @@ def _others(notes: list[Remembered], names: list[Renamed], receipts: list[SentRe
     return found
 
 
+def _created(wanted: list[Created], names: list[Renamed], seen: Seen) -> list[str]:
+    before, after = seen.categories
+    left = after - before - {one.new for one in names}
+    found = []
+    for one in wanted:
+        made = next((name for name in sorted(left) if one.name is None or matches(one.name, name)), None)
+        if made is None:
+            found.append(f"category not created: {_say(one.name) if one.name else 'any'}")
+        left.discard(made)
+    return found + [f"category created without being expected: {name}" for name in sorted(left)]
+
+
 def _offered(wanted: set[int], offered: set[int]) -> list[str]:
     return [
         *(f"#{number} was not offered for exclusion" for number in sorted(wanted - offered)),
@@ -300,8 +318,7 @@ _HABIT = re.compile(r"\b(?:mantive|vezes|vez|outras?|outros?|costum\w+|sempre)\b
 
 def _repeats(reply: str, seen: Seen) -> list[str]:
     """What the reply says of the entries shown under it that their list already says. What a
-    correction changed may be said, and so may the name of a category that was just created, and
-    the number of an entry when the person called it by its number."""
+    correction changed may be said, and so may the number of an entry when the person called it by its number."""
     found = []
 
     def news(entry: dict[str, Any], name: str) -> bool:
@@ -309,7 +326,6 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
         return before is not None and before[name] != entry[name]
 
     shown = seen.shown
-    created = seen.categories[1] - seen.categories[0]
     amounts = {parse_amount(entry["amount"]) for entry in shown if not news(entry, "amount")}
     for match in _AMOUNT.finditer(reply):
         number = next(group for group in match.groups() if group).rstrip(".")
@@ -325,7 +341,7 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
         number = rf"#\s?{entry['id']}\b|\blançamento (?:número )?{entry['id']}\b"
         if re.search(number, reply, re.I) and not re.search(number, seen.said, re.I):
             found.append(f"repeats the number: {entry['id']}")
-        known = entry["category"] and entry["category"] not in created and not news(entry, "category")
+        known = entry["category"] and not news(entry, "category")
         if known and re.search(rf"\b(?:em|na categoria|categoria)\s+{re.escape(entry['category'])}\b", first, re.I):
             found.append(f"repeats the category: {entry['category']}")
         method = None if news(entry, "method") else METHOD_NAMES.get(entry["method"])
@@ -399,6 +415,10 @@ def describe_expected(expected: Sequence[Expected], seen: Seen) -> list[str]:
                 out.append("a pending entry given up")
             case Offered(entries):
                 out.append("offered for exclusion: " + ", ".join(f"#{number}" for number in entries))
+            case Created(name):
+                out.append(f"category created: {_say(name) if name else 'any'}")
+            case MergeOffered(category, into):
+                out.append(f"offered to merge: {category} into {into}")
             case Nothing():
                 out.append("nothing at all")
             case Either(outcomes):
@@ -417,6 +437,9 @@ def describe_seen(seen: Seen) -> list[str]:
         out.append("a receipt was shown")
     if seen.offered:
         out.append("offered for exclusion: " + ", ".join(f"#{number}" for number in seen.offered))
+    if made := seen.categories[1] - seen.categories[0]:
+        out.append(f"categories created or renamed: {', '.join(sorted(made))}")
+    out += [f"offered: {text}" for text in seen.merges]
     if seen.discarded:
         out.append(f"pending entries given up: {seen.discarded}")
     for question in seen.questions:

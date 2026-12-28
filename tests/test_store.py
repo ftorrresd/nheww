@@ -26,21 +26,12 @@ async def test_categories_are_matched_ignoring_case_and_accents(store):
     again = await store.resolve_category("  alimentacao ", "outra descrição")
     assert first[2] is True and again[2] is False
     assert again[:2] == first[:2]  # same row, original spelling kept
-    assert [c["name"] for c in await store.list_categories()] == ["Alimentação"]
-    assert await store.get_category("ALIMENTACAO") == {"id": 1, "name": "Alimentação", "entries": 0}
-    assert await store.get_category("Lazer") is None
-
-
-async def test_merging_categories_moves_their_transactions(store):
-    await _tx(store, category="Restaurante")
-    await _tx(store, category="Restaurantes", day=2)
-    result = await store.merge_categories("restaurante", "Restaurantes")
-    assert result == {"moved": 1, "into": "Restaurantes", "removed": "Restaurante"}
-    assert await store.list_categories() == [{"name": "Restaurantes", "description": None, "uses": 2}]
+    assert [c["name"] for c in await store.list_categories()].count("Alimentação") == 1
+    assert store.find_category("ALIMENTACAO")["name"] == "Alimentação"
+    assert store.find_category("Lazer") is None
 
 
 async def test_renaming_onto_an_existing_category_is_refused(store):
-    await store.resolve_category("Mercado", None)
     await store.resolve_category("Feira", None)
     with pytest.raises(StoreError, match="already exists"):
         await store.rename_category("Feira", "mercado", None)

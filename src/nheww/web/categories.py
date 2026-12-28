@@ -1,0 +1,112 @@
+"""The list of categorias over HTTP. Either person adds to it and renames, merges two of them and
+takes one off; every answer is the list as it is then.
+
+Merging and removing have no undo (categories.py). Whoever confirmed one was told how many
+lançamentos it is about, and sends that number: with another one nothing is done (409), and the app
+asks again with the list as it is now.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Route
+
+from .. import categories
+from ..store import CategoryTaken, Store, StoreError
+from ..text import normalize
+from .wire import Categories, Category, CategoryGiven, Merging, Unfit, answer, read
+
+GONE = "Esta categoria não existe mais. Veja como ficou a lista."
+CHANGED = "A quantidade de lançamentos mudou enquanto você olhava. Confira de novo."
+
+
+def routes(store: Store) -> list[Route]:
+    def listed() -> Response:
+        return answer(
+            Categories(
+                ledger=store.db.ledger,
+                today=str(store.db.today()),
+                categories=[
+                    Category(
+                        id=one["id"],
+                        name=one["name"],
+                        description=one["description"] or "",
+                        entries=one["uses"],
+                        others=one["others"],
+                    )
+                    for one in store.categories()
+                ],
+            )
+        )
+
+    async def look(request: Request) -> Response:
+        return listed()
+
+    async def add(request: Request) -> Response:
+        sent = await read(request, CategoryGiven)
+        if not normalize(sent.name):
+            return answer(NAMELESS, 422)
+        try:
+            store.add_category(sent.name, sent.description or None)
+        except CategoryTaken as exc:
+            return answer(Unfit(field="name", error=f"Já existe a categoria {exc.name}."), 422)
+        return listed()
+
+    async def change(request: Request) -> Response:
+        sent = await read(request, CategoryGiven)
+        if not normalize(sent.name):
+            return answer(NAMELESS, 422)
+        try:
+            store.change_category(_id(request), sent.name, sent.description)
+        except CategoryTaken as exc:
+            error = f"Já existe a categoria {exc.name}. Se são a mesma coisa, junte as duas."
+            return answer(Unfit(field="name", error=error), 422)
+        except StoreError as exc:
+            raise HTTPException(404, GONE) from exc
+        return listed()
+
+    async def merge(request: Request) -> Response:
+        source, sent = _id(request), await read(request, Merging)
+        if source == sent.into:
+            raise HTTPException(422, "Pedido inválido.")
+        with _refused():
+            categories.merge(store, source, sent.into, request.state.device, sent.seen)
+        return listed()
+
+    async def remove(request: Request) -> Response:
+        with _refused():
+            categories.remove(store, _id(request), request.state.device)
+        return listed()
+
+    return [
+        Route("/api/categories", look, methods=["GET"]),
+        Route("/api/categories", add, methods=["POST"]),
+        Route("/api/categories/{id:int}", change, methods=["PATCH"]),
+        Route("/api/categories/{id:int}", remove, methods=["DELETE"]),
+        Route("/api/categories/{id:int}/merge", merge, methods=["POST"]),
+    ]
+
+
+def _id(request: Request) -> int:
+    number = request.path_params["id"]
+    if number > 10**15:  # more than the database counts to
+        raise HTTPException(404, GONE)
+    return number
+
+
+NAMELESS = Unfit(field="name", error="Dê um nome para a categoria.")
+
+
+@contextmanager
+def _refused() -> Iterator[None]:
+    try:
+        yield
+    except categories.Gone as exc:
+        raise HTTPException(404, GONE) from exc
+    except categories.NotAsSeen as exc:
+        raise HTTPException(409, CHANGED) from exc

@@ -12,10 +12,11 @@ interface Props {
   autocomplete: string;
   autocapitalize?: "none";
   spellcheck?: boolean;
+  maxLength?: number;
 }
 
 /** A labelled text field, with what is wrong with it said under it. */
-export function Field({ label, value, onValue, input, hint, error, type, ...more }: Props) {
+export function Field({ label, value, onValue, input, hint, error, type, maxLength = 200, ...more }: Props) {
   const id = useId();
   return (
     <div class="field">
@@ -27,7 +28,7 @@ export function Field({ label, value, onValue, input, hint, error, type, ...more
         ref={input}
         value={value}
         required
-        maxLength={200}
+        maxLength={maxLength}
         aria-invalid={error ? true : undefined}
         aria-describedby={error || hint ? `${id}-note` : undefined}
         onInput={(event) => onValue(event.currentTarget.value)}

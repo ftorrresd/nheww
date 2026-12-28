@@ -195,6 +195,104 @@ If the page does not open, `make prod-logs` says why. Look for lines of `proxy-1
 
 Caddy goes on trying by itself, so there is nothing to restart.
 
+## 8. Copies on Google Drive
+
+Every night at 03:00 nheww copies its database on the server's own disk. This step sends a copy to
+your Google Drive too, with the pictures and PDFs, so that losing the server does not lose the data. The
+copies are encrypted on the server, which cannot open them: **only the recovery key can, and you get
+it in this step, once.** nheww reaches only the files it made itself, not the rest of your Drive.
+
+In the browser, logged in with the Google account whose Drive will have the copies, at
+<https://console.cloud.google.com>. Google moves these pages now and then; the names in bold are what
+to look for.
+
+1. Create a project: any name, for instance `nheww`. Choose **Personal** when it asks who will use it
+   (only you: it needs no verification by Google, and the access does not expire after seven days).
+2. **APIs & Services → Library**: search for **Google Drive API** and press **Enable**.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID**, of the type
+   **Desktop app**. It shows a client ID and a client secret.
+
+Put both in `.env.prod`:
+
+```sh
+NHEWW_GOOGLE_CLIENT_ID=...
+NHEWW_GOOGLE_CLIENT_SECRET=...
+```
+
+Then, with a password manager open, or pen and paper:
+
+```sh
+make deploy
+make backup-setup
+```
+
+- It shows the recovery key. Keep it **away from the server and from this Google account**, and where
+  the others in the casa can find it. It then asks for two pieces of it. **Without the key every
+  copy is worthless, and nobody can make it again.**
+- It shows an address. Open it in a browser of any computer, choose the account and allow the access.
+- The browser ends at a page that does not open, at `http://127.0.0.1:47811/...`. That is right. Copy
+  the whole address of that page and paste it in the terminal.
+
+It makes the first copy at once and ends with `Done`. On your Drive there is now a folder "nheww" with
+eight letters and digits, the name of your key. Do not change what is in it; nheww deletes what is
+older than 30 days by itself.
+
+**Try it once**, now that there is little to lose: `make restore` (below), with your key, choosing the
+newest copy.
+
+If a night fails, nheww says so in the conversa, with what to do. If the access was withdrawn or was
+not used for six months, `make backup-setup` again: the key stays the same.
+
+## If the server is lost, or the data has to go back
+
+On a new server, do steps 1 to 7 first, without creating logins. `.env.prod` needs the two Google
+lines of step 8, but do not run `make backup-setup`. Then, on a new server or the same one:
+
+```sh
+make restore
+```
+
+It asks for the recovery key and, on a new server, for the approval of step 8. It shows the copies
+there are, gets the one you choose and checks it. If nheww is in use, it says what the copy has and
+what there is now, and goes on only if you type `restore`. A wrong key or a damaged copy changes
+nothing. nheww is stopped only for the last moment.
+
+- **Passwords and devices are those of the copy.** A device disconnected since then is logged in
+  again: look at the list under your name, at the top of the conversa.
+- **What was there before** is kept in `/data/before-restore-...` for 30 days, or until you delete it:
+  `ssh nheww@192.0.2.10 "docker exec nheww-prod-nheww-1 sh -c 'rm -r /data/before-restore-*'"`.
+- **From this computer**, without Google: `make restore FROM=backups`, or `FROM=` one file.
+
+## A copy on this computer
+
+```sh
+make backup-pull
+```
+
+It makes a copy at that moment and puts it in `backups/`, encrypted like the others:
+`nheww-2026-12-02_0300.db.gz.age` is the records, and each `receipt-....age` a picture or PDF. Those that
+are here already do not come again. Nothing here is deleted by itself.
+
+## Opening a copy without nheww
+
+The files are in the [age](https://age-encryption.org) format, and any program that knows it opens
+them. Copies on Drive can be downloaded with the browser. Install age (`apt install age`,
+`brew install age`), and write the recovery key, the whole `AGE-SECRET-KEY-1...` on one line without
+spaces, in a file `key.txt`. Then:
+
+```sh
+age -d -i key.txt nheww-2026-12-02_0300.db.gz.age | gunzip > nheww.db      # a SQLite database
+for f in receipt-*.age; do age -d -i key.txt "$f" > "${f%.age}"; done      # pictures and PDFs
+rm key.txt
+```
+
+age may warn about quantum computers: the copy opens all the same. `sha256sum` of a picture or PDF gives the name it has in the database, in the table `attachments`.
+
+## If the recovery key is lost
+
+`make backup-new-key` makes another one, for the copies from now on. Do it as soon as you notice: the
+copies made until then cannot be opened any more, by anybody.
+
 ## Afterwards
 
 - **A new version:** `make deploy`. **Another address:** change `NHEWW_ADDRESS`, `make deploy`.
@@ -204,7 +302,6 @@ Caddy goes on trying by itself, so there is nothing to restart.
 - **Anything else that needs root** (the firewall, SSH, installing something) goes the same way, or
   through the provider's console. A changed file of `server/` gets there with
   `scp -r server nheww@192.0.2.10:`, and is then in `/home/nheww/server`.
-- **A copy of the data on your computer:** `make backup-pull`.
 - **After a crash or a reboot** everything comes back by itself. If you stop a container by hand
   with `docker stop` or `docker kill`, it stays stopped until the next `make deploy` or reboot.
 

@@ -1,15 +1,11 @@
 """Things nheww does on its own clock: forgetting threads nobody came back to, trying the queue
 again while the model has no credits, listening again to an audio that could not be transcribed,
-erasing what was excluded 30 days ago, reminding of questions nobody answered, reading what is left
-of the model's credits (credits.py), and the daily backup of the database.
+erasing what was excluded 30 days ago, reminding of questions nobody answered, and reading what is
+left of the model's credits (credits.py). The nightly backup has a clock of its own (nightly.py).
 
 The loop sleeps until the next moment something is due instead of polling. It looks at the
 database only when a thread starts waiting, when a waiting time ends, while the queue is held,
-when an exclusion becomes final, at 10:00 for the reminders, when the credits are to be read, or when
-a backup is due.
-
-The backup is taken every day at 03:00 (BACKUP_HOUR in config.py) on the household's clock
-(NHEWW_TIMEZONE, by default America/Manaus).
+when an exclusion becomes final, at 10:00 for the reminders, or when the credits are to be read.
 """
 
 from __future__ import annotations
@@ -19,9 +15,8 @@ import logging
 from datetime import datetime, timedelta
 
 from . import exclusion
-from .config import BACKUP_HOUR, Settings
+from .config import Settings
 from .credits import Credits
-from .db import backup_now
 from .engine import STOPPED_AFTER, Engine
 from .files import KeptFiles
 from .notifications import Notifications
@@ -113,28 +108,7 @@ class Scheduler:
             due.append(retry)
         if self.credits is not None:
             due.append(await self.credits.look(now))
-        if self.settings.backup:
-            due.append(await self._backup(now))
         return max(MIN_DELAY, (min(due) - now).total_seconds())
-
-    async def _backup(self, now: datetime) -> datetime:
-        """Copy the database once a day, at BACKUP_HOUR or at the first start after it; return
-        when the next copy is due. A copy that fails is tried again in an hour."""
-        today = now.replace(hour=BACKUP_HOUR, minute=0, second=0, microsecond=0)
-        if now < today:
-            return today
-        key = f"{today:%Y-%m-%d}"
-        if await self.store.job_key("backup") != key:
-            try:
-                copy = await backup_now(
-                    self.store.db, self.settings.backups, self.settings.backup_keep_days, now
-                )
-            except Exception:
-                log.exception("backup failed; trying again in an hour")
-                return now + timedelta(hours=1)
-            await self.store.set_job_key("backup", key)
-            log.info("backup written: %s", copy)
-        return today + timedelta(days=1)
 
     def _remind(self, notifications: Notifications, now: datetime) -> datetime:
         try:

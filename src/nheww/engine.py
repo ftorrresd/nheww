@@ -62,7 +62,7 @@ from .documents import (
 )
 from .files import Files
 from .llm import LLM, OutOfCredits
-from .models import Change, Inbound, OutExclusion, OutFile, OutQuestion, User
+from .models import Change, Inbound, OutExclusion, OutFile, OutMerge, OutQuestion, User
 from .pending import listed, may_settle
 from .perception import NOT_HEARD, NOT_TRANSCRIBED, PerceptionError, Reading, hear, perceive
 from .prompts import SYSTEM_PROMPT, build_context, said_by_people
@@ -107,6 +107,7 @@ MSG_NO_MODEL = (
 MSG_DOCUMENT_READ = "✅ Terminei de ler o PDF."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
 MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
+MSG_MERGE = "Para juntar, toque em Juntar e confirme."
 MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta solicitação."
 
 # How many pending entries a run is shown, whatever it is about. The others are only counted.
@@ -1140,8 +1141,8 @@ class Engine:
         others: Sequence[Change] = (),
     ) -> None:
         """Say the answer, then show the `entries` the run saved, what became of the PDFs of
-        the message, its `others` changes and the files, then the entries a person may exclude, each with
-        the button, and last ask the question.
+        the message, its `others` changes and the files, then what a person may exclude or merge, each with
+        its button, and last ask the question.
 
         A question about an entry that is not among those (one that is not recorded yet, or one
         recorded earlier) shows that entry with it.
@@ -1152,6 +1153,9 @@ class Engine:
         offers = [item for item in run.outbox if isinstance(item, OutExclusion)]
         if offers and not text:
             text = MSG_OFFERED
+        merges = [item for item in run.outbox if isinstance(item, OutMerge)]
+        if merges and not text:
+            text = MSG_MERGE
         if not (text or entries or others or about_pdfs or files or questions or run.discarded):
             text = MSG_EMPTY
         if text:
@@ -1169,8 +1173,10 @@ class Engine:
                 file.attachment_id, html.escape(file.caption, quote=False), **to
             )
         await self._show(run, [{"id": o.transaction_id, "done": "a excluir"} for o in offers])
+        for merge in merges:
+            await self.conversa.offer_merge(merge.source, merge.target, **to)
         shown = {entry["id"] for entry in entries} | {o.transaction_id for o in offers}
-        said = bool(text or about_pdfs or files or offers)
+        said = bool(text or about_pdfs or files or offers or merges)
         for item in questions:
             await self.conversa.ask(
                 to_html(item.text),
@@ -1184,6 +1190,7 @@ class Engine:
                 # Asked again of an entry whose line may be far above: seen under the answer too,
                 # when that was written. Whoever tapped is looking at the line.
                 reply_to=reply_to if item.pending or not said else None,
+                new_category=item.new_category,
             )
             said = True
 

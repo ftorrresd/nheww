@@ -80,7 +80,7 @@ async def test_an_audio_is_said_to_be_transcribed_and_then_is_what_the_person_sa
 async def test_what_is_not_an_audio_of_the_app_is_refused(casa, ana, data):
     answer = await upload(ana, data)
     assert (answer.status_code, answer.json()["error"]) == (422, "Não consegui abrir este áudio. Grave de novo.")
-    assert on_disk(casa) == [] and await casa.store.files() == []
+    assert on_disk(casa) == []
 
 
 async def test_how_long_it_is_comes_from_its_content(casa, ana):
