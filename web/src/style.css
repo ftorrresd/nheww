@@ -1,7 +1,8 @@
-/* Colours by what they are for. Text on its ground is at least 4.5:1 in both modes; the green of
-   the coin is for marks only, never for text. */
+/* Colours by what they are for. Which of the two sets it is, theme.ts says in data-theme, before
+   anything is drawn: the device's setting is asked there and nowhere in here. Text on
+   its ground is at least 4.5:1 in both; the green of the coin is for marks only, never for text. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --ground: #ffffff;
   --ink: #20262e;
   --quiet: #5e6873;
@@ -37,37 +38,39 @@
   /* A month of the Painel that is not the one open */
   --column: #c5ccd3;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: #14181d;
-    --ink: #f1f3f5;
-    --quiet: #a5afb9;
-    --field: #252c34;
-    --line: #333c46;
-    --focus: #35d49a;
-    --danger: #ff9b78;
-    --done: #35d49a;
-    --disc: #39424e;
-    --wall: #0e1114;
-    --paper: #252c34;
-    --mine: #16443a;
-    --name: #8fbef5;
-    --soft: #b4bdc6;
-    --send: #12805c;
-    --quote: rgb(0 0 0 / 0.22);
-    --edge: #35d49a;
-    --found: #54450f;
-    --read: #8fbef5;
-    --entry: #4d6180;
-    --entry-quiet: #d8dfe6;
-    --entry-danger: #ffd0bf;
-    --entry-done: #8df0c9;
-    --entry-line: #6d83a3;
-    --entry-inner: #34435a;
-    --entry-edge: #35d49a;
-    --entry-name: #cfe3fc;
-    --column: #4f5b68;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #14181d;
+  --ink: #f1f3f5;
+  --quiet: #a5afb9;
+  --field: #252c34;
+  --line: #333c46;
+  --focus: #35d49a;
+  --danger: #ff9b78;
+  --done: #35d49a;
+  --disc: #39424e;
+  --wall: #0e1114;
+  --paper: #252c34;
+  --mine: #16443a;
+  --name: #8fbef5;
+  --soft: #b4bdc6;
+  --send: #12805c;
+  --quote: rgb(0 0 0 / 0.22);
+  --edge: #35d49a;
+  --found: #54450f;
+  --read: #8fbef5;
+  --entry: #4d6180;
+  --entry-quiet: #d8dfe6;
+  --entry-danger: #ffd0bf;
+  --entry-done: #8df0c9;
+  --entry-line: #6d83a3;
+  --entry-inner: #34435a;
+  --entry-edge: #35d49a;
+  --entry-name: #cfe3fc;
+  --column: #4f5b68;
+}
+[data-changing] * {
+  transition: none !important;
 }
 
 @font-face {
@@ -383,10 +386,33 @@ section button.main {
   color: var(--done);
 }
 .conversa header a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
+  flex: none;
+  min-width: 44px;
+  max-width: 26%; /* a long name leaves room for the rest; what a screen reader says has all of it */
+  overflow: hidden;
+  line-height: 44px;
   font-weight: 600;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A button of the top bar that is only a drawing. Two side by side stay close together. */
+.in-bar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  margin: 0 -6px;
+  padding: 0;
+  border-radius: 50%;
+}
+.in-bar svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .mark {
   flex: none;
@@ -2075,10 +2101,8 @@ form.dates :is(button, .error) {
 .menu::backdrop {
   background: rgb(32 38 46 / 0.5);
 }
-@media (prefers-color-scheme: dark) {
-  .menu::backdrop {
-    background: rgb(0 0 0 / 0.65);
-  }
+:root[data-theme="dark"] .menu::backdrop {
+  background: rgb(0 0 0 / 0.65);
 }
 .message[data-open] {
   opacity: 0;

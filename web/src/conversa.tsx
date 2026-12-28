@@ -13,6 +13,7 @@ import { type Beside, MonthLine } from "./painel-line";
 import { announce } from "./quote";
 import { useVisibleScreen } from "./screen";
 import { useScroll } from "./scroll";
+import { ThemeButton } from "./theme-button";
 import { Title } from "./title";
 import { Writing } from "./writing";
 
@@ -78,6 +79,7 @@ export function Conversa({ chat, panel, covered, beside, onEdit }: ConversaProps
             {doing || status(chat)}
           </p>
         </div>
+        <ThemeButton />
         <a href="#conta" aria-label={`${chat.person.name}, sua conta`}>
           {chat.person.name}
         </a>

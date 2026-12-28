@@ -124,6 +124,8 @@ async def test_with_the_keyboard_only(new_page):
     await expect(page.get_by_role("heading", name="Casa")).to_be_focused()
     await expect(page).to_have_title("Casa · nheww")
     await page.keyboard.press("Tab")
+    await expect(page.get_by_role("button", name=re.compile("^Mudar para o modo"))).to_be_focused()
+    await page.keyboard.press("Tab")
     await expect(page.get_by_role("link", name="Ana, sua conta")).to_be_focused()
     await page.keyboard.press("Enter")
     await expect(page.get_by_role("heading", name="Sua conta")).to_be_focused()

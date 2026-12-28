@@ -658,6 +658,15 @@ wait, and audio, go with their message in `Waiting`. The installed app asks the 
   connection: without one the device would stay valid on the server.
 - It is as protected as the phone is: the browser does not encrypt it on its own.
 
+**Light and dark** (`web/src/theme.ts`) follow the device until somebody presses the moon or the sun in the
+top bar. The choice is kept in localStorage: it belongs to the device and not to a login, stays after logging out, and can
+be read at once, which IndexedDB cannot. A small script of its own (`early.ts`), which the page asks for before the style
+sheet, writes it into the page (`data-theme`) before anything is drawn. It is a file because the content policy
+allows nothing inline, and no module because browsers do not wait for those; the service worker keeps it with the
+rest. The style sheet has each colour once and never asks the device, so there is one answer for the page, for what the browser draws
+(`color-scheme`) and for the system's bar (`theme-color`). "Aparência", under the person's name, says which is in
+use and goes back to following the device. An open picture and the camera are dark in both.
+
 **Installing.** Chromium tells the page when it can be installed, and the app offers it, once, above
 the messages. An iPhone tells nothing, so in Safari, and only there and while it is not installed, the
 app explains the steps. "Agora não" puts it away, and it stays under the person's name. The installed

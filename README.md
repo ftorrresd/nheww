@@ -101,8 +101,12 @@ description, the shop or the notes ("acai" finds "Açaí"), choose a period, cat
 method or kind, or several of them, and see what it all adds up to. An entry that still
 waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone. It
 changes by itself when an entry does, on every device, and nheww's answers give the same figures.
-On a computer the conversa and the Painel are side by side; on a phone "back" returns to the conversa
+On a computer the conversa and the Painel are side by side, until you close the Painel with its × or with
+the line of the month, which opens it again; on a phone "back" returns to the conversa
 where you left it. Without internet it shows the last figures seen and when they are from.
+
+**Light and dark.** nheww follows the setting of the device. The moon or the sun at the top changes it on that
+device only; "Aparência", under your name, goes back to following the device.
 
 | You do | nheww does |
 |---|---|
