@@ -32,7 +32,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
-| Speech to text | DeepSeek ASR | Same key, accepts Ogg Opus voice notes directly. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
+| Speech to text | DeepSeek ASR | Same key. It takes 16-bit WAV, which every device can make. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
 | Agent runtime | A loop inside the program | The model picks tools; the program runs them. Nothing else to host. |
 | Database | SQLite, one file in a Docker volume | In nheww's own process: no network between the program and its data, nothing to run or pay for. A household's ledger is small and has one writer. See "The database" in section 3. |
 | Hosting | One small VPS, Docker Compose | Cheapest thing that stays up; deploy is one command over SSH. |
@@ -107,7 +107,8 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    - **Photo or screenshot** → sent to `deepseek-flash` (vision) with instructions to
      transcribe the receipt into labelled lines: type, total, date, who paid, who received,
      method, items. No separate OCR engine.
-   - **Voice note** → DeepSeek speech-to-text (up to 2 minutes).
+   - **Audio** → DeepSeek speech-to-text (up to 2 minutes). It comes before the first step, and its
+     words take the place of the text of the message: see "Audio" below.
    - **PDF** → text extracted locally with `pypdf`, no model call, page by page and line by
      line, in the document's order. A scanned page has no text layer and is not readable this
      way; nheww names such pages and asks for a photo. A PDF too long for one run is worked
@@ -304,7 +305,7 @@ that was on the screen of one.
 whether nheww is at work, and is never told to the person's own devices. A device says only that its person
 writes (`POST /api/conversa/doing`), and the request has no room for a word of it. It is believed for
 6 s, so it ends by itself when they stop or lose the connection, and at once when the message comes.
-"gravando áudio…" (#13) is another `Activity` in `models.py`, with its words in `web/src/doing.ts`.
+"gravando áudio…" is another `Activity` in `models.py`, with its words in `web/src/doing.ts`.
 
 **How often.** None of this is an item of the conversa or a change to one, and nheww never sees it.
 Both ends are bounded:
@@ -403,6 +404,60 @@ everything else go before them.
 ([its guide](https://api-docs.deepseek.com/guides/vision.md)), which would leave a long receipt too
 small to read. So a picture with more is cut from top to bottom into pieces within that, each with
 the last 100 points of the one before, all in the same question (`apart.pieces`).
+
+### Audio
+
+An audio is a way to write. What was said becomes the text of the message (`messages.text`), and the
+sound is erased. So everything that works with written words works with it: quoting, answering, the
+first step, notifications, the thread the model reads (which says "in an audio", because names and
+figures may have been misheard).
+
+**On the device** (`web/src/recorder.ts`, `wav.ts`, `samples.ts`, `audio.tsx`).
+
+- **One format.** `MediaRecorder` gives a different one in each browser, so the page takes the samples
+  themselves from an `AudioWorklet` and writes the file: WAV, 16-bit, mono, 16,000 samples a second. That is
+  32 KB a second, 3.8 MB at most. Firefox does not take a microphone at another rate than its own, so
+  the page changes the rate itself, with a filter: without one, what is too high for the new rate would
+  come back as noise in the voice.
+- **Holding** records and letting go sends; 90 pixels to the side cancels, 70 up goes on without the
+  finger. **A tap, a key or a screen reader** starts without holding, and then the same button
+  sends and another cancels, as Escape does. It is one element all the while, because a finger that is lifted presses
+  whatever is under it by then.
+- **The microphone is asked for at the first touch of the button**, and its light goes off at the end of each
+  recording. An iPhone asks often, also in an installed app. A finger lifted to answer has said
+  nothing yet: nothing is recorded, and the app says that now it can. The same text shows if Chrome does not let
+  sound start while a finger is down for the first time on the page.
+- **It stops by itself** at two minutes, after a warning in the last 15 seconds; and when the page is
+  hidden, the screen locks, a call or another app takes the microphone, the Painel covers the conversa on a phone, or
+  nothing comes for 3 seconds. iPhones silence a hidden page and others do not; here it is the
+  same everywhere. What was recorded then waits for the person to send it or not. The screen is asked to stay lit
+  meanwhile. Until it is sent it is only in memory: if the phone ends the app, it is lost.
+- Less than half a second is a slip, and total silence a microphone that is off: neither is sent.
+- Sent, it waits like any message and survives the app being closed. It goes alone in its message.
+
+**On the server** (`audio.py`, `files.py`). The 44 bytes of the header have to be exactly the ones the
+device writes, with the length the file has; from that length come the seconds. Anything else
+is refused, whatever it is called. It cannot be opened again from the conversa.
+
+**Its words** (`Engine._hear`). `attachments.heard` says what became of it:
+
+| `heard` | The message shows | |
+|---|---|---|
+| nothing yet | "Áudio, 0:12" and "Transcrevendo…" | |
+| `later` | "Ainda não deu para transcrever. Vou tentar de novo." | The service failed, or the credits ran out |
+| `heard` | The words, after a small microphone | The audio is erased |
+| `nothing` | "Não deu para entender este áudio." | Erased; nheww asks for another one, and the model is not called |
+| `failed` | "Não deu para transcrever este áudio." | Erased; the same |
+
+- **Three tries**: at once, after 1 minute and after 15 more (`AUDIO_PAUSES`). `inbox.not_before` holds the
+  next one, so it survives a restart, and the person's later messages do not wait for it. An audio the service
+  refuses (400, 413) is not tried again. Without credits it waits with the queue, and that is not a try.
+- **Erased** means when its words are written, or it is given up: in the same moment the file stops being wanted,
+  and `KeptFiles.tidy` does not give it the day other files have. A message sent again
+  after that, because the answer was lost, is known by its key and does not need the file.
+- **No copy has the audio** (`Store.files`), here or on Google Drive, or it would outlive its words there. An
+  audio that still waited when a copy was made cannot be transcribed after a restore on another server; nheww
+  then asks for it again.
 
 ### The Painel
 
@@ -504,7 +559,7 @@ messages, those not sent and the answers tapped meanwhile, the one being written
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
 from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
 before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
-wait, and audio (#13), go with their message in `Waiting`, and the copies of the records (#18) in a store of
+wait, and audio, go with their message in `Waiting`, and the copies of the records (#18) in a store of
 their own. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
@@ -1187,9 +1242,9 @@ that repeated a known counterparty did not.
 | `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
-| `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), and the tokens of the first step. |
-| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay). Not the file. |
-| `files` | One row for each file that is on the disk: its name, kind, size and measures. An attachment without one shows that there is nothing to open. |
+| `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
+| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay); of an audio, its seconds and what became of it. Not the file. |
+| `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
@@ -2124,15 +2179,17 @@ Not verified:
   how well: ambiguous messages, corrections of older entries without their number, real
   receipts and photos of paper ones. Expect to adjust `prompts.py` after the first real
   conversations, and to add an example for each thing that goes wrong.
-- **DeepSeek speech-to-text.** The endpoint follows DeepSeek's documentation but no voice note
-  has been sent to it.
+- **DeepSeek speech-to-text.** The endpoint follows DeepSeek's documentation but no audio
+  has been sent to it. What it answers to one without speech is not documented: an empty text is taken as
+  nothing understandable, and words it made up would be taken as said.
+- **The microphone of a real phone.** The browser tests simulate it, one of them through Chromium's own
+  audio. The permission, calls, the lock and headsets were not tried.
 - **How well it hears Brazilian Portuguese.** No published measurement
   was found. The only independent test found covers Mandarin and English (1.9% character
   error rate and 6.4% word error rate on 50 FLEURS clips, November 2026) and reports that very
   quiet recordings lose words. For comparison, a Brazilian Portuguese benchmark that does not
   include DeepSeek puts Whisper large-v3-turbo at 6.7% word error rate. Try a dozen of your
-  own voice notes once there is a way to send them; what was heard is kept in
-  `attachments.extracted`.
+  own; what was heard is the text of each message.
 - A deploy to the real server, with a certificate of Let's Encrypt. Everything else about
   deploying was tried on stand-ins with Debian 13 and Ubuntu 24.04.
 - The app in Safari itself, on a real phone, and with a real screen reader. Of pictures and documents:
@@ -2145,7 +2202,7 @@ Not verified:
 
 ## 8. Known limits and next steps
 
-- Audio cannot be sent until #13.
+- An audio that is being recorded is lost if the phone ends the app.
 - Without `make backup-setup` the only copies are on the server's own disk, without the files people
   sent, and nothing in the app says so.
 - A copy on Google Drive needs the recovery key of its time. nheww cannot check that somebody still has it.

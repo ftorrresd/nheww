@@ -6,6 +6,7 @@ import type { Item, News, Person, PersonDoing, PersonReach, Piece } from "./api-
 import { Doing } from "./doing";
 import type { Chosen, Kept, Tap, Waiting } from "./kept";
 import { Telling } from "./reach";
+import { Recorder } from "./recorder";
 import type { Tick } from "./ticks";
 import { inTheMiddle, lookForNewVersion } from "./update";
 
@@ -119,6 +120,8 @@ export class Chat {
   doing: PersonDoing[] = [];
   /** What this person is doing. */
   readonly mineDoing = new Doing();
+  /** The audio that is being recorded, if any. */
+  readonly recorder = new Recorder(this);
   /** How far each person has the conversa, on any of their devices. */
   reached: PersonReach[];
   /** What the feed last said of the figures: they are up to date with these two (painel.ts). */
@@ -196,6 +199,7 @@ export class Chat {
     return () => {
       this.stopped = true;
       inTheMiddle("chosen", false);
+      this.recorder.cancel();
       document.removeEventListener("visibilitychange", back);
       removeEventListener("online", online);
       removeEventListener("offline", offline);
@@ -349,10 +353,16 @@ export class Chat {
     this.kept.keepLast({ people: this.people, items, quoted: [...quoted.values()] });
   }
 
-  /** -> the lançamentos among them that were pending here, and were recorded or given up. */
+  /** -> the lançamentos among them that were pending here, and were recorded or given up, and the
+   * audios that came to something. */
   private merge({ items, quoted }: Piece): Item[] {
     const settled = items.filter((item) => {
-      const before = this.known.get(item.id)?.pending;
+      const known = this.known.get(item.id);
+      if (known?.audio && item.audio && known.changed < item.changed) {
+        const { state } = item.audio;
+        return state !== known.audio.state && state !== "waiting" && state !== "later";
+      }
+      const before = known?.pending;
       return before && !before.discarded_by && (!item.pending || item.pending.discarded_by);
     });
     this.fill(settled.filter((item) => item.entry).map((item) => item.id));
@@ -641,12 +651,22 @@ export class Chat {
     this.changed();
   }
 
+  /** It goes by itself, whatever is being written. */
+  sendAudio(audio: Chosen) {
+    this.put("", [audio]);
+  }
+
   write(text: string) {
+    const files = this.chosen;
+    this.setChosen([]);
+    this.put(text, files);
+  }
+
+  private put(text: string, files: Chosen[]) {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     const key = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     // Two written in the same millisecond keep their order.
     const at = Math.max(Date.now(), (this.waiting.at(-1)?.at ?? 0) + 1);
-    const files = this.chosen;
     const message: Waiting = {
       key,
       text,
@@ -654,7 +674,6 @@ export class Chat {
       ...(this.reply && { reply_to: this.reply }),
       ...(files.length && { files }),
     };
-    this.setChosen([]);
     this.kept.wait(message);
     this.waiting = [...this.waiting, message];
     this.mark = null;
@@ -679,10 +698,10 @@ export class Chat {
           const files = (message.files ?? []).map(({ sent, name, original }) => ({
             file: sent!,
             name: name?.slice(0, 300) ?? null,
-            original,
+            original: original || null,
           }));
           const item = await write({ key, text, reply_to, files });
-          if (message.files) this.keepOwn(key, message.files);
+          if (message.files && !item.audio) this.keepOwn(key, message.files);
           this.merge({ items: [item], quoted: [] });
           this.keep();
           this.sending.worked();
@@ -779,7 +798,8 @@ export class Chat {
 
   /** `refused`: the file that is why. The others are ready to be sent without it. */
   private giveBack({ key, text, reply_to, files }: Waiting, error: string, refused?: Chosen) {
-    this.setChosen([...(files ?? []).filter((file) => file !== refused), ...this.chosen]);
+    const back = (files ?? []).filter((file) => file !== refused && file.kind !== "voice");
+    this.setChosen([...back, ...this.chosen]);
     this.kept.sent(key);
     this.waiting = this.waiting.filter((message) => message.key !== key);
     this.kept.draft = [text, this.kept.draft].filter(Boolean).join("\n");

@@ -119,6 +119,16 @@ class File(Wire):
 State = Literal["over", "running", "coming"]
 
 
+class Audio(Wire):
+    """Of a message that somebody spoke. The audio itself cannot be opened: it is kept only until
+    its words are the message's text ("heard"). "waiting": it is being transcribed; "later": that did not
+    work, and is going to be tried again; "nothing": no words were understood in it; "failed": it
+    was given up."""
+
+    seconds: int
+    state: Literal["waiting", "later", "heard", "nothing", "failed"]
+
+
 class Entry(Wire):
     """A lançamento, as the ledger has it now. Its line shows it; every word is for the person."""
 
@@ -300,6 +310,7 @@ class Item(Wire):
     question: Question | None
     merge: MergeOffer | None  # what a person can confirm under its `text`
     files: list[File]
+    audio: Audio | None
     quote: int | None  # the place of the item shown above it, which it replies to
     sent_at: datetime
 

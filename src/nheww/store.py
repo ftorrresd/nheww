@@ -16,7 +16,7 @@ import sqlite3
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import suppress
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
 from decimal import ROUND_HALF_UP, Decimal
 from math import inf
@@ -187,6 +187,12 @@ _IN_LIST = "IN (SELECT value FROM json_each(?{n}))"
 # A device says again and again that its person is writing (EVERY in web/src/doing.ts): one that
 # stopped, or lost its connection, is not writing any more after this long.
 STILL_AT_IT = timedelta(seconds=6)
+
+
+# The events the queue has now: not one that waits for another try.
+_DUE = "status = 'queued' AND (not_before IS NULL OR not_before <= now())"
+
+LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 class News:
@@ -1460,22 +1466,23 @@ class Store:
         )
         for attachment in ev.attachments:
             self.db.run(
-                "INSERT INTO attachments (message_id, kind, file, name, original)"
-                " VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO attachments (message_id, kind, file, name, original, seconds)"
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 message_id,
                 attachment.kind,
                 attachment.file,
                 attachment.name,
                 attachment.original,
+                attachment.duration,
             )
         return message_id
 
     async def next_queued(self, user_id: int | None = None) -> dict | None:
-        """The oldest queued event: of one person, or of anyone when no person is given."""
+        """The oldest queued event: of one person, or of anyone when no person is given. One that
+        waits for another try (`try_later`) is not in the queue until its time has come."""
         row = self.db.row(
-            "SELECT id, user_id, message_id, payload, thread_id, route, routed_by, received_at"
-            " FROM inbox"
-            " WHERE status = 'queued' AND (?1 IS NULL OR user_id = ?1)"
+            "SELECT id, user_id, message_id, payload, thread_id, route, routed_by, received_at,"
+            f" tries FROM inbox WHERE {_DUE} AND (?1 IS NULL OR user_id = ?1)"
             " ORDER BY id LIMIT 1",
             user_id,
         )
@@ -1484,12 +1491,22 @@ class Store:
     async def queued_users(self) -> list[int]:
         """The people with events in the queue, the one who has waited longest first."""
         rows = self.db.rows(
-            "SELECT user_id FROM inbox WHERE status = 'queued' GROUP BY user_id ORDER BY min(id)"
+            f"SELECT user_id FROM inbox WHERE {_DUE} GROUP BY user_id ORDER BY min(id)"
         )
         return [r["user_id"] for r in rows]
 
     async def queued_count(self) -> int:
-        return self.db.value("SELECT count(*) FROM inbox WHERE status = 'queued'")
+        return self.db.value(f"SELECT count(*) FROM inbox WHERE {_DUE}")
+
+    async def try_later(self, inbox_id: int, at: datetime) -> None:
+        self.db.run(
+            "UPDATE inbox SET not_before = ?2, tries = tries + 1 WHERE id = ?1", inbox_id, at
+        )
+
+    async def next_try(self) -> datetime | None:
+        """When the next event that waits for another try is due, or was."""
+        at = self.db.value("SELECT min(not_before) FROM inbox WHERE status = 'queued'")
+        return parse_utc(at) if at is not None else None
 
     async def set_route(
         self,
@@ -2115,6 +2132,32 @@ class Store:
                         text,
                     )
 
+    async def heard(self, message_id: int, state: str, words: str | None = None) -> None:
+        """What became of the audio of a message (attachments.heard). Its `words` are what the
+        person said from now on, as if they had written it. Unless it is tried again, nobody has
+        the audio any more: its file goes with the next `tidy`."""
+        with self.db.transaction():
+            self.db.run(
+                "UPDATE attachments SET heard = ?2,"
+                " erased_at = CASE WHEN ?2 <> 'later' THEN now() END"
+                " WHERE message_id = ?1 AND kind = 'voice'",
+                message_id,
+                state,
+            )
+            self.db.run(
+                "UPDATE messages SET text = COALESCE(?2, text) WHERE id = ?1", message_id, words
+            )
+            self.items_changed([message_id])
+
+    async def audio(self, message_id: int) -> dict | None:
+        """The audio of a message: its `file`, what became of it (`heard`) and its `words`."""
+        row = self.db.row(
+            "SELECT a.file, a.heard, m.text AS words FROM attachments a"
+            " JOIN messages m ON m.id = a.message_id WHERE m.id = ?1 AND a.kind = 'voice'",
+            message_id,
+        )
+        return dict(row) if row else None
+
     async def get_attachment(self, attachment_id: int) -> dict | None:
         row = self.db.row(
             "SELECT a.id, a.kind, a.file, a.name, a.erased_at, m.thread_id FROM attachments a"
@@ -2134,7 +2177,7 @@ class Store:
         return [
             dict(r) | {"kept": bool(r["kept"]), "erased": bool(r["erased"])}
             for r in self.db.rows(
-                "SELECT a.id, a.kind, a.file, a.name, f.size, f.width, f.height,"
+                "SELECT a.id, a.kind, a.file, a.name, a.seconds, a.heard, f.size, f.width, f.height,"
                 " f.file IS NOT NULL AS kept, a.erased_at IS NOT NULL AS erased"
                 " FROM attachments a LEFT JOIN files f ON f.file = a.file AND a.erased_at IS NULL"
                 f" WHERE {which}",
@@ -2145,34 +2188,48 @@ class Store:
     # --- the files on the disk: only files.py changes them, and these rows with them ---------------
 
     async def keep_file(
-        self, file: str, kind: str, size: int, width: int | None, height: int | None
+        self,
+        file: str,
+        kind: str,
+        size: int,
+        width: int | None,
+        height: int | None,
+        seconds: int | None = None,
     ) -> None:
         self.db.run(
-            "INSERT INTO files (file, kind, size, width, height, kept_at)"
-            " VALUES (?1, ?2, ?3, ?4, ?5, now())"
+            "INSERT INTO files (file, kind, size, width, height, seconds, kept_at)"
+            " VALUES (?1, ?2, ?3, ?4, ?5, ?6, now())"
             " ON CONFLICT (file) DO UPDATE SET kept_at = excluded.kept_at",
             file,
             kind,
             size,
             width,
             height,
+            seconds,
         )
 
     async def kind_of_file(self, file: str) -> str | None:
         """None: there is no such file."""
         return self.db.value("SELECT kind FROM files WHERE file = ?1", file)
 
+    async def seconds_of_file(self, file: str) -> int | None:
+        return self.db.value("SELECT seconds FROM files WHERE file = ?1", file)
+
     async def files(self) -> list[str]:
-        return [row["file"] for row in self.db.rows("SELECT file FROM files ORDER BY file")]
+        """The files that stay, which a copy has to have. An audio only waits for its words, and
+        would live on in the copies after it was erased here."""
+        rows = self.db.rows("SELECT file FROM files WHERE kind <> 'voice' ORDER BY file")
+        return [row["file"] for row in rows]
 
     async def unwanted_files(self) -> dict[str, datetime]:
         """The files that no message has, or only as receipts that were erased, and when each
-        last arrived."""
+        last arrived. An audio that was listened to is not waited for: it arrived long ago."""
         rows = self.db.rows(
-            "SELECT file, kept_at FROM files f WHERE NOT EXISTS"
+            "SELECT file, kept_at, kind = 'voice' AND EXISTS"
+            " (SELECT 1 FROM attachments a WHERE a.file = f.file) AS heard FROM files f WHERE NOT EXISTS"
             " (SELECT 1 FROM attachments a WHERE a.file = f.file AND a.erased_at IS NULL)"
         )
-        return {row["file"]: row["kept_at"] for row in rows}
+        return {row["file"]: LONG_AGO if row["heard"] else row["kept_at"] for row in rows}
 
     async def forget_file(self, file: str) -> None:
         """It is gone from the disk. What shows it says so from now on."""
@@ -2322,6 +2379,9 @@ class Store:
             " JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ?1 ORDER BY a.id",
             thread_id,
         )
+        # The words of an audio are the text of its message.
+        spoken = {a["message_id"] for a in attachments if a["kind"] == "voice"}
+        attachments = [a for a in attachments if a["kind"] != "voice"]
         documents = {
             document.id: document for document in await self.documents(thread_id=thread_id)
         }
@@ -2337,6 +2397,7 @@ class Store:
                 "options": _json(m["options"]),
                 "quoted": await self._quote(m["replied"]) if m["direction"] == "in" else None,
                 "attachments": by_message.get(m["id"], []),
+                "spoken": m["id"] in spoken,
             }
             for m in messages
         ]

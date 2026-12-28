@@ -412,9 +412,31 @@ async def test_a_casa_keeps_its_categories_and_two_spellings_become_one(db_path,
     await db.close()
 
 
-async def test_lancamentos_with_a_number_of_parcelas_stay_whole_and_keep_their_history(db_path, release):
-    """0013 (#25): what people saw in each month does not change by itself."""
+async def test_the_words_of_the_audios_of_before_go_to_their_messages(db_path, release):
+    """0013 (#13)."""
     before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:12]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
+        INSERT INTO messages (id, changed, turn, user_id, direction, kind, text) VALUES
+            (1, 1, 1, 1, 'in', 'media', NULL), (2, 2, 2, 1, 'in', 'media', NULL), (3, 3, 3, 1, 'in', 'media', NULL);
+        INSERT INTO attachments (message_id, kind, file, extracted) VALUES
+            (1, 'voice', 'a', 'paguei a luz'), (2, 'voice', 'b', NULL), (3, 'image', 'c', 'TOTAL 45');
+    """)
+    conn.close()
+    db = Database(db_path)
+    await db.connect()
+    assert "0013_audio" in await db.initialize()
+    store = Store(db)
+    assert [(item["text"], item["files"][0]["heard"]) for item in await store.conversa()] == [("paguei a luz", "heard"), (None, "failed"), (None, None)]
+    assert [a["extracted"] for n in (1, 2, 3) for a in await store.attachments(n)] == [None, None, "TOTAL 45"]
+    await db.close()
+
+
+async def test_lancamentos_with_a_number_of_parcelas_stay_whole_and_keep_their_history(db_path, release):
+    """0014 (#25): what people saw in each month does not change by itself."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:13]}
     await start(db_path, release(**before))
     conn = sqlite3.connect(db_path)
     conn.executescript("""
@@ -428,7 +450,7 @@ async def test_lancamentos_with_a_number_of_parcelas_stay_whole_and_keep_their_h
     conn.close()
     db = Database(db_path)
     await db.connect()
-    assert "0013_parcelas" in await db.initialize()
+    assert "0014_parcelas" in await db.initialize()
     store = Store(db)
     entry = await store.get_transaction(1)
     assert (entry["amount"], entry["installments"], entry["installment"]) == ("3000.00", 10, None)

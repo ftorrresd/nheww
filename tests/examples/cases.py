@@ -753,6 +753,28 @@ WHOSE_WORDS = [
         ledger=THREE_MONTHS,
     ),
     Example(
+        "spoken-misheard",
+        "What the transcription mishears is understood by what it sounds like: this is what it made of speech with noise around.",
+        ana(
+            audio("Paguei quarenta e cinco reais no almoço no sabor mineiro, no Pizz."),
+            recorded(expense(45, "Sabor Mineiro", FOOD, "pix")),
+        ),
+    ),
+    Example(
+        "spoken-cents",
+        "Reais and cents said one after the other are one amount.",
+        ana(
+            audio("Gastei trezentos e dezoito e setenta e dois na conta de luz da Energia do Vale débito automático."),
+            recorded(expense("318.72", "Energia do Vale", None, "direct_debit")),
+        ),
+    ),
+    Example(
+        "spoken-name-misheard",
+        "The transcription does not know nheww's name, and writes other words for it. The question is answered all the same.",
+        ana(audio("E eu quanto a gente gastou com o mercado este mês?"), replied(figures=["398.70"])),
+        ledger=THREE_MONTHS,
+    ),
+    Example(
         "spoken-correction",
         "A correction made by voice is made.",
         ana(audio("o almoço de hoje foi cinquenta e quatro, não quarenta e cinco"), changed(1, amount=54)),

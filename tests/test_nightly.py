@@ -135,6 +135,15 @@ async def test_drive_keeps_thirty_days_and_what_was_erased_leaves_with_the_last_
     assert len(nights.records()) == 30 and [n for n in google.names() if not taken(n)] == [key.receipt_name(stays)]
 
 
+async def test_an_audio_is_in_no_copy_because_it_is_erased_once_it_has_its_words(nights, google, key):
+    nights.set_up(key)
+    await nights.store.keep_file("a" * 64 + ".wav", "voice", 9, None, None, seconds=3)
+    await nights.receipt("b")
+    (nights.files.folder / ("a" * 64 + ".wav")).write_bytes(b"RIFF")
+    await nights.pass_to("2026-12-02 03:00")
+    assert len(google.names()) == 2  # the records and the receipt
+
+
 async def test_a_receipt_that_is_wanted_again_stays(nights, google, key):
     nights.set_up(key)
     file = await nights.receipt("a")

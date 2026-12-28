@@ -8,8 +8,8 @@ money. It talks in Brazilian Portuguese.
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
 > is tested, and people can log in to the app, write to each other in the conversa and have nheww
-> record what they spend from words, pictures and PDFs, tap an answer to its questions, see where the
-> money goes in the Painel, and be notified of what the others did. Audio is still to come.
+> record what they spend from words, audio, pictures and PDFs, tap an answer to its questions, see where the
+> money goes in the Painel, and be notified of what the others did.
 
 ```
 Bruno:  busca as crianças às 17h?
@@ -68,6 +68,13 @@ What you chose and did not send is forgotten when the app closes. Tap a picture 
 PDF is saved or opened by the device. The receipt of an entry is among its details: tap its line.
 Long paper receipt? Fill the picture with it from side to side, and take two if it does not fit. A
 PDF with a password is refused: save a copy without it.
+
+**Audio.** Hold the microphone, speak, and let go to send. Slide to the side to cancel, or up to go on
+without holding. A tap works too: tap to start, and tap again to send; on a keyboard, Enter and Esc. The
+browser asks for the microphone the first time. What you said appears as the text of your message, and
+the audio itself is erased. If it cannot be transcribed, nheww tries twice more in the next quarter of an hour or so and
+then asks for another one. It lasts up to 2 minutes, and stops if you leave the app: what was recorded waits
+there for you to send it.
 
 **The Painel.** The line at the top of the conversa says what was spent this month, and opens the
 Painel: what came in, what went out and what is left, the spending of each month as columns, and by
@@ -222,7 +229,7 @@ the rest of the queue is worked from where it stopped.
 the day and the time from the receipt or from what you say ("ontem", "às 20h"); whatever it
 does not know is copied from the moment you sent the message.
 
-Categories can also be renamed by asking. Voice notes can be up to 2 minutes.
+Categories can also be renamed by asking. Audios can be up to 2 minutes.
 
 ## Install the app
 
@@ -520,6 +527,7 @@ src/nheww/
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
   files.py       the files people sent: taking them in, keeping, listing and erasing them
+  audio.py       what an audio has to be, and how long it is
   apart.py       opening those files, in a process of its own
   engine.py      the queue (people in parallel, each person in order) -> the first step -> one
                  agent run -> the reply, the entries, the question
@@ -547,6 +555,7 @@ Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
   worker/        the service worker: opens the app without internet, shows notifications
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
+  src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`

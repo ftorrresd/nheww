@@ -18,6 +18,7 @@ from tests.helpers import FakeFiles, FakeLLM, say, use
 from tests.pdfs import pdf
 from tests.phones import PASSWORD, Browser, Casa, claims_of, log_in, turn_on, write
 from tests.pictures import receipt
+from tests.sounds import wav
 from tests.test_files import send
 
 LUNCH = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix"}
@@ -188,13 +189,35 @@ async def test_an_answer_that_completes_a_lancamento_is_told_and_a_tap_that_chan
     assert len(his.told) == 1
 
 
-@pytest.mark.parametrize(("kind", "told"), [("image", "Enviou uma foto"), ("pdf", "Enviou um PDF"), ("voice", "Enviou um áudio")])
+@pytest.mark.parametrize(("kind", "told"), [("image", "Enviou uma foto"), ("pdf", "Enviou um PDF")])
 async def test_a_file_without_words_is_told_as_what_it_is(casa, kind, told):
     _, his = await casa.notified_phone("Bruno")
     casa.engine.files = FakeFiles()  # it has no such file: nheww cannot read it, and the message stays one
     await casa.engine.receive(Inbound(1, key="a", attachments=[Attachment(kind, "one", "")]))
     await casa.notify()
     assert his.told == [("Ana", told)]
+
+
+async def test_an_audio_is_told_with_its_words_or_as_an_audio_when_they_do_not_come(casa):
+    ana = await casa.logged_in()
+    _, his = await casa.notified_phone("Bruno")
+    casa.llm.routes = [QUIET] * 2
+    casa.llm.transcript = "pega pão na volta"
+    await send(ana, wav(3), key="a")
+    await casa.notify()
+    assert his.told == [("Ana", "pega pão na volta")]
+    casa.llm.perception_error = RuntimeError("503")
+    await send(ana, wav(4), key="b")
+    await casa.notify()
+    assert len(his.told) == 1
+    casa.pass_time(seconds=31)
+    await casa.notify()
+    assert his.told[1:] == [("Ana", "Enviou um áudio")]
+    casa.pass_time(minutes=2)
+    casa.llm.perception_error = None
+    await casa.tick()
+    await casa.notify()
+    assert len(casa.llm.audio) >= 2 and len(his.told) == 2  # not told again for the words
 
 
 async def test_a_long_message_is_cut_and_still_fits(casa):

@@ -1048,6 +1048,9 @@ section button.main {
   display: flex;
   align-items: flex-end;
 }
+.line-of-text[hidden] {
+  display: none;
+}
 .line-of-text textarea {
   flex: 1 1 0;
   min-width: 0;
@@ -1149,6 +1152,114 @@ section button.main {
 }
 .writing button[aria-disabled="true"] {
   background: var(--soft);
+}
+
+/* The microphone, and the bar while it records */
+.writing .hint {
+  width: 100%;
+  font-size: 15px;
+}
+.talk {
+  position: relative;
+  flex: none;
+}
+.round {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--send);
+  color: #ffffff;
+  touch-action: none; /* a finger that slides on it does not scroll */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.round.held {
+  translate: calc(var(--slid) * 1px);
+  scale: 1.35;
+  transition: scale 0.15s ease;
+}
+.round svg,
+.talk .lock svg,
+.spoken svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.round svg.full {
+  fill: currentColor;
+  stroke: none;
+}
+.talk .lock {
+  position: absolute;
+  left: 2px;
+  bottom: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 44px;
+  height: 72px;
+  border-radius: 22px;
+  background: var(--paper);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.28);
+  color: var(--soft);
+}
+.recording {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 18px;
+}
+.recording .clock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.recording .dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--soft);
+}
+.recording .dot.on {
+  background: var(--danger);
+  animation: listening 1.2s ease-in-out infinite alternate;
+}
+@keyframes listening {
+  to {
+    opacity: 0.35;
+  }
+}
+.recording .slide {
+  margin-right: 24px; /* the button is larger while it is held */
+  font-size: 15px;
+  color: var(--soft);
+}
+
+/* A message that was spoken: the mark before its words, or what became of it */
+.spoken svg {
+  margin-right: 4px;
+  vertical-align: -2px;
+  color: var(--done);
+  stroke-width: 2.4;
+}
+.spoken .state {
+  display: block;
+  font-size: 15px;
+  font-style: italic;
+  color: var(--soft);
 }
 
 /* Pictures and documents in a message, and in the details of a lançamento */

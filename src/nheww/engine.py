@@ -8,6 +8,9 @@ Every message takes the same path, and the order is fixed by the program:
   it arrives: everyone sees it at once, whatever nheww is doing. Each person has their own line in
   the queue: one person's events are worked one at a time, oldest first, while different people
   are served at the same time. It survives a restart.
+- An audio becomes the words that were said in it before anything else looks at the message: from
+  then on it is a written one. When that does not work it is tried again later, and what the same
+  person sends meanwhile does not wait for it.
 - The first step (router.py) decides whether nheww acts on a message or stays out of it, and flags
   it as a new thread or as the continuation of one.
 - A run sees one thread, what was said around it, the pending entries, and nothing else. It may
@@ -37,6 +40,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any, cast
 from weakref import WeakValueDictionary
@@ -60,7 +64,7 @@ from .files import Files
 from .llm import LLM, OutOfCredits
 from .models import Change, Inbound, OutExclusion, OutFile, OutMerge, OutQuestion, User
 from .pending import listed, may_settle
-from .perception import PerceptionError, Reading, perceive
+from .perception import NOT_HEARD, NOT_TRANSCRIBED, PerceptionError, Reading, hear, perceive
 from .prompts import SYSTEM_PROMPT, build_context, said_by_people
 from .router import TALK, Router
 from .store import Queued, Store, TooLate
@@ -116,6 +120,9 @@ EARLIER_MESSAGES = 8
 # How often in a row the model may leave a part of a long document as it found it, or fail on
 # it, before the program goes on without it.
 PART_ATTEMPTS = 2
+
+# How long an audio waits for each other try when it could not be transcribed. Then it is given up.
+AUDIO_PAUSES = (timedelta(minutes=1), timedelta(minutes=15))
 
 
 def thread_expired(until: str, recorded: bool = True) -> str:
@@ -202,6 +209,10 @@ def _saved(entries: Sequence[Mapping[str, Any]]) -> str:
 # Seconds without a sign of the queue moving after which it has stopped. A call to the model
 # that fails gives up after about 6 minutes (llm.py: three attempts of 120 s).
 STOPPED_AFTER = 10 * 60
+
+
+class _TryLater(Exception):
+    """The event stays in the queue, and is worked on again when its time comes."""
 
 
 class _Watched:
@@ -305,6 +316,8 @@ class Engine:
         """Work the line of whoever sent this. Never raises."""
         try:
             if await self.held():
+                if await self.store.audio(queued.message_id):
+                    await self.store.heard(queued.message_id, "later")
                 if await self.router.calls(ev):
                     place = None if ev.button else queued.message_id
                     await self._say(MSG_HELD, person=ev.user_id, reply_to=place)
@@ -447,6 +460,9 @@ class Engine:
         """Work on one queued event. False when the queue has to stop here (no credits)."""
         self._moved()
         if not self.available:
+            if await self.store.audio(job["message_id"]):
+                await self.store.heard(job["message_id"], "failed")
+                await self._tidy()
             if await self.router.calls(Inbound.from_queue(job)):
                 await self._fail(job, MSG_NO_MODEL)
             else:
@@ -457,6 +473,8 @@ class Engine:
                 await self._process(job)
             finally:
                 await self._working(job["user_id"], False)
+        except _TryLater:
+            return True
         except _CutShort:
             await self._hold()
             return False
@@ -539,6 +557,8 @@ class Engine:
             await self._button(job, ev, user)
             return
 
+        ev = await self._hear(job, ev)
+
         # Known without the model, so that someone who called nheww sees at once that it noticed.
         called = await self.router.calls(ev)
         if called or job["thread_id"] is not None:
@@ -582,6 +602,49 @@ class Engine:
             await self._read_in_parts(job, ev, user, hints)
             await self._run(job, user, ev, hints=hints, called=called, before=before, target=target)
 
+    async def _hear(self, job: dict, ev: Inbound) -> Inbound:
+        """The message as if its audio had been written. Raises PerceptionError when it comes to
+        nothing, and _TryLater."""
+        message_id = job["message_id"]
+        audio = await self.store.audio(message_id)
+        if audio is None:
+            return ev
+        if audio["heard"] in (None, "later"):
+            state, words = "heard", ""
+            try:
+                words = await hear(self.llm, self.files, audio["file"])
+                state = "heard" if words else "nothing"
+            except OutOfCredits:
+                if audio["heard"] is None:
+                    await self.store.heard(message_id, "later")
+                raise
+            except PerceptionError:
+                state = "failed"
+            except Exception as exc:
+                log.warning("could not transcribe an audio: %r", exc)
+                if job["tries"] < len(AUDIO_PAUSES):
+                    with self.store.db.transaction():
+                        await self.store.heard(message_id, "later")
+                        await self.store.try_later(
+                            job["id"], self.store.db.clock() + AUDIO_PAUSES[job["tries"]]
+                        )
+                    self.on_wait()
+                    raise _TryLater from exc
+                state = "failed"
+            await self.store.heard(message_id, state, words or None)
+            await self._tidy()
+            audio.update(heard=state, words=words)
+        if audio["heard"] != "heard":
+            raise PerceptionError(NOT_HEARD if audio["heard"] == "nothing" else NOT_TRANSCRIBED)
+        return replace(ev, text=audio["words"], attachments=[])
+
+    async def _tidy(self) -> None:
+        """What was listened to is not kept. If it cannot be erased now, the next `tidy` does."""
+        try:
+            await self.files.tidy()
+        except Exception:
+            log.exception("could not erase an audio")
+
     def _alone_in(self, thread_id: int) -> asyncio.Lock:
         return self._threads.setdefault(thread_id, asyncio.Lock())
 
@@ -619,7 +682,7 @@ class Engine:
         run, and the pending entry the message answers, when that is certain. What was read is kept for all of them at once: if one cannot be read, the person
         is told why and can simply send the message again."""
         message_id = job["message_id"]
-        attachments = await self.store.attachments(message_id)
+        attachments = await self.store.attachments(message_id) if ev.attachments else []
         if any(kept["extracted"] is None for kept in attachments):
             names = [user.name for user in await self.store.people()]
             readings: list[tuple[int, str, dict | None]] = []
