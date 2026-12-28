@@ -901,7 +901,11 @@ class Toolbox:
             "ok": True,
             "transaction": tx,
             "category": category,
-            **({"category_created": "The system tells everyone of it, so your reply does not."} if created else {}),
+            **(
+                {"category_created": "The system tells everyone of it, so your reply does not."}
+                if created
+                else {}
+            ),
             "shown": SETTLED if pending else SHOWN,
         }
 
