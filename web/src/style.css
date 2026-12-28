@@ -516,6 +516,7 @@ section button.main {
   justify-content: flex-end;
 }
 .bubble {
+  min-width: 0;
   max-width: 80%;
   padding: 6px 10px 6px 12px;
   border-radius: 14px;
@@ -555,8 +556,8 @@ section button.main {
   transition: none;
 }
 
-/* It takes no height of its own, so that the bubbles stay close together. */
-.reply {
+/* The face and the reply. They take no height of their own, so that the bubbles stay close together. */
+.message > :is(.react, .reply) {
   flex: none;
   display: grid;
   place-items: center;
@@ -569,10 +570,13 @@ section button.main {
   opacity: 0;
   pointer-events: none;
 }
-.mine .reply {
+.mine > .react {
   order: -1;
 }
-.reply svg {
+.mine > .reply {
+  order: -2;
+}
+:is(.react, .reply) svg {
   box-sizing: content-box;
   padding: 7px;
   border-radius: 50%;
@@ -583,17 +587,31 @@ section button.main {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.react svg {
+  stroke-width: 1.7;
+}
 @media (hover: hover) {
-  .message:hover .reply {
+  .message:hover > :is(.react, .reply) {
     opacity: 1;
     pointer-events: auto;
   }
 }
-.reply:focus-visible {
+@media (hover: none) {
+  /* Only a keyboard or a screen reader gets there, and the bubble keeps its room. */
+  .message > .react {
+    position: absolute;
+    right: 44px;
+  }
+  .message.mine > .react {
+    right: auto;
+    left: 44px;
+  }
+}
+.message > :is(.react, .reply):focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
-[data-sliding] .reply {
+[data-sliding] > .reply {
   position: absolute;
   left: 0;
   opacity: calc(var(--slid) / 56);
@@ -615,7 +633,7 @@ section button.main {
 }
 .line > button {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto 0;
   align-content: center;
   align-items: baseline;
   width: 100%;
@@ -623,6 +641,37 @@ section button.main {
   font-weight: 400;
   line-height: 1.35;
   text-align: left;
+}
+/* The arrow is in the margin of the line, so that it takes nothing from the name nor from the amount. */
+.line .end {
+  grid-area: 1 / 4;
+  width: 0;
+  white-space: nowrap;
+}
+.line .opens {
+  width: 14px;
+  margin-left: 1px;
+  vertical-align: -3px;
+  fill: none;
+  stroke: var(--quiet);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.18s ease;
+}
+[aria-expanded="true"] .opens {
+  transform: rotate(180deg);
+}
+@media (hover: hover) {
+  .line .opens {
+    width: 16px;
+    margin-left: 4px;
+    opacity: 0;
+  }
+  .message:hover .opens,
+  .line > button:is(:focus-visible, [aria-expanded="true"]) .opens {
+    opacity: 1;
+  }
 }
 .line .coin {
   width: 12px;
@@ -849,19 +898,22 @@ section button.main {
   text-decoration: underline;
 }
 
-/* It would lie on the amount: a computer has room for it beside the line, and elsewhere it only
-   appears for whoever moves with a keyboard. */
-.entry .reply {
+/* They would lie on the amount: a computer has room for them beside it, also while they do not show, so
+   that the amounts stay in their column. Elsewhere they only appear for whoever moves with a keyboard. */
+.message.entry > :is(.react, .reply) {
   position: absolute;
   right: 4px;
 }
-[data-sliding].entry .reply {
+.message.entry > .react {
+  right: 48px;
+}
+[data-sliding].entry > .reply {
   right: auto;
   left: 12px;
 }
 @media (hover: hover) {
-  .entry .line {
-    padding-right: 52px;
+  .message.entry:has(> .reply) .line {
+    padding-right: 112px;
   }
 }
 
@@ -994,7 +1046,77 @@ section button.main {
   color: var(--done);
 }
 .bubble .text {
+  display: inline;
   white-space: pre-wrap;
+}
+.text pre {
+  margin: 4px 0;
+  font: 14px/1.4 ui-monospace, Menlo, Consolas, "Roboto Mono", monospace;
+  white-space: pre-wrap;
+}
+/* A table nheww wrote (tables.tsx). The names give way, and never the figures. Where these have no room
+   beside the name they go under it, still in columns: every row has the same widths, and so breaks at
+   the same place. */
+.figures {
+  margin: 4px 0;
+  border-collapse: collapse;
+  white-space: normal;
+}
+@media (max-width: 379px) {
+  .on-narrow {
+    --row: flex;
+    --before: 0;
+    --breaks: normal;
+  }
+}
+@media (max-width: 759px) {
+  .on-phones {
+    --row: flex;
+    --before: 0;
+    --breaks: normal;
+  }
+}
+.always {
+  --row: flex;
+  --before: 0;
+  --breaks: normal;
+}
+.figures tr {
+  display: var(--row, table-row);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 12px;
+}
+.figures tr > * {
+  min-width: min(var(--width), 100%);
+  padding: 3px 0 3px var(--before, 12px);
+  font-weight: 400;
+  text-align: right;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.figures td {
+  font-weight: 600;
+}
+.figures .of {
+  white-space: var(--breaks, nowrap);
+}
+.figures .of > span {
+  white-space: nowrap;
+}
+.figures tr > :first-child {
+  flex: 1 0 100%;
+  min-width: 68px;
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+}
+.figures thead th {
+  font-size: 14px;
+  color: var(--soft);
+}
+.figures .after {
+  border-top: 1px solid var(--soft);
 }
 .bubble .time {
   float: right;
@@ -1072,6 +1194,32 @@ section button.main {
 }
 .outside:empty {
   position: absolute; /* it takes no room, and a screen reader still hears of it later */
+}
+/* Who can be called with "@" (calling.tsx), over the messages and what is on their edges */
+.calling {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 4px);
+  left: var(--side);
+  right: var(--side);
+  max-width: 400px;
+  padding: 6px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 1px 8px rgb(0 0 0 / 0.28);
+}
+.calling li {
+  padding: 11px 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.calling li[aria-selected="true"] {
+  background: var(--wall);
+}
+.calling .nheww {
+  color: var(--done);
 }
 .lost {
   padding: 8px var(--side) 0;
@@ -1893,9 +2041,10 @@ form.dates :is(button, .error) {
   padding: 0;
   background: none;
 }
+/* To the side of the screen, where the arrow is: `content-visibility` cuts off what is outside. */
 .entries .message.entry {
-  margin: 0;
-  padding: 0;
+  margin: 0 -20px 0 0;
+  padding: 0 20px 0 0;
 }
 .entries .line {
   padding: 0;
@@ -2184,7 +2333,7 @@ form.dates :is(button, .error) {
 .mine .options svg {
   background: var(--mine);
 }
-.entry :is(.options, .reply) svg {
+.entry :is(.react, .reply) svg {
   background: none;
 }
 [data-sliding].entry .reply svg {
@@ -2194,18 +2343,10 @@ form.dates :is(button, .error) {
   opacity: 1;
   pointer-events: auto;
 }
-.message .line > .options {
-  top: 6px;
-  right: 48px;
-  place-items: center;
-}
 @media (hover: hover) {
   .message:hover :is(.bubble, .line) > .options {
     opacity: 1;
     pointer-events: auto;
-  }
-  .message.entry:has(.options) .line {
-    padding-right: 96px;
   }
 }
 
@@ -2309,6 +2450,17 @@ form.dates :is(button, .error) {
   -webkit-touch-callout: default;
   -webkit-user-select: text;
   user-select: text;
+}
+/* The reactions alone: the page stays as it is behind them */
+.menu.reacting::backdrop {
+  background: none;
+}
+.menu.reacting .choices {
+  right: auto;
+  width: min(348px, calc(100% - 16px));
+}
+.reacting .faces {
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.3);
 }
 .faces {
   display: flex;

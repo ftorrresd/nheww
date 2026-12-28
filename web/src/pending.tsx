@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { Item, Pending, Question } from "./api-types";
 import type { Chat } from "./chat";
-import { roles } from "./entry";
+import { Arrow, roles } from "./entry";
 import { shorten, titleOf } from "./quote";
 
 const longDate = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" });
@@ -16,7 +16,7 @@ export function useFocusOnItem() {
   useLayoutEffect(() => {
     if (!item || document.activeElement !== document.body) return;
     const now = document.querySelector(`[data-place="${item.dataset.place}"]`);
-    const button = now?.querySelector<HTMLElement>("button:not(.reply, .options, .reactions)") ?? now;
+    const button = now?.querySelector<HTMLElement>("button:not(.reply, .react, .options, .reactions)") ?? now;
     (button as HTMLElement | null)?.focus({ preventScroll: true });
   });
 }
@@ -77,7 +77,7 @@ interface PendingLineProps {
   item: Item;
   pending: Pending;
   onReply: () => void;
-  children: ComponentChildren; // what every item has: its reactions, its options
+  children: ComponentChildren; // what every item has: its reactions
 }
 
 /** The line of a pending lançamento: it is no entry of the ledger, and says so. */
@@ -112,6 +112,7 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
             {amount}
           </span>
         )}
+        <Arrow />
       </button>
       {question && (
         <div class="asks">

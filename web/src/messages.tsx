@@ -4,13 +4,13 @@ import { saysAudio, type Spoken, SpokenMark } from "./audio";
 import { Merge } from "./categories";
 import type { Chat } from "./chat";
 import { Files, type Shown, waiting as notSent } from "./attachments";
-import { type Editable, EntryDetails, Exclusion } from "./entry";
+import { Arrow, type Editable, EntryDetails, Exclusion } from "./entry";
 import type { Waiting } from "./kept";
 import { FixoOffer, PrevistoLine } from "./fixos";
-import { withLinks } from "./links";
-import { Reactions } from "./menu";
+import { openFaces, Reactions } from "./menu";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
 import { amountOf, type Brief, brief, DELETED, shorten, titleOf, withFiles } from "./quote";
+import { inLine, Words } from "./tables";
 import { Ticks } from "./ticks";
 
 const clock = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -126,18 +126,18 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
       before = undefined;
       const filled = chat.filled.has(message.place!);
       rows.push(
-        <Line key={message.key} {...{ chat, message, last, onReply, onEdit, onOptions, filled }} entry={message.entry} />,
+        <Line key={message.key} {...{ chat, message, last, onReply, onEdit, filled }} entry={message.entry} />,
       );
       continue;
     }
     if (message.item?.pending) {
       before = undefined;
-      rows.push(<Asked key={message.key} {...{ chat, last, onReply, onOptions }} item={message.item} />);
+      rows.push(<Asked key={message.key} {...{ chat, last, onReply }} item={message.item} />);
       continue;
     }
     if (message.item?.previsto) {
       before = undefined;
-      rows.push(<Expected key={message.key} {...{ chat, last, onReply, onOptions }} item={message.item} />);
+      rows.push(<Expected key={message.key} {...{ chat, last, onReply }} item={message.item} />);
       continue;
     }
     const first = before?.name !== message.name;
@@ -156,7 +156,7 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
     before = message;
   }
   return (
-    <ul aria-label="Mensagens" onKeyDown={alongReplies}>
+    <ul aria-label="Mensagens" onKeyDown={alongButtons}>
       {chat.more && <li class="older">Carregando mensagens mais antigas…</li>}
       {rows}
       {chat.inPast && <li class="older">Carregando mensagens mais novas…</li>}
@@ -176,24 +176,32 @@ function filesOf(chat: Chat, item: Item): Shown[] {
   return item.files.map((file, n) => ({ ...file, blob: own[n] }));
 }
 
-/** Only the buttons to reply to the last message, and for its options, are stops of the Tab key, or
- * there would be two for every message before the text field. The arrows go from one message to the
- * next, and sideways from one button to the other. */
-function alongReplies(event: KeyboardEvent) {
-  const button = (event.target as Element).closest(".reply, .options");
+const BESIDE = ":is(.options, .react, .reply)";
+
+/** Only the buttons of the last message are stops of the Tab key, or there would be three for every
+ * message before the text field. The arrows go from one message to the next, and sideways from one
+ * button to the other. */
+function alongButtons(event: KeyboardEvent) {
+  const button = (event.target as Element).closest<HTMLElement>(BESIDE);
   if (!button) return;
-  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-    const other = button.matches(".reply") ? ".options" : ".reply";
-    button.closest(".message")!.querySelector<HTMLElement>(other)?.focus();
-    event.preventDefault();
+  const side = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  const way = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+  if (!side && !way) return;
+  event.preventDefault();
+  const row = button.closest(".message")!;
+  if (side) {
+    // As they are seen: beside one's own messages they are the other way round.
+    const all = [...row.querySelectorAll<HTMLElement>(BESIDE)];
+    const x = (one: HTMLElement) => one.getBoundingClientRect().left;
+    all.sort((a, b) => x(a) - x(b));
+    all[all.indexOf(button) + side]?.focus();
     return;
   }
-  const way = { ArrowUp: -1, ArrowDown: 1 }[event.key];
-  if (!way) return;
-  const which = button.matches(".reply") ? ".reply" : ".options";
-  const all = [...document.querySelectorAll<HTMLElement>(`.message ${which}`)];
-  event.preventDefault();
-  all[all.indexOf(button as HTMLElement) + way]?.focus();
+  const rows = [...document.querySelectorAll(".message")].filter((one) => one.querySelector(BESIDE));
+  const next = rows[rows.indexOf(row) + way!];
+  // A lançamento has no menu button of its own, and one that waits to be sent has only that.
+  const same = next?.querySelector<HTMLElement>(`.${button.classList[0]}`);
+  (same ?? next?.querySelector<HTMLElement>(BESIDE))?.focus();
 }
 
 interface AskedProps {
@@ -201,11 +209,10 @@ interface AskedProps {
   item: Item;
   last: boolean;
   onReply: (place: number) => void;
-  onOptions: (row: HTMLElement) => void;
 }
 
 /** A lançamento that waits for a detail, or that was given up. */
-function Asked({ chat, item, last, onReply, onOptions }: AskedProps) {
+function Asked({ chat, item, last, onReply }: AskedProps) {
   const pending = item.pending!;
   const gone = pending.discarded_by ? " excluded" : "";
   const reply = () => onReply(item.id);
@@ -218,15 +225,15 @@ function Asked({ chat, item, last, onReply, onOptions }: AskedProps) {
     >
       <PendingLine {...{ chat, item, pending }} onReply={reply}>
         <Reactions chat={chat} item={item} />
-        <Options of={`do lançamento pendente ${title}`} {...{ last, onOptions }} />
       </PendingLine>
+      <React to={`ao lançamento pendente ${title}`} {...{ chat, item, last }} />
       <Reply to={`ao lançamento pendente ${title}`} last={last} onReply={reply} />
     </li>
   );
 }
 
 /** What a fixo gives this month, until somebody confirms it: then it is the line of its lançamento. */
-function Expected({ chat, item, last, onReply, onOptions }: AskedProps) {
+function Expected({ chat, item, last, onReply }: AskedProps) {
   const one = item.previsto!;
   const reply = () => onReply(item.id);
   const gone = one.state === "dismissed" ? " excluded" : "";
@@ -238,8 +245,8 @@ function Expected({ chat, item, last, onReply, onOptions }: AskedProps) {
     >
       <PrevistoLine one={one} today={chat.today || one.date}>
         <Reactions chat={chat} item={item} />
-        <Options of={`do previsto ${one.name}`} {...{ last, onOptions }} />
       </PrevistoLine>
+      <React to={`ao previsto ${one.name}`} {...{ chat, item, last }} />
       <Reply to={`ao previsto ${one.name}`} last={last} onReply={reply} />
     </li>
   );
@@ -261,7 +268,7 @@ const reacted = (item?: Item) => (item?.reactions.length ? " reacted" : "");
 function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: BubbleProps) {
   const { place, item, mine, name, text, at, quote, found, files, audio, progress } = message;
   const kind = `message${mine ? " mine" : ""}${first ? " first" : ""}${reacted(item)}${found ? " found" : ""}`;
-  const said = shorten(audio && !text ? saysAudio(audio) : withFiles(text, files), 60);
+  const said = shorten(audio && !text ? saysAudio(audio) : withFiles(item ? inLine(item) : text, files), 60);
   if (item?.deleted) {
     return (
       <li class={`${kind} deleted`} data-place={place} tabIndex={-1}>
@@ -287,7 +294,7 @@ function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: Bub
         )}
         {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${name}`} />}
         {audio && <SpokenMark audio={audio} />}
-        {(text || !(files.length || audio)) && <span class="text">{withLinks(text)}</span>}
+        {(text || !(files.length || audio)) && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
         <span class="time">
           <time dateTime={at.toISOString()}>{clock.format(at)}</time>
           {progress !== undefined && (
@@ -306,6 +313,12 @@ function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: Bub
           {...{ last, onOptions }}
         />
       </div>
+      {item && (
+        <React
+          to={`${mine ? "à sua mensagem" : `à mensagem de ${name}`}: ${said}`}
+          {...{ chat, item, last }}
+        />
+      )}
       {place !== undefined && (
         <Reply to={`a ${mine ? "você" : name}: ${said}`} last={last} onReply={() => onReply(place)} />
       )}
@@ -321,14 +334,13 @@ interface LineProps {
   last?: boolean;
   onReply?: (place: number) => void;
   onEdit: (what: Editable) => void;
-  onOptions?: (row: HTMLElement) => void;
   onOpen?: (number: number) => void;
 }
 
 /** A lançamento: one line, which opens to show the rest of it. */
 export function Line(props: LineProps) {
   const { message, entry, filled = false, last = false, onReply, onEdit, onOpen } = props;
-  const { chat, onOptions } = props;
+  const { chat } = props;
   const { place, found, item } = message ?? {};
   const [open, setOpen] = useState(false);
   const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
@@ -368,6 +380,7 @@ export function Line(props: LineProps) {
             {came && <span aria-hidden="true">+</span>}
             {amount}
           </span>
+          <Arrow />
         </button>
         {open ? (
           <EntryDetails entry={entry} onEdit={() => onEdit(entry)} />
@@ -375,10 +388,13 @@ export function Line(props: LineProps) {
           done === "a excluir" && <Exclusion entry={entry} />
         )}
         {chat && item && <Reactions chat={chat} item={item} />}
-        {onOptions && (
-          <Options of={`do lançamento ${shorten(counterparty, 60)}, ${amountOf(entry)}`} {...{ last, onOptions }} />
-        )}
       </div>
+      {chat && item && (
+        <React
+          to={`ao lançamento ${shorten(counterparty, 60)}, ${amountOf(entry)}`}
+          {...{ chat, item, last }}
+        />
+      )}
       {onReply && (
         <Reply
           to={`ao lançamento ${shorten(counterparty, 60)}, ${amountOf(entry)}`}
@@ -390,7 +406,8 @@ export function Line(props: LineProps) {
   );
 }
 
-/** For the mouse, the keyboard and a screen reader. A finger holds the message instead. */
+/** The arrow of a message, to its menu. For the mouse, the keyboard and a screen reader. A finger
+ * holds the message instead. */
 function Options({ of, last, onOptions }: { of: string; last: boolean; onOptions: (row: HTMLElement) => void }) {
   return (
     <button
@@ -403,6 +420,32 @@ function Options({ of, last, onOptions }: { of: string; last: boolean; onOptions
     >
       <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
         <path d="M5 8l5 5 5-5" />
+      </svg>
+    </button>
+  );
+}
+
+interface ReactProps {
+  to: string;
+  chat: Chat;
+  item: Item;
+  last: boolean;
+}
+
+/** The face beside an item, to the reactions alone. A finger holds the item instead. */
+function React({ to, chat, item, last }: ReactProps) {
+  return (
+    <button
+      type="button"
+      class="react"
+      tabIndex={last ? 0 : -1}
+      aria-label={`Reagir ${to}`}
+      aria-haspopup="dialog"
+      onClick={(event) => openFaces(chat, item, event.currentTarget)}
+    >
+      <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
+        <circle cx="10" cy="10" r="8" />
+        <path d="M7.2 7.6v.6M12.8 7.6v.6M6.4 12a4.4 4.4 0 0 0 7.2 0" />
       </svg>
     </button>
   );
