@@ -23,7 +23,7 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
     assert tables == {
         "users", "categories", "counterparties", "threads", "messages", "inbox", "attachments", "transactions",
         "questions", "notes", "audit_log", "runs", "jobs", "documents", "document_lines", "entry_changes",
-        "devices",
+        "devices", "pending_entries",
     }
     assert await db.fetchval("SELECT count(*) FROM users") == await db.fetchval("SELECT count(*) FROM ledger") == 0
     # The settings every connection gets.
@@ -313,7 +313,7 @@ async def test_report_query_cannot_change_anything(db, store, sql):
         "SELECT file, extracted FROM attachments",
         "SELECT args, result FROM audit_log",
         "SELECT text FROM notes",
-        "SELECT draft FROM questions",
+        "SELECT draft FROM pending_entries",
         "SELECT user_version FROM pragma_user_version",
         # The tables behind the ledger: they hold the excluded entries too.
         "SELECT description FROM transactions WHERE status = 'void'",

@@ -154,12 +154,12 @@ async def test_a_page_that_would_pass_the_limit_of_lines_is_left_out_whole_and_n
 
 async def test_scanned_pages_are_named_and_the_others_are_read(engine, llm, conversa, files, db, ana):
     # In a short document, answered in one run...
-    llm.queue(say("✅ Li o documento."))
+    llm.queue(say("Li o documento."))
     await engine.handle(sent(pdf([["Conta de luz"], [], ["Total 89,90"]]), files))
     assert "Conta de luz\n  | Total 89,90" in llm.last_context
     assert "Pages with no readable text (scanned or empty): 2." in llm.last_context
     assert conversa.texts == [
-        "✅ Li o documento.",
+        "Li o documento.",
         "⚠️ A página 2 do PDF não tem texto legível (parece digitalizada ou em branco). "
         "Se houver algo a registrar, envie uma foto, por favor."
     ]

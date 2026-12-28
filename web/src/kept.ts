@@ -16,6 +16,14 @@ export interface Waiting {
   reply_to?: number; // the place of the message it replies to
 }
 
+/** An answer tapped on the item at `place`, which the program does not have yet. */
+export interface Tap {
+  place: number;
+  question: number;
+  option: number | null; // null: the pending entry is given up
+  at: number;
+}
+
 /** The conversa as it was when the device was last connected. */
 export interface Last extends Piece {
   people: Person[];
@@ -38,10 +46,11 @@ interface Owner {
 
 // To change this, add: a device may go back to an earlier version of the app, which then finds what
 // a later one left (`open`).
-const VERSION = 1;
+const VERSION = 2;
 const STORES: Record<string, IDBObjectStoreParameters> = {
   kept: {}, // "owner", "last", "painel", "draft", "reply", "read" and "installRefused"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
+  taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
 };
 
 // --- the database -------------------------------------------------------------------------------
@@ -159,6 +168,7 @@ export async function forget() {
 export class Kept {
   /** Not sent yet when this was opened, in the order they were written. */
   waiting: Waiting[] = [];
+  taps: Tap[] = [];
   last: Last | null = null;
   painel: KeptPainel | null = null;
   private noInstall = false;
@@ -224,6 +234,8 @@ export class Kept {
     waiting.onsuccess = () => {
       this.waiting = (waiting.result as Waiting[]).sort((a, b) => a.at - b.at);
     };
+    const taps = stores.objectStore("taps").getAll();
+    taps.onsuccess = () => (this.taps = (taps.result as Tap[]).sort((a, b) => a.at - b.at));
   }
 
   private write(work: (stores: IDBTransaction) => void) {
@@ -245,6 +257,14 @@ export class Kept {
 
   sent(key: string) {
     this.write((stores) => stores.objectStore("waiting").delete(key));
+  }
+
+  tap(tap: Tap) {
+    this.write((stores) => stores.objectStore("taps").put(tap));
+  }
+
+  tapSent(place: number) {
+    this.write((stores) => stores.objectStore("taps").delete(place));
   }
 
   keepLast(last: Last) {
@@ -299,11 +319,12 @@ export class Kept {
     if (login === this.owner.login) this.place = Math.max(place, this.place ?? 0);
   }
 
-  /** How many messages wait to be sent, also from other tabs. */
+  /** How many messages and taps wait to be sent, also from other tabs. */
   async countWaiting(): Promise<number> {
     const count = await transaction<number>((stores, result) => {
-      const asked = stores.objectStore("waiting").count();
-      asked.onsuccess = () => result(asked.result);
+      const messages = stores.objectStore("waiting").count();
+      const taps = stores.objectStore("taps").count();
+      taps.onsuccess = () => result(messages.result + taps.result);
     }).catch(() => 0);
     return count ?? 0;
   }

@@ -142,7 +142,7 @@ async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, an
     step, first, second = deepseek.requests
     assert step["thinking"] == {"type": "disabled"} and "tools" not in step
     assert first["authorization"] == "Bearer sk-smoke" and first["model"] == "deepseek-flash"
-    assert first["thinking"] == {"type": "enabled"} and len(first["tools"]) == 12
+    assert first["thinking"] == {"type": "enabled"} and len(first["tools"]) == 13
     assert "paguei 45 no almoço, pix" in first["messages"][1]["content"]
     assert second["messages"][2]["reasoning_content"] == "hmm"
     assert json.loads(second["messages"][3]["content"])["transaction"]["id"] == 1

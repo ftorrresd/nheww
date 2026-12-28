@@ -117,7 +117,7 @@ async def test_a_question_is_expected_with_what_it_is_about(settings):
     done = [RECORD, say("-")]
     asks = ana("paguei 45 no almoço, pix", where)
     llm = FakeLLM()
-    llm.route('{"kind": "answer", "thread": 1}')
+    llm.route('{"kind": "money"}', '{"kind": "answer", "thread": 1}')
     one = await attempt(settings, Example("two", "Two messages.", asks, ana.taps("no Sabor Mineiro", recorded(AT_LUNCH))), ask, *done, llm=llm)
     assert one["held"], one["problems"]
 
@@ -278,10 +278,8 @@ async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
     assert await problems(settings, ana("o #1 foi ontem", yesterday), ledger=[AT_LUNCH], turns=[it_was_yesterday, numbered]) == []
     [number] = await problems(settings, ana("foi ontem", yesterday), ledger=[AT_LUNCH], turns=[it_was_yesterday, numbered])
     assert "number" in number
-    # In an answer figures and dates are what was asked for. A mark there claims that something was done.
+    # In an answer figures and dates are what was asked for.
     assert await problems(settings, ana("quanto foi?", replied()), ledger=[AT_LUNCH], turns=[say("Foram R$ 45,00 em 18/03, no Pix.")]) == []
-    [claim] = await problems(settings, ana("apaga o #1", replied()), ledger=[AT_LUNCH], turns=[say("✅ Apaguei o almoço, Ana.")])
-    assert "✅" in claim
     assert tone_of("Quem recebeu esse Pix?", question=True) == []
 
 
@@ -423,7 +421,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 100
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 110
     for example in EXAMPLES:
         assert example.about and example.conversa, example.name
         for message in example.conversa:
@@ -464,6 +462,9 @@ def bought(first: int, last: int) -> list[tuple[str, dict]]:
     ]
 
 
+WHAT = ("ask_question", {"question": "Foi referente a quê, Ana?", "options": ["Diarista", "Jardinagem"], "entry": {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix"}})
+WHERE_CALL = ("ask_question", {"question": "Onde foi o almoço, Ana?", "entry": {"kind": "expense", "amount": 45, "method": "pix"}})
+CLEANED = ("record_transaction", {"kind": "expense", "amount": 150, "description": "Faxina", "counterparty": "Ronalda", "category": "Diarista", "method": "pix"})
 WHERE = use(("ask_question", {"question": "Onde foi o almoço, Ana?", "entry": {"kind": "expense", "amount": 45, "category": "Restaurantes", "method": "pix"}}))
 IN_REAIS = use(("ask_question", {"question": "Qual foi o valor em reais, Ana?", "entry": {"kind": "expense", "counterparty": "Café Aurora", "method": "credit_card"}}))
 RESTORE = use(("ask_question", {"question": "O lançamento está excluído. Quer que eu o restaure?", "options": ["Sim, restaurar"], "transaction_id": 1}))
@@ -481,7 +482,11 @@ AS_IT_SHOULD = {
         use(record(780, "Escola Girassol", "boleto", lines="1-4", date="2026-03-16"), ("set_lines_aside", {"lines": "5-50", "reason": "not_an_entry"})), say("ok"),
         use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"})), say("ok"), say("-"),
     ],
-    "late-answer": [WHERE, RECORD, say("-")],
+    "late-answer": [WHERE, RECORD, say("✅ Registrei o almoço, Ana.")],
+    "several-in-one-incomplete": [use(WHAT, WHERE_CALL)],
+    "the-other-taps": [use(WHAT), use(CLEANED), say("-")],
+    "the-other-writes": [use(WHAT), use(CLEANED), say("✅ Registrei a faxina, Bruno.")],
+    "leave-it": [use(WHAT), use(("discard_pending", {"pending": 1})), say("✅ Descartei o lançamento, Bruno.")],
     "excluded-entry": [RESTORE, use(("restore_transaction", {"transaction_id": 1})), use(("update_transaction", {"transaction_id": 1, "amount": 54})), say("✅ Restaurei e corrigi o almoço.")],
     "second-coffee": [
         use(record(8, "Café Aurora", "debit_card", category="Lanches")), use(("ask_question", {"question": "É outro café, Ana?", "options": ["É outro", "É o mesmo"], "transaction_id": 1})),
@@ -500,7 +505,7 @@ AS_IT_SHOULD = {
 @pytest.mark.parametrize("name", AS_IT_SHOULD)
 async def test_the_examples_that_take_several_steps_hold_when_nheww_does_as_it_should(settings, name):
     llm = FakeLLM()
-    llm.route('{"kind": "answer", "thread": 1}')
+    llm.route('{"kind": "money"}', '{"kind": "answer", "thread": 1}')
     example = next(example for example in EXAMPLES if example.name == name)
     one = await attempt(settings, example, *AS_IT_SHOULD[name], llm=llm)
     assert one["held"], (one["broken"], one["problems"], one["conversa"][-1:])

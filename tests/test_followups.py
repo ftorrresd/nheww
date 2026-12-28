@@ -158,8 +158,9 @@ async def test_a_correction_sent_soon_after_sees_the_entry_the_subject_was_about
 
 
 async def test_a_reply_to_a_question_left_unanswered_brings_what_had_been_said(engine, llm, conversa, db, settings, ana):
-    # She said what she paid, nheww asked where, and the answer did not come in time.
-    llm.queue(use(("ask_question", {"question": "Onde foi o almoço, Ana?", "entry": {"kind": "expense", "amount": 45, "method": "pix"}})))
+    # She said what she paid, nheww asked where without saying what is known of the entry, so
+    # that nothing is pending, and the answer did not come in time.
+    llm.queue(use(("ask_question", {"question": "Onde foi o almoço, Ana?"})))
     await engine.handle(text(10, "paguei 45 no almoço, pix"))
     question = conversa.sent[-1]
     await db.execute("UPDATE threads SET waiting_until = ?1, created_at = ?2", ago(seconds=1), ago(days=1))

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "preact/hooks";
-import type { Entry } from "./api-types";
+import type { Entry, Item } from "./api-types";
 import type { Chat } from "./chat";
 import { EntryDetails, Exclusion } from "./entry";
 import { withLinks } from "./links";
-import { type Brief, brief, shorten } from "./quote";
+import { Answers, PendingLine, useFocusOnItem } from "./pending";
+import { type Brief, brief, shorten, titleOf } from "./quote";
 
 const clock = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const date = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long" });
@@ -34,6 +35,7 @@ interface Message {
   mine: boolean;
   name: string;
   text: string;
+  item?: Item; // likewise
   entry: Entry | null; // the line of a lançamento, which has no text
   at: Date;
   quote: (Brief & { place: number }) | null;
@@ -50,6 +52,7 @@ interface MessagesProps {
  * Another kind of item gets a component of its own next to Bubble and Line. */
 export function Messages({ chat, onReply, onEdit }: MessagesProps) {
   const today = useToday();
+  useFocusOnItem();
   const me = chat.person;
   const quote = (place: number | null | undefined) =>
     place ? { place, ...brief(chat, place) } : null;
@@ -59,6 +62,7 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
       // The same before and after it is sent, so that it stays the same element.
       key: item.key ? `${item.author?.id} ${item.key}` : String(item.id),
       place: item.id,
+      item,
       mine: chat.mine(item),
       name: item.author?.name ?? "nheww",
       text: item.text,
@@ -102,13 +106,22 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
     const last = message.place === chat.items.at(-1)?.id;
     if (message.entry) {
       before = undefined;
-      rows.push(<Line key={message.key} {...{ message, last, onReply, onEdit }} entry={message.entry} />);
+      const filled = chat.filled.has(message.place!);
+      rows.push(
+        <Line key={message.key} {...{ message, last, onReply, onEdit, filled }} entry={message.entry} />,
+      );
+      continue;
+    }
+    if (message.item?.pending) {
+      before = undefined;
+      rows.push(<Asked key={message.key} {...{ chat, last, onReply }} item={message.item} />);
       continue;
     }
     const first = before?.name !== message.name;
     rows.push(
       <Bubble
         key={message.key}
+        chat={chat}
         message={message}
         first={first}
         last={last}
@@ -138,7 +151,36 @@ function alongReplies(event: KeyboardEvent) {
   all[all.indexOf(button as HTMLElement) + way]?.focus();
 }
 
+interface AskedProps {
+  chat: Chat;
+  item: Item;
+  last: boolean;
+  onReply: (place: number) => void;
+}
+
+/** A lançamento that waits for a detail, or that was given up. */
+function Asked({ chat, item, last, onReply }: AskedProps) {
+  const pending = item.pending!;
+  const gone = pending.discarded_by ? " excluded" : "";
+  const reply = () => onReply(item.id);
+  return (
+    <li
+      class={`message entry pending${gone}${chat.goal?.place === item.id ? " found" : ""}`}
+      data-place={item.id}
+      tabIndex={-1}
+    >
+      <PendingLine {...{ chat, item, pending }} onReply={reply} />
+      <Reply
+        to={`ao lançamento pendente ${shorten(titleOf(pending), 60)}`}
+        last={last}
+        onReply={reply}
+      />
+    </li>
+  );
+}
+
 interface BubbleProps {
+  chat: Chat;
   message: Message;
   first: boolean; // the one above is from someone else, so the name is said
   last: boolean;
@@ -146,8 +188,8 @@ interface BubbleProps {
   onReply: (place: number) => void;
 }
 
-function Bubble({ message, first, last, onQuote, onReply }: BubbleProps) {
-  const { place, mine, name, text, at, quote, found } = message;
+function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
+  const { place, item, mine, name, text, at, quote, found } = message;
   const kind = `message${mine ? " mine" : ""}${first ? " first" : ""}${found ? " found" : ""}`;
   return (
     <li class={kind} data-place={place} tabIndex={-1}>
@@ -168,6 +210,7 @@ function Bubble({ message, first, last, onQuote, onReply }: BubbleProps) {
             </svg>
           )}
         </span>
+        {item?.question && <Answers {...{ chat, item }} question={item.question} />}
       </div>
       {place !== undefined && (
         <Reply
@@ -183,6 +226,7 @@ function Bubble({ message, first, last, onQuote, onReply }: BubbleProps) {
 interface LineProps {
   message?: Pick<Message, "place" | "found">; // where it is in the conversa; the Painel has none
   entry: Entry;
+  filled?: boolean; // it was pending until this moment
   last?: boolean;
   onReply?: (place: number) => void;
   onEdit: (number: number) => void;
@@ -190,7 +234,8 @@ interface LineProps {
 }
 
 /** A lançamento: one line, which opens to show the rest of it. */
-export function Line({ message, entry, last = false, onReply, onEdit, onOpen }: LineProps) {
+export function Line(props: LineProps) {
+  const { message, entry, filled = false, last = false, onReply, onEdit, onOpen } = props;
   const { place, found } = message ?? {};
   const [open, setOpen] = useState(false);
   const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
@@ -205,7 +250,7 @@ export function Line({ message, entry, last = false, onReply, onEdit, onOpen }: 
     if (!open) onOpen?.(entry.number);
     setOpen(!open);
   };
-  const state = `message entry${excluded ? " excluded" : ""}${found ? " found" : ""}`;
+  const state = `message entry${excluded ? " excluded" : ""}${found ? " found" : ""}${filled ? " filled" : ""}`;
   return (
     <li class={state} data-place={place} tabIndex={-1}>
       <div class="line">

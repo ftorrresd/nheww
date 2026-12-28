@@ -248,12 +248,12 @@ class RecordingConversa(StoredConversa):
         self._card(entry)
         return item_id
 
-    async def ask(self, text, options, *, about=None, show=True, draft=None, **where) -> int:
-        item_id = await super().ask(text, options, about=about, show=show, draft=draft, **where)
+    async def ask(self, text, options, *, about=None, show=True, draft=None, pending=None, told_at=None, **where) -> int:
+        item_id = await super().ask(text, options, about=about, show=show, draft=draft, pending=pending, told_at=told_at, **where)
         await self._record(item_id, kind="question", text=text, **where | {"options": options})
         if about is not None and show:
             self._card(await self.store.get_transaction(about))
-        elif draft is not None:
+        elif draft is not None and pending is None:
             self._card(draft)
         return item_id
 

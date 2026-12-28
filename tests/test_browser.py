@@ -16,7 +16,7 @@ from nheww.conversa import StoredConversa
 from nheww.models import Inbound
 from nheww.web.app import STATIC
 from nheww.web.wire import DevMode
-from tests.helpers import BRUNO, excluded
+from tests.helpers import BRUNO, FakeLLM, excluded, say, use
 from tests.phones import PASSWORD, ServedCasa, write
 
 pytestmark = pytest.mark.browser
@@ -1374,6 +1374,215 @@ async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, sc
     await excluded(casa.store, number, BRUNO)
     await expect(item.get_by_role("button", name="Desfazer a exclusão")).to_be_visible()
     await check("excluded")
+
+
+# --- pending entries ------------------------------------------------------------------------------
+
+PIX = {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix"}
+ASK_WHAT = ("ask_question", {"question": "Foi referente a quê?", "options": ["Diarista", "Jardim"], "entry": PIX})
+CLEANING = use(("record_transaction", PIX | {"description": "Faxina", "category": "Diarista"}))
+
+
+@pytest.fixture
+async def llm(casa) -> FakeLLM:
+    """nheww with a model, which does as it is told here."""
+    casa.llm = FakeLLM()
+    await casa.restart()
+    return casa.llm
+
+
+async def told(casa, llm, words: str = "pix de 150 pra Ronalda", *asks: tuple[str, dict]) -> None:
+    llm.queue(use(*(asks or [ASK_WHAT])))
+    await casa.store.receive(Inbound(2, text=words))
+    await casa.engine.drain()
+
+
+async def test_a_pending_lancamento_is_answered_with_a_tap_and_its_coin_fills(casa, llm, bruno, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    await told(casa, llm)
+    waits = line(page, "Ronalda")
+    await expect(waits.get_by_role("img", name="Falta uma informação")).to_be_visible()
+    await expect(waits).to_contain_text("Ainda não registrado")
+    await expect(waits).to_contain_text("Foi referente a quê?")
+    await expect(waits.get_by_role("group", name="Respostas").get_by_role("button")).to_have_text(["Diarista", "Jardim", "Outra resposta"])
+    await expect(page.get_by_role("log")).to_have_text("Ronalda, R$ 150,00, ainda não registrado. Foi referente a quê?")
+    hollow = "getComputedStyle(document.querySelector('.line .coin')).backgroundColor"
+    assert await page.evaluate(hollow) == "rgba(0, 0, 0, 0)"
+    place = await waits.get_attribute("data-place")
+
+    # While nheww is at work on the answer, the line says who gave it.
+    release = asyncio.Event()
+    turns = [CLEANING, say("-")]
+
+    async def slow(_messages):
+        await release.wait()
+        return turns.pop(0)
+
+    llm.respond = slow
+    await page.evaluate("addEventListener('animationstart', (event) => (window.filled = [...(window.filled ?? []), event.animationName]))")
+    await waits.get_by_role("button", name="Diarista").click()
+    await expect(waits).to_contain_text("Você respondeu: Diarista")
+    await expect(waits.get_by_role("group", name="Respostas")).to_have_count(0)
+    release.set()
+    done = line(page, "Ronalda")
+    await expect(done.get_by_role("button", name="Registrado Ronalda Diarista, Pix R$ 150,00")).to_be_visible()
+    assert await done.get_attribute("data-place") == place and await page.locator("[data-place]").count() == 2
+    await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Ronalda, R$ 150,00, Diarista")
+    await expect(page.locator(".filled")).to_have_count(0)
+    assert await page.evaluate("window.filled.filter((name) => name === 'fill').length") == 1
+    assert await page.evaluate(hollow) == "rgb(53, 212, 154)"
+    # It fills once: not when the conversa is opened again.
+    await page.reload()
+    await expect(line(page, "Ronalda").get_by_role("img", name="Registrado")).to_be_visible()
+    await expect(page.locator(".filled")).to_have_count(0)
+
+
+async def test_with_less_motion_the_coin_is_full_at_once(casa, llm, bruno, new_page):
+    await told(casa, llm)
+    page = await new_page(**PHONE, reduced_motion="reduce")
+    await enter(page)
+    await page.evaluate("addEventListener('animationstart', () => (window.moved = true))")
+    llm.queue(CLEANING, say("-"))
+    await page.get_by_role("button", name="Diarista").click()
+    await expect(page.locator(".filled .coin")).to_have_css("animation-name", "none")
+    await expect(page.locator(".filled")).to_have_count(0)
+    assert await page.evaluate("window.moved") is None
+
+
+async def test_another_answer_is_written_as_a_reply_to_the_line(casa, llm, bruno, new_page):
+    await told(casa, llm)
+    page = await new_page(**COMPUTER)
+    await enter(page)
+    await page.get_by_role("button", name="Outra resposta").click()
+    await expect(field(page)).to_be_focused()
+    await expect(replying(page)).to_contain_text("Ronalda R$ 150,00, ainda não registrado")
+    llm.queue(CLEANING, say("✅ Registrei a faxina, Ana."))
+    await page.keyboard.type("foi a faxina")
+    await page.keyboard.press("Enter")
+    await expect(bubble(page, "✅ Registrei a faxina, Ana.")).to_be_visible()
+    # The quote shows what became of it.
+    await expect(quote(page, "foi a faxina")).to_contain_text("R$ 150,00, Diarista")
+
+
+async def test_a_tap_made_without_a_network_waits_and_goes_when_it_is_back(casa, llm, bruno, new_page):
+    await told(casa, llm)
+    page = await new_page(**PHONE)
+    await enter(page)
+    await page.context.set_offline(True)
+    await expect(page.locator("header").get_by_role("status")).to_have_text("Sem conexão")
+    await page.get_by_role("button", name="Jardim").click()
+    await expect(line(page, "Ronalda")).to_contain_text("Você respondeu: Jardim. Envio quando houver conexão.")
+    await stored(page)
+    assert await page.evaluate("""new Promise((resolve) => {
+        const asked = indexedDB.open("nheww");
+        asked.onsuccess = () => {
+            const count = asked.result.transaction("taps").objectStore("taps").count();
+            count.onsuccess = () => { asked.result.close(); resolve(count.result); };
+        };
+    })""") == 1
+    llm.queue(use(("record_transaction", PIX | {"description": "Jardim", "category": "Jardim"})), say("-"))
+    await page.context.set_offline(False)
+    await expect(line(page, "Ronalda").get_by_role("button", name=re.compile("^Registrado Ronalda Jardim"))).to_be_visible(timeout=10_000)
+
+
+async def test_a_tap_that_was_not_sent_survives_a_reload_and_one_too_late_says_so(casa, llm, bruno, new_page):
+    await told(casa, llm)
+    page = await new_page(**PHONE)
+    await enter(page)
+    await page.route("**/api/conversa/answer", lambda route: route.abort())
+    await page.get_by_role("button", name="Jardim").click()
+    await expect(line(page, "Ronalda")).to_contain_text("Você respondeu: Jardim")
+    await stored(page)
+    # Bruno answers meanwhile. Hers arrives after it.
+    llm.queue(CLEANING, say("-"))
+    await bruno.post("/api/conversa/answer", json={"question": 1, "option": 0})
+    await casa.engine.idle()
+    await page.reload()
+    await expect(line(page, "Ronalda")).to_contain_text("Diarista, Pix")
+    await page.unroute("**/api/conversa/answer")
+    await expect(page.get_by_role("alert")).to_have_text("Bruno já respondeu: Diarista.", timeout=10_000)
+    assert len(await casa.store.find_transactions()) == 1
+
+
+async def test_it_is_answered_with_the_keyboard_and_the_focus_stays_on_it(casa, llm, bruno, new_page):
+    await told(casa, llm)
+    page = await new_page(**COMPUTER)
+    await enter(page)
+    llm.queue(CLEANING, say("-"))
+    await page.get_by_role("button", name="Diarista").focus()
+    await page.keyboard.press("Enter")
+    now = line(page, "Ronalda").get_by_role("button", name=re.compile("^Registrado"))
+    await expect(now).to_be_focused()
+    await page.keyboard.press("Enter")
+    await expect(page.locator("dl")).to_contain_text("Quem pagouBruno")
+
+
+async def test_it_is_given_up_from_its_line(casa, llm, bruno, new_page):
+    await told(casa, llm)
+    page = await new_page(**PHONE)
+    await enter(page)
+    await line(page, "Ronalda").get_by_role("button", expanded=False).click()
+    await expect(page.locator("dl")).to_contain_text("CategoriaFalta informar")
+    await page.get_by_role("button", name="Descartar").click()
+    gone = line(page, "Ronalda")
+    await expect(gone.get_by_role("img", name="Descartado")).to_be_visible()
+    await expect(gone).to_contain_text("Descartado por Ana")
+    await expect(gone.get_by_role("button", name="Diarista")).to_have_count(0)
+    await expect(page.get_by_role("button", name="Descartar")).to_have_count(0)
+    assert await casa.store.find_transactions() == []
+
+
+async def test_any_question_is_answered_with_a_tap(casa, llm, bruno, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    llm.queue(
+        use(("record_transaction", PIX | {"description": "Faxina", "category": "Diarista", "method": "unknown"})),
+        use(("ask_question", {"question": "Foi no Pix?", "options": ["Pix", "Dinheiro"], "transaction_id": 1})), say("-"),
+    )
+    await casa.store.receive(Inbound(2, text="150 pra Ronalda, faxina"))
+    await casa.engine.drain()
+    asked = bubble(page, "Foi no Pix?")
+    llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "pix"})), say("-"))
+    await asked.get_by_role("button", name="Pix", exact=True).click()
+    await expect(asked).to_contain_text("Você respondeu: Pix")
+    await expect(line(page, "Ronalda").first).to_contain_text("Diarista, Pix")
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_pending_lancamentos_are_accessible(casa, llm, bruno, new_page, screen, scheme):
+    salary = {"kind": "income", "amount": 5200, "category": "Salário"}
+    ask_who = ("ask_question", {"question": "Quem fez o pagamento?", "entry": salary})
+    long = ["Mercado e as compras de todos os dias", "Presente de aniversário"]
+    ask_long = ("ask_question", {"question": "Foi referente a quê?", "options": long, "entry": {"counterparty": "Loja com um nome comprido que não acaba"}})
+    await told(casa, llm, "caiu o salário de 5200, fiz o pix da Ronalda e paguei a loja", ask_who, ask_long, ASK_WHAT)
+    coffee = {"kind": "expense", "amount": 8, "counterparty": "Café Aurora"}
+    await told(casa, llm, "café 8", ("ask_question", {"question": "Foi o quê?", "entry": coffee}))
+    await casa.store.discard_at((await casa.store.conversa())[-1]["id"], 2)
+    page = await new_page(**screen, color_scheme=scheme)
+    await enter(page)
+    await expect(page.locator(".pending")).to_have_count(4)
+
+    async def check() -> None:
+        await page.evaluate(AXE.read_text(encoding="utf-8"))
+        found = await page.evaluate("axe.run()")
+        assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == []
+        small = "[...document.querySelectorAll('button, textarea')].filter(e => e.offsetHeight < 44).map(e => e.outerHTML)"
+        assert await page.evaluate(small) == []
+        await page.set_viewport_size({"width": 320, "height": 568})
+        assert await page.evaluate("Math.max(document.documentElement.scrollWidth, document.querySelector('.messages').scrollWidth)") == 320
+        await page.set_viewport_size(screen["viewport"])
+
+    await check()
+    if SHOTS:
+        await page.screenshot(path=f"{SHOTS}/waits-{screen['viewport']['width']}-{scheme}.png")
+    await line(page, "Ronalda").get_by_role("button", expanded=False).click()
+    await page.route("**/api/conversa/answer", lambda route: route.abort())
+    await line(page, "Loja").get_by_role("button", name="Presente").click()
+    await check()
+    if SHOTS:
+        await page.screenshot(path=f"{SHOTS}/open-{screen['viewport']['width']}-{scheme}.png")
 
 
 # --- how it looks ---------------------------------------------------------------------------------

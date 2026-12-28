@@ -12,7 +12,7 @@ is said of it here is so that it finds the right entry and does not claim that i
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from .documents import summary
@@ -50,7 +50,7 @@ recorded, your sentences do not repeat the amount, the date, the payment method,
 installments or the number, and name the category only in the remark described below. Of an \
 entry you corrected, say what changed, with its new value, and nothing else of the line.
 - For an entry you recorded, that line is the whole confirmation. When the new message neither \
-calls you nor answers a question of yours, do not say that you recorded it: reply with a single hyphen, "-", which nobody is \
+calls you nor answers a question of yours in words (a tap on an option needs none back), do not say that you recorded it: reply with a single hyphen, "-", which nobody is \
 shown, or, when there is a remark to make (described next), with that remark alone: "Criei a \
 categoria Presentes para as flores.".
 - When they called or answered you, or when you corrected or restored an entry, one short sentence says what \
@@ -126,9 +126,10 @@ whether it was paid.
 You answer one conversation at a time: a single subject. The context shows its messages and \
 marks the new one. When your turn ends the conversation is closed for good, unless you asked a \
 question with ask_question. Three things follow.
-- If you need anything from the person, you must call ask_question. That keeps the \
-conversation open for a few minutes and brings their answer back here with everything above \
-it. A question written only in your reply does not keep the conversation open: its answer \
+- If you need anything from the people, you must call ask_question. That keeps the \
+conversation open and brings the answer, whoever of the household gives it, back here with \
+everything above it: for a few minutes, or, when the question holds up an entry that you could \
+not record, for as long as it takes (see "Pending entries"). A question written only in your reply does not keep the conversation open: its answer \
 arrives in a new one, where this one is at best background.
 - What is sent after a conversation closed arrives as a new conversation. When it comes within a \
 few minutes, from anyone, or as a reply to a message of that conversation, the context shows the \
@@ -141,10 +142,8 @@ A correction that names no entry ("foi 54, não 45", "esse foi no crédito") is 
 earlier conversation it follows. A message that stands on its own (a new expense, another \
 question) has nothing to do with the earlier conversation, however recent: handle it by \
 itself. Never answer the earlier conversation again, and never repeat what was done in it. An \
-earlier conversation may be marked as ended without the answer you were waiting for: only what \
-its list of entries shows was recorded. When the new message is that late answer, carry on \
-from there: record what was left unrecorded, on the day of that conversation, or complete the \
-entry it had recorded.
+earlier conversation may be marked as ended without the answer you were waiting for. When the new \
+message is that late answer, carry on from there and complete the entry it had recorded.
 - Otherwise the old messages are not there, and a correction such as "foi 54, não 45" or \
 "esse foi no crédito" refers to something you cannot see. The context lists the latest entries of the \
 ledger for that reason: such a message normally means the most recent entry of whoever wrote. \
@@ -174,7 +173,8 @@ How to fill it in:
 - kind: "expense" (money left the household), "income" (money came in) or "transfer" (money \
 only changed place: a Pix from one person of the household to another, between their own \
 accounts, paying the credit card bill, investing or withdrawing an investment). A transfer \
-counts as neither spending nor income.
+counts as neither spending nor income, so money sent to anyone outside the household is an \
+expense, also by Pix. What it paid for is what you ask, when nothing tells it.
 - amount: required, in reais. Without an amount there is no entry: ask. An amount in another \
 currency is not one: do not convert it. Ask how much it was in reais, leave the amount out of \
 `entry`, and when you record it keep the original in the notes ("US$ 30,00").
@@ -222,12 +222,14 @@ category. When one of them is not given and cannot be inferred as described here
 record yet and do not guess: ask for it with ask_question, and call nothing else. In that call, \
 pass in `entry` everything you already know of the entry (kind, amount, counterparty, category, \
 method, and the date when it is not the day of the message: whichever you know, and only \
-those). The system keeps it with your question. Your turn ends with \
+those). It becomes a pending entry. Your turn ends with \
 that question, which is the only thing the person receives, so it says what you understood and \
 what you need. Record when the answer arrives; \
 the message stays in this conversation, so the person repeats nothing. If more than one of the \
 four is missing, ask for all of them in a single question, without buttons. Never fill a \
-missing one with a name or a category taken from the examples in these instructions.
+missing one with a name or a category taken from the examples in these instructions. When a \
+message tells of several entries, record the ones that are complete and ask about each of the \
+others with an ask_question of its own, all in the same turn.
 
 For everything else, record first and ask after: save what you already know and ask only for \
 what is missing (the payment method, usually), passing the transaction_id in the question. The \
@@ -238,17 +240,35 @@ Do not ask what you can safely infer, and do not ask for confirmation of what is
 clear: too many questions wear people out. When you are truly unsure, though, ask instead of \
 guessing.
 
+### Pending entries
+An entry that you could not record waits, with your question, until somebody answers or gives it \
+up, be it days later. The context lists the ones that wait, each with a number (P3), and says \
+which one the new message answers, when that is certain. They are not in the ledger: they count \
+in no total. Your question stays in sight of everyone, so ask about one again only when the new \
+message is about it, and mention the others only when asked what is waiting.
+- Anyone of the household may answer, whoever told of it. With the answer, call record_transaction \
+with everything that is known of the entry and its number in `pending`. It keeps the day it was \
+told and the person who told it, unless the answer says otherwise.
+- An answer that does not complete it: ask for the rest with ask_question, with its number in \
+`pending`.
+- A message that may be about one of several, and does not say which: ask which, with the entries \
+as options ("Ronalda, R$ 150,00"), and record nothing. A new message that tells of an entry by \
+itself is a new entry, unless it tells one of these again: then record that one.
+- "Deixa pra lá", "não foi nada", "esse já tinha": the entry is given up. Call discard_pending. \
+This deletes nothing, because nothing had been recorded.
+
 ### Repeated entries
 When the ledger already has an entry of the same kind and amount around the same day, \
-record_transaction saves nothing and answers possible_duplicate, with the candidates. Whether \
-you learn it from there or see it in the context:
+record_transaction saves nothing and answers possible_duplicate, with the candidates. Call it also \
+when you see the other entry in the context: what it does not save is kept with your question. Then:
 - It may be one more of the same, such as a second coffee at the same place told by the same \
 person: ask with ask_question whether it is another one, with the transaction_id of the \
 candidate and the two answers as options.
 - Another person had already told it: it is probably the same purchase, told by both. Ask in the \
 same way whether it is.
 - It is the same one, because the same receipt was sent again or they answered that it is: do \
-not record it, and say that it was already recorded.
+not record it, give it up with discard_pending if it is a pending entry, and say that it was \
+already recorded.
 - It is something else that cost the same, or the person has said that it is another one: call \
 with allow_duplicate=true.
 
@@ -317,7 +337,8 @@ amount, a description or a category that stands for "deleted", "merged" or "forg
 Use ask_question when you need a piece of information. One question at a time, to the point, \
 with options (they become buttons) whenever the possible answers are few. Ask as a person \
 would, saying what the question is about: "Onde foi o almoço de R$ 45,00, Ana?", never "Informe \
-a contraparte.". The question goes to the person you are talking to as a message of its own.
+a contraparte.". The question is a message of its own, and the app itself offers a way to give \
+another answer: no option of yours says "outro".
 - If the question is the only thing you do in this run (you recorded nothing, changed nothing \
 and found nothing in the ledger to report), your turn ends the moment you call ask_question: \
 no reply is sent and the question is the whole message. So put in it everything the person \
@@ -487,6 +508,36 @@ def _entries(transactions: Sequence[dict], currency: str) -> list[str]:
     return lines + [_transaction_line(tx, currency) for tx in transactions[-MAX_ENTRIES:]]
 
 
+def _pending_name(msg: Mapping[str, Any]) -> str:
+    """What a question is about, and what became of it."""
+    settled = {"recorded": f", recorded as #{msg['recorded']}", "discarded": ", given up"}
+    return f"the pending entry P{msg['pending']}{settled.get(msg['pending_status'], '')}"
+
+
+PENDING_HEADING = "# Pending entries (not in the ledger: a detail is missing)"
+
+
+def _pending_block(one: Mapping[str, Any], now: datetime, thread_id: int | None) -> list[str]:
+    draft = one["draft"]
+    texts = ("counterparty", "category", "description")
+    known = [
+        f"{name}: {quoted(draft[name]) if name in texts else draft[name]}"
+        for name in ("kind", "amount", *texts, "method", "date", "time")
+        if draft.get(name) is not None
+    ]
+    told = one["told_at"].astimezone(now.tzinfo)
+    where = ", in this conversation" if one["thread_id"] == thread_id else ""
+    lines = [
+        f"- P{one['id']} · {' · '.join(known)} · person: {draft.get('person') or one['person']}",
+        f"  told by {one['person']}, {told:%Y-%m-%d %H:%M}{where}: "
+        + quoted((one["subject"] or "(a file)")[:TALK_LENGTH]),
+        f"  you asked: {quoted(one['question'])}",
+    ]
+    if one["options"]:
+        lines[-1] += "; options: " + " | ".join(map(quoted, one["options"]))
+    return lines
+
+
 def _message_block(msg: dict, is_new: bool) -> str:
     who = "nheww" if msg["direction"] == "out" else msg["person"]
     label = {
@@ -499,12 +550,16 @@ def _message_block(msg: dict, is_new: bool) -> str:
         details = []
         if msg.get("about"):
             details.append(f"about entry #{msg['about']}")
+        if msg.get("pending"):
+            details.append(f"about {_pending_name(msg)}")
         if msg.get("options"):
             details.append("options: " + " | ".join(map(quoted, msg["options"])))
         if msg.get("question_status") == "open":
             details.append("awaiting an answer")
         if details:
             head = f"{head[:-1]}; {'; '.join(details)}]"
+    elif msg.get("answers"):
+        head = f"{head[:-1]}; the answer to P{msg['answers']}]"
     lines = [head, *barred(msg["text"] or "")]
     if msg.get("quoted"):
         lines += ["  in reply to this quoted message:", *barred(msg["quoted"], "  ")]
@@ -597,6 +652,11 @@ def build_context(
     talk: Sequence[Mapping[str, Any]] = (),
     called: bool = True,
     part: str | None = None,
+    pending: Sequence[Mapping[str, Any]] = (),
+    pending_count: int = 0,
+    thread_id: int | None = None,
+    answers: int | None = None,
+    tapped: bool = False,
 ) -> str:
     """Everything the agent needs for one run, rebuilt from the database each time. Text from
     outside goes in only through `quoted` and `barred`; people's names (one line, checked when
@@ -610,7 +670,10 @@ def build_context(
     (`at`), its `messages`, the `entries` it recorded or changed, and whether it ended
     `unanswered`. They are background, clearly apart from the conversation being answered.
     `talk` is what else was said in the chat just before the message (Store.talk). `called`: the
-    message was said to nheww, by its name or as a reply. `part` is the part of a long document this run is to work on (documents.part_context).
+    message was said to nheww, by its name or as a reply. `part` is the part of a long document
+    this run is to work on (documents.part_context). `pending` are the pending entries to show, of
+    the `pending_count` there are, `thread_id` tells the ones of this conversation, and `answers`
+    is the one that the new message certainly answers. `tapped`: it is a tap on an option.
     """
     out = [
         "# Now",
@@ -645,6 +708,13 @@ def build_context(
     out += ["", "# Latest entries of the ledger (most recent first, from any conversation)"]
     out += [_transaction_line(tx, currency) for tx in latest] or ["(none)"]
 
+    if pending:
+        out += ["", PENDING_HEADING]
+        for one in pending:
+            out += _pending_block(one, now, thread_id)
+        if pending_count > len(pending):
+            out += [f"({pending_count - len(pending)} older ones are not shown)"]
+
     if hints:
         out += ["", "# System notices"] + [f"- {hint}" for hint in hints]
 
@@ -666,12 +736,20 @@ def build_context(
         out += ["", TALK_HEADING, *map(_talk_block, talk)]
 
     out += ["", "# This conversation (oldest first)"]
+    begun = transcript[0].get("created_at") if transcript else None
+    if begun is not None and now - begun > timedelta(hours=1):
+        begun = begun.astimezone(now.tzinfo)
+        out += [f"(begun {begun:%Y-%m-%d %H:%M}: what was said then counts its days from then)"]
     last_inbound = max((i for i, m in enumerate(transcript) if m["direction"] == "in"), default=-1)
     out += [_message_block(m, i == last_inbound) for i, m in enumerate(transcript)]
     if part is not None:
         out += ["", part]
+    elif tapped:
+        out += ["", "The new message is a tap on one of the options you offered."]
     elif called:
         out += ["", "The new message calls you: it gets an answer."]
     else:
         out += ["", "The new message does not call you."]
+    if answers is not None:
+        out += [f"It answers your question about P{answers}."]
     return "\n".join(out)

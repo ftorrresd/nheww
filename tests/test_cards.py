@@ -321,7 +321,7 @@ async def test_an_entry_that_cannot_be_recorded_yet_is_shown_with_the_question(e
     llm.queue(use(("ask_question", {"question": "Onde foi o almoço, Ana?", "options": ["Sabor Mineiro", "iFood"], "entry": known})))
     await engine.handle(text(10, "paguei 45 no almoço, pix"))
 
-    # The only message: the entry as far as it is known, the question, and until when nheww waits.
+    # The only message: the line of a pending entry, with the question.
     [question] = conversa.items
     # Nothing was said about when, so the day shown is the day of the message, which is the day
     # the entry will get.
@@ -336,17 +336,19 @@ async def test_an_entry_that_cannot_be_recorded_yet_is_shown_with_the_question(e
     assert await store.find_transactions() == [] and conversa.done == []
     assert len(llm.requests) == 1  # the run ended at the question
 
-    # The tap marks the question with its answer, and what was known stays with it.
+    # What is known stays with it, whatever becomes of the question.
+    [waits] = [i for i in await store.conversa() if i["id"] == question["id"]]
+    assert entry_card(waits["pending"]["draft"]) == draft
     lunch = LUNCH | {"description": "Almoço no Sabor Mineiro"}
-    llm.queue(use(("record_transaction", lunch)), say("✅ Registrei o almoço, Ana."))
+    llm.queue(use(("record_transaction", lunch)), say("-"))
     await engine.handle(tap(1, 0))
-    [asked] = [i["question"] for i in await store.conversa() if i["id"] == question["id"]]
-    assert asked["answer"] == "Sabor Mineiro" and entry_card(asked["draft"]) == draft
     # The model, in the run that got the answer, read the conversation without any card in it.
     assert "Onde foi o almoço, Ana?" in llm.last_context
     assert "• " not in llm.last_context and "a informar" not in llm.last_context
-    # And now the entry exists, with its number.
-    assert last_turn(conversa) == ("✅ Registrei o almoço, Ana.", [LUNCH_CARD])
+    # And now the entry exists, with its number, in the place where it was pending.
+    [done] = [i for i in await store.conversa() if i["id"] == question["id"]]
+    assert entry_card(done["entry"]) == LUNCH_CARD and done["pending"] is None
+    assert conversa.items == [question]
 
 
 async def test_a_typed_answer_to_such_a_question_is_routed_with_the_card_in_plain_words(engine, llm, conversa, store, ana):
@@ -355,13 +357,15 @@ async def test_a_typed_answer_to_such_a_question_is_routed_with_the_card_in_plai
     await engine.handle(text(10, "em 30/11 fiz um pix de 150 pra ronalda"))
     assert cards(conversa) == [card("Ronalda", "R$ 150,00", "", "Pix", date="30/11/2026")]
 
-    # A second subject is waiting too, so the router's model is asked: it reads the pending
-    # question with its card as plain text, without markup.
+    # The router's model reads the pending question with its card as plain text, without markup.
     llm.route('{"kind": "answer", "thread": 1}')
     llm.queue(use(("record_transaction", {"kind": "expense", "amount": 150, "description": "Diarista", "category": "Diarista", "method": "pix", "counterparty": "Ronalda"})), say("✅ Registrei o pagamento à Ronalda."))
     await engine.handle(text(11, "ela é a diarista"))
     assert "• Pago a: Ronalda" in llm.routed[-1] and "<b>" not in llm.routed[-1]
-    assert last_turn(conversa) == ("✅ Registrei o pagamento à Ronalda.", [card("Ronalda", "R$ 150,00", "Diarista", "Pix", 1)])
+    # It is of the day he told, though the model did not repeat it.
+    assert conversa.sent[-1]["text"] == "✅ Registrei o pagamento à Ronalda." and conversa.done == []
+    [entry] = await store.find_transactions()
+    assert (entry["category"], entry["date"]) == ("Diarista", "2026-11-30")
 
 
 async def test_a_question_about_an_entry_recorded_earlier_shows_that_entry(engine, llm, conversa, ana):
@@ -403,7 +407,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     thread = await store.create_thread(ana.id)
     toolbox = Toolbox(store, settings, RunState(thread, ana, dt.datetime.now(settings.tz)), [ana])
     schema = next(t["function"]["parameters"] for t in toolbox.schemas if t["function"]["name"] == "ask_question")
-    assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "date", "counterparty", "category", "method"}
+    assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "description", "date", "time", "person", "counterparty", "category", "method"}
     assert schema["required"] == ["question"] and "required" not in schema["properties"]["entry"]
 
     asked = json.loads(await toolbox.call("ask_question", json.dumps({"question": "Onde foi?", "entry": {"kind": "expense", "amount": "45,90"}})))
@@ -413,7 +417,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     # With no day given, the entry is shown with the day of the message it came in.
     assert question.entry == {
         "kind": "expense", "amount": Decimal("45.90"), "date": toolbox.run.input_at.date(),
-        "counterparty": None, "category": None, "method": None, "currency": "BRL",
+        "counterparty": None, "category": None, "method": None, "currency": "BRL", "description": None, "time": None, "person": None,
     }
     assert toolbox.only_asked  # still a run that only asked
     toolbox.run.outbox.clear()
@@ -434,8 +438,7 @@ async def test_the_router_reads_a_pending_question_without_markup(store, llm, an
     thread = await store.create_thread(ana.id)
     await store.add_message(thread_id=thread, direction="in", kind="text", user_id=ana.id, text="paguei 45 no almoço")
     draft = {"kind": "expense", "amount": 45, "category": "Restaurantes", "method": "pix"}
-    await store.add_question(thread, "Onde foi <b>o almoço</b>?", [], user_id=ana.id, draft=draft)
-    await store.wait_on_thread(thread, dt.datetime.now(dt.UTC) + dt.timedelta(minutes=10))
+    await store.add_question(thread, "Onde foi <b>o almoço</b>?", [], user_id=ana.id, draft=draft | {"date": "2026-12-01"})
     llm.route('{"kind": "answer", "thread": 1}')
     await Router(store, llm).route(ana, text(11, "no sabor mineiro"), await said_now(store, ana), dt.datetime.now(dt.UTC))
     assert "• Valor: R$ 45,00" in llm.routed[0] and "Onde foi o almoço?" in llm.routed[0] and "<" not in llm.routed[0]

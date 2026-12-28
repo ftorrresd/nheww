@@ -90,6 +90,12 @@ def fmt_cents(cents: int) -> str:
     return f"{'-' if cents < 0 else ''}{whole},{abs(cents) % 100:02d}"
 
 
+def shortened(text: str, longest: int = 80) -> str:
+    """On one line, and cut when it is long."""
+    line = " ".join(text.split())
+    return line if len(line) <= longest else line[: longest - 1].rstrip() + "…"
+
+
 # --- text from outside, in what the model reads -------------------------------------------------
 
 # Whatever people, their files or the database hold is written in one of these two ways, so that

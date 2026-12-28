@@ -104,7 +104,8 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
       </div>
     );
   }
-  const unsent = async () => Math.max(chat.waiting.length, await kept.countWaiting());
+  const unsent = async () =>
+    Math.max(chat.waiting.length + chat.taps.length, await kept.countWaiting());
   return <Account unsent={unsent} />;
 }
 

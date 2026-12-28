@@ -4,6 +4,7 @@ import type {
   Behind,
   Choices,
   Devices,
+  Discard,
   EntryCorrection,
   EntryDetail,
   Item,
@@ -18,6 +19,7 @@ import type {
   Painel,
   Person,
   Problem,
+  Tap,
   Seen,
   Unfit,
 } from "./api-types";
@@ -101,6 +103,11 @@ export const around = (place: number) =>
   read<Around>(ask("GET", `/api/conversa/around?place=${place}`, undefined, soon()));
 export const write = (sent: NewMessage) =>
   read<Item>(ask("POST", "/api/conversa", sent, soon()));
+
+export const tap = (sent: Tap) =>
+  read<Item>(ask("POST", "/api/conversa/answer", sent, soon()));
+export const discard = (sent: Discard) =>
+  read<Item>(ask("POST", "/api/conversa/discard", sent, soon()));
 
 /** The figures of a period (Period in money.py has how one is written); "" is this month. */
 export const painel = (period: string) =>
