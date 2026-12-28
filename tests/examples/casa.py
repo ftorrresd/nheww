@@ -1,0 +1,184 @@
+"""The way into nheww for an example: the only file that knows how a message reaches it and where
+to look for what came of it. Today that is the engine itself, as in the tests, on a database made
+for the one conversa; with the HTTP interface it will be that."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from nheww.config import Settings
+from nheww.conversa import StoredConversa
+from nheww.db import Database
+from nheww.engine import Engine
+from nheww.llm import LLM
+from nheww.models import Attachment, Inbound
+from nheww.store import Store
+from nheww.text import normalize, to_plain
+from tests.examples.example import Entry, Example, Message
+from tests.helpers import ANA, BRUNO, FakeFiles, let_in
+
+TIMEZONE = "America/Sao_Paulo"
+
+
+@dataclass
+class Seen:
+    """What came of one message."""
+
+    sender: str
+    day: str  # the message's, "2026-03-18"
+    before: dict[int, dict[str, Any]]  # the ledger, by number, the excluded entries too
+    after: dict[int, dict[str, Any]]
+    replies: list[str] = field(default_factory=list)  # plain text, without the program's notices
+    shown: list[dict[str, Any]] = field(default_factory=list)  # entries shown under the reply
+    receipts: list[str] = field(default_factory=list)  # files shown again, by name
+    question: dict[str, Any] | None = None  # text, options, about (an entry's number), draft
+    notes: list[str] = field(default_factory=list)  # new in the memory
+    categories: tuple[set[str], set[str]] = field(default=(set(), set()))  # before, after
+    files: dict[int, str] = field(default_factory=dict)  # attachment -> name of the file
+
+    @property
+    def new(self) -> list[dict[str, Any]]:
+        return [entry for number, entry in self.after.items() if number not in self.before]
+
+
+class Casa:
+    def __init__(self, settings: Settings, store: Store, llm: LLM, clock: list[datetime]) -> None:
+        self.store = store
+        self.tz = settings.tz
+        self.files = FakeFiles()
+        self.engine = Engine(settings, store, llm, StoredConversa(store), self.files)
+        self._clock = clock
+        self._sent = 0
+        self._places: dict[int | str, int] = {}  # what a message can reply to -> its item
+
+    @classmethod
+    @asynccontextmanager
+    async def of(cls, example: Example, settings: Settings, llm: LLM) -> AsyncIterator[Casa]:
+        """A casa of Ana and Bruno, on a database of its own, with what the example says it has."""
+        with TemporaryDirectory(prefix="nheww-example-") as folder:
+            path = Path(folder) / "nheww.db"
+            settings = settings.model_copy(
+                update={
+                    "database": path, "timezone": TIMEZONE, "currency": "BRL", "backup": False,
+                    "thread_minutes": 10, "daily_run_limit": 100_000,
+                }
+            )
+            settings.__dict__.pop("tz", None)  # it is worked out once and copied along
+            clock = [datetime.fromisoformat(example.now).replace(tzinfo=settings.tz)]
+            db = Database(path, TIMEZONE, clock=lambda: clock[0])
+            await db.connect()
+            try:
+                await db.initialize()
+                casa = cls(settings, Store(db), llm, clock)
+                await casa._prepare(example)
+                yield casa
+            finally:
+                await db.close()
+
+    async def _prepare(self, example: Example) -> None:
+        people = {person.name: (await let_in(self.store, person)).id for person in (ANA, BRUNO)}
+        for entry in example.ledger:
+            await self._insert(entry, people)
+        for note in example.memory:
+            await self.store.add_note(note, ANA.id)
+        if example.before is not None:
+            self._places["before"] = await self.store.add_message(
+                kind="text", direction="in", user_id=ANA.id, text=example.before
+            )
+
+    async def _insert(self, entry: Entry, people: Mapping[str, int]) -> None:
+        now = self._clock[0]
+        when = datetime.fromisoformat(f"{entry.date or now.date()} {entry.time or '12:00'}")
+        category, _, _ = await self.store.resolve_category(entry.category, None)
+        person = people[entry.person or ANA.name]
+        saved = await self.store.insert_transaction(
+            kind=entry.kind, amount=entry.amount, currency="BRL",
+            occurred_at=when.replace(tzinfo=self.tz), input_at=when.replace(tzinfo=self.tz),
+            description=entry.description or entry.counterparty, counterparty=entry.counterparty,
+            method=entry.method, user_id=person, category_id=category,
+            installments=entry.installments, notes=entry.notes, created_by=person,
+        )
+        self._places[saved["id"]] = await self.store.add_message(
+            kind="entry", transaction_id=saved["id"], done="registrado", user_id=person
+        )
+        if entry.deleted:
+            await self.store.set_transaction_status(saved["id"], "void")
+
+    async def send(self, message: Message) -> Seen:
+        """One message, `later` than the one before it, and what came of it."""
+        if self._sent:
+            self._clock[0] += timedelta(minutes=message.later)
+        elif message.later != 1:
+            raise ValueError("the first message comes at the time the example begins")
+        self._sent += 1
+        await self.engine.sweep()
+        before, notes, categories, last = await self._state()
+        await self.engine.handle(await self._inbound(message))
+        after, all_notes, all_categories, _ = await self._state()
+        seen = Seen(
+            sender=message.sender.name,
+            day=f"{self._clock[0]:%Y-%m-%d}",
+            before=before,
+            after=after,
+            notes=all_notes[len(notes) :],
+            categories=(categories, all_categories),
+        )
+        for item in await self.store.conversa(last):
+            if item["id"] > last and item["direction"] == "out":
+                await self._look(item, seen)
+        for entry in seen.after.values():
+            if entry["receipt"] and (kept := await self.store.get_attachment(entry["receipt"])):
+                seen.files[entry["receipt"]] = kept["file"]
+        return seen
+
+    async def _look(self, item: dict[str, Any], seen: Seen) -> None:
+        if item["kind"] == "text":
+            seen.replies.append(to_plain(item["text"]))
+        elif item["kind"] == "entry":
+            seen.shown.append(item["entry"])
+            self._places[item["entry"]["id"]] = item["id"]
+        elif item["kind"] == "file":
+            seen.receipts += [file["file"] for file in item["files"]]
+        elif item["kind"] == "question":
+            asked = await self.store.get_question(item["question"]["id"])
+            seen.question = {
+                "text": to_plain(item["text"]), "options": asked["options"],
+                "about": asked["transaction_id"], "draft": asked["draft"],
+            }
+        if item["kind"] in ("text", "question"):
+            self._places["last"] = item["id"]
+
+    async def _state(self) -> tuple[dict[int, dict], list[str], set[str], int]:
+        entries = await self.store.find_transactions(include_void=True, limit=100_000)
+        conversa = await self.store.conversa()
+        return (
+            {entry["id"]: entry for entry in sorted(entries, key=lambda entry: entry["id"])},
+            [note["text"] for note in await self.store.list_notes()],
+            {category["name"] for category in await self.store.list_categories()},
+            max((item["changed"] for item in conversa), default=0),
+        )
+
+    async def _inbound(self, message: Message) -> Inbound:
+        sent = {"user_id": message.sender.id, "sent_at": self._clock[0]}
+        if message.tap:
+            for question in await self.store.open_questions():
+                for number, option in enumerate(question["options"]):
+                    if question["user_id"] == message.sender.id and normalize(
+                        message.text
+                    ) in normalize(option):
+                        return Inbound(**sent, button=(question["id"], number))
+        attachments = []
+        for file in message.files:
+            self.files[file.name] = file.data
+            attachments.append(Attachment(file.kind, file.name))
+        reply_to = None if message.reply_to is None else self._places[message.reply_to]
+        return Inbound(
+            **sent, key=str(self._sent), text=message.text, attachments=attachments,
+            reply_to=reply_to,
+        )

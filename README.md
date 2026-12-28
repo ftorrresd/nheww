@@ -166,6 +166,19 @@ make test          # runs the test suite (no keys needed; each test makes its ow
 make test-docker   # the same, entirely inside Docker
 ```
 
+How well nheww follows its instructions is tried apart from the tests, on the real model, with about
+sixty short invented conversas (`tests/examples/cases.py`), each with what should come of it. This
+needs the key in `.env` and spends credits (an estimated US$0.30 for the whole set):
+
+```sh
+make examples                                          # all of them, once
+uv run python -m tests.examples where-is-missing       # one, with what was said
+uv run python -m tests.examples --times 3 --against    # three times each, against the last result
+```
+
+It says which ones held, and shows the others: what was expected, what happened, and the reply. Each
+result is kept in `data/examples/`; `--help` has the rest.
+
 To run it you need a DeepSeek API key (<https://platform.deepseek.com>):
 
 ```sh
@@ -370,4 +383,5 @@ src/nheww/
   scheduler.py   expiry, credit          migrations/  the database schema, step by step
                  retries, backup
 tests/           unit tests, database tests, a conversa that records, and a fake DeepSeek
+  examples/      conversas for the real model, with what should come of each (`make examples`)
 ```

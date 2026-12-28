@@ -28,7 +28,7 @@ import asyncio
 import html
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from .agent import run_agent
@@ -252,7 +252,7 @@ class Engine:
     async def sweep(self) -> None:
         """Forget the threads nobody came back to in time. Their questions can no longer be
         answered, and the conversa says which subject was closed and why."""
-        for gone in await self.store.expire_threads(datetime.now(UTC)):
+        for gone in await self.store.expire_threads(self.store.db.clock()):
             text = thread_expired(
                 gone["thread_id"],
                 self._clock(gone["until"]),
@@ -509,7 +509,7 @@ class Engine:
     ) -> None:
         """One run on one part of a document. It only acts on the ledger: nothing is said."""
         users = await self.store.people()
-        moment = (ev.sent_at or datetime.now(UTC)).astimezone(self.settings.tz)
+        moment = (ev.sent_at or self.store.db.clock()).astimezone(self.settings.tz)
         toolbox = Toolbox(
             self.store,
             self.settings,
@@ -596,7 +596,7 @@ class Engine:
         for and nothing was saved (the caller keeps the event for later). `message_id` is the
         message being answered: what its PDFs came to goes into the reply, whatever the model
         writes."""
-        now = datetime.now(self.settings.tz)
+        now = self.store.db.clock().astimezone(self.settings.tz)
         users = await self.store.people()
         about_pdfs, pdf_entries, in_parts = await self._outcome(message_id)
         # A long document that was worked through is answered for, whatever its runs added up to.
@@ -695,7 +695,7 @@ class Engine:
             toolbox.calls,
             result.prompt_tokens,
             result.completion_tokens,
-            (datetime.now(self.settings.tz) - now).total_seconds(),
+            (self.store.db.clock() - now).total_seconds(),
         )
         entries = [entry for entry in pdf_entries if entry["id"] not in run.entries]
         entries += run.entries.values()
@@ -729,7 +729,8 @@ class Engine:
 
     async def _over_the_limit(self) -> bool:
         """Were all the runs of the day used up?"""
-        midnight = datetime.now(self.settings.tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        now = self.store.db.clock().astimezone(self.settings.tz)
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         return await self.store.runs_since(midnight) >= self.settings.daily_run_limit
 
     async def _after_failure(
@@ -767,7 +768,7 @@ class Engine:
 
     def _deadline(self) -> datetime:
         """Until when a thread waits for its person, if it starts waiting now."""
-        return datetime.now(UTC) + timedelta(minutes=self.settings.thread_minutes)
+        return self.store.db.clock() + timedelta(minutes=self.settings.thread_minutes)
 
     def _clock(self, moment: datetime) -> str:
         """A deadline as the person reads it: "21:40", on the household's clock."""

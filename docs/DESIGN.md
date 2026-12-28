@@ -954,6 +954,31 @@ prompt, and the confirmations the model writes are shorter.
 
 ## 7. What has been verified, and what has not
 
+### The examples
+
+The automated tests script the model, so they show what the program does with an answer and nothing
+about how good the answers are. That is what the examples are for: short invented conversas, each
+message with what should come of it (`tests/examples/`; `make examples` runs them).
+
+- **What is checked is the outcome:** the ledger before and after, the question and what it shows,
+  whether there was a reply, the figures in it. Whatever happens without being expected is a failure
+  too. Wording is not checked, but the rules of tone a program can check are, on every reply:
+  Portuguese, the status marks, no exclamation marks or slang, no question outside `ask_question`,
+  and nothing that the entry shown under it already says.
+- **They go the way a message goes**, through the queue and the engine, each in a casa of its own
+  with a fixed clock (`Database(clock=...)`, which everything that asks for the time reads).
+  `casa.py` is the only file that knows that way; the HTTP interface will replace it.
+- **Reading files is left out.** A photo or a voice note is given as the text the reading step would
+  have made of it, so they say nothing about how well DeepSeek reads or hears. PDFs are real.
+- **The answers vary**, so an example can be run several times, and the result says how many times
+  it held. Results are kept in `data/examples/` and can be compared. An example that is known not
+  to hold is marked with the ticket that will see to it, and listed apart.
+- They spend credits, so they never run with the tests. The run stops when the credits end or the
+  key is refused, and the key is never written out.
+
+They replace the tests that looked for sentences in the instructions and the tool descriptions.
+Those said nothing about how nheww behaves, and got in the way of improving the text.
+
 Verified here, with the automated tests and manual runs:
 
 - Money parsing and formatting, categories, duplicates, soft delete, search (a real SQLite
@@ -1170,8 +1195,8 @@ Verified here, with the automated tests and manual runs:
 Not verified:
 
 - **The one conversa with the real model.** The prompt now says that everyone shares one chat, that
-  a reply can bring another person's subject, and that nheww cannot exclude yet. It has met only
-  the scripted model.
+  a reply can bring another person's subject, and that nheww cannot exclude yet. There are examples
+  for each, which have not been run on the real model yet.
 - **How many questions real use produces.** Asking before recording was checked on an empty
   ledger, where it is at its worst: four of the first eight entries needed a question. How
   quickly that falls as the ledger fills, and whether people answer or let the thread expire
@@ -1195,8 +1220,7 @@ Not verified:
 - **How well the prompt holds up in real use.** A handful of messages show that it works, not
   how well: ambiguous messages, corrections of older entries without their number, real
   receipts and photos of paper ones. Expect to adjust `prompts.py` after the first real
-  conversations. That the model answers a request for a chart with figures in text, as the
-  prompt now asks, has not been tried against the real model.
+  conversations, and to add an example for each thing that goes wrong.
 - **DeepSeek speech-to-text.** The endpoint follows DeepSeek's documentation but no voice note
   has been sent to it.
 - **How well it hears Brazilian Portuguese.** No published measurement

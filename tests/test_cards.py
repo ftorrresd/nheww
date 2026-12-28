@@ -21,7 +21,6 @@ from decimal import Decimal
 
 from nheww.engine import MSG_EMPTY, MSG_ERROR
 from nheww.models import Inbound, OutQuestion
-from nheww.prompts import SYSTEM_PROMPT
 from nheww.router import Router
 from nheww.text import entry_card, to_plain
 from nheww.tools import RunState, Toolbox
@@ -132,8 +131,6 @@ async def test_a_recorded_entry_is_shown_under_what_the_model_said(engine, llm, 
     # What is kept is a reference: the entry is read from the ledger, as it is now.
     await store.update_transaction(1, {"amount": Decimal("54")})
     assert [i["entry"]["amount"] for i in await store.conversa() if i["kind"] == "entry"] == ["54.00"]
-    # The model is told, with the saved entry, that people are shown it.
-    assert "Do not write those values or the number again" in llm.tool_results()[0]["shown"]
 
 
 async def test_the_card_is_there_whatever_the_model_writes(engine, llm, conversa, ana):
@@ -410,7 +407,6 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     schema = next(t["function"]["parameters"] for t in toolbox.schemas if t["function"]["name"] == "ask_question")
     assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "date", "counterparty", "category", "method"}
     assert schema["required"] == ["question"] and "required" not in schema["properties"]["entry"]
-    assert "cannot record yet" in schema["properties"]["entry"]["description"]
 
     asked = json.loads(await toolbox.call("ask_question", json.dumps({"question": "Onde foi?", "entry": {"kind": "expense", "amount": "45,90"}})))
     assert asked["ok"] is True
@@ -430,15 +426,6 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     toolbox.run.outbox.clear()
     refused = json.loads(await toolbox.call("ask_question", json.dumps({"question": "Onde foi?", "entry": {"valor": 45}})))
     assert refused["ok"] is False and toolbox.run.outbox == []
-
-
-def test_the_model_is_told_that_the_list_is_not_its_to_write():
-    assert "shown in the chat by the system itself, as a fixed list" in SYSTEM_PROMPT
-    assert "You never write that list" in SYSTEM_PROMPT
-    assert "no amount, no date, no category, no payment method, no number" in SYSTEM_PROMPT
-    assert "pass in `entry` everything you already know of the entry" in SYSTEM_PROMPT
-    # The old instruction to write the number and the values in the sentence is gone.
-    assert "(#31)" not in SYSTEM_PROMPT and "R$ 45,00 no Pix, em Restaurantes" not in SYSTEM_PROMPT
 
 
 async def test_the_router_reads_a_pending_question_without_markup(store, llm, ana):
