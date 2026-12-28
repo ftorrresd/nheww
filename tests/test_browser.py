@@ -15,6 +15,7 @@ from nheww.conversa import StoredConversa
 from nheww.models import Inbound
 from nheww.web.app import STATIC
 from nheww.web.wire import DevMode
+from tests.helpers import excluded
 from tests.phones import PASSWORD, ServedCasa, write
 
 pytestmark = pytest.mark.browser
@@ -1067,7 +1068,7 @@ async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
     await casa.store.update_transaction(number, {"amount": 54, "method": "credit_card", "installments": 3})
     await expect(line(page, "Sabor Mineiro").locator(".amount")).to_contain_text("54,00")
     await expect(page.locator("dl")).to_contain_text("Crédito em 3x")
-    await casa.store.set_transaction_status(number, "void")
+    await excluded(casa.store, number)
     await expect(page.get_by_role("img", name="Excluído")).to_be_visible()
     await line(page, "Sabor Mineiro").get_by_role("button", expanded=True).click()
     await expect(page.locator("dl")).to_have_count(0)
@@ -1116,7 +1117,7 @@ async def test_lancamentos_are_accessible(casa, bruno, new_page, screen, scheme)
     await recorded(casa, 2, kind="income", amount=5200, counterparty="Horizonte Azul", category="Salário", method="ted")
     await recorded(casa, 2, kind="transfer", amount="1890.35", counterparty="Fatura do cartão Lua Azul com um nome comprido", category="Cartão", method="direct_debit")
     gone = await recorded(casa, counterparty="Café Aurora", amount=8, category="Lanches", done="alterado")
-    await casa.store.set_transaction_status(gone, "void")
+    await excluded(casa.store, gone)
     page = await new_page(**screen, color_scheme=scheme)
     await enter(page)
     await line(page, "Sabor Mineiro").get_by_role("button", expanded=False).click()

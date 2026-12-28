@@ -6,6 +6,7 @@ import pytest
 
 from nheww.models import Attachment, Inbound, OutQuestion
 from nheww.tools import RunState, Toolbox
+from tests.helpers import excluded
 
 
 @pytest.fixture
@@ -25,7 +26,7 @@ BASE = {"kind": "expense", "amount": 100, "date": "2026-12-01", "description": "
 
 def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     tools = {t["function"]["name"]: t["function"] for t in toolbox.schemas}
-    assert len(tools) == 10
+    assert len(tools) == 11
     record = tools["record_transaction"]["parameters"]
     # The four things an entry cannot exist without, and what it is called.
     assert record["required"] == ["kind", "amount", "description", "counterparty", "category"]
@@ -165,7 +166,7 @@ async def test_update_and_restore_change_the_ledger_at_once(toolbox, store):
     assert (later["date"], later["time"], later["input_at"]) == ("2026-11-30", "20:15", "2026-12-02 15:30")
 
     # Bringing an excluded entry back destroys nothing, so it is done at once.
-    await store.set_transaction_status(1, "void")
+    await excluded(store, 1)
     assert (await call(toolbox, "restore_transaction", transaction_id=1))["transaction"]["status"] == "confirmed"
     restored = toolbox.run.changes[-1]
     assert restored.line == "Lançamento #1 restaurado: Farmácia (Drogasil) — R$ 120,50, Farmácia"
@@ -174,7 +175,7 @@ async def test_update_and_restore_change_the_ledger_at_once(toolbox, store):
 
 async def test_a_correction_to_an_excluded_entry_changes_nothing_until_it_is_restored(toolbox, store):
     await call(toolbox, "record_transaction", **BASE)
-    excluded = await store.set_transaction_status(1, "void")
+    gone = await excluded(store, 1)
     changes = list(toolbox.run.changes)
 
     correction = {"transaction_id": 1, "amount": 54, "category": "Remédios", "counterparty": "Pague Menos"}
@@ -184,7 +185,7 @@ async def test_a_correction_to_an_excluded_entry_changes_nothing_until_it_is_res
     assert "Entry #1 is deleted" in refused["error"] and "Nothing was changed" in refused["error"]
     assert "offer to restore it" in refused["error"]
     # Not the entry, nor a category made for it; and nobody is told of a change.
-    assert await store.get_transaction(1) == excluded
+    assert await store.get_transaction(1) == gone
     assert [c["name"] for c in await store.list_categories()] == ["Saúde"]
     assert toolbox.run.changes == changes
 

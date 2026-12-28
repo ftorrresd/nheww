@@ -9,7 +9,7 @@ from nheww import engine
 
 def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
     fixed = [getattr(engine, name) for name in dir(engine) if name.startswith("MSG_")]
-    assert len(fixed) == 10
+    assert len(fixed) == 11
     # The ones that are built: the notices about a thread.
     built = [engine.thread_expired("21:40"), engine.thread_expired("21:40", recorded=False)]
     slang = re.compile(r"\b(oi|opa|valeu|fechou|beleza|show|pra|tá|tenta|manda)\b", re.IGNORECASE)

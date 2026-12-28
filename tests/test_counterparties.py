@@ -19,7 +19,7 @@ from nheww.models import Attachment, Inbound, User
 from nheww.prompts import build_context, said_by_people
 from nheww.store import StoreError
 from nheww.tools import RunState, Toolbox
-from tests.helpers import ANA, say, use
+from tests.helpers import ANA, excluded, say, use
 
 HEADING = "# Known counterparties (name | entries so far | what they were: kind in category, with how many)"
 
@@ -122,15 +122,15 @@ async def test_deleted_entries_are_not_part_of_the_history(store):
     kept = await entry(store, "iFood", "Restaurantes")
     wrong = await entry(store, "iFood", "Mercado", day=2)
     only = await entry(store, "Ronalda", "Diarista", day=3)
-    await store.set_transaction_status(wrong["id"], "void")
-    await store.set_transaction_status(only["id"], "void")
+    await excluded(store, wrong["id"])
+    await excluded(store, only["id"])
     # iFood is what its remaining entry was; Ronalda, with no entry left, is not listed at all,
     # not even when the message names her.
     assert await store.counterparty_habits("paguei a Ronalda") == [
         {"name": "iFood", "entries": 1, "uses": [{"kind": "expense", "category": "Restaurantes", "entries": 1}]},
     ]
     # A restored entry counts again, and so does a correction of the category.
-    await store.set_transaction_status(only["id"], "confirmed")
+    await store.restore_transaction(only["id"])
     category = (await store.resolve_category("Delivery", None))[0]
     await store.update_transaction(kept["id"], {"category_id": category})
     assert [(h["name"], h["uses"][0]["category"]) for h in await store.counterparty_habits()] == [("Ronalda", "Diarista"), ("iFood", "Delivery")]

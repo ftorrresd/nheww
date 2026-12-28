@@ -22,7 +22,7 @@ from nheww.router import names_nheww
 from nheww.store import Store
 from nheww.text import normalize, to_plain
 from tests.examples.example import Entry, Example, Message
-from tests.helpers import ANA, BRUNO, FakeFiles, let_in
+from tests.helpers import ANA, BRUNO, FakeFiles, excluded, let_in
 
 TIMEZONE = "America/Sao_Paulo"
 
@@ -111,7 +111,7 @@ class Casa:
             kind="entry", transaction_id=saved["id"], done="registrado", user_id=person
         )
         if entry.deleted:
-            await self.store.set_transaction_status(saved["id"], "void")
+            await excluded(self.store, saved["id"])
 
     async def send(self, message: Message) -> Seen:
         """One message, `later` than the one before it, and what came of it."""
