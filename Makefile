@@ -80,8 +80,10 @@ need-server:
 	@test -n "$(SERVER)" || { echo "Usage: make $(MAKECMDGOALS) SERVER=user@your-server"; exit 1; }
 	@test -f .env.prod || { echo "Create .env.prod first (see .env.example)"; exit 1; }
 
-deploy: need-server ## Build on the server and (re)start nheww
-	$(REMOTE) up -d --build --remove-orphans
+deploy: need-server ## Build on the server, start the new version and wait until it works
+	$(REMOTE) build --pull
+	$(REMOTE) up -d --remove-orphans --wait --wait-timeout 180
+	DOCKER_HOST=ssh://$(SERVER) docker image prune -f --filter label=nheww
 	$(REMOTE) ps
 
 prod-status: need-server ## Show what is running on the server

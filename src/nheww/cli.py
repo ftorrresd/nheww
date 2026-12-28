@@ -11,10 +11,10 @@ import signal
 import sys
 from contextlib import suppress
 from datetime import datetime
-from pathlib import Path
 
 from pydantic import ValidationError
 
+from . import health
 from .config import Settings
 from .db import Database, InUse, MigrationFailed, SchemaMismatch, backup_now
 from .identity import Identity, UnusablePassword
@@ -22,7 +22,6 @@ from .store import Store, StoreError
 
 log = logging.getLogger("nheww")
 
-HEARTBEAT = Path("/tmp/nheww.alive")  # noqa: S108 - read by the container healthcheck
 STOP_GRACE = 15.0  # seconds that work in progress has to finish; compose kills after 20
 
 
@@ -33,12 +32,6 @@ def _require(settings: Settings, *fields: str) -> None:
     ]
     if missing:
         sys.exit(f"Missing configuration: {', '.join(missing)}. See .env.example.")
-
-
-async def _heartbeat() -> None:
-    while True:
-        HEARTBEAT.touch()
-        await asyncio.sleep(30)
 
 
 async def _stop(tasks: list[asyncio.Task]) -> None:
@@ -150,15 +143,22 @@ async def _run(settings: Settings) -> None:
     db, _ = await _database(settings)
     store, llm = Store(db), DeepSeek(settings)
     engine = Engine(settings, store, llm, StoredConversa(store), NoFiles())
+    scheduler = Scheduler(settings, store, engine)
+
+    async def scheduler_stopped() -> bool:
+        return scheduler.stopped()
+
+    port = listening.getsockname()[1]
+    parts = {"the queue": engine.stopped, "the scheduler": scheduler_stopped}
     background = [
-        asyncio.create_task(_heartbeat()),
-        asyncio.create_task(Scheduler(settings, store, engine).run()),
+        asyncio.create_task(health.beat(port, parts)),
+        asyncio.create_task(scheduler.run()),
     ]
     queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop
     web = WebServer(create_app(Identity(store), trusted_proxies=settings.trusted_proxies))
     serving = asyncio.create_task(web.serve(listening))
     serving.add_done_callback(lambda _: stop.set())  # without it nobody can reach nheww
-    log.info("nheww is running on http://localhost:%d", listening.getsockname()[1])
+    log.info("nheww is running on http://localhost:%d", port)
     try:
         await stop.wait()
         log.info("stopping")

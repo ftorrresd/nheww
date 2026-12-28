@@ -108,8 +108,7 @@ async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, an
     )
     # There is no way in yet: the message was queued before the program started.
     await store.receive(Inbound(ana.id, key="10", text="paguei 45 no almoço, pix"))
-    env = environment(deepseek, db.path, NHEWW_DAILY_SUMMARY="às 10h")
-    started = time.time()
+    env = environment(deepseek, db.path, NHEWW_DAILY_SUMMARY="às 10h", TMPDIR=str(tmp_path))
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "nheww", "run", env=env, cwd=tmp_path, stderr=asyncio.subprocess.PIPE,
     )
@@ -147,7 +146,8 @@ async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, an
 
     assert "nheww is running" in log and "stopping" in log
     assert "sk-smoke" not in log and "Traceback" not in log
-    assert Path("/tmp/nheww.alive").stat().st_mtime >= started - 1  # the healthcheck's heartbeat
+    alive = json.loads((tmp_path / "nheww.alive").read_text())  # what the health check reads
+    assert alive["pid"] == process.pid and alive["stopped"] == []
 
 
 async def test_the_process_runs_with_nothing_to_do_gives_up_old_questions_and_stops(db, store, ana, deepseek, tmp_path):

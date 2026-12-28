@@ -38,6 +38,7 @@ CMD ["sh", "-c", "ruff check src tests && pytest -q -m 'not browser'"]
 
 # ---- runtime: only Python and the virtualenv, as an unprivileged user ----------------------
 FROM python:3.12-slim AS runtime
+LABEL nheww=runtime
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin nheww \
     && mkdir /data && chown 10001:10001 /data
 # The database lives here: a volume in production, ./data locally. A new named volume takes
@@ -51,8 +52,18 @@ ENV NHEWW_DATABASE=/data/nheww.db \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 USER 10001
-# nheww touches /tmp/nheww.alive every 30 s while its event loop is running.
-HEALTHCHECK --interval=60s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/nheww.alive') > 120)"]
+# Asks every part of nheww whether it works. compose.prod.yaml also has it restart nheww.
+HEALTHCHECK --interval=30s --timeout=15s --start-period=60s --retries=3 \
+    CMD ["python", "-m", "nheww.health"]
 ENTRYPOINT ["nheww"]
 CMD ["run"]
+
+# ---- proxy: Caddy with our Caddyfile, as an unprivileged user --------------------------------
+FROM caddy:2.11-alpine AS proxy
+LABEL nheww=proxy
+# The program may not carry a privilege of its own where none can be gained (no-new-privileges).
+# Docker lets anyone inside a container open ports 80 and 443.
+RUN setcap -r /usr/bin/caddy \
+    && mkdir -p /data /config && chown 10002:10002 /data /config
+COPY Caddyfile /etc/caddy/Caddyfile
+USER 10002
