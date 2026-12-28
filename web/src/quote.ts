@@ -48,8 +48,13 @@ export function withFiles(text: string, files: Pick<File, "kind" | "name" | "era
   return [list.format(what.filter(Boolean)), text].filter(Boolean).join(": ");
 }
 
-function amountAndCategory({ amount, category, excluded }: Entry): string {
-  return [`R$ ${amount}`, category, excluded && "excluído"].filter(Boolean).join(", ");
+/** An estorno is told from a purchase by its word. */
+export const amountOf = ({ kind, amount }: Pick<Entry | Pending, "kind" | "amount">): string =>
+  `R$ ${amount}${kind === "refund" ? " de estorno" : ""}`;
+
+function amountAndCategory(entry: Entry): string {
+  const { category, excluded } = entry;
+  return [amountOf(entry), category, excluded && "excluído"].filter(Boolean).join(", ");
 }
 
 /** What a pending lançamento is called with what is known of it. */
@@ -57,9 +62,9 @@ export function titleOf({ counterparty, description, category }: Pending): strin
   return counterparty ?? description ?? category ?? "Lançamento";
 }
 
-function amountAndState({ amount, discarded_by }: Pending): string {
-  const state = discarded_by ? "descartado" : "ainda não registrado";
-  return [amount && `R$ ${amount}`, state].filter(Boolean).join(", ");
+function amountAndState(pending: Pending): string {
+  const state = pending.discarded_by ? "descartado" : "ainda não registrado";
+  return [pending.amount && amountOf(pending), state].filter(Boolean).join(", ");
 }
 
 /** What a screen reader says of an item that arrives, of a pending lançamento that is settled, and

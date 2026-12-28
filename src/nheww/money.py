@@ -5,6 +5,9 @@ here, so they cannot disagree. What a lançamento counts for is decided in db.py
 RECEIVED), which the queries the model writes use as well. A new kind of lançamento changes those
 three lines, and every figure follows.
 
+An estorno is spending taken back, so what was spent in a period, on a categoria, by a person or with a
+method can be less than nothing. The figures give it as it is, and whoever shows them says it in words.
+
 Amounts are whole cents from the table to the text that is shown. A period is made of days, and
 the day of a lançamento is already the casa's: only what day it is today needs the time zone.
 
@@ -138,7 +141,8 @@ class Part:
 
 @dataclass(frozen=True)
 class Figures:
-    """In cents. Each of the three lists of parts adds up to `spending`, largest first."""
+    """In cents. Each of the three lists of parts adds up to `spending`, largest first; the ones that
+    got back more than was spent are below zero, and last."""
 
     income: int
     spending: int

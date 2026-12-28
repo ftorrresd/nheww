@@ -1069,11 +1069,25 @@ class Store:
         )
 
     async def months_over(
-        self, tx_id: int, *, day: date | None = None, installments: int | None = 0
+        self,
+        tx_id: int,
+        *,
+        day: date | None = None,
+        installments: int | None = 0,
+        each: Decimal | None = None,
     ) -> list[str]:
         """The months before this one ("2026-08") whose figures a correction of a whole purchase
-        changes: where its parcelas are, and where these two would put them."""
+        changes: where its parcelas are, and where the day and the number of them would put them. When
+        the last ones are taken off and the others go on costing what they did (`each`), only where those
+        were: a shop that took a purchase back does not charge the rest of it."""
         rows = self._corrected(tx_id, True)
+        stay = rows[: installments or 0]
+        if (
+            0 < len(stay) < len(rows)
+            and day is None
+            and all(row["amount_cents"] == _cents(each or 0) for row in stay)
+        ):
+            rows, installments = rows[len(stay) :], 0
         days = {row["occurred_on"] for row in rows}
         count = (installments or 1) if installments != 0 else len(rows)
         if rows and (day is not None or count != len(rows)):

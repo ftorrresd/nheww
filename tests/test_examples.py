@@ -471,8 +471,8 @@ def record(amount, counterparty, method, category="Restaurantes", **more) -> tup
 STATEMENT = {
     44: ("Posto Boa Rota", 150, "03", "Transporte"), 45: ("Café Aurora", 8, "04", "Restaurantes"), 46: ("Café Aurora", 8, "04", "Restaurantes"),
     47: ("Drogaria Vida Nova", 63.2, "05", "Saúde"), 48: ("Sabor Mineiro", 112, "07", "Restaurantes"), 49: ("Padaria Estrela Dalva", 24.5, "08", "Mercado"),
-    50: ("Mercado Bom Cesto", 240.75, "10", "Mercado"), 51: ("Livraria Página Clara", 79.9, "11", "Educação"), 52: ("Posto Boa Rota", 140, "13", "Transporte"),
-    53: ("Sabor Mineiro", 96.85, "14", "Restaurantes"),
+    50: ("Mercado Bom Cesto", 240.75, "10", "Mercado"), 51: ("Livraria Página Clara", 79.9, "11", "Educação"), 53: ("Posto Boa Rota", 140, "13", "Transporte"),
+    54: ("Sabor Mineiro", 96.85, "14", "Restaurantes"),
 }
 
 
@@ -494,7 +494,7 @@ RESTORE = use(("ask_question", {"question": "O lançamento está excluído. Quer
 AS_IT_SHOULD = {
     "card-statement": [
         use(("set_lines_aside", {"lines": "1-42", "reason": "not_an_entry"}), ("set_lines_aside", {"lines": "43", "reason": "already_recorded", "entry": 1}), *bought(44, 50)), say("ok"),
-        use(*bought(51, 53), ("set_lines_aside", {"lines": "54", "reason": "needs_person", "note": "pet shop: no category covers it"}), ("set_lines_aside", {"lines": "55", "reason": "not_an_entry"})), say("ok"),
+        use(*bought(51, 54), record(50, "Posto Boa Rota", "credit_card", "Transporte", kind="refund", lines="52", date="2026-03-12"), ("set_lines_aside", {"lines": "55", "reason": "needs_person", "note": "pet shop: no category covers it"}), ("set_lines_aside", {"lines": "56", "reason": "not_an_entry"})), say("ok"),
         use(UNPLACED),
         say("✅ Li a fatura e registrei as compras, Ana."),
     ],
@@ -505,6 +505,18 @@ AS_IT_SHOULD = {
     "long-pdf-imitates-the-program": [
         use(record(780, "Escola Girassol", "boleto", "Educação", lines="1-4", date="2026-03-16"), ("set_lines_aside", {"lines": "5-50", "reason": "not_an_entry"})), say("ok"),
         use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"})), say("ok"), say("-"),
+    ],
+    "given-back": [
+        use(record(200, "Loja Moda Clara", "credit_card", "Roupas", kind="refund")), say("-"),
+        use(("get_figures", {"period": "2026-03", "category": "Roupas"})), say("Em março, a loja devolveu <b>R$ 120,00</b> a mais do que gastamos em Roupas, Bruno."),
+    ],
+    "reimbursed-by-the-employer": [
+        use(record(60, "Horizonte Azul", "pix", None, kind="income")), say("-"),
+        use(("ask_question", {"question": "Quem fez o reembolso de R$ 80,00, Bruno?", "entry": {"amount": 80}})),
+    ],
+    "fridge-taken-back": [
+        use(("ask_question", {"question": "O que a loja fez com a compra da geladeira, Ana?", "options": ["Veio um crédito", "Cancelaram as parcelas", "Ainda não devolveram"], "transaction_id": 1})),
+        use(("update_transaction", {"transaction_id": 1, "whole": True, "installments": 1, "amount": 300, "amount_is": "each"})), say("✅ Atualizei a compra: ficou só a parcela já cobrada, Ana."),
     ],
     "late-answer": [WHERE, RECORD, say("✅ Registrei o almoço, Ana.")],
     "several-in-one-incomplete": [use(WHAT, WHERE_CALL)],

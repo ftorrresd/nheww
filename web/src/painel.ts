@@ -11,6 +11,10 @@ const FIRST = 100; // lançamentos of a list; each "show more" is MORE times as 
 const MORE = 4;
 /** What the address says, in place of a figure, for the list of categorias. */
 export const CATEGORIES = "categorias";
+/** An amount without its sign: one that is less than nothing is said in words. */
+export const positive = (amount: string) => amount.replace("-", "");
+/** Of a spending: did more come back in estornos than was spent? */
+export const cameBack = (spending: string) => spending.startsWith("-");
 const APART = 1000; // ms between two answers about the same, while a long PDF is being recorded
 
 /** Something the program was asked, kept up to date for as long as it is wanted. */
