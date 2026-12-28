@@ -158,6 +158,7 @@ export class Panel {
     this.categories = new Current(chat, categories, changed);
     this.cotas = new Current(chat, cotas, changed);
     this.fixos = new Current(chat, fixos, changed);
+    this.place = kept.painelClosed ?? this.place; // it opens again where it was
     if (kept.painel) {
       this.figures.seen = kept.painel.answer;
       this.figures.answers = kept.painel.period;

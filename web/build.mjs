@@ -16,28 +16,33 @@ const WORKER = process.env.WORKER ?? "sw";
 const ICONS = ["icon-192", "icon-512", "maskable-192", "maskable-512", "iphone-180"]; // `make icons`
 
 await rm(out, { recursive: true, force: true });
-const { metafile } = await build({
+const files = {
   absWorkingDir: here,
+  outdir: out,
+  entryNames: "assets/[name]-[hash]",
+  bundle: true,
+  minify: true,
+  target: TARGET,
+  metafile: true,
+  logLevel: "warning",
+};
+const app = await build({
+  ...files,
   entryPoints: {
     app: "src/main.tsx",
     samples: "src/samples.ts", // the browser loads it by itself (src/recorder.ts)
     icon: "../assets/logo/nheww-mark.svg",
     ...Object.fromEntries(ICONS.map((name) => [name, `icons/${name}.png`])),
   },
-  outdir: out,
-  entryNames: "assets/[name]-[hash]",
   assetNames: "assets/[name]-[hash]",
   publicPath: "/",
-  bundle: true,
-  minify: true,
   format: "esm",
-  target: TARGET,
   loader: { ".woff2": "file", ".svg": "copy", ".png": "copy" },
-  metafile: true,
-  logLevel: "warning",
 });
+// What runs before the page is drawn cannot be a module: the browser does not wait for those.
+const early = await build({ ...files, entryPoints: { early: "src/early.ts" }, format: "iife" });
 
-const built = Object.keys(metafile.outputs).map(
+const built = Object.keys({ ...app.metafile.outputs, ...early.metafile.outputs }).map(
   (file) => "/" + path.relative(out, path.resolve(here, file)).split(path.sep).join("/"),
 );
 const named = (name, extension) =>

@@ -16,15 +16,16 @@ export const DELETED = "Mensagem apagada";
 export interface Brief {
   name: string;
   text: string;
+  entry?: boolean; // of a lançamento, whatever became of it: it has a colour of its own
 }
 
 export function brief(chat: Chat, place: number): Brief {
   const item = chat.original(place);
   // Only for a message that waits to be sent on a device that was just opened.
   if (!item) return { name: "Mensagem anterior", text: "Carregando…" };
-  if (item.entry) return { name: item.entry.counterparty, text: says(item) };
-  if (item.pending) return { name: titleOf(item.pending), text: says(item) };
-  if (item.previsto) return { name: item.previsto.name, text: previstoSaid(item.previsto, chat) };
+  if (item.entry) return { name: item.entry.counterparty, text: says(item), entry: true };
+  if (item.pending) return { name: titleOf(item.pending), text: says(item), entry: true };
+  if (item.previsto) return { name: item.previsto.name, text: previstoSaid(item.previsto, chat), entry: true };
   return { name: chat.mine(item) ? "Você" : (item.author?.name ?? "nheww"), text: says(item) };
 }
 

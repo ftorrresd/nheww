@@ -108,7 +108,7 @@ export function Writing({ chat, field, onWrite }: Props) {
       </p>
       <div class="box">
         {quoted && (
-          <div class="replying" role="group" aria-label="Respondendo a">
+          <div class={`replying${quoted.entry ? " is-entry" : ""}`} role="group" aria-label="Respondendo a">
             <p id="replying">
               <strong>{quoted.name}</strong> <span>{quoted.text}</span>
             </p>

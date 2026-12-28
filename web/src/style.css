@@ -1,7 +1,8 @@
-/* Colours by what they are for. Text on its ground is at least 4.5:1 in both modes; the green of
-   the coin is for marks only, never for text. */
+/* Colours by what they are for. Which of the two sets it is, theme.ts says in data-theme, before
+   anything is drawn: the device's setting is asked there and nowhere in here. Text on
+   its ground is at least 4.5:1 in both; the green of the coin is for marks only, never for text. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --ground: #ffffff;
   --ink: #20262e;
   --quiet: #5e6873;
@@ -24,6 +25,16 @@
   --edge: #12946a;
   --found: #ffe9a8;
   --read: #1d6fb8;
+  /* A lançamento in the conversa: the slate of the mark's disc, which no message has, and what is
+     written, drawn and pressed on it. test_browser_colours.py measures how far apart they are. */
+  --entry: #aebdd3;
+  --entry-quiet: #3a434d;
+  --entry-danger: #742308;
+  --entry-done: #064a36;
+  --entry-line: #8c9bb2;
+  --entry-inner: #d7e0ec;
+  --entry-edge: #0b6e4f;
+  --entry-name: #12406f;
   /* A month of the Painel that is not the one open */
   --column: #c5ccd3;
   /* A cota: its bar and what the bar lies on, by how much of it is used */
@@ -34,35 +45,45 @@
   --over-bar: #c2441a;
   --over-track: #f8ddd3;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: #14181d;
-    --ink: #f1f3f5;
-    --quiet: #a5afb9;
-    --field: #252c34;
-    --line: #333c46;
-    --focus: #35d49a;
-    --danger: #ff9b78;
-    --done: #35d49a;
-    --disc: #39424e;
-    --wall: #0e1114;
-    --paper: #252c34;
-    --mine: #16443a;
-    --name: #8fbef5;
-    --soft: #b4bdc6;
-    --send: #12805c;
-    --quote: rgb(0 0 0 / 0.22);
-    --edge: #35d49a;
-    --found: #54450f;
-    --read: #8fbef5;
-    --column: #4f5b68;
-    --track: #1d3b33;
-    --near: #f0c35a;
-    --near-bar: #dfa32c;
-    --near-track: #40361b;
-    --over-bar: #f0744f;
-    --over-track: #4a2a20;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #14181d;
+  --ink: #f1f3f5;
+  --quiet: #a5afb9;
+  --field: #252c34;
+  --line: #333c46;
+  --focus: #35d49a;
+  --danger: #ff9b78;
+  --done: #35d49a;
+  --disc: #39424e;
+  --wall: #0e1114;
+  --paper: #252c34;
+  --mine: #16443a;
+  --name: #8fbef5;
+  --soft: #b4bdc6;
+  --send: #12805c;
+  --quote: rgb(0 0 0 / 0.22);
+  --edge: #35d49a;
+  --found: #54450f;
+  --read: #8fbef5;
+  --entry: #4d6180;
+  --entry-quiet: #d8dfe6;
+  --entry-danger: #ffd0bf;
+  --entry-done: #8df0c9;
+  --entry-line: #6d83a3;
+  --entry-inner: #34435a;
+  --entry-edge: #35d49a;
+  --entry-name: #cfe3fc;
+  --column: #4f5b68;
+  --track: #1d3b33;
+  --near: #f0c35a;
+  --near-bar: #dfa32c;
+  --near-track: #40361b;
+  --over-bar: #f0744f;
+  --over-track: #4a2a20;
+}
+[data-changing] * {
+  transition: none !important;
 }
 
 @font-face {
@@ -378,10 +399,33 @@ section button.main {
   color: var(--done);
 }
 .conversa header a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
+  flex: none;
+  min-width: 44px;
+  max-width: 26%; /* a long name leaves room for the rest; what a screen reader says has all of it */
+  overflow: hidden;
+  line-height: 44px;
   font-weight: 600;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A button of the top bar that is only a drawing. Two side by side stay close together. */
+.in-bar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  margin: 0 -6px;
+  padding: 0;
+  border-radius: 50%;
+}
+.in-bar svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .mark {
   flex: none;
@@ -494,6 +538,19 @@ section button.main {
 .message.found :is(.bubble, .line) {
   background: var(--found);
 }
+/* Wherever a lançamento is seen among messages: its line, a quote of it, and the menu that opens on
+   it. In the lists of the Painel there is nothing to tell it from. */
+:is(.conversa .line, .is-entry) {
+  --quiet: var(--entry-quiet);
+  --soft: var(--entry-quiet);
+  --danger: var(--entry-danger);
+  --done: var(--entry-done);
+  --line: var(--entry-line);
+  --wall: var(--entry-inner);
+  --field: var(--entry-inner);
+  --edge: var(--entry-edge);
+  --name: var(--entry-name);
+}
 [data-sliding] :is(.bubble, .line) {
   transform: translateX(calc(var(--slid) * 1px));
   transition: none;
@@ -569,7 +626,7 @@ section button.main {
   flex: 1 1 0;
   min-width: 0;
   padding: 4px 16px;
-  background: var(--paper);
+  background: var(--entry);
   transition:
     transform 0.18s ease,
     background-color 0.3s ease;
@@ -964,6 +1021,9 @@ section button.main {
   font-weight: 400;
   line-height: 1.35;
   text-align: left;
+}
+:is(.quote, .replying, .menu .bubble).is-entry {
+  background: var(--entry);
 }
 .quote b {
   display: block;
@@ -1684,6 +1744,11 @@ section button.main {
   flex: 1 1 0;
   color: var(--quiet);
 }
+button.month-line {
+  width: 100%;
+  font-weight: 400;
+  text-align: left;
+}
 .month-line b {
   font-weight: 700;
 }
@@ -1720,6 +1785,24 @@ section button.main {
 .painel ul {
   list-style: none;
 }
+/* What is beside it goes around it. It scrolls away, or it would lie on the amounts: further down, the
+   line of the month closes the Painel. */
+.painel > .close {
+  float: right;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  margin: -6px -12px 0 8px;
+  padding: 0;
+  border-radius: 50%;
+}
+.painel > .close svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
 .dev-mode > div {
   position: relative;
 }
@@ -1733,10 +1816,10 @@ section button.main {
   .casa {
     --beside: clamp(400px, 34vw, 480px);
   }
-  .casa .conversa {
+  .beside .conversa {
     right: var(--beside);
   }
-  .dev-mode .casa .conversa {
+  .dev-mode .beside .conversa {
     right: auto;
     width: calc(100% - var(--beside));
   }
@@ -2188,6 +2271,9 @@ form.dates :is(button, .error) {
   cursor: default;
 }
 @media (forced-colors: active) {
+  .conversa .line {
+    border-block: 1px solid CanvasText; /* its colour is gone */
+  }
   :is(.bar, .column > span) {
     border: 2px solid CanvasText;
   }
@@ -2246,6 +2332,12 @@ form.dates :is(button, .error) {
 }
 .mine .options svg {
   background: var(--mine);
+}
+.entry :is(.react, .reply) svg {
+  background: none;
+}
+[data-sliding].entry .reply svg {
+  background: var(--paper); /* there it is behind the line, on the conversa */
 }
 .message :is(.bubble, .line) > .options:focus-visible {
   opacity: 1;
@@ -2320,10 +2412,8 @@ form.dates :is(button, .error) {
 .menu::backdrop {
   background: rgb(32 38 46 / 0.5);
 }
-@media (prefers-color-scheme: dark) {
-  .menu::backdrop {
-    background: rgb(0 0 0 / 0.65);
-  }
+:root[data-theme="dark"] .menu::backdrop {
+  background: rgb(0 0 0 / 0.65);
 }
 .message[data-open] {
   opacity: 0;

@@ -205,6 +205,9 @@ async def test_the_amounts_form_a_column_whatever_shows_beside_them(casa, llm, b
         for left, right in zip(around, around[1:], strict=False):
             assert left["x"] + left["width"] <= right["x"] + 0.5
         assert around[-1]["x"] + around[-1]["width"] <= box["x"] + box["width"]
+        # Drawn on the colour of the line, both of them, without a disc of the messages' colour.
+        for one in (".react", ".reply"):
+            await expect(item.locator(f"{one} svg")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     if SHOTS:
         name = f"{SHOTS}/lines-{screen['viewport']['width']}-{'mouse' if mouse else 'touch'}-{scheme}"
         await line(page, LONG).hover() if mouse else None

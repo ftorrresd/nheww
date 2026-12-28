@@ -1382,9 +1382,10 @@ class Store:
         method: str | None = None,
         include_void: bool = False,
         limit: int = 20,
+        today: date | None = None,
     ) -> list[dict]:
         """The latest first. Of a purchase in parcelas only one that fits: the latest that counts by
-        now, or else the next one."""
+        now (or by another `today`), or else the next one."""
         where: list[str] = []
         args: list[Any] = []
 
@@ -1411,7 +1412,7 @@ class Store:
             add("t.kind = ?{n}", kind)
         if method:
             add("t.method = ?{n}", method)
-        args += [limit, self.db.month_end()]
+        args += [limit, self.db.month_end(today)]
         coming = f"t.occurred_on > ?{len(args)}"
         rows = self.db.rows(
             "WITH found AS (SELECT t.id, row_number() OVER (PARTITION BY COALESCE(-t.purchase_id, t.id)"
@@ -2134,20 +2135,29 @@ class Store:
                 self._reopen(question["id"])
 
     async def talk(self, message_id: int, limit: int, without: Collection[int] = ()) -> list[dict]:
-        """What was written in the conversa in the TALK_HOURS before a message, by people and by
-        nheww: the last `limit` messages, oldest first, leaving out the threads in `without`. nheww's answers to
-        those messages are among them even if they came after this one, which was waiting then.
+        """What had been said in the conversa when a message was written, in the TALK_HOURS before, by
+        people and by nheww: the last `limit` messages, oldest first, leaving out the threads in `without`.
+        `at` is when each was written. What others said while a message waited on a phone is not among
+        them: whoever wrote it had not read that. nheww's answers to those messages are, even if they
+        came after this one, which was waiting then.
 
         An entry that a person added with the form of the app is among them, as something they said
         when they added it: its line may be older, if it was the one of a previsto.
 
         `state` is what became of a person's message: "waiting" (nheww has yet to get to it, or is
         at it now), "handled", "failed", or None when nheww stayed out of it."""
-        sent = self.db.value("SELECT created_at FROM messages WHERE id = ?1", message_id)
+        written = parse_utc(
+            self.db.value(
+                "SELECT written(i.payload, m.created_at) FROM messages m"
+                " LEFT JOIN inbox i ON i.message_id = m.id WHERE m.id = ?1",
+                message_id,
+            )
+        )
         rows = self.db.rows(
             f"""
             SELECT * FROM (
-                SELECT m.id, m.direction, m.text, m.created_at, h.at AS added_at, u.name AS person,
+                SELECT m.id, m.direction, m.text, COALESCE(h.at, written(i.payload, m.created_at)) AS at,
+                       COALESCE(h.at, m.created_at) AS came, u.name AS person,
                        i.route, i.status, m.transaction_id, m.whole, m.kind = 'entry' AS added
                 FROM messages m
                 LEFT JOIN users u ON u.id = m.user_id
@@ -2158,33 +2168,34 @@ class Store:
                        OR (m.kind = 'entry' AND m.device_key IS NOT NULL)) AND m.id <> ?1
                   AND m.deleted_at IS NULL
                   AND COALESCE(h.at, m.created_at) >= ?4
-                  AND (h.at IS NULL OR h.at <= ?5)
-                  AND (m.id < ?1 OR (m.direction = 'out' AND EXISTS (
-                      SELECT 1 FROM messages b
-                      WHERE b.thread_id = m.thread_id AND b.direction = 'in' AND b.id < ?1)))
+                  AND ((m.id < ?1 AND COALESCE(h.at, written(i.payload, m.created_at)) <= ?5)
+                       OR (m.direction = 'out' AND EXISTS (
+                      SELECT 1 FROM messages b LEFT JOIN inbox j ON j.message_id = b.id
+                      WHERE b.thread_id = m.thread_id AND b.direction = 'in' AND b.id < ?1
+                        AND written(j.payload, b.created_at) <= ?5)))
                   AND (m.thread_id IS NULL OR m.thread_id NOT {_IN_LIST.format(n=3)})
-                ORDER BY COALESCE(h.at, m.created_at) DESC, m.id DESC LIMIT ?2
-            ) recent ORDER BY COALESCE(added_at, created_at), id
+                ORDER BY came DESC, m.id DESC LIMIT ?2
+            ) recent ORDER BY came, id
             """,
             message_id,
             limit,
             json.dumps(list(without)),
-            sent - timedelta(hours=TALK_HOURS),
-            sent,
+            written - timedelta(hours=TALK_HOURS),
+            written,
         )
         states = {"queued": "waiting", "done": "handled", "failed": "failed"}
         return [
             {
                 "person": r["person"],
                 "text": self._as_said(r["transaction_id"], whole=bool(r["whole"])),
-                "at": r["added_at"] or r["created_at"],
+                "at": parse_utc(r["at"]),
                 "state": "handled",
             }
             if r["added"]
             else {
                 "person": r["person"] if r["direction"] == "in" else None,
                 "text": to_plain(r["text"] or "") if r["direction"] == "out" else r["text"],
-                "at": r["created_at"],
+                "at": parse_utc(r["at"]),
                 "state": None if r["route"] == "quiet" else states.get(r["status"]),
             }
             for r in rows
@@ -2479,7 +2490,8 @@ class Store:
         return sorted({r["id"] for r in rows if r["id"] is not None})
 
     async def thread_transcript(self, thread_id: int, limit: int = 30) -> list[dict]:
-        """The last messages of a thread, oldest first, with attachments and question details.
+        """The last messages of a thread, oldest first, with when each was `written`, attachments and
+        question details.
         Notices and the entries shown are not part of what was said.
 
         A message that replies to something outside its thread (a settled subject, an entry
@@ -2488,11 +2500,12 @@ class Store:
             """
             SELECT * FROM (
                 SELECT msg.id, msg.turn, msg.direction, msg.kind, msg.text, u.name AS person,
-                       msg.created_at, other.id AS replied, q.options, q.transaction_id AS about,
+                       written(i.payload, msg.created_at) AS written, other.id AS replied, q.options, q.transaction_id AS about,
                        q.status AS question_status, p.id AS pending, p.status AS pending_status,
                        p.transaction_id AS recorded, answered.pending_id AS answers
                 FROM messages msg
                 LEFT JOIN users u ON u.id = msg.user_id
+                LEFT JOIN inbox i ON i.message_id = msg.id
                 LEFT JOIN questions q ON q.message_id = msg.id
                 LEFT JOIN pending_entries p ON p.id = q.pending_id
                 LEFT JOIN questions answered ON answered.answered_in = msg.id
@@ -2528,6 +2541,7 @@ class Store:
             dict(m)
             | {
                 "text": html.unescape(m["text"] or "") if m["direction"] == "out" else m["text"],
+                "written": parse_utc(m["written"]),
                 "options": _json(m["options"]),
                 "quoted": await self._quote(m["replied"]) if m["direction"] == "in" else None,
                 "attachments": by_message.get(m["id"], []),
@@ -2557,47 +2571,52 @@ class Store:
 
     async def earlier_threads(self, thread_id: int, minutes: int, limit: int = 3) -> list[dict]:
         """The subjects a thread may be the follow-up of, oldest first, each with its `id`,
-        its `status` and when it began (`created_at`). They are over, and the model would
+        its `status` and when it began (`began`: when its first message was written). They are over, and the model would
         otherwise know nothing of them:
 
         - the subject of the message this thread's first message was a reply to,
           however old and however it ended (a reply to a message of a waiting subject
           continues that subject, and never gets here);
-        - the subjects that were settled up to `minutes` before that first message arrived, the
-          `limit` most recent of them, whoever they were with: everyone read them, and anyone
-          may go on from there. Only settled ones, in which nheww said or showed something:
-          nobody pointed at one that was forgotten for lack of an answer."""
+        - the subjects that were settled up to `minutes` before that first message was written, or since
+          then if they had begun before it, the `limit` most recent of them, whoever they were with:
+          everyone read them, and anyone may go on from there. Only settled ones, in which nheww said
+          or showed something: nobody pointed at one that was forgotten for lack of an answer."""
         thread = self.db.row("SELECT created_at FROM threads WHERE id = ?1", thread_id)
         if thread is None:
             return []
         first = self.db.row(
-            "SELECT m.reply_to, i.received_at FROM inbox i"
+            "SELECT m.reply_to, written(i.payload, i.received_at) AS written FROM inbox i"
             " LEFT JOIN messages m ON m.id = i.message_id"
             " WHERE i.thread_id = ?1 ORDER BY i.id LIMIT 1",
             thread_id,
+        )
+        began = (
+            "COALESCE((SELECT written(i.payload, i.received_at) FROM inbox i"
+            " WHERE i.thread_id = t.id ORDER BY i.id LIMIT 1), t.created_at)"
         )
         found: dict[int, dict] = {}
         replied = first["reply_to"] if first else None
         if replied is not None:
             for row in self.db.rows(
-                "SELECT t.id, t.status, t.created_at FROM messages m"
+                f"SELECT t.id, t.status, {began} AS began FROM messages m"
                 " JOIN threads t ON t.id = m.thread_id"
                 " WHERE m.id = ?1 AND t.id <> ?2 AND t.status <> 'open'",
                 replied,
                 thread_id,
             ):
-                found[row["id"]] = dict(row)
-        arrived = first["received_at"] if first else thread["created_at"]
+                found[row["id"]] = dict(row) | {"began": parse_utc(row["began"])}
+        written = parse_utc(first["written"]) if first else thread["created_at"]
         for row in self.db.rows(
-            "SELECT id, status, created_at FROM threads WHERE id < ?1"
-            " AND status = 'cleared' AND closed_at >= ?2 AND EXISTS (SELECT 1 FROM messages m"
-            " WHERE m.thread_id = threads.id AND m.direction = 'out')"
-            " ORDER BY id DESC LIMIT ?3",
+            f"SELECT t.id, t.status, {began} AS began FROM threads t WHERE t.id < ?1"
+            " AND t.status = 'cleared' AND t.closed_at >= ?2 AND began <= ?4"
+            " AND EXISTS (SELECT 1 FROM messages m"
+            " WHERE m.thread_id = t.id AND m.direction = 'out') ORDER BY t.id DESC LIMIT ?3",
             thread_id,
-            arrived - timedelta(minutes=minutes),
+            written - timedelta(minutes=minutes),
             limit,
+            written,
         ):
-            found[row["id"]] = dict(row)
+            found[row["id"]] = dict(row) | {"began": parse_utc(row["began"])}
         return [found[key] for key in sorted(found)]
 
     # --- questions -------------------------------------------------------------------------------

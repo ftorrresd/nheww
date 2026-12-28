@@ -298,7 +298,7 @@ function Preview({ chat, item, message }: Pick<Subject, "chat" | "item" | "messa
   if (item && (item.entry || item.pending || item.previsto)) {
     const { name, text } = brief(chat, item.id);
     return (
-      <p class="bubble">
+      <p class="bubble is-entry">
         <b>{name}</b> {text}
       </p>
     );

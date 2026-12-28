@@ -59,7 +59,8 @@ class Inbound:
     attachments: list[Attachment] = field(default_factory=list)
     reply_to: int | None = None  # the item of the conversa it replies to
     button: tuple[int, int] | None = None  # (question id, option index)
-    sent_at: datetime | None = None  # when it was sent, timezone-aware; None means just now
+    # When it was written, recorded or tapped, timezone-aware. None: when it arrived.
+    sent_at: datetime | None = None
 
     def payload(self) -> dict[str, Any]:
         """What the queue keeps of the event (who sent it is kept as the row's user). What a file

@@ -46,7 +46,8 @@ async def made(casa, limit: int, *names: str) -> int:
 
 
 def top(page: Page) -> Locator:
-    return page.get_by_role("navigation", name="Painel").get_by_role("link")
+    """A link on a phone, a button on a computer."""
+    return page.locator(".month-line")
 
 
 def row(page: Page, name: str) -> Locator:

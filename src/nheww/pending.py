@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -61,9 +61,13 @@ def names(text: str, pending: Mapping[str, Any]) -> bool:
     return any(len(word) >= 4 and word not in _COMMON and word in told for word in words)
 
 
-def may_settle(pending: Mapping[str, Any], *, since: datetime, said: str) -> bool:
-    """Can a message without a reply be about it? `since`: a question asked before is not fresh."""
-    return pending["asked_at"] > since or names(said, pending)
+def may_settle(
+    pending: Mapping[str, Any], *, written: datetime, fresh: timedelta, said: str
+) -> bool:
+    """Can a message without a reply be about it? The question is `fresh` for so long, counted to when
+    the message was `written`. One about something told only after that is not what it answers."""
+    asked = pending["asked_at"] > written - fresh and pending["told_at"] <= written
+    return asked or names(said, pending)
 
 
 def conflict(draft: Mapping[str, Any], known: Mapping[str, Any]) -> bool:

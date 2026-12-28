@@ -757,7 +757,9 @@ export class Chat {
             name: name?.slice(0, 300) ?? null,
             original: original || null,
           }));
-          const item = await write({ key, text, reply_to, files });
+          // An audio may have waited here before it was sent.
+          const made = message.files?.[0]?.recorded ?? message.at;
+          const item = await write({ key, text, reply_to, files }, made);
           if (message.files && !item.audio && !calledBack()) this.keepOwn(key, message.files);
           this.merge({ items: [item], quoted: [] });
           this.keep();
@@ -881,9 +883,9 @@ export class Chat {
     this.choosing = true;
     try {
       while (!this.stopped && this.taps.length) {
-        const { place, question, option } = this.taps[0]!;
+        const { place, question, option, at } = this.taps[0]!;
         try {
-          const item = await (option === null ? discard({ place }) : tap({ question, option }));
+          const item = await (option === null ? discard({ place }) : tap({ question, option }, at));
           this.tapSent(place);
           this.merge({ items: [item], quoted: [] });
           this.keep();

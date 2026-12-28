@@ -20,6 +20,7 @@ export interface Chosen {
   width: number | null; // null: this browser cannot open it
   height: number | null;
   seconds?: number; // of an audio
+  recorded?: number; // when its recording stopped, by this device's clock
   sent?: string; // the program has it, under this name
 }
 
@@ -78,7 +79,7 @@ interface Owner {
 // a later one left (`open`).
 const VERSION = 3;
 const STORES: Record<string, IDBObjectStoreParameters> = {
-  kept: {}, // "owner", "last", "painel", "draft", "attached", "audio", "reply", "read", "reached", "installRefused", "notify", "calledBack"
+  kept: {}, // "owner", "last", "painel", "draft", "attached", "audio", "reply", "read", "reached", "installRefused", "notify", "calledBack", "painelClosed"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
   taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
   chosen: { keyPath: "original" }, // the files of the message being written; "attached" is their order (3)
@@ -269,6 +270,7 @@ export class Kept {
   private noLonger: string[] = [];
   private wantsNotices: boolean | null = null;
   private answered: number | null = null;
+  private closedAt: string | null = null;
   /** The files of the message being written. */
   attached: Chosen[] = [];
   private text = "";
@@ -343,6 +345,7 @@ export class Kept {
     get("reached", (reached) => (this.reached = reached));
     get("installRefused", (refused) => (this.noInstall = refused));
     get("notify", (wants) => (this.wantsNotices = wants));
+    get("painelClosed", (place) => (this.closedAt = place));
     const waiting = stores.objectStore("waiting").getAll();
     waiting.onsuccess = () => {
       this.waiting = (waiting.result as Waiting[]).sort((a, b) => a.at - b.at);
@@ -514,6 +517,17 @@ export class Kept {
   set notify(wants: boolean) {
     this.wantsNotices = wants;
     this.put("notify", wants);
+  }
+
+  /** On a wide screen the person closed the Painel beside the conversa, at this address of it; null:
+   * it is open. */
+  get painelClosed(): string | null {
+    return this.closedAt;
+  }
+
+  set painelClosed(place: string | null) {
+    this.closedAt = place;
+    this.put("painelClosed", place);
   }
 
   /** The place of the last message the person read, here or on another device; null on a device

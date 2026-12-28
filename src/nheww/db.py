@@ -195,6 +195,13 @@ class InUse(RuntimeError):
     """Another nheww is already running on this database file."""
 
 
+def _written(payload: str | None, arrived: str) -> str:
+    """When a message was written, in SQL: what its event in the queue says (Inbound.sent_at), or the
+    moment it `arrived`. In the form of every other moment, so that they compare as text."""
+    sent = json.loads(payload).get("sent_at") if payload else None
+    return utc_text(datetime.fromisoformat(sent)) if sent else arrived
+
+
 class Database:
     """One SQLite file. `timezone` is the household's: what the today() function of the
     model's queries means. `clock` says what time it is, to everything that works on this
@@ -257,6 +264,7 @@ class Database:
         conn.execute("PRAGMA temp_store = MEMORY")  # the container's /tmp is small
         conn.create_function("now", 0, lambda: utc_text(self.clock()))
         conn.create_function("normalize", 1, lambda text: normalize(text or ""), deterministic=True)
+        conn.create_function("written", 2, _written, deterministic=True)
         self._conn = conn
 
     async def close(self) -> None:
@@ -428,10 +436,10 @@ class Database:
         """The day it is in the household."""
         return self.clock().astimezone(self.tz).date()
 
-    def month_end(self) -> date:
+    def month_end(self, today: date | None = None) -> date:
         """The last day of this month: what is on a later one has not happened, and is only known
-        already, like the parcelas of the coming months."""
-        today = self.today()
+        already, like the parcelas of the coming months. `today`: as of another day than this one."""
+        today = today or self.today()
         return today.replace(day=monthrange(today.year, today.month)[1])
 
     def up_to_date(self) -> bool:
@@ -488,7 +496,9 @@ class Database:
 
     # --- the model's queries ---------------------------------------------------------------------
 
-    async def query_readonly(self, sql: str, *, limit: int = 200, timeout_ms: int = 4000) -> dict:
+    async def query_readonly(
+        self, sql: str, *, today: date | None = None, limit: int = 200, timeout_ms: int = 4000
+    ) -> dict:
         """Run one model-written SELECT and return at most `limit` rows.
 
         SQLite enforces the safety, not string inspection:
@@ -503,20 +513,22 @@ class Database:
         It runs in a thread, so a slow query does not stop the program.
 
         Times in the ledger are the household's wall clock already. today() is the household's
-        current date; SQLite's own date('now') is UTC and is better avoided.
+        current date, or the `today` that is given: the day the message being answered was written.
+        SQLite's own date('now') is UTC and is better avoided.
         """
         statement = sql.strip().rstrip(";").strip()
         if not re.match(r"(?is)^\s*(select|with)\b", statement):
             raise QueryRejected("Read-only queries only: the query must start with SELECT or WITH.")
-        return await asyncio.to_thread(self._read_only, statement, limit, timeout_ms)
+        return await asyncio.to_thread(
+            self._read_only, statement, today or self.today(), limit, timeout_ms
+        )
 
-    def _read_only(self, statement: str, limit: int, timeout_ms: int) -> dict:
+    def _read_only(self, statement: str, today: date, limit: int, timeout_ms: int) -> dict:
         household = f"file:{quote(str(self.path.resolve()))}?mode=ro"
         conn = sqlite3.connect(":memory:", uri=True)
         try:
-            today = self.today().isoformat()
-            conn.create_function("today", 0, lambda: today)
-            end = self.month_end().isoformat()
+            day, end = today.isoformat(), self.month_end(today).isoformat()
+            conn.create_function("today", 0, lambda: day)
             conn.create_function("month_end", 0, lambda: end)
             spent, received = SPENT.format(amount="amount"), RECEIVED.format(amount="amount")
             deadline = time.monotonic() + timeout_ms / 1000
