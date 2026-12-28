@@ -25,10 +25,10 @@ from ..identity import Identity
 from ..models import Device, Inbound
 from ..store import Store, StoreError, TooLate
 from ..text import fmt_money, method_shown, to_plain
+from .entries import entry_shown
 from .wire import (
     Around,
     Discard,
-    Entry,
     Item,
     Newer,
     NewMessage,
@@ -238,7 +238,9 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         key=item["key"],
         text=(item["text"] if person else to_plain(item["text"] or "")) or "",
         # A question may refer to an entry too. It is no line of it: nothing was done.
-        entry=_entry(item["entry"], item["done"]) if item["entry"] and item["done"] else None,
+        entry=entry_shown(item["entry"], item["marks"], item["done"])
+        if item["entry"] and item["done"]
+        else None,
         pending=_pending(item["pending"]) if item["pending"] else None,
         question=_question(item["question"]) if _asks(item) else None,
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
@@ -275,19 +277,4 @@ def _pending(pending: dict[str, Any]) -> Pending:
         date=draft["date"],
         person=pending["person"],
         discarded_by=pending["settled_by"] if pending["status"] == "discarded" else None,
-    )
-
-
-def _entry(entry: dict[str, Any], done: str) -> Entry:
-    return Entry(
-        number=entry["id"],
-        kind=entry["kind"],
-        amount=fmt_money(entry["amount"]).removeprefix("R$ "),
-        counterparty=entry["counterparty"],
-        category=entry["category"],
-        method=method_shown(entry),
-        date=entry["date"],
-        person=entry["person"],
-        excluded=entry["status"] == "void",
-        done=done,
     )

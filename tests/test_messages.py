@@ -9,7 +9,7 @@ from nheww import engine
 
 def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
     fixed = [getattr(engine, name) for name in dir(engine) if name.startswith("MSG_")]
-    assert len(fixed) == 11
+    assert len(fixed) == 12
     # The ones that are built: the notices about a thread, and to who answered second.
     settled = {"settled_by": "Bruno", "status": "recorded"}
     built = [

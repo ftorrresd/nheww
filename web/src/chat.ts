@@ -375,6 +375,12 @@ export class Chat {
     return this.known.get(place);
   }
 
+  /** The latest change to a lançamento that this device has heard of. */
+  revisionOf(number: number): number | undefined {
+    const heard = [...this.known.values()].filter(({ entry }) => entry?.number === number);
+    return heard.length ? Math.max(...heard.map(({ entry }) => entry!.revision)) : undefined;
+  }
+
   /** Go to a message. One that is far from what is loaded comes with the ones around it, and
    * what lies in between only when the person scrolls there. */
   async show(place: number) {

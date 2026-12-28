@@ -5,7 +5,7 @@ import pytest
 
 from nheww.models import Attachment, Inbound
 from nheww.store import StoreError, TooLate
-from tests.helpers import ANA, BRUNO, ago, let_in, wall_clock
+from tests.helpers import ANA, BRUNO, ago, excluded, let_in, wall_clock
 
 NOW = dt.datetime.now(dt.UTC)
 SOON, PAST = NOW + dt.timedelta(minutes=10), NOW - dt.timedelta(seconds=1)
@@ -53,7 +53,7 @@ async def test_duplicates_are_found_around_the_same_day(store):
     assert [t["id"] for t in found] == [tx["id"]]
     assert await store.find_duplicates("expense", Decimal("12.50"), dt.date(2026, 11, 13)) == []
     assert await store.find_duplicates("income", Decimal("12.50"), dt.date(2026, 11, 10)) == []
-    await store.set_transaction_status(tx["id"], "void")
+    await excluded(store, tx["id"])
     assert await store.find_duplicates("expense", Decimal("12.50"), dt.date(2026, 11, 10)) == []
 
 
@@ -77,7 +77,7 @@ async def test_entries_carry_who_paid_and_can_be_found_by_person(store, db):
     ]
     # The tail of the ledger, by when entries were made: the newest first.
     assert [t["id"] for t in await store.latest_transactions(limit=1)] == [his["id"]]
-    await store.set_transaction_status(his["id"], "void")
+    await excluded(store, his["id"])
     assert [t["id"] for t in await store.latest_transactions()] == [hers["id"]]
 
 
@@ -118,11 +118,11 @@ async def test_an_entry_keeps_when_it_happened_and_when_it_was_reported(store, d
 
 async def test_voided_transactions_leave_the_ledger_but_can_come_back(store, db):
     tx = await _tx(store)
-    await store.set_transaction_status(tx["id"], "void")
+    await excluded(store, tx["id"])
     assert await db.fetchval("SELECT count(*) FROM ledger") == 0
     assert await store.find_transactions() == []
     assert len(await store.find_transactions(include_void=True)) == 1
-    await store.set_transaction_status(tx["id"], "confirmed")
+    await store.restore_transaction(tx["id"])
     assert await db.fetchval("SELECT count(*) FROM ledger") == 1
 
 
@@ -328,7 +328,7 @@ async def test_the_conversa_is_one_sequence_of_what_was_added_and_what_changed(s
     [renamed] = await store.conversa(seen)
     assert (renamed["id"], renamed["entry"]["category"]) == (shown, "Comida")
     seen = renamed["changed"]
-    await store.set_transaction_status(tx["id"], "void")
+    await excluded(store, tx["id"])
     [gone] = await store.conversa(seen)
     assert (gone["id"], gone["entry"]["status"]) == (shown, "void")
 

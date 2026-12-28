@@ -45,7 +45,8 @@ function amountAndState({ amount, discarded_by }: Pending): string {
 export function announce({ author, entry, pending, text }: Item): string {
   if (pending) return `${titleOf(pending)}, ${amountAndState(pending)}. ${text}`.trim();
   if (!entry) return `${author?.name ?? "nheww"}: ${text}`;
-  return `Lançamento ${entry.done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
+  const done = entry.done === "a excluir" ? "para excluir" : entry.done;
+  return `Lançamento ${done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
 }
 
 /** On one line, and cut between characters as people see them: an emoji can be many. */

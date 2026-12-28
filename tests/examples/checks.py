@@ -19,6 +19,7 @@ from tests.examples.example import (
     Entry,
     Expected,
     Nothing,
+    Offered,
     Recorded,
     Remembered,
     Renamed,
@@ -101,6 +102,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     found += _others(of(Remembered), of(Renamed), of(SentReceipt), seen)
     if seen.discarded != len(of(Discarded)):
         found.append(f"pending entries given up: {seen.discarded}, not {len(of(Discarded))}")
+    found += _offered({number for one in of(Offered) for number in one.entries}, set(seen.offered))
     if of(Nothing):
         said = [*seen.replies, *(question["text"] for question in seen.questions)]
         return found + [f"nothing should be said, but nheww wrote: {text}" for text in said]
@@ -229,6 +231,13 @@ def _others(notes: list[Remembered], names: list[Renamed], receipts: list[SentRe
     if seen.receipts and not receipts:
         found.append("a receipt was shown without being expected")
     return found
+
+
+def _offered(wanted: set[int], offered: set[int]) -> list[str]:
+    return [
+        *(f"#{number} was not offered for exclusion" for number in sorted(wanted - offered)),
+        *(f"#{number} was offered for exclusion without being expected" for number in sorted(offered - wanted)),
+    ]
 
 
 def _mentioned(word: Any, text: str) -> bool:
@@ -388,6 +397,8 @@ def describe_expected(expected: Sequence[Expected], seen: Seen) -> list[str]:
                 out.append(f"the receipt of #{number} shown")
             case Discarded():
                 out.append("a pending entry given up")
+            case Offered(entries):
+                out.append("offered for exclusion: " + ", ".join(f"#{number}" for number in entries))
             case Nothing():
                 out.append("nothing at all")
             case Either(outcomes):
@@ -404,6 +415,8 @@ def describe_seen(seen: Seen) -> list[str]:
     out += [f"remembered: {note}" for note in seen.notes]
     if seen.receipts:
         out.append("a receipt was shown")
+    if seen.offered:
+        out.append("offered for exclusion: " + ", ".join(f"#{number}" for number in seen.offered))
     if seen.discarded:
         out.append(f"pending entries given up: {seen.discarded}")
     for question in seen.questions:

@@ -58,7 +58,7 @@ from .documents import (
 )
 from .files import Files
 from .llm import LLM, OutOfCredits
-from .models import Change, Inbound, OutFile, OutQuestion, User
+from .models import Change, Inbound, OutExclusion, OutFile, OutQuestion, User
 from .pending import listed, may_settle
 from .perception import PerceptionError, Reading, perceive
 from .prompts import SYSTEM_PROMPT, build_context, said_by_people
@@ -102,6 +102,7 @@ MSG_NO_MODEL = (
 )
 MSG_DOCUMENT_READ = "✅ Terminei de ler o PDF."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
+MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
 MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta solicitação."
 
 # How many pending entries a run is shown, whatever it is about. The others are only counted.
@@ -631,7 +632,7 @@ class Engine:
             entries = (
                 "Entries already made from it: " + ", ".join(f"#{i}" for i in made[:30]) + more
                 if made
-                else "No valid entry has come from it so far"
+                else "No entry stands from it now (none was made, or a person excluded it)"
             )
             hints.append(
                 f"Attachment #{kept['id']} is a file that was already sent before. {entries}."
@@ -1054,7 +1055,8 @@ class Engine:
         others: Sequence[Change] = (),
     ) -> None:
         """Say the answer, then show the `entries` the run saved, what became of the PDFs of
-        the message, its `others` changes and the files, and last ask the question.
+        the message, its `others` changes and the files, then the entries a person may exclude, each with
+        the button, and last ask the question.
 
         A question about an entry that is not among those (one that is not recorded yet, or one
         recorded earlier) shows that entry with it.
@@ -1062,6 +1064,9 @@ class Engine:
         to = {"person": run.user.id, "thread_id": run.thread_id}
         files = [item for item in run.outbox if isinstance(item, OutFile)]
         questions = [item for item in run.outbox if isinstance(item, OutQuestion)]
+        offers = [item for item in run.outbox if isinstance(item, OutExclusion)]
+        if offers and not text:
+            text = MSG_OFFERED
         if not (text or entries or others or about_pdfs or files or questions or run.discarded):
             text = MSG_EMPTY
         if text:
@@ -1078,8 +1083,9 @@ class Engine:
             await self.conversa.show_file(
                 file.attachment_id, html.escape(file.caption, quote=False), **to
             )
-        shown = {entry["id"] for entry in entries}
-        said = bool(text or about_pdfs or files)
+        await self._show(run, [{"id": o.transaction_id, "done": "a excluir"} for o in offers])
+        shown = {entry["id"] for entry in entries} | {o.transaction_id for o in offers}
+        said = bool(text or about_pdfs or files or offers)
         for item in questions:
             await self.conversa.ask(
                 to_html(item.text),

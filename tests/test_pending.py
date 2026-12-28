@@ -10,13 +10,14 @@ import json
 
 import pytest
 
+from nheww import exclusion
 from nheww.conversa import StoredConversa
 from nheww.db import Database
 from nheww.engine import Engine
 from nheww.llm import OutOfCredits
 from nheww.models import Inbound
 from nheww.store import Store
-from tests.helpers import ANA, BRUNO, FakeFiles, FakeLLM, let_in, say, use
+from tests.helpers import ANA, BRUNO, FakeFiles, FakeLLM, excluded, let_in, say, use
 from tests.phones import PASSWORD, Casa, write
 
 PIX = {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix"}
@@ -516,9 +517,32 @@ async def test_what_the_model_corrects_brings_back_and_asks_about_is_shown(casa,
     await tell(casa, ana, "@nheww foi 54", "two", fix, say("✅ Corrigi o valor: R$ 54,00."))
     ask = use(("ask_question", {"question": "O almoço foi no Pix?", "options": ["Sim"], "transaction_id": 1}))
     await tell(casa, ana, "@nheww confere o almoço", "three", ask)
-    await casa.store.set_transaction_status(1, "void")
+    await excluded(casa.store, 1)
     await tell(casa, ana, "@nheww restaura o almoço", "four", use(("restore_transaction", {"transaction_id": 1})), say("✅ Restaurei o almoço, Ana."), route='{"kind": "request"}')
     said = await items(ana)
     assert [item["entry"]["done"] for item in said if item["entry"]] == ["registrado", "atualizado", "restaurado"]
     [asked] = [item for item in said if item["question"]]
     assert (asked["text"], asked["entry"]) == ("O almoço foi no Pix?", None)
+
+
+async def test_excluded_and_erased_it_leaves_nothing_of_when_it_was_pending(casa, ana, bruno):
+    known = {"kind": "expense", "amount": 87.13, "counterparty": "Zebra Azul", "method": "pix"}
+    ask = use(("ask_question", {"question": "O que veio da Zebra Azul?", "options": ["Tinta especial"], "entry": known}))
+    await tell(casa, bruno, "@nheww paguei aquilo no pix", "that", ask)
+    asked = (await items(ana))[-1]
+    casa.llm.queue(use(("record_transaction", known | {"description": "Tinta especial", "category": "Casa"})), say("-"))
+    await tap(ana, asked)
+    await casa.engine.idle()
+    entry = (await line(ana, asked["id"]))["entry"]
+    assert (await ana.post("/api/entries/1/exclude", json={"revision": entry["revision"]})).status_code == 200
+    assert (await line(bruno, asked["id"]))["entry"]["excluded"]
+
+    casa.pass_time(days=40)
+    exclusion.erase_final(casa.store, casa.db.clock())
+    gone = await line(bruno, asked["id"])
+    assert gone["text"] == exclusion.ERASED
+    assert (gone["entry"], gone["pending"], gone["question"]) == (None, None, None)
+    # What a person wrote stays, and so does the answer they gave.
+    dump = [row for row in casa.db.conn.iterdump() if "'button'" not in row]
+    assert [row for row in dump if any(word in row for word in ("Zebra", "Tinta", "87.13", "8713"))] == []
+    assert (await tap(ana, asked)).status_code == 422

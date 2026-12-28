@@ -50,7 +50,8 @@ the other person ("foi 45", after "e o almoço, quanto deu?").
 - "unsure": money may have changed hands, and the message does not settle it ("200 do encanador", \
 "o conserto ficou em 300").
 - "request": it wants what only nheww does: a figure or a list from the ledger ("quanto gastamos \
-no mercado?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito"), a \
+no mercado?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito"), \
+deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), a \
 receipt, a change to a category. Or it goes on from what nheww has just answered, whoever asked \
 ("e em outubro?").
 - "answer": it answers one of the open questions of nheww, or corrects or adds to what that \
@@ -62,8 +63,8 @@ does not say which.
 - "talk": everything else, whatever numbers it has. A time, a date, an address. A price, a quote or \
 an offer that nobody has paid ("o encanador cobra 200", "vi a TV por 2.000"). A debt or a promise \
 ("te devo 50"). A plan or a wish ("vou comprar um sofá", "amanhã pago a luz"). Something that ran \
-out ("acabou o gás"). What one person asks the other ("você pagou a luz?", "quanto deu o \
-almoço?"). A greeting, thanks, a joke.
+out ("acabou o gás"). A favor or a chore ("apaga a luz da sala"). What one person asks the other \
+("você pagou a luz?", "quanto deu o almoço?"). A greeting, thanks, a joke.
 
 When you hesitate between "money" and "talk", say "unsure": a payment that nobody notices is the \
 worst mistake. When no money changed hands and you hesitate whether it was said to nheww or to the \

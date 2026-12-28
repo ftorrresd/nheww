@@ -560,7 +560,7 @@ async def test_two_messages_in_a_row_the_second_being_the_answer_to_what_nheww_a
     assert said.index("paguei 45") < said.index("Pix ou cartão?") < said.index("[Ana]\n| foi no pix\n  ↑ NEW MESSAGE")
 
 
-async def test_asked_to_exclude_nheww_says_it_cannot_yet_and_changes_nothing(engine, llm, conversa, store, ana, bruno):
+async def test_nheww_has_no_tool_that_excludes_merges_or_forgets(engine, llm, conversa, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), use(("remember", {"text": "Almoço é no Pix"})), say("✅ Registrei o almoço, Ana."))
     await engine.handle(text(10, "paguei 45 no almoço, pix"))
     before, written = await store.get_transaction(1), len(conversa.items)
@@ -572,12 +572,12 @@ async def test_asked_to_exclude_nheww_says_it_cannot_yet_and_changes_nothing(eng
             ("merge_categories", {"source": "Restaurantes", "target": "Restaurantes"}),
             ("forget", {"note_id": 1}),
         ),
-        say("❌ Ainda não consigo excluir lançamentos, Ana."),
+        say("❌ Não consigo fazer isso, Ana."),
     )
     await engine.handle(text(11, "apaga o almoço"))
     assert [r["error"] for r in llm.tool_results()] == ["Unknown tool: delete_transaction.", "Unknown tool: merge_categories.", "Unknown tool: forget."]
     assert await store.get_transaction(1) == before and len(await store.list_notes()) == 1
-    assert [i["text"] for i in conversa.items[written:]] == ["❌ Ainda não consigo excluir lançamentos, Ana."]
+    assert [i["text"] for i in conversa.items[written:]] == ["❌ Não consigo fazer isso, Ana."]
     llm.queue(say("Não há nada a confirmar, Ana."))
     await engine.handle(text(12, "sim"))
     assert await store.get_transaction(1) == before

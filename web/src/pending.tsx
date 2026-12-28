@@ -105,14 +105,16 @@ export function PendingLine({ chat, item, pending, onReply }: PendingLineProps) 
         </div>
       )}
       {open && (
-        <dl>
-          {details.map(([name, value]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <div class="details">
+          <dl>
+            {details.map(([name, value]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       )}
       {open && waits && (
         <div class="asks">

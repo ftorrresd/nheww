@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from nheww import cli
+from nheww import cli, exclusion
 from nheww.db import FOLDER, Database, MigrationFailed, SchemaMismatch, backup_now
 from nheww.models import User
 from nheww.store import Store
@@ -300,9 +300,51 @@ async def test_a_queue_goes_on_when_nheww_comes_into_the_conversa(db_path, relea
     await db.close()
 
 
-async def test_what_waited_for_an_answer_goes_on_waiting_as_a_pending_entry(db_path, release):
-    """0006 (#10), on a database in which nheww had asked about two entries and about a recorded one."""
+async def test_what_is_known_of_older_entries_is_their_history(db_path, release):
+    """0006 (#11), on a casa with an entry that was corrected, one that was excluded, and the
+    lines of a long PDF."""
     before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:5]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    entry = "'expense', 4500, '2026-11-20 12:00:00', '2026-11-20', '2026-11-20 12:00:00', 'Almoço', 1, 1, 'almoco'"
+    conn.executescript(f"""
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana'), ('Bruno', 'bruno');
+        INSERT INTO counterparties (name, slug) VALUES ('Sabor Mineiro', 'sabor-mineiro');
+        INSERT INTO threads (user_id, status, created_at) VALUES (1, 'cleared', '2026-11-20 15:00:00.000000'), (2, 'cleared', '2026-11-21 15:00:00.000000');
+        INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, input_at, description, counterparty_id, created_by, search, thread_id, status) VALUES
+            ({entry}, 1, 'confirmed'), ({entry}, 1, 'void'), ({entry}, NULL, 'confirmed');
+        INSERT INTO audit_log (thread_id, user_id, tool, args, ok, created_at) VALUES
+            (2, 2, 'update_transaction', '{{"transaction_id": 1, "amount": 45}}', 1, '2026-11-21 15:00:00.000000'),
+            (2, 2, 'update_transaction', '{{"transaction_id": 1, "amount": -1}}', 0, '2026-11-21 15:01:00.000000'),
+            (2, 2, 'update_transaction', 'not json at all', 0, '2026-11-21 15:01:00.000000'),
+            (2, 2, 'restore_transaction', '{{"transaction_id": 1}}', 1, '2026-11-21 15:02:00.000000');
+        INSERT INTO messages (id, changed, turn, thread_id, direction, kind) VALUES (1, 1, 1, 1, 'in', 'media');
+        INSERT INTO attachments (message_id, kind, file, extracted) VALUES (1, 'pdf', 'fatura', 'linhas');
+        INSERT INTO documents (attachment_id, pages) VALUES (1, 4);
+        INSERT INTO document_lines (attachment_id, line, page, text, outcome, transaction_id) VALUES (1, 1, 1, 'Almoço', 'recorded', 1), (1, 2, 1, 'Total', 'nothing', NULL);
+    """)
+    conn.close()
+    db = Database(db_path)
+    await db.connect()
+    assert "0006_exclusion" in await db.initialize()
+    store = Store(db)
+    happened = [(h["done"], h["person"], h["by_nheww"], f"{h['at']:%d/%m %H:%M}") for h in await store.history(1)]
+    assert happened == [("registrado", "Ana", True, "20/11 15:00"), ("atualizado", "Bruno", True, "21/11 15:00"), ("restaurado", "Bruno", True, "21/11 15:02")]
+    assert [(h["done"], h["person"]) for h in await store.history(2)] == [("registrado", "Ana"), ("excluído", None)]
+    assert len(await store.history(3)) == 1
+    # Nobody had been told of 30 days: they begin now, and it can still be brought back.
+    marks = await store.marks([1, 2, 3])
+    assert db.clock() - marks[2]["excluded_at"] < timedelta(minutes=1) and marks[1]["excluded_at"] is None
+    assert exclusion.erase_final(store, db.clock()) is not None
+    assert (await store.restore_transaction(2))["status"] == "confirmed"
+    [document] = await store.documents(message_id=1)
+    assert [(line.text, line.outcome, line.entry) for line in document.lines] == [("Almoço", "recorded", 1), ("Total", "nothing", None)]
+    await db.close()
+
+
+async def test_what_waited_for_an_answer_goes_on_waiting_as_a_pending_entry(db_path, release):
+    """0007 (#10), on a database in which nheww had asked about two entries and about a recorded one."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:6]}
     await start(db_path, release(**before))
     conn = sqlite3.connect(db_path)
     conn.executescript("""
@@ -320,7 +362,7 @@ async def test_what_waited_for_an_answer_goes_on_waiting_as_a_pending_entry(db_p
     conn.close()
     db = Database(db_path)
     await db.connect()
-    assert "0006_pending_entries" in await db.initialize()
+    assert "0007_pending_entries" in await db.initialize()
     store = Store(db)
     [waits] = await store.pending_entries()
     assert (waits["message_id"], waits["person"], waits["question"], waits["draft"]["counterparty"]) == (2, "Ana", "Foi o quê?", "Ronalda")

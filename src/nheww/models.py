@@ -28,6 +28,10 @@ class Device:
     last_used_at: datetime  # to within an hour
 
 
+# The longest texts of an entry, whoever writes them.
+MAX_DESCRIPTION, MAX_COUNTERPARTY, MAX_CATEGORY = 200, 80, 60
+
+
 @dataclass(frozen=True)
 class Attachment:
     kind: AttachmentKind
@@ -97,7 +101,14 @@ class OutFile:
     caption: str
 
 
-OutItem = OutQuestion | OutFile
+@dataclass
+class OutExclusion:
+    """The entry with the button that excludes it, for a person to press and confirm."""
+
+    transaction_id: int
+
+
+OutItem = OutQuestion | OutFile | OutExclusion
 
 
 # --- what was saved, as people are told of it ---------------------------------------------------
