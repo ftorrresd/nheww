@@ -441,7 +441,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 125
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 130
     for example in EXAMPLES:
         assert example.about and example.conversa, example.name
         for message in example.conversa:

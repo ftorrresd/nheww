@@ -433,6 +433,8 @@ async def test_nothing_the_model_does_in_any_order_excludes_a_lancamento(casa, s
         "set_lines_aside": lambda: {"lines": "1", "reason": "not_an_entry"},
         "rename_category": lambda: {"category": "Restaurantes", "new_name": "Excluídos"},
         "offer_merge": lambda: {"category": "Restaurantes", "into": "Outros"},
+        "offer_fixo": lambda: {"what": any_of.choice(["create", "end"]), "fixo": 1, "name": "Almoço"},
+        "dismiss_previsto": lambda: {"previsto": "F1 2026-12"},
         "remember": lambda: {"text": HOSTILE},
         "stay_quiet": dict,
         "discard_pending": lambda: {"pending": any_of.randint(1, 4)},

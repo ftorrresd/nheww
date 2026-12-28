@@ -8,16 +8,19 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from nheww import previstos
 from nheww.config import Settings
 from nheww.conversa import StoredConversa
 from nheww.db import Database
 from nheww.engine import Engine
+from nheww.fixos import Given, create
 from nheww.llm import LLM
-from nheww.models import Attachment, Inbound
+from nheww.models import Attachment, Device, Inbound
 from nheww.parcelas import plan
 from nheww.router import names_nheww
 from nheww.store import _FIRST, Store
@@ -43,6 +46,9 @@ class Seen:
     shown: list[dict[str, Any]] = field(default_factory=list)  # entries shown under the reply
     offered: list[int] = field(default_factory=list)  # entries shown with the button that excludes them
     merges: list[str] = field(default_factory=list)  # the buttons that merge two categories, as they read
+    # What the buttons do, and what became of the previstos of the month: name -> status.
+    fixos: list[dict[str, Any]] = field(default_factory=list)
+    settled: dict[str, str] = field(default_factory=dict)
     receipts: list[str] = field(default_factory=list)  # files shown again, by name
     # text, options, about (an entry's number), draft (of the pending entry it is about)
     questions: list[dict[str, Any]] = field(default_factory=list)
@@ -96,6 +102,10 @@ class Casa:
             await self._insert(entry, people)
         for note in example.memory:
             await self.store.add_note(note, ANA.id)
+        now = self._clock[0]
+        for one in example.fixos:
+            given = Given(one.name, one.counterparty, one.category, one.day, int(Decimal(str(one.amount)) * 100), one.varies)
+            create(self.store, Device(1, ANA, "Celular", now, now), one.kind, f"{now:%Y-%m}", given)
         if example.before is not None:
             self._places["before"] = await self.store.add_message(
                 kind="text", direction="in", user_id=ANA.id, text=example.before
@@ -130,6 +140,7 @@ class Casa:
         self._sent += 1
         await self.engine.sweep()
         before, notes, categories, last = await self._state()
+        waited = self._waiting()
         awaited = bool(await self.store.open_questions())
         await self.engine.handle(await self._inbound(message))
         after, all_notes, all_categories, _ = await self._state()
@@ -145,6 +156,9 @@ class Casa:
             notes=all_notes[len(notes) :],
             categories=(categories, all_categories),
         )
+        for one in previstos.of_month(self.store.db, seen.day[:7]):
+            if one.name in waited and one.status != "waiting":
+                seen.settled[one.name] = one.status
         for item in await self.store.conversa(last):
             if item["id"] > last and item["direction"] == "out":
                 await self._look(item, seen)
@@ -161,6 +175,11 @@ class Casa:
     async def _look(self, item: dict[str, Any], seen: Seen) -> None:
         if item["merge"]:
             seen.merges.append(to_plain(item["text"]))
+        elif item["fixo"]:
+            offer = self.store.db.row("SELECT * FROM fixo_offers WHERE message_id = ?1", item["id"])
+            terms = offer["terms"] or {}
+            amount = {"amount": f"{Decimal(terms['cents']) / 100:.2f}"} if "cents" in terms else {}
+            seen.fixos.append({"what": offer["what"], "month": offer["month"]} | terms | amount)
         elif item["kind"] == "text":
             seen.replies.append(to_plain(item["text"]))
         elif item["kind"] == "entry":
@@ -180,6 +199,10 @@ class Casa:
             )
         if item["kind"] in ("text", "question"):
             self._places["last"] = item["id"]
+
+    def _waiting(self) -> set[str]:
+        month = f"{self._clock[0]:%Y-%m}"
+        return {one.name for one in previstos.of_month(self.store.db, month) if one.status == "waiting"}
 
     async def _state(self) -> tuple[dict[int, dict], list[str], set[str], int]:
         # What was recorded together is one, as the example says it.

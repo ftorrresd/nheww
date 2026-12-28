@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, MonthShown, Painel, PeriodShown, Share } from "./api-types";
 import { CategoryList } from "./categories";
 import type { Editable } from "./entry";
+import { Expected, FixoList } from "./fixos";
 import { Line } from "./messages";
-import { CATEGORIES, cameBack, type Panel, positive } from "./painel";
+import { CATEGORIES, cameBack, FIXOS, type Panel, positive } from "./painel";
 import { useFigures } from "./painel-line";
 import { dayName, fullMonth, periodName, shortMonth } from "./periods";
 import { backTo, parts, swap } from "./place";
@@ -16,7 +17,8 @@ interface PainelPageProps {
   onEdit: (what: Editable) => void; // of a lançamento
 }
 
-/** The Painel, the lançamentos behind one of its figures, or the list of categorias: the page of one address. On a computer
+/** The Painel, the lançamentos behind one of its figures, or the list of categorias
+ * or of fixos: the page of one address. On a computer
  * (`wide`) it is beside the conversa, which keeps the focus and the title of the page. */
 export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
   useFigures(panel);
@@ -27,9 +29,10 @@ export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
   const { chat } = panel;
 
   // Back where the person was, once there is something to scroll.
-  const managing = parts(here).of === CATEGORIES;
-  const there = managing
-    ? panel.categories.seen !== null
+  const { of: kept } = parts(here);
+  const managed = kept === CATEGORIES ? panel.categories : kept === FIXOS ? panel.fixos : null;
+  const there = managed
+    ? managed.seen !== null
     : listing
       ? panel.listed !== null
       : seen !== null;
@@ -74,24 +77,24 @@ export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
           {listing ? "Painel" : "Conversa"}
         </a>
       )}
-      {managing ? (
+      {managed ? (
         <>
-          <CategoryList panel={panel} />
-          <Problem of={panel.categories} />
+          {kept === FIXOS ? <FixoList panel={panel} /> : <CategoryList panel={panel} />}
+          <Problem of={managed} />
         </>
       ) : listing ? (
         <List panel={panel} onEdit={onEdit} />
       ) : (
         <Figures panel={panel} />
       )}
-      {!chat.connected && chat.offline && there && !managing && (
+      {!chat.connected && chat.offline && there && !managed && (
         <p class="note offline">Sem conexão. Valores de {moment.format(panel.at)}.</p>
       )}
     </div>
   );
 }
 
-function Problem({ of }: { of: Panel["figures" | "list" | "categories"] }) {
+function Problem({ of }: { of: Panel["figures" | "list" | "categories" | "fixos"] }) {
   if (!of.problem) return null;
   return (
     <div class="trouble">
@@ -136,6 +139,10 @@ function Figures({ panel }: { panel: Panel }) {
       <div class={other ? "waiting" : ""} aria-busy={other && !figures.problem}>
         <Months months={seen.months} period={period} />
         {seen.entries || seen.coming ? <Summary seen={seen} /> : <Empty period={period} />}
+        <Expected previstos={seen.previstos ?? []} today={today} />
+        <a class="manage" href={listOf(period, FIXOS)} data-of={FIXOS}>
+          Editar fixos
+        </a>
         <Shares title="Gastos por categoria" parts={seen.categories} period={period} />
         <a class="manage" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
           Editar categorias

@@ -7,6 +7,7 @@ Nothing here destroys anything. An entry is excluded by a person, in the app (ex
 nothing here imports): offer_exclusion only puts the entry in the conversa with the button.
 Two categories are merged by a person too (categories.py): offer_merge puts the button there. And only
 a person adds a category to the list: a name that is not on it is refused unless one of them chose it.
+A fixo is created, changed and ended by a person as well (fixos.py): offer_fixo puts the button there.
 Forgetting a note cannot be done yet, and the prompt has the model say so.
 
 Descriptions, errors and statuses are read by the model, so they are in English. The texts
@@ -20,13 +21,15 @@ import inspect
 import json
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, WithJsonSchema
 
+from . import previstos
 from .config import Settings
+from .confirming import Match, NotExpected, dismiss, match, settle
 from .db import QueryRejected
 from .documents import MAX_LINES
 from .models import (
@@ -37,6 +40,7 @@ from .models import (
     Change,
     OutExclusion,
     OutFile,
+    OutFixo,
     OutItem,
     OutMerge,
     OutQuestion,
@@ -45,8 +49,9 @@ from .models import (
 from .money import Figures, Money, Month, Part, Period
 from .parcelas import MOST, AmountIs, Plan, plan
 from .pending import alike, conflict
+from .previstos import Previsto, Terms, month_of, months_after, offer_said
 from .prompts import LEDGER_SCHEMA
-from .store import Store, StoreError
+from .store import Store, StoreError, TooLate
 from .text import METHOD_NAMES, amount_shown, normalize, parcelas_shown, parse_amount
 
 log = logging.getLogger(__name__)
@@ -91,6 +96,24 @@ def _line_numbers(value: Any) -> list[int]:
 Pending = Annotated[
     int, BeforeValidator(lambda value: str(value).strip().lstrip("Pp") or value)
 ]  # "P3" is 3
+NO_PREVISTO = (0, "")
+
+
+def _previsto(value: Any) -> tuple[int, str]:
+    """ "F2 2026-12" -> (2, "2026-12"); 0 -> NO_PREVISTO."""
+    said = str(value).strip()
+    if said == "0":
+        return NO_PREVISTO
+    found = re.fullmatch(r"[Ff]?(\d{1,9})[\s/]+(\d{4}-(?:0[1-9]|1[0-2]))", said)
+    if found is None:
+        raise ValueError('a previsto looks like "F2 2026-12"')
+    return int(found[1]), found[2]
+
+
+PrevistoKey = Annotated[
+    tuple[int, str], BeforeValidator(_previsto), WithJsonSchema({"type": "string"})
+]
+FixoNumber = Annotated[int, BeforeValidator(lambda value: str(value).strip().lstrip("Ff") or value)]
 Lines = Annotated[list[int], BeforeValidator(_line_numbers), WithJsonSchema({"type": "string"})]
 
 
@@ -209,6 +232,11 @@ exists."""
         "(3 for P3). Leave date, time and person empty then, unless they were said: they are the "
         "pending entry's own. 0 = it is none of the pending entries, however much it looks like "
         "one.",
+    )
+    previsto: PrevistoKey | None = Field(
+        None,
+        description='Only after possible_previsto and their answer: the previsto it is ("F2 2026-12"), or '
+        "0 when it is another payment.",
     )
 
 
@@ -453,6 +481,42 @@ pressing the button and confirming."""
     into: str = Field(description="The one that stays, with the entries of both.")
 
 
+class OfferFixo(_Args):
+    """Shows in the chat the button that creates, changes or ends a fixo. It does nothing by itself: only a \
+person can, by pressing it."""
+
+    what: Literal["create", "change", "end"]
+    fixo: FixoNumber | None = Field(None, description="Which one to change or end (2 for F2).")
+    name: str | None = Field(
+        None,
+        min_length=1,
+        max_length=MAX_COUNTERPARTY,
+        description='Short, in Portuguese: "Aluguel", "Luz".',
+    )
+    kind: Literal["expense", "income"] | None = None
+    amount: Amount | None = None
+    varies: bool | None = Field(
+        None, description="true when every month it is another amount, such as electricity: "
+        "`amount` is then about how much it is."
+    )  # fmt: skip
+    counterparty: str | None = Field(
+        None, min_length=1, max_length=MAX_COUNTERPARTY, description="Who is paid, or who pays."
+    )
+    category: str | None = Field(None, min_length=1, max_length=MAX_CATEGORY)
+    day: int | None = Field(None, ge=1, le=31, description="Of the month.")
+    from_month: str | None = Field(
+        None,
+        pattern=r"^2[01]\d\d-(0[1-9]|1[0-2])$",
+        description="From which month on, YYYY-MM, when they say. To end one, the first month without it.",
+    )
+
+
+class DismissPrevisto(_Args):
+    """Says that a previsto did not happen in its month. The fixo goes on."""
+
+    previsto: PrevistoKey = Field(description='"F2 2026-12".')
+
+
 class Remember(_Args):
     """Stores in memory a lasting fact or preference that a person asked you to remember, or gave \
 as lasting in answer to a question of yours."""
@@ -553,6 +617,8 @@ _TOOLS: dict[str, type[_Args]] = {
     "set_lines_aside": SetLinesAside,
     "rename_category": RenameCategory,
     "offer_merge": OfferMerge,
+    "offer_fixo": OfferFixo,
+    "dismiss_previsto": DismissPrevisto,
     "remember": Remember,
     "stay_quiet": StayQuiet,
 }
@@ -599,6 +665,22 @@ REPEATED_IN_DOCUMENT = (
     "it clearly is another one, call again with allow_duplicate=true."
 )
 
+
+# Said when it may be what was expected of a fixo, and may not.
+PERHAPS = (
+    "Nothing was saved, so do not say that it was. Ask with ask_question whether this is that previsto, "
+    'with what is different in the question ("O aluguel previsto era de R$ 2.400,00. É esse que você '
+    'pagou, Ana?") and what you know of the entry in `entry`. When they answer, call again with '
+    "`previsto`. Only if the message already says that it is something else, call again with previsto=0."
+)
+PERHAPS_IN_DOCUMENT = (
+    "Nothing was saved. If it clearly is something else, call again with previsto=0. Otherwise use "
+    "set_lines_aside with needs_person, and say in the note which previsto it may be."
+)
+EXPECTED = (
+    "It is what was expected, and the system says so in the chat, where its line shows it as recorded. "
+    'Unless the new message calls or answers you, reply with "-".'
+)
 
 WHICH_PARCELAS = (
     "Nothing was changed: this is one installment of a purchase that has others. Pass whole=true to "
@@ -683,6 +765,17 @@ def describe_entry(tx: dict) -> str:
     if tx["category"]:
         parts.append(tx["category"])
     return f"{what} — {', '.join(parts)}"
+
+
+def _candidate(one: Previsto) -> dict[str, Any]:
+    return {
+        "previsto": f"F{one.fixo} {one.month}",
+        "name": one.name,
+        "counterparty": one.counterparty,
+        "amount": _reais(one.cents),
+        "amount_is": "an estimate" if one.estimate else "exact",
+        "date": str(one.day),
+    }
 
 
 def entry_change(done: str, tx: dict) -> Change:
@@ -983,10 +1076,19 @@ class Toolbox:
         # Checking for an equal entry and saving are one step: runs of different people happen
         # at the same time, and two of them may be reporting the same purchase.
         async with self.store.recording:
+            expected = self._expected(a, amount, chosen, when.date(), divided)
+            settles = expected.surely
+            if expected.perhaps:
+                return {
+                    "ok": False,
+                    "status": "possible_previsto",
+                    "candidates": [_candidate(one) for one in expected.perhaps],
+                    "hint": PERHAPS if self.run.document is None else PERHAPS_IN_DOCUMENT,
+                }
             if not a.allow_duplicate:
                 candidates = await self.store.find_duplicates(
                     a.kind, amount, when.date(), receipt if a.lines else None, divided
-                )
+                ) or self.store.entries(expected.recorded)
                 if candidates:
                     held = a.model_dump(include=set(EntrySoFar.model_fields)) | said
                     held = _as_total(held, when.date())
@@ -1007,27 +1109,30 @@ class Toolbox:
             )
             if created:
                 self._new_category(category)
-            tx = await self.store.insert_transaction(
-                kind=a.kind,
-                amount=amount,
-                currency=self.settings.currency,
-                occurred_at=when,
-                plan=divided,
-                input_at=input_at,
-                description=a.description,
-                counterparty=a.counterparty,
-                method=a.method,
-                user_id=person.id,
-                category_id=category_id,
-                notes=a.notes,
-                thread_id=self.run.thread_id,
-                attachment_id=receipt,
-                document_lines=a.lines,
-                created_by=pending["told_by"] if pending else self.run.user.id,
-                pending=pending["id"] if pending else None,
-                settled_by=self.run.user.id,
-                settled_from=self.run.message_id,
-            )
+            with self.store.db.transaction():
+                tx = await self.store.insert_transaction(
+                    kind=a.kind,
+                    amount=amount,
+                    currency=self.settings.currency,
+                    occurred_at=when,
+                    plan=divided,
+                    input_at=input_at,
+                    description=a.description,
+                    counterparty=a.counterparty,
+                    method=a.method,
+                    user_id=person.id,
+                    category_id=category_id,
+                    notes=a.notes,
+                    thread_id=self.run.thread_id,
+                    attachment_id=receipt,
+                    document_lines=a.lines,
+                    created_by=pending["told_by"] if pending else self.run.user.id,
+                    pending=pending["id"] if pending else None,
+                    settled_by=self.run.user.id,
+                    settled_from=self.run.message_id,
+                )
+                if settles is not None:
+                    settle(self.store, settles, tx["id"], self.run.user.id)
         if self.run.document is not None:
             # Hundreds of these may follow one another: the answer is as short as it can be.
             return {"ok": True, "entry": tx["id"], "category": category}
@@ -1041,8 +1146,45 @@ class Toolbox:
                 if created
                 else {}
             ),
-            "shown": SETTLED if pending else SHOWN,
+            "shown": SETTLED if pending else EXPECTED if settles else SHOWN,
         }
+
+    def _expected(
+        self,
+        a: RecordTransaction,
+        amount: Decimal,
+        category: str | None,
+        day: dt.date,
+        divided: Plan | None,
+    ) -> Match:
+        """What the entry has to do with the previstos. That it is one of which it is not certain, a
+        person says: the model's word counts once a question was answered in this conversation."""
+        if divided is not None or a.kind not in ("expense", "income"):
+            return Match()
+        found = match(
+            self.store,
+            kind=a.kind,
+            cents=int(amount * 100),
+            counterparty=a.counterparty,
+            category=category,
+            description=a.description,
+            day=day,
+        )
+        if a.previsto is None:
+            return found
+        if a.previsto == NO_PREVISTO:
+            return Match(recorded=found.recorded)
+        one = previstos.one(self.store.db, *a.previsto)
+        if one is None or one.status != "waiting" or one.kind != a.kind:
+            raise StoreError(
+                "Nothing was saved: that previsto does not wait. Leave `previsto` empty and call again."
+            )
+        if found.surely != one and not self.store.db.value(
+            "SELECT 1 FROM questions WHERE thread_id = ?1 AND answered_in IS NOT NULL",
+            self.run.thread_id,
+        ):
+            return Match(perhaps=[one])
+        return Match(surely=one)
 
     async def _update_transaction(self, a: UpdateTransaction) -> dict:
         self.store.refuse_deleted(a.transaction_id)  # whatever else is wrong with the call
@@ -1377,6 +1519,106 @@ class Toolbox:
             "status": "Nothing was merged: they are still two categories. The button that merges them, "
             "with which goes where, will be shown under your reply. The whole reply is that it is "
             "left to confirm there: 'Para juntar, é só confirmar abaixo, Ana.'",
+        }
+
+    async def _offer_fixo(self, a: OfferFixo) -> dict:
+        today = self.run.input_at.date()
+        month, following = month_of(today), months_after(month_of(today), 1)
+        said: dict[str, Any] = {
+            name: getattr(a, name)
+            for name in ("name", "counterparty", "day", "varies")
+            if getattr(a, name) is not None
+        }
+        if a.amount is not None:
+            said["cents"] = int(a.amount * 100)
+        all_of_them = previstos.fixos(self.store.db)
+        if a.what == "create":
+            needed = ["name", "kind", "amount", "counterparty", "day"]
+            needed += ["category"] if a.kind != "income" else []
+            if missing := [name for name in needed if getattr(a, name) is None]:
+                raise StoreError(
+                    f"Nothing was offered: {', '.join(missing)} is missing. Ask with ask_question for "
+                    "all that they did not say."
+                )
+            goes_on = [one for one in all_of_them if one.last is None or one.last >= month]
+            for one in goes_on:
+                if normalize(one.in_month(month).name) == normalize(a.name or ""):
+                    raise StoreError(f"There is a fixo of that name already: F{one.id}.")
+            expected = previstos.day_of(month, a.day or 1, 1)
+            begins = a.from_month or (month if expected >= today else following)
+            kind = a.kind or "expense"
+            terms = Terms(
+                month=begins,
+                name=said["name"],
+                counterparty=said["counterparty"],
+                category=None,
+                category_id=None,
+                day=said["day"],
+                cents=said["cents"],
+                varies=bool(a.varies),
+            )
+            said = {name: getattr(terms, name) for name in ("name", "counterparty", "day", "cents", "varies")}  # fmt: skip
+            said |= {"kind": kind, "category": None}
+        else:
+            fixo = next((one for one in all_of_them if one.id == a.fixo), None)
+            if fixo is None or (fixo.last is not None and fixo.last < month):
+                raise StoreError("Say in `fixo` which one it is, of the ones in the context.")
+            if a.kind not in (None, fixo.kind):
+                raise StoreError(
+                    "The kind of a fixo does not change: they end it and create another."
+                )
+            now = previstos.one(self.store.db, fixo.id, month)
+            waits = now is not None and now.status == "waiting"
+            begins = max(a.from_month or (month if waits else following), fixo.first)
+            if fixo.last is not None and begins > fixo.last:
+                raise StoreError(f"F{fixo.id} ends in {fixo.last}, before that month.")
+            kind, terms = fixo.kind, replace(fixo.in_month(begins), **said)
+            if a.what == "change" and not said and a.category is None:
+                raise StoreError("Nothing to change was given.")
+        if begins < month:
+            raise StoreError(
+                "Months that are over stay as they were: from_month is this one or later."
+            )
+        if a.category is not None and a.what != "end":
+            name = self._category(a.category)
+            if self.store.find_category(name) is None:
+                self.store.add_category(name)
+                self._new_category(name)
+            said["category"] = name
+            terms = replace(terms, category=name)
+        offer = OutFixo(
+            a.what,
+            begins,
+            offer_said(a.what, kind, terms, begins),
+            None if a.what == "create" else a.fixo,
+            None if a.what == "end" else said,
+        )
+        offers = [item for item in self.run.outbox if isinstance(item, OutFixo)]
+        if offer not in offers:
+            if len(offers) == MAX_OFFERS:
+                raise StoreError(f"At most {MAX_OFFERS} are offered at once.")
+            self.run.outbox.append(offer)
+        return {
+            "ok": True,
+            "status": "Nothing was done yet. The button will be shown under your reply, and says what it "
+            "does. The whole reply is that it is left to confirm there: 'Para confirmar, use o botão "
+            "abaixo, Ana.'",
+        }
+
+    async def _dismiss_previsto(self, a: DismissPrevisto) -> dict:
+        try:
+            one = dismiss(self.store, *a.previsto, self.run.user.id)
+        except NotExpected as exc:
+            raise StoreError(
+                "There is no such previsto: the context has the ones that wait."
+            ) from exc
+        except TooLate as exc:
+            raise StoreError(f"Nothing was done. Tell them so: {exc}") from exc
+        self.run.changes.append(Change(f"{previstos.sentence(one)}."))
+        return {
+            "ok": True,
+            "status": "The system says so in the chat. Unless the new message calls or answers you, reply "
+            'with "-".',
         }
 
     async def _remember(self, a: Remember) -> dict:

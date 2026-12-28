@@ -53,7 +53,9 @@ that is still being paid, told by what is left of it ("a TV é 200 por mês, fal
 - "request": it wants what only nheww does: a figure or a list from the ledger ("quanto gastamos \
 no mercado?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito"), \
 deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), a \
-receipt, a change to a category. Or it goes on from what nheww has just answered, whoever asked \
+receipt, a change to a category, something paid or received every month to be expected, changed or \
+ended ("aluguel 2.400 todo dia 5", "todo mês pago 2.400 de aluguel"), or that there was none of it \
+this month ("não teve faxina este mês"). Or it goes on from what nheww has just answered, whoever asked \
 ("e em outubro?").
 - "answer": it answers one of the open questions of nheww, or corrects or adds to what that \
 conversation is about, also when it says to leave it ("deixa pra lá"). Anyone of the household may \

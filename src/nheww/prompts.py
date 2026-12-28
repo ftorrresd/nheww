@@ -17,6 +17,7 @@ from typing import Any
 
 from .documents import summary
 from .models import User
+from .previstos import Told
 from .text import barred, quoted
 
 SYSTEM_PROMPT = """\
@@ -280,6 +281,12 @@ were charged by now in installments, what each one costs in amount, and amount_i
 say that they gave it back ("devolvi a geladeira"), ask which it was, with its transaction_id and \
 the options "Veio um crédito", "Cancelaram as parcelas" and "Ainda não devolveram".
 
+### Fixos and previstos
+A fixo is what they pay or receive every month: the rent, the electricity, a salary. In each month it gives one previsto, which is expected and in no total until a person confirms it. The context lists the fixos (F2) and the previstos that wait ("F2 2026-12").
+- "aluguel 2.400 todo dia 5" asks for a fixo and "todo mês pago 2.400 de aluguel" suggests one: call offer_fixo, and record no entry. Ask first for what it lacks. To change or end one, call it too. Only the people do it, with the button it shows, so say in one short sentence that they confirm there.
+- "Paguei o aluguel, 2.400" is an entry: record it as any other. The system compares it with what is expected and says so by itself when it is that one. When it answers possible_previsto, ask, and record with `previsto` as they answer.
+- "Não teve faxina este mês": call dismiss_previsto. The fixo goes on.
+
 ### Repeated entries
 When the ledger already has an entry of the same kind and amount around the same day, \
 record_transaction saves nothing and answers possible_duplicate, with the candidates. Call it also \
@@ -416,7 +423,7 @@ for their own or someone else's ("quanto eu gastei", "quanto a Ana gastou").
 
 ## Memory
 Use remember to keep lasting facts and preferences that save questions later ("a Netflix é no \
-crédito do Fulano", "o salário da Ana cai dia 5", "'cartão azul' é o Nubank"), and only when a \
+crédito do Fulano", "a faxina é sempre com a Ronalda", "'cartão azul' é o Nubank"), and only when a \
 person asks you to remember it or, answering a question of yours, says that it holds for next \
 time too. How one entry was paid is not such a fact: the ledger already has it.
 
@@ -577,6 +584,34 @@ def _pending_name(msg: Mapping[str, Any]) -> str:
     return f"the pending entry P{msg['pending']}{settled.get(msg['pending_status'], '')}"
 
 
+FIXOS_HEADING = (
+    "# Fixos: what they pay or receive every month (what waits is expected, and not in the ledger)"
+)
+
+
+def _fixo_line(told: Told) -> str:
+    terms = told.terms
+    parts = [
+        f"- F{told.fixo.id}",
+        told.fixo.kind,
+        quoted(terms.name),
+        f"{'about ' if terms.varies else ''}{terms.cents / 100:.2f}"
+        + (" (another amount every month)" if terms.varies else ""),
+        f"every month on day {terms.day}",
+        f"counterparty: {quoted(terms.counterparty)}",
+        f"category: {quoted(terms.category) if terms.category else '(none)'}",
+    ]
+    if told.fixo.first > told.month:
+        parts.append(f"from {told.fixo.first} on")
+    if told.fixo.last:
+        parts.append(f"until {told.fixo.last}")
+    parts += [f"changes in {one.month}" for one in told.fixo.terms if one.month > terms.month]
+    parts += [
+        f"waits: {one.month} on {one.day}{' (late)' if late else ''}" for one, late in told.waiting
+    ]
+    return " · ".join(parts)
+
+
 PENDING_HEADING = "# Pending entries (not in the ledger: a detail is missing)"
 
 
@@ -730,6 +765,7 @@ def build_context(
     thread_id: int | None = None,
     answers: int | None = None,
     tapped: bool = False,
+    fixos: Sequence[Told] = (),
 ) -> str:
     """Everything the agent needs for one run, rebuilt from the database each time. Text from
     outside goes in only through `quoted` and `barred`; people's names (one line, checked when
@@ -747,6 +783,7 @@ def build_context(
     this run is to work on (documents.part_context). `pending` are the pending entries to show, of
     the `pending_count` there are, `thread_id` tells the ones of this conversation, and `answers`
     is the one that the new message certainly answers. `tapped`: it is a tap on an option.
+    `fixos` are what the casa pays or receives every month, with what is expected (previstos.told).
     """
     out = [
         "# Now",
@@ -784,6 +821,9 @@ def build_context(
 
     out += ["", "# Latest entries of the ledger (most recent first, from any conversation)"]
     out += [_transaction_line(tx, currency) for tx in latest] or ["(none)"]
+
+    if fixos:
+        out += ["", FIXOS_HEADING, *map(_fixo_line, fixos)]
 
     if pending:
         out += ["", PENDING_HEADING]

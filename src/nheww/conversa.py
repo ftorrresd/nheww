@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Protocol
 
+from .models import OutFixo
 from .store import Store
 
 
@@ -77,6 +78,10 @@ class Conversa(Protocol):
         self, source: int, target: int, *, person: int, thread_id: int | None = None
     ) -> int:
         """The button that merges a categoria into another, for anyone to press and confirm."""
+        ...
+
+    async def offer_fixo(self, offer: OutFixo, *, person: int, thread_id: int | None = None) -> int:
+        """The button that creates, changes or ends a fixo, for anyone to press."""
         ...
 
     async def show_file(
@@ -170,6 +175,17 @@ class StoredConversa:
         self, source: int, target: int, *, person: int, thread_id: int | None = None
     ) -> int:
         return await self.store.offer_merge(source, target, user_id=person, thread_id=thread_id)
+
+    async def offer_fixo(self, offer: OutFixo, *, person: int, thread_id: int | None = None) -> int:
+        return await self.store.offer_fixo(
+            offer.what,
+            offer.month,
+            offer.said,
+            fixo=offer.fixo,
+            terms=offer.terms,
+            user_id=person,
+            thread_id=thread_id,
+        )
 
     async def show_file(
         self,

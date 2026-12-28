@@ -19,6 +19,7 @@ from tests.examples.example import (
     Either,
     Entry,
     Expected,
+    FixoOffered,
     MergeOffered,
     Nothing,
     Offered,
@@ -27,6 +28,7 @@ from tests.examples.example import (
     Renamed,
     Replied,
     SentReceipt,
+    Settled,
     has,
 )
 
@@ -106,6 +108,10 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     merges = [f"Juntar {one.category} com {one.into}? Fica tudo em {one.into}." for one in of(MergeOffered)]
     if sorted(merges) != sorted(seen.merges):
         found.append(f"merges offered: {', '.join(seen.merges) or 'none'}, not {', '.join(merges) or 'none'}")
+    found += _fixos(of(FixoOffered), seen)
+    settled = {one.name: one.status for one in of(Settled)}
+    if settled != seen.settled:
+        found.append(f"previstos settled: {seen.settled or 'none'}, not {settled or 'none'}")
     if seen.discarded != len(of(Discarded)):
         found.append(f"pending entries given up: {seen.discarded}, not {len(of(Discarded))}")
     found += _offered({number for one in of(Offered) for number in one.entries}, set(seen.offered))
@@ -120,6 +126,16 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     for one in of(Replied):
         found += _replied(one, "\n".join(seen.replies))
     return found
+
+
+def _fixos(wanted: list[FixoOffered], seen: Seen) -> list[str]:
+    if len(wanted) != len(seen.fixos):
+        return [f"buttons for fixos: {seen.fixos or 'none'}, not {len(wanted)}"]
+    return [
+        f"button for a fixo, {line}"
+        for one, shown in zip(wanted, seen.fixos, strict=True)
+        for line in _differences(_wanted(one.fields | {"what": one.what}), shown)
+    ]
 
 
 def _recorded(wanted: list[Entry], seen: Seen) -> list[str]:

@@ -6,6 +6,7 @@ import type { Chat } from "./chat";
 import { Files, type Shown, waiting as notSent } from "./attachments";
 import { type Editable, EntryDetails, Exclusion } from "./entry";
 import type { Waiting } from "./kept";
+import { FixoOffer, PrevistoLine } from "./fixos";
 import { withLinks } from "./links";
 import { Reactions } from "./menu";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
@@ -134,6 +135,11 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
       rows.push(<Asked key={message.key} {...{ chat, last, onReply, onOptions }} item={message.item} />);
       continue;
     }
+    if (message.item?.previsto) {
+      before = undefined;
+      rows.push(<Expected key={message.key} {...{ chat, last, onReply, onOptions }} item={message.item} />);
+      continue;
+    }
     const first = before?.name !== message.name;
     rows.push(
       <Bubble
@@ -219,6 +225,26 @@ function Asked({ chat, item, last, onReply, onOptions }: AskedProps) {
   );
 }
 
+/** What a fixo gives this month, until somebody confirms it: then it is the line of its lançamento. */
+function Expected({ chat, item, last, onReply, onOptions }: AskedProps) {
+  const one = item.previsto!;
+  const reply = () => onReply(item.id);
+  const gone = one.state === "dismissed" ? " excluded" : "";
+  return (
+    <li
+      class={`message entry pending${gone}${reacted(item)}${chat.goal?.place === item.id ? " found" : ""}`}
+      data-place={item.id}
+      tabIndex={-1}
+    >
+      <PrevistoLine one={one} today={chat.today || one.date}>
+        <Reactions chat={chat} item={item} />
+        <Options of={`do previsto ${one.name}`} {...{ last, onOptions }} />
+      </PrevistoLine>
+      <Reply to={`ao previsto ${one.name}`} last={last} onReply={reply} />
+    </li>
+  );
+}
+
 interface BubbleProps {
   chat: Chat;
   message: Message;
@@ -273,6 +299,7 @@ function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: Bub
         </span>
         {item?.question && <Answers {...{ chat, item }} question={item.question} />}
         {item?.merge && <Merge offer={item.merge} />}
+        {item?.fixo && <FixoOffer item={item} what={item.fixo} />}
         {item && <Reactions chat={chat} item={item} />}
         <Options
           of={`${mine ? "da sua mensagem" : `da mensagem de ${name}`}: ${said}`}

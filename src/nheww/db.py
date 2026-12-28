@@ -399,6 +399,13 @@ class Database:
             ("categories", "DELETE"),
             ("counterparties", "UPDATE"),
             ("users", "UPDATE OF name"),
+            ("fixos", "INSERT"),  # and what is expected
+            ("fixos", "UPDATE"),
+            ("fixo_terms", "INSERT"),
+            ("fixo_terms", "UPDATE"),
+            ("fixo_terms", "DELETE"),
+            ("previstos", "INSERT"),
+            ("previstos", "UPDATE"),
         ):
             if table in tables:  # some tests have migrations of their own
                 self.conn.execute(
