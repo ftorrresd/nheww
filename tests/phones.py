@@ -20,12 +20,14 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from nheww.config import Settings
 from nheww.conversa import StoredConversa
+from nheww.credits import Credits
 from nheww.db import Database
 from nheww.engine import Engine
 from nheww.files import KeptFiles
 from nheww.identity import Identity
 from nheww.notifications import Notifications
 from nheww.push import b64, unb64
+from nheww.scheduler import Scheduler
 from nheww.store import Store
 from nheww.web.app import create_app
 from nheww.web.server import WebServer, listen
@@ -125,6 +127,8 @@ class Casa:
         await self.files.start()
         self.engine = Engine(settings, self.store, self.llm, StoredConversa(self.store), self.files)
         self.notifications = Notifications(self.store, self.push.post, "https://example.duckdns.org", held=self.engine.held, wait=self._wait)
+        self.credits = Credits(settings.low_credits, self.store, self.engine, self.llm, self.notifications)
+        self.scheduler = Scheduler(settings, self.store, self.engine, self.files, self.notifications, self.credits)
         self.app = create_app(self.identity, self.store, self.engine.receive, self.files, self.notifications, trusted_proxies=self.proxies, beat=self.beat, pace=self.pace, dev=self.dev, **more)
 
     async def restart(self) -> None:
@@ -157,6 +161,12 @@ class Casa:
         await self.engine.idle()
         await self.notifications.look()
         await self.notifications.idle()
+
+    async def tick(self) -> float:
+        """The scheduler does what is due by now. -> seconds until it looks again."""
+        seconds = await self.scheduler.tick(self.now.astimezone(self.engine.settings.tz))
+        await self.notifications.idle()
+        return seconds
 
     async def _wait(self, seconds: float) -> None:
         self.waits.append(seconds)

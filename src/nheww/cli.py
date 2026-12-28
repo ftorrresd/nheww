@@ -126,6 +126,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     """Work until the process is told to stop (SIGTERM, or Ctrl+C). Dev mode is known here by its
     command alone, and `settings` are then those of dev.dev_settings."""
     from .conversa import StoredConversa
+    from .credits import Credits
     from .engine import Engine
     from .files import KeptFiles
     from .llm import DeepSeek
@@ -160,7 +161,8 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     # address that belongs to nobody.
     contact = f"https://{settings.address or 'example.com'}"
     notifications = Notifications(store, services.post, contact, held=engine.held)
-    scheduler = Scheduler(settings, store, engine, files, notifications)
+    credits = Credits(settings.low_credits, store, engine, llm, notifications)
+    scheduler = Scheduler(settings, store, engine, files, notifications, credits)
 
     async def scheduler_stopped() -> bool:
         return scheduler.stopped()

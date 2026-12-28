@@ -46,7 +46,7 @@ and `KeptFiles`, which keeps them on the disk; the tests use a conversa that als
 written, and files held in memory.
 
 nheww writes only in answer to someone, or to say that a subject expired or that the credits
-ended or returned. It used to send daily, weekly and monthly reports, and charts as images;
+are running low, ended or returned. It used to send daily, weekly and monthly reports, and charts as images;
 both were removed, along with a terminal chat for trying it locally, because the shared-chat app
 (issue #1) does their work: its Painel shows the figures, and it runs locally. Asked for a
 chart, nheww answers with the figures in text and points to the Painel: it has no tool that sends
@@ -78,6 +78,7 @@ that must always hold are code, and the model is only told that they exist:
 | Everyone sees every change, and who made it | `engine.py`: every entry touched is shown in the conversa, and any other change is a notice there, from the record of what the tools did, not from the model's reply |
 | An entry is always shown as the ledger has it, never as the model tells it | The conversa holds a reference to the entry; the model writes a sentence and never the values |
 | Without credits the queue stops and the conversa says so, once | `engine.py`, `scheduler.py` |
+| When little is left of the credits, everyone is told while there is time to add more, once | `credits.py`, fixed text |
 
 The database repeats some of them as constraints: everyone has a name, names are unique, an
 item of the conversa that shows an entry names the entry, and a queued event must belong to a
@@ -180,6 +181,22 @@ When nheww cannot work, people go on writing to each other, and only what was me
 answered about: without a key, whoever calls it is told so and the rest is left alone; without credits,
 whoever calls it is told that the message is kept, and every message is read later, in order; over the daily limit
 the first step goes on, and a message that needed a run is answered with `MSG_LIMIT`.
+
+**Before the credits run out** (`credits.py`) the conversa says how much is left and where to add more,
+when it is less than `NHEWW_LOW_CREDITS`, and everyone is notified.
+
+- **What is read.** The provider's own account, by the scheduler, so no message waits for it: once a day, or an
+  hour after the last reading if nheww was used since. After a start it counts as used. The time is kept before
+  asking, so a restart or a failed attempt never makes it more than one an hour.
+- **Once.** The database keeps whether the last reading was "low" or "enough" (`jobs`, never the amount),
+  in one transaction with the warning. Only a reading that found enough lets a warning come again, so
+  adding credits that stay below the limit does not.
+- **None left is no warning.** The engine says that when a call is refused, and nothing is read while
+  the queue is held.
+- **Several currencies.** A DeepSeek account can have more than one. They cannot be added up, so the limit is a
+  number in any of them: enough in one is enough, and the warning names each that has something left.
+- **Whatever goes wrong** (no answer in 20 seconds, a refusal, an answer that is not as documented) is a line in
+  the log with the kind of error alone, and another attempt an hour later.
 
 ### Exactly once
 
@@ -532,8 +549,10 @@ itself, and a lançamento that comes later is seen in the conversa only: one not
 While the queue is held for lack of credits, messages do not wait. Several lançamentos from one message
 are one notification, with the first three. A tapped answer is told only for the lançamento it completes.
 
-**nheww's own words do not notify**: not its answers, its questions, nor its notices about credits.
-They follow from what a person did, and the others were told of that. The exception is a pending
+**nheww's own words do not notify**: not its answers, nor its questions, nor that the credits are back.
+They follow from what a person did, and the others were told of that. There are two exceptions. That
+the credits are running low, or ran out, goes to everyone, whoever's message met it: somebody has to add more. The
+second takes the place of the first on the screen. The other is a pending
 entry: a question that still holds one up is reminded of once, at 10:00 on the next calendar
 day, by the casa's clock. It goes to everyone, because anyone may answer; several are one reminder. A
 nheww that was off at 10:00 does it when it starts, until 20:00, and after that the next morning.
@@ -546,7 +565,7 @@ visible one, and on a phone the Painel and the account are not the conversa. A d
 conversa on its screen when the thing happened, or since, is not told, but the person's other
 devices are. It is only in memory.
 
-**Another kind of notification** (reactions, credits, cotas, previstos) has one way in:
+**Another kind of notification** (the credits; later reactions, cotas, previstos) has one way in:
 `Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. It returns at once and never
 raises. If telling it again after a restart would be wrong, the caller marks that it was told, first.
 
@@ -1070,7 +1089,7 @@ that repeated a known counterparty did not.
 | `notes` | Things you asked it to remember. |
 | `audit_log` | Every tool call: arguments, result, who triggered it. |
 | `runs` | One row per agent run: steps, tokens, error. Feeds the daily limit and cost queries. |
-| `jobs` | Small states that survive a restart: the day of the last backup, and whether the queue is held for lack of credits. |
+| `jobs` | Small states that survive a restart: the day of the last backup, whether the queue is held for lack of credits, when the balance was last read and whether it was enough. |
 
 The view `ledger` (confirmed entries with names resolved, the person as `person`, the amount
 in reais) is the only relation the model is told about for its queries.
@@ -1506,8 +1525,8 @@ failed on.
 | Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and PDFs, its backups, which are not encrypted, and, in container memory, the DeepSeek key. |
 
 Only DeepSeek's API is implemented in `llm.py`. Moving to another provider with an
-OpenAI-compatible API means adjusting that one file (the thinking-mode parameters and the 402
-check are DeepSeek-specific).
+OpenAI-compatible API means adjusting that one file (the thinking-mode parameters, the 402
+check, the balance and the page to add credits are DeepSeek-specific).
 
 ## 5. Deployment strategy
 
@@ -1810,6 +1829,10 @@ Verified here, with the automated tests and manual runs:
   it; a run cut short after a save is not repeated; a held event continues from the stage it
   reached; HTTP 402 on each of the four kinds of call raises `OutOfCredits`, and HTTP 400 does
   not.
+- **Credits running low:** the warning and its notifications, once through restarts and too small a
+  top-up, and again after enough was added; two currencies; credits that run out first, or while the balance is
+  read; how often it is read; an answer given while the provider hangs; failures and eleven unexpected
+  answers; no key, no reading; neither key nor balance in the logs, also of the real program.
 - **Nothing unasked:** through the start of a day, a week and a month, hour by hour, nothing is
   sent and the model is not called. Asked for a chart, the model has no tool for one, an
   attempt is refused, and the answer goes out as text.
@@ -1910,6 +1933,8 @@ Not verified:
   measured about how DeepSeek answers a larger number of calls made together.
 - **A real HTTP 402.** The hold is tested against fakes that answer 402 the way DeepSeek
   documents it. The account has not actually run dry.
+- **A real balance.** Its answer is checked against DeepSeek's documentation, which shows one currency and does
+  not say which one pays when there are two.
 - **How well the first step decides on real conversas.** On 105 invented messages, three times each,
   it took no payment for talk but "achei 50 reais na rua kkk", and let 8 kinds of talk through to a
   run, which can still stay out. That was in December 2026, with messages of one or two lines.

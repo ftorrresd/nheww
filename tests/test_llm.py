@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
+from decimal import Decimal
 
 import httpx
 import httpx2
 import pytest
 
-from nheww.llm import DeepSeek, OutOfCredits
+from nheww.llm import Balance, DeepSeek, OutOfCredits, UnexpectedAnswer
 
 
 def chat_reply(message: dict, finish_reason: str = "stop") -> dict:
@@ -162,4 +164,63 @@ async def test_voice_note_goes_to_deepseek_asr(settings):
     assert request.headers["authorization"] == "Bearer sk-test"
     assert request.headers["content-type"].startswith("multipart/form-data")
     assert b'name="file"; filename="voice.ogg"' in request.content and b"OggS-voice-bytes" in request.content
+    await deepseek.close()
+
+
+def in_account(currency: str, total: str, granted: str = "0.00", topped_up: str = "0.00") -> dict:
+    return {"currency": currency, "total_balance": total, "granted_balance": granted, "topped_up_balance": topped_up}
+
+
+def bank(settings, answer: httpx.Response, seen: list[httpx.Request] | None = None) -> DeepSeek:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        return answer
+
+    return DeepSeek(settings, asr_http=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+
+
+async def test_the_balance_is_what_is_left_in_each_currency_granted_and_topped_up_together(settings):
+    seen: list[httpx.Request] = []
+    infos = [in_account("CNY", "110.00", "10.00", "100.00"), in_account("USD", "0.10", "0.03", "0.07")]
+    deepseek = bank(settings, httpx.Response(200, json={"is_available": True, "balance_infos": infos}), seen)
+    assert await deepseek.balance() == Balance(
+        available=True, left={"CNY": Decimal("110.00"), "USD": Decimal("0.10")}, add_at="https://platform.deepseek.com/top_up"
+    )
+    [request] = seen
+    assert (request.method, str(request.url)) == ("GET", "https://api.deepseek.com/user/balance")
+    assert request.headers["authorization"] == "Bearer sk-test"
+    await deepseek.close()
+
+
+async def test_an_account_that_cannot_pay_for_calls_is_not_available(settings):
+    deepseek = bank(settings, httpx.Response(200, json={"is_available": False, "balance_infos": [in_account("USD", "-0.02")]}))
+    balance = await deepseek.balance()
+    assert (balance.available, balance.left) == (False, {"USD": Decimal("-0.02")})
+    await deepseek.close()
+
+
+@pytest.mark.parametrize("answer", [
+    "<html>maintenance</html>", "[]", "{}", '{"is_available": true}', '{"is_available": true, "balance_infos": []}',
+    '{"is_available": "yes", "balance_infos": [{"currency": "USD", "total_balance": "41.37"}]}',
+    '{"is_available": true, "balance_infos": ["41.37"]}',
+    '{"is_available": true, "balance_infos": [{"currency": "USD", "total_balance": 41.37}]}',
+    '{"is_available": true, "balance_infos": [{"currency": "USD", "total_balance": "NaN"}]}',
+    '{"is_available": true, "balance_infos": [{"currency": "<b>", "total_balance": "41.37"}]}',
+    '{"is_available": true, "balance_infos": [{"currency": "USD", "total_balance": "41.37 or so"}]}',
+])
+async def test_an_unexpected_balance_is_an_error_that_does_not_repeat_it(settings, answer):
+    deepseek = bank(settings, httpx.Response(200, text=answer))
+    with pytest.raises(UnexpectedAnswer) as caught:
+        await deepseek.balance()
+    assert "41.37" not in str(caught.value)
+    await deepseek.close()
+
+
+async def test_a_refused_balance_is_an_error_and_the_key_is_in_no_log(settings, caplog):
+    caplog.set_level(logging.DEBUG)
+    deepseek = bank(settings, httpx.Response(401, json={"error": {"message": "sk-test is wrong"}}))
+    with pytest.raises(httpx.HTTPStatusError):
+        await deepseek.balance()
+    assert "sk-test" not in caplog.text
     await deepseek.close()
