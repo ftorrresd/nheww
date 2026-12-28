@@ -11,10 +11,11 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
   over HTTP, for devices        │      │                                         │
   that are logged in            │ router.py     for nheww? which thread?         │
                                 │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
-                                │ agent.py      model loop with 13 tools         │    (chat, vision,
+                                │ agent.py      model loop with 14 tools         │    (chat, vision,
                                 │ money.py      every figure: Painel and answers │     speech-to-text)
                                 │ conversa.py   the one way nheww writes         │
-                                │ scheduler.py  expiry, credits, backup          │
+                                │ scheduler.py  expiry, credits, reminders       │
+                                │ nightly.py    the copy of every night          │──▶ Google Drive
                                 │      │                                         │
                                 │ /data/nheww.db  SQLite: all state, the conversa│
                                 │      and the queue too (a volume), backups/ and│
@@ -31,7 +32,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
-| Speech to text | DeepSeek ASR | Same key, accepts Ogg Opus voice notes directly. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
+| Speech to text | DeepSeek ASR | Same key. It takes 16-bit WAV, which every device can make. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
 | Agent runtime | A loop inside the program | The model picks tools; the program runs them. Nothing else to host. |
 | Database | SQLite, one file in a Docker volume | In nheww's own process: no network between the program and its data, nothing to run or pay for. A household's ledger is small and has one writer. See "The database" in section 3. |
 | Hosting | One small VPS, Docker Compose | Cheapest thing that stays up; deploy is one command over SSH. |
@@ -60,7 +61,9 @@ that must always hold are code, and the model is only told that they exist:
 | Rule | Where it is enforced |
 |---|---|
 | Only a person excludes an entry | `exclusion.py` does it, for a logged-in device; `web/entries.py` is what calls it, and nothing that runs the model imports it. The model's `offer_exclusion` puts a button in the conversa and no more |
-| No two categories are merged and no memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
+| Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
+| nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
+| No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
 | Nobody overwrites what they did not see | `web/entries.py`: a change names the revision it was made on, and an older one is refused with the entry as it is now |
 | nheww always answers whoever calls it, by its name or by replying to it | `router.py` (no model decides whether it was called) and `tools.py` (`stay_quiet` is refused) |
 | A message is handled exactly once, whatever happens to the program | `engine.py`: what an event came to is written, and the event finished, in one transaction; what an interrupted run recorded is known to the next |
@@ -104,7 +107,8 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    - **Photo or screenshot** → sent to `deepseek-flash` (vision) with instructions to
      transcribe the receipt into labelled lines: type, total, date, who paid, who received,
      method, items. No separate OCR engine.
-   - **Voice note** → DeepSeek speech-to-text (up to 2 minutes).
+   - **Audio** → DeepSeek speech-to-text (up to 2 minutes). It comes before the first step, and its
+     words take the place of the text of the message: see "Audio" below.
    - **PDF** → text extracted locally with `pypdf`, no model call, page by page and line by
      line, in the document's order. A scanned page has no text layer and is not readable this
      way; nheww names such pages and asks for a photo. A PDF too long for one run is worked
@@ -114,7 +118,7 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    model saw. A file is known by its content, so one that is sent again is recognised.
 4. **Agent run.** The model receives one system prompt and one context message built fresh from
    the database: the moment the message was sent, the registered people and who is talking,
-   existing categories, the known counterparties with what their entries have been (see
+   the list of categories, the known counterparties with what their entries have been (see
    "Counterparties" below), remembered notes, the entries already made in this thread, the
    five latest entries of the ledger, the subjects this message may be a follow-up of (see
    "Follow-ups" below), what else was said in the conversa just before, whether the message calls
@@ -131,7 +135,7 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    message told of several entries that cannot be recorded yet, one for each). An
    entry is shown whatever the model wrote: nothing reaches the ledger without people being
    shown it. The line of a new entry is its confirmation: unless they called nheww or answered
-   it, the text is only a remark, such as a new category, and most of the time there is none.
+   it, the text is only a remark, and most of the time there is none.
    The model then writes "-", which is not shown. Asked for an empty reply, it always found
    something to say.
 
@@ -224,10 +228,10 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
 
 | Kind | What it is |
 |---|---|
-| `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows |
+| `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows. A `text` may have the button that merges two categories, for as long as that can be done |
 | `entry` | A lançamento, with what was done to it ("registrado", "atualizado", "restaurado") and by whom; or with the button that excludes it ("a excluir", and "excluído" once somebody did) |
 | `question` | A question of nheww's, with its options and, later, its answer. The first one about an entry that cannot be recorded yet is the line of that pending entry, and later of the lançamento |
-| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long PDF, a category renamed, a note remembered |
+| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long PDF, a category renamed or created, a note remembered |
 | `button` | A tapped option, kept for the thread's transcript. The question shows the answer, so it is not an item of its own |
 
 - **An item belongs to the conversa and to a person**: who wrote it, whom it answers, or who did
@@ -263,8 +267,9 @@ losing it, it asks again from the last number it has, so nothing is missed or re
 - Before each event the device is checked again. Disconnected in the app, its feed ends at once; by a
   password reset from the server's command, another process, within 15 s, and nothing is sent to it
   in between.
-- A device that is ahead of the conversa (a copy of the database was restored) is told so and opens
-  it again.
+- A copy of the database can be restored under a device that has a newer conversa. It opens the conversa
+  again when it is ahead of it (`at`), or when the feed's `restored`, the moment of the last restore,
+  is not the one it knows: the restored conversa may have grown past the device meanwhile.
 - The browser's `EventSource` is not used: it does not say why a connection was refused, and stops
   trying for good after an error from a proxy.
 
@@ -300,7 +305,7 @@ that was on the screen of one.
 whether nheww is at work, and is never told to the person's own devices. A device says only that its person
 writes (`POST /api/conversa/doing`), and the request has no room for a word of it. It is believed for
 6 s, so it ends by itself when they stop or lose the connection, and at once when the message comes.
-"gravando áudio…" (#13) is another `Activity` in `models.py`, with its words in `web/src/doing.ts`.
+"gravando áudio…" is another `Activity` in `models.py`, with its words in `web/src/doing.ts`.
 
 **How often.** None of this is an item of the conversa or a change to one, and nheww never sees it.
 Both ends are bounded:
@@ -384,8 +389,8 @@ everything else go before them.
   written under another name and gets its own once it is complete and on the disk. Its row in `files`
   comes first, so a stop in the middle leaves a `.part`, removed at the next start, or a file no
   message has. A file on the disk that the database does not know is never
-  touched: the database may be an older copy that was put back.
-- `KeptFiles.names` lists them, for the backup (#17), and `KeptFiles.tidy` is the one place that erases
+  touched. A restore (section 5) leaves none.
+- `KeptFiles.names` lists them, for the copies (section 5), and `KeptFiles.tidy` is the one place that erases
   them: a file goes when no attachment has it, or only ones that were erased with their entry, and a day
   has passed since it last arrived (its message may be on the way). The database says which those are, so
   nothing has to be remembered: `tidy` runs at every start, when the scheduler erases an entry, and on
@@ -399,6 +404,60 @@ everything else go before them.
 ([its guide](https://api-docs.deepseek.com/guides/vision.md)), which would leave a long receipt too
 small to read. So a picture with more is cut from top to bottom into pieces within that, each with
 the last 100 points of the one before, all in the same question (`apart.pieces`).
+
+### Audio
+
+An audio is a way to write. What was said becomes the text of the message (`messages.text`), and the
+sound is erased. So everything that works with written words works with it: quoting, answering, the
+first step, notifications, the thread the model reads (which says "in an audio", because names and
+figures may have been misheard).
+
+**On the device** (`web/src/recorder.ts`, `wav.ts`, `samples.ts`, `audio.tsx`).
+
+- **One format.** `MediaRecorder` gives a different one in each browser, so the page takes the samples
+  themselves from an `AudioWorklet` and writes the file: WAV, 16-bit, mono, 16,000 samples a second. That is
+  32 KB a second, 3.8 MB at most. Firefox does not take a microphone at another rate than its own, so
+  the page changes the rate itself, with a filter: without one, what is too high for the new rate would
+  come back as noise in the voice.
+- **Holding** records and letting go sends; 90 pixels to the side cancels, 70 up goes on without the
+  finger. **A tap, a key or a screen reader** starts without holding, and then the same button
+  sends and another cancels, as Escape does. It is one element all the while, because a finger that is lifted presses
+  whatever is under it by then.
+- **The microphone is asked for at the first touch of the button**, and its light goes off at the end of each
+  recording. An iPhone asks often, also in an installed app. A finger lifted to answer has said
+  nothing yet: nothing is recorded, and the app says that now it can. The same text shows if Chrome does not let
+  sound start while a finger is down for the first time on the page.
+- **It stops by itself** at two minutes, after a warning in the last 15 seconds; and when the page is
+  hidden, the screen locks, a call or another app takes the microphone, the Painel covers the conversa on a phone, or
+  nothing comes for 3 seconds. iPhones silence a hidden page and others do not; here it is the
+  same everywhere. What was recorded then waits for the person to send it or not. The screen is asked to stay lit
+  meanwhile. Until it is sent it is only in memory: if the phone ends the app, it is lost.
+- Less than half a second is a slip, and total silence a microphone that is off: neither is sent.
+- Sent, it waits like any message and survives the app being closed. It goes alone in its message.
+
+**On the server** (`audio.py`, `files.py`). The 44 bytes of the header have to be exactly the ones the
+device writes, with the length the file has; from that length come the seconds. Anything else
+is refused, whatever it is called. It cannot be opened again from the conversa.
+
+**Its words** (`Engine._hear`). `attachments.heard` says what became of it:
+
+| `heard` | The message shows | |
+|---|---|---|
+| nothing yet | "Áudio, 0:12" and "Transcrevendo…" | |
+| `later` | "Ainda não deu para transcrever. Vou tentar de novo." | The service failed, or the credits ran out |
+| `heard` | The words, after a small microphone | The audio is erased |
+| `nothing` | "Não deu para entender este áudio." | Erased; nheww asks for another one, and the model is not called |
+| `failed` | "Não deu para transcrever este áudio." | Erased; the same |
+
+- **Three tries**: at once, after 1 minute and after 15 more (`AUDIO_PAUSES`). `inbox.not_before` holds the
+  next one, so it survives a restart, and the person's later messages do not wait for it. An audio the service
+  refuses (400, 413) is not tried again. Without credits it waits with the queue, and that is not a try.
+- **Erased** means when its words are written, or it is given up: in the same moment the file stops being wanted,
+  and `KeptFiles.tidy` does not give it the day other files have. A message sent again
+  after that, because the answer was lost, is known by its key and does not need the file.
+- **No copy has the audio** (`Store.files`), here or on Google Drive, or it would outlive its words there. An
+  audio that still waited when a copy was made cannot be transcribed after a restore on another server; nheww
+  then asks for it again.
 
 ### The Painel
 
@@ -434,7 +493,8 @@ forgotten), and `today`. A device asks again for what it is showing when either 
 has, one request at a time and at most once a second, so a long PDF being recorded does not become a
 request per line. What a device has is kept in `web/src/painel.ts`, which lives as long as the conversa.
 
-**Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`
+**Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
+`#/painel/2026-03/categorias` for the list of categories, which is the same in every period
 (`web/src/place.ts`). Choosing another period replaces the address, so "back" leaves the Painel however
 many were seen; opening a list is a step, and "back" returns to the figure that opened it. From
 1000 pixels on, the Painel is beside the conversa; below that it covers it. The conversa stays as it
@@ -492,7 +552,7 @@ messages, those not sent and the answers tapped meanwhile, the one being written
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
 from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
 before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
-wait, and audio (#13), go with their message in `Waiting`, and the copies of the records (#18) in a store of
+wait, and audio, go with their message in `Waiting`, and the copies of the records (#18) in a store of
 their own. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
@@ -841,7 +901,8 @@ A person opens the line of an entry and corrects it, excludes it or brings it ba
 
 **One place for the rules.** The form and the model's `update_transaction` end in
 `Store.update_transaction`: the counterparty and the category are names, looked up or created in
-the same transaction, and neither can be left empty. The form is stricter about amounts, because it
+the same transaction, and neither can be left empty (an income or a transfer may never have had a
+category). The form is stricter about amounts, because it
 reads what a person typed: "1.234,56", "1234,5" and "45.90", and nothing it would have to guess. A
 new category is made with the correction that uses it, so one that is refused leaves none behind.
 
@@ -878,15 +939,14 @@ transaction on nobody can open it, and its message, the quotes of it and every d
 erased. The file goes from the disk once the transaction has ended (`KeptFiles.tidy`), unless another
 attachment that was not erased has it; after a stop between the two it goes at the next start, and one
 that will not go is tried again in an hour. What people and
-nheww wrote in the conversa stays as written. Copies of the database made before still have the
-entry, for as long as they are kept (section 5).
+nheww wrote in the conversa stays as written. Copies made before still have the entry and its receipt, for
+as long as they are kept: 30 days, and on the owner's computer until they are deleted (section 5).
 
 **Without a connection** the app says that editing and excluding need one, and what was typed stays
 in the form. They do not wait to be sent as messages do: they rest on what the entry is now, and an
 exclusion that went through hours later would take away something the person no longer sees.
 
-Merging two categories and forgetting a memory note cannot be done yet, and the prompt has the model
-say so.
+Forgetting a memory note cannot be done yet, and the prompt has the model say so.
 
 ### How an entry is shown
 
@@ -946,16 +1006,16 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 
 | Tool | Does |
 |---|---|
-| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description, counterparty and category are required. Refuses a probable duplicate until told otherwise. |
+| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description and counterparty are required, and for an expense the category, which is one of the list. Refuses a probable duplicate until told otherwise. |
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it); bringing an excluded entry back. |
-| `offer_exclusion` | Shows an entry with the button that excludes it, for a person to press and confirm. Changes nothing. |
+| `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
 | `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several. |
 | `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
-| `ask_question` | One question, optionally with options to tap, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
+| `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
 | `send_receipt` | Re-sends the stored receipt of an entry. |
-| `rename_category` | Category housekeeping. |
+| `rename_category` | Gives a category another name, or changes what is said to belong in it. |
 | `remember` | Adds a long-lived household note ("mercado é sempre no crédito"). |
 
 **Money is never computed by the model.** Amounts are whole cents in the database (an integer
@@ -964,12 +1024,48 @@ which is the Painel's calculation in whole cents, or from SQL through `query_led
 SQLite; results are rounded to six decimals on the way out, so a sum of thousands of entries
 reads 2154.0 and not 2153.9999999999995, and the model is told to round sums to two.
 
-**Categories** are plain rows the model creates by naming them. The existing list is in every
-prompt, and names are matched ignoring case and accents, so "alimentacao" lands in
-"Alimentação" instead of becoming a near-duplicate.
+**Categories** are a list that the household keeps, with what belongs in each; see "Categories"
+below.
 
 **People** in a tool call are an enum of the registered names. An entry keeps who paid or
 received (`user_id`, by default whoever sent the message) and who reported it (`created_by`).
+
+### Categories
+
+The household keeps the list, and nheww files with it. A new database gets eleven categories, each
+with a short description; one that had categories or entries before keeps its own
+(`migrations/0012_categories.sql`). Every run is shown the list: name, description, number of
+entries, and what a category was called before. Names are the same when they differ only in accents,
+capitals or spaces.
+
+**When none fits,** the entry is a pending one, and `ask_question` offers the closest ones and, with
+`new_category`, a new one, which becomes the option "Criar a categoria Animais". Whoever answers with
+it creates it. The model cannot create one otherwise: a name that is not on the list is refused with
+the list, unless a question of that thread or pending entry offered it, or the person's own message
+has that name and either the word "categoria" or an answer to a question that offered a new one. A
+new one is told to everyone by a notice. An income or a transfer that fits nowhere is recorded without
+a category and nobody is asked: spending is what the categories are for.
+
+**In a long PDF** nobody could answer a question for each line. A line that fits nowhere is set aside
+as `needs_person`, with a note, and the rest go on. The report quotes those lines, and the run that
+answers asks about them once, together. "Outros" is not used to get past the question, there or
+anywhere: it is for what the household puts in it.
+
+**Merging** (`categories.merge`) is the one place where the entries of a category go to another.
+Removing one that is in use is a merge too, so the cotas have one place to follow (#24). In one
+transaction it moves the entries, excluded and pending ones included, the options of open questions,
+the names in the history, and the names that lead there. A stop in the middle leaves everything as
+it was. Habits need nothing: they are counted from the ledger. There is no undo, since afterwards
+nothing says which entries came from where. So the person is told how many move, the request carries
+that number, and with another one nothing is done (409) and the app shows the new one.
+
+**Old names** go on leading somewhere (`former_categories`): a memory note, or a person, may still say
+the name from before a rename or a merge. A person who gives that name to another category in the
+Painel takes it back.
+
+**The history says the name of today.** After a rename or a merge it reads as if the category had
+always been called that, and a correction from one of the two merged into the other is no longer a
+change.
 
 ### Counterparties
 
@@ -1014,9 +1110,8 @@ says wins ("comprei remédio pelo iFood" is not a restaurant order); and that th
 the other way too, a category that has only ever had one counterparty telling who was paid
 when the message says only what. A split history, or a single entry, is only a hint.
 
-So both categories and counterparties are dynamic. Neither has a fixed list: each is a row
-created the first time the model names it. And the relation between them is not stored
-anywhere: it is counted from the ledger before each run and interpreted by the model in that
+Counterparties have no fixed list: each is a row created the first time it is named. The relation
+between them and the categories is not stored anywhere: it is counted from the ledger before each run and interpreted by the model in that
 run. There is no table of rules to maintain, and nothing to retrain.
 
 **Which ones are listed.** The 40 most used, and besides them any counterparty whose name
@@ -1035,12 +1130,12 @@ and never files an entry by itself, so a wrong guess is corrected like any other
 
 ### Asking before recording
 
-An entry cannot exist without four things: its kind, its amount, its counterparty and its
+An expense cannot exist without four things: its kind, its amount, its counterparty and its
 category. When one of them is not in the message or the receipt and cannot be inferred as
 described above, the model is told not to guess and not to record: it asks, and records when
 the answer arrives. The category is asked for when neither the message nor the history of
-the counterparty says what a payment was ("pix de 150 pra Ronalda", the first time): the
-earlier prompt told the model to avoid asking for the category, and that line is gone.
+the counterparty says what a payment was ("pix de 150 pra Ronalda", the first time), and when
+no category on the list covers it (see "Categories").
 
 For everything else the rule is still *record first, ask after*: an entry with an unknown
 payment method is saved as such and completed when the answer arrives, so nothing is lost if
@@ -1081,23 +1176,25 @@ that repeated a known counterparty did not.
 | `devices` | The browsers each person is logged in with: the token's hash, a name such as "Chrome no Android", and when it was last used. |
 | `push_subscriptions` | For each device with notifications on: the address they go to and the keys to encrypt them with. It goes with the device. |
 | `push_key` | The one key pair push services know nheww by, made at the first start. |
-| `categories` | Name, accent-free slug (unique), optional description. |
+| `categories` | The household's list: name, accent-free slug (unique), what belongs in it. |
+| `former_categories` | What a category was called before a rename or a merge, and which one that is now. |
+| `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
 | `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
-| `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), and the tokens of the first step. |
-| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay). Not the file. |
-| `files` | One row for each file that is on the disk: its name, kind, size and measures. An attachment without one shows that there is nothing to open. |
+| `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
+| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay); of an audio, its seconds and what became of it. Not the file. |
+| `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
-| `questions` | The questions of a thread: options, the answer, and the entry or pending entry each is about. |
+| `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
 | `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. |
 | `notes` | Things you asked it to remember. |
 | `audit_log` | Every tool call: arguments, result, who triggered it. |
 | `runs` | One row per agent run: steps, tokens, error. Feeds the daily limit and cost queries. |
-| `jobs` | Small states that survive a restart: the day of the last backup, whether the queue is held for lack of credits, when the balance was last read and whether it was enough. |
+| `jobs` | Small states that survive a restart: the days of the last copies and what was said of them, when the database was last restored, whether the queue is held for lack of credits, when the balance was last read and whether it was enough. |
 
 The view `ledger` (confirmed entries with names resolved, the person as `person`, the amount
 in reais) is the only relation the model is told about for its queries.
@@ -1468,7 +1565,7 @@ addresses and 50 IPv6 networks, on 28 December 2026:
   stranger who knows a login can also keep it refused, as said above.
 - **A stranger behind the casa's own address** shares its 64 connections.
 
-**What the model can do** is limited to the 13 tools. It cannot run code, fetch URLs or read
+**What the model can do** is limited to the 14 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
 touches the database, and no tool removes anything.
 
@@ -1530,7 +1627,8 @@ failed on.
 | Party | Receives |
 |---|---|
 | DeepSeek | Every message a person sends (text, receipt images, voice notes), and the ledger rows needed to answer. DeepSeek is a Chinese company and processes data under its own privacy policy. |
-| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and PDFs, its backups, which are not encrypted, and, in container memory, the DeepSeek key. |
+| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and PDFs, the copies next to it, which are not encrypted, the access to the files nheww made on Google Drive, and, in container memory, the DeepSeek key and the Google client. |
+| Google | Only if the owner sets it up: the copies, encrypted with a key that neither Google nor the server has. It sees when they come, how many files there are, how large each is, and which are pictures and which PDFs. |
 
 Only DeepSeek's API is implemented in `llm.py`. Moving to another provider with an
 OpenAI-compatible API means adjusting that one file (the thinking-mode parameters, the 402
@@ -1568,20 +1666,77 @@ check, the balance and the page to add credits are DeepSeek-specific).
 - **Rollback** is deploying the previous version of the code. If the newer one had upgraded the
   database, the previous one refuses it, and the copy taken before the upgrade has to be put
   back as well (see "Migrations" in section 3), without what was recorded since.
-- **Backups.** The scheduler copies the database every day at 03:00 (household clock), and at
-  the first start after that hour if nheww was down, with SQLite's online backup, into
-  `/data/backups/nheww-YYYY-MM-DD_HHMM.db`; the copies of the last 30 days are kept
-  (`NHEWW_BACKUP_KEEP_DAYS`). A failed copy is tried again an hour later. `nheww backup` (and
-  `make backup`) takes one at once, from a second process while nheww runs, of the database
-  as it is, without upgrading it. A copy is a
-  complete database, opened like any other: restoring is putting it in place of
-  `nheww.db` with nheww stopped. The copies sit on the same disk as the database and are not
-  encrypted, and do not have the pictures and PDFs (#17); `make backup-pull` copies them to your
-  laptop, and that is the only copy off the server. A copy has what the database had: an entry that
-  was excluded and erased is still in the copies made before, on the server for
-  `NHEWW_BACKUP_KEEP_DAYS` and on your laptop until you delete them. Its receipt's file is in none. The
-  earlier design had a sidecar running `pg_dump`, encrypted with `age`; that went
-  with Postgres.
+- **Backups** are made by nheww itself, every night: see below.
+
+### Copies, and restoring one
+
+Every night at 03:00 (household clock), or at the first start after it, `nightly.py` copies the database
+with SQLite's online backup into `/data/backups/nheww-YYYY-MM-DD_HHMM.db`, while nheww works. After
+`nheww backup-setup` it then closes that copy and sends it to the owner's Google Drive, with the
+pictures and PDFs. `nheww backup` (`make backup`) does the same at once, from a second process.
+It has a task of its own, apart from the scheduler: the first night can take hours.
+
+**What a copy is** (`copies.py`, which knows nothing of Drive).
+
+- The records are the whole database, `gzip` and then [age](https://age-encryption.org), in one file. A
+  receipt is one file closed with age. Nothing is of our own making, and `age` and `gunzip` open them
+  without nheww. `pyrage` is the binding of `rage`, an implementation of age in Rust.
+- age's X25519 keys have two halves. The server has the public one (`/data/backup-key.txt`), which only
+  closes. The recovery key is shown once, by `backup-setup`, which goes on only after two groups of it
+  were typed back. It has a checksum, so a letter copied wrong is noticed.
+- A receipt is called `receipt-<HMAC of its name>.jpg.age`, with the public half as the key. The name on the
+  server is the hash of the content, by which Google could tell that the casa has a file it knows. The
+  same receipt always has the same name, so what is on Drive already is known from the list alone.
+- Everything goes from file to file in pieces: closing and opening 400 MB peaked at 35 MiB of memory for the whole
+  process, the same as before it began.
+- The newest closed copy also stays in `/data/backups`, for the phones (#18).
+
+**On Drive** (`drive.py`, `nightly.py`).
+
+- The permission is `drive.file`: nheww reaches the files it made, and does not see the others.
+- **The approval** is the flow for desktop apps with PKCE. Google sends the browser to `127.0.0.1` on the
+  owner's computer, where nobody listens, and the owner pastes that address in the terminal. A server
+  has no browser and Personal mode offers no flow for devices without one; a program on the owner's
+  computer to catch the answer would have been one more thing to install.
+- The refresh token is in `/data/google-drive.json`, which only nheww's user can read (0600). It is not in the
+  database, because that is in every copy, and no log or error has it.
+- There is one folder for each recovery key, so that a new key never meets copies of the old one. What is
+  there is asked of Drive every night and kept nowhere here. A file somebody deleted goes again, and
+  after a restore there is nothing to put right.
+- The records go first. A receipt goes once. Uploads are resumable: after a line that drops, nheww asks how
+  much arrived and goes on from there, within a night's try; a file cut off by a restart begins again,
+  and those that arrived stay.
+- **What leaves.** Records go after `NHEWW_BACKUP_KEEP_DAYS` (30). A receipt the casa no longer has is marked
+  on Drive with that day, and deleted once no copy of the records can show it. So what was erased
+  for good is on Drive at most as long as the copies made before. The folder of an old key goes with
+  the last of its records. Deleted means deleted, not moved to the trash. What was erased while a copy
+  was being made, or while nheww was off, counts from the next one.
+
+**When it does not work.** Being busy (429, 5xx, rate limits) and dropped connections are tried again within the
+run, with pauses that double, for about two minutes without progress. Then the conversa is told, once a night,
+what is wrong and who has to do what: the approval was withdrawn or expired, the Drive is full, the API
+is off. It is tried again every hour, without another word until it works again. A night in which nheww was
+off is told at the next start, if that is after 06:00; a start before that is still in time.
+
+**Restoring** (`restore.py`, `nheww restore`, `make restore`) has two steps.
+
+1. *Get ready*, in a folder of its own, while nheww may be running: fetch the copy, open it, have SQLite check
+   it, run the migrations it is missing, and fetch the receipts, except those the server still has. Each is
+   compared with its hash. Another key, a damaged copy or one from a newer nheww ends here, with nothing changed.
+   A receipt that is missing or damaged does not: the owner is told how many and decides.
+2. *Swap*, with nheww stopped (it takes the lock of "One nheww per database"). What was there gets second names
+   (hard links) in `/data/before-restore-...`, the restored receipts join the others, and one rename
+   changes the database. A stop anywhere leaves the old database or the restored one, whole, and running
+   the step again finishes it. The test stops it at every step.
+
+If anything is there, even one login, it goes on only when the owner types `restore`. What was put aside is a copy like
+any other and goes after 30 days. The restored conversa says in it from when it is. Passwords and devices are
+the copy's too, so a device disconnected since then is connected again; docs/SERVER.md says to look.
+Copies on the owner's computer (`make backup-pull`) go back the same way: they travel over SSH as a tar, of
+which only files with the name of a copy are taken.
+
+In dev mode there is no nightly copy, whatever the settings and the files next to the database say, and
+Google is never contacted.
 
 ### Where a message's time goes
 
@@ -1676,9 +1831,18 @@ Verified here, with the automated tests and manual runs:
   without a name, a shared name, a message taken twice, a number used twice in the conversa, an
   entry's day not its moment's, money in fractions of a cent or zero, an entry without a
   counterparty, a queued event or message pointing at nothing); a sum of 300 amounts exact to
-  the cent; a backup that is a complete database, and copies older than the kept days
-  removed while the rest of the folder is left; the daily backup at 03:00, once a day across
-  a restart, and a failed one tried again an hour later.
+  the cent; a copy that is a complete database, and copies older than the kept days
+  removed while the rest of the folder is left.
+- **Copies**, against a stand-in for Google that keeps files in memory (`tests/google.py`): the whole round, from a
+  casa with lançamentos and receipts to an empty server that shows the same figures, conversa and
+  pictures; one a night across restarts; 30 days kept; receipts sent once and gone with the last copy
+  that shows them; uploads and downloads whose line drops; every failure told once a night, and its end;
+  the nights nheww was off; a swap stopped at each of its steps; wrong keys, damaged and newer copies
+  that change nothing; the real program sending its copy, with no secret in its log; dev mode, set up for
+  copies, asking Google for nothing. On 28 December 2026 the `make` commands were run against real Docker
+  29 with that stand-in, and the real `age` opened a copy. **Not verified:** Google itself, from the
+  console's pages to a night's copy, and whether nheww still reaches its files after an approval was
+  withdrawn and given again. If not, it makes a new folder and sends everything again.
 - What strangers can take, over HTTP against the real application (`test_flood.py`), and the whole of
   it on a stand-in for the server (`make flood`; section 4, "Under a flood"). **Not verified:** a
   flood over the internet, and what the provider's own filter does.
@@ -1723,6 +1887,12 @@ Verified here, with the automated tests and manual runs:
   left of an erased entry or its receipt; the same file sent again after that. A scripted model
   trying every tool in random order excludes nothing. In Chromium: the form, a change arriving
   while it is open, an exclusion meanwhile, no connection, the keyboard, light and dark.
+- **Categories:** over HTTP with two people: the starting list, adding, renaming, two spellings of one
+  name, merging with the number the person was told and with another, a stop at every statement of a
+  merge, removing; a name that nobody chose refused, in a long PDF too, and the same one taken once a
+  person tapped or wrote it. In Chromium: the list and its form, the button in the conversa, a number
+  that changes while the person reads, no connection, the keyboard, light and dark. **Not verified:**
+  how often the real model asks; the examples about categories are there to show it.
 - **The first step:** called by its name in several ways and not by its name in a sentence or an
   address; a reply to nheww, to a lançamento and to a person; a lone emoji; only `talk` left alone;
   every unusable answer and a provider that fails leading to a run; what it is shown of the talk;
@@ -1857,7 +2027,6 @@ Verified here, with the automated tests and manual runs:
   engine, drops the `Secure` one and keeps the one of dev mode.
 - The production compose file brought up locally (before this redesign): hardening flags in
   effect, healthy, backup taken, graceful stop.
-- Backup, encrypted backup, and restore into a fresh database (before this redesign).
 - **SQLite in production and with the real model**, on 2 December 2026. The production
   stack, started on an empty volume, created the database and took its first
   backup; the demonstration ledger (7,328 entries, ten expenses on each of 730
@@ -1952,15 +2121,17 @@ Not verified:
   how well: ambiguous messages, corrections of older entries without their number, real
   receipts and photos of paper ones. Expect to adjust `prompts.py` after the first real
   conversations, and to add an example for each thing that goes wrong.
-- **DeepSeek speech-to-text.** The endpoint follows DeepSeek's documentation but no voice note
-  has been sent to it.
+- **DeepSeek speech-to-text.** The endpoint follows DeepSeek's documentation but no audio
+  has been sent to it. What it answers to one without speech is not documented: an empty text is taken as
+  nothing understandable, and words it made up would be taken as said.
+- **The microphone of a real phone.** The browser tests simulate it, one of them through Chromium's own
+  audio. The permission, calls, the lock and headsets were not tried.
 - **How well it hears Brazilian Portuguese.** No published measurement
   was found. The only independent test found covers Mandarin and English (1.9% character
   error rate and 6.4% word error rate on 50 FLEURS clips, November 2026) and reports that very
   quiet recordings lose words. For comparison, a Brazilian Portuguese benchmark that does not
   include DeepSeek puts Whisper large-v3-turbo at 6.7% word error rate. Try a dozen of your
-  own voice notes once there is a way to send them; what was heard is kept in
-  `attachments.extracted`.
+  own; what was heard is the text of each message.
 - A deploy to the real server, with a certificate of Let's Encrypt. Everything else about
   deploying was tried on stand-ins with Debian 13 and Ubuntu 24.04.
 - The app in Safari itself, on a real phone, and with a real screen reader. Of pictures and documents:
@@ -1973,14 +2144,17 @@ Not verified:
 
 ## 8. Known limits and next steps
 
-- Audio cannot be sent until #13.
-- The files people sent are on the server's disk only, in no copy, until #17.
+- An audio that is being recorded is lost if the phone ends the app.
+- Without `make backup-setup` the only copies are on the server's own disk, without the files people
+  sent, and nothing in the app says so.
+- A copy on Google Drive needs the recovery key of its time. nheww cannot check that somebody still has it.
 - If one of several files in a message cannot be read, nothing of that message is recorded, and the
   answer says which one it was.
 - A message with files holds the ones written after it on the same device until it has gone.
 - A picture sent twice stays while either message has it: when the entry read from the first is
   erased, the one that was only questioned keeps its picture and what was read of it.
-- No two categories can be merged, and no memory note forgotten.
+- No memory note can be forgotten.
+- A merge of two categories cannot be undone. Only the daily copy still has them apart.
 - A payment that the first step takes for talk is missed, and nothing shows it. Saying it again
   with "@nheww" always works.
 - An upgrade goes one way: there are no migrations back to an earlier version, only the copy
@@ -2039,5 +2213,4 @@ Not verified:
 - No export command yet; `make prod-sql`, or opening a backup copy, is the way
   to get data out.
 - One machine. The database is a file on nheww's server: nheww cannot run on two
-  machines at once, and the server's disk holds the only live copy. The backups are on that
-  same disk, unencrypted, until `make backup-pull` copies them off.
+  machines at once. What was written since the last night is only on the server's disk.

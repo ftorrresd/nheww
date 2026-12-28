@@ -7,6 +7,8 @@ import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from nheww.engine import MSG_EMPTY, MSG_ERROR, MSG_LIMIT
 from nheww.models import Attachment, Inbound
 from nheww.prompts import EARLIER_HEADING
@@ -29,6 +31,13 @@ def text(message_id: int, body: str, sender=ANA, **extra) -> Inbound:
 
 def tap(question_id: int, option: int, sender=ANA) -> Inbound:
     return Inbound(sender.id, button=(question_id, option))
+
+
+@pytest.fixture(autouse=True)
+async def added(store):
+    """The categorias this casa added to the ones it started with."""
+    for name in ("Salário", "Padaria"):
+        store.add_category(name)
 
 
 async def lunch_with_a_question(engine, llm) -> None:
@@ -398,7 +407,7 @@ async def test_receipt_photo_is_read_stored_and_recognised_if_sent_again(engine,
 
 
 async def test_voice_note_is_transcribed(engine, llm, conversa, store, ana, files):
-    files["v1"] = b"OggS-voice"
+    files["v1"] = b"RIFF-audio"
     llm.queue(
         use(("record_transaction", {
             "kind": "expense", "amount": 30, "date": "2026-12-01", "description": "Uber",
@@ -407,25 +416,27 @@ async def test_voice_note_is_transcribed(engine, llm, conversa, store, ana, file
         say("✅ Gasto registrado com sucesso (#1)."),
     )
     await engine.handle(text(10, "", attachments=[Attachment("voice", "v1", duration=7)]))
-    assert llm.audio == [b"OggS-voice"]
-    assert "(audio: transcription):" in llm.last_context and "gastei trinta reais de uber hoje" in llm.last_context
+    assert llm.audio == [b"RIFF-audio"]
+    assert "[Ana, in an audio]" in llm.last_context and "| gastei trinta reais de uber hoje" in llm.last_context
     assert len(await store.find_transactions(text="uber")) == 1
 
 
 async def test_unreadable_attachment_is_explained_and_can_be_sent_again(engine, llm, conversa, db, ana, files):
-    files["v1"] = b"OggS"
-    await engine.handle(text(10, "", attachments=[Attachment("voice", "v1", duration=300)]))
-    assert "excede o limite de 2 minutos" in conversa.texts[0] and conversa.sent[0]["answers"] == 10
-    assert llm.requests == [] and llm.audio == []
+    files["f1"] = b"a photo"
+    llm.perception_error = RuntimeError("the provider failed")
+    await engine.handle(text(10, "", attachments=[Attachment("image", "f1")]))
+    assert "Não foi possível ler a imagem" in conversa.texts[0] and conversa.sent[0]["answers"] == 10
+    assert llm.requests == [] and llm.images == []
     # The event is over and its thread closed: the person just sends it again.
     assert await db.fetchval("SELECT status FROM inbox") == "failed"
     assert await db.fetchval("SELECT status FROM threads") == "cleared"
     assert await db.fetchval("SELECT extracted FROM attachments") is None
 
     # Sent again, it is not taken for a file nheww already knows.
+    llm.perception_error = None
     llm.queue(say("Certo."))
-    await engine.handle(text(11, "", attachments=[Attachment("voice", "v1", duration=60)]))
-    assert llm.audio == [b"OggS"] and conversa.texts[-1] == "Certo."
+    await engine.handle(text(11, "", attachments=[Attachment("image", "f1")]))
+    assert llm.images == [b"a photo"] and conversa.texts[-1] == "Certo."
     assert "already sent before" not in llm.last_context
 
 

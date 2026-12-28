@@ -15,6 +15,7 @@ from nheww.models import Inbound
 from tests.helpers import say, use
 from tests.phones import write
 from tests.pictures import receipt
+from tests.sounds import wav
 from tests.test_browser import (  # noqa: F401
     COMPUTER,
     PHONE,
@@ -135,6 +136,18 @@ async def test_holding_does_not_get_in_the_way_of_scrolling_or_sliding(casa, bru
     await finger.up()
     await expect(menu(page)).to_have_count(0)
     await expect(replying(page)).to_contain_text("mensagem 21")
+
+
+async def test_an_audio_without_words_yet(casa, llm, bruno, new_page):
+    llm.perception_error = RuntimeError("down")
+    await send(bruno, wav(7))
+    await casa.engine.idle()
+    page = await new_page()
+    await enter(page)
+    await hold(page, page.locator(".message .bubble"))
+    await expect(menu(page).locator(".bubble")).to_contain_text("Áudio, 0:07")
+    await expect(action(page, "Responder")).to_be_visible()
+    await expect(action(page, "Copiar")).to_have_count(0)
 
 
 async def test_with_the_mouse_and_with_the_keyboard(casa, bruno, new_page):

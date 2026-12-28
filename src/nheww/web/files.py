@@ -45,7 +45,7 @@ def routes(store: Store, files: KeptFiles) -> list[Route]:
     async def open_it(request: Request) -> Response:
         found = await store.get_attachment(request.path_params["number"])
         small = request.url.path.endswith("/small")
-        if found is None or (small and found["kind"] != "image"):
+        if found is None or found["kind"] == "voice" or (small and found["kind"] != "image"):
             raise HTTPException(404)
         try:
             if found["erased_at"]:  # the file may be there: another message can have it

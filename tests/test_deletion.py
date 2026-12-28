@@ -15,6 +15,7 @@ from tests.helpers import FakeLLM, excluded, say, use
 from tests.pdfs import pdf
 from tests.phones import PASSWORD, Casa, write
 from tests.pictures import receipt
+from tests.sounds import wav
 from tests.test_entries import midnight
 from tests.test_files import on_disk, send
 from tests.test_reactions import react
@@ -363,3 +364,53 @@ async def test_the_notification_on_a_screen_gives_way_to_one_without_the_words(c
     await delete(ana, second)
     await casa.notify()
     assert his.told[2:] == [("Ana", "o bolo")]
+
+
+# --- audio ----------------------------------------------------------------------------------------
+
+
+async def test_the_words_of_an_audio_go_with_it(casa, ana):
+    casa.llm.transcript = "a festa surpresa é sábado"
+    casa.llm.route(QUIET)
+    place = (await send(ana, wav(3))).json()["id"]
+    await casa.engine.idle()
+    assert (await items(ana))[place]["text"] == "a festa surpresa é sábado"
+    assert (await delete(ana, place)).status_code == 200
+    shown = (await items(ana))[place]
+    assert (shown["deleted"], shown["text"], shown["audio"], shown["files"]) == (True, "", None, [])
+    assert found(casa, "surpresa") == []
+
+
+async def test_an_audio_deleted_while_it_waits_for_another_try_is_never_listened_to(casa, ana):
+    casa.llm.perception_error = RuntimeError("down")
+    place = (await send(ana, wav(3))).json()["id"]
+    await casa.engine.idle()
+    assert len(on_disk(casa)) == 1
+    await delete(ana, place)
+    casa.llm.perception_error = None
+    casa.pass_time(minutes=20)
+    await casa.engine.drain()
+    await casa.engine.idle()
+    assert casa.llm.audio == [] and casa.llm.requests == []
+    assert await casa.store.next_try() is None
+    await casa.files.tidy()
+    assert on_disk(casa) == []
+
+
+async def test_an_audio_deleted_while_nheww_listens_to_it(casa, ana):
+    listening = asyncio.Event()
+
+    async def transcribe(audio: bytes) -> str:
+        listening.set()
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    casa.llm.transcribe = transcribe
+    place = (await send(ana, wav(3))).json()["id"]
+    await asyncio.wait_for(listening.wait(), 5)
+    await delete(ana, place)
+    await asyncio.wait_for(casa.engine.idle(), 5)
+    assert list(await items(ana)) == [place]
+    assert casa.llm.requests == []
+    await casa.files.tidy()
+    assert on_disk(casa) == []

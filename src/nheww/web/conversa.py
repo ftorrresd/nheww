@@ -32,12 +32,14 @@ from .entries import entry_shown
 from .files import file_shown, harmless
 from .wire import (
     Around,
+    Audio,
     Came,
     Delete,
     Discard,
     Doing,
     File,
     Item,
+    MergeOffer,
     Newer,
     NewMessage,
     News,
@@ -116,6 +118,7 @@ class Feeds:
             after = found[-1]["changed"] if found else after
             now = News(
                 at=after,
+                restored=await self._store.job_key("restored") or "",
                 working=bool(news.at_work),
                 doing=[
                     PersonDoing(person=person, what=what)
@@ -165,6 +168,7 @@ def routes(store: Store, receive: Receive, withdraw: Withdraw, feeds: Feeds) -> 
                 people=[Person(id=p.id, name=p.name) for p in await store.people()],
                 reached=reached,
                 at=at,
+                restored=await store.job_key("restored") or "",
             )
         )
 
@@ -196,6 +200,10 @@ def routes(store: Store, receive: Receive, withdraw: Withdraw, feeds: Feeds) -> 
     async def write(request: Request) -> Response:
         """The answer does not wait for nheww, which begins to look at the message after it."""
         sent = await read(request, NewMessage)
+        # One that is there already may have files that are not, or not any more.
+        known = await store.place_of(Inbound(request.state.device.person.id, key=sent.key))
+        if known is not None:
+            return await one(known)
         attachments = []
         for file in {file.file: file for file in sent.files}.values():
             kind = await store.kind_of_file(file.file)
@@ -205,10 +213,15 @@ def routes(store: Store, receive: Receive, withdraw: Withdraw, feeds: Feeds) -> 
                 Attachment(
                     cast(AttachmentKind, kind),
                     file.file,
+                    duration=await store.seconds_of_file(file.file),
                     name=harmless(file.name, kind),
                     original=file.original,
                 )
             )
+        if any(file.kind == "voice" for file in attachments) and (
+            len(attachments) > 1 or sent.text.strip()
+        ):
+            raise HTTPException(422, "Pedido inválido.")  # its words are going to be the text
         # From here on nothing waits, so the files are not erased before the message has them.
         message = Inbound(
             request.state.device.person.id,
@@ -354,7 +367,9 @@ def _visible(item: dict[str, Any]) -> bool:
     wrote."""
     if item["kind"] == "button" or (item["again"] and item["reply_to"] is None):
         return False
-    return bool(item["deleted"] or item["text"] or item["entry"] or item["pending"] or _files(item))
+    return bool(
+        item["deleted"] or item["text"] or item["entry"] or item["pending"] or item["files"]
+    )
 
 
 def _quotes(item: dict[str, Any]) -> bool:
@@ -377,7 +392,9 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         else None,
         pending=_pending(item["pending"]) if item["pending"] else None,
         question=_question(item["question"]) if _asks(item) else None,
+        merge=MergeOffer(source=item["merge"][0], into=item["merge"][1]) if item["merge"] else None,
         files=_files(item),
+        audio=_audio(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
         deleted=item["deleted"],
         reactions=[
@@ -389,8 +406,14 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
 
 
 def _files(item: dict[str, Any]) -> list[File]:
-    """Audio is shown by its ticket (#13)."""
     return [file_shown(file) for file in item["files"] if file["kind"] != "voice"]
+
+
+def _audio(item: dict[str, Any]) -> Audio | None:
+    for file in item["files"]:
+        if file["kind"] == "voice":
+            return Audio(seconds=file["seconds"] or 0, state=file["heard"] or "waiting")
+    return None
 
 
 def _asks(item: dict[str, Any]) -> bool:

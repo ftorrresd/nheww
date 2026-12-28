@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# When the daily backup of the database is taken, on the household's clock (NHEWW_TIMEZONE).
+# When the nightly copy is made, on the household's clock (NHEWW_TIMEZONE).
 BACKUP_HOUR = 3
 
 
@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     backup: bool = Field(True, alias="NHEWW_BACKUP")
     backup_dir: Path | None = Field(None, alias="NHEWW_BACKUP_DIR")
     backup_keep_days: int = Field(30, ge=1, alias="NHEWW_BACKUP_KEEP_DAYS")
+    # The "Desktop app" client of the owner's Google project (docs/SERVER.md). `nheww backup-setup`
+    # uses it, and from then on every copy goes to Google Drive too.
+    google_client_id: str = Field("", alias="NHEWW_GOOGLE_CLIENT_ID")
+    google_client_secret: str = Field("", alias="NHEWW_GOOGLE_CLIENT_SECRET", repr=False)
+    google_url: str = Field("", alias="NHEWW_GOOGLE_URL")  # a stand-in for Google, for the tests
 
     # --- secrets ---
     deepseek_api_key: str = Field("", alias="DEEPSEEK_API_KEY")
@@ -97,3 +102,18 @@ class Settings(BaseSettings):
     def backups(self) -> Path:
         """Where the daily copies of the database go."""
         return self.backup_dir or self.database.parent / "backups"
+
+    @property
+    def backup_key(self) -> Path:
+        """The half of the recovery key that only closes copies (copies.py)."""
+        return self.database.parent / "backup-key.txt"
+
+    @property
+    def google_approval(self) -> Path:
+        """The owner's approval to use Google Drive (drive.py). It is a secret, and in no copy."""
+        return self.database.parent / "google-drive.json"
+
+    @property
+    def restoring(self) -> Path:
+        """What a restore got ready and has not put in place yet (restore.py)."""
+        return self.database.parent / "restore"

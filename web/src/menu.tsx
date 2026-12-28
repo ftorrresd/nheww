@@ -5,9 +5,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { came, Refused, words } from "./api";
 import type { Came, Item, Reaction } from "./api-types";
 import { Files, waiting as notSent } from "./attachments";
+import { SpokenMark } from "./audio";
 import type { Chat } from "./chat";
 import type { Waiting } from "./kept";
 import { withLinks } from "./links";
+import { audioOf } from "./messages";
 import { overlay } from "./overlay";
 import { brief } from "./quote";
 
@@ -253,13 +255,15 @@ function Preview({ chat, item, message }: Pick<Subject, "chat" | "item" | "messa
     );
   }
   const mine = !item || chat.mine(item);
-  const files = item?.files ?? message?.files?.map(notSent) ?? [];
+  const files = item?.files ?? message?.files?.filter(({ kind }) => kind !== "voice").map(notSent) ?? [];
+  const audio = item ? item.audio : message && audioOf(message);
   const text = item?.text ?? message?.text ?? "";
   return (
     <div class="bubble">
       {files.length > 0 && (
         <Files files={files} whose={mine ? "sua" : `de ${item?.author?.name ?? "nheww"}`} />
       )}
+      {audio && <SpokenMark audio={audio} />}
       {text && <span class="text">{withLinks(text)}</span>}
     </div>
   );

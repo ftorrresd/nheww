@@ -137,7 +137,7 @@ async def test_what_a_lancamento_cannot_be_is_refused_whole(casa, fields, wrong)
     assert answer.status_code == 422
     assert answer.json().get("field") == wrong and answer.json()["error"]
     assert await opened(ana, number) == before
-    assert [c["name"] for c in await casa.store.list_categories()] == ["Restaurantes"]
+    assert casa.store.find_category("Nova") is None
 
 
 @pytest.mark.parametrize(("typed", "kept"), [("54", "54,00"), ("54,3", "54,30"), ("54.30", "54,30"), ("1.234", "1.234,00"), ("R$ 1.234,56", "1.234,56"), ("1234,56", "1.234,56")])
@@ -156,7 +156,8 @@ async def test_a_new_categoria_is_made_with_the_correction_and_a_known_one_is_fo
     assert line["category"] == "Comer fora"
     assert (await corrected(ana, line, category="RESTAURANTES")).json()["entry"]["category"] == "Restaurantes"
     choices = (await ana.get("/api/choices")).json()
-    assert (choices["categories"], choices["counterparties"]) == (["Restaurantes", "Comer fora"], ["Sabor Mineiro"])
+    assert choices["counterparties"] == ["Sabor Mineiro"]
+    assert choices["categories"][0] == "Restaurantes" and "Comer fora" in choices["categories"]
     assert {"id": 2, "name": "Bruno"} in choices["people"] and {"code": "credit_card", "name": "Crédito"} in choices["methods"]
 
 
@@ -433,6 +434,7 @@ async def test_nothing_the_model_does_in_any_order_excludes_a_lancamento(casa, s
         "send_receipt": number,
         "set_lines_aside": lambda: {"lines": "1", "reason": "not_an_entry"},
         "rename_category": lambda: {"category": "Restaurantes", "new_name": "Excluídos"},
+        "offer_merge": lambda: {"category": "Restaurantes", "into": "Outros"},
         "remember": lambda: {"text": HOSTILE},
         "stay_quiet": dict,
         "discard_pending": lambda: {"pending": any_of.randint(1, 4)},

@@ -36,7 +36,6 @@ def context(text: str) -> str:
     long = Document(5, 2, lines=lines)
     files = [
         {"id": 1, "kind": "image", "extracted": text},
-        {"id": 2, "kind": "voice", "extracted": text},
         {"id": 3, "kind": "pdf", "extracted": text, "document": Document(3, 2, blank=[2])},
         {"id": 5, "kind": "pdf", "extracted": text, "document": long},
         {"id": 6, "kind": "image", "extracted": None},
@@ -48,6 +47,7 @@ def context(text: str) -> str:
         {"direction": "in", "kind": "button", "person": "Ana", "text": text, "attachments": [], "answers": 4},
         {"direction": "out", "kind": "text", "person": "Ana", "text": text, "attachments": []},
         {"direction": "in", "kind": "text", "person": "Ana", "text": text, "attachments": []},
+        {"direction": "in", "kind": "media", "person": "Ana", "text": text, "attachments": [], "spoken": True},
     ]
     draft = {"kind": "expense", "amount": "45.00", "counterparty": text, "category": text, "description": text, "method": "pix", "date": "2026-12-01"}
     pending = {

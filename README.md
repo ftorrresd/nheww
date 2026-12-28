@@ -8,8 +8,8 @@ money. It talks in Brazilian Portuguese.
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
 > is tested, and people can log in to the app, write to each other in the conversa and have nheww
-> record what they spend from words, pictures and PDFs, tap an answer to its questions, see where the
-> money goes in the Painel, and be notified of what the others did. Audio is still to come.
+> record what they spend from words, audio, pictures and PDFs, tap an answer to its questions, see where the
+> money goes in the Painel, and be notified of what the others did.
 
 ```
 Bruno:  busca as crianças às 17h?
@@ -69,6 +69,13 @@ PDF is saved or opened by the device. The receipt of an entry is among its detai
 Long paper receipt? Fill the picture with it from side to side, and take two if it does not fit. A
 PDF with a password is refused: save a copy without it.
 
+**Audio.** Hold the microphone, speak, and let go to send. Slide to the side to cancel, or up to go on
+without holding. A tap works too: tap to start, and tap again to send; on a keyboard, Enter and Esc. The
+browser asks for the microphone the first time. What you said appears as the text of your message, and
+the audio itself is erased. If it cannot be transcribed, nheww tries twice more in the next quarter of an hour or so and
+then asks for another one. It lasts up to 2 minutes, and stops if you leave the app: what was recorded waits
+there for you to send it.
+
 **The Painel.** The line at the top of the conversa says what was spent this month, and opens the
 Painel: what came in, what went out and what is left, the spending of each month as columns, and by
 category, person and payment method. Tap a month to see it, or choose a week, a year or two dates. Tap
@@ -116,9 +123,17 @@ uses a plain one: "Estacionamento", "Ambulante". Each counterparty is kept under
 name, however it is written the next time ("ifood", "IFOOD"), so you can ask "quanto já
 pagamos pra Ronalda?". A counterparty can be corrected, never removed.
 
-**What it was for.** Categories are not a fixed list and nobody sets up what each
-counterparty is. Both are created as you write, and before every answer nheww is shown what
-the entries with each counterparty have been so far. If Ronalda was always paid as "Diarista"
+**What it was for.** nheww files each expense under one of the categories on your list. A new
+household starts with eleven: Mercado, Restaurantes, Delivery, Casa, Contas, Transporte, Saúde,
+Educação, Diversão com a criança, Assinaturas and Outros. When none fits, the entry waits and nheww
+asks, with the closest ones and a new one to tap ("Criar a categoria Animais"). It adds no category
+that nobody chose, and puts nothing in Outros by itself. Money that came in or was moved may have no
+category. In the Painel, "Editar categorias" is where either of you adds and renames them, says what
+belongs in each (nheww goes by it), merges two, and removes one; one in use is removed by choosing
+where its entries go. Merging has no undo, and says how many entries move before you confirm.
+
+Nobody sets up what each counterparty is. Before every answer nheww is shown what
+the entries with each counterparty have been so far. If Ronalda was always filed under "Casa"
 and iFood was always "Restaurantes", then "pix de 160 pra ronalda" and "ifood 38,50" are filed
 that way without a question. What you say wins over the history ("comprei remédio pelo iFood"
 goes to health, not to restaurants), and a correction ("o #42 é Mercado") changes the history
@@ -191,7 +206,8 @@ while excluded. After that the entry, its history and its receipt are erased for
 wrote about it in the conversa stays, and so do the copies in the backups (see "Backups"). Both
 need a connection.
 
-nheww cannot merge two categories or forget something it was asked to remember, and says so.
+Asked to merge two categories, nheww puts a "Juntar" button in the conversa, and a person taps and
+confirms. It cannot forget something it was asked to remember, and says so.
 
 **At the daily limit** (`NHEWW_DAILY_RUN_LIMIT`) people also go on writing, and a message that needed
 nheww is answered with a notice to send it again the next day.
@@ -210,8 +226,7 @@ the rest of the queue is worked from where it stopped.
 the day and the time from the receipt or from what you say ("ontem", "às 20h"); whatever it
 does not know is copied from the moment you sent the message.
 
-Categories are created as you go and can be renamed by asking. Voice notes can be up to
-2 minutes.
+Categories can also be renamed by asking. Audios can be up to 2 minutes.
 
 ## Install the app
 
@@ -313,8 +328,7 @@ runs: `make prod-sql`, `make backup`, a script. Their writes and nheww's wait fo
 up to 5 seconds; nothing is ever read half-written.
 
 Pictures and PDFs are in the folder `files` next to the database (`/data/files` in production). The
-copies of the database do not have them: until [#17](https://github.com/ftorrresd/nheww/issues/17)
-the server's disk holds the only copy of a receipt, although what was read of it is in the database.
+copies on the server's own disk do not have them; those on Google Drive do (see "Backups").
 
 ## People
 
@@ -347,7 +361,7 @@ for whoever is logged in while strangers flood it; docs/SERVER.md says what to d
 enough.
 
 **[docs/SERVER.md](docs/SERVER.md) goes from an empty server to a working address**, one command
-at a time. It ends with three lines in `.env.prod` on your computer (`DEEPSEEK_API_KEY`,
+at a time, copies on Google Drive included. Deploying needs three lines in `.env.prod` on your computer (`DEEPSEEK_API_KEY`,
 `NHEWW_ADDRESS` and `SERVER`) and:
 
 ```sh
@@ -363,8 +377,10 @@ the new version needs a different database schema, it upgrades the database itse
 make prod-status      # is it up and healthy?
 make prod-logs
 make prod-sql         # a SQL prompt on the production database
-make backup           # copy the database into the backup folder right now
-make backup-pull      # copy the server's backups to ./backups on your computer
+make backup-setup     # once: the recovery key, and the approval of Google Drive
+make backup           # make the copies of every night right now
+make backup-pull      # an encrypted copy, made now, in ./backups on your computer
+make restore          # put a copy back, from Google Drive or from your computer (FROM=backups)
 make prod-stop        # stop everything; the database and the certificates are kept
 ```
 
@@ -372,28 +388,31 @@ Each of them also takes another server: `make prod-status SERVER=nheww@192.0.2.1
 
 ### Backups
 
-nheww copies its database every day at 03:00 (household clock) into `backups/` next to it
-(`/data/backups` in the volume) and keeps the copies of the last 30 days
-(`NHEWW_BACKUP_KEEP_DAYS`). A copy is taken while nheww works and is a complete SQLite
-database, `nheww-YYYY-MM-DD_HHMM.db`. The copies live on the same disk as the database, so a
-lost server loses them too: run `make backup-pull` now and then so they also live on your
-laptop. They are not encrypted.
+Every day at 03:00 (household clock) nheww makes two copies, while it works:
 
-An entry that was excluded and erased is still in the copies made before that, for as long as they
-exist: 30 days on the server, and until you delete them on your laptop. Restoring one brings the
-entry back as it was in that copy.
+- **On the server**, in `backups/` next to the database: the database as it is, `nheww-YYYY-MM-DD_HHMM.db`,
+  not encrypted and without the receipts. It is for undoing something quickly, and is lost with the
+  server.
+- **On your Google Drive**, once `make backup-setup` was done: the database and the pictures and PDFs, encrypted
+  before they leave the server. The records go every night; a receipt goes once.
 
-To restore one, stop nheww, put the copy in the place of the database, and start it again:
+Both are kept 30 days (`NHEWW_BACKUP_KEEP_DAYS`). If a copy fails, or nheww was off that night, it
+says so in the conversa, and what to do.
 
-```sh
-make prod-stop
-DOCKER_HOST=ssh://nheww@192.0.2.10 docker run --rm -v nheww-prod_data:/data -v "$PWD/backups:/b:ro" \
-  alpine sh -c 'rm -f /data/nheww.db-wal /data/nheww.db-shm && cp /b/nheww-2026-12-02_0300.db /data/nheww.db && chown 10001:10001 /data/nheww.db'
-make deploy
-```
+**The recovery key** opens the copies. The server has only the half that encrypts, so whoever takes the
+server or gets into the Drive cannot read them. The key is shown once, during `make backup-setup`.
+**Whoever loses it loses every copy**: keep it in a password manager or on paper, away from both.
 
-A copy from an earlier version of nheww is upgraded when nheww starts on it. One from a newer
-version is refused.
+`make restore` puts a copy back, on the same server or an empty one. It checks the copy first, asks before
+replacing anything, and keeps what was there aside for 30 days. [docs/SERVER.md](docs/SERVER.md)
+sets all of this up, step by step, and says how to open a copy without nheww.
+
+An entry that was excluded and erased for good is still in the copies made before that, until the last
+of them goes: 30 days, or until you delete them for those on your computer. Its receipt leaves Google
+Drive at the same time. Restoring one of them brings the entry back as it was in that copy.
+
+A copy from an earlier version of nheww is upgraded when it is restored. One from a newer version is
+refused. Dev mode makes no copies and never contacts Google.
 
 ### Upgrades
 
@@ -405,8 +424,15 @@ nothing to upgrade makes no copy.
 - **An upgrade that fails** changes nothing. nheww stops with `Cannot start: The migration ...
   failed`, and the previous version of nheww still runs on the database.
 - **Going back to an earlier version** after an upgrade that worked: the earlier version refuses
-  the database (`Cannot start: The database is at version ...`). Restore the copy taken before
-  the upgrade, as above; what was recorded since is lost.
+  the database (`Cannot start: The database is at version ...`). Put back the copy taken before the
+  upgrade, as below; what was recorded since is lost.
+
+```sh
+make prod-stop
+DOCKER_HOST=ssh://nheww@192.0.2.10 docker run --rm -v nheww-prod_data:/data alpine sh -c \
+  'cd /data && rm -f nheww.db-wal nheww.db-shm && cp backups/nheww-2026-12-02_version-9.db nheww.db && chown 10001:10001 nheww.db'
+make deploy
+```
 
 ### Starting from scratch
 
@@ -480,7 +506,8 @@ explanations. The ones you may want to change:
 | `NHEWW_ADDRESS` | none | the address of the app in production, such as `example.duckdns.org`; push services are given it as the contact of who sends |
 | `SERVER` | none | the server the `make` commands of production go to, `user@host`; nheww itself never sees it |
 | `NHEWW_TRUSTED_PROXIES` | none | the address or network of the proxy with HTTPS in front of nheww, whose word is taken for who the client is (Docker sets it) |
-| `NHEWW_BACKUP`, `NHEWW_BACKUP_KEEP_DAYS` | `true`, `30` | the daily copy of the database, and how many days of copies are kept |
+| `NHEWW_BACKUP`, `NHEWW_BACKUP_KEEP_DAYS` | `true`, `30` | the nightly copies, and how many days they are kept |
+| `NHEWW_GOOGLE_CLIENT_ID`, `NHEWW_GOOGLE_CLIENT_SECRET` | none | the "Desktop app" client of your Google project, for the copies on Google Drive (docs/SERVER.md, step 8) |
 
 A settings file from an earlier version keeps working: settings that no longer exist are ignored
 and can be deleted.
@@ -497,6 +524,7 @@ src/nheww/
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
   files.py       the files people sent: taking them in, keeping, listing and erasing them
+  audio.py       what an audio has to be, and how long it is
   apart.py       opening those files, in a process of its own
   engine.py      the queue (people in parallel, each person in order) -> the first step -> one
                  agent run -> the reply, the entries, the question
@@ -511,16 +539,20 @@ src/nheww/
                                                      and nothing else), backups
   notifications.py  who is told of what, and when   push.py  Web Push: encrypting and delivering
   showing.py     which devices have the conversa on their screen
+  copies.py      what a copy is: how it is made, and opened with the recovery key
+  nightly.py     the copy of every night     drive.py     Google Drive, and its approval
+  restore.py     putting a copy back         backup_commands.py  the commands about copies
   health.py      what Docker asks to know whether nheww works
   exclusion.py   what a person excludes, and what is erased 30 days later
   credits.py     the warning before the model's credits run out
   scheduler.py   expiry, credit          migrations/  the database schema, step by step
-                 retries, backup
+                 retries, reminders
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
 Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
   worker/        the service worker: opens the app without internet, shows notifications
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
+  src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`

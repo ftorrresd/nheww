@@ -219,6 +219,9 @@ class FakeFiles:
     async def pieces(self, file: str) -> list[bytes]:
         return [self.kept[file]]
 
+    async def tidy(self) -> None:
+        """What is erased when: test_files.py and test_audio.py."""
+
 
 class RecordingConversa(StoredConversa):
     """The real conversa, with a record of everything the engine wrote in it, in order.
@@ -267,8 +270,10 @@ class RecordingConversa(StoredConversa):
         self._card(entry)
         return item_id
 
-    async def ask(self, text, options, *, about=None, show=True, draft=None, pending=None, told_at=None, **where) -> int:
-        item_id = await super().ask(text, options, about=about, show=show, draft=draft, pending=pending, told_at=told_at, **where)
+    async def ask(self, text, options, *, about=None, show=True, draft=None, pending=None, told_at=None, new_category=None, **where) -> int:
+        item_id = await super().ask(
+            text, options, about=about, show=show, draft=draft, pending=pending, told_at=told_at, new_category=new_category, **where
+        )
         await self._record(item_id, kind="question", text=text, **where | {"options": options})
         if about is not None and show:
             self._card(await self.store.get_transaction(about))
@@ -279,6 +284,11 @@ class RecordingConversa(StoredConversa):
     async def show_file(self, attachment_id, caption, **where) -> int:
         item_id = await super().show_file(attachment_id, caption, **where)
         return await self._record(item_id, kind="file", text=caption, attachment=attachment_id, **where)
+
+    async def offer_merge(self, source, target, **where) -> int:
+        item_id = await super().offer_merge(source, target, **where)
+        text = (await self.store.conversa_item(item_id))["text"]
+        return await self._record(item_id, kind="merge", text=text, **where)
 
     async def working(self, person, on) -> None:
         await super().working(person, on)

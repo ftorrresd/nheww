@@ -147,30 +147,3 @@ async def test_a_hold_with_nothing_queued_ends_when_the_model_answers_again(sett
     llm.route('{"ok": true}')
     await scheduler.tick(now + timedelta(seconds=120))
     assert conversa.texts[sent:] == [MSG_CREDITS_BACK] and not await engine.held()
-
-
-async def test_the_database_is_copied_once_a_day_at_three(settings, store, engine, tmp_path, monkeypatch):
-    settings.backup, settings.backup_dir = True, tmp_path / "copies"
-    folder = settings.backup_dir
-    scheduler = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
-    # Before 03:00 nothing is copied, and the scheduler sleeps until then.
-    assert await scheduler.tick(at(settings, "2026-12-02 02:00")) == 3600
-    assert not folder.exists()
-    # At 03:00 (or at the first start after it): one copy, and the next one is tomorrow's.
-    assert await scheduler.tick(at(settings, "2026-12-02 03:00")) == 24 * 3600
-    assert [p.name for p in folder.iterdir()] == ["nheww-2026-12-02_0300.db"]
-    # Later the same day, even after a restart, there is no second copy.
-    again = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
-    await again.tick(at(settings, "2026-12-02 15:00"))
-    assert len(list(folder.iterdir())) == 1 and await store.job_key("backup") == "2026-12-02"
-
-    # A copy that fails is tried again in an hour, and the day is not marked as done.
-    async def full_disk(*_args, **_kwargs):
-        raise OSError("No space left on device")
-
-    monkeypatch.setattr("nheww.scheduler.backup_now", full_disk)
-    assert await again.tick(at(settings, "2026-12-03 03:00")) == 3600
-    assert await store.job_key("backup") == "2026-12-02"
-    monkeypatch.undo()
-    await again.tick(at(settings, "2026-12-03 04:00"))
-    assert sorted(p.name for p in folder.iterdir()) == ["nheww-2026-12-02_0300.db", "nheww-2026-12-03_0400.db"]

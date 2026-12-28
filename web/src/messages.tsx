@@ -1,8 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Entry, Item } from "./api-types";
+import { saysAudio, type Spoken, SpokenMark } from "./audio";
+import { Merge } from "./categories";
 import type { Chat } from "./chat";
 import { Files, type Shown, waiting as notSent } from "./attachments";
 import { EntryDetails, Exclusion } from "./entry";
+import type { Waiting } from "./kept";
 import { withLinks } from "./links";
 import { Reactions } from "./menu";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
@@ -42,6 +45,7 @@ interface Message {
   item?: Item; // likewise
   entry: Entry | null; // the line of a lançamento, which has no text
   files: Shown[];
+  audio?: Spoken | null; // it was spoken, and `text` is what was understood
   progress?: number; // of sending them, from 0 to 1
   at: Date;
   quote: (Brief & { place: number }) | null;
@@ -75,6 +79,7 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
       text: item.text,
       entry: item.entry,
       files: filesOf(chat, item),
+      audio: item.audio,
       at: new Date(item.sent_at),
       quote: quote(item.quote),
       found: chat.goal?.place === item.id,
@@ -86,7 +91,8 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
       name: me.name,
       text: message.text,
       entry: null,
-      files: (message.files ?? []).map(notSent),
+      files: (message.files ?? []).filter(({ kind }) => kind !== "voice").map(notSent),
+      audio: audioOf(message),
       progress: chat.progress.get(message.key),
       at: new Date(message.at),
       quote: quote(message.reply_to),
@@ -150,6 +156,11 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
       {chat.inPast && <li class="older">Carregando mensagens mais novas…</li>}
     </ul>
   );
+}
+
+export function audioOf({ files }: Waiting): Spoken | null {
+  const seconds = files?.find(({ kind }) => kind === "voice")?.seconds;
+  return seconds === undefined ? null : { seconds, state: "unsent" };
 }
 
 /** The pictures this page sent a moment ago are here already, and need not be fetched. */
@@ -222,9 +233,9 @@ interface BubbleProps {
 const reacted = (item?: Item) => (item?.reactions.length ? " reacted" : "");
 
 function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: BubbleProps) {
-  const { place, item, mine, name, text, at, quote, found, files, progress } = message;
+  const { place, item, mine, name, text, at, quote, found, files, audio, progress } = message;
   const kind = `message${mine ? " mine" : ""}${first ? " first" : ""}${reacted(item)}${found ? " found" : ""}`;
-  const said = shorten(withFiles(text, files), 60);
+  const said = shorten(audio && !text ? saysAudio(audio) : withFiles(text, files), 60);
   if (item?.deleted) {
     return (
       <li class={`${kind} deleted`} data-place={place} tabIndex={-1}>
@@ -249,7 +260,8 @@ function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: Bub
           </button>
         )}
         {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${name}`} />}
-        {(text || !files.length) && <span class="text">{withLinks(text)}</span>}
+        {audio && <SpokenMark audio={audio} />}
+        {(text || !(files.length || audio)) && <span class="text">{withLinks(text)}</span>}
         <span class="time">
           <time dateTime={at.toISOString()}>{clock.format(at)}</time>
           {progress !== undefined && (
@@ -260,6 +272,7 @@ function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: Bub
           )}
         </span>
         {item?.question && <Answers {...{ chat, item }} question={item.question} />}
+        {item?.merge && <Merge offer={item.merge} />}
         {item && <Reactions chat={chat} item={item} />}
         <Options
           of={`${mine ? "da sua mensagem" : `da mensagem de ${name}`}: ${said}`}

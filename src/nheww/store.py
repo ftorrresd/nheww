@@ -16,7 +16,7 @@ import sqlite3
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import suppress
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
 from decimal import ROUND_HALF_UP, Decimal
 from math import inf
@@ -88,6 +88,14 @@ class StoreError(Exception):
     """A request that cannot be fulfilled; the message is written for the model, in English."""
 
 
+class CategoryTaken(StoreError):
+    """Another categoria has that name."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"Category {name!r} already exists. Two can be merged: offer_merge.")
+        self.name = name
+
+
 class TooLate(Exception):
     """A tap that no longer counts: somebody was there before. The message is for the person."""
 
@@ -147,6 +155,12 @@ _IN_LIST = "IN (SELECT value FROM json_each(?{n}))"
 # A device says again and again that its person is writing (EVERY in web/src/doing.ts): one that
 # stopped, or lost its connection, is not writing any more after this long.
 STILL_AT_IT = timedelta(seconds=6)
+
+
+# The events the queue has now: not one that waits for another try.
+_DUE = "status = 'queued' AND (not_before IS NULL OR not_before <= now())"
+
+LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 class News:
@@ -314,25 +328,40 @@ class Store:
     # --- categories ------------------------------------------------------------------------------
 
     async def list_categories(self) -> list[dict]:
+        return self.categories()
+
+    def categories(self) -> list[dict]:
+        """The categorias of the casa, the most used first, and before anything is used in the
+        order they were made. Of each its `id`, `name` and `description`, how many lançamentos
+        it has (`uses`), how many `others` have it that count nowhere (the excluded ones, which
+        can come back, and the pending ones), and what it was called before (`formerly`)."""
         rows = self.db.rows(
             """
-            SELECT c.name, c.description,
-                   count(t.id) FILTER (WHERE t.status = 'confirmed') AS uses
+            SELECT c.id, c.name, c.slug, c.description, COALESCE(t.uses, 0) AS uses,
+                   COALESCE(t.excluded, 0) + (
+                       SELECT count(*) FROM pending_entries p WHERE p.status = 'open'
+                       AND normalize(json_extract(p.draft, '$.category')) = c.slug
+                   ) AS others,
+                   (SELECT json_group_array(slug) FROM former_categories f
+                    WHERE f.category_id = c.id) AS formerly
             FROM categories c
-            LEFT JOIN transactions t ON t.category_id = c.id
-            GROUP BY c.id
-            ORDER BY uses DESC, c.name
+            LEFT JOIN (
+                SELECT category_id, count(*) FILTER (WHERE status = 'confirmed') AS uses,
+                       count(*) FILTER (WHERE status = 'void') AS excluded
+                FROM transactions GROUP BY category_id
+            ) t ON t.category_id = c.id
+            ORDER BY uses DESC, c.id
             """
         )
-        return [dict(r) for r in rows]
+        return [dict(r) | {"formerly": json.loads(r["formerly"])} for r in rows]
 
-    async def get_category(self, name: str) -> dict | None:
+    def find_category(self, name: str) -> dict | None:
+        """The categoria with this name, whatever its accents and capitals: the one that has it, or
+        the one its lançamentos went to when it was renamed or merged."""
         row = self.db.row(
-            """
-            SELECT c.id, c.name, count(t.id) AS entries
-            FROM categories c LEFT JOIN transactions t ON t.category_id = c.id
-            WHERE c.slug = ?1 GROUP BY c.id
-            """,
+            "SELECT id, name, slug FROM categories WHERE slug = ?1 UNION ALL"
+            " SELECT c.id, c.name, c.slug FROM former_categories f"
+            " JOIN categories c ON c.id = f.category_id WHERE f.slug = ?1",
             normalize(name),
         )
         return dict(row) if row else None
@@ -340,69 +369,161 @@ class Store:
     async def resolve_category(
         self, name: str, description: str | None = None
     ) -> tuple[int, str, bool]:
-        """Find a category by name (case and accents ignored) or create it. -> (id, name, created)"""
+        """Find a category by name or create it. -> (id, name, created). Creating one is a
+        person's decision: what the model may name is up to tools.Toolbox."""
         return self._category(name, description)
 
     def _category(self, name: str, description: str | None = None) -> tuple[int, str, bool]:
-        name = " ".join(name.split())
-        slug = normalize(name)
+        if found := self.find_category(name):
+            return found["id"], found["name"], False
+        return self.add_category(name, description), " ".join(name.split()), True
+
+    def add_category(self, name: str, description: str | None = None) -> int:
+        """-> its id. CategoryTaken when the list has that name."""
+        name, slug = " ".join(name.split()), normalize(name)
         if not slug:
             raise StoreError("The category name cannot be empty.")
-        created = self.db.row(
-            "INSERT INTO categories (name, slug, description) VALUES (?1, ?2, ?3)"
-            " ON CONFLICT (slug) DO NOTHING RETURNING id, name",
-            name,
-            slug,
-            description,
+        with self.db.transaction():
+            self._free_name(slug)
+            return self.db.value(
+                "INSERT INTO categories (name, slug, description) VALUES (?1, ?2, ?3) RETURNING id",
+                name,
+                slug,
+                description,
+            )
+
+    def _free_name(self, slug: str, than: int | None = None) -> None:
+        """No categoria other `than` this one has the name, and from now on it leads to no other."""
+        taken = self.db.value(
+            "SELECT name FROM categories WHERE slug = ?1 AND id IS NOT ?2", slug, than
         )
-        if created is not None:
-            return created["id"], created["name"], True
-        existing = self.db.row("SELECT id, name FROM categories WHERE slug = ?1", slug)
-        return existing["id"], existing["name"], False
+        if taken:
+            raise CategoryTaken(taken)
+        self.db.run("DELETE FROM former_categories WHERE slug = ?1", slug)
 
     async def rename_category(self, current: str, new: str, description: str | None) -> dict:
-        new = " ".join(new.split())
+        found = self.find_category(current)
+        if found is None:
+            raise StoreError(f"Category {current!r} does not exist.")
+        return {"name": self.change_category(found["id"], new, description)}
+
+    def change_category(self, category_id: int, name: str, description: str | None) -> str:
+        """Give it another name, and another description unless that is None. Its lançamentos, the
+        pending ones and the history show the new name. -> the name."""
+        name, slug = " ".join(name.split()), normalize(name)
+        if not slug:
+            raise StoreError("The category name cannot be empty.")
         with self.db.transaction():
-            row = self.db.row("SELECT id FROM categories WHERE slug = ?1", normalize(current))
-            if row is None:
-                raise StoreError(f"Category {current!r} does not exist.")
-            clash = self.db.value(
-                "SELECT name FROM categories WHERE slug = ?1 AND id <> ?2",
-                normalize(new),
-                row["id"],
-            )
-            if clash:
-                raise StoreError(
-                    f"Category {clash!r} already exists, and two categories cannot be merged yet."
-                )
+            was = self.db.row("SELECT name, slug FROM categories WHERE id = ?1", category_id)
+            if was is None:
+                raise StoreError("This category does not exist any more.")
+            self._free_name(slug, than=category_id)
             self.db.run(
                 "UPDATE categories SET name = ?2, slug = ?3, description = COALESCE(?4, description)"
                 " WHERE id = ?1",
-                row["id"],
-                new,
-                normalize(new),
+                category_id,
+                name,
+                slug,
                 description,
             )
-            self.entries_changed("category_id = ?1", row["id"])
-        return {"name": new}
+            if slug != was["slug"]:
+                self.lead_to(was["slug"], category_id)
+            if name != was["name"]:
+                self.entries_changed("category_id = ?1", category_id)
+                self.category_now_called(was["name"], name)
+                self._word_merge_offers(category_id)
+        return name
 
-    async def merge_categories(self, source: str, target: str) -> dict:
-        with self.db.transaction():
-            src = self.db.row("SELECT id, name FROM categories WHERE slug = ?1", normalize(source))
-            dst = self.db.row("SELECT id, name FROM categories WHERE slug = ?1", normalize(target))
-            if src is None or dst is None:
-                missing = source if src is None else target
-                raise StoreError(f"Category {missing!r} does not exist.")
-            if src["id"] == dst["id"]:
-                raise StoreError("Both names refer to the same category.")
-            self.entries_changed("category_id = ?1", src["id"])
-            moved = self.db.run(
-                "UPDATE transactions SET category_id = ?2, updated_at = now() WHERE category_id = ?1",
-                src["id"],
-                dst["id"],
+    def lead_to(self, former: str, category_id: int) -> None:
+        self.db.run(
+            "INSERT OR REPLACE INTO former_categories (slug, category_id) VALUES (?1, ?2)",
+            former,
+            category_id,
+        )
+
+    def category_now_called(self, old: str, new: str) -> None:
+        """What holds the name of a categoria, and not its id, says the new one: pending entries,
+        the options of their questions, and the history of lançamentos."""
+        same = normalize(old)
+        for row in self.db.rows(
+            "SELECT id, message_id, draft FROM pending_entries"
+            " WHERE normalize(json_extract(draft, '$.category')) = ?1",
+            same,
+        ):
+            self.db.run(
+                "UPDATE pending_entries SET draft = ?2 WHERE id = ?1",
+                row["id"],
+                row["draft"] | {"category": new},
             )
-            self.db.run("DELETE FROM categories WHERE id = ?1", src["id"])
-        return {"moved": moved, "into": dst["name"], "removed": src["name"]}
+            self._changed(row["message_id"])
+        for row in self.db.rows(
+            "SELECT id, options FROM questions WHERE status = 'open' AND pending_id IS NOT NULL"
+        ):
+            # Each one keeps its place: a tap says the number of the option.
+            options = [new if normalize(one) == same else one for one in row["options"]]
+            if options != row["options"]:
+                self.db.run("UPDATE questions SET options = ?2 WHERE id = ?1", row["id"], options)
+                self._question_changed(row["id"])
+        for row in self.db.rows(
+            "SELECT id, fields FROM entry_changes WHERE instr(fields, ?1)", json.dumps("category")
+        ):
+            fields = []
+            for one in row["fields"]:
+                if one["field"] == "category":
+                    names = {
+                        side: new if one[side] and normalize(one[side]) == same else one[side]
+                        for side in ("before", "after")
+                    }
+                    if names["before"] == names["after"]:
+                        continue  # from one to the other, and now they are the same
+                    one = one | names
+                fields.append(one)
+            if fields != row["fields"]:
+                self.db.run("UPDATE entry_changes SET fields = ?2 WHERE id = ?1", row["id"], fields)
+
+    # --- the button that merges two (what it does is in categories.py) ---
+
+    async def offer_merge(
+        self, source: int, target: int, *, user_id: int, thread_id: int | None = None
+    ) -> int:
+        """Put the button in the conversa, for a person to press and confirm. -> its place."""
+        with self.db.transaction():
+            place = self._add_message(
+                direction="out", kind="text", text="", user_id=user_id, thread_id=thread_id
+            )
+            self.db.run(
+                "INSERT INTO merge_offers (message_id, source_id, target_id) VALUES (?1, ?2, ?3)",
+                place,
+                source,
+                target,
+            )
+            self._word_merge_offers(source)
+        return place
+
+    def _word_merge_offers(self, category_id: int) -> None:
+        """The buttons that wait say what the two are called now."""
+        for row in self.db.rows(
+            "SELECT o.message_id, s.name AS source, t.name AS target FROM merge_offers o"
+            " JOIN categories s ON s.id = o.source_id JOIN categories t ON t.id = o.target_id"
+            " WHERE ?1 IN (o.source_id, o.target_id)",
+            category_id,
+        ):
+            source, target = row["source"], row["target"]
+            text = html.escape(f"Juntar {source} com {target}? Fica tudo em {target}.", quote=False)
+            self._say_instead(row["message_id"], text)
+
+    def close_merge_offers(self, category_id: int, said: str) -> None:
+        """One of the two is about to leave the list: instead of the button there is what happened,
+        as light HTML."""
+        for row in self.db.rows(
+            "DELETE FROM merge_offers WHERE ?1 IN (source_id, target_id) RETURNING message_id",
+            category_id,
+        ):
+            self._say_instead(row["message_id"], said)
+
+    def _say_instead(self, message_id: int, text: str) -> None:
+        self.db.run("UPDATE messages SET text = ?2 WHERE id = ?1", message_id, text)
+        self._changed(message_id)
 
     # --- counterparties --------------------------------------------------------------------------
 
@@ -893,22 +1014,23 @@ class Store:
         )
         for attachment in ev.attachments:
             self.db.run(
-                "INSERT INTO attachments (message_id, kind, file, name, original)"
-                " VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO attachments (message_id, kind, file, name, original, seconds)"
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 message_id,
                 attachment.kind,
                 attachment.file,
                 attachment.name,
                 attachment.original,
+                attachment.duration,
             )
         return message_id
 
     async def next_queued(self, user_id: int | None = None) -> dict | None:
-        """The oldest queued event: of one person, or of anyone when no person is given."""
+        """The oldest queued event: of one person, or of anyone when no person is given. One that
+        waits for another try (`try_later`) is not in the queue until its time has come."""
         row = self.db.row(
-            "SELECT id, user_id, message_id, payload, thread_id, route, routed_by, received_at"
-            " FROM inbox"
-            " WHERE status = 'queued' AND (?1 IS NULL OR user_id = ?1)"
+            "SELECT id, user_id, message_id, payload, thread_id, route, routed_by, received_at,"
+            f" tries FROM inbox WHERE {_DUE} AND (?1 IS NULL OR user_id = ?1)"
             " ORDER BY id LIMIT 1",
             user_id,
         )
@@ -917,12 +1039,22 @@ class Store:
     async def queued_users(self) -> list[int]:
         """The people with events in the queue, the one who has waited longest first."""
         rows = self.db.rows(
-            "SELECT user_id FROM inbox WHERE status = 'queued' GROUP BY user_id ORDER BY min(id)"
+            f"SELECT user_id FROM inbox WHERE {_DUE} GROUP BY user_id ORDER BY min(id)"
         )
         return [r["user_id"] for r in rows]
 
     async def queued_count(self) -> int:
-        return self.db.value("SELECT count(*) FROM inbox WHERE status = 'queued'")
+        return self.db.value(f"SELECT count(*) FROM inbox WHERE {_DUE}")
+
+    async def try_later(self, inbox_id: int, at: datetime) -> None:
+        self.db.run(
+            "UPDATE inbox SET not_before = ?2, tries = tries + 1 WHERE id = ?1", inbox_id, at
+        )
+
+    async def next_try(self) -> datetime | None:
+        """When the next event that waits for another try is due, or was."""
+        at = self.db.value("SELECT min(not_before) FROM inbox WHERE status = 'queued'")
+        return parse_utc(at) if at is not None else None
 
     async def set_route(
         self,
@@ -1345,7 +1477,8 @@ class Store:
 
         `pending`: the item is the line of a pending entry, until that is recorded; from then on it
         shows the entry. Its question is the last one asked. `again`: it asks again about a pending
-        entry, whose line shows the question too."""
+        entry, whose line shows the question too. `merge`: the two categorias, by their ids, that its
+        button merges."""
         rows = self.db.rows(
             f"""
             SELECT m.id, m.changed, m.direction, m.user_id AS person_id, u.name AS person, m.kind,
@@ -1360,7 +1493,8 @@ class Store:
                    p.id AS pending_id, p.draft, p.status AS pending_status, told.name AS told_by,
                    settled.name AS settled_by,
                    q.id AS question_id, q.text AS question, q.options, q.status, q.answer,
-                   q.pending_id AS asked_about, who.name AS answered_by
+                   q.pending_id AS asked_about, who.name AS answered_by,
+                   o.source_id, o.target_id
             FROM messages m
             LEFT JOIN users u ON u.id = m.user_id
             LEFT JOIN pending_entries p ON p.message_id = m.id
@@ -1371,6 +1505,7 @@ class Store:
                 ELSE (SELECT max(id) FROM questions WHERE pending_id = p.id) END
             LEFT JOIN messages answered ON answered.id = q.answered_in
             LEFT JOIN users who ON who.id = answered.user_id
+            LEFT JOIN merge_offers o ON o.message_id = m.id
             WHERE {which}
             """,
             *args,
@@ -1403,6 +1538,7 @@ class Store:
                 if is_line and row["pending_status"] != "recorded"
                 else None
             )
+            item["merge"] = (row["source_id"], row["target_id"]) if row["source_id"] else None
             item["again"] = row["asked_about"] is not None and not is_line
             item["marks"] = marks.get(row["transaction_id"])
             item["question"] = (
@@ -1548,6 +1684,32 @@ class Store:
                         text,
                     )
 
+    async def heard(self, message_id: int, state: str, words: str | None = None) -> None:
+        """What became of the audio of a message (attachments.heard). Its `words` are what the
+        person said from now on, as if they had written it. Unless it is tried again, nobody has
+        the audio any more: its file goes with the next `tidy`."""
+        with self.db.transaction():
+            self.db.run(
+                "UPDATE attachments SET heard = ?2,"
+                " erased_at = CASE WHEN ?2 <> 'later' THEN now() END"
+                " WHERE message_id = ?1 AND kind = 'voice'",
+                message_id,
+                state,
+            )
+            self.db.run(
+                "UPDATE messages SET text = COALESCE(?2, text) WHERE id = ?1", message_id, words
+            )
+            self.items_changed([message_id])
+
+    async def audio(self, message_id: int) -> dict | None:
+        """The audio of a message: its `file`, what became of it (`heard`) and its `words`."""
+        row = self.db.row(
+            "SELECT a.file, a.heard, m.text AS words FROM attachments a"
+            " JOIN messages m ON m.id = a.message_id WHERE m.id = ?1 AND a.kind = 'voice'",
+            message_id,
+        )
+        return dict(row) if row else None
+
     async def get_attachment(self, attachment_id: int) -> dict | None:
         row = self.db.row(
             "SELECT a.id, a.kind, a.file, a.name, a.erased_at, m.thread_id FROM attachments a"
@@ -1567,7 +1729,7 @@ class Store:
         return [
             dict(r) | {"kept": bool(r["kept"]), "erased": bool(r["erased"])}
             for r in self.db.rows(
-                "SELECT a.id, a.kind, a.file, a.name, f.size, f.width, f.height,"
+                "SELECT a.id, a.kind, a.file, a.name, a.seconds, a.heard, f.size, f.width, f.height,"
                 " f.file IS NOT NULL AS kept, a.erased_at IS NOT NULL AS erased"
                 " FROM attachments a LEFT JOIN files f ON f.file = a.file AND a.erased_at IS NULL"
                 f" WHERE {which}",
@@ -1578,34 +1740,48 @@ class Store:
     # --- the files on the disk: only files.py changes them, and these rows with them ---------------
 
     async def keep_file(
-        self, file: str, kind: str, size: int, width: int | None, height: int | None
+        self,
+        file: str,
+        kind: str,
+        size: int,
+        width: int | None,
+        height: int | None,
+        seconds: int | None = None,
     ) -> None:
         self.db.run(
-            "INSERT INTO files (file, kind, size, width, height, kept_at)"
-            " VALUES (?1, ?2, ?3, ?4, ?5, now())"
+            "INSERT INTO files (file, kind, size, width, height, seconds, kept_at)"
+            " VALUES (?1, ?2, ?3, ?4, ?5, ?6, now())"
             " ON CONFLICT (file) DO UPDATE SET kept_at = excluded.kept_at",
             file,
             kind,
             size,
             width,
             height,
+            seconds,
         )
 
     async def kind_of_file(self, file: str) -> str | None:
         """None: there is no such file."""
         return self.db.value("SELECT kind FROM files WHERE file = ?1", file)
 
+    async def seconds_of_file(self, file: str) -> int | None:
+        return self.db.value("SELECT seconds FROM files WHERE file = ?1", file)
+
     async def files(self) -> list[str]:
-        return [row["file"] for row in self.db.rows("SELECT file FROM files ORDER BY file")]
+        """The files that stay, which a copy has to have. An audio only waits for its words, and
+        would live on in the copies after it was erased here."""
+        rows = self.db.rows("SELECT file FROM files WHERE kind <> 'voice' ORDER BY file")
+        return [row["file"] for row in rows]
 
     async def unwanted_files(self) -> dict[str, datetime]:
         """The files that no message has, or only as receipts that were erased, and when each
-        last arrived."""
+        last arrived. An audio that was listened to is not waited for: it arrived long ago."""
         rows = self.db.rows(
-            "SELECT file, kept_at FROM files f WHERE NOT EXISTS"
+            "SELECT file, kept_at, kind = 'voice' AND EXISTS"
+            " (SELECT 1 FROM attachments a WHERE a.file = f.file) AS heard FROM files f WHERE NOT EXISTS"
             " (SELECT 1 FROM attachments a WHERE a.file = f.file AND a.erased_at IS NULL)"
         )
-        return {row["file"]: row["kept_at"] for row in rows}
+        return {row["file"]: LONG_AGO if row["heard"] else row["kept_at"] for row in rows}
 
     async def forget_file(self, file: str) -> None:
         """It is gone from the disk. What shows it says so from now on."""
@@ -1756,6 +1932,9 @@ class Store:
             " JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ?1 ORDER BY a.id",
             thread_id,
         )
+        # The words of an audio are the text of its message.
+        spoken = {a["message_id"] for a in attachments if a["kind"] == "voice"}
+        attachments = [a for a in attachments if a["kind"] != "voice"]
         documents = {
             document.id: document for document in await self.documents(thread_id=thread_id)
         }
@@ -1771,6 +1950,7 @@ class Store:
                 "options": _json(m["options"]),
                 "quoted": await self._quote(m["replied"]) if m["direction"] == "in" else None,
                 "attachments": by_message.get(m["id"], []),
+                "spoken": m["id"] in spoken,
             }
             for m in messages
         ]
@@ -1865,6 +2045,7 @@ class Store:
         pending: int | None = None,
         told_at: datetime | None = None,
         reply_to: int | None = None,
+        new_category: str | None = None,
     ) -> int:
         """Put a question in the conversa (see Conversa.ask). -> its place there."""
         if draft is not None:
@@ -1913,13 +2094,14 @@ class Store:
                 )
             self.db.run(
                 "INSERT INTO questions (thread_id, message_id, transaction_id, text, options,"
-                " pending_id, asked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, now())",
+                " pending_id, new_category, asked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, now())",
                 thread_id,
                 message_id,
                 about,
                 text,
                 list(options),
                 pending,
+                new_category,
             )
             if line is not None:
                 self._changed(line)
@@ -1936,6 +2118,39 @@ class Store:
             thread_id,
         )
         return [dict(r) for r in rows]
+
+    def may_create_category(
+        self, name: str, thread_id: int, pending: Collection[int], message_id: int | None
+    ) -> bool:
+        """Did a person decide that there is a new categoria with this name? They did when a question
+        of this thread, or about one of these pending entries, offered it; and when they said the
+        name themselves, in a message that speaks of a categoria or answers such a question."""
+        wanted = normalize(name)
+        offered = [
+            row["new_category"]
+            for row in self.db.rows(
+                "SELECT new_category FROM questions WHERE new_category IS NOT NULL"
+                f" AND (thread_id = ?1 OR pending_id {_IN_LIST.format(n=2)})",
+                thread_id,
+                json.dumps(list(pending)),
+            )
+        ]
+        if wanted in map(normalize, offered):
+            return True
+        said = _words(
+            self.db.value(
+                "SELECT COALESCE(m.text, '') || ' ' || COALESCE((SELECT group_concat(a.extracted, ' ')"
+                " FROM attachments a WHERE a.message_id = m.id AND a.kind = 'voice'), '')"
+                " FROM messages m WHERE m.id = ?1 AND m.direction = 'in'",
+                message_id,
+            )
+            or ""
+        )
+        chose = " categoria " in said or self.db.value(
+            "SELECT 1 FROM questions WHERE answered_in = ?1 AND new_category IS NOT NULL",
+            message_id,
+        )
+        return bool(chose) and bool(_words(wanted).strip()) and _words(wanted) in said
 
     async def answer_in_words(self, message_id: int, answer: str) -> int | None:
         """A message was written in a thread that waits, and is taken for the answer: its question
@@ -2146,6 +2361,17 @@ class Store:
     # --- audit, usage, jobs ----------------------------------------------------------------------
 
     async def audit(
+        self,
+        thread_id: int | None,
+        user_id: int | None,
+        tool: str,
+        args: Any,
+        ok: bool,
+        result: str,
+    ) -> None:
+        self.log(thread_id, user_id, tool, args, ok, result)
+
+    def log(
         self,
         thread_id: int | None,
         user_id: int | None,

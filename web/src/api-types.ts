@@ -7,6 +7,11 @@ export interface Around {
   before: number | null;
 }
 
+export interface Audio {
+  seconds: number;
+  state: "waiting" | "later" | "heard" | "nothing" | "failed";
+}
+
 export interface Behind {
   ledger: number;
   today: string;
@@ -21,6 +26,25 @@ export interface Behind {
 export interface Came {
   entries: number;
   pending: number;
+}
+
+export interface Categories {
+  ledger: number;
+  today: string;
+  categories: Array<Category>;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  description: string;
+  entries: number;
+  others: number;
+}
+
+export interface CategoryGiven {
+  name: string;
+  description: string;
 }
 
 export interface Changed {
@@ -62,7 +86,7 @@ export interface Discard {
 }
 
 export interface Doing {
-  what: "writing";
+  what: "writing" | "recording";
 }
 
 export interface Entry {
@@ -138,7 +162,9 @@ export interface Item {
   entry: Entry | null;
   pending: Pending | null;
   question: Question | null;
+  merge: MergeOffer | null;
   files: Array<File>;
+  audio: Audio | null;
   quote: number | null;
   deleted: boolean;
   reactions: Array<Reaction>;
@@ -148,6 +174,16 @@ export interface Item {
 export interface LogIn {
   login: string;
   password: string;
+}
+
+export interface MergeOffer {
+  source: number;
+  into: number;
+}
+
+export interface Merging {
+  into: number;
+  seen: number;
 }
 
 export interface MethodName {
@@ -184,6 +220,7 @@ export interface News {
   items: Array<Item>;
   quoted: Array<Item>;
   at: number;
+  restored: string;
   working: boolean;
   doing: Array<PersonDoing>;
   reached: Array<PersonReach>;
@@ -203,6 +240,7 @@ export interface Opening {
   people: Array<Person>;
   reached: Array<PersonReach>;
   at: number;
+  restored: string;
 }
 
 export interface Outdated {
@@ -262,7 +300,7 @@ export interface Person {
 }
 
 export interface PersonDoing {
-  what: "writing";
+  what: "writing" | "recording";
   person: number;
 }
 
@@ -339,7 +377,7 @@ export interface Tap {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category";
+  field: "amount" | "description" | "counterparty" | "category" | "name";
 }
 
 export interface Uploaded {

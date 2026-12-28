@@ -12,7 +12,7 @@ let used = false; // someone touched this page, or pressed a key
 const middle = new Set<string>();
 
 /** Something is going on that a reload would lose, and no field shows it: files chosen and not
- * sent, a picture being taken. A page that records audio (#13) says so here too. */
+ * sent, a picture being taken, an audio being recorded. */
 export function inTheMiddle(of: string, on: boolean) {
   if (on) middle.add(of);
   else middle.delete(of);

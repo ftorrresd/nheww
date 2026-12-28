@@ -59,6 +59,7 @@ export function Conversa({ chat, panel, covered, onEdit }: ConversaProps) {
 
   useLayoutEffect(() => {
     chat.covered = covered;
+    if (covered) chat.recorder.interrupt();
     return covered ? () => chat.resume() : undefined; // like coming back to the app
   }, [chat, covered]);
 
