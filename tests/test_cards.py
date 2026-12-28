@@ -1,5 +1,4 @@
-"""The card of an entry: the six fixed lines a person reads whenever an entry is recorded,
-changed, restored or asked about.
+"""The entries people are shown, and the card of an entry: the six lines it is shown as.
 
     • Pago a: Sabor Mineiro          (Recebido de / Transferido para, by the kind of entry)
     • Valor: R$ 45,00
@@ -8,13 +7,10 @@ changed, restored or asked about.
     • Forma de pagamento: Pix
     • Lançamento: #31
 
-The engine writes it, never the model: under the first paragraph of the model's reply, with the
-rest of the reply below it. An entry that cannot be recorded yet is shown the same way above
-the question that asks for what is missing. The other users are shown the same card, under
-the name of who did it and a line saying what was done.
-
-The transport of the tests takes the cards out of the messages (`sent`) and lists them in
-`cards`; `raw` is the messages as they went out.
+Whenever an entry is recorded, changed or restored, the engine puts a reference to it in the
+conversa under the reply, whatever the model wrote, with who did it and what was done. An entry
+that cannot be recorded yet goes with the question that asks for what is missing. The conversa
+of the tests lists them in `cards`, each as the card of the entry at that moment.
 """
 
 from __future__ import annotations
@@ -23,13 +19,13 @@ import datetime as dt
 import json
 from decimal import Decimal
 
-from nheww.engine import MSG_EMPTY, MSG_ERROR, told
-from nheww.models import Change, Inbound, OutQuestion
+from nheww.engine import MSG_EMPTY, MSG_ERROR
+from nheww.models import Inbound, OutQuestion
 from nheww.prompts import SYSTEM_PROMPT
 from nheww.router import Router
-from nheww.text import entry_card, to_plain, with_cards
-from nheww.tools import RunState, Toolbox, entry_change
-from tests.helpers import ANA, BRUNO, KEY, TEST_TZ, card, say, use, waiting
+from nheww.text import entry_card, to_plain
+from nheww.tools import RunState, Toolbox
+from tests.helpers import ANA, BRUNO, TEST_TZ, card, say, use, waiting
 
 LUNCH = {
     "kind": "expense", "amount": 45, "date": "2026-12-01", "description": "Almoço",
@@ -42,16 +38,21 @@ SALARY = {"kind": "income", "amount": 3200, "description": "Salário", "category
 
 
 def text(message_id: int, body: str, sender=ANA, **extra) -> Inbound:
-    return Inbound(chat_id=sender.telegram_id, sender=sender, message_id=message_id, text=body, **extra)
+    return Inbound(sender.id, key=str(message_id), text=body, **extra)
 
 
 def tap(question_id: int, option: int, sender=ANA) -> Inbound:
-    return Inbound(chat_id=sender.telegram_id, sender=sender, button=(question_id, option))
+    return Inbound(sender.id, button=(question_id, option))
 
 
-def cards(transport, chat: int = 111) -> list[str]:
-    """The cards in the messages sent to one person's chat: Ana's, unless another is given."""
-    return [c["text"] for c in transport.cards if c["chat"] == chat]
+def cards(conversa) -> list[str]:
+    return [c["text"] for c in conversa.cards]
+
+
+def last_turn(conversa) -> tuple[str, list[str]]:
+    """The last thing said, and the cards shown after it."""
+    said = conversa.sent[-1]
+    return said["text"], [c["text"] for c in conversa.cards if c["in"]["id"] > said["id"]]
 
 
 # ---- the card itself ---------------------------------------------------------------------------
@@ -114,62 +115,50 @@ def test_names_cannot_break_the_markup():
     assert "• Pago a: <b>H&amp;M &lt;b&gt;loja</b>" in shown and "• Categoria: <b>Roupas &amp; calçados</b>" in shown
 
 
-def test_cards_go_under_the_first_paragraph_of_a_reply():
-    assert with_cards("✅ Registrei o almoço, Ana.", ["CARD"]) == "✅ Registrei o almoço, Ana.\n\nCARD"
-    assert with_cards("✅ Registrei, Ana.\n\nLancei em 01/12.\n\nCriei a categoria.", ["A", "B"]) == "✅ Registrei, Ana.\n\nA\n\nB\n\nLancei em 01/12.\n\nCriei a categoria."
-    assert with_cards("", ["CARD"]) == "CARD"
-    assert with_cards("Sem lançamento.\n\nOutra linha.", []) == "Sem lançamento.\n\nOutra linha."
-    # A first paragraph that leaves a tag open is not cut in two.
-    assert with_cards("<pre>a\n\nb</pre>", ["CARD"]) == "<pre>a\n\nb</pre>\n\nCARD"
-
-
 # ---- recording, changing, restoring -------------------------------------------------------------
 
 
-async def test_a_recorded_entry_is_shown_as_its_card_under_what_the_model_said(engine, llm, transport, db, ana, bruno):
+async def test_a_recorded_entry_is_shown_under_what_the_model_said(engine, llm, conversa, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana.\n\nCriei a categoria Restaurantes."))
     await engine.handle(text(10, "em 01/12 paguei 45 no almoço no sabor mineiro, pix"))
 
-    # One message to Ana: the model's first paragraph, the card, the rest of what it wrote. The
-    # card has the day the lunch happened, not the day it was reported.
-    [message] = [m for m in transport.raw if m["chat"] == 111]
-    assert message["text"] == f"✅ Registrei o almoço, Ana.\n\n{LUNCH_CARD}\n\nCriei a categoria Restaurantes."
+    # The reply as the model wrote it, then the entry, as Ana's. The card has the day the lunch
+    # happened, not the day it was reported.
+    reply, shown = conversa.items
+    assert reply["text"] == "✅ Registrei o almoço, Ana.\n\nCriei a categoria Restaurantes."
+    assert (shown["kind"], shown["person"], shown["done"], shown["entry"]) == ("entry", ana.id, "registrado", 1)
     assert "• Data: <b>01/12/2026</b>" in LUNCH_CARD and TODAY != D1
-    assert transport.to(111) == ["✅ Registrei o almoço, Ana.\n\nCriei a categoria Restaurantes."]
-    assert cards(transport) == [LUNCH_CARD]
-    # What is kept of the message is what the model said: the card is rebuilt from the ledger.
-    assert await db.fetchval("SELECT text FROM messages WHERE direction = 'out'") == "✅ Registrei o almoço, Ana.\n\nCriei a categoria Restaurantes."
-    # The others are shown the same card, under who did it and what was done (see "the other
-    # users" below).
-    assert transport.raw_to(222) == [f"<b>Ana</b>\n✅ Lançamento registrado: Almoço\n{LUNCH_CARD}"]
-    # The model is told, with the saved entry, that the person is shown it.
+    assert cards(conversa) == [LUNCH_CARD]
+    # What is kept is a reference: the entry is read from the ledger, as it is now.
+    await store.update_transaction(1, {"amount": Decimal("54")})
+    assert [i["entry"]["amount"] for i in await store.conversa() if i["kind"] == "entry"] == ["54.00"]
+    # The model is told, with the saved entry, that people are shown it.
     assert "Do not write those values or the number again" in llm.tool_results()[0]["shown"]
 
 
-async def test_the_card_is_there_whatever_the_model_writes(engine, llm, transport, ana):
+async def test_the_card_is_there_whatever_the_model_writes(engine, llm, conversa, ana):
     # It repeats everything and writes the number: the card is added all the same.
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço no Sabor Mineiro: R$ 45,00 no Pix, em Restaurantes (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
-    assert transport.raw[-1]["text"].endswith(f"(#1).\n\n{LUNCH_CARD}")
+    assert last_turn(conversa) == ("✅ Registrei o almoço no Sabor Mineiro: R$ 45,00 no Pix, em Restaurantes (#1).", [LUNCH_CARD])
 
     # It talks about something else: the entry is shown, nothing is saved in silence.
     llm.queue(use(("record_transaction", SALARY)), say("Aguardo o valor do mercado."))
     await engine.handle(text(11, "recebi 3200 de salário da empresa x por TED, e fui ao mercado"))
     # (Nothing was said about when: the card has the day of the message.)
-    assert transport.raw[-1]["text"] == "Aguardo o valor do mercado.\n\n" + card("Empresa X", "R$ 3.200,00", "Salário", "TED", 2, label="Recebido de", date=TODAY)
+    assert last_turn(conversa) == ("Aguardo o valor do mercado.", [card("Empresa X", "R$ 3.200,00", "Salário", "TED", 2, label="Recebido de", date=TODAY)])
 
     # It writes nothing at all: a fixed line stands above the card.
     llm.queue(use(("record_transaction", LUNCH | {"amount": 20, "counterparty": "Padaria Pão Quente", "category": "Padaria"})), say(""))
     await engine.handle(text(12, "20 na padaria pão quente, pix"))
-    assert transport.raw[-1]["text"] == "✅ Registrei o lançamento.\n\n" + card("Padaria Pão Quente", "R$ 20,00", "Padaria", "Pix", 3, date=D1)
+    assert last_turn(conversa) == ("✅ Registrei o lançamento.", [card("Padaria Pão Quente", "R$ 20,00", "Padaria", "Pix", 3, date=D1)])
 
 
-async def test_several_entries_get_one_card_each_in_the_order_they_were_saved(engine, llm, transport, ana):
+async def test_several_entries_get_one_card_each_in_the_order_they_were_saved(engine, llm, conversa, ana):
     uber = {"kind": "expense", "amount": 18.5, "description": "Uber", "category": "Transporte", "method": "credit_card", "counterparty": "Uber"}
     llm.queue(use(("record_transaction", LUNCH), ("record_transaction", uber), ("record_transaction", SALARY)), say("✅ Registrei os três lançamentos, Ana."))
     await engine.handle(text(10, "almoço 45 pix no sabor mineiro, uber 18,50 no crédito, e recebi 3200 da empresa x por TED"))
-    assert transport.raw[-1]["text"] == "\n\n".join([
-        "✅ Registrei os três lançamentos, Ana.",
+    assert last_turn(conversa) == ("✅ Registrei os três lançamentos, Ana.", [
         LUNCH_CARD,
         card("Uber", "R$ 18,50", "Transporte", "Crédito", 2),
         card("Empresa X", "R$ 3.200,00", "Salário", "TED", 3, label="Recebido de"),
@@ -177,119 +166,78 @@ async def test_several_entries_get_one_card_each_in_the_order_they_were_saved(en
     # With nothing written by the model, one line for all of them.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54}), ("update_transaction", {"transaction_id": 2, "method": "pix"})), say(""))
     await engine.handle(text(11, "o almoço foi 54 e o uber foi no pix"))
-    assert transport.raw[-1]["text"].startswith("✅ Salvei os lançamentos.\n\n• Pago a: <b>Sabor Mineiro</b>\n• Valor: <b>R$ 54,00</b>")
-    assert len(cards(transport)) == 5
+    said, shown = last_turn(conversa)
+    assert said == "✅ Salvei os lançamentos." and shown[0].startswith("• Pago a: <b>Sabor Mineiro</b>\n• Valor: <b>R$ 54,00</b>")
+    assert len(cards(conversa)) == 5
 
 
-async def test_a_changed_or_restored_entry_is_shown_as_it_is_now(engine, llm, transport, store, ana):
+async def test_a_changed_or_restored_entry_is_shown_as_it_is_now(engine, llm, conversa, store, ana):
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana."))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
 
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "credit_card", "installments": 2, "amount": 54})), say("✅ Corrigi o lançamento."))
     await engine.handle(text(11, "foi 54, no crédito em 2x"))
-    assert transport.raw[-1]["text"] == "✅ Corrigi o lançamento.\n\n" + card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date=D1)
+    assert last_turn(conversa) == ("✅ Corrigi o lançamento.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date=D1)])
 
     # Moving the day moves the card's.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "date": "2026-11-30"})), say("✅ Corrigi a data."))
     await engine.handle(text(14, "foi dia 30/11"))
-    assert transport.raw[-1]["text"] == "✅ Corrigi a data.\n\n" + card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date="30/11/2026")
+    assert last_turn(conversa) == ("✅ Corrigi a data.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date="30/11/2026")])
 
     await store.set_transaction_status(1, "void")
     llm.queue(use(("restore_transaction", {"transaction_id": 1})), say(""))
     await engine.handle(text(12, "restaura o 1"))
-    assert transport.raw[-1]["text"] == "✅ Restaurei o lançamento.\n\n" + card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date="30/11/2026")
+    assert last_turn(conversa) == ("✅ Restaurei o lançamento.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date="30/11/2026")])
 
     # Recorded and corrected in the same run: one card, with the entry as it ended up, and to
     # the person it was recorded.
     llm.queue(use(("record_transaction", SALARY), ("update_transaction", {"transaction_id": 2, "method": "pix"})), say(""))
     await engine.handle(text(13, "recebi 3200 da empresa x, por pix"))
-    assert transport.raw[-1]["text"] == "✅ Registrei o lançamento.\n\n" + card("Empresa X", "R$ 3.200,00", "Salário", "Pix", 2, label="Recebido de")
+    assert last_turn(conversa) == ("✅ Registrei o lançamento.", [card("Empresa X", "R$ 3.200,00", "Salário", "Pix", 2, label="Recebido de")])
 
 
-async def test_what_fails_keeps_its_plain_report(engine, llm, transport, settings, ana):
+async def test_what_fails_keeps_its_plain_report(engine, llm, conversa, settings, ana):
     # The run broke after saving: the error says what was already done, in a line.
     llm.queue(use(("record_transaction", LUNCH)), RuntimeError("model down"))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
-    assert transport.raw[-1]["text"] == f"{MSG_ERROR}\n\nAções já concluídas:\n• Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes"
+    assert conversa.sent[-1]["text"] == f"{MSG_ERROR}\n\nAções já concluídas:\n• Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes"
     # The run used up its steps: the same.
     settings.max_steps = 1
     llm.queue(use(("record_transaction", SALARY)))
     await engine.handle(text(11, "recebi 3200 da empresa x por TED"))
-    assert transport.raw[-1]["text"].startswith(f"{MSG_EMPTY}\n\nAções já concluídas:\n• Lançamento #2 registrado")
-    assert transport.cards == []
+    assert conversa.sent[-1]["text"].startswith(f"{MSG_EMPTY}\n\nAções já concluídas:\n• Lançamento #2 registrado")
+    # The entries are saved, so they are shown as any other.
+    assert conversa.done == [(ana.id, "registrado", 1), (ana.id, "registrado", 2)]
 
 
 # ---- the other users ---------------------------------------------------------------------------
 
 
-def test_what_the_other_users_read_is_a_line_per_change_and_a_card_per_entry():
-    lunch = {"id": 1, "kind": "expense", "amount": "45.00", "currency": "BRL", "date": "2026-12-01", "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix"}
-    uber = lunch | {"id": 2, "amount": "30.00", "description": "Uber <ida>", "counterparty": "Uber", "category": "Transporte", "method": "credit_card"}
-    recorded, moved = entry_change("registrado", lunch), entry_change("atualizado", uber)
-
-    # One entry: who did it, what was done to what, and the entry's card right under it.
-    assert told("Ana", [recorded]) == f"<b>Ana</b>\n✅ Lançamento registrado: Almoço\n{LUNCH_CARD}"
-    # What is not an entry stays a line, and lines follow each other.
-    assert told("Ana", [Change("Categoria Lanches renomeada para Padaria"), Change("Nota de memória registrada: x < y")]) == (
-        "<b>Ana</b>\n✅ Categoria Lanches renomeada para Padaria\n✅ Nota de memória registrada: x &lt; y"
-    )
-    # Several: each card is set apart from what comes after it and from a card before it.
-    uber_card = card("Uber", "R$ 30,00", "Transporte", "Crédito", 2, date=D1)
-    assert told("A & B", [recorded, moved, Change("Categoria Lanches renomeada para Padaria")]) == (
-        "<b>A &amp; B</b>\n"
-        f"✅ Lançamento registrado: Almoço\n{LUNCH_CARD}\n\n"
-        f"✅ Lançamento atualizado: Uber &lt;ida&gt;\n{uber_card}\n\n"
-        "✅ Categoria Lanches renomeada para Padaria"
-    )
-    assert told("Ana", [Change("Categoria Lanches renomeada para Padaria"), recorded]) == (
-        f"<b>Ana</b>\n✅ Categoria Lanches renomeada para Padaria\n\n✅ Lançamento registrado: Almoço\n{LUNCH_CARD}"
-    )
-    # An entry changed more than once is told once, where it first was, as what was first done
-    # to it and as it was left.
-    fixed = entry_change("atualizado", lunch | {"amount": "54.00", "description": "Almoço de domingo"})
-    assert told("Ana", [recorded, moved, fixed]) == (
-        "<b>Ana</b>\n"
-        "✅ Lançamento registrado: Almoço de domingo\n" + card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Pix", 1, date=D1) + "\n\n"
-        f"✅ Lançamento atualizado: Uber &lt;ida&gt;\n{uber_card}"
-    )
-
-
-async def test_the_other_users_are_shown_the_card_of_every_entry_that_changes(engine, llm, transport, store, ana, bruno):
-    # Recorded: Bruno reads the same card Ana does, with no line about her subject.
+async def test_everyone_is_shown_every_entry_that_changes_and_who_changed_it(engine, llm, conversa, store, ana, bruno):
     no_method = {key: value for key, value in LUNCH.items() if key != "method"}
     llm.queue(use(("record_transaction", no_method)), say("✅ Registrei o almoço, Ana."))
     await engine.handle(text(10, "em 01/12 paguei 45 no almoço no sabor mineiro"))
-    pending = card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date=D1)
-    assert transport.raw_to(222) == [f"<b>Ana</b>\n✅ Lançamento registrado: Almoço\n{pending}"]
-    assert cards(transport, 222) == cards(transport, 111) == [pending]
+    assert cards(conversa) == [card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date=D1)]
 
-    # Changed, by Bruno: now Ana is the other user, and reads the entry as it is now.
+    # Changed, by Bruno: the entry as it is now.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54, "method": "credit_card", "installments": 2})), say("✅ Corrigi o lançamento."))
     await engine.handle(text(20, "o almoço #1 foi 54, em 2x no crédito", sender=BRUNO))
     changed = card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date=D1)
-    assert transport.raw_to(111)[-1] == f"<b>Bruno</b>\n✅ Lançamento atualizado: Almoço\n{changed}"
+    assert cards(conversa)[1:] == [changed]
 
     # Restored.
     await store.set_transaction_status(1, "void")
     llm.queue(use(("restore_transaction", {"transaction_id": 1})), say("✅ Restaurei o lançamento."))
     await engine.handle(text(11, "restaura o 1"))
-    assert transport.raw_to(222)[-1] == f"<b>Ana</b>\n✅ Lançamento restaurado: Almoço\n{changed}"
-
-    # Deleted, with the key and the "sim": the card of what is no longer in the ledger. Ana
-    # herself gets the result in a line, as before.
-    llm.queue(use(("delete_transaction", {"transaction_id": 1, "reason": "lançado errado"})))
-    await engine.handle(text(12, "apaga o lançamento 1"))
-    await engine.handle(text(13, KEY))
-    await engine.handle(text(14, "sim"))
-    assert transport.raw_to(222)[-1] == f"<b>Ana</b>\n✅ Lançamento excluído: Almoço\n{changed}"
-    assert transport.to(111)[-1] == "✅ Lançamento #1 excluído: Almoço (Sabor Mineiro) — R$ 54,00, crédito, Restaurantes"
+    assert cards(conversa)[2:] == [changed]
+    assert conversa.done == [(ana.id, "registrado", 1), (bruno.id, "atualizado", 1), (ana.id, "restaurado", 1)]
 
 
-async def test_correcting_an_excluded_entry_offers_to_restore_it(engine, llm, transport, store, ana, bruno):
+async def test_correcting_an_excluded_entry_offers_to_restore_it(engine, llm, conversa, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana."))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
     await store.set_transaction_status(1, "void")
-    told = len(transport.to(222))
+    shown = len(conversa.done)
 
     correction = ("update_transaction", {"transaction_id": 1, "amount": 54})
     offer = "O lançamento #1 está excluído, então não o corrigi. Quer que eu o restaure com o valor de R$ 54,00?"
@@ -300,8 +248,8 @@ async def test_correcting_an_excluded_entry_offers_to_restore_it(engine, llm, tr
     await engine.handle(text(11, "o almoço #1 foi 54"))
     assert "is deleted" in llm.tool_results()[-1]["error"]
     # The question is the whole answer: nothing says that the entry was updated.
-    assert offer in transport.to(111)[-1] and "✅" not in transport.to(111)[-1]
-    assert len(transport.to(222)) == told
+    assert offer in conversa.to(ANA)[-1] and "✅" not in conversa.to(ANA)[-1]
+    assert len(conversa.done) == shown
     assert (await store.get_transaction(1))["amount"] == "45.00"
 
     llm.route('{"thread": 2}')
@@ -309,67 +257,68 @@ async def test_correcting_an_excluded_entry_offers_to_restore_it(engine, llm, tr
     await engine.handle(text(12, "pode restaurar"))
     entry = await store.get_transaction(1)
     assert (entry["status"], entry["amount"]) == ("confirmed", "54.00")
-    shown = card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Pix", 1, date=D1)
-    assert shown in transport.raw_to(111)[-1] and shown in transport.raw_to(222)[-1]
+    assert cards(conversa)[-1] == card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Pix", 1, date=D1)
+    assert conversa.done[shown:] == [(ana.id, "restaurado", 1)]  # once, as what was first done to it
 
 
-async def test_one_notice_tells_everything_a_run_did(engine, llm, transport, ana, bruno):
+async def test_a_run_shows_each_entry_once_and_says_what_else_it_changed(engine, llm, conversa, ana, bruno):
     # Two entries, one of them corrected in the same run, and a category renamed.
     llm.queue(
         use(
             ("record_transaction", SALARY | {"date": "2026-12-01"}),
             ("record_transaction", LUNCH),
             ("update_transaction", {"transaction_id": 2, "amount": 54}),
-            ("rename_category", {"category": "Restaurantes", "new_name": "Comer fora"}),
+            ("rename_category", {"category": "Restaurantes", "new_name": "Comer & beber"}),
         ),
         say("✅ Registrei os dois, Ana."),
     )
     await engine.handle(text(10, "recebi 3200 da empresa x por TED e paguei 54 no almoço no sabor mineiro, pix"))
-    salary = card("Empresa X", "R$ 3.200,00", "Salário", "TED", 1, label="Recebido de", date=D1)
-    # (The lunch's card was made when it was corrected, before the category got its new name:
-    # each card is the entry as the tool that last touched it left it.)
-    lunch = card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Pix", 2, date=D1)
-    assert transport.raw_to(222) == [
-        "<b>Ana</b>\n"
-        f"✅ Lançamento registrado: Salário\n{salary}\n\n"
-        f"✅ Lançamento registrado: Almoço\n{lunch}\n\n"
-        "✅ Categoria Restaurantes renomeada para Comer fora"
+    assert conversa.done == [(ana.id, "registrado", 1), (ana.id, "registrado", 2)]
+    # The entries are the ledger's, so the lunch is already in the category's new name.
+    assert cards(conversa) == [
+        card("Empresa X", "R$ 3.200,00", "Salário", "TED", 1, label="Recebido de", date=D1),
+        card("Sabor Mineiro", "R$ 54,00", "Comer &amp; beber", "Pix", 2, date=D1),
     ]
-    # Ana's own message has the same two cards.
-    assert cards(transport, 111) == [salary, lunch]
+    # What is not an entry is said in a line, by the program, so that everyone knows.
+    assert [(i["kind"], i["person"], i["text"]) for i in conversa.sent] == [
+        ("text", ana.id, "✅ Registrei os dois, Ana."),
+        ("notice", ana.id, "✅ Categoria Restaurantes renomeada para Comer &amp; beber"),
+    ]
 
 
-async def test_a_run_that_fails_after_saving_still_shows_the_others_the_card(engine, llm, transport, ana, bruno):
+async def test_a_run_that_fails_after_saving_still_shows_the_entry(engine, llm, conversa, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH)), RuntimeError("model down"))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
-    # To Ana, the error with what was done, in a line; to Bruno, the entry like any other.
-    assert transport.raw_to(111) == [f"{MSG_ERROR}\n\nAções já concluídas:\n• Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes"]
-    assert transport.raw_to(222) == [f"<b>Ana</b>\n✅ Lançamento registrado: Almoço\n{LUNCH_CARD}"]
+    # The error says what was done, in a line, and the entry follows like any other.
+    assert last_turn(conversa) == (
+        f"{MSG_ERROR}\n\nAções já concluídas:\n• Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes",
+        [LUNCH_CARD],
+    )
 
 
 # ---- entries that still need something from the person ------------------------------------------
 
 
-async def test_an_entry_recorded_without_its_payment_method_shows_it_as_not_given(engine, llm, transport, db, ana):
+async def test_an_entry_recorded_without_its_payment_method_shows_it_as_not_given(engine, llm, conversa, db, ana):
     llm.queue(
         use(("record_transaction", LUNCH | {"method": "unknown"}), ("ask_question", {"question": "Qual foi a forma de pagamento?", "options": ["Pix", "Crédito"], "transaction_id": 1})),
         say("✅ Registrei o almoço, Ana."),
     )
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro"))
-    answer, question = transport.raw
-    assert answer["text"] == "✅ Registrei o almoço, Ana.\n\n" + card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date=D1)
-    # The question comes right under that card, so it does not repeat it.
-    said, line = question["text"].split("\n\n")
-    assert said == "Qual foi a forma de pagamento?" and waiting(1).match(to_plain(line))
+    answer, entry, question = conversa.items
+    assert answer["text"] == "✅ Registrei o almoço, Ana." and entry["kind"] == "entry"
+    # The question comes right under the entry, so it does not show it again.
+    assert cards(conversa) == [card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date=D1)]
+    assert question["text"] == "Qual foi a forma de pagamento?" and waiting(1).match(question["standing"])
 
     # The tap completes the entry, and the answer shows it complete.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "pix"})), say("✅ Atualizei o lançamento."))
     await engine.handle(tap(1, 0))
-    assert transport.edits == [(question["id"], "Qual foi a forma de pagamento?\n\n✅ <b>Pix</b>")]
-    assert transport.raw[-1]["text"] == f"✅ Atualizei o lançamento.\n\n{LUNCH_CARD}\n\n<i>Assunto 1 resolvido.</i>"
+    assert last_turn(conversa) == ("✅ Atualizei o lançamento.", [LUNCH_CARD])
+    assert conversa.sent[-1]["standing"] == "Assunto 1 resolvido."
 
 
-async def test_an_entry_that_cannot_be_recorded_yet_is_shown_above_the_question(engine, llm, transport, store, db, ana, bruno):
+async def test_an_entry_that_cannot_be_recorded_yet_is_shown_with_the_question(engine, llm, conversa, store, db, ana, bruno):
     # Where the lunch was is missing: nothing can be recorded. The model asks, and passes what
     # it already knows of the entry.
     known = {"kind": "expense", "amount": 45, "category": "Restaurantes", "method": "pix"}
@@ -377,37 +326,39 @@ async def test_an_entry_that_cannot_be_recorded_yet_is_shown_above_the_question(
     await engine.handle(text(10, "paguei 45 no almoço, pix"))
 
     # The only message: the entry as far as it is known, the question, and until when nheww waits.
-    [question] = transport.raw
+    [question] = conversa.items
     # Nothing was said about when, so the day shown is the day of the message, which is the day
     # the entry will get.
     draft = card("", "R$ 45,00", "Restaurantes", "Pix", date=TODAY)
-    shown, asked, line = question["text"].split("\n\n")
-    assert shown == draft == (
+    assert cards(conversa) == [draft]
+    assert draft == (
         f"• Pago a: <i>a informar</i>\n• Valor: <b>R$ 45,00</b>\n• Data: <b>{TODAY}</b>\n• Categoria: <b>Restaurantes</b>\n"
         "• Forma de pagamento: <b>Pix</b>\n• Lançamento: <i>ainda não registrado</i>"
     )
-    assert asked == "Onde foi o almoço, Ana?" and waiting(1).match(to_plain(line))
-    assert [label for label, _ in question["buttons"]] == ["Sabor Mineiro", "iFood"]
-    assert await store.find_transactions() == [] and transport.to(222) == []
+    assert question["text"] == "Onde foi o almoço, Ana?" and waiting(1).match(question["standing"])
+    assert question["options"] == ["Sabor Mineiro", "iFood"]
+    assert await store.find_transactions() == [] and conversa.done == []
     assert len(llm.requests) == 1  # the run ended at the question
 
-    # The tap rewrites the question with its answer, and the card stays above it.
+    # The tap marks the question with its answer, and what was known stays with it.
     lunch = LUNCH | {"description": "Almoço no Sabor Mineiro"}
     llm.queue(use(("record_transaction", lunch)), say("✅ Registrei o almoço, Ana."))
     await engine.handle(tap(1, 0))
-    assert transport.edits == [(question["id"], f"{draft}\n\nOnde foi o almoço, Ana?\n\n✅ <b>Sabor Mineiro</b>")]
+    [asked] = [i["question"] for i in await store.conversa() if i["id"] == question["id"]]
+    assert asked["answer"] == "Sabor Mineiro" and entry_card(asked["draft"]) == draft
     # The model, in the run that got the answer, read the conversation without any card in it.
     assert "Onde foi o almoço, Ana?" in llm.last_context
     assert "• " not in llm.last_context and "a informar" not in llm.last_context
     # And now the entry exists, with its number.
-    assert transport.raw_to(111)[-1] == f"✅ Registrei o almoço, Ana.\n\n{LUNCH_CARD}\n\n<i>Assunto 1 resolvido.</i>"
+    assert last_turn(conversa) == ("✅ Registrei o almoço, Ana.", [LUNCH_CARD])
+    assert conversa.sent[-1]["standing"] == "Assunto 1 resolvido."
 
 
-async def test_a_typed_answer_to_such_a_question_is_routed_with_the_card_in_plain_words(engine, llm, transport, store, ana):
+async def test_a_typed_answer_to_such_a_question_is_routed_with_the_card_in_plain_words(engine, llm, conversa, store, ana):
     # The model knows the day (the message says it was the day before yesterday) and passes it.
     llm.queue(use(("ask_question", {"question": "Esse Pix de R$ 150,00 foi referente a quê?", "entry": {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix", "date": "2026-11-30"}})))
     await engine.handle(text(10, "em 30/11 fiz um pix de 150 pra ronalda"))
-    assert cards(transport) == [card("Ronalda", "R$ 150,00", "", "Pix", date="30/11/2026")]
+    assert cards(conversa) == [card("Ronalda", "R$ 150,00", "", "Pix", date="30/11/2026")]
 
     # A second subject is waiting too, so the router's model is asked: it reads the pending
     # question with its card as plain text, without markup.
@@ -415,10 +366,10 @@ async def test_a_typed_answer_to_such_a_question_is_routed_with_the_card_in_plai
     llm.queue(use(("record_transaction", {"kind": "expense", "amount": 150, "description": "Diarista", "category": "Diarista", "method": "pix", "counterparty": "Ronalda"})), say("✅ Registrei o pagamento à Ronalda."))
     await engine.handle(text(11, "ela é a diarista"))
     assert len(llm.routed) == 1 and "• Pago a: Ronalda" in llm.routed[0] and "<b>" not in llm.routed[0]
-    assert transport.raw[-1]["text"].startswith("✅ Registrei o pagamento à Ronalda.\n\n" + card("Ronalda", "R$ 150,00", "Diarista", "Pix", 1))
+    assert last_turn(conversa) == ("✅ Registrei o pagamento à Ronalda.", [card("Ronalda", "R$ 150,00", "Diarista", "Pix", 1)])
 
 
-async def test_a_question_about_an_entry_recorded_earlier_shows_that_entry(engine, llm, transport, ana):
+async def test_a_question_about_an_entry_recorded_earlier_shows_that_entry(engine, llm, conversa, ana):
     llm.queue(
         use(("record_transaction", LUNCH | {"method": "unknown"}), ("ask_question", {"question": "Qual foi a forma de pagamento?", "transaction_id": 1})),
         say("✅ Registrei o almoço, Ana."),
@@ -430,30 +381,31 @@ async def test_a_question_about_an_entry_recorded_earlier_shows_that_entry(engin
     llm.route('{"thread": 1}')
     llm.queue(use(("ask_question", {"question": "E o almoço, foi no Pix ou no cartão?", "transaction_id": 1})))
     await engine.handle(text(11, "não lembro agora"))
-    question = transport.raw[-1]
-    assert len(transport.raw) == 3 and llm.script == []
-    shown, asked, line = question["text"].split("\n\n")
-    assert shown == card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date=D1) and asked == "E o almoço, foi no Pix ou no cartão?"
-    assert waiting(1).match(to_plain(line))
+    question = conversa.items[-1]
+    assert len(conversa.items) == 4 and llm.script == []
+    assert conversa.cards[-1]["in"] is question
+    assert cards(conversa)[-1] == card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date=D1)
+    assert question["text"] == "E o almoço, foi no Pix ou no cartão?" and waiting(1).match(question["standing"])
 
 
-async def test_a_quoted_card_tells_the_model_which_entry_is_meant(engine, llm, transport, ana):
+async def test_a_reply_to_an_entry_tells_the_model_which_entry_is_meant(engine, llm, conversa, ana):
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana."))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
-    sent = transport.raw[-1]
-    # Later she uses Telegram's reply on that message: Telegram quotes it as plain text, card
-    # included, and that is how the model knows it is about entry #1.
+    shown = conversa.items[-1]
+    # Later she replies to the entry itself, in the conversa: that is how the model knows which
+    # one is meant.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "debit_card"})), say("✅ Corrigi o lançamento."))
-    await engine.handle(text(11, "foi no débito", reply_to_message_id=sent["id"], quoted=to_plain(sent["text"])))
+    await engine.handle(text(11, "foi no débito", reply_to=shown["id"]))
+    assert 'in reply to this quoted message: """• Pago a: Sabor Mineiro' in llm.last_context
     assert "• Lançamento: #1" in llm.last_context
-    assert transport.raw[-1]["text"] == "✅ Corrigi o lançamento.\n\n" + card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Débito", 1, date=D1)
+    assert last_turn(conversa) == ("✅ Corrigi o lançamento.", [card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Débito", 1, date=D1)])
 
 
 # ---- the tool and the instructions ---------------------------------------------------------------
 
 
 async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings, ana):
-    thread = await store.create_thread(ana.id, ana.chat_id)
+    thread = await store.create_thread(ana.id)
     toolbox = Toolbox(store, settings, RunState(thread, ana, dt.datetime.now(settings.tz)), [ana])
     schema = next(t["function"]["parameters"] for t in toolbox.schemas if t["function"]["name"] == "ask_question")
     assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "date", "counterparty", "category", "method"}
@@ -481,7 +433,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
 
 
 def test_the_model_is_told_that_the_list_is_not_its_to_write():
-    assert "shown to the person by the system itself, as a fixed list" in SYSTEM_PROMPT
+    assert "shown in the chat by the system itself, as a fixed list" in SYSTEM_PROMPT
     assert "You never write that list" in SYSTEM_PROMPT
     assert "no amount, no date, no category, no payment method, no number" in SYSTEM_PROMPT
     assert "pass in `entry` everything you already know of the entry" in SYSTEM_PROMPT
@@ -490,9 +442,10 @@ def test_the_model_is_told_that_the_list_is_not_its_to_write():
 
 
 async def test_the_router_reads_a_pending_question_without_markup(store, llm, ana):
-    thread = await store.create_thread(ana.id, 111)
-    await store.add_message(thread_id=thread, chat_id=111, direction="in", kind="text", tg_message_id=10, user_id=ana.id, text="paguei 45 no almoço")
-    await store.add_question(thread, None, card("", "R$ 45,00", "Restaurantes", "Pix") + "\n\nOnde foi o almoço?", [])
+    thread = await store.create_thread(ana.id)
+    await store.add_message(thread_id=thread, direction="in", kind="text", user_id=ana.id, text="paguei 45 no almoço")
+    draft = {"kind": "expense", "amount": 45, "category": "Restaurantes", "method": "pix"}
+    await store.add_question(thread, "Onde foi <b>o almoço</b>?", [], user_id=ana.id, draft=draft)
     await store.wait_on_thread(thread, dt.datetime.now(dt.UTC) + dt.timedelta(minutes=10))
     llm.route('{"thread": 1}')
     await Router(store, llm).route(ana, text(11, "no sabor mineiro"), dt.datetime.now(dt.UTC))

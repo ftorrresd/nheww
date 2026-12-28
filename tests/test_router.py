@@ -13,7 +13,7 @@ from tests.helpers import ANA
 
 
 def message(body: str = "", **extra) -> Inbound:
-    return Inbound(chat_id=111, sender=ANA, message_id=50, text=body, **extra)
+    return Inbound(ANA.id, key="50", text=body, **extra)
 
 
 @pytest.fixture
@@ -21,16 +21,18 @@ def router(store, llm) -> Router:
     return Router(store, llm)
 
 
-async def waiting_thread(store, user, subject: str, question: str, options=(), tg_id: int | None = None) -> int:
+async def waiting_thread(store, user, subject: str, question: str, options=()) -> int:
     """A thread in which nheww asked `question` and waits ten minutes for the answer."""
-    thread = await store.create_thread(user.id, user.chat_id)
-    await store.add_message(thread_id=thread, chat_id=user.chat_id, direction="in", kind="text", user_id=user.id, text=subject)
-    asked = await store.add_message(
-        thread_id=thread, chat_id=user.chat_id, direction="out", kind="question", tg_message_id=tg_id, text=question
-    )
-    await store.attach_question_message(await store.add_question(thread, None, question, list(options)), asked)
+    thread = await store.create_thread(user.id)
+    await store.add_message(thread_id=thread, direction="in", kind="text", user_id=user.id, text=subject)
+    await store.add_question(thread, question, list(options), user_id=user.id)
     await store.wait_on_thread(thread, datetime.now(UTC) + timedelta(minutes=10))
     return thread
+
+
+async def question_of(store, thread: int) -> int:
+    """The place in the conversa of the question a thread waits on."""
+    return (await store.open_questions(thread))[0]["message_id"]
 
 
 async def test_with_no_thread_waiting_a_message_is_new_and_the_model_is_not_asked(router, llm, ana):
@@ -69,9 +71,9 @@ async def test_the_model_chooses_among_the_threads_that_wait(router, store, llm,
 async def test_attachments_are_described_to_the_model(router, store, llm, ana):
     await waiting_thread(store, ana, "fui no mercado", "Qual foi o valor?")
     llm.route('{"thread": null}', '{"thread": null}')
-    await router.route(ana, message("", attachments=[Attachment("image", "f1", "u1")]), datetime.now(UTC))
+    await router.route(ana, message("", attachments=[Attachment("image", "f1")]), datetime.now(UTC))
     assert llm.routed[0].endswith("New message: (no text) with image")
-    receipt = message("o comprovante", attachments=[Attachment("pdf", "f2", "u2"), Attachment("image", "f3", "u3")])
+    receipt = message("o comprovante", attachments=[Attachment("pdf", "f2"), Attachment("image", "f3")])
     await router.route(ana, receipt, datetime.now(UTC))
     assert llm.routed[1].endswith('New message: "o comprovante" with pdf, image')
 
@@ -98,38 +100,41 @@ async def test_a_failing_model_falls_back_but_missing_credits_do_not(router, sto
 async def test_a_reply_goes_where_the_message_it_answers_is(router, store, llm, ana, db):
     """A reply settles the question by itself, both ways, and the model is never asked."""
     now = datetime.now(UTC)
-    lunch = await waiting_thread(store, ana, "paguei 45 no almoço", "Pix ou cartão?", tg_id=900)
-    market = await waiting_thread(store, ana, "fui no mercado", "Qual foi o valor?", tg_id=901)
+    lunch = await waiting_thread(store, ana, "paguei 45 no almoço", "Pix ou cartão?")
+    market = await waiting_thread(store, ana, "fui no mercado", "Qual foi o valor?")
+
+    of_lunch, of_market = await question_of(store, lunch), await question_of(store, market)
 
     # To the question of a thread that waits: that thread, though another one waits too and
     # "250" alone would look like the answer to the other.
-    assert await router.route(ana, message("250", reply_to_message_id=900), now) == Route(lunch, "reply")
-    assert await router.route(ana, message("250", reply_to_message_id=901), now) == Route(market, "reply")
+    assert await router.route(ana, message("250", reply_to=of_lunch), now) == Route(lunch, "reply")
+    assert await router.route(ana, message("250", reply_to=of_market), now) == Route(market, "reply")
     # To any other message of a waiting thread as well: her own first message, or a notice
     # kept with the thread.
-    await store.add_message(thread_id=market, chat_id=111, direction="in", kind="text", tg_message_id=40, user_id=ana.id, text="era 250")
-    await store.add_message(thread_id=market, chat_id=111, direction="out", kind="notice", tg_message_id=902, text="⚠️ Aviso sobre o assunto 2.")
-    assert (await router.route(ana, message("na verdade 260", reply_to_message_id=40), now)).thread_id == market
-    assert (await router.route(ana, message("260", reply_to_message_id=902), now)).thread_id == market
+    hers = await store.add_message(thread_id=market, direction="in", kind="text", user_id=ana.id, text="era 250")
+    notice = await store.add_message(thread_id=market, kind="notice", text="⚠️ Aviso sobre o assunto 2.")
+    assert (await router.route(ana, message("na verdade 260", reply_to=hers), now)).thread_id == market
+    assert (await router.route(ana, message("260", reply_to=notice), now)).thread_id == market
 
     # To a message that is in no waiting thread (a notice about someone's entry, a
     # message from before): a new subject, although two threads are waiting. She pointed
     # elsewhere, so it is not about them.
-    elsewhere = message("esse foi no crédito", reply_to_message_id=7777, quoted="Bruno\n✅ Lançamento #7 registrado")
+    about_nothing = await store.add_message(kind="notice", text="✅ Categoria Lanches renomeada para Padaria")
+    elsewhere = message("como assim?", reply_to=about_nothing)
     route = await router.route(ana, elsewhere, now)
     assert route == Route(None, "reply-elsewhere") and route.flag == "new"
 
     # Once a thread is cleared, a reply to its message is a new subject too.
     await store.clear_thread(lunch)
-    assert await router.route(ana, message("pix", reply_to_message_id=900), now) == Route(None, "reply-elsewhere")
+    assert await router.route(ana, message("pix", reply_to=of_lunch), now) == Route(None, "reply-elsewhere")
     # None of this asked the model.
     assert llm.routed == []
 
 
 async def test_a_reply_cannot_reach_another_persons_thread(router, store, llm, ana, bruno):
-    await waiting_thread(store, bruno, "paguei a luz", "Qual foi o valor?", tg_id=900)
-    # Message 900 exists in Bruno's chat; in Ana's chat that number is some other message.
-    route = await router.route(ana, message("250", reply_to_message_id=900), datetime.now(UTC))
+    his = await waiting_thread(store, bruno, "paguei a luz", "Qual foi o valor?")
+    # The question waits for Bruno. What Ana says to it is a subject of her own.
+    route = await router.route(ana, message("250", reply_to=await question_of(store, his)), datetime.now(UTC))
     assert route == Route(None, "reply-elsewhere") and llm.routed == []
 
 
@@ -141,8 +146,6 @@ async def test_only_the_persons_own_waiting_threads_are_candidates(router, store
     await store.clear_thread(cleared)
     over = await waiting_thread(store, ana, "farmácia", "Qual foi o valor?")
     await store.wait_on_thread(over, now - timedelta(seconds=1))  # its ten minutes are over
-    being_authorized = await waiting_thread(store, ana, "apaga o 3", "?")
-    await store.add_authorization(being_authorized, ana.id, [{"tool": "forget"}], now + timedelta(minutes=10))
 
     llm.route(f'{{"thread": {mine}}}')
     await router.route(ana, message("250"), now)

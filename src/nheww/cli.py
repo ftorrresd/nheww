@@ -1,4 +1,4 @@
-"""Command line: `nheww run` (the Telegram bot), `nheww init` (create or upgrade the database),
+"""Command line: `nheww run` (the program), `nheww init` (create or upgrade the database),
 `nheww backup` (copy it now)."""
 
 from __future__ import annotations
@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import signal
 import sys
 from contextlib import suppress
 from datetime import datetime
@@ -20,18 +21,16 @@ from .store import Store
 log = logging.getLogger("nheww")
 
 HEARTBEAT = Path("/tmp/nheww.alive")  # noqa: S108 - read by the container healthcheck
+STOP_GRACE = 15.0  # seconds that work in progress has to finish; compose kills after 20
 
 
 def _require(settings: Settings, *fields: str) -> None:
-    """Exit naming the environment variables that are still empty, or an unusable access key."""
+    """Exit naming the environment variables that are still empty."""
     missing = [
         str(Settings.model_fields[name].alias) for name in fields if not getattr(settings, name)
     ]
     if missing:
         sys.exit(f"Missing configuration: {', '.join(missing)}. See .env.example.")
-    if settings.access_key_problem:
-        # Without a key nobody could log in, and nothing could ever be deleted.
-        sys.exit(f"Invalid configuration: {settings.access_key_problem}. See .env.example.")
 
 
 async def _heartbeat() -> None:
@@ -54,7 +53,7 @@ async def _init(settings: Settings) -> None:
 
 
 async def _backup(settings: Settings) -> None:
-    """Copy the database as it is: a copy never needs an upgrade first, and a bot may be running."""
+    """Copy the database as it is: a copy never needs an upgrade first, and nheww may be running."""
     if not settings.database.exists():
         sys.exit(f"There is no database at {settings.database}.")
     db = Database(settings.database, settings.timezone)
@@ -77,36 +76,42 @@ async def _database(settings: Settings) -> tuple[Database, list[str]]:
 
 
 async def _run(settings: Settings) -> None:
+    """Work until the process is told to stop (SIGTERM, or Ctrl+C)."""
+    from .conversa import StoredConversa
     from .engine import Engine
+    from .files import NoFiles
     from .llm import DeepSeek
     from .scheduler import Scheduler
-    from .telegram import TelegramAdapter, TelegramTransport, make_bot
 
-    _require(settings, "telegram_bot_token", "deepseek_api_key")
+    _require(settings, "deepseek_api_key")
+    stop = asyncio.Event()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        asyncio.get_running_loop().add_signal_handler(number, stop.set)
     db, _ = await _database(settings)
     store, llm = Store(db), DeepSeek(settings)
-    bot = make_bot(settings.telegram_bot_token, settings.telegram_api_url)
-    engine = Engine(settings, store, llm, TelegramTransport(bot))
+    engine = Engine(settings, store, llm, StoredConversa(store), NoFiles())
     background = [
         asyncio.create_task(_heartbeat()),
         asyncio.create_task(Scheduler(settings, store, engine).run()),
-        asyncio.create_task(engine.start()),  # whatever was still queued when the bot stopped
     ]
+    queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop
+    log.info("nheww is running")
     try:
-        await TelegramAdapter(bot, engine).run()
+        await stop.wait()
+        log.info("stopping")
+        await asyncio.wait({queue}, timeout=STOP_GRACE)
     finally:
-        await _stop(background)
+        await _stop([*background, queue])
         await llm.close()
-        await bot.session.close()
         await db.close()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        prog="nheww", description="nheww: a household finance assistant on Telegram"
+        prog="nheww", description="nheww: a household finance assistant"
     )
     commands = parser.add_subparsers(dest="command")
-    commands.add_parser("run", help="run the Telegram bot (default)")
+    commands.add_parser("run", help="run nheww (default)")
     commands.add_parser("init", help="create the database, or upgrade it, and exit")
     commands.add_parser("backup", help="copy the database into the backup folder now and exit")
     args = parser.parse_args()
@@ -116,7 +121,7 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         stream=sys.stderr,
     )
-    for noisy in ("httpx", "httpx2", "aiogram.event"):  # one line per HTTP call
+    for noisy in ("httpx", "httpx2"):  # one line per HTTP call
         logging.getLogger(noisy).setLevel(logging.WARNING)
     try:
         settings = Settings()

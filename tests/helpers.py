@@ -1,4 +1,4 @@
-"""Test doubles: a scripted model and a chat that records what nheww sends."""
+"""Test doubles: a scripted model, a conversa that records what nheww writes, files in memory."""
 
 from __future__ import annotations
 
@@ -9,15 +9,16 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
+from nheww.conversa import StoredConversa
 from nheww.llm import ToolCall, Turn
-from nheww.models import Sender, User
+from nheww.models import User
 from nheww.store import Store
+from nheww.text import entry_card
 
-KEY = "chave-de-teste"  # the access key of the test household
-# In a private chat the chat's id is the person's id: Ana's chat is 111, Bruno's is 222.
-ANA = Sender(telegram_id=111, name="Ana Telegram", username="ana_s")
-BRUNO = Sender(telegram_id=222, name="Bruno Telegram", username=None)
-CARLA = Sender(telegram_id=333, name="Carla Telegram", username=None)
+# The people of the test household, in the order the fixtures let them in.
+ANA = User(1, "Ana")
+BRUNO = User(2, "Bruno")
+CARLA = User(3, "Carla")
 
 _call_ids = itertools.count(1)
 
@@ -32,13 +33,10 @@ def wall_clock(text: str, tz: tzinfo) -> datetime:
     return datetime.fromisoformat(text).replace(tzinfo=tz)
 
 
-async def let_in(store: Store, sender: Sender, name: str) -> User:
-    """A person who already gave the key and their name (the gate's own tests do it for real)."""
-    user = await store.meet_user(sender, sender.telegram_id)
-    await store.accept_key(user.id)
-    active = await store.activate_user(user.id, name)
-    assert active is not None
-    return active
+async def let_in(store: Store, person: User) -> User:
+    added = await store.add_person(person.name)
+    assert added == person
+    return added
 
 
 def say(text: str) -> Turn:
@@ -156,40 +154,12 @@ class FakeLLM:
         return [json.loads(m["content"]) for m in self.requests[request] if m["role"] == "tool"]
 
 
-# What nheww says about a subject itself: a last line, in italics (plain when Telegram refused
-# the formatting), when it now waits for the person ("Assunto 3: aguardo sua resposta até
-# 21:40.") or when a subject it had waited on is resolved ("Assunto 3 resolvido."). That a
-# subject was forgotten is a message of its own.
-_LINE = re.compile(
-    r"\n\n(?:<i>)?(Assunto \d+(?:: aguardo sua resposta até \d{1,2}:\d{2}| resolvido)\.)(?:</i>)?\Z"
-)
 THREAD_NOTICE = re.compile(r"^⚠️ Assunto \d+: ")
-WAITING = re.compile(r"\AAssunto (\d+): aguardo sua resposta até \d{1,2}:\d{2}\.\Z")
-
-
-def unframe(text: str) -> tuple[str, str | None]:
-    """A message as it was sent -> (what was said, the line about its subject or None)."""
-    line = _LINE.search(text)
-    return (text[: line.start()], line.group(1)) if line else (text, None)
-
-
-# The card of an entry: six lines the engine puts into a message, whatever the model wrote
-# (text.entry_card). Like the line about the subject, it is taken out of what most tests read.
-_CARD = re.compile(r"(?:• [^\n]*\n){5}• Lançamento: [^\n]*")
 TEST_TZ = ZoneInfo("America/Sao_Paulo")  # the household's clock in the tests (conftest.py)
 
 
-def uncard(text: str) -> tuple[str, list[str]]:
-    """A message -> (what was said around the cards, the cards in it)."""
-    cards = _CARD.findall(text)
-    if not cards:
-        return text, []
-    said = "\n\n".join(part.strip("\n") for part in _CARD.split(text) if part.strip("\n"))
-    return said, cards
-
-
 def card(party: str, amount: str, category: str, method: str, number: int | None = None, *, label: str = "Pago a", date: str | None = None) -> str:
-    """The card of an entry as the engine writes it. `method` and `party` as shown; "" for one
+    """The card of an entry (text.entry_card). `method` and `party` as shown; "" for one
     that is still to be given (or, for the method of a recorded entry, not given). `date` as
     shown ("01/12/2026"); left out, it is today's: the day of a message sent now."""
     missing = "<i>a informar</i>"
@@ -210,85 +180,104 @@ def waiting(thread_id: int) -> re.Pattern:
     return re.compile(rf"\AAssunto {thread_id}: aguardo sua resposta até \d{{1,2}}:\d{{2}}\.\Z")
 
 
-class FakeTransport:
-    """Records everything nheww sends, and serves files by id.
-
-    The last message nheww sends at a time may end with a line about its subject (it waits for
-    the person, or a subject it had waited on is resolved). Most tests are about what is said,
-    so that line is taken out of the message and kept apart, as a notice:
-
-    - `raw` is the messages exactly as they were sent;
-    - `sent` is the messages without the line about their subject and without the cards of
-      the entries they are about;
-    - `cards` is those cards, each with the message it came in ("in");
-    - `notices` is those lines, each with the message it came in ("in"), and the message that
-      tells a person that a subject was forgotten;
-    - `everything` is what a person reads from top to bottom: what was said, then the line.
-    """
+class FakeFiles:
+    """The files people sent, by name."""
 
     def __init__(self) -> None:
-        self.raw: list[dict] = []
+        self.kept: dict[str, bytes] = {}
+
+    def __setitem__(self, file: str, data: bytes) -> None:
+        self.kept[file] = data
+
+    async def read(self, file: str) -> bytes:
+        return self.kept[file]
+
+
+class RecordingConversa(StoredConversa):
+    """The real conversa, with a record of everything the engine wrote in it, in order.
+
+    - `items` is every item, as it was written: its `id`, `kind`, `person`, `text`, `standing`
+      (the line about its subject), and `answers`, the key of the message it replies to;
+    - `sent` is what was said: all of them but the entries shown and the notice that a subject
+      was forgotten;
+    - `cards` is the entries shown, on their own or with a question, each as its card
+      ("text") at that moment, with the item it is in ("in");
+    - `notices` is the lines about subjects, each with the item it is under ("in"), and the
+      notices that a subject was forgotten;
+    - `everything` is `sent` and `notices` as read from top to bottom.
+    """
+
+    def __init__(self, store: Store) -> None:
+        super().__init__(store)
+        self.items: list[dict] = []
         self.everything: list[dict] = []
         self.sent: list[dict] = []
         self.cards: list[dict] = []
         self.notices: list[dict] = []
-        self.edits: list[tuple[int, str]] = []
-        self.cleared: list[int] = []
-        self.deleted: list[tuple[int, int]] = []  # (chat, message id)
-        # Each "typing…" signal: the chat, and how many messages had gone out by then.
-        self.typed: list[tuple[int, int]] = []
-        self.files: dict[str, bytes] = {}
-        self._ids = itertools.count(5000)
+        # Each time nheww was seen starting (True) or stopping (False) to work on what a person
+        # sent, and how many items it had written by then.
+        self.worked: list[tuple[int, bool, int]] = []
 
-    def _record(self, **message) -> int:
-        message["id"] = next(self._ids)
-        self.raw.append(dict(message))
-        message["text"], line = unframe(message["text"] or "")
-        message["text"], cards = uncard(message["text"])
-        self.cards += [{"chat": message["chat"], "text": text, "id": message["id"], "in": message} for text in cards]
-        alone = THREAD_NOTICE.match(message["text"])
-        (self.notices if alone else self.sent).append(message)
-        self.everything.append(message)
-        if line:
-            entry = {"chat": message["chat"], "text": line, "reply_to": message.get("reply_to"), "id": message["id"], "in": message}
-            self.notices.append(entry)
-            self.everything.append(entry)
-        return message["id"]
+    async def _record(self, item_id: int, **item) -> int:
+        replied = item.get("reply_to")
+        key = await self.store.db.fetchval("SELECT device_key FROM messages WHERE id = ?1", replied) if replied else None
+        item = {"id": item_id, "standing": None, "reply_to": None, "answers": int(key) if key else None, "options": None, **item}
+        self.items.append(item)
+        if item["kind"] == "entry":
+            return item_id
+        alone = THREAD_NOTICE.match(item["text"])
+        (self.notices if alone else self.sent).append(item)
+        self.everything.append(item)
+        if item["standing"]:
+            line = {"person": item["person"], "text": item["standing"], "id": item_id, "in": item}
+            self.notices.append(line)
+            self.everything.append(line)
+        return item_id
 
-    async def send_text(self, chat_id, text, *, reply_to=None, buttons=None) -> int:
-        return self._record(chat=chat_id, text=text, reply_to=reply_to, buttons=buttons)
+    def _card(self, entry: dict) -> None:
+        item = self.items[-1]
+        self.cards.append({"person": item["person"], "text": entry_card(entry), "done": item.get("done"), "in": item})
 
-    async def send_file(self, chat_id, kind, file_id, caption) -> int:
-        return self._record(chat=chat_id, text=caption, file=file_id, kind=kind)
+    async def say(self, text, *, notice=False, **where) -> int:
+        item_id = await super().say(text, notice=notice, **where)
+        return await self._record(item_id, kind="notice" if notice else "text", text=text, **{"person": None, **where})
 
-    async def edit_text(self, chat_id, message_id, text) -> None:
-        self.edits.append((message_id, text))
+    async def show_entry(self, entry_id, done, **where) -> int:
+        item_id = await super().show_entry(entry_id, done, **where)
+        entry = await self.store.get_transaction(entry_id)
+        await self._record(item_id, kind="entry", text="", entry=entry_id, done=done, **where)
+        self._card(entry)
+        return item_id
 
-    async def clear_buttons(self, chat_id, message_id) -> None:
-        self.cleared.append(message_id)
+    async def ask(self, text, options, *, about=None, show=True, draft=None, **where) -> int:
+        item_id = await super().ask(text, options, about=about, show=show, draft=draft, **where)
+        await self._record(item_id, kind="question", text=text, **where | {"options": options})
+        if about is not None and show:
+            self._card(await self.store.get_transaction(about))
+        elif draft is not None:
+            self._card(draft)
+        return item_id
 
-    async def delete_message(self, chat_id, message_id) -> None:
-        self.deleted.append((chat_id, message_id))
+    async def show_file(self, attachment_id, caption, **where) -> int:
+        item_id = await super().show_file(attachment_id, caption, **where)
+        return await self._record(item_id, kind="file", text=caption, attachment=attachment_id, **where)
 
-    async def typing(self, chat_id) -> None:
-        self.typed.append((chat_id, len(self.raw)))
-
-    async def download(self, file_id) -> bytes:
-        return self.files[file_id]
+    async def working(self, person, on) -> None:
+        self.worked.append((person, on, len(self.items)))
 
     @property
     def texts(self) -> list[str]:
         return [m["text"] for m in self.sent]
 
-    def to(self, chat_id: int) -> list[str]:
-        """The texts sent to one person's chat, without the lines about subjects."""
-        return [m["text"] for m in self.sent if m["chat"] == chat_id]
+    @property
+    def done(self) -> list[tuple[int, str, int]]:
+        """What people saw done to entries: (who did it, what, the entry's number)."""
+        return [(m["person"], m["done"], m["entry"]) for m in self.items if m["kind"] == "entry"]
 
-    def all_to(self, chat_id: int) -> list[str]:
-        """What one person reads, top to bottom: the lines about subjects included, each as
-        an item of its own."""
-        return [m["text"] for m in self.everything if m["chat"] == chat_id]
+    def to(self, person: User) -> list[str]:
+        """What was said to one person, or to everyone, without the lines about subjects."""
+        return [m["text"] for m in self.sent if m["person"] in (person.id, None)]
 
-    def raw_to(self, chat_id: int) -> list[str]:
-        """The messages one person received, exactly as they were sent."""
-        return [m["text"] for m in self.raw if m["chat"] == chat_id]
+    def all_to(self, person: User) -> list[str]:
+        """The same with the lines about subjects, each as an item of its own."""
+        return [m["text"] for m in self.everything if m["person"] in (person.id, None)]

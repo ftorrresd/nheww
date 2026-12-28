@@ -6,7 +6,7 @@ and apart from the conversation being answered:
 
 - the same person's subjects settled in the last few minutes (NHEWW_THREAD_MINUTES), the three
   most recent of them;
-- the subject of the message the person replied to with Telegram's reply, however old and
+- the subject of the message the person replied to with a reply, however old and
   however it ended.
 
 For each: when it began, what was said, and the entries it recorded or changed.
@@ -30,7 +30,7 @@ THIS = "# This conversation (oldest first)\n"
 
 
 def text(message_id: int, body: str, sender=ANA, **extra) -> Inbound:
-    return Inbound(chat_id=sender.telegram_id, sender=sender, message_id=message_id, text=body, **extra)
+    return Inbound(sender.id, key=str(message_id), text=body, **extra)
 
 
 def background(context: str) -> str:
@@ -45,7 +45,7 @@ async def asked_and_answered(engine, llm, message_id: int = 10, question: str = 
     await engine.handle(text(message_id, question))
 
 
-async def test_a_follow_up_sent_soon_after_sees_the_question_and_its_answer(engine, llm, transport, db, settings, ana):
+async def test_a_follow_up_sent_soon_after_sees_the_question_and_its_answer(engine, llm, conversa, db, settings, ana):
     await asked_and_answered(engine, llm)
     assert await db.fetchval("SELECT status FROM threads") == "cleared"  # fully answered, and over
     began = (await db.fetchval("SELECT created_at FROM threads")).astimezone(settings.tz)
@@ -67,7 +67,7 @@ async def test_a_follow_up_sent_soon_after_sees_the_question_and_its_answer(engi
     )
     assert this == "[Ana] e em outubro?\n  ↑ NEW MESSAGE: this is the one you are answering now."
     # Nothing about it is told to the person: one answer, like any other.
-    assert transport.to(111)[-1] == "Em outubro foram R$ 1.241,65 no iFood." and transport.notices == []
+    assert conversa.to(ANA)[-1] == "Em outubro foram R$ 1.241,65 no iFood." and conversa.notices == []
 
 
 async def test_a_chain_of_follow_ups_keeps_the_last_three_subjects_oldest_first(engine, llm, ana):
@@ -101,9 +101,9 @@ async def test_after_a_few_minutes_a_subject_is_no_longer_background(engine, llm
 async def test_the_minutes_count_from_when_the_message_arrived_not_from_when_it_was_worked_on(engine, llm, store, db, settings, ana):
     await asked_and_answered(engine, llm)
     # The follow-up arrives a minute later, but sits in the queue for an hour (no credits, say).
-    await store.enqueue(ana.id, 111, 11, text(11, "e em outubro?").payload())
+    queued = await store.receive(text(11, "e em outubro?"))
     await db.execute("UPDATE threads SET closed_at = ?1", ago(minutes=61))
-    await db.execute("UPDATE inbox SET received_at = ?1 WHERE tg_message_id = 11", ago(minutes=60))
+    await db.execute("UPDATE inbox SET received_at = ?1 WHERE id = ?2", ago(minutes=60), queued.id)
     llm.queue(say("Em outubro foram R$ 1.241,65 no iFood."))
     await engine.drain()
     assert "novembro?" in background(llm.last_context)
@@ -119,7 +119,7 @@ async def test_only_ones_own_settled_subjects_are_background(engine, llm, db, an
 
     # A subject of hers that is still waiting for an answer is not background either (it is a
     # conversation she can continue), nor is one that was forgotten for lack of an answer,
-    # unless she points at it with Telegram's reply (below).
+    # unless she points at it with a reply (below).
     llm.queue(use(("ask_question", {"question": "De qual mês?", "options": ["Novembro", "Outubro"]})))
     await engine.handle(text(11, "quanto gastei?"))
     await db.execute("UPDATE threads SET waiting_until = ?1 WHERE status = 'open'", ago(seconds=1))
@@ -138,8 +138,7 @@ async def test_a_correction_sent_soon_after_sees_the_entry_the_subject_was_about
     llm.queue(use(("record_transaction", LUNCH | {"amount": 30, "counterparty": "Posto Shell", "category": "Transporte"})), say("✅ Registrei, Bruno."))
     await engine.handle(text(20, "30 de gasolina no posto shell, pix", sender=BRUNO))
 
-    # What the model said does not have the entry's number (the card has it, and the card is
-    # the program's). The background lists the entries the subject recorded, as they are now.
+    # What the model said does not have the entry's number (the entry is shown by the program). The background lists the entries the subject recorded, as they are now.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54})), say("✅ Corrigi o valor."))
     await engine.handle(text(11, "foi 54, não 45"))
     shown = background(llm.last_context)
@@ -158,11 +157,11 @@ async def test_a_correction_sent_soon_after_sees_the_entry_the_subject_was_about
     assert (await store.get_transaction(1))["method"] == "debit_card"
 
 
-async def test_a_reply_to_a_question_left_unanswered_brings_what_had_been_said(engine, llm, transport, db, settings, ana):
+async def test_a_reply_to_a_question_left_unanswered_brings_what_had_been_said(engine, llm, conversa, db, settings, ana):
     # She said what she paid, nheww asked where, and the answer did not come in time.
     llm.queue(use(("ask_question", {"question": "Onde foi o almoço, Ana?", "entry": {"kind": "expense", "amount": 45, "method": "pix"}})))
     await engine.handle(text(10, "paguei 45 no almoço, pix"))
-    question = transport.raw[-1]
+    question = conversa.sent[-1]
     await db.execute("UPDATE threads SET waiting_until = ?1, created_at = ?2", ago(seconds=1), ago(days=1))
     await engine.sweep()
     assert await db.fetchval("SELECT status FROM threads") == "expired"
@@ -176,7 +175,7 @@ async def test_a_reply_to_a_question_left_unanswered_brings_what_had_been_said(e
     # With it, the model sees what she had said, that it was left unanswered, and from when it
     # is: enough to record the lunch, on the day it was reported.
     llm.queue(use(("record_transaction", LUNCH | {"date": f"{began:%Y-%m-%d}"})), say("✅ Registrei o almoço, Ana."))
-    await engine.handle(text(12, "no sabor mineiro", reply_to_message_id=question["id"], quoted="Onde foi o almoço, Ana?"))
+    await engine.handle(text(12, "no sabor mineiro", reply_to=question["id"]))
     shown = background(llm.last_context)
     assert (
         f"--- an earlier conversation, begun {began:%Y-%m-%d %H:%M} (it ended without the answer you were waiting for)\n"
@@ -186,15 +185,15 @@ async def test_a_reply_to_a_question_left_unanswered_brings_what_had_been_said(e
     assert await db.fetchval("SELECT occurred_on FROM transactions") == began.date()
 
 
-async def test_a_reply_to_an_old_answer_brings_its_conversation_whatever_its_age(engine, llm, transport, db, ana):
+async def test_a_reply_to_an_old_answer_brings_its_conversation_whatever_its_age(engine, llm, conversa, db, ana):
     await asked_and_answered(engine, llm)
-    answer = transport.raw[-1]
+    answer = conversa.sent[-1]
     await db.execute("UPDATE threads SET closed_at = ?1", ago(days=30))
 
-    # A month later she uses Telegram's reply on that answer. It is a new subject (the old one
+    # A month later she replies to that answer. It is a new subject (the old one
     # is over), and the old one comes along as background, with the quote on the new message.
     llm.queue(say("Em outubro foram R$ 1.241,65 no iFood."))
-    await engine.handle(text(11, "e em outubro?", reply_to_message_id=answer["id"], quoted=ANSWER))
+    await engine.handle(text(11, "e em outubro?", reply_to=answer["id"]))
     context = llm.last_context
     assert "[Ana] quanto gastei com ifood em novembro?" in background(context)
     assert f'[Ana] e em outubro?\n  in reply to this quoted message: """{ANSWER}"""' in context.split(THIS)[1]
@@ -202,7 +201,7 @@ async def test_a_reply_to_an_old_answer_brings_its_conversation_whatever_its_age
 
     # Recent and replied to at once: shown once.
     llm.queue(say("Em setembro, R$ 1.031,20."))
-    await engine.handle(text(12, "e em setembro?", reply_to_message_id=transport.raw[-1]["id"], quoted="Em outubro foram R$ 1.241,65 no iFood."))
+    await engine.handle(text(12, "e em setembro?", reply_to=conversa.sent[-1]["id"]))
     assert background(llm.last_context).count("[Ana] e em outubro?") == 1
 
 
@@ -216,7 +215,7 @@ async def test_the_background_of_a_subject_stays_the_same_while_it_goes_on(engin
 
     await db.execute("UPDATE threads SET closed_at = ?1 WHERE status = 'cleared'", ago(minutes=9))
     llm.queue(say("Em outubro de 2026 foram R$ 1.241,65 no iFood."))
-    await engine.handle(Inbound(chat_id=111, sender=ANA, button=(1, 1)))
+    await engine.handle(Inbound(ANA.id, button=(1, 1)))
     # What counts is when its first message arrived, so the run that gets the answer sees it too.
     assert background(llm.last_context) == first
     assert "[Ana] e em outubro?" in llm.last_context.split(THIS)[1]
@@ -237,10 +236,20 @@ async def test_a_counterparty_named_in_the_earlier_question_is_listed_for_the_fo
 
 
 def test_the_model_is_told_what_the_background_is_for():
-    assert 'under "Earlier conversations with this person", as background' in SYSTEM_PROMPT
+    assert 'under "Earlier conversations", as background' in SYSTEM_PROMPT
     assert "is a follow-up: answer it about the same thing as the earlier question" in SYSTEM_PROMPT
     assert "Never answer the earlier conversation again" in SYSTEM_PROMPT
     assert "is about the entry of the earlier conversation it follows" in SYSTEM_PROMPT
     assert "When the new message is that late answer, carry on from there" in SYSTEM_PROMPT
     assert "may have nothing to do with them" in EARLIER_NOTE and "Do not answer them again" in EARLIER_NOTE
     assert "counts from when each began, not from now" in EARLIER_NOTE
+
+
+async def test_a_reply_brings_what_another_person_had_been_told(engine, llm, conversa, ana, bruno):
+    # Everyone reads the conversa, so Bruno can go on from the answer Ana got: by pointing at it.
+    await asked_and_answered(engine, llm)
+    llm.queue(say("Em outubro foram R$ 1.241,65 no iFood."))
+    await engine.handle(text(20, "e em outubro?", sender=BRUNO, reply_to=conversa.sent[-1]["id"]))
+    context = llm.last_context
+    assert "[Ana] quanto gastei com ifood em novembro?" in background(context) and "You are talking to: Bruno" in context
+    assert f'[Bruno] e em outubro?\n  in reply to this quoted message: """{ANSWER}"""' in context.split(THIS)[1]

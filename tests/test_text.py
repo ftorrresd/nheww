@@ -7,9 +7,8 @@ from nheww.text import (
     fmt_money,
     normalize,
     parse_amount,
-    split_message,
+    to_html,
     to_plain,
-    to_telegram_html,
 )
 
 
@@ -49,38 +48,30 @@ def test_normalize_drops_accents_case_and_extra_spaces():
     assert normalize("Pão de Açúcar") == normalize("pao de acucar")
 
 
-def test_html_escapes_everything_except_telegram_tags():
-    out = to_telegram_html("<b>Total</b>: R$ 10 < R$ 20 & <script>x</script>")
+def test_html_escapes_everything_except_a_few_tags():
+    out = to_html("<b>Total</b>: R$ 10 < R$ 20 & <script>x</script>")
     assert out == "<b>Total</b>: R$ 10 &lt; R$ 20 &amp; &lt;script&gt;x&lt;/script&gt;"
 
 
 def test_html_keeps_entities_the_model_already_escaped():
-    assert to_telegram_html("Pão &amp; Cia, 1 &lt; 2") == "Pão &amp; Cia, 1 &lt; 2"
+    assert to_html("Pão &amp; Cia, 1 &lt; 2") == "Pão &amp; Cia, 1 &lt; 2"
     # An escaped tag is literal text, not formatting.
-    assert to_telegram_html("escreva &lt;b&gt; para negrito") == "escreva &lt;b&gt; para negrito"
-    assert to_telegram_html("AT&T &copy; R&D") == "AT&amp;T &amp;copy; R&amp;D"
+    assert to_html("escreva &lt;b&gt; para negrito") == "escreva &lt;b&gt; para negrito"
+    assert to_html("AT&T &copy; R&D") == "AT&amp;T &amp;copy; R&amp;D"
 
 
 def test_html_converts_markdown_the_model_may_fall_back_to():
-    assert to_telegram_html("**Mercado**: ok") == "<b>Mercado</b>: ok"
-    assert to_telegram_html("# Resumo\nlinha") == "<b>Resumo</b>\nlinha"
+    assert to_html("**Mercado**: ok") == "<b>Mercado</b>: ok"
+    assert to_html("# Resumo\nlinha") == "<b>Resumo</b>\nlinha"
 
 
 def test_html_drops_formatting_when_tags_do_not_nest():
-    assert to_telegram_html("<b>aberto e <i>cruzado</b></i>") == "aberto e cruzado"
-    assert to_telegram_html("<b>sem fechar") == "sem fechar"
+    assert to_html("<b>aberto e <i>cruzado</b></i>") == "aberto e cruzado"
+    assert to_html("<b>sem fechar") == "sem fechar"
 
 
 def test_to_plain_removes_tags_and_entities():
     assert to_plain('<a href="tg://user?id=1">Ana</a>, 1 &lt; 2 <b>ok</b>') == "Ana, 1 < 2 ok"
-
-
-def test_split_message_keeps_each_part_within_the_limit():
-    text = "\n\n".join(f"parágrafo {i} " + "x" * 300 for i in range(40))
-    parts = split_message(text, limit=1000)
-    assert len(parts) > 1
-    assert all(len(p) <= 1000 for p in parts)
-    assert "".join(parts).replace("\n", "") == text.replace("\n", "")
 
 
 def test_payment_methods_have_everyday_names_and_unknown_has_none():

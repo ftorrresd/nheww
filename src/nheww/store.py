@@ -1,4 +1,5 @@
-"""Everything nheww reads and writes, as plain SQL. One method per question the bot asks.
+"""Everything nheww reads and writes, as plain SQL. One method per question the
+program asks.
 
 Every method runs its statements without awaiting anything in between (see db.py), so each is
 atomic with respect to the rest of the program; the ones that change several rows also wrap
@@ -8,6 +9,7 @@ them in a transaction, so that a crash leaves all of it or none of it.
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import re
 import sqlite3
@@ -15,12 +17,12 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
-from .models import Sender, User
-from .text import normalize
+from .models import Inbound, User
+from .text import entry_card, normalize, to_plain
 
 # The shape of a transaction everywhere outside this module (tool results, prompts). The two
 # timestamps leave here in local time: occurred_at as "date" + "time", input_at as one string.
@@ -49,8 +51,6 @@ _TX_COLUMNS = (
     "notes",
     "attachment_id",
 )
-
-_USER_COLUMNS = "id, telegram_id, chat_id, status, name, username, failed_keys, blocked_until"
 
 
 class StoreError(Exception):
@@ -82,8 +82,9 @@ def _json(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str | bytes) else value
 
 
-def _user(record: sqlite3.Row | None) -> User | None:
-    return User(**dict(record)) if record is not None else None
+class Queued(NamedTuple):
+    id: int  # its row in the queue
+    message_id: int | None  # its place in the conversa; None for a tap, until it is worked on
 
 
 # Values for `IN (SELECT value FROM json_each(?n))`: a list of ids, passed as one JSON array.
@@ -118,71 +119,31 @@ class Store:
                 out[key] = jsonable(value)
         return out
 
-    # --- users -----------------------------------------------------------------------------------
+    # --- people ----------------------------------------------------------------------------------
 
-    async def get_user(self, telegram_id: int) -> User | None:
-        return _user(
-            self.db.row(f"SELECT {_USER_COLUMNS} FROM users WHERE telegram_id = ?1", telegram_id)
+    async def add_person(self, name: str) -> User:
+        """Let a person into the casa. Raises StoreError when the name cannot be used: it is
+        how people and the model tell one person from another."""
+        name = " ".join(name.split())
+        if not any(char.isalpha() for char in name) or len(name) > 40:
+            raise StoreError("A name has letters, and at most 40 characters.")
+        # "ÁGATA" and "Ágata" are one name.
+        person = self.db.value(
+            "INSERT INTO users (name, name_key) VALUES (?1, ?2)"
+            " ON CONFLICT (name_key) DO NOTHING RETURNING id",
+            name,
+            name.casefold(),
         )
+        if person is None:
+            raise StoreError(f"There is already a person called {name}.")
+        return User(person, name)
 
-    async def user_by_id(self, user_id: int) -> User | None:
-        return _user(self.db.row(f"SELECT {_USER_COLUMNS} FROM users WHERE id = ?1", user_id))
+    async def person(self, user_id: int) -> User | None:
+        row = self.db.row("SELECT id, name FROM users WHERE id = ?1", user_id)
+        return User(**dict(row)) if row is not None else None
 
-    async def meet_user(self, sender: Sender, chat_id: int) -> User:
-        """The row of whoever just wrote, created on first contact (not yet allowed in)."""
-        record = self.db.row(
-            f"""
-            INSERT INTO users (telegram_id, chat_id, username, telegram_name)
-            VALUES (?1, ?2, ?3, ?4)
-            ON CONFLICT (telegram_id) DO UPDATE
-                SET chat_id = excluded.chat_id, username = excluded.username,
-                    telegram_name = excluded.telegram_name
-            RETURNING {_USER_COLUMNS}
-            """,
-            sender.telegram_id,
-            chat_id,
-            sender.username,
-            sender.name,
-        )
-        return User(**dict(record))
-
-    async def wrong_key(self, user_id: int, blocked_until: datetime | None) -> None:
-        self.db.run(
-            "UPDATE users SET failed_keys = failed_keys + 1, blocked_until = ?2 WHERE id = ?1",
-            user_id,
-            blocked_until,
-        )
-
-    async def unblock(self, user_id: int) -> None:
-        self.db.run("UPDATE users SET failed_keys = 0, blocked_until = NULL WHERE id = ?1", user_id)
-
-    async def accept_key(self, user_id: int) -> None:
-        self.db.run(
-            "UPDATE users SET status = 'awaiting_name', failed_keys = 0, blocked_until = NULL,"
-            " allowed_at = now() WHERE id = ?1 AND status = 'awaiting_key'",
-            user_id,
-        )
-
-    async def activate_user(self, user_id: int, name: str) -> User | None:
-        """Give the person their name and let them in. None if someone already has that name,
-        whatever its capitals and accents' capitals ("ÁGATA" and "Ágata" are one name)."""
-        try:
-            record = self.db.row(
-                f"UPDATE users SET name = ?2, name_key = ?3, status = 'active'"
-                f" WHERE id = ?1 AND status = 'awaiting_name' RETURNING {_USER_COLUMNS}",
-                user_id,
-                name,
-                name.casefold(),
-            )
-        except sqlite3.IntegrityError:
-            return None
-        return _user(record)
-
-    async def active_users(self) -> list[User]:
-        rows = self.db.rows(
-            f"SELECT {_USER_COLUMNS} FROM users WHERE status = 'active' ORDER BY id"
-        )
-        return [User(**dict(r)) for r in rows]
+    async def people(self) -> list[User]:
+        return [User(**dict(r)) for r in self.db.rows("SELECT id, name FROM users ORDER BY id")]
 
     # --- categories ------------------------------------------------------------------------------
 
@@ -243,7 +204,7 @@ class Store:
             )
             if clash:
                 raise StoreError(
-                    f"Category {clash!r} already exists. Use merge_categories to merge them."
+                    f"Category {clash!r} already exists, and two categories cannot be merged yet."
                 )
             self.db.run(
                 "UPDATE categories SET name = ?2, slug = ?3, description = COALESCE(?4, description)"
@@ -253,6 +214,7 @@ class Store:
                 normalize(new),
                 description,
             )
+            self._entries_changed("category_id = ?1", row["id"])
         return {"name": new}
 
     async def merge_categories(self, source: str, target: str) -> dict:
@@ -264,6 +226,7 @@ class Store:
                 raise StoreError(f"Category {missing!r} does not exist.")
             if src["id"] == dst["id"]:
                 raise StoreError("Both names refer to the same category.")
+            self._entries_changed("category_id = ?1", src["id"])
             moved = self.db.run(
                 "UPDATE transactions SET category_id = ?2, updated_at = now() WHERE category_id = ?1",
                 src["id"],
@@ -467,12 +430,17 @@ class Store:
                 search,
                 *(changes[c] for c in columns),
             )
+            self._entries_changed("id = ?1", tx_id)
         return await self.get_transaction(tx_id)
 
     async def set_transaction_status(self, tx_id: int, status: str) -> dict | None:
-        self.db.run(
-            "UPDATE transactions SET status = ?2, updated_at = now() WHERE id = ?1", tx_id, status
-        )
+        with self.db.transaction():
+            self.db.run(
+                "UPDATE transactions SET status = ?2, updated_at = now() WHERE id = ?1",
+                tx_id,
+                status,
+            )
+            self._entries_changed("id = ?1", tx_id)
         return await self.get_transaction(tx_id)
 
     async def find_duplicates(
@@ -570,25 +538,46 @@ class Store:
 
     # --- the queue -------------------------------------------------------------------------------
 
-    async def enqueue(
-        self, user_id: int, chat_id: int, tg_message_id: int | None, payload: dict
-    ) -> int | None:
-        """Put an inbound event in the queue. None if this message was already received."""
-        return self.db.value(
-            "INSERT INTO inbox (user_id, chat_id, tg_message_id, payload) VALUES (?1, ?2, ?3, ?4)"
-            " ON CONFLICT (chat_id, tg_message_id) WHERE tg_message_id IS NOT NULL DO NOTHING"
-            " RETURNING id",
-            user_id,
-            chat_id,
-            tg_message_id,
-            payload,
-        )
+    async def receive(self, ev: Inbound) -> Queued | None:
+        """Take in what a person sent: a message goes into the conversa, and it or a tap into
+        the queue. None if this message was already received."""
+        with self.db.transaction():
+            message_id = None
+            if ev.button is None:
+                if ev.key is not None and self.db.value(
+                    "SELECT id FROM messages WHERE user_id = ?1 AND device_key = ?2",
+                    ev.user_id,
+                    ev.key,
+                ):
+                    return None
+                message_id = self._add_message(
+                    direction="in",
+                    kind="media" if ev.attachments else "text",
+                    user_id=ev.user_id,
+                    text=ev.text.strip() or None,
+                    reply_to=self.db.value("SELECT id FROM messages WHERE id = ?1", ev.reply_to),
+                    device_key=ev.key,
+                )
+                for attachment in ev.attachments:
+                    self.db.run(
+                        "INSERT INTO attachments (message_id, kind, file) VALUES (?1, ?2, ?3)",
+                        message_id,
+                        attachment.kind,
+                        attachment.file,
+                    )
+            inbox_id = self.db.value(
+                "INSERT INTO inbox (user_id, message_id, payload) VALUES (?1, ?2, ?3) RETURNING id",
+                ev.user_id,
+                message_id,
+                ev.payload(),
+            )
+        return Queued(inbox_id, message_id)
 
     async def next_queued(self, user_id: int | None = None) -> dict | None:
         """The oldest queued event: of one person, or of anyone when no person is given."""
         row = self.db.row(
-            "SELECT id, user_id, chat_id, tg_message_id, payload, thread_id, route, routed_by,"
-            " message_id, received_at FROM inbox"
+            "SELECT id, user_id, message_id, payload, thread_id, route, routed_by, received_at"
+            " FROM inbox"
             " WHERE status = 'queued' AND (?1 IS NULL OR user_id = ?1)"
             " ORDER BY id LIMIT 1",
             user_id,
@@ -606,16 +595,54 @@ class Store:
         return self.db.value("SELECT count(*) FROM inbox WHERE status = 'queued'")
 
     async def set_route(self, inbox_id: int, thread_id: int, route: str, routed_by: str) -> None:
-        self.db.run(
-            "UPDATE inbox SET thread_id = ?2, route = ?3, routed_by = ?4 WHERE id = ?1",
-            inbox_id,
-            thread_id,
-            route,
-            routed_by,
-        )
+        """The event belongs to this thread, and so does its message, which now takes its turn
+        there: after whatever was said in the thread while it waited in the queue."""
+        with self.db.transaction():
+            message_id = self.db.value(
+                "UPDATE inbox SET thread_id = ?2, route = ?3, routed_by = ?4 WHERE id = ?1"
+                " RETURNING message_id",
+                inbox_id,
+                thread_id,
+                route,
+                routed_by,
+            )
+            if message_id is not None:
+                self.db.run(
+                    "UPDATE messages SET thread_id = ?2, turn = ?3 WHERE id = ?1",
+                    message_id,
+                    thread_id,
+                    self._next_number(),
+                )
 
-    async def set_queued_message(self, inbox_id: int, message_id: int) -> None:
-        self.db.run("UPDATE inbox SET message_id = ?2 WHERE id = ?1", inbox_id, message_id)
+    async def take_tap(
+        self, inbox_id: int, user_id: int, question_id: int, option: int
+    ) -> tuple[int, int] | None:
+        """A person tapped an option: the question is answered, the option goes into the
+        conversa as theirs, and the thread goes on. -> (thread, message). None when the
+        question no longer waits, was asked to someone else, or has no such option."""
+        with self.db.transaction():
+            question = self.db.row(self._QUESTION_SELECT + " WHERE q.id = ?1", question_id)
+            if (
+                question is None
+                or question["status"] != "open"
+                or question["user_id"] != user_id
+                or not 0 <= option < len(question["options"])
+            ):
+                return None
+            answer, thread_id = question["options"][option], question["thread_id"]
+            self._answer(question_id, answer)
+            self._resume(thread_id)
+            message_id = self._add_message(
+                direction="in", kind="button", user_id=user_id, thread_id=thread_id, text=answer
+            )
+            self.db.run(
+                "UPDATE inbox SET thread_id = ?2, route = 'continuation', routed_by = 'button',"
+                " message_id = ?3 WHERE id = ?1",
+                inbox_id,
+                thread_id,
+                message_id,
+            )
+        return thread_id, message_id
 
     async def finish_queued(self, inbox_id: int, status: str = "done") -> None:
         self.db.run(
@@ -624,52 +651,58 @@ class Store:
 
     # --- threads ---------------------------------------------------------------------------------
 
-    async def create_thread(self, user_id: int, chat_id: int) -> int:
-        return self.db.value(
-            "INSERT INTO threads (user_id, chat_id) VALUES (?1, ?2) RETURNING id", user_id, chat_id
-        )
+    async def create_thread(self, user_id: int) -> int:
+        return self.db.value("INSERT INTO threads (user_id) VALUES (?1) RETURNING id", user_id)
 
     # A thread a message can continue: nheww asked something in it and the waiting time was not
-    # over at `at` (when the message arrived, however long it then sat in the queue). A thread
-    # waiting for an authorization is not one of them: that answer goes through the gate.
-    _WAITING = """
-        t.status = 'open' AND t.waiting_until > {at}
-        AND NOT EXISTS (SELECT 1 FROM authorizations a WHERE a.thread_id = t.id
-                        AND a.status IN ('awaiting_key', 'awaiting_confirmation'))
-    """
+    # over at `at` (when the message arrived, however long it then sat in the queue).
+    _WAITING = "t.status = 'open' AND t.waiting_until > {at}"
 
-    async def waiting_thread_of(self, chat_id: int, tg_message_id: int, at: datetime) -> int | None:
-        """The thread a chat message belongs to, if nheww is still waiting on that thread."""
+    async def waiting_thread_of(self, message_id: int, user_id: int, at: datetime) -> int | None:
+        """The thread an item of the conversa belongs to, if nheww is still waiting for this
+        person in it."""
         return self.db.value(
             "SELECT t.id FROM messages m JOIN threads t ON t.id = m.thread_id"
-            " WHERE m.chat_id = ?1 AND m.tg_message_id = ?2 AND " + self._WAITING.format(at="?3"),
-            chat_id,
-            tg_message_id,
+            " WHERE m.id = ?1 AND t.user_id = ?2 AND " + self._WAITING.format(at="?3"),
+            message_id,
+            user_id,
             at,
         )
 
     async def waiting_threads(self, user_id: int, at: datetime) -> list[dict]:
         """The threads in which nheww is waiting for this person, oldest first, each with how
-        it started and the question that is pending."""
+        it started and the question that is pending, in plain text and with what is known of
+        the entry it is about when that is shown with it."""
         rows = self.db.rows(
             """
-            SELECT t.id,
+            SELECT t.id, q.text AS question, q.options, q.draft, asked.transaction_id AS entry,
                    (SELECT m.text FROM messages m
-                    WHERE m.thread_id = t.id AND m.direction = 'in' ORDER BY m.id LIMIT 1) AS subject,
-                   (SELECT q.text FROM questions q
-                    WHERE q.thread_id = t.id AND q.status = 'open' ORDER BY q.id DESC LIMIT 1)
-                       AS question,
-                   (SELECT q.options FROM questions q
-                    WHERE q.thread_id = t.id AND q.status = 'open' ORDER BY q.id DESC LIMIT 1)
-                       AS options
+                    WHERE m.thread_id = t.id AND m.direction = 'in' ORDER BY m.turn, m.id LIMIT 1)
+                       AS subject
             FROM threads t
+            LEFT JOIN questions q ON q.id = (SELECT max(id) FROM questions
+                                             WHERE thread_id = t.id AND status = 'open')
+            LEFT JOIN messages asked ON asked.id = q.message_id
             WHERE t.user_id = ?1 AND """
             + self._WAITING.format(at="?2")
             + " ORDER BY t.id",
             user_id,
             at,
         )
-        return [dict(r) | {"options": _json(r["options"])} for r in rows]
+        waiting = []
+        for r in rows:
+            entry = await self.get_transaction(r["entry"]) if r["entry"] else r["draft"]
+            parts = [entry_card(entry)] if entry else []
+            question = to_plain("\n\n".join([*parts, r["question"]])) if r["question"] else None
+            waiting.append(
+                {
+                    "id": r["id"],
+                    "subject": r["subject"],
+                    "question": question,
+                    "options": r["options"],
+                }
+            )
+        return waiting
 
     async def wait_on_thread(self, thread_id: int, until: datetime) -> None:
         self.db.run(
@@ -680,6 +713,9 @@ class Store:
 
     async def resume_thread(self, thread_id: int) -> None:
         """The person came back: the thread is being worked on again and cannot expire now."""
+        self._resume(thread_id)
+
+    def _resume(self, thread_id: int) -> None:
         self.db.run(
             "UPDATE threads SET waiting_until = NULL WHERE id = ?1 AND status = 'open'", thread_id
         )
@@ -694,11 +730,9 @@ class Store:
         return closed is not None
 
     async def expire_threads(self, now: datetime) -> list[dict]:
-        """Forget every thread whose waiting time is over, with its question and its pending
-        authorization. Returns one row per forgotten thread, oldest first: the thread, its chat,
-        until when it waited (`until`), whether an authorization was pending, the chat message
-        of the last question that went unanswered (`tg_message_id`), and the chat messages whose
-        buttons have to be taken away (`buttons`).
+        """Forget every thread whose waiting time is over, with its question. Returns one row
+        per forgotten thread, oldest first: the thread, its person (`user_id`), until when it
+        waited (`until`), and the item of the last question that went unanswered (`question`).
 
         A thread is kept while its person has a message in the queue: that message may be the
         answer, sent in time and still waiting for its turn (a long queue, or no credits)."""
@@ -706,145 +740,207 @@ class Store:
             expired = {
                 r["id"]: {
                     "thread_id": r["id"],
-                    "chat_id": r["chat_id"],
+                    "user_id": r["user_id"],
                     "until": parse_utc(r["waiting_until"]),
-                    "authorization": False,
-                    "tg_message_id": None,
-                    "buttons": [],
+                    "question": None,
                 }
                 for r in self.db.rows(
                     "UPDATE threads SET status = 'expired', closed_at = now()"
                     " WHERE status = 'open' AND waiting_until <= ?1"
                     " AND NOT EXISTS (SELECT 1 FROM inbox i"
                     "                 WHERE i.user_id = threads.user_id AND i.status = 'queued')"
-                    " RETURNING id, chat_id, CAST(waiting_until AS TEXT) AS waiting_until",
+                    " RETURNING id, user_id, CAST(waiting_until AS TEXT) AS waiting_until",
                     now,
                 )
             }
-            if not expired:
-                return []
-            threads = sorted(expired)
             for r in self.db.rows(
-                "UPDATE authorizations SET status = 'expired', decided_at = now()"
-                f" WHERE thread_id {_IN_LIST.format(n=1)}"
-                " AND status IN ('awaiting_key', 'awaiting_confirmation')"
-                " RETURNING thread_id",
-                threads,
+                "SELECT id, thread_id, message_id FROM questions"
+                f" WHERE thread_id {_IN_LIST.format(n=1)} AND status = 'open' ORDER BY id",
+                sorted(expired),
             ):
-                expired[r["thread_id"]]["authorization"] = True
-            for r in self.db.rows(
-                f"""
-                SELECT q.thread_id, m.tg_message_id, json_array_length(q.options) > 0 AS buttons
-                FROM questions q JOIN messages m ON m.id = q.message_id
-                WHERE q.thread_id {_IN_LIST.format(n=1)} AND q.status = 'open'
-                  AND m.tg_message_id IS NOT NULL
-                ORDER BY q.id
-                """,
-                threads,
-            ):
-                gone = expired[r["thread_id"]]
-                gone["tg_message_id"] = r["tg_message_id"]
-                if r["buttons"]:
-                    gone["buttons"].append(r["tg_message_id"])
-            self.db.run(
-                f"UPDATE questions SET status = 'expired' WHERE thread_id {_IN_LIST.format(n=1)}"
-                " AND status = 'open'",
-                threads,
-            )
-        return [expired[thread_id] for thread_id in threads]
+                self.db.run("UPDATE questions SET status = 'expired' WHERE id = ?1", r["id"])
+                self._changed(r["message_id"])
+                expired[r["thread_id"]]["question"] = r["message_id"]
+        return [expired[thread_id] for thread_id in sorted(expired)]
 
     async def next_expiry(self) -> datetime | None:
         """When the next waiting thread is due to be forgotten; None when none is waiting."""
         ends = self.db.value("SELECT min(waiting_until) FROM threads WHERE status = 'open'")
         return parse_utc(ends) if ends is not None else None
 
-    # --- messages, attachments -------------------------------------------------------------------
+    # --- the conversa ----------------------------------------------------------------------------
+
+    def _next_number(self) -> int:
+        """The next number of the conversa's sequence, for a new item or for a change to one."""
+        return self.db.value("SELECT COALESCE(max(changed), 0) + 1 FROM messages")
+
+    def _changed(self, message_id: int | None) -> None:
+        self.db.run(
+            "UPDATE messages SET changed = ?2 WHERE id = ?1", message_id, self._next_number()
+        )
+
+    def _entries_changed(self, which: str, value: Any) -> None:
+        """Entries were changed (`which`: a condition on transactions): so was every item of
+        the conversa that shows one of them."""
+        for row in self.db.rows(
+            "SELECT id FROM messages WHERE transaction_id IN"
+            f" (SELECT id FROM transactions WHERE {which}) ORDER BY id",
+            value,
+        ):
+            self._changed(row["id"])
+
+    def _add_message(self, **columns: Any) -> int:
+        number = self._next_number()
+        columns = {"id": number, "changed": number, "turn": number, **columns}
+        places = ", ".join(f"?{i}" for i in range(1, len(columns) + 1))
+        self.db.run(
+            f"INSERT INTO messages ({', '.join(columns)}) VALUES ({places})", *columns.values()
+        )
+        return number
 
     async def add_message(
         self,
         *,
-        thread_id: int,
-        chat_id: int,
-        direction: str,
         kind: str,
-        tg_message_id: int | None = None,
+        direction: str = "out",
         user_id: int | None = None,
+        thread_id: int | None = None,
         text: str | None = None,
-        quoted: str | None = None,
+        standing: str | None = None,
+        reply_to: int | None = None,
+        transaction_id: int | None = None,
+        done: str | None = None,
+        attachment_id: int | None = None,
     ) -> int:
-        return self.db.value(
-            "INSERT INTO messages (thread_id, chat_id, tg_message_id, direction, user_id, kind, text,"
-            " quoted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id",
-            thread_id,
-            chat_id,
-            tg_message_id,
-            direction,
-            user_id,
-            kind,
-            text,
-            quoted,
+        """Put an item at the end of the conversa. -> its place."""
+        with self.db.transaction():
+            return self._add_message(
+                kind=kind,
+                direction=direction,
+                user_id=user_id,
+                thread_id=thread_id,
+                text=text,
+                standing=standing,
+                reply_to=reply_to,
+                transaction_id=transaction_id,
+                done=done,
+                attachment_id=attachment_id,
+            )
+
+    async def conversa(self, after: int = 0) -> list[dict]:
+        """What happened in the conversa after a number of its sequence: the items added or
+        changed since, in the order of their latest change (`changed`), each as it is now.
+        An item's place is its `id`. An entry is read from the ledger, never copied."""
+        rows = self.db.rows(
+            """
+            SELECT m.id, m.changed, m.direction, u.name AS person, m.kind, m.text, m.standing,
+                   m.reply_to, m.transaction_id, m.done, m.attachment_id, m.created_at,
+                   q.id AS question_id, q.options, q.status, q.answer, q.draft
+            FROM messages m
+            LEFT JOIN users u ON u.id = m.user_id
+            LEFT JOIN questions q ON q.message_id = m.id
+            WHERE m.changed > ?1 ORDER BY m.changed
+            """,
+            after,
+        )
+        items = []
+        for row in rows:
+            item = {
+                key: row[key]
+                for key in ("id", "changed", "direction", "person", "kind", "text", "standing",
+                            "reply_to", "done", "created_at")
+            }  # fmt: skip
+            item["entry"] = (
+                await self.get_transaction(row["transaction_id"])
+                if row["transaction_id"] is not None
+                else None
+            )
+            item["question"] = (
+                {
+                    "id": row["question_id"],
+                    "options": row["options"],
+                    "status": row["status"],
+                    "answer": row["answer"],
+                    "draft": row["draft"],
+                }
+                if row["question_id"] is not None
+                else None
+            )
+            item["files"] = [
+                dict(a)
+                for a in self.db.rows(
+                    "SELECT id, kind, file FROM attachments WHERE message_id = ?1 OR id = ?2"
+                    " ORDER BY id",
+                    row["id"],
+                    row["attachment_id"],
+                )
+            ]
+            items.append(item)
+        return items
+
+    async def spoke(self, thread_id: int) -> bool:
+        """Has nheww already said something in this thread?"""
+        return (
+            self.db.value(
+                "SELECT id FROM messages WHERE thread_id = ?1 AND direction = 'out' LIMIT 1",
+                thread_id,
+            )
+            is not None
         )
 
-    async def first_reply(self, thread_id: int) -> int | None:
-        """The chat message that was the first thing nheww said in a thread (its id in the
-        chat); None while nheww has said nothing in it."""
-        return self.db.value(
-            "SELECT tg_message_id FROM messages WHERE thread_id = ?1 AND direction = 'out'"
-            " ORDER BY id LIMIT 1",
-            thread_id,
-        )
+    # --- attachments -----------------------------------------------------------------------------
 
-    async def add_attachment(
-        self, message_id: int, kind: str, file_id: str, file_unique_id: str, extracted: str | None
-    ) -> int:
-        return self.db.value(
-            "INSERT INTO attachments (message_id, kind, file_id, file_unique_id, extracted)"
-            " VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
-            message_id,
-            kind,
-            file_id,
-            file_unique_id,
-            extracted,
-        )
+    async def attachments(self, message_id: int) -> list[dict]:
+        """The attachments of a message, each with what was read of it (`extracted`; None
+        while it was not read)."""
+        return [
+            dict(r)
+            for r in self.db.rows(
+                "SELECT id, kind, file, extracted FROM attachments WHERE message_id = ?1"
+                " ORDER BY id",
+                message_id,
+            )
+        ]
+
+    async def keep_readings(self, readings: Sequence[tuple[int, str, dict | None]]) -> None:
+        """Keep what was read of the attachments of a message, all of them or none: (its
+        number, the text, and for a PDF its `pages`, the pages that were not read (`beyond`,
+        `blank`) and its `lines` (page, text) when it is too long for one run: then each line
+        is accounted for)."""
+        with self.db.transaction():
+            for attachment_id, extracted, pdf in readings:
+                self.db.run(
+                    "UPDATE attachments SET extracted = ?2 WHERE id = ?1", attachment_id, extracted
+                )
+                if pdf is None:
+                    continue
+                self.db.run(
+                    "INSERT INTO documents (attachment_id, pages, beyond, blank)"
+                    " VALUES (?1, ?2, ?3, ?4)",
+                    attachment_id,
+                    pdf["pages"],
+                    list(pdf["beyond"]),
+                    list(pdf["blank"]),
+                )
+                for number, (page, text) in enumerate(pdf["lines"], start=1):
+                    self.db.run(
+                        "INSERT INTO document_lines (attachment_id, line, page, text)"
+                        " VALUES (?1, ?2, ?3, ?4)",
+                        attachment_id,
+                        number,
+                        page,
+                        text,
+                    )
 
     async def get_attachment(self, attachment_id: int) -> dict | None:
         row = self.db.row(
-            "SELECT a.id, a.kind, a.file_id, m.thread_id FROM attachments a"
+            "SELECT a.id, a.kind, a.file, m.thread_id FROM attachments a"
             " JOIN messages m ON m.id = a.message_id WHERE a.id = ?1",
             attachment_id,
         )
         return dict(row) if row else None
 
     # --- documents: the PDFs, and the lines of the long ones --------------------------------------
-
-    async def add_document(
-        self,
-        attachment_id: int,
-        pages: int,
-        beyond: list[int],
-        blank: list[int],
-        lines: Sequence[tuple[int, str]] = (),
-    ) -> None:
-        """Keep what was read of a PDF. `lines` (page, text) only when it is too long for one
-        run: then each line is accounted for."""
-        with self.db.transaction():
-            self.db.run(
-                "INSERT INTO documents (attachment_id, pages, beyond, blank)"
-                " VALUES (?1, ?2, ?3, ?4)",
-                attachment_id,
-                pages,
-                list(beyond),
-                list(blank),
-            )
-            for number, (page, text) in enumerate(lines, start=1):
-                self.db.run(
-                    "INSERT INTO document_lines (attachment_id, line, page, text)"
-                    " VALUES (?1, ?2, ?3, ?4)",
-                    attachment_id,
-                    number,
-                    page,
-                    text,
-                )
 
     async def documents(
         self, *, message_id: int | None = None, thread_id: int | None = None
@@ -921,17 +1017,19 @@ class Store:
             note,
         )
 
-    async def transactions_for_file(self, file_unique_id: str) -> list[int] | None:
-        """None if this exact file was never sent before; else the live transactions made from it."""
+    async def transactions_for_file(self, file: str, message_id: int) -> list[int] | None:
+        """The live transactions made from this exact file when it was sent in a message other
+        than this one; None if it never was (or could not be read then)."""
         rows = self.db.rows(
             """
             SELECT t.id
             FROM attachments a
             JOIN messages m ON m.id = a.message_id
             LEFT JOIN transactions t ON t.thread_id = m.thread_id AND t.status = 'confirmed'
-            WHERE a.file_unique_id = ?1
+            WHERE a.file = ?1 AND a.message_id < ?2 AND a.extracted IS NOT NULL
             """,
-            file_unique_id,
+            file,
+            message_id,
         )
         if not rows:
             return None
@@ -939,19 +1037,24 @@ class Store:
 
     async def thread_transcript(self, thread_id: int, limit: int = 30) -> list[dict]:
         """The last messages of a thread, oldest first, with attachments and question details.
-        Notices about the thread itself (opened, closed) are not part of the conversation."""
+        Notices and the entries shown are not part of what was said.
+
+        A message that replies to something outside its thread (a settled subject, an entry
+        someone else recorded) carries it along as `quoted`: what it says now."""
         messages = self.db.rows(
             """
             SELECT * FROM (
-                SELECT msg.id, msg.direction, msg.kind, msg.text, msg.quoted, u.name AS person,
-                       q.options, q.transaction_id AS about, q.status AS question_status
+                SELECT msg.id, msg.turn, msg.direction, msg.kind, msg.text, u.name AS person,
+                       other.id AS replied, q.options, q.transaction_id AS about, q.status AS question_status
                 FROM messages msg
                 LEFT JOIN users u ON u.id = msg.user_id
                 LEFT JOIN questions q ON q.message_id = msg.id
-                WHERE msg.thread_id = ?1 AND msg.kind <> 'notice'
-                ORDER BY msg.id DESC
+                LEFT JOIN messages other
+                       ON other.id = msg.reply_to AND other.thread_id IS NOT msg.thread_id
+                WHERE msg.thread_id = ?1 AND msg.kind NOT IN ('notice', 'entry')
+                ORDER BY msg.turn DESC, msg.id DESC
                 LIMIT ?2
-            ) recent ORDER BY id
+            ) recent ORDER BY turn, id
             """,
             thread_id,
             limit,
@@ -970,39 +1073,57 @@ class Store:
                 dict(a) | {"document": documents.get(a["id"])}
             )
         return [
-            dict(m) | {"options": _json(m["options"]), "attachments": by_message.get(m["id"], [])}
+            dict(m)
+            | {
+                "text": html.unescape(m["text"] or "") if m["direction"] == "out" else m["text"],
+                "options": _json(m["options"]),
+                "quoted": await self._quote(m["replied"]) if m["direction"] == "in" else None,
+                "attachments": by_message.get(m["id"], []),
+            }
             for m in messages
         ]
+
+    async def _quote(self, message_id: int | None) -> str | None:
+        """What an item of the conversa says, in plain text."""
+        row = self.db.row(
+            "SELECT direction, text, transaction_id FROM messages WHERE id = ?1", message_id
+        )
+        if row is None:
+            return None
+        said = to_plain(row["text"] or "") if row["direction"] == "out" else row["text"]
+        parts = [said, *(a["extracted"] for a in await self.attachments(message_id))]
+        if row["transaction_id"] is not None:
+            entry = await self.get_transaction(row["transaction_id"])
+            parts.append(to_plain(entry_card(entry)))
+        return "\n".join(part for part in parts if part) or None
 
     async def earlier_threads(self, thread_id: int, minutes: int, limit: int = 3) -> list[dict]:
         """The subjects a thread may be the follow-up of, oldest first, each with its `id`,
         its `status` and when it began (`created_at`). They are over, and the model would
         otherwise know nothing of them:
 
-        - the subject of the message this thread's first message was a Telegram reply to,
+        - the subject of the message this thread's first message was a reply to,
           however old and however it ended (a reply to a message of a waiting subject
           continues that subject, and never gets here);
         - the same person's subjects that were settled up to `minutes` before that first
           message arrived, the `limit` most recent of them. Only settled ones: the person
           did not point at one that was forgotten for lack of an answer."""
-        thread = self.db.row(
-            "SELECT user_id, chat_id, created_at FROM threads WHERE id = ?1", thread_id
-        )
+        thread = self.db.row("SELECT user_id, created_at FROM threads WHERE id = ?1", thread_id)
         if thread is None:
             return []
         first = self.db.row(
-            "SELECT payload, received_at FROM inbox WHERE thread_id = ?1 ORDER BY id LIMIT 1",
+            "SELECT m.reply_to, i.received_at FROM inbox i"
+            " LEFT JOIN messages m ON m.id = i.message_id"
+            " WHERE i.thread_id = ?1 ORDER BY i.id LIMIT 1",
             thread_id,
         )
         found: dict[int, dict] = {}
-        replied = (first["payload"] or {}).get("reply_to_message_id") if first else None
+        replied = first["reply_to"] if first else None
         if replied is not None:
             for row in self.db.rows(
-                "SELECT DISTINCT t.id, t.status, t.created_at FROM messages m"
+                "SELECT t.id, t.status, t.created_at FROM messages m"
                 " JOIN threads t ON t.id = m.thread_id"
-                " WHERE m.chat_id = ?1 AND m.tg_message_id = ?2 AND t.id <> ?3"
-                " AND t.status <> 'open'",
-                thread["chat_id"],
+                " WHERE m.id = ?1 AND t.id <> ?2 AND t.status <> 'open'",
                 replied,
                 thread_id,
             ):
@@ -1022,27 +1143,49 @@ class Store:
     # --- questions -------------------------------------------------------------------------------
 
     _QUESTION_SELECT = """
-        SELECT q.id, q.thread_id, q.text, q.options, q.status, q.transaction_id, q.asked_at,
-               t.user_id, t.status AS thread_status, t.waiting_until, m.chat_id, m.tg_message_id
+        SELECT q.id, q.thread_id, q.message_id, q.text, q.options, q.status, q.answer,
+               q.transaction_id, q.draft, q.asked_at, t.user_id, t.status AS thread_status,
+               t.waiting_until
         FROM questions q
         JOIN threads t ON t.id = q.thread_id
-        LEFT JOIN messages m ON m.id = q.message_id
     """
 
     async def add_question(
-        self, thread_id: int, transaction_id: int | None, text: str, options: list[str]
+        self,
+        thread_id: int,
+        text: str,
+        options: list[str],
+        *,
+        user_id: int,
+        about: int | None = None,
+        show: bool = True,
+        draft: dict[str, Any] | None = None,
+        reply_to: int | None = None,
+        standing: str | None = None,
     ) -> int:
-        return self.db.value(
-            "INSERT INTO questions (thread_id, transaction_id, text, options)"
-            " VALUES (?1, ?2, ?3, ?4) RETURNING id",
-            thread_id,
-            transaction_id,
-            text,
-            list(options),
-        )
-
-    async def attach_question_message(self, question_id: int, message_id: int) -> None:
-        self.db.run("UPDATE questions SET message_id = ?2 WHERE id = ?1", question_id, message_id)
+        """Put a question in the conversa (see Conversa.ask). -> its place there."""
+        with self.db.transaction():
+            message_id = self._add_message(
+                direction="out",
+                kind="question",
+                user_id=user_id,
+                thread_id=thread_id,
+                text=text,
+                standing=standing,
+                reply_to=reply_to,
+                transaction_id=about if show else None,
+            )
+            self.db.run(
+                "INSERT INTO questions (thread_id, message_id, transaction_id, text, options, draft)"
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                thread_id,
+                message_id,
+                about,
+                text,
+                list(options),
+                json.loads(json.dumps(draft, default=str)) if draft is not None else None,
+            )
+        return message_id
 
     async def get_question(self, question_id: int) -> dict | None:
         row = self.db.row(self._QUESTION_SELECT + " WHERE q.id = ?1", question_id)
@@ -1061,79 +1204,30 @@ class Store:
 
     async def answer_question(self, question_id: int, answer: str) -> bool:
         """Close an open question. False if it was already answered or has expired."""
-        closed = self.db.value(
+        with self.db.transaction():
+            return self._answer(question_id, answer)
+
+    def _answer(self, question_id: int, answer: str) -> bool:
+        closed = self.db.row(
             "UPDATE questions SET status = 'answered', answer = ?2, answered_at = now()"
-            " WHERE id = ?1 AND status = 'open' RETURNING id",
+            " WHERE id = ?1 AND status = 'open' RETURNING message_id",
             question_id,
             answer,
         )
-        return closed is not None
-
-    # --- authorizations of destructive operations ------------------------------------------------
-
-    async def add_authorization(
-        self, thread_id: int, user_id: int, operations: list[dict], expires_at: datetime
-    ) -> int:
-        with self.db.transaction():
-            # A request whose time ran out is over, even if the sweep has not marked it yet.
-            self.db.run(
-                "UPDATE authorizations SET status = 'expired', decided_at = now()"
-                " WHERE user_id = ?1 AND status IN ('awaiting_key', 'awaiting_confirmation')"
-                " AND expires_at <= now()",
-                user_id,
-            )
-            return self.db.value(
-                "INSERT INTO authorizations (thread_id, user_id, operations, expires_at)"
-                " VALUES (?1, ?2, ?3, ?4) RETURNING id",
-                thread_id,
-                user_id,
-                list(operations),
-                expires_at,
-            )
-
-    async def pending_authorization(self, user_id: int, now: datetime) -> dict | None:
-        """What this person is being asked to authorize right now, if anything."""
-        row = self.db.row(
-            "SELECT id, thread_id, user_id, operations, status, expires_at FROM authorizations"
-            " WHERE user_id = ?1 AND status IN ('awaiting_key', 'awaiting_confirmation')"
-            " AND expires_at > ?2",
-            user_id,
-            now,
-        )
-        return dict(row) if row else None
-
-    async def advance_authorization(
-        self, authorization_id: int, expected: str, status: str, expires_at: datetime | None = None
-    ) -> bool:
-        """Move a request from one step to the next. False if it was not at `expected`.
-        `expires_at` gives the person a fresh waiting time for the next step."""
-        moved = self.db.value(
-            "UPDATE authorizations SET status = ?3, expires_at = COALESCE(?4, expires_at),"
-            " decided_at = CASE WHEN ?3 = 'awaiting_confirmation' THEN NULL ELSE now() END"
-            " WHERE id = ?1 AND status = ?2 RETURNING id",
-            authorization_id,
-            expected,
-            status,
-            expires_at,
-        )
-        return moved is not None
+        if closed is None:
+            return False
+        self._changed(closed["message_id"])
+        return True
 
     # --- notes (the household's standing instructions) -------------------------------------------
 
     async def list_notes(self) -> list[dict]:
         return [dict(r) for r in self.db.rows("SELECT id, text FROM notes ORDER BY id")]
 
-    async def get_note(self, note_id: int) -> dict | None:
-        row = self.db.row("SELECT id, text FROM notes WHERE id = ?1", note_id)
-        return dict(row) if row else None
-
     async def add_note(self, text: str, user_id: int | None) -> int:
         return self.db.value(
             "INSERT INTO notes (text, created_by) VALUES (?1, ?2) RETURNING id", text, user_id
         )
-
-    async def delete_note(self, note_id: int) -> bool:
-        return self.db.value("DELETE FROM notes WHERE id = ?1 RETURNING id", note_id) is not None
 
     # --- audit, usage, jobs ----------------------------------------------------------------------
 

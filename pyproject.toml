@@ -1,11 +1,10 @@
 [project]
 name = "nheww"
 version = "0.1.0"
-description = "nheww: a couple's finance assistant on Telegram"
+description = "nheww: a household's finance assistant"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "aiogram>=3.34.0",
     "httpx>=0.29.0",
     "openai>=3.62.2",
     "pydantic-settings>=2.16.3",

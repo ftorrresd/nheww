@@ -6,10 +6,10 @@ anything else a message is assigned to a thread, and only threads nheww is still
 can be continued. Cleared and expired threads are never chosen.
 
 Rules decide when they can; the model is asked only when the person has threads waiting and
-the message does not say which one it belongs to. A Telegram reply always says it: the person
+the message does not say which one it belongs to. A reply always says it: the person
 pointed at a message, so the reply goes where that message is. If it is in a thread still
-waiting, the reply continues that thread; if it is anywhere else (a closed thread, a notice
-about someone's entry), the reply is a new subject about the quoted message.
+waiting, the reply continues that thread; if it is anywhere else (a closed
+thread, an entry someone else recorded), the reply is a new subject about the quoted message.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ from datetime import datetime
 from .llm import LLM, OutOfCredits
 from .models import Inbound, User
 from .store import Store
-from .text import to_plain
 
 log = logging.getLogger(__name__)
 
@@ -86,12 +85,12 @@ class Router:
 
     async def route(self, user: User, ev: Inbound, now: datetime) -> Route:
         """Which thread does this message belong to? Raises OutOfCredits (the message waits)."""
-        if ev.reply_to_message_id is not None:
+        if ev.reply_to is not None:
             # A reply names where it belongs, and no guess is better than that. To a message of
             # a thread nheww is still waiting on: that thread, whatever else is waiting. To
             # anything else: a new subject, which carries the quoted message with it. Even with
             # other threads waiting, it is not about them: the person pointed elsewhere.
-            replied = await self.store.waiting_thread_of(ev.chat_id, ev.reply_to_message_id, now)
+            replied = await self.store.waiting_thread_of(ev.reply_to, user.id, now)
             return Route(replied, "reply" if replied is not None else "reply-elsewhere")
         waiting = await self.store.waiting_threads(user.id, now)
         if not waiting:
@@ -99,7 +98,7 @@ class Router:
 
         listing = "\n".join(
             f'[{t["id"]}] started with: "{(t["subject"] or "(an attachment)")[:300]}"; nheww is '
-            f'waiting for: "{to_plain(t["question"] or "an authorization")}"'
+            f'waiting for: "{t["question"] or "an answer"}"'
             + (f" (options: {' | '.join(t['options'])})" if t["options"] else "")
             for t in waiting
         )

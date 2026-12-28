@@ -1,5 +1,4 @@
-# Production: the bot, with its database in a volume. No open ports (the bot calls out to
-# Telegram; nothing calls in).
+# Production: nheww, with its database in a volume. No open ports: nothing calls in yet.
 #
 # Run it from your laptop against the server's Docker, over SSH:
 #   make deploy SERVER=user@your-server
@@ -10,7 +9,7 @@
 # Docker as container environment; the file itself is never copied to the server or the image.
 #
 # The database is the file /data/nheww.db in the volume "data" (on the server: the Docker volume
-# nheww-prod_data). The bot copies it every day at 03:00 into /data/backups, 30 days kept;
+# nheww-prod_data). nheww copies it every day at 03:00 into /data/backups, 30 days kept;
 # `make backup-pull` brings those copies to your laptop.
 
 name: nheww-prod
@@ -32,7 +31,7 @@ x-hardening: &hardening
       max-file: "3"
 
 services:
-  bot:
+  nheww:
     <<: *hardening
     build:
       context: .

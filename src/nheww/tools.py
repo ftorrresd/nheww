@@ -3,14 +3,11 @@
 The model's arguments are validated here, never trusted: a bad call comes back to the model as
 an error message it can correct, and every call (good or bad) is written to the audit log.
 
-Three tools destroy something: deleting an entry, merging categories, deleting a memory note.
-Calling one of them executes nothing. The call is checked, described in plain words and parked
-in `RunState.pending`; the gate then asks the person for the access key and a typed "sim", and
-only after both does `execute_destructive` run it. The model has no way around that.
+Nothing here destroys anything: excluding an entry, merging categories and forgetting a note are
+for a person to confirm, and that does not exist yet (#11). The prompt has the model say so.
 
 Descriptions, errors and statuses are read by the model, so they are in English. The texts
-kept in `RunState.changes`, the summaries of pending operations and the receipt caption are
-read by people, so they are in pt-BR.
+kept in `RunState.changes` and the receipt caption are read by people, so they are in pt-BR.
 """
 
 from __future__ import annotations
@@ -171,19 +168,6 @@ class UpdateTransaction(_Args):
     receipt: int | None = None
 
 
-_NEEDS_AUTHORIZATION = (
-    " DESTRUCTIVE: calling this executes nothing. The system itself asks the person for "
-    "authorization, executes the operation and reports the result. Call it once and end your turn."
-)
-
-
-class DeleteTransaction(_Args):
-    __doc__ = "Requests the deletion of an entry (it leaves every total)." + _NEEDS_AUTHORIZATION
-
-    transaction_id: int
-    reason: str = Field(description="Why it is being deleted, in a few words.")
-
-
 class RestoreTransaction(_Args):
     """Restores a deleted entry."""
 
@@ -191,7 +175,7 @@ class RestoreTransaction(_Args):
 
 
 class FindTransactions(_Args):
-    """Looks up entries (most recent first) to check, correct or delete. For sums and reports \
+    """Looks up entries (most recent first) to check or correct. For sums and reports \
 use query_ledger."""
 
     text: str | None = Field(
@@ -256,7 +240,7 @@ the person gets: put in it everything they need to answer."""
 
 
 class SendReceipt(_Args):
-    """Re-sends to the person the receipt (photo or PDF) of an entry."""
+    """Shows again, in the conversation, the receipt (photo or PDF) of an entry."""
 
     transaction_id: int
 
@@ -291,26 +275,10 @@ class RenameCategory(_Args):
     description: str | None = None
 
 
-class MergeCategories(_Args):
-    __doc__ = (
-        "Requests the merge of two categories: the entries of source move to target and source "
-        "ceases to exist." + _NEEDS_AUTHORIZATION
-    )
-
-    source: str
-    target: str
-
-
 class Remember(_Args):
     """Stores a lasting fact or preference of the household in memory."""
 
     text: str = Field(min_length=1, max_length=300, description="In Portuguese.")
-
-
-class Forget(_Args):
-    __doc__ = "Requests the deletion of a memory note." + _NEEDS_AUTHORIZATION
-
-    note_id: int
 
 
 @dataclass
@@ -323,15 +291,13 @@ class RunState:
     # timestamp of every entry this run records, and their default for when they happened.
     input_at: dt.datetime
     outbox: list[OutItem] = field(default_factory=list)
-    # What was saved, in order (pt-BR): shown to the person when the run fails, as lines, and
-    # sent to the other users, the entries as their cards.
+    # What was saved, in order (pt-BR): said as lines when the run fails; the changes that are
+    # not to an entry are said in a notice in any case, so that everyone knows of them.
     changes: list[Change] = field(default_factory=list)
     # The entries this run recorded, changed or restored, by number, each as it is now and with
-    # what was done to it ("done"). Their cards go into the reply, whatever the model writes:
-    # nothing is written to the ledger without the person being shown it.
+    # what was done to it ("done"). They are shown under the reply, whatever the model writes:
+    # nothing is written to the ledger without people being shown it.
     entries: dict[int, dict[str, Any]] = field(default_factory=dict)
-    # Destructive operations the model asked for. Nothing in here has been executed.
-    pending: list[dict[str, Any]] = field(default_factory=list)
     # A lookup (find_transactions, query_ledger) returned something: the run may have an answer
     # to give, whatever else it does.
     found: bool = False
@@ -376,7 +342,6 @@ def _schema(model: type[BaseModel]) -> dict[str, Any]:
 _TOOLS: dict[str, type[_Args]] = {
     "record_transaction": RecordTransaction,
     "update_transaction": UpdateTransaction,
-    "delete_transaction": DeleteTransaction,
     "restore_transaction": RestoreTransaction,
     "find_transactions": FindTransactions,
     "query_ledger": QueryLedger,
@@ -384,12 +349,8 @@ _TOOLS: dict[str, type[_Args]] = {
     "send_receipt": SendReceipt,
     "set_lines_aside": SetLinesAside,
     "rename_category": RenameCategory,
-    "merge_categories": MergeCategories,
     "remember": Remember,
-    "forget": Forget,
 }
-# The tools that destroy something. The model can only request them; see the module docstring.
-DESTRUCTIVE = ("delete_transaction", "merge_categories", "forget")
 
 # What a run on a part of a document can do. It answers nobody and asks nobody: that is for the
 # ordinary run that follows the last part, which has every tool but set_lines_aside.
@@ -397,7 +358,7 @@ _DOCUMENT_TOOLS = ("record_transaction", "set_lines_aside", "find_transactions",
 
 # Said to the model with every entry it saves, at the moment it is about to write its reply.
 SHOWN = (
-    "The system shows this entry to the person under the first paragraph of your reply, as a "
+    "The system shows this entry in the chat, under your reply, as a "
     "list: who was paid or who paid, amount, date, category, payment method, number. Do not "
     "write those values or the number again."
 )
@@ -419,36 +380,9 @@ def describe_entry(tx: dict) -> str:
 
 
 def entry_change(done: str, tx: dict) -> Change:
-    """What was done to an entry ("registrado", "atualizado", "restaurado", "excluído"), with
+    """What was done to an entry ("registrado", "atualizado", "restaurado"), with
     the entry as it was left."""
     return Change(f"Lançamento #{tx['id']} {done}: {describe_entry(tx)}", tx, done)
-
-
-async def execute_destructive(store: Store, operation: dict[str, Any]) -> Change:
-    """Carry out one authorized destructive operation and say, in pt-BR, what was done.
-
-    Only the gate calls this, after the access key and the typed confirmation. Raises
-    StoreError when the target is gone in the meantime.
-    """
-    tool, args = operation["tool"], operation["args"]
-    if tool == "delete_transaction":
-        current = await store.get_transaction(args["transaction_id"])
-        if current is None or current["status"] != "confirmed":
-            raise StoreError(f"Entry #{args['transaction_id']} is no longer there.")
-        await store.set_transaction_status(args["transaction_id"], "void")
-        return entry_change("excluído", current)
-    if tool == "merge_categories":
-        result = await store.merge_categories(args["source"], args["target"])
-        return Change(
-            f"Categoria {result['removed']} incorporada a {result['into']} "
-            f"({result['moved']} lançamentos)"
-        )
-    if tool == "forget":
-        note = await store.get_note(args["note_id"])
-        if note is None or not await store.delete_note(args["note_id"]):
-            raise StoreError(f"Note {args['note_id']} is no longer there.")
-        return Change(f"Nota de memória apagada: {note['text']}")
-    raise StoreError(f"{tool} is not a destructive operation.")
 
 
 class Toolbox:
@@ -458,12 +392,6 @@ class Toolbox:
         self.run = run
         self.users = users
         self.calls = 0
-
-    @property
-    def halted(self) -> bool:
-        """True once a destructive operation was requested: the run stops there, so the model
-        writes nothing about an operation that has not happened."""
-        return bool(self.run.pending)
 
     @property
     def only_asked(self) -> bool:
@@ -517,10 +445,7 @@ class Toolbox:
             if model is None:
                 raise StoreError(f"Unknown tool: {name}.")
             args = model.model_validate_json(arguments or "{}")
-            if name in DESTRUCTIVE:
-                result = await self._request_authorization(name, args)
-            else:
-                result = await getattr(self, f"_{name}")(args)
+            result = await getattr(self, f"_{name}")(args)
             ok = result.get("ok", True) is not False
         except ValidationError as exc:
             problems = "; ".join(
@@ -540,54 +465,6 @@ class Toolbox:
             logged = {"raw": arguments}
         await self.store.audit(self.run.thread_id, self.run.user.id, name, logged, ok, text)
         return text
-
-    # --- destructive operations: requested here, executed only by the gate ------------------------
-
-    async def _request_authorization(self, name: str, args: _Args) -> dict:
-        if not self.run.pending and await self.store.pending_authorization(
-            self.run.user.id, dt.datetime.now(dt.UTC)
-        ):
-            raise StoreError(
-                "This person already has another operation waiting for their authorization. "
-                "Tell them to authorize or cancel that one first; nothing was requested now."
-            )
-        summary = await self._describe(name, args)
-        self.run.pending.append(
-            {"tool": name, "args": args.model_dump(mode="json"), "summary": summary}
-        )
-        return {
-            "ok": True,
-            "status": "authorization_required",
-            "detail": "NOT executed. The system now asks the person for authorization, executes "
-            "the operation itself if they give it, and reports the result. Your turn ends here.",
-        }
-
-    async def _describe(self, name: str, args: Any) -> str:
-        """Check that the target exists and say in pt-BR what the operation would do."""
-        if name == "delete_transaction":
-            tx = await self.store.get_transaction(args.transaction_id)
-            if tx is None:
-                raise StoreError(f"Entry #{args.transaction_id} does not exist.")
-            if tx["status"] != "confirmed":
-                raise StoreError(f"Entry #{args.transaction_id} is already deleted.")
-            day = dt.date.fromisoformat(tx["date"])
-            return f"Excluir o lançamento #{tx['id']}: {describe_entry(tx)}, em {day:%d/%m/%Y}"
-        if name == "merge_categories":
-            source = await self.store.get_category(args.source)
-            target = await self.store.get_category(args.target)
-            if source is None or target is None:
-                missing = args.source if source is None else args.target
-                raise StoreError(f"Category {missing!r} does not exist.")
-            if source["name"] == target["name"]:
-                raise StoreError("Both names refer to the same category.")
-            return (
-                f"Incorporar a categoria {source['name']} ({source['entries']} lançamentos) à "
-                f"categoria {target['name']}; a categoria {source['name']} deixa de existir"
-            )
-        note = await self.store.get_note(args.note_id)
-        if note is None:
-            raise StoreError(f"Note {args.note_id} does not exist.")
-        return f"Apagar a nota de memória: {note['text']}"
 
     # --- helpers ---------------------------------------------------------------------------------
 
@@ -778,7 +655,7 @@ class Toolbox:
         self.run.asked_first = not self.run.changes and a.transaction_id is None
         return {
             "ok": True,
-            "status": "The question will be sent as a message of its own, after your reply, and "
+            "status": "The question will be written as a message of its own, after your reply, and "
             "this conversation stays open for the answer. End your turn now: the reply confirms "
             "what you recorded or changed, or answers what was asked, and does not announce, "
             "explain or repeat the question. Record nothing about what you asked until the "
@@ -793,8 +670,8 @@ class Toolbox:
         if attachment is None:
             raise StoreError(f"Entry #{a.transaction_id} has no stored receipt.")
         caption = f"Comprovante do lançamento #{tx['id']}: {tx['description']}"
-        self.run.outbox.append(OutFile(attachment["kind"], attachment["file_id"], caption))
-        return {"ok": True, "status": "The receipt will be sent along with your reply."}
+        self.run.outbox.append(OutFile(attachment["id"], caption))
+        return {"ok": True, "status": "The receipt will be shown under your reply."}
 
     async def _set_lines_aside(self, a: SetLinesAside) -> dict:
         if self.run.document is None:

@@ -22,7 +22,7 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
     tables = {r["name"] for r in await db.fetch("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
     assert tables == {
         "users", "categories", "counterparties", "threads", "messages", "inbox", "attachments", "transactions",
-        "questions", "authorizations", "notes", "audit_log", "runs", "jobs", "documents", "document_lines",
+        "questions", "notes", "audit_log", "runs", "jobs", "documents", "document_lines",
     }
     assert await db.fetchval("SELECT count(*) FROM users") == await db.fetchval("SELECT count(*) FROM ledger") == 0
     # The settings every connection gets.
@@ -30,12 +30,15 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
     assert await db.fetchval("PRAGMA foreign_keys") == 1
     # A notice about a thread is a kind of message of its own; anything unknown is refused.
     await db.execute("INSERT INTO threads DEFAULT VALUES")
-    await db.execute("INSERT INTO messages (thread_id, direction, kind) VALUES (1, 'out', 'notice')")
+    await db.execute("INSERT INTO messages (thread_id, direction, kind, changed, turn) VALUES (1, 'out', 'notice', 1, 1)")
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
-        await db.execute("INSERT INTO messages (thread_id, direction, kind) VALUES (1, 'out', 'memo')")
-    # A message belongs to a thread that exists.
+        await db.execute("INSERT INTO messages (thread_id, direction, kind, changed, turn) VALUES (1, 'out', 'memo', 2, 2)")
+    # The thread of a message is one that exists.
     with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
-        await db.execute("INSERT INTO messages (thread_id, direction, kind) VALUES (99, 'out', 'text')")
+        await db.execute("INSERT INTO messages (thread_id, direction, kind, changed, turn) VALUES (99, 'out', 'text', 2, 2)")
+    # An entry in the conversa is a reference to one, with what was done to it.
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        await db.execute("INSERT INTO messages (direction, kind, done, changed, turn) VALUES ('out', 'entry', 'registrado', 2, 2)")
     # The other side of an entry is a row of its own, one per name whatever its spelling. The
     # entry points at it, and the view the model queries shows its name.
     columns = {r["name"] for r in await db.fetch("SELECT name FROM pragma_table_info('transactions')")}
@@ -56,7 +59,7 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
         await db.execute(entry.format("NULL"))
 
 
-async def test_the_database_itself_refuses_what_the_gate_must_never_allow(db):
+async def test_the_database_itself_refuses_what_must_never_be(db):
     async def refused(sql: str) -> bool:
         try:
             with db.transaction():
@@ -65,20 +68,18 @@ async def test_the_database_itself_refuses_what_the_gate_must_never_allow(db):
             return True
         return False
 
-    await db.execute("INSERT INTO users (telegram_id, chat_id, name, name_key, status) VALUES (111, 111, 'Ana', 'ana', 'active')")
-    # Nobody is active without a name, and nobody shares a name or a Telegram account.
-    assert await refused("INSERT INTO users (telegram_id, chat_id, status) VALUES (222, 222, 'active')")
-    assert await refused("INSERT INTO users (telegram_id, chat_id, name, name_key) VALUES (222, 222, 'ANA', 'ana')")
-    assert await refused("INSERT INTO users (telegram_id, chat_id) VALUES (111, 111)")
-    # A person has at most one operation waiting for authorization, and its steps are fixed.
-    await db.execute("INSERT INTO threads (user_id, chat_id) VALUES (1, 111)")
-    pending = "INSERT INTO authorizations (thread_id, user_id, operations, expires_at) VALUES (1, 1, '[]', now())"
-    await db.execute(pending)
-    assert await refused(pending)
-    assert await refused("UPDATE authorizations SET status = 'approved'")
+    await db.execute("INSERT INTO users (name, name_key) VALUES ('Ana', 'ana')")
+    # There is nobody without a name, and nobody shares one.
+    assert await refused("INSERT INTO users (name_key) VALUES ('bruno')")
+    assert await refused("INSERT INTO users (name, name_key) VALUES ('ANA', 'ana')")
+    # A message sent twice from a device is one, and the sequence has no number twice.
+    message = "INSERT INTO messages (direction, kind, user_id, device_key, changed, turn) VALUES ('in', 'text', 1, 'a1', {0}, {0})"
+    await db.execute(message.format(1))
+    assert await refused(message.format(2))
+    assert await refused("INSERT INTO messages (direction, kind, changed, turn) VALUES ('out', 'text', 1, 1)")
     # Every queued event belongs to a known person, and an entry's day matches its moment.
-    assert await refused("INSERT INTO inbox (chat_id, payload) VALUES (333, '{}')")
-    assert await refused("INSERT INTO inbox (user_id, chat_id, payload) VALUES (9, 333, '{}')")
+    assert await refused("INSERT INTO inbox (payload) VALUES ('{}')")
+    assert await refused("INSERT INTO inbox (user_id, payload) VALUES (9, '{}')")
     await db.execute("INSERT INTO counterparties (name, slug) VALUES ('Loja', 'loja')")
     entry = (
         "INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, input_at, description, search, counterparty_id)"
@@ -95,16 +96,17 @@ async def test_the_database_itself_refuses_what_the_gate_must_never_allow(db):
 
 async def test_moments_and_documents_come_back_as_they_went_in(db):
     moment = dt.datetime(2026, 12, 2, 21, 30, 15, 123456, tzinfo=dt.timezone(dt.timedelta(hours=-4)))
-    await db.execute("INSERT INTO users (telegram_id, chat_id, blocked_until) VALUES (1, 1, ?1)", moment)
+    await db.execute("INSERT INTO users (name, name_key, created_at) VALUES ('Ana', 'ana', ?1)", moment)
     # Stored as UTC text that sorts like the moments it holds, read back as the same moment.
-    assert await db.fetchval("SELECT CAST(blocked_until AS TEXT) FROM users") == "2026-12-03 01:30:15.123456"
-    assert await db.fetchval("SELECT blocked_until FROM users") == moment
+    assert await db.fetchval("SELECT CAST(created_at AS TEXT) FROM users") == "2026-12-03 01:30:15.123456"
+    assert await db.fetchval("SELECT created_at FROM users") == moment
     # SQLite's own clock, in the defaults and in now(), writes the same form.
-    created = await db.fetchval("SELECT CAST(created_at AS TEXT) FROM users")
+    await db.execute("INSERT INTO notes (text) VALUES ('x')")
+    created = await db.fetchval("SELECT CAST(created_at AS TEXT) FROM notes")
     assert len(created) == len(utc_text(moment)) and created.endswith("000")
-    assert await db.fetchval("SELECT now() >= created_at FROM users") == 1
+    assert await db.fetchval("SELECT now() >= created_at FROM notes") == 1
     with pytest.raises(ValueError, match="naive"):
-        await db.execute("UPDATE users SET blocked_until = ?1", dt.datetime(2026, 12, 2, 21, 30))
+        await db.execute("UPDATE users SET created_at = ?1", dt.datetime(2026, 12, 2, 21, 30))
     # JSON columns take and give back lists and dicts.
     await db.execute("INSERT INTO threads (user_id) VALUES (1)")
     await db.execute("INSERT INTO questions (thread_id, text, options) VALUES (1, 'Como?', ?1)", ["Pix", "Crédito"])
@@ -194,11 +196,11 @@ async def test_the_bot_and_another_writer_take_turns(db):
     other = asyncio.create_task(asyncio.to_thread(another_process))
     for i in range(300):
         with db.transaction():
-            db.run("INSERT INTO notes (text) VALUES (?1)", f"bot {i}")
+            db.run("INSERT INTO notes (text) VALUES (?1)", f"own {i}")
         await asyncio.sleep(0)
     await other
     counts = {r["who"]: r["n"] for r in await db.fetch("SELECT substr(text, 1, 3) AS who, count(*) AS n FROM notes GROUP BY 1")}
-    assert counts == {"bot": 300, "scr": 300}
+    assert counts == {"own": 300, "scr": 300}
 
 
 async def test_the_models_query_and_a_backup_run_while_the_bot_writes(db, store, tmp_path):
@@ -305,12 +307,12 @@ async def test_report_query_cannot_change_anything(db, store, sql):
         # What people wrote, their logins, files, the audit log, and everything else.
         "SELECT text FROM messages",
         "SELECT count(*) FROM messages",
-        "SELECT name, telegram_id, failed_keys FROM users",
+        "SELECT name, name_key FROM users",
         "SELECT payload FROM inbox",
-        "SELECT file_id, extracted FROM attachments",
+        "SELECT file, extracted FROM attachments",
         "SELECT args, result FROM audit_log",
         "SELECT text FROM notes",
-        "SELECT operations FROM authorizations",
+        "SELECT draft FROM questions",
         "SELECT user_version FROM pragma_user_version",
         # The tables behind the ledger: they hold the excluded entries too.
         "SELECT description FROM transactions WHERE status = 'void'",
@@ -318,7 +320,7 @@ async def test_report_query_cannot_change_anything(db, store, sql):
         "SELECT name FROM counterparties",
         # The ways around: a subquery, a join, a WITH that borrows the ledger's name.
         "SELECT (SELECT max(text) FROM messages) FROM ledger",
-        "SELECT id FROM ledger WHERE EXISTS (SELECT 1 FROM users WHERE telegram_id = 111)",
+        "SELECT id FROM ledger WHERE EXISTS (SELECT 1 FROM users WHERE id = 1)",
         "SELECT m.text FROM ledger l JOIN messages m ON m.id = l.id",
         "SELECT id FROM ledger UNION ALL SELECT text FROM messages",
         "WITH ledger AS (SELECT text FROM messages) SELECT * FROM ledger",
