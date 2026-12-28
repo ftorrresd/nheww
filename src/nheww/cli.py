@@ -1,5 +1,6 @@
 """Command line: `nheww run` (the program), `nheww dev` (the same, in dev mode), `nheww login` (create a login, or reset its password),
-`nheww init` (create or upgrade the database), `nheww backup` (copy it now)."""
+`nheww init` (create or upgrade the database), and those about copies: `nheww backup`,
+`nheww backup-setup`, `nheww backup-send` and `nheww restore` (backup_commands.py)."""
 
 from __future__ import annotations
 
@@ -10,13 +11,13 @@ import logging
 import signal
 import sys
 from contextlib import suppress
-from datetime import datetime
+from pathlib import Path
 
 from pydantic import ValidationError
 
-from . import dev, health
+from . import backup_commands, dev, health
 from .config import Settings
-from .db import Database, InUse, MigrationFailed, SchemaMismatch, backup_now
+from .db import Database, InUse, MigrationFailed, SchemaMismatch
 from .identity import Identity, UnusablePassword
 from .store import Store, StoreError
 
@@ -45,15 +46,6 @@ async def _init(settings: Settings) -> None:
     db, applied = await _database(settings)
     await db.close()
     print(f"database ready: ran {', '.join(applied)}" if applied else "database already up to date")
-
-
-async def _backup(settings: Settings) -> None:
-    """Copy the database as it is: a copy never needs an upgrade first, and nheww may be running."""
-    if not settings.database.exists():
-        sys.exit(f"There is no database at {settings.database}.")
-    db = Database(settings.database, settings.timezone)
-    now = datetime.now(settings.tz)
-    print(await backup_now(db, settings.backups, settings.backup_keep_days, now))
 
 
 async def _database(settings: Settings, *, copy: bool = True) -> tuple[Database, list[str]]:
@@ -130,6 +122,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     from .engine import Engine
     from .files import KeptFiles
     from .llm import DeepSeek
+    from .nightly import Backup, Nightly
     from .notifications import Notifications
     from .push import PushServices
     from .scheduler import Scheduler
@@ -178,6 +171,10 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         asyncio.create_task(scheduler.run()),
         asyncio.create_task(notifications.run()),
     ]
+    if settings.backup and not dev_mode:
+        nightly = Nightly(Backup(settings, store, files), StoredConversa(store))
+        parts["the nightly backup"] = nightly.stopped
+        background.append(asyncio.create_task(nightly.run()))
     queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop
     app = create_app(
         identity,
@@ -233,7 +230,27 @@ def main() -> None:
     )
     login.add_argument("name", help="the person's name, which is what they log in with")
     commands.add_parser("init", help="create the database, or upgrade it, and exit")
-    commands.add_parser("backup", help="copy the database into the backup folder now and exit")
+    commands.add_parser("backup", help="make the copies of every night now and exit")
+    setup = commands.add_parser(
+        "backup-setup", help="make the recovery key, and approve Google Drive for the copies"
+    )
+    setup.add_argument(
+        "--new-key", action="store_true", help="replace a recovery key that was lost"
+    )
+    commands.add_parser(
+        "backup-send", help="write a copy to the output, as a tar (`make backup-pull`)"
+    )
+    back = commands.add_parser("restore", help="put a copy in the place of the data (asks first)")
+    back.add_argument(
+        "--from", dest="folder", type=Path, help="a folder with copies, not Google Drive"
+    )
+    back.add_argument("--copy", help="the name of the copy; without it, it asks which")
+    step = back.add_mutually_exclusive_group()
+    step.add_argument(
+        "--receive", action="store_true", help="take copies in from the input, as a tar"
+    )
+    step.add_argument("--received", action="store_true", help="restore from what --receive took in")
+    step.add_argument("--swap", action="store_true", help="put in place what was got ready")
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -259,7 +276,22 @@ def main() -> None:
         elif args.command == "login":
             _login(settings, args.name)
         elif args.command == "backup":
-            asyncio.run(_backup(settings))
+            backup_commands.run(backup_commands.backup(settings))
+        elif args.command == "backup-setup":
+            backup_commands.run(backup_commands.setup(settings, new_key=args.new_key))
+        elif args.command == "backup-send":
+            has = [] if sys.stdin.isatty() else sys.stdin.read().split("\n")
+            backup_commands.run(backup_commands.send(settings, has, sys.stdout.buffer))
+        elif args.command == "restore" and args.receive:
+            backup_commands.receive(settings, sys.stdin.buffer)
+        elif args.command == "restore" and args.swap:
+            backup_commands.run(backup_commands.swap(settings))
+        elif args.command == "restore":
+            backup_commands.run(
+                backup_commands.restore_copy(
+                    settings, args.folder, args.copy, received=args.received
+                )
+            )
         else:
             asyncio.run(_run(settings))
     except KeyboardInterrupt:

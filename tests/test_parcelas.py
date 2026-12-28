@@ -487,3 +487,43 @@ async def test_a_purchase_gives_one_notification_and_one_for_each_thing_done_to_
     assert [text for _, text in his.told[1:]] == ["Excluiu Loja Azul, R$ 300,00", "Excluiu Loja Azul, R$ 3.000,00"]
     # All of them open at the line of the purchase.
     assert [one["place"] for one in his.got] == [line] * 3
+
+
+# --- its categoria ---------------------------------------------------------------------------------
+
+
+async def test_a_purchase_moves_whole_when_its_categoria_is_merged(casa):
+    ana, bruno = await casa.logged_in(), await casa.logged_in("Bruno")
+    await recorded(casa, ana, category="Outros")
+    second = (await opened(ana, whole=True))["purchase"][1]["number"]
+    seen = (await opened(ana, whole=True))["entry"]["revision"]
+    changed = await ana.patch("/api/entries/1", json={"revision": seen, "whole": True, "category": "Mercado"})
+    changed = await ana.patch("/api/entries/1", json={"revision": changed.json()["entry"]["revision"], "whole": True, "category": "Outros"})
+    assert changed.status_code == 200
+    await exclude(ana, second)  # one that is excluded holds its categoria too
+    listed = (await ana.get("/api/categories")).json()["categories"]
+    [old], [new] = ([one for one in listed if one["name"] == name] for name in ("Outros", "Casa"))
+    assert (old["entries"], old["others"]) == (1, 0)  # a purchase is one
+    assert (await ana.delete(f"/api/categories/{old['id']}")).status_code == 409  # nothing is left behind
+    before = (await bruno.get("/api/conversa")).json()["at"]
+    answer = await ana.post(f"/api/categories/{old['id']}/merge", json={"into": new["id"], "seen": 1})
+    assert answer.status_code == 200, answer.text
+    [line] = await lines(bruno)
+    assert line["category"] == "Casa" and 1 in [item["entry"]["id"] for item in await casa.store.conversa(before) if item["entry"]]
+    assert {one["category"] for one in await casa.store.parcelas(1)} == {"Casa"}
+    for number, whole in ((1, True), (3, False)):
+        told = [change for one in (await opened(ana, number, whole=whole))["history"] for change in one["changes"]]
+        assert [(one["before"], one["after"]) for one in told] == [("Casa", "Mercado"), ("Mercado", "Casa")]
+    assert (await ana.post(f"/api/entries/{second}/restore")).json()["entry"]["category"] == "Casa"
+
+
+async def test_a_parcela_that_had_a_value_of_its_own_changes_with_the_whole_and_that_is_kept(casa):
+    ana = await casa.logged_in()
+    await recorded(casa, ana)
+    [line] = await lines(ana)
+    second = (await opened(ana, whole=True))["purchase"][1]["number"]
+    await ana.patch(f"/api/entries/{second}", json={"revision": line["revision"], "category": "Mercado"})
+    [line] = await lines(ana)
+    answer = await ana.patch("/api/entries/1", json={"revision": line["revision"], "whole": True, "category": "Casa"})
+    assert answer.json()["entry"]["revision"] > line["revision"]
+    assert {one["category"] for one in await casa.store.parcelas(1)} == {"Casa"}

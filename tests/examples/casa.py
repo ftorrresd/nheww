@@ -42,6 +42,7 @@ class Seen:
     replies: list[str] = field(default_factory=list)  # plain text, without the program's notices
     shown: list[dict[str, Any]] = field(default_factory=list)  # entries shown under the reply
     offered: list[int] = field(default_factory=list)  # entries shown with the button that excludes them
+    merges: list[str] = field(default_factory=list)  # the buttons that merge two categories, as they read
     receipts: list[str] = field(default_factory=list)  # files shown again, by name
     # text, options, about (an entry's number), draft (of the pending entry it is about)
     questions: list[dict[str, Any]] = field(default_factory=list)
@@ -103,7 +104,7 @@ class Casa:
     async def _insert(self, entry: Entry, people: Mapping[str, int]) -> None:
         now = self._clock[0]
         when = datetime.fromisoformat(f"{entry.date or now.date()} {entry.time or '12:00'}")
-        category, _, _ = await self.store.resolve_category(entry.category, None)
+        category = (await self.store.resolve_category(entry.category))[0] if entry.category else None
         person = people[entry.person or ANA.name]
         saved = await self.store.insert_transaction(
             kind=entry.kind, amount=entry.amount, currency="BRL",
@@ -158,7 +159,9 @@ class Casa:
         return seen
 
     async def _look(self, item: dict[str, Any], seen: Seen) -> None:
-        if item["kind"] == "text":
+        if item["merge"]:
+            seen.merges.append(to_plain(item["text"]))
+        elif item["kind"] == "text":
             seen.replies.append(to_plain(item["text"]))
         elif item["kind"] == "entry":
             seen.shown.append(item["entry"])

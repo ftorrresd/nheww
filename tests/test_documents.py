@@ -48,7 +48,7 @@ def entry(found: re.Match) -> tuple[str, dict]:
     number, day, shop, amount = found.groups()
     args = {
         "kind": "expense", "amount": amount, "date": f"2026-11-{day}", "description": shop.title(),
-        "counterparty": shop.title(), "category": "Compras", "method": "credit_card",
+        "counterparty": shop.title(), "category": "Mercado", "method": "credit_card",
     }
     return "record_transaction", args | ({"lines": number} if number else {})
 
@@ -83,7 +83,7 @@ async def test_every_entry_of_a_long_statement_is_listed(engine, llm, conversa, 
     first, reply, whole = conversa.texts
     assert first == "Recebi um PDF longo, com 4 páginas e 120 linhas. Vou ler em partes e respondo quando terminar."
     assert reply == "✅ Registrei a fatura, Ana."
-    assert whole.startswith("Lançamentos registrados do PDF: 120\n• <b>#1</b> 02/11 · Loja 1 · R$ 1,01 · Compras\n")
+    assert whole.startswith("Lançamentos registrados do PDF: 120\n• <b>#1</b> 02/11 · Loja 1 · R$ 1,01 · Mercado\n")
     assert [int(n) for n in re.findall(r"^• <b>#(\d+)</b>", whole, re.MULTILINE)] == list(range(1, 121))
     assert "⚠️" not in whole and conversa.done == []
 
@@ -306,7 +306,7 @@ async def test_a_line_only_the_person_can_explain_is_asked_about_and_recorded_wi
             return say("✅ Registrei o Pix.")
         return use(("record_transaction", {
             "kind": "expense", "amount": 150, "date": "2026-11-20", "description": "Pix", "counterparty": "Ronalda",
-            "category": "Diarista", "method": "pix", "lines": "60", "receipt": 1,
+            "category": "Casa", "method": "pix", "lines": "60", "receipt": 1,
         }))
 
     llm.respond = asks
@@ -317,6 +317,36 @@ async def test_a_line_only_the_person_can_explain_is_asked_about_and_recorded_wi
     question = conversa.sent[-1]["id"]
     await engine.handle(Inbound(ANA.id, key="11", text="foi para a Ronalda", sent_at=SENT, reply_to=question))
     assert (await shops(db))[-1] == "Ronalda" and conversa.texts[-1] == "✅ Registrei o Pix."
+
+
+async def test_a_line_that_fits_no_category_waits_for_the_person_and_creates_none(engine, llm, conversa, files, store, db, ana):
+    """Nobody can answer one question for each line: they are named together, and asked about after."""
+    lines = [purchase(n) for n in range(1, 60)] + ["20/11 PET SHOP PATA LEVE 112,00"]
+    listed = [category["name"] for category in await store.list_categories()]
+    pets = {
+        "kind": "expense", "amount": 112, "date": "2026-11-20", "description": "Ração", "counterparty": "Pet Shop Pata Leve",
+        "category": "Animais", "method": "credit_card", "lines": "60",
+    }
+
+    async def tries(messages):
+        context = messages[1]["content"]
+        if "# Lines to handle now" not in context:
+            return say("✅ Registrei a fatura, Ana.")
+        if len(messages) > 2:
+            if "not on the" not in messages[-1]["content"]:
+                return say("ok")
+            return use(("set_lines_aside", {"lines": "60", "reason": "needs_person", "note": "em que categoria entra"}))
+        turn = await careful(messages)
+        turn.tool_calls = [call for call in turn.tool_calls if call.name != "set_lines_aside"]
+        if "PATA LEVE" in "\n".join(shown(messages)):
+            turn.tool_calls += use(("record_transaction", pets)).tool_calls
+        return turn
+
+    llm.respond = tries
+    await engine.handle(sent(pdf([lines]), files))
+    assert len(await shops(db)) == 59
+    assert [category["name"] for category in await store.list_categories()] == listed
+    assert "• página 1: 20/11 PET SHOP PATA LEVE 112,00 (em que categoria entra)" in "\n".join(conversa.texts)
 
 
 async def test_what_was_written_with_the_document_reaches_every_part_and_the_reply(engine, llm, conversa, files, ana):

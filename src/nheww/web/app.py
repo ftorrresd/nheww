@@ -21,7 +21,7 @@ from ..files import KeptFiles
 from ..identity import Identity
 from ..notifications import Notifications
 from ..store import Store
-from . import account, conversa, entries, notifications, painel
+from . import account, categories, conversa, entries, notifications, painel
 from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
@@ -71,6 +71,7 @@ def create_app(
             *entries.routes(store),
             *notifications.routes(notifying),
             *painel.routes(store),
+            *categories.routes(store),
             *files,
         ],
         middleware=[

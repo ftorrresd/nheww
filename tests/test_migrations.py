@@ -375,9 +375,46 @@ async def test_what_waited_for_an_answer_goes_on_waiting_as_a_pending_entry(db_p
     await db.close()
 
 
-async def test_lancamentos_with_a_number_of_parcelas_stay_whole_and_keep_their_history(db_path, release):
-    """0012 (#25): what people saw in each month does not change by itself."""
+@pytest.mark.parametrize("spelled", [(), ("Lanches", "LANCHES", "Café", "Cafe ", "Saúde")])
+async def test_a_casa_keeps_its_categories_and_two_spellings_become_one(db_path, release, spelled):
+    """0012 (#23), on a new database and on a casa with categories, some of them twice. The second
+    spelling has the most entries."""
     before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:11]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    for number, name in enumerate(spelled, 1):
+        conn.execute("INSERT INTO categories (id, name, slug) VALUES (?, ?, ?)", (number, name, f"older-{number}"))
+    if spelled:
+        conn.execute("INSERT INTO users (name, name_key) VALUES ('Ana', 'ana')")
+        conn.execute("INSERT INTO counterparties (name, slug) VALUES ('Sabor Mineiro', 'sabor mineiro')")
+        for category in (1, 2, 2, 3, 5):
+            conn.execute(
+                "INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, input_at, description, counterparty_id, created_by, search, category_id) "
+                "VALUES ('expense', 4500, '2026-11-20 12:00:00', '2026-11-20', '2026-11-20 12:00:00', 'Almoço', 1, 1, 'almoco', ?)", (category,),
+            )
+    conn.commit()
+    conn.close()
+    db = Database(db_path)
+    await db.connect()
+    assert "0012_categories" in await db.initialize()
+    store = Store(db)
+    listed = {category["name"]: category["uses"] for category in await store.list_categories()}
+    if spelled:
+        assert listed == {"LANCHES": 3, "Café": 1, "Saúde": 1}
+        assert store.find_category("lanches")["name"] == "LANCHES"
+        assert store.find_category("cafe")["name"] == "Café"
+    else:
+        assert list(listed) == [
+            "Mercado", "Restaurantes", "Delivery", "Casa", "Contas", "Transporte", "Saúde", "Educação",
+            "Diversão com a criança", "Assinaturas", "Outros",
+        ]
+        assert all(category["description"] for category in await store.list_categories())
+    await db.close()
+
+
+async def test_lancamentos_with_a_number_of_parcelas_stay_whole_and_keep_their_history(db_path, release):
+    """0013 (#25): what people saw in each month does not change by itself."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:12]}
     await start(db_path, release(**before))
     conn = sqlite3.connect(db_path)
     conn.executescript("""
@@ -391,7 +428,7 @@ async def test_lancamentos_with_a_number_of_parcelas_stay_whole_and_keep_their_h
     conn.close()
     db = Database(db_path)
     await db.connect()
-    assert "0012_parcelas" in await db.initialize()
+    assert "0013_parcelas" in await db.initialize()
     store = Store(db)
     entry = await store.get_transaction(1)
     assert (entry["amount"], entry["installments"], entry["installment"]) == ("3000.00", 10, None)

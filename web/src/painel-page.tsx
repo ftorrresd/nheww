@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, MonthShown, Painel, PeriodShown, Share } from "./api-types";
+import { CategoryList } from "./categories";
 import type { Editable } from "./entry";
 import { Line } from "./messages";
-import type { Panel } from "./painel";
+import { CATEGORIES, type Panel } from "./painel";
 import { useFigures } from "./painel-line";
 import { dayName, fullMonth, periodName, shortMonth } from "./periods";
 import { backTo, parts, swap } from "./place";
@@ -15,7 +16,7 @@ interface PainelPageProps {
   onEdit: (what: Editable) => void; // of a lançamento
 }
 
-/** The Painel, or the lançamentos behind one of its figures: the page of one address. On a computer
+/** The Painel, the lançamentos behind one of its figures, or the list of categorias: the page of one address. On a computer
  * (`wide`) it is beside the conversa, which keeps the focus and the title of the page. */
 export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
   useFigures(panel);
@@ -26,7 +27,12 @@ export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
   const { chat } = panel;
 
   // Back where the person was, once there is something to scroll.
-  const there = listing ? panel.listed !== null : seen !== null;
+  const managing = parts(here).of === CATEGORIES;
+  const there = managing
+    ? panel.categories.seen !== null
+    : listing
+      ? panel.listed !== null
+      : seen !== null;
   useLayoutEffect(() => {
     if (there) page.current!.scrollTop = panel.scrolls.get(here) ?? 0;
   }, [there]);
@@ -68,15 +74,24 @@ export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
           {listing ? "Painel" : "Conversa"}
         </a>
       )}
-      {listing ? <List panel={panel} onEdit={onEdit} /> : <Figures panel={panel} />}
-      {!chat.connected && chat.offline && there && (
+      {managing ? (
+        <>
+          <CategoryList panel={panel} />
+          <Problem of={panel.categories} />
+        </>
+      ) : listing ? (
+        <List panel={panel} onEdit={onEdit} />
+      ) : (
+        <Figures panel={panel} />
+      )}
+      {!chat.connected && chat.offline && there && !managing && (
         <p class="note offline">Sem conexão. Valores de {moment.format(panel.at)}.</p>
       )}
     </div>
   );
 }
 
-function Problem({ of }: { of: Panel["figures"] | Panel["list"] }) {
+function Problem({ of }: { of: Panel["figures" | "list" | "categories"] }) {
   if (!of.problem) return null;
   return (
     <div class="trouble">
@@ -121,6 +136,9 @@ function Figures({ panel }: { panel: Panel }) {
         <Months months={seen.months} period={period} />
         {seen.entries || seen.coming ? <Summary seen={seen} /> : <Empty period={period} />}
         <Shares title="Gastos por categoria" parts={seen.categories} period={period} />
+        <a class="manage" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
+          Editar categorias
+        </a>
         <Shares title="Gastos por pessoa" parts={seen.people} period={period} />
         <Shares title="Gastos por forma de pagamento" parts={seen.methods} period={period} />
       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Entry, Item } from "./api-types";
+import { Merge } from "./categories";
 import type { Chat } from "./chat";
 import { Files, type Shown, waiting as notSent } from "./attachments";
 import { type Editable, EntryDetails, Exclusion } from "./entry";
@@ -227,6 +228,7 @@ function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
           )}
         </span>
         {item?.question && <Answers {...{ chat, item }} question={item.question} />}
+        {item?.merge && <Merge offer={item.merge} />}
       </div>
       {place !== undefined && (
         <Reply

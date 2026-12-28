@@ -22,7 +22,13 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from ..models import MAX_CATEGORY, MAX_COUNTERPARTY, MAX_DESCRIPTION, Activity
+from ..models import (
+    MAX_CATEGORY,
+    MAX_CATEGORY_DESCRIPTION,
+    MAX_COUNTERPARTY,
+    MAX_DESCRIPTION,
+    Activity,
+)
 from ..tools import Method
 
 
@@ -236,7 +242,7 @@ class Unfit(Wire):
     """A form that cannot be saved as it is."""
 
     error: str
-    field: Literal["amount", "description", "counterparty", "category"]
+    field: Literal["amount", "description", "counterparty", "category", "name"]
 
 
 class Outdated(Wire):
@@ -270,6 +276,13 @@ class Pending(Wire):
     discarded_by: str | None  # who gave it up; None: it waits
 
 
+class MergeOffer(Wire):
+    """nheww was asked to merge two categorias, and leaves it to a person: their ids."""
+
+    source: int  # its lançamentos go to the other one, and it off the list
+    into: int
+
+
 class Item(Wire):
     """One item of the conversa. `id` is its place, and `changed` the number of its latest
     change, from the same count. The line of a lançamento has its `entry`, and no `text`. The
@@ -285,6 +298,7 @@ class Item(Wire):
     entry: Entry | None
     pending: Pending | None
     question: Question | None
+    merge: MergeOffer | None  # what a person can confirm under its `text`
     files: list[File]
     quote: int | None  # the place of the item shown above it, which it replies to
     sent_at: datetime
@@ -344,6 +358,7 @@ class Opening(Page):
     people: list[Person]
     reached: list[PersonReach]  # nobody who never had any of it
     at: int  # the number of the latest change: the live feed goes on from it
+    restored: str  # as in News
 
 
 class Doing(Wire):
@@ -359,10 +374,11 @@ class PersonDoing(Doing):
 
 class News(Piece):
     """One event of the live feed. `items` were added or changed, and with them the device is at
-    `at`. One with a lower `at` than the device's own says that the conversa is another one (a
-    copy of the database was restored): it has to be opened again."""
+    `at`. One with a lower `at` than the device's own, or another `restored`, says that the conversa
+    is another one (a copy of the database was restored): it has to be opened again."""
 
     at: int
+    restored: str  # when it was last put back from a copy; "": never
     working: bool  # nheww is working on somebody's message at this moment
     doing: list[PersonDoing]  # the others, at this moment
     reached: list[PersonReach]  # as in Opening
@@ -433,6 +449,35 @@ class Behind(Fresh):
     amount: str
     count: int
     entries: list[Entry]
+
+
+class Category(Wire):
+    id: int
+    name: str
+    description: str  # what belongs in it: for people, and for nheww
+    entries: int  # the lançamentos that have it
+    others: int  # the excluded ones, which can come back, and the pending ones: counted nowhere
+
+
+class Categories(Fresh):
+    """The list the casa keeps, the most used first."""
+
+    categories: list[Category]
+
+
+class CategoryGiven(Wire):
+    name: Annotated[str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)]
+    description: Annotated[
+        str, StringConstraints(max_length=MAX_CATEGORY_DESCRIPTION, strip_whitespace=True)
+    ]
+
+
+class Merging(Wire):
+    """A person confirmed that everything of one categoria goes to another."""
+
+    into: Annotated[int, Field(strict=True, ge=1, le=10**15)]
+    # `entries` and `others` together, as the person was told.
+    seen: Annotated[int, Field(strict=True, ge=0, le=10**15)]
 
 
 class PushKey(Wire):

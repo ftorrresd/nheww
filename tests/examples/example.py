@@ -139,6 +139,17 @@ class Offered:
 
 
 @dataclass(frozen=True)
+class Created:
+    name: Any
+
+
+@dataclass(frozen=True)
+class MergeOffered:
+    category: str
+    into: str
+
+
+@dataclass(frozen=True)
 class Nothing:
     pass
 
@@ -149,7 +160,7 @@ class Either:
 
 
 Expected = (
-    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Nothing | Either
+    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | Nothing | Either
 )
 
 
@@ -202,6 +213,16 @@ def offered(*entries: int) -> Offered:
     """These entries were shown with the button that excludes them, and no other. A purchase in
     installments has the number of its first."""
     return Offered(entries)
+
+
+def created(name: Any = None) -> Created:
+    """The answer added a category to the list; None is whatever name it was offered with."""
+    return Created(name)
+
+
+def merge_offered(category: str, into: str) -> MergeOffered:
+    """The button that merges one category into another was shown."""
+    return MergeOffered(category, into)
 
 
 def nothing() -> Nothing:

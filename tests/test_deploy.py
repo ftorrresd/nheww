@@ -47,7 +47,7 @@ def computer(tmp_path):
 @pytest.mark.parametrize("line", ["SERVER=ana@192.0.2.10", "SERVER='ana@192.0.2.10'", 'SERVER="ana@192.0.2.10"  \r'])
 def test_the_production_commands_go_to_the_server_in_the_settings(computer, line):
     computer.settings.write_text(f"DEEPSEEK_API_KEY={SECRET}\n{line}\nNHEWW_ADDRESS=example.duckdns.org\n")
-    for command in (["deploy"], ["prod-status"], ["prod-logs"], ["prod-login", "NAME=Ana"], ["backup"]):
+    for command in (["deploy"], ["prod-status"], ["prod-logs"], ["prod-login", "NAME=Ana"], ["backup"], ["backup-setup"], ["backup-new-key"], ["restore"]):
         code, shown, calls = computer(*command)
         assert code == 0, shown
         assert calls[0].startswith("ssh ") and "ana@192.0.2.10" in calls[0]  # opened before Docker needs it
@@ -66,6 +66,62 @@ def test_what_is_typed_reaches_the_command_on_the_server(computer):
     computer.settings.write_text("SERVER=ana@192.0.2.10\n")
     _, _, calls = computer("prod-login", "NAME=Ana", typed="girassol amarelo\n")
     assert calls[-2].endswith('nheww login Ana') and calls[-1] == "typed: girassol amarelo"
+
+
+def test_a_copy_comes_to_the_owners_computer_whole_or_not_at_all(computer, tmp_path):
+    computer.settings.write_text("SERVER=ana@192.0.2.10\n")
+    sent = tmp_path / "sent"
+    sent.mkdir()
+    (sent / "nheww-2026-12-02_0300.db.gz.age").write_text("records")
+    (sent / "receipt-1.jpg.age").write_text("receipt")
+    subprocess.run(["tar", "-c", "-f", tmp_path / "sent.tar", "-C", sent, "."], check=True)
+    docker = tmp_path / "programs" / "docker"
+    (tmp_path / "backups").mkdir()
+    (tmp_path / "backups" / "receipt-0.jpg.age").write_text("here before")
+
+    docker.write_text(f'#!/bin/sh\nsed "s/^/typed: /" >> "$CALLS"\nhead -c 9000 {tmp_path}/sent.tar\nexit 1\n')
+    assert computer("backup-pull")[0] != 0
+    assert os.listdir(tmp_path / "backups") != [] and not list((tmp_path / "backups").glob("nheww-*"))
+
+    docker.write_text(f'#!/bin/sh\nsed "s/^/typed: /" >> "$CALLS"\ncat {tmp_path}/sent.tar\n')
+    code, shown, calls = computer("backup-pull")
+    assert code == 0 and "nheww-2026-12-02_0300.db.gz.age" in shown, shown
+    assert "typed: receipt-0.jpg.age" in calls  # so it does not come again
+    assert sorted(os.listdir(tmp_path / "backups")) == ["nheww-2026-12-02_0300.db.gz.age", "receipt-0.jpg.age", "receipt-1.jpg.age"]
+
+
+def test_restoring_brings_nheww_back_whatever_happens(computer, tmp_path):
+    computer.settings.write_text("SERVER=ana@192.0.2.10\n")
+    copies = tmp_path / "from the phone"
+    copies.mkdir()
+    (copies / "nheww-2026-12-02_0300 (1).db.gz.age").write_text("records")
+    (copies / "notes.txt").write_text("private")
+    docker = tmp_path / "programs" / "docker"
+
+    def run(refuses: str = "nothing", *more: str) -> tuple[int, list[str]]:
+        docker.write_text(
+            f'#!/bin/sh\necho "$*" | sed "s/.*compose.prod.yaml //" >> "$CALLS"\n'
+            f'case "$*" in *--receive) tar -t | sort | sed "s/^/sent: /" >> "$CALLS";; esac\n'
+            f'case "$*" in *"{refuses}") exit 3;; esac\n'
+        )
+        code, _, calls = computer("restore", *more)
+        return code, [call for call in calls if not call.startswith("ssh")]
+
+    prepared, stopped = "run --rm --no-deps nheww restore ", "stop nheww"
+    swapped, back = "run --rm --no-deps nheww restore --swap", "up -d --no-build --wait --wait-timeout 180"
+    code, calls = run()
+    assert code == 0 and [c.strip() for c in calls] == [prepared.strip(), stopped, swapped, back]
+    # Somebody who says no, or has another key: nheww was never stopped.
+    code, calls = run("nheww restore")
+    assert code != 0 and [c.strip() for c in calls] == [prepared.strip()]
+    code, calls = run("--swap")
+    assert code != 0 and calls[-1] == back
+    # From this computer: a folder, or one file. Only the copies go.
+    for source in ("from the phone", "from the phone/nheww-2026-12-02_0300 (1).db.gz.age"):
+        code, calls = run("nothing", f"FROM={source}")
+        assert code == 0 and calls[:3] == ["run --rm --no-deps -T nheww restore --receive", "sent: nheww-2026-12-02_0300 (1).db.gz.age", prepared + "--received"]
+    code, calls = run("nothing", "FROM=nowhere")
+    assert code != 0 and calls == []
 
 
 def test_without_a_server_it_says_where_to_put_it(computer):

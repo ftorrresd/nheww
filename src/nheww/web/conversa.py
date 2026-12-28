@@ -34,6 +34,7 @@ from .wire import (
     Doing,
     File,
     Item,
+    MergeOffer,
     Newer,
     NewMessage,
     News,
@@ -110,6 +111,7 @@ class Feeds:
             after = found[-1]["changed"] if found else after
             now = News(
                 at=after,
+                restored=await self._store.job_key("restored") or "",
                 working=bool(news.at_work),
                 doing=[
                     PersonDoing(person=person, what=what)
@@ -155,6 +157,7 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
                 people=[Person(id=p.id, name=p.name) for p in await store.people()],
                 reached=reached,
                 at=at,
+                restored=await store.job_key("restored") or "",
             )
         )
 
@@ -332,6 +335,7 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         else None,
         pending=_pending(item["pending"]) if item["pending"] else None,
         question=_question(item["question"]) if _asks(item) else None,
+        merge=MergeOffer(source=item["merge"][0], into=item["merge"][1]) if item["merge"] else None,
         files=_files(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
         sent_at=item["created_at"],

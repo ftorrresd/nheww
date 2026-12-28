@@ -52,6 +52,7 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from .migrations import FOLDER, Migration, load
+from .text import normalize
 
 log = logging.getLogger(__name__)
 
@@ -254,6 +255,7 @@ class Database:
         conn.execute("PRAGMA secure_delete = ON")  # what is erased for good is overwritten
         conn.execute("PRAGMA temp_store = MEMORY")  # the container's /tmp is small
         conn.create_function("now", 0, lambda: utc_text(self.clock()))
+        conn.create_function("normalize", 1, lambda text: normalize(text or ""), deterministic=True)
         self._conn = conn
 
     async def close(self) -> None:
@@ -391,7 +393,9 @@ class Database:
             ("transactions", "INSERT"),
             ("transactions", "UPDATE"),
             ("transactions", "DELETE"),
+            ("categories", "INSERT"),  # and the list of them
             ("categories", "UPDATE"),
+            ("categories", "DELETE"),
             ("counterparties", "UPDATE"),
             ("users", "UPDATE OF name"),
         ):

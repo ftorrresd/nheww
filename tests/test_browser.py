@@ -394,6 +394,22 @@ async def test_a_restored_copy_of_the_database_is_opened_again(casa, new_page):
     await expect(bubbles(page)).to_have_text(["mensagem 1"])
 
 
+async def test_a_restored_conversa_that_grew_past_the_device_is_opened_again_too(casa, new_page):
+    page = await new_page()
+    await enter(page)
+    await said(casa, 1, *many(1, 3))
+    await expect(bubbles(page)).to_have_count(3)
+    await casa.stop()
+    await casa.start()
+    # While the phone slept, the others went on in the conversa of the copy.
+    casa.db.run("DELETE FROM inbox")
+    casa.db.run("DELETE FROM messages WHERE id > 1")
+    await casa.store.set_job_key("restored", "2026-12-01T12:00:00-03:00")
+    for text in ("outra 2", "outra 3", "outra 4"):
+        await casa.store.add_message(kind="text", text=text)
+    await expect(bubbles(page)).to_have_text(["mensagem 1", "outra 2", "outra 3", "outra 4"])
+
+
 # --- sending --------------------------------------------------------------------------------------
 
 
@@ -1411,9 +1427,11 @@ CLEANING = use(("record_transaction", PIX | {"description": "Faxina", "category"
 
 @pytest.fixture
 async def llm(casa) -> FakeLLM:
-    """nheww with a model, which does as it is told here."""
+    """nheww with a model, which does as it is told here, and a casa with two categorias of its own."""
     casa.llm = FakeLLM()
     await casa.restart()
+    for name in ("Diarista", "Jardim"):
+        casa.store.add_category(name)
     return casa.llm
 
 

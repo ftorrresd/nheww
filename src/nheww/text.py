@@ -207,6 +207,7 @@ METHOD_LABEL = "Forma de pagamento"
 NUMBER_LABEL = "Lançamento"
 TO_BE_GIVEN = "<i>a informar</i>"  # the person is being asked for it
 METHOD_NOT_GIVEN = "<i>não informada</i>"  # recorded without it
+WITHOUT_CATEGORY = "<i>nenhuma</i>"  # income or a transfer that none on the list fits
 NOT_RECORDED = "<i>ainda não registrado</i>"
 
 
@@ -238,7 +239,12 @@ def entry_card(entry: Mapping[str, Any]) -> str:
             shown(fmt_money(amount, entry.get("currency") or "BRL") if amount is not None else ""),
         ),
         (DATE_LABEL, shown(fmt_day(entry["date"]) if entry.get("date") else "")),
-        (CATEGORY_LABEL, shown(entry.get("category"))),
+        (
+            CATEGORY_LABEL,
+            shown(entry.get("category"))
+            if entry.get("category") or not recorded
+            else WITHOUT_CATEGORY,
+        ),
         (METHOD_LABEL, shown(method) if method or not recorded else METHOD_NOT_GIVEN),
         (NUMBER_LABEL, f"<b>#{entry['id']}</b>" if recorded else NOT_RECORDED),
     )

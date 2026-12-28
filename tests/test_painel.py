@@ -251,7 +251,7 @@ async def test_a_list_says_what_it_is_of_and_begins_with_the_latest(casa, ana):
 
 
 async def test_a_figure_that_does_not_exist_is_refused(casa, ana):
-    for of in ("", "all", "category:", "category:9", "person:9", "method:cheque", "category:1;", "person:-1"):
+    for of in ("", "all", "category:", "category:99", "person:9", "method:cheque", "category:1;", "person:-1"):
         answer = await ana.get("/api/painel/entries", params={"period": "2026-12", "of": of})
         assert (answer.status_code, answer.json()) == (404, {"error": "Isso não está mais no painel."}), of
     assert (await ana.get("/api/painel/entries", params={"period": "2026-12", "of": "left", "size": "0"})).status_code == 422

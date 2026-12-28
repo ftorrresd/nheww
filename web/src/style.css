@@ -1634,6 +1634,72 @@ form.dates :is(button, .error) {
   padding: 0;
   background: none;
 }
+
+/* The list of categorias (categories.tsx) */
+.manage {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--done);
+  text-underline-offset: 3px;
+}
+.painel .new {
+  padding: 0;
+  color: var(--done);
+}
+.categories li + li {
+  border-top: 1px solid var(--line);
+}
+.categories button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+  width: 100%;
+  padding: 10px 0;
+  text-align: left;
+  font-weight: 400;
+}
+.categories b {
+  font-weight: 600;
+}
+.categories .note:last-child:not(:nth-child(2)) {
+  grid-column: 1 / -1;
+}
+.field textarea {
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field);
+  resize: vertical;
+}
+.edit .actions {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.leave {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+.leave .buttons button {
+  min-width: 44px;
+  padding: 0;
+}
+.bubble .leaving {
+  clear: both; /* of the time */
+  margin: 8px 0 4px;
+  background: var(--wall);
+}
+.painel h1 + .note:not(.until, .caption) {
+  margin-top: 6px;
+}
+.leave button:disabled {
+  color: var(--quiet);
+  cursor: default;
+}
 @media (forced-colors: active) {
   :is(.bar, .column > span) {
     border: 2px solid CanvasText;
