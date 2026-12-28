@@ -536,7 +536,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | Tool | Does |
 |---|---|
 | `record_transaction` | Adds an expense, income or transfer. Kind, amount, description, counterparty and category are required. Refuses a probable duplicate until told otherwise. |
-| `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed); bringing a deleted entry back. |
+| `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; a deleted entry is refused, and the model is told to offer to restore it); bringing a deleted entry back. |
 | `delete_transaction` | **Destructive.** Requests a soft delete; executed only after key and "sim". |
 | `find_transactions` | Looks up recent entries to correct or show. |
 | `query_ledger` | Runs one read-only SQL query for reports. |
@@ -887,10 +887,17 @@ compose file publishes no ports.
 files. Tool arguments are validated (types, allowed values, registered names) before anything
 touches the database, and the three destructive tools only file a request.
 
-**SQL written by the model** runs on a connection of its own that opened the database file
-read-only, with `query_only` on, and an authorizer that lets SQLite read tables and views,
-call functions and select, and refuses anything else (writing, `ATTACH` of another file,
-`PRAGMA`, loading an extension) before the statement runs. The driver refuses more than one
+**SQL written by the model** reaches the ledger and nothing else. Each query runs on a database
+of its own, in memory, that holds a copy of the `ledger` view: the household's file is opened
+read-only for the copy and detached before the query runs. What people wrote, their logins, the
+files, the audit log and the deleted entries are not in it, so no subquery, join or `WITH` can
+get to them. An authorizer then lets the query read the ledger, call functions and select, and
+refuses anything else (SQLite's own catalogue, writing, `ATTACH` of another file, `PRAGMA`,
+loading an extension) before the statement runs. The copy costs about 20 ms for 30,000 entries.
+Letting the query read the household's file through a list of allowed tables was the
+alternative: it would have left the deleted entries readable in `transactions`, and SQLite
+reports counting a `WITH` as reading a table of that name, so the list would have refused
+legitimate queries. The driver refuses more than one
 statement per call (`SELECT 1; DELETE ...`), a progress handler stops a query after 4 seconds,
 and at most 200 rows are read. SQLite enforces this, not string filtering; the one string
 check, that the query starts with `SELECT` or `WITH`, only gives the model a clearer error.
@@ -1042,8 +1049,12 @@ Verified here, with 300 automated tests and manual runs:
   a restart, and a failed one tried again an hour later.
 - The read-only query guard against writes (directly, inside a `WITH`, after a first
   statement), `ATTACH`, `PRAGMA` in both forms, loading an extension, and a runaway recursive
-  query, which is stopped at its time limit while the rest of the bot keeps running; and that
-  report queries see the household's wall clock and `today()`.
+  query, which is stopped at its time limit while the rest of the bot keeps running; against
+  reading anything but the ledger (every other kind of table, the deleted entries, the
+  catalogue), directly or through a subquery, a join or a `WITH` that borrows the ledger's name;
+  that the kinds of query the model is taught still work; and that report queries see the household's wall clock and `today()`.
+- A correction to a deleted entry: refused with nothing changed, the offer to restore it, and
+  the same correction working and counting once it is restored.
 - Both timestamps for each case in the table above.
 - **The gate:** a stranger reaches neither the queue nor the model; key then name, starting
   from `/start`, `/entrar` or any message; the key in any letter case, and never as part of a

@@ -285,6 +285,34 @@ async def test_the_other_users_are_shown_the_card_of_every_entry_that_changes(en
     assert transport.to(111)[-1] == "✅ Lançamento #1 excluído: Almoço (Sabor Mineiro) — R$ 54,00, crédito, Restaurantes"
 
 
+async def test_correcting_an_excluded_entry_offers_to_restore_it(engine, llm, transport, store, ana, bruno):
+    llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana."))
+    await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
+    await store.set_transaction_status(1, "void")
+    told = len(transport.to(222))
+
+    correction = ("update_transaction", {"transaction_id": 1, "amount": 54})
+    offer = "O lançamento #1 está excluído, então não o corrigi. Quer que eu o restaure com o valor de R$ 54,00?"
+    llm.queue(
+        use(correction),
+        use(("ask_question", {"question": offer, "options": ["Restaurar", "Deixar excluído"], "transaction_id": 1})),
+    )
+    await engine.handle(text(11, "o almoço #1 foi 54"))
+    assert "is deleted" in llm.tool_results()[-1]["error"]
+    # The question is the whole answer: nothing says that the entry was updated.
+    assert offer in transport.to(111)[-1] and "✅" not in transport.to(111)[-1]
+    assert len(transport.to(222)) == told
+    assert (await store.get_transaction(1))["amount"] == "45.00"
+
+    llm.route('{"thread": 2}')
+    llm.queue(use(("restore_transaction", {"transaction_id": 1})), use(correction), say("✅ Restaurei e corrigi o lançamento."))
+    await engine.handle(text(12, "pode restaurar"))
+    entry = await store.get_transaction(1)
+    assert (entry["status"], entry["amount"]) == ("confirmed", "54.00")
+    shown = card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Pix", 1, date=D1)
+    assert shown in transport.raw_to(111)[-1] and shown in transport.raw_to(222)[-1]
+
+
 async def test_one_notice_tells_everything_a_run_did(engine, llm, transport, ana, bruno):
     # Two entries, one of them corrected in the same run, and a category renamed.
     llm.queue(

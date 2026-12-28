@@ -389,6 +389,17 @@ class Store:
         row = self.db.row(_TX_SELECT + " WHERE t.id = ?1", tx_id)
         return self._tx(row) if row is not None else None
 
+    def refuse_deleted(self, tx_id: int) -> None:
+        """Raise StoreError if the entry is deleted. A deleted entry is not corrected: it would
+        stay out of every total while the person is told it was updated."""
+        if self.db.value("SELECT status FROM transactions WHERE id = ?1", tx_id) == "void":
+            raise StoreError(
+                f"Entry #{tx_id} is deleted, so it cannot be corrected. Nothing was changed. Tell "
+                "the person that it is deleted and offer to restore it, in one ask_question with "
+                "this transaction_id. If they accept, call restore_transaction and then make the "
+                "correction again."
+            )
+
     async def update_transaction(
         self,
         tx_id: int,
@@ -397,8 +408,10 @@ class Store:
         day: date | None = None,
         time: dt_time | None = None,
     ) -> dict | None:
-        """Change columns of an entry. `day` and `time` (local) move when it happened; the one
-        not given is kept, so "foi ontem" keeps the hour and "foi às 20h" keeps the day.
+        """Change columns of an entry; a deleted one is refused (see refuse_deleted).
+
+        `day` and `time` (local) move when it happened; the one not given is kept, so "foi
+        ontem" keeps the hour and "foi às 20h" keeps the day.
         `counterparty` among the changes is a name (looked up or created); it can be changed
         but not taken away."""
         changes = dict(changes)
@@ -410,6 +423,7 @@ class Store:
         if "amount" in changes:
             changes["amount_cents"] = _cents(changes.pop("amount"))
         with self.db.transaction():
+            self.refuse_deleted(tx_id)
             current = self.db.row(
                 "SELECT t.description, p.name AS counterparty, t.notes, t.occurred_at"
                 " FROM transactions t LEFT JOIN counterparties p ON p.id = t.counterparty_id"
