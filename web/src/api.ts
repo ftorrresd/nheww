@@ -66,7 +66,8 @@ async function read<T>(asked: Promise<Response>): Promise<T> {
   }
 }
 
-export const me = () => read<Person>(ask("GET", "/api/me"));
+export const me = (milliseconds: number) =>
+  read<Person>(ask("GET", "/api/me", undefined, AbortSignal.timeout(milliseconds)));
 export const logIn = (sent: LogIn) => read<Person>(ask("POST", "/api/login", sent));
 export const changePassword = (sent: NewPassword) => ask("PUT", "/api/password", sent);
 export const devices = () => read<Devices>(ask("GET", "/api/devices"));

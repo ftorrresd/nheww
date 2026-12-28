@@ -1,6 +1,8 @@
 // Builds the web app into the files the Python program serves: src/nheww/web/static, or the
-// folder given. Every file but index.html has its content's hash in its name.
+// folder given. Every file has its content's hash in its name, but the three with a fixed address:
+// index.html, the manifest and the service worker.
 import { build } from "esbuild";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,10 +10,19 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.resolve(process.argv[2] ?? path.join(here, "../src/nheww/web/static"));
 
+const TARGET = ["es2022", "safari16.4", "chrome111", "firefox114"];
+// "none" when the service worker itself is broken: see docs/DESIGN.md, "The app on a device".
+const WORKER = process.env.WORKER ?? "sw";
+const ICONS = ["icon-192", "icon-512", "maskable-192", "maskable-512", "iphone-180"]; // `make icons`
+
 await rm(out, { recursive: true, force: true });
 const { metafile } = await build({
   absWorkingDir: here,
-  entryPoints: { app: "src/main.tsx", icon: "../assets/logo/nheww-mark.svg" },
+  entryPoints: {
+    app: "src/main.tsx",
+    icon: "../assets/logo/nheww-mark.svg",
+    ...Object.fromEntries(ICONS.map((name) => [name, `icons/${name}.png`])),
+  },
   outdir: out,
   entryNames: "assets/[name]-[hash]",
   assetNames: "assets/[name]-[hash]",
@@ -19,8 +30,8 @@ const { metafile } = await build({
   bundle: true,
   minify: true,
   format: "esm",
-  target: ["es2022", "safari16.4", "chrome111", "firefox114"],
-  loader: { ".woff2": "file", ".svg": "copy" },
+  target: TARGET,
+  loader: { ".woff2": "file", ".svg": "copy", ".png": "copy" },
   metafile: true,
   logLevel: "warning",
 });
@@ -28,14 +39,45 @@ const { metafile } = await build({
 const built = Object.keys(metafile.outputs).map(
   (file) => "/" + path.relative(out, path.resolve(here, file)).split(path.sep).join("/"),
 );
-const page = await readFile(path.join(here, "index.html"), "utf8");
+/** The text of a file of web/, with the addresses of the files it asks for as %name.extension%. */
+async function filled(file) {
+  const asked = [];
+  const text = (await readFile(path.join(here, file), "utf8")).replace(
+    /%([\w-]+)\.(\w+)%/g,
+    (_, name, extension) => {
+      const found = built.filter(
+        (f) => f.replace(/-[A-Z0-9]{8}\.\w+$/, "") === `/assets/${name}` && f.endsWith(`.${extension}`),
+      );
+      if (found.length !== 1) throw new Error(`${file} asks for ${name}.${extension}: ${found}`);
+      asked.push(found[0]);
+      return found[0];
+    },
+  );
+  return { text, asked };
+}
+
+const page = await filled("index.html");
 await mkdir(out, { recursive: true });
-await writeFile(
-  path.join(out, "index.html"),
-  page.replace(/%(\w+)\.(\w+)%/g, (_, name, extension) => {
-    const found = built.filter((f) => f.startsWith(`/assets/${name}-`) && f.endsWith(`.${extension}`));
-    if (found.length !== 1) throw new Error(`index.html asks for ${name}.${extension}: ${found}`);
-    return found[0];
-  }),
-);
-console.log(`${built.length + 1} files in ${out}`);
+await writeFile(path.join(out, "index.html"), page.text);
+await writeFile(path.join(out, "manifest.webmanifest"), (await filled("manifest.json")).text);
+
+// The service worker keeps the page and the files it asks for (the icon of the Home Screen is the
+// system's to keep). Its version changes when they do, or when it does.
+const worker = await build({
+  absWorkingDir: here,
+  entryPoints: [`worker/${WORKER}.ts`],
+  bundle: true,
+  minify: true,
+  format: "iife",
+  target: TARGET,
+  define: {
+    VERSION: JSON.stringify("%version%-%served%"),
+    FILES: JSON.stringify(page.asked.filter((file) => !file.endsWith(".png"))),
+  },
+  write: false,
+  logLevel: "warning",
+});
+const code = worker.outputFiles[0].text;
+const version = createHash("sha256").update(code).update(page.text).digest("hex").slice(0, 12);
+await writeFile(path.join(out, "sw.js"), code.replace("%version%", version));
+console.log(`${built.length + 3} files in ${out}`);

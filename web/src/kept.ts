@@ -1,6 +1,13 @@
-// What this browser keeps for a person between visits: the messages that were not sent yet, the
-// one being written, and how far they have read. A browser may refuse to keep anything; then it
-// lasts as long as the page.
+// What this device keeps of the casa between visits: the last messages, the ones that were not sent
+// yet, the one being written, and how far the person has read. All of it is in one database of the
+// browser (IndexedDB), belongs to one login, and goes with it: `forget`. A browser may refuse to
+// keep anything; then it lasts as long as the page.
+//
+// It takes files as they are (a Blob), so:
+// - Pictures, documents and audio that wait to be sent (#12, #13) go in `Waiting`, with their message.
+// - The copies of the casa's records (#18) get a store of their own in STORES, with VERSION one higher.
+// Nothing else is needed for them to go when the person logs out: `forget` empties every store.
+import type { Person, Piece } from "./api-types";
 
 export interface Waiting {
   key: string;
@@ -9,79 +16,278 @@ export interface Waiting {
   reply_to?: number; // the place of the message it replies to
 }
 
+/** The conversa as it was when the device was last connected. */
+export interface Last extends Piece {
+  people: Person[];
+}
+
+/** Whose all of this is. `login` is another one each time somebody logs in. */
+interface Owner {
+  person: Person;
+  login: string;
+}
+
+// To change this, add: a device may go back to an earlier version of the app, which then finds what
+// a later one left (`open`).
+const VERSION = 1;
+const STORES: Record<string, IDBObjectStoreParameters> = {
+  kept: {}, // "owner", "last", "draft", "reply", "read" and "installRefused"
+  waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
+};
+
+// --- the database -------------------------------------------------------------------------------
+
+let connection: Promise<IDBDatabase> | undefined;
+
+function open(version?: number): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const asked = indexedDB.open("nheww", version);
+    asked.onupgradeneeded = () => {
+      for (const [name, how] of Object.entries(STORES)) {
+        if (!asked.result.objectStoreNames.contains(name)) asked.result.createObjectStore(name, how);
+      }
+    };
+    asked.onsuccess = () => {
+      const database = asked.result;
+      database.onclose = () => (connection = undefined);
+      database.onversionchange = () => {
+        database.close(); // a tab with a newer app is waiting to add to it
+        connection = undefined;
+      };
+      resolve(database);
+    };
+    asked.onerror = () => reject(asked.error);
+  });
+}
+
+async function connect(): Promise<IDBDatabase> {
+  connection ??= open(VERSION).catch((problem: DOMException) => {
+    if (problem.name === "VersionError") return open(); // made by a later version of the app
+    throw problem;
+  });
+  try {
+    return await connection;
+  } catch (problem) {
+    connection = undefined;
+    throw problem;
+  }
+}
+
+/** Do `work` whole or not at all. What it gives to `result` is the answer. */
+async function transaction<T>(
+  work: (stores: IDBTransaction, result: (value: T) => void) => void,
+  names = (_: IDBDatabase) => Object.keys(STORES),
+): Promise<T | undefined> {
+  const begin = async () => {
+    const database = await connect();
+    return database.transaction(names(database), "readwrite");
+  };
+  const stores = await begin().catch(() => {
+    connection = undefined; // an iPhone may have closed it while the app was away
+    return begin();
+  });
+  return new Promise((resolve, reject) => {
+    let value: T | undefined;
+    stores.oncomplete = () => resolve(value);
+    stores.onabort = () => reject(stores.error);
+    work(stores, (found) => (value = found));
+  });
+}
+
+/** Every store there is, also one that a later version of the app made. */
+const all = (database: IDBDatabase) => [...database.objectStoreNames];
+
+function empty(stores: IDBTransaction) {
+  for (const name of stores.objectStoreNames) stores.objectStore(name).clear();
+}
+
+let writes: Promise<unknown> = Promise.resolve();
+
+/** When everything written so far is in the database. */
+export const written = () => writes;
+
+// --- between tabs ---------------------------------------------------------------------------------
+
+type Told = { read: number; login: string } | "forgotten";
+
+const tabs = new BroadcastChannel("nheww");
+let current: Kept | undefined;
+let forgotten = () => {};
+
+tabs.onmessage = ({ data }: MessageEvent<Told>) => {
+  if (data === "forgotten") forgotten();
+  else current?.readElsewhere(data.login, data.read);
+};
+
+/** Another tab of this browser logged out. */
+export function whenForgotten(then: () => void) {
+  forgotten = then;
+}
+
+/** Remove everything. Whoever is still writing as the one who was logged in writes nothing. */
+export async function forget() {
+  let had: boolean | undefined;
+  try {
+    had = await transaction<boolean>(
+      (stores, result) => {
+        const owner = stores.objectStore("kept").get("owner");
+        owner.onsuccess = () => {
+          result(owner.result !== undefined);
+          empty(stores);
+        };
+      },
+      all,
+    );
+  } catch {
+    indexedDB.deleteDatabase("nheww");
+  }
+  current = undefined;
+  if (had) tabs.postMessage("forgotten" satisfies Told);
+}
+
+// --- what is kept ---------------------------------------------------------------------------------
+
 export class Kept {
-  private readonly prefix: string;
+  /** Not sent yet when this was opened, in the order they were written. */
+  waiting: Waiting[] = [];
+  last: Last | null = null;
+  private noInstall = false;
+  private answered: number | null = null;
+  private text = "";
+  private place: number | null = null;
 
-  constructor(person: number) {
-    this.prefix = `nheww:${person}:`;
+  private constructor(private readonly owner: Owner) {
+    current = this;
   }
 
-  /** In the order they were written. Each has an entry of its own: two tabs of the same browser
-   * cannot erase each other's. */
-  waiting(): Waiting[] {
-    const start = `${this.prefix}waiting:`;
+  /** What there is for a person who is logged in. Anything of someone else's goes. */
+  static async open(person: Person): Promise<Kept> {
+    const kept = new Kept({ person, login: crypto.randomUUID() });
     try {
-      return Object.keys(localStorage)
-        .filter((name) => name.startsWith(start))
-        .map((name) => ({
-          key: name.slice(start.length),
-          ...(JSON.parse(localStorage.getItem(name)!) as Omit<Waiting, "key">),
-        }))
-        .sort((a, b) => a.at - b.at);
+      await transaction((stores) => {
+        const values = stores.objectStore("kept");
+        const found = values.get("owner");
+        found.onsuccess = () => {
+          const owner = found.result as Owner | undefined;
+          if (owner?.person.id === person.id) {
+            kept.owner.login = owner.login;
+            kept.load(stores);
+          } else {
+            empty(stores);
+          }
+          values.put(kept.owner, "owner");
+        };
+      }, all);
     } catch {
-      return [];
+      // Nothing is kept.
     }
+    return kept;
   }
 
-  wait({ key, ...message }: Waiting) {
-    this.set(`waiting:${key}`, JSON.stringify(message));
-  }
-
-  sent(key: string) {
-    this.set(`waiting:${key}`, "");
-  }
-
-  get draft(): string {
-    return this.get("draft") ?? "";
-  }
-
-  set draft(text: string) {
-    this.set("draft", text);
-  }
-
-  /** The place of the message that the one being written replies to. */
-  get reply(): number | null {
-    return Number(this.get("reply")) || null;
-  }
-
-  set reply(place: number | null) {
-    this.set("reply", place === null ? "" : String(place));
-  }
-
-  /** The place of the last message that was read; null on a device that never showed any. */
-  get read(): number | null {
-    const place = this.get("read");
-    return place === null ? null : Number(place);
-  }
-
-  set read(place: number) {
-    this.set("read", String(place));
-  }
-
-  private get(name: string): string | null {
+  /** What there is for whoever was logged in the last time, without asking the program. */
+  static async lastOpen(): Promise<{ person: Person; kept: Kept } | null> {
     try {
-      return localStorage.getItem(this.prefix + name);
+      const owner = await transaction<Owner | undefined>((stores, result) => {
+        const found = stores.objectStore("kept").get("owner");
+        found.onsuccess = () => result(found.result as Owner | undefined);
+      });
+      return owner ? { person: owner.person, kept: await Kept.open(owner.person) } : null;
     } catch {
       return null;
     }
   }
 
-  private set(name: string, value: string) {
-    try {
-      if (value) localStorage.setItem(this.prefix + name, value);
-      else localStorage.removeItem(this.prefix + name);
-    } catch {
-      // Full, or not allowed.
-    }
+  private load(stores: IDBTransaction) {
+    const get = (name: string, then: (value: never) => void) => {
+      const asked = stores.objectStore("kept").get(name);
+      asked.onsuccess = () => asked.result !== undefined && then(asked.result as never);
+    };
+    get("last", (last) => (this.last = last));
+    get("draft", (draft) => (this.text = draft));
+    get("reply", (reply) => (this.answered = reply));
+    get("read", (read) => (this.place = read));
+    get("installRefused", (refused) => (this.noInstall = refused));
+    const waiting = stores.objectStore("waiting").getAll();
+    waiting.onsuccess = () => {
+      this.waiting = (waiting.result as Waiting[]).sort((a, b) => a.at - b.at);
+    };
+  }
+
+  private write(work: (stores: IDBTransaction) => void) {
+    writes = transaction((stores) => {
+      const owner = stores.objectStore("kept").get("owner");
+      owner.onsuccess = () => {
+        if ((owner.result as Owner | undefined)?.login === this.owner.login) work(stores);
+      };
+    }).catch(() => {}); // full, or not allowed
+  }
+
+  private put(name: string, value: unknown) {
+    this.write((stores) => stores.objectStore("kept").put(value, name));
+  }
+
+  wait(message: Waiting) {
+    this.write((stores) => stores.objectStore("waiting").put(message));
+  }
+
+  sent(key: string) {
+    this.write((stores) => stores.objectStore("waiting").delete(key));
+  }
+
+  keepLast(last: Last) {
+    this.put("last", last);
+  }
+
+  get draft(): string {
+    return this.text;
+  }
+
+  set draft(text: string) {
+    this.text = text;
+    this.put("draft", text);
+  }
+
+  /** The place of the message that the one being written replies to. */
+  get reply(): number | null {
+    return this.answered;
+  }
+
+  set reply(place: number | null) {
+    this.answered = place;
+    this.put("reply", place);
+  }
+
+  /** The person was told how to install the app, and said "not now". */
+  get installRefused(): boolean {
+    return this.noInstall;
+  }
+
+  set installRefused(refused: boolean) {
+    this.noInstall = refused;
+    this.put("installRefused", refused);
+  }
+
+  /** The place of the last message that was read; null on a device that never showed any. */
+  get read(): number | null {
+    return this.place;
+  }
+
+  set read(place: number) {
+    this.place = place;
+    this.put("read", place);
+    tabs.postMessage({ read: place, login: this.owner.login } satisfies Told);
+  }
+
+  readElsewhere(login: string, place: number) {
+    if (login === this.owner.login) this.place = Math.max(place, this.place ?? 0);
+  }
+
+  /** How many messages wait to be sent, also from other tabs. */
+  async countWaiting(): Promise<number> {
+    const count = await transaction<number>((stores, result) => {
+      const asked = stores.objectStore("waiting").count();
+      asked.onsuccess = () => result(asked.result);
+    }).catch(() => 0);
+    return count ?? 0;
   }
 }

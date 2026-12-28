@@ -48,8 +48,8 @@ How it is built and why: [docs/DESIGN.md](docs/DESIGN.md).
 The conversa works like the chats you know: your messages on the right, everyone else's on the left,
 and new ones appear by themselves. On a computer Enter sends and Shift+Enter breaks the line; on a
 phone the button sends. Without a connection you can go on writing: a message with a small clock is
-waiting, and goes by itself when the connection is back, also if you closed the page meanwhile and
-open it again. "Mensagens não lidas" marks where you stopped reading on that device.
+waiting, and goes by itself when the connection is back, also if you closed the app meanwhile: open
+it again. Without internet the app opens with the last messages and says "Sem conexão". "Mensagens não lidas" marks where you stopped reading on that device.
 
 To reply to one message, slide it to the right, or on a computer press the arrow that appears beside
 it. With the keyboard, Shift+Tab from the text field reaches the arrow of the last message, and the
@@ -168,6 +168,26 @@ does not know is copied from the moment you sent the message.
 Categories are created as you go and can be renamed by asking. Voice notes can be up to
 2 minutes.
 
+## Install the app
+
+nheww is a web page that installs like an app: its icon on the Home Screen, no browser bars, and it
+opens without internet. Open nheww's address on the phone, log in, and:
+
+- **Android** (Chrome): tap "Instalar" in the message above the conversa, or "Instalar app" in the
+  browser's menu.
+- **iPhone** (Safari; other browsers and links opened inside other apps do not show these steps):
+  1. Tap Compartilhar. If it is not in sight, tap ••• first.
+  2. Choose "Adicionar à Tela de Início".
+  3. If "Abrir como App da Web" shows, leave it on. Tap "Adicionar".
+  4. Open nheww from the new icon and log in again: the app does not share Safari's login.
+
+The app says this too, until "Agora não"; afterwards it is under your name, at the top of the
+conversa. New versions arrive by themselves, and never while you are writing.
+
+What a device keeps (the last messages, and what was not sent) is removed when you log out of it,
+when it is disconnected, and when your password is reset. If it is offline at that moment, it is
+removed when it next connects. If some messages were not sent yet, logging out says so first.
+
 ## Run it on your computer
 
 You need [uv](https://docs.astral.sh/uv/) and [Node](https://nodejs.org) 26.
@@ -189,7 +209,7 @@ the terminal and the login page say their password. Ctrl+C stops it.
 - **Only this computer reaches it**, and no setting turns it on: it is a command of its own,
   `nheww dev`. If you also deploy from here, `.env` can be a link to `.env.prod`
   (`ln -s .env.prod .env`): dev mode does not use the server's address.
-- **What it cannot show you** is nheww on a phone: installing the app, notifications and the
+- **What it cannot show you** is nheww on a phone: installing the app, opening it without internet, notifications and the
   microphone need HTTPS there, so try those on a real phone after deploying. HTTPS itself and
   backups are not part of it either.
 
@@ -415,9 +435,12 @@ src/nheww/
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
 Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
+  worker/        the service worker: opens the app without internet
+  src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server
 tests/           unit tests, database tests, a conversa that records, and a fake DeepSeek;
-                 test_login.py is over HTTP and test_browser.py in a browser (phones.py)
+                 test_login.py is over HTTP, test_browser.py and test_installed.py in a browser
+                 (phones.py)
   examples/      conversas for the real model, with what should come of each (`make examples`)
 ```

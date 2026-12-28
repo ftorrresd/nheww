@@ -3,7 +3,7 @@
 PROD := docker compose --env-file .env.prod -f compose.prod.yaml
 
 .DEFAULT_GOAL := help
-.PHONY: help dev dev-clear dev-sql web types browser prod-login test test-docker examples lint fmt \
+.PHONY: help dev dev-clear dev-sql web icons types browser prod-login test test-docker examples lint fmt \
         deploy prod-status prod-logs prod-stop prod-sql backup backup-pull need-server
 
 help: ## Show this list
@@ -26,6 +26,12 @@ web: web/node_modules/.package-lock.json ## Build the web app into the files nhe
 
 web/node_modules/.package-lock.json: web/package-lock.json
 	cd web && npm ci --no-audit --no-fund
+
+icons: ## Draw the app's icons again from assets/logo (needs rsvg-convert)
+	cd web/icons && for size in 192 512; do \
+	  rsvg-convert -w $$size ../../assets/logo/nheww-mark.svg -o icon-$$size.png && \
+	  rsvg-convert -w $$size ../../assets/logo/nheww-avatar.svg -o maskable-$$size.png || exit 1; done
+	rsvg-convert -w 180 assets/logo/nheww-avatar.svg -o web/icons/iphone-180.png
 
 types: ## Write the web app's types again from src/nheww/web/wire.py
 	uv run python scripts/api_types.py
