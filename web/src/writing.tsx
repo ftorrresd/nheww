@@ -1,5 +1,7 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { RefObject } from "preact";
+import { useLayoutEffect, useState } from "preact/hooks";
 import type { Chat } from "./chat";
+import { brief } from "./quote";
 
 const LONGEST = 10_000; // LONGEST_MESSAGE in web/wire.py
 
@@ -7,11 +9,17 @@ const LONGEST = 10_000; // LONGEST_MESSAGE in web/wire.py
  * and the button sends. */
 const hasMouse = matchMedia("(hover: hover) and (pointer: fine)");
 
+interface Props {
+  chat: Chat;
+  field: RefObject<HTMLTextAreaElement | null>;
+  onWrite: () => void;
+}
+
 /** The text bar. */
-export function Writing({ chat, onWrite }: { chat: Chat; onWrite: () => void }) {
+export function Writing({ chat, field, onWrite }: Props) {
   const [text, setText] = useState(chat.kept.draft);
   const [error, setError] = useState("");
-  const field = useRef<HTMLTextAreaElement>(null);
+  const quoted = chat.reply === null ? null : brief(chat, chat.reply);
   const ready = text.trim() !== "";
 
   function put(next: string) {
@@ -49,7 +57,13 @@ export function Writing({ chat, onWrite }: { chat: Chat; onWrite: () => void }) 
     chat.write(new TextDecoder().decode(new TextEncoder().encode(text.trim())));
   }
 
+  function dropReply() {
+    chat.answer(null);
+    field.current!.focus();
+  }
+
   function key(event: KeyboardEvent) {
+    if (event.key === "Escape" && !event.isComposing && quoted) dropReply();
     // While an accent or a word is being composed, Enter belongs to that.
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || !hasMouse.matches) return;
     send(event);
@@ -62,17 +76,31 @@ export function Writing({ chat, onWrite }: { chat: Chat; onWrite: () => void }) 
           {error}
         </p>
       )}
-      <textarea
-        ref={field}
-        rows={1}
-        aria-label="Mensagem"
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? "writing-error" : undefined}
-        placeholder="Mensagem"
-        value={text}
-        onInput={(event) => put(event.currentTarget.value)}
-        onKeyDown={key}
-      />
+      <div class="box">
+        {quoted && (
+          <div class="replying" role="group" aria-label="Respondendo a">
+            <p id="replying">
+              <strong>{quoted.name}</strong> <span>{quoted.text}</span>
+            </p>
+            <button type="button" aria-label="Não responder a esta mensagem" onClick={dropReply}>
+              <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16">
+                <path d="M4 4l12 12M16 4L4 16" />
+              </svg>
+            </button>
+          </div>
+        )}
+        <textarea
+          ref={field}
+          rows={1}
+          aria-label="Mensagem"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "writing-error" : quoted ? "replying" : undefined}
+          placeholder="Mensagem"
+          value={text}
+          onInput={(event) => put(event.currentTarget.value)}
+          onKeyDown={key}
+        />
+      </div>
       {ready && (
         // Pressing it leaves the focus, and so the keyboard, where they are.
         <button type="submit" aria-label="Enviar" onMouseDown={(event) => event.preventDefault()}>

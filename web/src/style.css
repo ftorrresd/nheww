@@ -19,6 +19,10 @@
   --name: #1f5fa8;
   --soft: #55606b;
   --send: #0b6e4f;
+  /* A quote, on any bubble, the line beside it, and the message one went to */
+  --quote: rgb(32 38 46 / 0.07);
+  --edge: #12946a;
+  --found: #ffe9a8;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -37,6 +41,9 @@
     --name: #8fbef5;
     --soft: #b4bdc6;
     --send: #12805c;
+    --quote: rgb(0 0 0 / 0.22);
+    --edge: #35d49a;
+    --found: #54450f;
   }
 }
 
@@ -344,8 +351,21 @@ section button.main {
 }
 
 .message {
+  position: relative;
   display: flex;
+  align-items: center;
   padding-top: 3px;
+  /* Up and down is the browser's to scroll; sideways is for gestures.ts */
+  touch-action: pan-y pinch-zoom;
+}
+[data-zoomed] .message {
+  touch-action: auto;
+}
+.message:focus {
+  outline: none;
+}
+.message:focus-visible .bubble {
+  outline: 2px solid var(--focus);
 }
 .message.first {
   padding-top: 8px;
@@ -359,6 +379,9 @@ section button.main {
   border-radius: 14px;
   line-height: 1.35;
   background: var(--paper);
+  transition:
+    transform 0.18s ease,
+    background-color 0.3s ease;
 }
 .first .bubble {
   border-top-left-radius: 4px;
@@ -368,6 +391,83 @@ section button.main {
 }
 .mine.first .bubble {
   border-radius: 14px 4px 14px 14px;
+}
+.message.found .bubble {
+  background: var(--found);
+}
+[data-sliding] .bubble {
+  transform: translateX(calc(var(--slid) * 1px));
+  transition: none;
+}
+
+/* It takes no height of its own, so that the bubbles stay close together. */
+.reply {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -12px 0;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  opacity: 0;
+  pointer-events: none;
+}
+.mine .reply {
+  order: -1;
+}
+.reply svg {
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 50%;
+  background: var(--paper);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (hover: hover) {
+  .message:hover .reply {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.reply:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+[data-sliding] .reply {
+  position: absolute;
+  left: 0;
+  opacity: calc(var(--slid) / 56);
+}
+
+.quote {
+  display: block;
+  width: calc(100% + 4px);
+  min-height: 44px;
+  margin: 2px 0 4px -4px;
+  padding: 5px 10px;
+  border-left: 3px solid var(--edge);
+  border-radius: 6px;
+  background: var(--quote);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+}
+.quote b {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+}
+.quote .said {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .bubble strong {
   display: block;
@@ -440,26 +540,62 @@ section button.main {
 .writing .error {
   width: 100%;
 }
-.writing textarea {
+.lost {
+  padding: 8px var(--side) 0;
+}
+.writing .box {
   flex: 1 1 0;
   min-width: 0;
+  border-radius: 24px;
+  background: var(--paper);
+}
+.writing .box:has(textarea:focus-visible) {
+  outline: 2px solid var(--focus);
+}
+.replying {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  margin: 6px 6px 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--edge);
+  border-radius: 18px 18px 6px 6px;
+  background: var(--wall);
+  font-size: 15px;
+}
+.replying p {
+  padding: 6px 0;
+}
+.replying :is(strong, span) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.replying strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+.writing textarea {
+  display: block;
+  width: 100%;
   min-height: 48px;
   max-height: min(40vh, 170px);
   padding: 12px 18px;
   border: 0;
   border-radius: 24px;
-  background: var(--paper);
+  background: none;
   line-height: 24px;
   resize: none;
 }
 .writing textarea:focus-visible {
-  outline-offset: 0;
+  outline: none;
 }
 .writing textarea::placeholder {
   color: var(--soft);
   opacity: 1;
 }
-.writing button {
+.writing button[type="submit"] {
   display: grid;
   place-items: center;
   width: 48px;
@@ -469,8 +605,22 @@ section button.main {
   background: var(--send);
   color: #ffffff;
 }
-.writing button svg {
+.writing button[type="submit"] svg {
   fill: currentColor;
+}
+.replying button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: none;
+}
+.replying svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
 }
 
 /* Read by a screen reader only */

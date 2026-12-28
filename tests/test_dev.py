@@ -150,15 +150,13 @@ def nheww(tmp_path, monkeypatch, capsys):
 @pytest.mark.parametrize(
     "setting",
     [
-        {"NHEWW_ADDRESS": "example.duckdns.org"},
         {"NHEWW_HOST": "0.0.0.0"},
         {"NHEWW_HOST": "::"},
         {"NHEWW_HOST": "192.0.2.7"},
-        {"NHEWW_TRUSTED_PROXIES": "172.20.0.0/24"},
     ],
     ids=str,
 )
-def test_dev_mode_refuses_any_address_but_localhost(nheww, setting, tmp_path):
+def test_dev_mode_refuses_to_listen_anywhere_but_on_this_computer(nheww, setting, tmp_path):
     code, _ = nheww("dev", **setting)
     [name] = setting
     assert str(code).startswith("Cannot start in dev mode: ") and name in str(code)

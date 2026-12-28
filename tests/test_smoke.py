@@ -349,7 +349,7 @@ def test_the_password_is_asked_for_twice_in_a_terminal_and_can_be_given_up(tmp_p
     assert code == 0 and "Created the login Ana." in shown and "girassol" not in shown
 
 
-async def test_dev_mode_starts_with_nothing_configured_and_leaves_every_other_database_alone(deepseek, tmp_path):
+async def test_dev_mode_starts_with_the_settings_of_the_server_and_leaves_every_other_database_alone(deepseek, tmp_path):
     # The database of the program as it was, which the settings name, and a dev database from an
     # earlier version, with a person of its own.
     real = tmp_path / "data" / "nheww.db"
@@ -363,6 +363,9 @@ async def test_dev_mode_starts_with_nothing_configured_and_leaves_every_other_da
         await database.initialize(migrations=earlier)
         await database.close()
     before = real.read_bytes()
+    # One settings file for both: the server's, with .env a link to it. Its address is not dev mode's.
+    (tmp_path / ".env.prod").write_text("SERVER=root@192.0.2.7\nNHEWW_ADDRESS=example.duckdns.org\nNHEWW_TRUSTED_PROXIES=127.0.0.1\n")
+    (tmp_path / ".env").symlink_to(".env.prod")
     env = environment(deepseek, real, DEEPSEEK_API_KEY="", NHEWW_BACKUP="true", NHEWW_BACKUP_DIR=str(tmp_path / "copies"))
 
     async def start() -> tuple[asyncio.subprocess.Process, str, str]:
@@ -413,7 +416,7 @@ async def test_dev_mode_starts_with_nothing_configured_and_leaves_every_other_da
 
     assert real.read_bytes() == before
     left = {str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*") if path.is_file()}
-    assert left == {"earlier/0001_first_schema.sql", "data/nheww.db", "data/dev/nheww-dev.db", "data/dev/nheww-dev.db.lock"}
+    assert left == {".env", ".env.prod", "earlier/0001_first_schema.sql", "data/nheww.db", "data/dev/nheww-dev.db", "data/dev/nheww-dev.db.lock"}
 
 
 async def test_the_terminal_chat_is_gone(deepseek, tmp_path):

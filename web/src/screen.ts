@@ -13,6 +13,9 @@ export function useVisibleScreen(element: RefObject<HTMLElement | null>) {
       const covered = visible.scale < 1.01 && innerHeight - visible.height > 100;
       style.height = covered ? `${visible.height}px` : "";
       style.top = covered ? `${visible.offsetTop}px` : "";
+      // Zoomed in, a finger moves the page in every direction.
+      if (visible.scale > 1.01) dataset.zoomed = "";
+      else delete dataset.zoomed;
       if (covered) dataset.keyboard = "";
       else delete dataset.keyboard;
     };

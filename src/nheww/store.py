@@ -14,7 +14,7 @@ import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from contextlib import suppress
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
@@ -977,17 +977,39 @@ class Store:
         items = await self._items("m.id BETWEEN ?1 AND ?2 ORDER BY m.id", wanted[-1], wanted[0])
         return items, len(places) > len(wanted)
 
+    async def conversa_next(self, after: int, size: int) -> tuple[list[dict], bool]:
+        """The `size` items placed right after a place. -> them, and whether there are newer."""
+        items = await self._items("m.id > ?1 ORDER BY m.id LIMIT ?2", after, size + 1)
+        return items[:size], len(items) > size
+
+    async def conversa_items(self, places: Collection[int]) -> list[dict]:
+        """The items at these places."""
+        if not places:
+            return []
+        return await self._items(
+            f"m.id {_IN_LIST.format(n=1)} ORDER BY m.id", json.dumps(list(places))
+        )
+
     async def conversa_end(self) -> int:
         """The number of the latest change; 0 when nothing was ever said."""
         return self.db.value("SELECT COALESCE(max(changed), 0) FROM messages")
 
     async def _items(self, which: str, *args: Any) -> list[dict]:
-        """Items of the conversa. `which`: a condition on messages `m`, and their order."""
+        """Items of the conversa. `which`: a condition on messages `m`, and their order.
+
+        `interrupted`: between an item and the one it replies to there is something else, which is
+        anything but more of the same answer."""
         rows = self.db.rows(
             f"""
             SELECT m.id, m.changed, m.direction, m.user_id AS person_id, u.name AS person, m.kind,
                    m.text, m.standing, m.reply_to, m.transaction_id, m.done, m.attachment_id,
                    m.device_key AS key, m.created_at,
+                   EXISTS (
+                       SELECT 1 FROM messages b WHERE b.id > m.reply_to AND b.id < m.id
+                       AND NOT (b.direction = 'out' AND b.thread_id IS NOT NULL
+                                AND b.thread_id IS m.thread_id
+                                AND COALESCE(b.reply_to, m.reply_to) = m.reply_to)
+                   ) AS interrupted,
                    q.id AS question_id, q.options, q.status, q.answer, q.draft
             FROM messages m
             LEFT JOIN users u ON u.id = m.user_id
@@ -1001,7 +1023,7 @@ class Store:
             item = {
                 key: row[key]
                 for key in ("id", "changed", "direction", "person_id", "person", "kind", "text",
-                            "standing", "reply_to", "done", "key", "created_at")
+                            "standing", "reply_to", "interrupted", "done", "key", "created_at")
             }  # fmt: skip
             item["entry"] = (
                 await self.get_transaction(row["transaction_id"])
