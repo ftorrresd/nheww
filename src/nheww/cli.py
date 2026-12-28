@@ -1,10 +1,11 @@
-"""Command line: `nheww run` (the program), `nheww init` (create or upgrade the database),
-`nheww backup` (copy it now)."""
+"""Command line: `nheww run` (the program), `nheww login` (create a login, or reset its password),
+`nheww init` (create or upgrade the database), `nheww backup` (copy it now)."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import logging
 import signal
 import sys
@@ -16,7 +17,8 @@ from pydantic import ValidationError
 
 from .config import Settings
 from .db import Database, InUse, MigrationFailed, SchemaMismatch, backup_now
-from .store import Store
+from .identity import Identity, UnusablePassword
+from .store import Store, StoreError
 
 log = logging.getLogger("nheww")
 
@@ -75,6 +77,58 @@ async def _database(settings: Settings) -> tuple[Database, list[str]]:
         raise
 
 
+def _login(settings: Settings, name: str) -> None:
+    """Create a person's login, or reset its password. nheww may be running. The password is
+    asked for outside the event loop, which would keep Ctrl+C to itself."""
+    known = asyncio.run(_known(settings, name))
+    if sys.stdin.isatty():
+        if known is None:
+            print(f"Nobody is called {name} yet: this creates a new login. Ctrl+C to give up.")
+        password = getpass.getpass(f"New password for {known or name}: ")
+        if getpass.getpass("The same again: ") != password:
+            sys.exit("The two are not the same. Nothing was changed.")
+    else:
+        password = sys.stdin.readline().rstrip("\r\n")
+    asyncio.run(_set_login(settings, name, password))
+
+
+async def _known(settings: Settings, name: str) -> str | None:
+    """The person's name as it was first written, if there is such a person."""
+    db = await _shared_database(settings)
+    try:
+        found = await Store(db).login(name)
+        return found[0].name if found else None
+    finally:
+        await db.close()
+
+
+async def _set_login(settings: Settings, name: str, password: str) -> None:
+    db = await _shared_database(settings)
+    try:
+        person, created, logged_out = await Identity(Store(db)).set_login(name, password)
+    except (UnusablePassword, StoreError) as exc:
+        sys.exit(f"{exc} Nothing was changed.")
+    finally:
+        await db.close()
+    if created:
+        print(f"Created the login {person.name}.")
+    else:
+        print(f"Changed the password of {person.name}. Devices logged out: {logged_out}.")
+
+
+async def _shared_database(settings: Settings) -> Database:
+    """The database, next to a nheww that may be running on it. That one has upgraded it."""
+    try:
+        return (await _database(settings))[0]
+    except InUse:
+        db = Database(settings.database, settings.timezone)
+        await db.connect()
+        if not db.up_to_date():
+            await db.close()
+            sys.exit("The nheww that is running is another version, or is still starting.")
+        return db
+
+
 async def _run(settings: Settings) -> None:
     """Work until the process is told to stop (SIGTERM, or Ctrl+C)."""
     from .conversa import StoredConversa
@@ -82,8 +136,14 @@ async def _run(settings: Settings) -> None:
     from .files import NoFiles
     from .llm import DeepSeek
     from .scheduler import Scheduler
+    from .web.app import create_app
+    from .web.server import WebServer, listen
 
     _require(settings, "deepseek_api_key")
+    try:
+        listening = listen(settings.host, settings.port)
+    except OSError as exc:
+        sys.exit(f"Cannot start: port {settings.port} on {settings.host}: {exc.strerror}.")
     stop = asyncio.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(number, stop.set)
@@ -95,13 +155,19 @@ async def _run(settings: Settings) -> None:
         asyncio.create_task(Scheduler(settings, store, engine).run()),
     ]
     queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop
-    log.info("nheww is running")
+    web = WebServer(create_app(Identity(store), trusted_proxies=settings.trusted_proxies))
+    serving = asyncio.create_task(web.serve(listening))
+    serving.add_done_callback(lambda _: stop.set())  # without it nobody can reach nheww
+    log.info("nheww is running on http://localhost:%d", listening.getsockname()[1])
     try:
         await stop.wait()
         log.info("stopping")
-        await asyncio.wait({queue}, timeout=STOP_GRACE)
+        web.stop()
+        await asyncio.wait({queue, serving}, timeout=STOP_GRACE)
+        if serving.done():
+            serving.result()  # raises what made it stop by itself, if anything did
     finally:
-        await _stop([*background, queue])
+        await _stop([*background, queue, serving])
         await llm.close()
         await db.close()
 
@@ -112,6 +178,10 @@ def main() -> None:
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("run", help="run nheww (default)")
+    login = commands.add_parser(
+        "login", help="create a person's login, or reset its password (asks for the password)"
+    )
+    login.add_argument("name", help="the person's name, which is what they log in with")
     commands.add_parser("init", help="create the database, or upgrade it, and exit")
     commands.add_parser("backup", help="copy the database into the backup folder now and exit")
     args = parser.parse_args()
@@ -132,10 +202,14 @@ def main() -> None:
     try:
         if args.command == "init":
             asyncio.run(_init(settings))
+        elif args.command == "login":
+            _login(settings, args.name)
         elif args.command == "backup":
             asyncio.run(_backup(settings))
         else:
             asyncio.run(_run(settings))
+    except KeyboardInterrupt:
+        sys.exit(130)
     except (SchemaMismatch, MigrationFailed, InUse) as exc:
         # Nothing was changed. The operator decides what happens to the database.
         sys.exit(f"Cannot start: {exc}")

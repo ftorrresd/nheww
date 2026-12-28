@@ -1,0 +1,280 @@
+/* Colours by what they are for. Text on its ground is at least 4.5:1 in both modes; the green of
+   the coin is for marks only, never for text. */
+:root {
+  color-scheme: light dark;
+  --ground: #ffffff;
+  --ink: #20262e;
+  --quiet: #5e6873;
+  --field: #eef1f3;
+  --line: #dce1e5;
+  --focus: #0b6e4f;
+  --danger: #a83a14;
+  --done: #0b6e4f;
+  --coin: #35d49a;
+  --disc: #20262e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #14181d;
+    --ink: #f1f3f5;
+    --quiet: #a5afb9;
+    --field: #252c34;
+    --line: #333c46;
+    --focus: #35d49a;
+    --danger: #ff9b78;
+    --done: #35d49a;
+    --disc: #39424e;
+  }
+}
+
+@font-face {
+  font-family: Figtree;
+  src: url("../fonts/figtree.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: swap;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 17px/1.4 Figtree, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: 100%;
+  overflow-wrap: anywhere;
+}
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+h1 {
+  font-size: 34px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+h2 {
+  font-size: 22px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+h1:focus,
+h2:focus {
+  outline: none; /* put there by the program, to be read; it cannot be reached with Tab */
+}
+:is(a, button, input):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+a {
+  color: inherit;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  min-height: 48px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button.main {
+  padding: 0 24px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--ground);
+}
+button.main[aria-disabled="true"] {
+  background: var(--quiet);
+}
+button.danger {
+  padding: 0;
+  color: var(--danger);
+}
+.note {
+  font-size: 15px;
+  color: var(--quiet);
+}
+.error {
+  font-size: 15px;
+  color: var(--danger);
+}
+.done:not(:empty) {
+  font-size: 15px;
+  color: var(--done);
+}
+
+.page {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(10px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom));
+}
+form {
+  display: grid;
+  gap: 16px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+}
+.field label {
+  font-size: 15px;
+  font-weight: 600;
+}
+.field input {
+  width: 100%;
+  height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field);
+}
+.field input[aria-invalid] {
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--focus);
+}
+
+/* Logging in */
+.login {
+  max-width: 380px;
+  padding-top: min(18vh, 160px);
+}
+.logo {
+  display: block;
+  width: 190px;
+  margin-bottom: 40px;
+  fill: none;
+}
+.logo .disc {
+  fill: var(--disc);
+}
+.logo .arch {
+  stroke: #f7f7f2;
+  stroke-width: 64;
+}
+.logo .coin {
+  fill: var(--coin);
+}
+.logo .name {
+  stroke: var(--ink);
+  stroke-width: 19;
+  stroke-miterlimit: 6;
+}
+.login button.main {
+  margin-top: 8px;
+}
+
+/* The account */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-bottom: 6px;
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.back svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+section {
+  margin-top: 28px;
+}
+section h2 + .note {
+  margin-top: 4px;
+}
+section ul {
+  margin: 8px 0;
+  list-style: none;
+}
+section li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+section li strong,
+section li .note {
+  display: block;
+}
+section li strong {
+  font-weight: 600;
+}
+section form {
+  margin-top: 14px;
+}
+section button.main {
+  justify-self: start;
+}
+
+/* The conversa: a header, and the place for the messages, which scrolls */
+.conversa {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 720px;
+  margin: 0 auto;
+}
+.conversa header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: calc(10px + env(safe-area-inset-top)) 20px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.conversa h1 {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+.conversa header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+.conversa main {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+}
+.conversa .empty {
+  margin-top: 30vh;
+  text-align: center;
+  color: var(--quiet);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

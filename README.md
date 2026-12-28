@@ -7,8 +7,7 @@ money. It talks in Brazilian Portuguese.
 
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
-> is tested, but **nobody can write to it yet**: the way in comes with
-> [#7](https://github.com/ftorrresd/nheww/issues/7) and
+> is tested, and people can log in to the app, but **nobody can write to it yet**: that comes with
 > [#8](https://github.com/ftorrresd/nheww/issues/8). What follows about using it describes what the
 > assistant does with a message.
 
@@ -159,11 +158,13 @@ Categories are created as you go and can be renamed by asking. Voice notes can b
 
 ## Try it on your machine
 
-You need Docker. For `make test` and `make lint` you also need [uv](https://docs.astral.sh/uv/).
+You need [uv](https://docs.astral.sh/uv/) and [Node](https://nodejs.org) 26, or only Docker for
+`make up` and `make test-docker`.
 
 ```sh
-make test          # runs the test suite (no keys needed; each test makes its own database)
-make test-docker   # the same, entirely inside Docker
+make test          # every test, over HTTP and in a real browser, which it downloads the first time
+                   # (no keys needed; each test makes its own database)
+make test-docker   # the same without the browser tests, entirely inside Docker
 ```
 
 How well nheww follows its instructions is tried apart from the tests, on the real model, with about
@@ -183,14 +184,22 @@ To run it you need a DeepSeek API key (<https://platform.deepseek.com>):
 
 ```sh
 cp .env.example .env      # put DEEPSEEK_API_KEY in it
+make login NAME=Ana   # create a login: it asks for the password
+make run              # build the app and run it: http://localhost:8000. Ctrl+C stops it
+```
+
+Or in Docker, on the same address and database:
+
+```sh
 make up        # start nheww; its database is data/nheww.db
 make logs
 make sql       # a SQL prompt on that database
 make down
 ```
 
-It starts, does its daily chores (the backup, giving up questions nobody answered) and stops
-cleanly, but there is no way to write to it yet.
+Open it as `http://localhost:8000`, in Chrome or Edge: a browser keeps a login only over HTTPS or
+on `localhost`, and Safari not even there
+([#31](https://github.com/ftorrresd/nheww/issues/31)).
 
 ## The database
 
@@ -207,15 +216,31 @@ up to 5 seconds; nothing is ever read half-written.
 
 ## People
 
-A person exists because someone on the server created them; a command for it, with logins and
-devices, comes with [#7](https://github.com/ftorrresd/nheww/issues/7). In the code it is
-`Store.add_person(name)`. The name is how nheww and the others refer to that person, and two
-people cannot have the same one.
+A person exists because someone on the server created their login. Nothing on the web can:
+
+```sh
+make login NAME=Ana                      # on this machine
+make prod-login NAME=Ana SERVER=...      # on the server
+```
+
+It asks for the password, which has at least 10 characters. The same command on a login that exists
+resets its password and logs out all of that person's devices. nheww may be running meanwhile. The
+name is the login, however it is capitalized; it is also how nheww and the others refer to that
+person, and two people cannot have the same one.
+
+Each browser or phone logs in once, and stays logged in until it goes 90 days without use. Under
+your name, at the top of the conversa, you see your devices, disconnect one you lost, and change
+your password.
+
+After three wrong passwords in a row each attempt takes longer, and after ten that login is
+refused for 15 minutes, from anywhere; an address is refused after thirty. Devices already logged
+in are not affected.
 
 ## Deploy
 
 One small server runs one container, nheww, with its database in a Docker volume on the same
-machine. Nothing listens on the internet yet.
+machine. Nothing listens on the internet yet: the app has no open port until HTTPS is in front of
+it ([#16](https://github.com/ftorrresd/nheww/issues/16)).
 
 **1. Server.** Any Linux VPS with 1 GB of RAM works, and the database is on the server's own
 disk. Once, on the server:
@@ -359,6 +384,8 @@ explanations. The ones you may want to change:
 | `NHEWW_STT_PROVIDER` | `deepseek` | `openai` + the `NHEWW_STT_*` settings to use Whisper elsewhere |
 | `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hour of the backup |
 | `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file |
+| `NHEWW_HOST`, `NHEWW_PORT` | `127.0.0.1`, `8000` | where the app listens, for HTTP (Docker sets them) |
+| `NHEWW_TRUSTED_PROXIES` | none | the address or network of the proxy with HTTPS in front of nheww, whose word is taken for who the client is |
 | `NHEWW_BACKUP`, `NHEWW_BACKUP_KEEP_DAYS` | `true`, `30` | the daily copy of the database, and how many days of copies are kept |
 
 A settings file from an earlier version keeps working: settings that no longer exist are ignored
@@ -368,6 +395,9 @@ and can be deleted.
 
 ```
 src/nheww/
+  web/           the HTTP interface: guard.py (every request passes it), account.py (login,
+                 password, devices), wire.py (what is sent and received), app.py, server.py
+  identity.py    logins, passwords, devices, limits on guessing
   conversa.py    the one way nheww writes in the conversa
   files.py       where the bytes of a file someone sent are read from
   engine.py      the queue (people in parallel, each person in order) -> router -> one agent
@@ -382,6 +412,9 @@ src/nheww/
                                                      and nothing else), backups
   scheduler.py   expiry, credit          migrations/  the database schema, step by step
                  retries, backup
-tests/           unit tests, database tests, a conversa that records, and a fake DeepSeek
+web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
+scripts/         api_types.py writes the web app's types from wire.py
+tests/           unit tests, database tests, a conversa that records, and a fake DeepSeek;
+                 test_login.py is over HTTP and test_browser.py in a browser (phones.py)
   examples/      conversas for the real model, with what should come of each (`make examples`)
 ```

@@ -18,6 +18,17 @@ class User:
 
 
 @dataclass(frozen=True)
+class Device:
+    """A browser a person is logged in with."""
+
+    id: int
+    person: User
+    name: str  # "Chrome no Android"
+    logged_in_at: datetime
+    last_used_at: datetime  # to within an hour
+
+
+@dataclass(frozen=True)
 class Attachment:
     kind: AttachmentKind
     file: str  # its name in `Files`, the same whenever the bytes are the same

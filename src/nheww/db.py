@@ -361,6 +361,10 @@ class Database:
             log.info("database upgraded from version %d: %s", version, ", ".join(names))
         return names
 
+    def up_to_date(self) -> bool:
+        """Is the schema the one of this version of nheww?"""
+        return self.value("PRAGMA user_version") == len(load(FOLDER))
+
     def _check_version(self, version: int, latest: int) -> None:
         if version > latest:
             raise SchemaMismatch(

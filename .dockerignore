@@ -5,5 +5,9 @@
 !README.md
 !src
 !tests
+!web
+!assets
+web/node_modules
+src/nheww/web/static
 **/__pycache__
 **/*.pyc

@@ -13,6 +13,7 @@ import html
 import json
 import re
 import sqlite3
+import unicodedata
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
@@ -21,7 +22,7 @@ from typing import Any, NamedTuple
 
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
-from .models import Inbound, User
+from .models import Device, Inbound, User
 from .text import entry_card, normalize, to_plain
 
 # The shape of a transaction everywhere outside this module (tool results, prompts). The two
@@ -53,6 +54,17 @@ _TX_COLUMNS = (
 )
 
 
+_DEVICE_SELECT = """
+SELECT d.id, d.name, d.logged_in_at, d.last_used_at, u.id AS user_id, u.name AS person
+FROM devices d JOIN users u ON u.id = d.user_id
+"""
+
+
+def _device(row: sqlite3.Row) -> Device:
+    person = User(row["user_id"], row["person"])
+    return Device(row["id"], person, row["name"], row["logged_in_at"], row["last_used_at"])
+
+
 class StoreError(Exception):
     """A request that cannot be fulfilled; the message is written for the model, in English."""
 
@@ -65,6 +77,11 @@ def _words(text: str) -> str:
     """ "Paguei no AÇOUGUE do Zé, ltda." -> " paguei no acougue do ze ltda ": the words of a
     text, so that a name can be looked for in it as whole words."""
     return f" {' '.join(re.findall(r'[^\W_]+', normalize(text)))} "
+
+
+def _name(text: str) -> str:
+    """A person's name with single spaces, and "é" always the same bytes, however it was typed."""
+    return unicodedata.normalize("NFC", " ".join(text.split()))
 
 
 def _cents(amount: Decimal | int | float | str) -> int:
@@ -124,7 +141,7 @@ class Store:
     async def add_person(self, name: str) -> User:
         """Let a person into the casa. Raises StoreError when the name cannot be used: it is
         how people and the model tell one person from another."""
-        name = " ".join(name.split())
+        name = _name(name)
         if not any(char.isalpha() for char in name) or len(name) > 40:
             raise StoreError("A name has letters, and at most 40 characters.")
         # "ÁGATA" and "Ágata" are one name.
@@ -144,6 +161,59 @@ class Store:
 
     async def people(self) -> list[User]:
         return [User(**dict(r)) for r in self.db.rows("SELECT id, name FROM users ORDER BY id")]
+
+    # --- logins and devices (the rules are in identity.py) ---------------------------------------
+
+    async def login(self, name: str) -> tuple[User, str | None] | None:
+        """The person of that name, and their password's hash if they were given one."""
+        key = _name(name).casefold()
+        row = self.db.row("SELECT id, name, password FROM users WHERE name_key = ?1", key)
+        return (User(row["id"], row["name"]), row["password"]) if row is not None else None
+
+    async def set_password(self, user_id: int, password: str, *, log_out: bool = False) -> int:
+        """`password` is its hash. -> how many devices were logged out."""
+        with self.db.transaction():
+            self.db.run("UPDATE users SET password = ?2 WHERE id = ?1", user_id, password)
+            if not log_out:
+                return 0
+            return self.db.run("DELETE FROM devices WHERE user_id = ?1", user_id)
+
+    async def add_device(self, user_id: int, token: str, name: str, now: datetime) -> Device:
+        """`token` is its hash."""
+        self.db.run(
+            "INSERT INTO devices (user_id, token, name, logged_in_at, last_used_at)"
+            " VALUES (?1, ?2, ?3, ?4, ?4)",
+            user_id,
+            token,
+            name,
+            now,
+        )
+        device = await self.device(token)
+        assert device is not None  # noqa: S101 - it was added on the line above
+        return device
+
+    async def device(self, token: str) -> Device | None:
+        row = self.db.row(f"{_DEVICE_SELECT} WHERE d.token = ?1", token)
+        return _device(row) if row is not None else None
+
+    async def devices(self, user_id: int) -> list[Device]:
+        """A person's devices, the one used last first."""
+        rows = self.db.rows(
+            f"{_DEVICE_SELECT} WHERE d.user_id = ?1 ORDER BY d.last_used_at DESC, d.id DESC",
+            user_id,
+        )
+        return [_device(row) for row in rows]
+
+    async def device_used(self, device_id: int, now: datetime) -> None:
+        self.db.run("UPDATE devices SET last_used_at = ?2 WHERE id = ?1", device_id, now)
+
+    async def remove_device(self, user_id: int, device_id: int) -> bool:
+        """False when that person has no such device."""
+        sql = "DELETE FROM devices WHERE id = ?1 AND user_id = ?2"
+        return self.db.run(sql, device_id, user_id) > 0
+
+    async def remove_devices_unused_since(self, moment: datetime) -> None:
+        self.db.run("DELETE FROM devices WHERE last_used_at <= ?1", moment)
 
     # --- categories ------------------------------------------------------------------------------
 

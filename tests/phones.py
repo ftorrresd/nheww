@@ -1,0 +1,97 @@
+"""The real application, with a clock the test moves, and phones that talk to it over HTTP."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+
+from nheww.db import Database
+from nheww.identity import Identity
+from nheww.store import Store
+from nheww.web.app import create_app
+from nheww.web.server import WebServer, listen
+
+SITE = "https://nheww.test"
+ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36"
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1"
+PASSWORD = "girassol amarelo"  # Ana's, unless a test says otherwise
+
+
+class Casa:
+    """The program as `nheww run` puts it together. `restart` stops it and starts it again on
+    the same database file. The clock stands still unless `pass_time` moves it, and nobody
+    really waits: `waits` holds the pauses that were made."""
+
+    def __init__(self, path: Path, *, proxies: str = "", static: Path | None = None) -> None:
+        self.path, self.proxies, self.static = path, proxies, static
+        self.now = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
+        self.waits: list[float] = []
+        self.phones: list[httpx.AsyncClient] = []
+
+    async def start(self) -> None:
+        self.db = Database(self.path, "America/Sao_Paulo", clock=lambda: self.now)
+        await self.db.connect()
+        await self.db.initialize()
+        # A cheap hash: the real one is slow on purpose.
+        self.identity = Identity(Store(self.db), wait=self._wait, work=2)
+        more = {} if self.static is None else {"static": self.static}
+        self.app = create_app(self.identity, trusted_proxies=self.proxies, **more)
+
+    async def restart(self) -> None:
+        await self.db.close()
+        await self.start()
+        for phone in self.phones:
+            phone._transport.app = self.app
+
+    async def stop(self) -> None:
+        for phone in self.phones:
+            await phone.aclose()
+        await self.db.close()
+
+    async def _wait(self, seconds: float) -> None:
+        self.waits.append(seconds)
+
+    def pass_time(self, **delta: float) -> None:
+        self.now += timedelta(**delta)
+
+    def phone(self, agent: str = ANDROID, *, address: str = "203.0.113.7", **headers: str) -> httpx.AsyncClient:
+        """A browser that has never been here, on the app's own page."""
+        transport = httpx.ASGITransport(self.app, client=(address, 50000))
+        phone = httpx.AsyncClient(transport=transport, base_url=SITE, headers={"user-agent": agent, "origin": SITE, **headers})
+        self.phones.append(phone)
+        return phone
+
+    async def logged_in(self, name: str = "Ana", password: str = PASSWORD, agent: str = ANDROID, **where) -> httpx.AsyncClient:
+        phone = self.phone(agent, **where)
+        answer = await log_in(phone, name, password)
+        assert answer.status_code == 200, answer.text
+        return phone
+
+
+async def log_in(phone: httpx.AsyncClient, name: str = "Ana", password: str = PASSWORD) -> httpx.Response:
+    return await phone.post("/api/login", json={"login": name, "password": password})
+
+
+class ServedCasa(Casa):
+    """The same program on a real port of this computer, for a real browser."""
+
+    site = ""
+
+    async def start(self) -> None:
+        await super().start()
+        listening = listen("127.0.0.1", int(self.site.rpartition(":")[2] or 0))
+        self.site = f"http://localhost:{listening.getsockname()[1]}"
+        self.server = WebServer(self.app)
+        self.serving = asyncio.create_task(self.server.serve(listening))
+
+    async def restart(self) -> None:
+        await self.stop()
+        await self.start()
+
+    async def stop(self) -> None:
+        self.server.stop()
+        await self.serving
+        await super().stop()
