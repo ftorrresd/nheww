@@ -118,10 +118,10 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     if of(Nothing):
         said = [*seen.replies, *(question["text"] for question in seen.questions)]
         return found + [f"nothing should be said, but nheww wrote: {text}" for text in said]
-    # The line of a new entry is its confirmation. `replied(without=...)` by itself only says what
-    # a reply, if there is one, must not have in it.
+    # The line of a new entry is its confirmation, and of a previsto that was settled the program says
+    # so. `replied(without=...)` by itself only says what a reply, if there is one, must not have in it.
     awaited = [one for one in of(Replied) if one.figures or one.mentions or not one.without]
-    if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.new)):
+    if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.new or seen.settled)):
         found.append("there was no reply")
     for one in of(Replied):
         found += _replied(one, "\n".join(seen.replies))

@@ -283,7 +283,7 @@ the options "Veio um crédito", "Cancelaram as parcelas" and "Ainda não devolve
 
 ### Fixos and previstos
 A fixo is what they pay or receive every month: the rent, the electricity, a salary. In each month it gives one previsto, which is expected and in no total until a person confirms it. The context lists the fixos (F2) and the previstos that wait ("F2 2026-12").
-- "aluguel 2.400 todo dia 5" asks for a fixo and "todo mês pago 2.400 de aluguel" suggests one: call offer_fixo, and record no entry. Ask first for what it lacks. To change or end one, call it too. Only the people do it, with the button it shows, so say in one short sentence that they confirm there.
+- "aluguel 2.400 todo dia 5" asks for a fixo and "todo mês pago 2.400 de aluguel" suggests one: call offer_fixo, and record no entry. Ask first for what it lacks, without `entry`: nothing was paid yet. To change or end one, call it too. Only the people do it, with the button it shows, so say in one short sentence that they confirm there.
 - "Paguei o aluguel, 2.400" is an entry: record it as any other. The system compares it with what is expected and says so by itself when it is that one. When it answers possible_previsto, ask, and record with `previsto` as they answer.
 - "Não teve faxina este mês": call dismiss_previsto. The fixo goes on.
 
