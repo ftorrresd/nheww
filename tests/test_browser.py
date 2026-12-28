@@ -4,6 +4,7 @@ and Playwright's Chromium (`make browser`)."""
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +16,7 @@ from nheww.conversa import StoredConversa
 from nheww.models import Inbound
 from nheww.web.app import STATIC
 from nheww.web.wire import DevMode
+from tests.helpers import BRUNO, excluded
 from tests.phones import PASSWORD, ServedCasa, write
 
 pytestmark = pytest.mark.browser
@@ -1061,13 +1063,13 @@ async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
     await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Sabor Mineiro, R$ 45,00, Restaurantes")
     await button.click()
     await expect(page.locator("dl div")).to_have_text([
-        "Data1 de dezembro de 2026", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}",
+        "Data1 de dezembro de 2026", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}", "DescriçãoAlmoço",
     ])
     # It follows the entry, and stays open.
     await casa.store.update_transaction(number, {"amount": 54, "method": "credit_card", "installments": 3})
     await expect(line(page, "Sabor Mineiro").locator(".amount")).to_contain_text("54,00")
     await expect(page.locator("dl")).to_contain_text("Crédito em 3x")
-    await casa.store.set_transaction_status(number, "void")
+    await excluded(casa.store, number)
     await expect(page.get_by_role("img", name="Excluído")).to_be_visible()
     await line(page, "Sabor Mineiro").get_by_role("button", expanded=True).click()
     await expect(page.locator("dl")).to_have_count(0)
@@ -1115,8 +1117,8 @@ async def test_lancamentos_are_accessible(casa, bruno, new_page, screen, scheme)
     await said(casa, 2, "caiu o salário", "🍕")
     await recorded(casa, 2, kind="income", amount=5200, counterparty="Horizonte Azul", category="Salário", method="ted")
     await recorded(casa, 2, kind="transfer", amount="1890.35", counterparty="Fatura do cartão Lua Azul com um nome comprido", category="Cartão", method="direct_debit")
-    gone = await recorded(casa, counterparty="Café Aurora", amount=8, category="Lanches", done="alterado")
-    await casa.store.set_transaction_status(gone, "void")
+    gone = await recorded(casa, counterparty="Café Aurora", amount=8, category="Lanches", done="atualizado")
+    await excluded(casa.store, gone)
     page = await new_page(**screen, color_scheme=scheme)
     await enter(page)
     await line(page, "Sabor Mineiro").get_by_role("button", expanded=False).click()
@@ -1127,6 +1129,251 @@ async def test_lancamentos_are_accessible(casa, bruno, new_page, screen, scheme)
     assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == []
     await page.set_viewport_size({"width": 320, "height": 568})
     assert await page.evaluate("Math.max(document.documentElement.scrollWidth, document.querySelector('.messages').scrollWidth)") == 320
+
+
+# --- correcting, excluding and bringing back ------------------------------------------------------
+
+
+async def open_line(page: Page, name: str = "Sabor Mineiro") -> Locator:
+    """Open the line of a lançamento. -> its item, for what is in it."""
+    item = line(page, name)
+    await item.get_by_role("button", expanded=False).click()
+    await expect(item.get_by_role("list", name="Histórico")).to_be_visible()
+    return item
+
+
+async def edit(page: Page, name: str = "Sabor Mineiro") -> Locator:
+    """Open the form to correct it. -> the dialog."""
+    await (await open_line(page, name)).get_by_role("button", name="Editar").click()
+    form = page.get_by_role("dialog", name="Editar lançamento")
+    await expect(form.get_by_label("Valor em reais")).to_be_visible()
+    return form
+
+
+async def change(casa, number: int, by: int = 2, **changes) -> None:
+    """What somebody else saves meanwhile."""
+    await casa.store.update_transaction(number, changes, by=by)
+
+
+async def test_a_lancamento_is_corrected_from_its_line(casa, bruno, new_page):
+    await said(casa, 1, "foi caro")
+    number = await recorded(casa)
+    await recorded(casa, counterparty="Café Aurora", category="Lanches")
+    page = await new_page(**PHONE)
+    await enter(page)
+    form = await edit(page)
+    await expect(form.get_by_role("heading")).to_be_focused()  # the keyboard of the phone stays closed
+    await expect(form.get_by_label("Parcelas")).to_have_count(0)
+    # What cannot be is said at its field, and nothing typed is lost.
+    await form.get_by_label("Valor em reais").fill("54 e 30")
+    await form.get_by_label("Descrição").fill("Jantar")
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form.get_by_role("alert")).to_have_text("Escreva o valor assim: 1.234,56.")
+    await expect(form.get_by_label("Valor em reais")).to_be_focused()
+    await form.get_by_label("Valor em reais").fill("1054,30")
+    await form.get_by_label("Data").fill("2026-11-30")
+    await form.get_by_label("Categoria").select_option("Nova categoria…")
+    await form.get_by_label("Nome da nova categoria").fill("Comer fora")
+    await form.get_by_label("Pagamento").select_option("Crédito")
+    await form.get_by_label("Parcelas").select_option("3x")
+    await form.get_by_label("Quem pagou").select_option("Bruno")
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form).to_have_count(0)
+    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("Comer fora, Crédito em 3x, atualizado")
+    await expect(line(page, "Sabor Mineiro").locator(".amount")).to_contain_text("1.054,30")
+    await expect(line(page, "Sabor Mineiro").get_by_role("button", name="Editar")).to_be_focused()
+    history = page.get_by_role("list", name="Histórico").get_by_role("listitem")
+    await expect(history).to_have_count(2)
+    await expect(history.last).to_contain_text("Atualizado por Ana")
+    await expect(history.last).to_contain_text("Valor: de R$ 45,00 para R$ 1.054,30")
+    # Paid another way, it has no parcelas any more.
+    await page.get_by_role("button", name="Editar").click()
+    await form.get_by_label("Pagamento").select_option("Pix")
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("Comer fora, Pix, atualizado")
+    assert (await casa.store.get_transaction(number))["installments"] is None
+
+
+async def test_what_somebody_changes_while_the_form_is_open_is_seen_and_decided(casa, bruno, new_page):
+    number = await recorded(casa)
+    page = await new_page(**PHONE)
+    await enter(page)
+    form = await edit(page)
+    amount, description = form.get_by_label("Valor em reais", exact=True), form.get_by_label("Descrição", exact=True)
+    await amount.fill("50")
+    await description.fill("Almoço de sexta")
+    await change(casa, number, amount=54, method="cash", description="Almoço com a Ana")
+    # What was typed stays, the rest follows, and each dispute shows the other side.
+    await expect(form.get_by_text("Bruno mudou este lançamento enquanto você editava")).to_be_visible()
+    await expect(form.get_by_label("Pagamento")).to_have_value("cash")
+    await expect(amount).to_have_value("50")
+    await expect(form.get_by_text("Mudou para R$ 54,00")).to_be_visible()
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form.get_by_role("alert").filter(has_text="Escolha antes")).to_be_visible()
+    assert (await casa.store.get_transaction(number))["amount"] == "54.00"
+    await form.get_by_role("button", name="Usar Almoço com a Ana: Descrição").click()
+    await expect(description).to_have_value("Almoço com a Ana")
+    await form.get_by_role("button", name="Manter o meu: Valor em reais").click()
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form).to_have_count(0)
+    entry = await casa.store.get_transaction(number)
+    assert (entry["amount"], entry["method"], entry["description"]) == ("50.00", "cash", "Almoço com a Ana")
+
+
+async def test_what_the_feed_did_not_bring_is_learned_when_saving(casa, bruno, new_page):
+    number = await recorded(casa)
+    page = await new_page(**PHONE)
+    await page.route("**/api/conversa/live*", lambda route: route.abort())
+    await enter(page, connected=False)
+    form = await edit(page)
+    await form.get_by_label("Valor em reais", exact=True).fill("50")
+    await change(casa, number, amount=54)
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form.get_by_text("Mudou para R$ 54,00")).to_be_visible()
+    await expect(form.get_by_label("Valor em reais", exact=True)).to_have_value("50")
+    assert (await casa.store.get_transaction(number))["amount"] == "54.00"
+    # An answer that got lost: what was typed is what it is already, and there is nothing to decide.
+    await change(casa, number, by=1, amount=50)
+    await form.get_by_role("button", name="Manter o meu: Valor em reais").click()
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form).to_have_count(0)
+
+
+async def test_what_somebody_excludes_while_the_form_is_open_can_be_brought_back_and_saved(casa, bruno, new_page):
+    number = await recorded(casa)
+    page = await new_page(**PHONE)
+    await enter(page)
+    form = await edit(page)
+    await form.get_by_label("Valor em reais").fill("50")
+    await excluded(casa.store, number, BRUNO)
+    await expect(form.get_by_text("Bruno excluiu este lançamento enquanto você editava")).to_be_visible()
+    await expect(form.get_by_role("button", name="Salvar")).to_have_attribute("aria-disabled", "true")
+    await form.get_by_role("button", name="Desfazer a exclusão").click()
+    await form.get_by_role("button", name="Salvar", disabled=False).click()
+    await expect(form).to_have_count(0)
+    entry = await casa.store.get_transaction(number)
+    assert (entry["amount"], entry["status"]) == ("50.00", "confirmed")
+
+
+async def test_excluding_takes_a_tap_and_a_confirmation_and_can_be_undone(casa, new_page):
+    number = await recorded(casa)
+    page = await new_page(**PHONE)
+    await enter(page)
+    item = await open_line(page)
+    await item.get_by_role("button", name="Excluir").click()
+    asking = item.get_by_role("alertdialog", name="Excluir este lançamento?")
+    await expect(asking.get_by_role("button", name="Manter")).to_be_focused()
+    await page.keyboard.press("Escape")
+    await expect(asking).to_have_count(0)
+    await expect(item.get_by_role("button", name="Excluir")).to_be_focused()
+    assert (await casa.store.get_transaction(number))["status"] == "confirmed"
+    await item.get_by_role("button", name="Excluir").click()
+    await asking.get_by_role("button", name="Excluir").click()
+    await expect(item.get_by_text("Excluído. Dá para desfazer até 31 de dezembro de 2026.")).to_be_visible()
+    await expect(item.get_by_role("img", name="Excluído")).to_be_visible()
+    undo = item.get_by_role("button", name="Desfazer a exclusão")
+    await expect(undo).to_be_focused()
+    await undo.click()
+    await expect(item.get_by_role("img", name="Registrado")).to_be_visible()
+    await expect(item.get_by_role("listitem")).to_have_count(3)
+    assert (await casa.store.get_transaction(number))["status"] == "confirmed"
+
+
+async def test_the_button_nheww_puts_there_asks_the_person(casa, bruno, new_page):
+    number = await recorded(casa)
+    await StoredConversa(casa.store).show_entry(number, "a excluir", person=1)
+    page = await new_page(**PHONE)
+    await enter(page)
+    offered = line(page, "Sabor Mineiro").last
+    # Somebody corrected it: what is confirmed is how it is on the screen.
+    await offered.get_by_role("button", name="Excluir").click()
+    await expect(offered.get_by_role("alertdialog")).to_be_visible()
+    assert (await casa.store.get_transaction(number))["status"] == "confirmed"
+    await offered.get_by_role("alertdialog").get_by_role("button", name="Excluir").click()
+    await expect(page.get_by_role("img", name="Excluído")).to_have_count(2)
+    # Once it was answered, it is a line like the others: undoing is inside it.
+    await expect(offered.get_by_role("button", name="Excluir")).to_have_count(0)
+    await casa.store.restore_transaction(number, by=2)
+    await expect(page.get_by_role("img", name="Registrado")).to_have_count(2)
+    await expect(offered.get_by_role("button", name="Excluir")).to_have_count(0)
+
+
+async def test_without_a_connection_it_says_so_and_keeps_what_was_typed(casa, new_page):
+    number = await recorded(casa)
+    page = await new_page(**PHONE)
+    await enter(page)
+    form = await edit(page)
+    await form.get_by_label("Valor em reais").fill("50")
+    await page.context.set_offline(True)
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form.get_by_role("alert")).to_contain_text("Sem conexão com o nheww.")
+    await expect(form.get_by_label("Valor em reais")).to_have_value("50")
+    await page.context.set_offline(False)
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form).to_have_count(0)
+    assert (await casa.store.get_transaction(number))["amount"] == "50.00"
+    await page.context.set_offline(True)
+    item = line(page, "Sabor Mineiro")
+    await item.get_by_role("button", name="Excluir").click()
+    await item.get_by_role("alertdialog").get_by_role("button", name="Excluir").click()
+    await expect(item.get_by_role("alert")).to_contain_text("Sem conexão com o nheww.")
+    await page.context.set_offline(False)
+    # It does not go by itself later.
+    await expect(page.locator("header").get_by_role("status")).to_have_text("Ana", timeout=10_000)
+    assert (await casa.store.get_transaction(number))["status"] == "confirmed"
+
+
+SHOTS = os.environ.get("NHEWW_SHOTS")  # a folder, to look at what these tests see
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, screen, scheme):
+    await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro, pix")
+    number = await recorded(casa)
+    offered = await recorded(casa, counterparty="Café Aurora", category="Lanches", amount=8)
+    await StoredConversa(casa.store).say("Confirme no lançamento abaixo, Ana.")
+    await StoredConversa(casa.store).show_entry(offered, "a excluir", person=1)
+    page = await new_page(**screen, color_scheme=scheme)
+    await enter(page)
+
+    async def check(name: str) -> None:
+        if SHOTS:
+            await page.screenshot(path=f"{SHOTS}/{name}-{'phone' if screen is PHONE else 'computer'}-{scheme}.png")
+        await page.evaluate(AXE.read_text(encoding="utf-8"))
+        found = await page.evaluate("axe.run()")
+        assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == []
+        small = "[...document.querySelectorAll('button, input, select')].filter(e => e.offsetHeight < 44 || e.offsetWidth < 44).map(e => e.outerHTML)"
+        assert await page.evaluate(small) == []
+        await page.set_viewport_size({"width": 320, "height": 568})
+        wide = "Math.max(...['.messages', '.edit'].map(s => document.querySelector(s)).filter(Boolean).map(e => e.scrollWidth - e.clientWidth), document.documentElement.scrollWidth - 320)"
+        assert await page.evaluate(wide) == 0
+        if SHOTS and screen is PHONE:
+            await page.screenshot(path=f"{SHOTS}/{name}-narrow-{scheme}.png")
+        await page.set_viewport_size(screen["viewport"])
+
+    await change(casa, number, method="credit_card", installments=2)
+    item = await open_line(page)
+    await expect(item.get_by_role("listitem")).to_have_count(2)
+    await check("details")
+    await item.get_by_role("button", name="Excluir").click()
+    await check("asking")
+    await item.get_by_role("button", name="Manter").click()
+    await item.get_by_role("button", name="Editar").click()
+    form = page.get_by_role("dialog")
+    await form.get_by_label("Valor em reais", exact=True).fill("quase 50")
+    await form.get_by_label("Categoria").select_option("Nova categoria…")
+    await check("form")
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form.get_by_role("alert")).to_be_visible()
+    await change(casa, number, amount=54)
+    await expect(form.get_by_text("Mudou para R$ 54,00")).to_be_visible()
+    await check("disputed")
+    await page.keyboard.press("Escape")
+    await expect(form).to_have_count(0)
+    await excluded(casa.store, number, BRUNO)
+    await expect(item.get_by_role("button", name="Desfazer a exclusão")).to_be_visible()
+    await check("excluded")
 
 
 # --- how it looks ---------------------------------------------------------------------------------

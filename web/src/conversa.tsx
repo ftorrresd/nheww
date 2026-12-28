@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
+import { EditEntry } from "./edit";
 import { useGestures } from "./gestures";
 import { InstallHint } from "./install";
 import { Mark } from "./logo";
@@ -19,6 +20,7 @@ export function Conversa({ chat }: { chat: Chat }) {
   const page = useRef<HTMLDivElement>(null);
   const { list, away, look, toEnd } = useScroll(chat);
   const field = useRef<HTMLTextAreaElement>(null);
+  const [editing, setEditing] = useState<number>(); // the number of a lançamento
   const reply = (place: number) => {
     chat.answer(place);
     field.current?.focus();
@@ -61,7 +63,7 @@ export function Conversa({ chat }: { chat: Chat }) {
           aria-label="Conversa"
           onScroll={look}
         >
-          <Messages chat={chat} onReply={reply} />
+          <Messages chat={chat} onReply={reply} onEdit={setEditing} />
           {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
         </div>
         <p class="hidden" role="log">
@@ -84,6 +86,13 @@ export function Conversa({ chat }: { chat: Chat }) {
           <Writing chat={chat} field={field} onWrite={toEnd} />
         </div>
       </main>
+      {editing !== undefined && (
+        <EditEntry
+          number={editing}
+          revision={chat.revisionOf(editing)}
+          onClose={() => setEditing(undefined)}
+        />
+      )}
     </div>
   );
 }

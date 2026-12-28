@@ -14,7 +14,7 @@ import json
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from contextlib import suppress
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
@@ -40,7 +40,8 @@ LEFT JOIN counterparties p ON p.id = t.counterparty_id
 
 # Columns update_transaction may set directly. When an entry happened is changed through its
 # `day` and `time` arguments instead, which keep occurred_at and occurred_on in step, and its
-# counterparty through `counterparty`, a name, which is looked up or created.
+# counterparty and category through `counterparty` and `category`, names, which are looked up or
+# created.
 _TX_COLUMNS = (
     "kind",
     "amount",
@@ -55,6 +56,22 @@ _TX_COLUMNS = (
 )
 
 
+# What a correction may change of an entry (the shape of _TX_SELECT), in the order it is told.
+_TOLD = (
+    "kind",
+    "amount",
+    "date",
+    "time",
+    "description",
+    "counterparty",
+    "category",
+    "method",
+    "installments",
+    "person",
+    "notes",
+    "receipt",
+)
+
 _DEVICE_SELECT = """
 SELECT d.id, d.name, d.logged_in_at, d.last_used_at, u.id AS user_id, u.name AS person
 FROM devices d JOIN users u ON u.id = d.user_id
@@ -68,6 +85,10 @@ def _device(row: sqlite3.Row) -> Device:
 
 class StoreError(Exception):
     """A request that cannot be fulfilled; the message is written for the model, in English."""
+
+
+class Outdated(Exception):
+    """The entry is not any more as the person saw it when they decided to change it."""
 
 
 def _search_text(description: str, counterparty: str | None, notes: str | None) -> str:
@@ -281,6 +302,9 @@ class Store:
         self, name: str, description: str | None = None
     ) -> tuple[int, str, bool]:
         """Find a category by name (case and accents ignored) or create it. -> (id, name, created)"""
+        return self._category(name, description)
+
+    def _category(self, name: str, description: str | None = None) -> tuple[int, str, bool]:
         name = " ".join(name.split())
         slug = normalize(name)
         if not slug:
@@ -320,7 +344,7 @@ class Store:
                 normalize(new),
                 description,
             )
-            self._entries_changed("category_id = ?1", row["id"])
+            self.entries_changed("category_id = ?1", row["id"])
         return {"name": new}
 
     async def merge_categories(self, source: str, target: str) -> dict:
@@ -332,7 +356,7 @@ class Store:
                 raise StoreError(f"Category {missing!r} does not exist.")
             if src["id"] == dst["id"]:
                 raise StoreError("Both names refer to the same category.")
-            self._entries_changed("category_id = ?1", src["id"])
+            self.entries_changed("category_id = ?1", src["id"])
             moved = self.db.run(
                 "UPDATE transactions SET category_id = ?2, updated_at = now() WHERE category_id = ?1",
                 src["id"],
@@ -457,9 +481,13 @@ class Store:
             )
             if f.get("document_lines"):
                 self._settle_lines(f["attachment_id"], f["document_lines"], "recorded", tx_id)
+            self.keep_change(tx_id, "registrado", f.get("created_by"), f.get("thread_id"))
         return self._tx(self.db.row(_TX_SELECT + " WHERE t.id = ?1", tx_id))
 
     async def get_transaction(self, tx_id: int) -> dict | None:
+        return self._transaction(tx_id)
+
+    def _transaction(self, tx_id: int) -> dict | None:
         row = self.db.row(_TX_SELECT + " WHERE t.id = ?1", tx_id)
         return self._tx(row) if row is not None else None
 
@@ -481,14 +509,22 @@ class Store:
         *,
         day: date | None = None,
         time: dt_time | None = None,
+        by: int | None = None,
+        thread_id: int | None = None,
+        revision: int | None = None,
     ) -> dict | None:
-        """Change columns of an entry; a deleted one is refused (see refuse_deleted).
+        """Change an entry; a deleted one is refused (see refuse_deleted). Every correction, by
+        nheww or in the app, is made here. `by` is who made it, or asked nheww for it in
+        `thread_id`. With the `revision` (see marks) the entry had when the person began, it
+        raises Outdated if somebody changed it meanwhile.
 
         `day` and `time` (local) move when it happened; the one not given is kept, so "foi
         ontem" keeps the hour and "foi às 20h" keeps the day.
-        `counterparty` among the changes is a name (looked up or created); it can be changed
-        but not taken away."""
+        `counterparty` and `category` among the changes are names (looked up or created, the
+        category with `category_description`); they can be changed but not taken away."""
         changes = dict(changes)
+        category = changes.pop("category", None)
+        category_description = changes.pop("category_description", None)
         renamed = "counterparty" in changes
         new_counterparty = changes.pop("counterparty", None)
         unknown = set(changes) - set(_TX_COLUMNS)
@@ -497,7 +533,10 @@ class Store:
         if "amount" in changes:
             changes["amount_cents"] = _cents(changes.pop("amount"))
         with self.db.transaction():
+            if revision is not None:
+                self.refuse_outdated(tx_id, revision)
             self.refuse_deleted(tx_id)
+            before = self._transaction(tx_id)
             current = self.db.row(
                 "SELECT t.description, p.name AS counterparty, t.notes, t.occurred_at"
                 " FROM transactions t LEFT JOIN counterparties p ON p.id = t.counterparty_id"
@@ -506,6 +545,8 @@ class Store:
             )
             if current is None:
                 return None
+            if category is not None:
+                changes["category_id"] = self._category(category, category_description)[0]
             counterparty = current["counterparty"]
             if renamed:
                 changes["counterparty_id"], counterparty = self._counterparty(new_counterparty)
@@ -536,18 +577,100 @@ class Store:
                 search,
                 *(changes[c] for c in columns),
             )
-            self._entries_changed("id = ?1", tx_id)
+            after = self._transaction(tx_id)
+            fields = [
+                {"field": name, "before": before[name], "after": after[name]}
+                for name in _TOLD
+                if before[name] != after[name]
+            ]
+            if fields:
+                self.keep_change(tx_id, "atualizado", by, thread_id, fields)
+                self.entries_changed("id = ?1", tx_id)
+        return after
+
+    async def restore_transaction(
+        self, tx_id: int, by: int | None = None, thread_id: int | None = None
+    ) -> dict | None:
+        """Bring an excluded entry back, as it was. One that is not excluded stays as it is.
+        (There is no opposite here: only a person excludes, and exclusion.py is how.)"""
+        with self.db.transaction():
+            if self.db.run(
+                "UPDATE transactions SET status = 'confirmed', excluded_at = NULL,"
+                " updated_at = now() WHERE id = ?1 AND status = 'void'",
+                tx_id,
+            ):
+                self.keep_change(tx_id, "restaurado", by, thread_id)
+                self.entries_changed("id = ?1", tx_id)
         return await self.get_transaction(tx_id)
 
-    async def set_transaction_status(self, tx_id: int, status: str) -> dict | None:
-        with self.db.transaction():
-            self.db.run(
-                "UPDATE transactions SET status = ?2, updated_at = now() WHERE id = ?1",
+    # --- what happened to each entry -------------------------------------------------------------
+
+    def keep_change(
+        self,
+        tx_id: int,
+        done: str,
+        by: int | None,
+        thread_id: int | None = None,
+        fields: Sequence[dict[str, Any]] = (),
+    ) -> None:
+        self.db.run(
+            "INSERT INTO entry_changes (transaction_id, done, user_id, thread_id, fields, at)"
+            " VALUES (?1, ?2, ?3, ?4, ?5, now())",
+            tx_id,
+            done,
+            by,
+            thread_id,
+            list(fields),
+        )
+
+    def refuse_outdated(self, tx_id: int, revision: int) -> None:
+        latest = "SELECT max(id) FROM entry_changes WHERE transaction_id = ?1"
+        if self.db.value(latest, tx_id) not in (None, revision):
+            raise Outdated
+
+    async def history(self, tx_id: int) -> list[dict]:
+        """Everything done to an entry, oldest first: `id`, what was `done`, the `person`, whether
+        nheww did it for them (`by_nheww`), `at`, and for a correction its `fields`, each with
+        what it was `before` and `after` (as in get_transaction)."""
+        return [
+            dict(r) | {"by_nheww": bool(r["by_nheww"])}
+            for r in self.db.rows(
+                "SELECT h.id, h.done, u.name AS person, h.thread_id IS NOT NULL AS by_nheww,"
+                " h.fields, h.at FROM entry_changes h LEFT JOIN users u ON u.id = h.user_id"
+                " WHERE h.transaction_id = ?1 ORDER BY h.id",
                 tx_id,
-                status,
             )
-            self._entries_changed("id = ?1", tx_id)
-        return await self.get_transaction(tx_id)
+        ]
+
+    async def marks(self, tx_ids: Collection[int]) -> dict[int, dict]:
+        """What the app shows of entries besides what they are, by number. `revision`: the number
+        of the latest change, which changes with every other one. `edited`: a person corrected it
+        in the app, which has no item of its own in the conversa. `excluded_at`."""
+        return {
+            r["id"]: {
+                "revision": r["revision"],
+                "edited": bool(r["edited"]),
+                "excluded_at": r["excluded_at"],
+            }
+            for r in self.db.rows(
+                "SELECT t.id, t.excluded_at, max(h.id) AS revision,"
+                " max(h.done = 'atualizado' AND h.thread_id IS NULL) AS edited"
+                " FROM transactions t JOIN entry_changes h ON h.transaction_id = t.id"
+                f" WHERE t.id {_IN_LIST.format(n=1)} GROUP BY t.id",
+                json.dumps(list(tx_ids)),
+            )
+        }
+
+    async def counterparties(self) -> list[str]:
+        """The ones that have entries, the most used first."""
+        return [
+            r["name"]
+            for r in self.db.rows(
+                "SELECT p.name FROM counterparties p JOIN transactions t"
+                " ON t.counterparty_id = p.id AND t.status = 'confirmed'"
+                " GROUP BY p.id ORDER BY count(*) DESC, p.name"
+            )
+        ]
 
     async def find_duplicates(
         self, kind: str, amount: Decimal, occurred_on: date, document: int | None = None
@@ -644,12 +767,12 @@ class Store:
 
     async def thread_entries(self, thread_id: int) -> list[dict]:
         """The entries a thread was about, as they are now: the ones recorded in it and the
-        ones it changed, deleted or restored (the audit log knows which)."""
+        ones it changed, restored or offered to exclude (the audit log knows which)."""
         rows = self.db.rows(
             _TX_SELECT + " WHERE t.thread_id = ?1 OR t.id IN ("
             "SELECT json_extract(args, '$.transaction_id') FROM audit_log"
             " WHERE thread_id = ?1 AND ok = 1 AND tool IN"
-            " ('update_transaction', 'delete_transaction', 'restore_transaction'))"
+            " ('update_transaction', 'restore_transaction', 'offer_exclusion'))"
             " ORDER BY t.id",
             thread_id,
         )
@@ -952,12 +1075,17 @@ class Store:
         self.news.tell()
         return self.db.value("SELECT COALESCE(max(changed), 0) + 1 FROM messages")
 
+    def items_changed(self, message_ids: Iterable[int]) -> None:
+        """These items of the conversa are not as they were: every device gets them again."""
+        for message_id in message_ids:
+            self._changed(message_id)
+
     def _changed(self, message_id: int | None) -> None:
         self.db.run(
             "UPDATE messages SET changed = ?2 WHERE id = ?1", message_id, self._next_number()
         )
 
-    def _entries_changed(self, which: str, value: Any) -> None:
+    def entries_changed(self, which: str, value: Any) -> None:
         """Entries were changed (`which`: a condition on transactions): so was every item of
         the conversa that shows one of them."""
         for row in self.db.rows(
@@ -1079,6 +1207,7 @@ class Store:
             """,
             *args,
         )
+        marks = await self.marks({row["transaction_id"] for row in rows} - {None})
         items = []
         for row in rows:
             item = {
@@ -1091,6 +1220,7 @@ class Store:
                 if row["transaction_id"] is not None
                 else None
             )
+            item["marks"] = marks.get(row["transaction_id"])
             item["question"] = (
                 {
                     "id": row["question_id"],
@@ -1176,11 +1306,11 @@ class Store:
 
     async def attachments(self, message_id: int) -> list[dict]:
         """The attachments of a message, each with what was read of it (`extracted`; None
-        while it was not read)."""
+        while it was not read, and once it was erased, at `erased_at`)."""
         return [
             dict(r)
             for r in self.db.rows(
-                "SELECT id, kind, file, extracted FROM attachments WHERE message_id = ?1"
+                "SELECT id, kind, file, extracted, erased_at FROM attachments WHERE message_id = ?1"
                 " ORDER BY id",
                 message_id,
             )
@@ -1303,14 +1433,16 @@ class Store:
 
     async def transactions_for_file(self, file: str, message_id: int) -> list[int] | None:
         """The live transactions made from this exact file when it was sent in a message other
-        than this one; None if it never was (or could not be read then)."""
+        than this one; None if it never was (or could not be read then). A receipt that was
+        erased with its entry is known by the name of its file alone, and has none."""
         rows = self.db.rows(
             """
             SELECT t.id
             FROM attachments a
             JOIN messages m ON m.id = a.message_id
             LEFT JOIN transactions t ON t.thread_id = m.thread_id AND t.status = 'confirmed'
-            WHERE a.file = ?1 AND a.message_id < ?2 AND a.extracted IS NOT NULL
+            WHERE a.file = ?1 AND a.message_id < ?2
+              AND (a.extracted IS NOT NULL OR a.erased_at IS NOT NULL)
             """,
             file,
             message_id,
@@ -1344,7 +1476,7 @@ class Store:
             limit,
         )
         attachments = self.db.rows(
-            "SELECT a.id, a.message_id, a.kind, a.extracted FROM attachments a"
+            "SELECT a.id, a.message_id, a.kind, a.extracted, a.erased_at FROM attachments a"
             " JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ?1 ORDER BY a.id",
             thread_id,
         )
@@ -1528,8 +1660,8 @@ class Store:
         result: str,
     ) -> None:
         self.db.run(
-            "INSERT INTO audit_log (thread_id, user_id, tool, args, ok, result)"
-            " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO audit_log (thread_id, user_id, tool, args, ok, result, created_at)"
+            " VALUES (?1, ?2, ?3, ?4, ?5, ?6, now())",
             thread_id,
             user_id,
             tool,

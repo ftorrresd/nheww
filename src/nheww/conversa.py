@@ -34,7 +34,8 @@ class Conversa(Protocol):
     async def show_entry(
         self, entry_id: int, done: str, *, person: int, thread_id: int | None = None
     ) -> int:
-        """An entry of the ledger and what `person` did to it ("registrado"). It is a
+        """An entry of the ledger and what `person` did to it ("registrado"), or asked nheww to
+        do and only a person can ("a excluir"). It is a
         reference: people always see the entry as it is now."""
         ...
 
