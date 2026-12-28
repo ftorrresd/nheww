@@ -918,6 +918,17 @@ together. HTTP/3 is off, because it would need one more open port.
 has a chain for what goes to containers, because a port that Docker publishes never passes the chain
 for the server itself: without it, whatever a compose file publishes by mistake would be open.
 
+Nobody logs in as root. The user `nheww` deploys, with a key, and has no password and no `sudo`; what
+needs root is done with `su -` and root's password. This keeps root off the network, and **does not
+contain a stolen key**: `nheww` is in the group `docker`, and whoever is can start a container that
+has the whole disk, and so become root on that server. Rootless Docker would keep them from root. It
+was not taken, because the key would still open everything of worth there (the database, the
+backups, the DeepSeek key), and it asks for more to set up and keep right: permission for ports 80
+and 443, other firewall rules, and the client's address, which limits wrong passwords. That last one
+reaches the containers only since RootlessKit 3.0 and with Docker's userland proxy off
+([Docker's documentation](https://docs.docker.com/engine/security/rootless/troubleshoot/)); whether
+it does over IPv6 was not tried.
+
 **What the model can do** is limited to the 9 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
 touches the database, and no tool removes anything.
@@ -967,7 +978,7 @@ place, its volume: the database and its backups, and the certificates.
 
 **Secrets** live in `.env.prod` on your laptop and reach the server only as container
 environment. Anyone with Docker access on the server can read them there, so the server's SSH
-access is the thing to protect: keys only, no password login.
+access is the thing to protect: keys only, no password login, and not as root.
 
 **Logs** carry one line per run (thread number, steps, token counts) and one per routing
 decision, not what was said. An error traceback can still include a fragment of the data it

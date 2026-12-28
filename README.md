@@ -270,7 +270,7 @@ make backup-pull      # copy the server's backups to ./backups on your computer
 make prod-stop        # stop everything; the database and the certificates are kept
 ```
 
-Each of them also takes another server: `make prod-status SERVER=user@host`.
+Each of them also takes another server: `make prod-status SERVER=nheww@192.0.2.10`.
 
 ### Backups
 
@@ -285,7 +285,7 @@ To restore one, stop nheww, put the copy in the place of the database, and start
 
 ```sh
 make prod-stop
-DOCKER_HOST=ssh://user@your-server docker run --rm -v nheww-prod_data:/data -v "$PWD/backups:/b:ro" \
+DOCKER_HOST=ssh://nheww@192.0.2.10 docker run --rm -v nheww-prod_data:/data -v "$PWD/backups:/b:ro" \
   alpine sh -c 'rm -f /data/nheww.db-wal /data/nheww.db-shm && cp /b/nheww-2026-12-02_0300.db /data/nheww.db && chown 10001:10001 /data/nheww.db'
 make deploy
 ```
@@ -318,7 +318,7 @@ as it was; erase it, and the next start creates a new one.
 
 ```sh
 make prod-stop
-DOCKER_HOST=ssh://user@your-server docker volume rm nheww-prod_data
+DOCKER_HOST=ssh://nheww@192.0.2.10 docker volume rm nheww-prod_data
 make deploy
 ```
 

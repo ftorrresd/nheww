@@ -5,18 +5,23 @@ address, this repository on your computer, and `make`, `ssh` and Docker with its
 it. Your computer's Docker does not have to be running: it only gives the orders.
 
 In every command, replace `192.0.2.10` with your server's IPv4 address and `example.duckdns.org`
-with your own name. Commands marked **server** are typed in a session opened with
-`ssh root@192.0.2.10`; the others on your computer, in the folder of this repository.
+with your own name. Commands marked **server** are typed as root in a session on the server: until
+step 5 the one opened with `ssh root@192.0.2.10`. The others are typed on your computer, in the
+folder of this repository.
+
+Step 5 creates the user `nheww`, which deploys, and closes the server to root. From then on, what
+needs root is done in a session of `nheww` with `su -` and **root's password: keep it**, in a
+password manager for instance. There is no `sudo` for `nheww`.
 
 **If you are ever locked out:** your provider's website has a console (also called "VNC" or "web
-console") that shows the server's own screen and needs no SSH. Find it now and log in once with the
-root password. The commands to undo each step are below, and they work there too.
+console") that shows the server's own screen and needs no SSH. Find it now and log in once as root,
+with its password. The commands to undo each step are below, and they work there too.
 
 ## 1. Log in with a key
 
 ```sh
 ls ~/.ssh/*.pub || ssh-keygen -t ed25519      # make a key if you have none; give it a passphrase
-ssh-copy-id root@192.0.2.10                   # asks for the server's password, for the last time
+ssh-copy-id root@192.0.2.10                   # asks for root's password on the server
 ssh -o PasswordAuthentication=no root@192.0.2.10 echo it works
 ```
 
@@ -74,41 +79,15 @@ Leave that session open. In a **second terminal**, `ssh root@192.0.2.10 echo it 
   shows the rules.
 - It does not: wait for the 5 minutes to end and nothing is closed any more.
 
-To undo later: `systemctl disable --now nftables`. After changing `/etc/nftables.conf`, always
+To undo later, as root: `systemctl disable --now nftables`. After changing `/etc/nftables.conf`, always
 `systemctl reload nftables`.
 
 Only SSH reaches the server itself. Ports 80 and 443 already pass, to containers only, and nothing
-answers there until step 6. Any other port that a container publishes stays closed.
+answers there until step 7. Any other port that a container publishes stays closed.
 
 If your provider has a firewall of its own on its website, let TCP ports 22, 80 and 443 in there.
 
-## 4. SSH by key only
-
-**Server**, again with an undo after 5 minutes:
-
-```sh
-cd /root/server
-systemd-run --on-active=5min --timer-property=AccuracySec=1s --unit=undo-ssh \
-  sh -c 'rm -f /etc/ssh/sshd_config.d/1[01]-*.conf; systemctl reload ssh' &&
-install -m 644 ssh-access.conf /etc/ssh/sshd_config.d/10-access.conf &&
-install -m 644 ssh-keys-only.conf /etc/ssh/sshd_config.d/11-keys-only.conf &&
-sshd -t && systemctl reload ssh
-```
-
-Leave that session open. In a **second terminal**:
-
-```sh
-ssh root@192.0.2.10 echo it works                                    # it works
-ssh -o PubkeyAuthentication=no root@192.0.2.10                       # Permission denied (publickey).
-```
-
-- Both as shown: in the first session, `systemctl stop undo-ssh.timer`.
-- The first one fails: wait for the 5 minutes to end; passwords work again.
-
-To undo later, for instance from the provider's console after losing the key:
-`rm /etc/ssh/sshd_config.d/11-keys-only.conf && systemctl reload ssh`.
-
-## 5. Docker and the name
+## 4. Docker
 
 **Server:**
 
@@ -123,6 +102,53 @@ listening once Docker is there. Keep it listening, with the name after `dev` in 
 `echo 'net.ipv6.conf.eth0.accept_ra = 2' > /etc/sysctl.d/99-ipv6.conf && sysctl --system`. If it
 shows nothing or anything else, there is nothing to do.
 
+## 5. The user that deploys, and SSH by key only
+
+**Server:**
+
+```sh
+passwd                                      # a password for root: a new one, or the same again
+useradd -m -s /bin/bash -G docker nheww     # it has no password, so only a key opens it
+install -d -m 700 -o nheww -g nheww /home/nheww/.ssh
+install -m 600 -o nheww -g nheww /root/.ssh/authorized_keys /home/nheww/.ssh/authorized_keys
+```
+
+Leave that session open. In a **second terminal**, `ssh nheww@192.0.2.10`, and in it:
+
+```sh
+docker ps                                   # a line of titles, with nothing under it
+su -                                        # asks for root's password
+whoami                                      # root
+```
+
+**Do not go on unless all three answer like that**: after this, `su -` is the way to be root. Then,
+in the first session, with an undo after 5 minutes again. **Server:**
+
+```sh
+cd /root/server
+systemd-run --on-active=5min --timer-property=AccuracySec=1s --unit=undo-ssh \
+  sh -c 'rm -f /etc/ssh/sshd_config.d/1[01]-*.conf; systemctl reload ssh' &&
+install -m 644 ssh-access.conf /etc/ssh/sshd_config.d/10-access.conf &&
+install -m 644 ssh-keys-only.conf /etc/ssh/sshd_config.d/11-keys-only.conf &&
+sshd -t && systemctl reload ssh
+```
+
+Leave both sessions open. In a **third terminal**:
+
+```sh
+ssh nheww@192.0.2.10 echo it works                                   # it works
+ssh -o PubkeyAuthentication=no nheww@192.0.2.10                      # Permission denied (publickey).
+ssh root@192.0.2.10                                                  # Permission denied (publickey).
+```
+
+- All as shown: in the first session, `systemctl stop undo-ssh.timer`.
+- The first one fails: wait for the 5 minutes to end; root and passwords can log in again.
+
+To undo later, for instance from the provider's console after losing the key:
+`rm /etc/ssh/sshd_config.d/11-keys-only.conf && systemctl reload ssh`, as root.
+
+## 6. The name
+
 On <https://www.duckdns.org>, log in, add your name, and write the server's IPv4 address in
 **current ip** and its IPv6 address in **ipv6**, with **update ip** after each. Leave IPv6 empty
 if the server has none: a wrong one stops the certificate from being issued. Then, on your computer:
@@ -133,7 +159,7 @@ getent ahosts example.duckdns.org           # on a Mac: host example.duckdns.org
 
 It must show the server's addresses and no others. A change takes up to a few minutes.
 
-## 6. nheww
+## 7. nheww
 
 ```sh
 cp .env.example .env.prod
@@ -145,7 +171,7 @@ Fill in three lines of `.env.prod`. It stays on your computer, and git ignores i
 ```sh
 DEEPSEEK_API_KEY=...                        # from https://platform.deepseek.com
 NHEWW_ADDRESS=example.duckdns.org
-SERVER=root@192.0.2.10
+SERVER=nheww@192.0.2.10
 ```
 
 Then:
@@ -162,7 +188,7 @@ If the page does not open, `make prod-logs` says why. Look for lines of `proxy-1
 
 | It says | Then |
 |---|---|
-| `no valid A records`, `NXDOMAIN` | the name does not lead to the server yet: step 5 |
+| `no valid A records`, `NXDOMAIN` | the name does not lead to the server yet: step 6 |
 | `Timeout during connect` | a firewall is in the way (the provider's?), or the IPv6 address is wrong |
 | `too many certificates` | five were issued for this name this week: wait for the time it gives |
 
@@ -171,8 +197,12 @@ Caddy goes on trying by itself, so there is nothing to restart.
 ## Afterwards
 
 - **A new version:** `make deploy`. **Another address:** change `NHEWW_ADDRESS`, `make deploy`.
-- **Docker itself** is not among the automatic updates. Now and then, on the server:
-  `apt update && apt full-upgrade -y`. nheww is away for a few seconds.
+- **Docker itself** is not among the automatic updates. Now and then, `ssh nheww@192.0.2.10`,
+  `su -` with root's password, and `apt update && apt full-upgrade -y`. nheww is away for a few
+  seconds.
+- **Anything else that needs root** (the firewall, SSH, installing something) goes the same way, or
+  through the provider's console. A changed file of `server/` gets there with
+  `scp -r server nheww@192.0.2.10:`, and is then in `/home/nheww/server`.
 - **A copy of the data on your computer:** `make backup-pull`.
 - **After a crash or a reboot** everything comes back by itself. If you stop a container by hand
   with `docker stop` or `docker kill`, it stays stopped until the next `make deploy` or reboot.
