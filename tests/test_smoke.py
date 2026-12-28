@@ -10,6 +10,7 @@ import os
 import pty
 import re
 import select
+import shutil
 import signal
 import sys
 import time
@@ -20,7 +21,7 @@ import httpx
 import pytest
 
 from nheww.conversa import StoredConversa
-from nheww.db import Database
+from nheww.db import FOLDER, Database
 from nheww.models import Inbound
 
 
@@ -254,7 +255,8 @@ async def test_init_and_backup_from_the_command_line_and_a_database_it_cannot_us
 
 async def test_a_login_is_made_on_the_server_and_works_in_the_running_program(deepseek, tmp_path):
     path = tmp_path / "nheww.db"
-    env = environment(deepseek, path)
+    # No setting turns dev mode on: only its own command does (below).
+    env = environment(deepseek, path, NHEWW_DEV="true", DEV="1")
     log, stderr = "", None
 
     async def login(name: str, password: str) -> tuple[int | None, str]:
@@ -286,6 +288,7 @@ async def test_a_login_is_made_on_the_server_and_works_in_the_running_program(de
             answer = await browser.post("/api/login", json={"login": "Ana", "password": "girassol amarelo"})
             assert answer.status_code == 200
             # This client, unlike a browser, does not take localhost for secure.
+            assert "Secure" in answer.headers["set-cookie"].split("; ")
             cookie = {"cookie": answer.headers["set-cookie"].partition(";")[0]}
             assert (await browser.get("/api/me", headers=cookie)).json() == {"id": 1, "name": "Ana"}
             assert await login("ana", "margarida branca") == (0, "Changed the password of Ana. Devices logged out: 1.\n")
@@ -344,6 +347,73 @@ def test_the_password_is_asked_for_twice_in_a_terminal_and_can_be_given_up(tmp_p
     assert code == 1 and "The two are not the same. Nothing was changed." in shown
     code, shown = login(b"girassol amarelo\n", b"girassol amarelo\n")
     assert code == 0 and "Created the login Ana." in shown and "girassol" not in shown
+
+
+async def test_dev_mode_starts_with_nothing_configured_and_leaves_every_other_database_alone(deepseek, tmp_path):
+    # The database of the program as it was, which the settings name, and a dev database from an
+    # earlier version, with a person of its own.
+    real = tmp_path / "data" / "nheww.db"
+    dev = tmp_path / "data" / "dev" / "nheww-dev.db"
+    earlier = tmp_path / "earlier"
+    earlier.mkdir()
+    shutil.copy(FOLDER / "0001_first_schema.sql", earlier)
+    for path in (real, dev):
+        database = Database(path)
+        await database.connect()
+        await database.initialize(migrations=earlier)
+        await database.close()
+    before = real.read_bytes()
+    env = environment(deepseek, real, DEEPSEEK_API_KEY="", NHEWW_BACKUP="true", NHEWW_BACKUP_DIR=str(tmp_path / "copies"))
+
+    async def start() -> tuple[asyncio.subprocess.Process, str, str]:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "nheww", "dev", env=env, cwd=tmp_path,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        )
+        said = ""
+        async with asyncio.timeout(30):
+            while "Ctrl+C stops it" not in said:
+                line = (await process.stdout.readline()).decode()
+                assert line, said
+                said += line
+        return process, said, re.search(r"dev mode: (http://localhost:\d+)", said)[1]
+
+    async def stop(process: asyncio.subprocess.Process) -> None:
+        if process.returncode is None:
+            process.send_signal(signal.SIGTERM)
+        try:
+            out, _ = await asyncio.wait_for(process.communicate(), 30)
+        finally:
+            if process.returncode is None:
+                process.kill()
+        assert process.returncode == 0 and b"Traceback" not in out, out.decode()
+
+    process, said, site = await start()
+    try:
+        password = re.search(r"Log in as Ana or Bruno\. The password of both: (.+)", said)[1]
+        assert "DEEPSEEK_API_KEY is not set" in said and "data/dev/nheww-dev.db" in said
+        async with httpx.AsyncClient(base_url=site, headers={"origin": site}) as browser:
+            for name in ("Bruno", "Ana"):
+                assert (await browser.post("/api/login", json={"login": name, "password": password})).status_code == 200
+            await browser.put("/api/password", json={"current": password, "new": "margarida branca"})
+        # Only this computer reaches it: whoever listens on every address answers here too.
+        with pytest.raises(OSError):
+            await asyncio.open_connection("127.0.0.2", int(site.rpartition(":")[2]))
+    finally:
+        await stop(process)
+
+    # What the terminal says stays true: the password changed in the app is put back.
+    process, _, site = await start()
+    try:
+        async with httpx.AsyncClient(base_url=site, headers={"origin": site}) as browser:
+            assert (await browser.post("/api/login", json={"login": "Ana", "password": password})).status_code == 200
+            assert (await browser.get("/api/me")).json()["name"] == "Ana"
+    finally:
+        await stop(process)
+
+    assert real.read_bytes() == before
+    left = {str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*") if path.is_file()}
+    assert left == {"earlier/0001_first_schema.sql", "data/nheww.db", "data/dev/nheww-dev.db", "data/dev/nheww-dev.db.lock"}
 
 
 async def test_the_terminal_chat_is_gone(deepseek, tmp_path):

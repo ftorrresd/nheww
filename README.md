@@ -47,11 +47,12 @@ How it is built and why: [docs/DESIGN.md](docs/DESIGN.md).
 
 | You do | nheww does |
 |---|---|
-| Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer |
+| Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer. An amount in another currency is asked for in reais |
 | Send a receipt photo or PDF | Reads the receipt and records it; the receipt stays linked to the entry |
 | Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or scanned) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
+| Say any of this in a voice note | The same as in writing |
 | "apaga o #42" | Says that it cannot exclude yet (see below) |
 | Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |
@@ -156,15 +157,36 @@ does not know is copied from the moment you sent the message.
 Categories are created as you go and can be renamed by asking. Voice notes can be up to
 2 minutes.
 
-## Try it on your machine
+## Run it on your computer
 
-You need [uv](https://docs.astral.sh/uv/) and [Node](https://nodejs.org) 26, or only Docker for
-`make up` and `make test-docker`.
+You need [uv](https://docs.astral.sh/uv/) and [Node](https://nodejs.org) 26.
+
+```sh
+make dev
+```
+
+This is dev mode. The app is at <http://localhost:8000>, for the browsers of this computer
+(`NHEWW_PORT` chooses another port). Two invented people, Ana and Bruno, are there to log in with:
+the terminal and the login page say their password. Ctrl+C stops it.
+
+- **It needs no settings.** For nheww to answer, put a DeepSeek API key
+  (<https://platform.deepseek.com>) in `.env`, as `DEEPSEEK_API_KEY`. Without it the app opens and
+  people can log in, and it says that nheww is unavailable.
+- **Its database is its own**, `data/dev/nheww-dev.db`, whatever the settings say, and is never
+  backed up, not even before an upgrade. `make dev-clear` deletes it, after saying what goes and
+  asking; `make dev-sql` opens a SQL prompt on it.
+- **Only this computer reaches it.** It does not start when the settings speak of another address
+  (`NHEWW_ADDRESS`, `NHEWW_HOST`, `NHEWW_TRUSTED_PROXIES`), and no setting turns it on: it is a
+  command of its own, `nheww dev`.
+- **What it cannot show you** is nheww on a phone: installing the app, notifications and the
+  microphone need HTTPS there, so try those on a real phone after deploying. HTTPS itself and
+  backups are not part of it either.
+
+The tests need no keys, and each makes its own database:
 
 ```sh
 make test          # every test, over HTTP and in a real browser, which it downloads the first time
-                   # (no keys needed; each test makes its own database)
-make test-docker   # the same without the browser tests, entirely inside Docker
+make test-docker   # the same without the browser tests, inside Docker, which is all it needs
 ```
 
 How well nheww follows its instructions is tried apart from the tests, on the real model, with about
@@ -180,38 +202,17 @@ uv run python -m tests.examples --times 3 --against    # three times each, again
 It says which ones held, and shows the others: what was expected, what happened, and the reply. Each
 result is kept in `data/examples/`; `--help` has the rest.
 
-To run it you need a DeepSeek API key (<https://platform.deepseek.com>):
-
-```sh
-cp .env.example .env      # put DEEPSEEK_API_KEY in it
-make login NAME=Ana   # create a login: it asks for the password
-make run              # build the app and run it: http://localhost:8000. Ctrl+C stops it
-```
-
-Or in Docker, on the same address and database:
-
-```sh
-make up        # start nheww; its database is data/nheww.db
-make logs
-make sql       # a SQL prompt on that database
-make down
-```
-
-Open it as `http://localhost:8000`, in Chrome or Edge: a browser keeps a login only over HTTPS or
-on `localhost`, and Safari not even there
-([#31](https://github.com/ftorrresd/nheww/issues/31)).
-
 ## The database
 
-The database is one SQLite file next to nheww: `data/nheww.db` locally, `/data/nheww.db` in
-the volume `data` in production. nheww creates it, with every table, the first time it starts.
+The database is one SQLite file next to nheww: `/data/nheww.db` in the volume `data` in production,
+`data/dev/nheww-dev.db` in dev mode. nheww creates it, with every table, the first time it starts.
 There is nothing to install, sign up for or connect to, and no network between nheww and its
 data: a message's queries take milliseconds in all.
 
 One nheww per database: a running nheww holds a lock on `nheww.db.lock` next to the file, and a
 second one (`nheww init` counts too) refuses to start with "Cannot start:
 another nheww is already running on ...". Short visits from other programs are fine while it
-runs: `make sql`, `make backup`, a script. Their writes and nheww's wait for each other for
+runs: `make prod-sql`, `make backup`, a script. Their writes and nheww's wait for each other for
 up to 5 seconds; nothing is ever read half-written.
 
 ## People
@@ -219,14 +220,13 @@ up to 5 seconds; nothing is ever read half-written.
 A person exists because someone on the server created their login. Nothing on the web can:
 
 ```sh
-make login NAME=Ana                      # on this machine
-make prod-login NAME=Ana SERVER=...      # on the server
+make prod-login NAME=Ana SERVER=...
 ```
 
 It asks for the password, which has at least 10 characters. The same command on a login that exists
 resets its password and logs out all of that person's devices. nheww may be running meanwhile. The
 name is the login, however it is capitalized; it is also how nheww and the others refer to that
-person, and two people cannot have the same one.
+person, and two people cannot have the same one. (Dev mode makes its own two people.)
 
 Each browser or phone logs in once, and stays logged in until it goes 90 days without use. Under
 your name, at the top of the conversa, you see your devices, disconnect one you lost, and change
@@ -323,7 +323,7 @@ only to begin anew, or for a database made before nheww had migrations, which ca
 (`Cannot start: The database was made before nheww had migrations`). nheww leaves such a database
 as it was; erase it, and the next start creates a new one.
 
-- Local: `make wipe`, then `make up`.
+- Dev mode: `make dev-clear`, then `make dev`.
 - Production: stop nheww and delete its volume, then deploy:
 
 ```sh
@@ -383,7 +383,7 @@ explanations. The ones you may want to change:
 | `NHEWW_CREDIT_RETRY_SECONDS` | `60` | while the model has no credits, how often nheww tries again |
 | `NHEWW_STT_PROVIDER` | `deepseek` | `openai` + the `NHEWW_STT_*` settings to use Whisper elsewhere |
 | `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hour of the backup |
-| `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file |
+| `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file (dev mode has its own) |
 | `NHEWW_HOST`, `NHEWW_PORT` | `127.0.0.1`, `8000` | where the app listens, for HTTP (Docker sets them) |
 | `NHEWW_TRUSTED_PROXIES` | none | the address or network of the proxy with HTTPS in front of nheww, whose word is taken for who the client is |
 | `NHEWW_BACKUP`, `NHEWW_BACKUP_KEEP_DAYS` | `true`, `30` | the daily copy of the database, and how many days of copies are kept |
@@ -398,6 +398,7 @@ src/nheww/
   web/           the HTTP interface: guard.py (every request passes it), account.py (login,
                  password, devices), wire.py (what is sent and received), app.py, server.py
   identity.py    logins, passwords, devices, limits on guessing
+  dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
   files.py       where the bytes of a file someone sent are read from
   engine.py      the queue (people in parallel, each person in order) -> router -> one agent

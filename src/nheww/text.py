@@ -4,6 +4,7 @@ program."""
 from __future__ import annotations
 
 import html
+import json
 import re
 import unicodedata
 from collections.abc import Mapping
@@ -72,6 +73,27 @@ def fmt_money(amount: Decimal | int | float | str, currency: str = "BRL") -> str
     whole, cents = f"{abs(number):,.2f}".split(".")
     symbol = _CURRENCY_SYMBOLS.get(currency, currency)
     return f"{sign}{symbol} {whole.replace(',', '.')},{cents}"
+
+
+# --- text from outside, in what the model reads -------------------------------------------------
+
+# Whatever people, their files or the database hold is written in one of these two ways, so that
+# it can never look like something the program wrote: a heading, a speaker, a mark, a separator.
+
+
+def quoted(text: str) -> str:
+    """In the middle of a line: one JSON string, which no quote or line break in it can end."""
+    # JSON leaves these three as they are, and they break lines too.
+    return re.sub(
+        "[\x85\u2028\u2029]",
+        lambda found: f"\\u{ord(found[0]):04x}",
+        json.dumps(text, ensure_ascii=False),
+    )
+
+
+def barred(text: str, indent: str = "") -> list[str]:
+    """In lines of its own, each beginning with a bar. No line of the program's does."""
+    return [f"{indent}| {line}" if line else f"{indent}|" for line in text.splitlines()]
 
 
 # --- light HTML -------------------------------------------------------------------------------

@@ -272,6 +272,29 @@ section button.main {
   color: var(--quiet);
 }
 
+/* Dev mode: a line that stays above the page, which scrolls under it. */
+.dev-mode {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.dev-mode > aside {
+  padding: calc(6px + env(safe-area-inset-top)) 20px 6px;
+  background: var(--ink);
+  color: var(--ground);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+.dev-mode > div {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.dev-mode .conversa {
+  height: 100%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

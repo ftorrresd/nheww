@@ -72,7 +72,8 @@ def said(messages: list[dict]) -> str:
     """The message being answered, as the context shows it: "[Ana] paguei 45 no almoço"."""
     lines = messages[1]["content"].split("# This conversation")[1].splitlines()
     marker = next(i for i, line in enumerate(lines) if "NEW MESSAGE" in line)
-    return next(line for line in reversed(lines[:marker]) if line.startswith("["))
+    head = next(i for i in range(marker, -1, -1) if lines[i].startswith("["))
+    return " ".join([lines[head], *(line[2:] for line in lines[head:marker] if line.startswith("| "))])
 
 
 class FakeLLM:

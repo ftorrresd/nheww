@@ -18,7 +18,7 @@ from tests.helpers import ANA, say, use
 from tests.pdfs import pdf
 
 SENT = datetime(2026, 12, 2, 15, 30, tzinfo=ZoneInfo("America/Sao_Paulo"))
-PURCHASE = re.compile(r"^\s*(?:(\d+)\| )?(\d\d)/11 (LOJA \d+) (\d+,\d\d)$")
+PURCHASE = re.compile(r"^\s*(?:(\d*)\| )?(\d\d)/11 (LOJA \d+) (\d+,\d\d)$")
 
 
 def purchase(number: int) -> str:
@@ -123,8 +123,8 @@ async def test_the_order_and_the_line_breaks_of_the_document_are_kept(engine, ll
     pages = [["Padaria Pão Quente", "Total (com taxa)", "R$ 89,90"], ["Obrigado"]]
     llm.queue(say("Certo."))
     await engine.handle(sent(pdf(pages), files))
-    body = llm.last_context.split("(PDF: extracted text):")[1].split('"""')[1]
-    assert [line.strip() for line in body.strip().splitlines()] == [*pages[0], *pages[1]]
+    body = llm.last_context.split("(PDF: extracted text):")[1].split("  ↑")[0]
+    assert [line.removeprefix("  | ") for line in body.strip("\n").splitlines()] == [*pages[0], *pages[1]]
 
     seen: list[str] = []
 
@@ -156,7 +156,7 @@ async def test_scanned_pages_are_named_and_the_others_are_read(engine, llm, conv
     # In a short document, answered in one run...
     llm.queue(say("✅ Li o documento."))
     await engine.handle(sent(pdf([["Conta de luz"], [], ["Total 89,90"]]), files))
-    assert "Conta de luz\n  Total 89,90" in llm.last_context
+    assert "Conta de luz\n  | Total 89,90" in llm.last_context
     assert "Pages with no readable text (scanned or empty): 2." in llm.last_context
     assert conversa.texts == [
         "✅ Li o documento.",
@@ -299,7 +299,7 @@ async def test_a_line_only_the_person_can_explain_is_asked_about_and_recorded_wi
                 if call.name == "set_lines_aside":
                     call.arguments = '{"lines": "60", "reason": "needs_person", "note": "para quem foi"}'
             return turn
-        assert 'line 60 (page 1): "20/11 PIX ENVIADO 150,00": para quem foi' in context
+        assert 'line 60 (page 1): "20/11 PIX ENVIADO 150,00": "para quem foi"' in context
         if "foi para a Ronalda" not in context:
             return use(("ask_question", {"question": "Para quem foi o Pix de R$ 150,00 do dia 20/11?"}))
         if len(messages) > 2:
@@ -325,7 +325,7 @@ async def test_what_was_written_with_the_document_reaches_every_part_and_the_rep
     first_of_runs = [r[1]["content"] for r in llm.requests if len(r) == 2]
     assert len(first_of_runs) == 4 and all("Quanto deu?" in context for context in first_of_runs)
     # The reply is written with what the document came to, not with its text over again.
-    assert "Entries recorded from it: 120, from #1 to #120." in first_of_runs[-1] and purchase(5) not in first_of_runs[-1]
+    assert "New entries recorded from it: 120, from #1 to #120." in first_of_runs[-1] and purchase(5) not in first_of_runs[-1]
 
 
 async def test_the_daily_limit_does_not_stop_a_document_halfway(engine, llm, conversa, files, settings, db, ana):

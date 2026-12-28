@@ -23,6 +23,7 @@ from datetime import datetime
 from .llm import LLM, OutOfCredits
 from .models import Inbound, User
 from .store import Store
+from .text import quoted
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ class Route:
 
 
 def _describe(ev: Inbound) -> str:
-    parts = [f'"{ev.text}"' if ev.text else "(no text)"]
+    parts = [quoted(ev.text) if ev.text else "(no text)"]
     if ev.attachments:
         parts.append("with " + ", ".join(a.kind for a in ev.attachments))
     return " ".join(parts)
@@ -97,9 +98,11 @@ class Router:
             return Route(None, "no-waiting-thread")
 
         listing = "\n".join(
-            f'[{t["id"]}] started with: "{(t["subject"] or "(an attachment)")[:300]}"; nheww is '
-            f'waiting for: "{t["question"] or "an answer"}"'
-            + (f" (options: {' | '.join(t['options'])})" if t["options"] else "")
+            f"[{t['id']}] started with: "
+            + (quoted(t["subject"][:300]) if t["subject"] else "(an attachment)")
+            + "; nheww is waiting for: "
+            + (quoted(t["question"]) if t["question"] else "an answer")
+            + (f" (options: {' | '.join(map(quoted, t['options']))})" if t["options"] else "")
             for t in waiting
         )
         content = f"Conversations waiting:\n{listing}\n\nNew message: {_describe(ev)}"

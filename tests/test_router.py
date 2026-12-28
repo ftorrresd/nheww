@@ -54,7 +54,7 @@ async def test_the_model_chooses_among_the_threads_that_wait(router, store, llm,
     [asked] = llm.routed
     assert asked == (
         "Conversations waiting:\n"
-        f'[{lunch}] started with: "paguei 45 no almoço"; nheww is waiting for: "Pix ou cartão?" (options: Pix | Cartão)\n'
+        f'[{lunch}] started with: "paguei 45 no almoço"; nheww is waiting for: "Pix ou cartão?" (options: "Pix" | "Cartão")\n'
         f'[{market}] started with: "fui no mercado"; nheww is waiting for: "Qual foi o valor?"\n\n'
         'New message: "250"'
     )

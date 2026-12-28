@@ -327,7 +327,7 @@ class Database:
     # --- the schema ------------------------------------------------------------------------------
 
     async def initialize(
-        self, *, copies: Path | None = None, migrations: Path | None = None
+        self, *, copies: Path | None = None, migrations: Path | None = None, copy: bool = True
     ) -> list[str]:
         """Bring the database to the schema of this version of nheww, whatever version it is at;
         returns the names of the migrations that had to run (none, at most starts).
@@ -336,7 +336,8 @@ class Database:
         own `user_version`: 0 is an empty file. The missing migrations run in one transaction,
         all of them or none, so a failed upgrade leaves a database the previous version of
         nheww still runs on. Before the first one, a copy of the database goes into the folder
-        `copies` ("backups" next to the database, unless told otherwise).
+        `copies` ("backups" next to the database, unless told otherwise), or nowhere without
+        `copy`, which is for dev mode.
 
         Raises SchemaMismatch for a database that cannot be upgraded and MigrationFailed for an
         upgrade that did not work. `migrations` is the folder they are read from.
@@ -350,7 +351,7 @@ class Database:
                 version = self.value("PRAGMA user_version")
                 self._check_version(version, len(known))
                 missing = known[version:]
-                if missing and version:
+                if missing and version and copy:
                     self._copy_before_upgrade(copies, version)
                 for migration in missing:
                     self._migrate(migration)

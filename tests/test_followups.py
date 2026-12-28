@@ -61,11 +61,11 @@ async def test_a_follow_up_sent_soon_after_sees_the_question_and_its_answer(engi
     assert before.endswith(
         f"{EARLIER_HEADING}\n{EARLIER_NOTE}\n"
         f"--- an earlier conversation, begun {began:%Y-%m-%d %H:%M}\n"
-        "[Ana] quanto gastei com ifood em novembro?\n"
-        f"[nheww] {ANSWER}\n"
+        "[Ana]\n| quanto gastei com ifood em novembro?\n"
+        f"[nheww]\n| {ANSWER}\n"
         "--- end of the earlier conversations\n\n"
     )
-    assert this == "[Ana] e em outubro?\n  ↑ NEW MESSAGE: this is the one you are answering now."
+    assert this == "[Ana]\n| e em outubro?\n  ↑ NEW MESSAGE: this is the one you are answering now."
     # Nothing about it is told to the person: one answer, like any other.
     assert conversa.to(ANA)[-1] == "Em outubro foram R$ 1.241,65 no iFood." and conversa.notices == []
 
@@ -128,7 +128,7 @@ async def test_only_ones_own_settled_subjects_are_background(engine, llm, db, an
     llm.queue(say("Certo."))
     await engine.handle(text(12, "deixa pra lá"))
     shown = background(llm.last_context)
-    assert "De qual mês?" not in shown and "[Ana] e em outubro?" in shown  # her settled one, yes
+    assert "De qual mês?" not in shown and "[Ana]\n| e em outubro?" in shown  # her settled one, yes
 
 
 async def test_a_correction_sent_soon_after_sees_the_entry_the_subject_was_about(engine, llm, store, ana, bruno):
@@ -143,9 +143,9 @@ async def test_a_correction_sent_soon_after_sees_the_entry_the_subject_was_about
     await engine.handle(text(11, "foi 54, não 45"))
     shown = background(llm.last_context)
     assert (
-        "[Ana] paguei 45 no almoço no sabor mineiro, pix\n[nheww] ✅ Registrei o almoço, Ana.\n"
+        "[Ana]\n| paguei 45 no almoço no sabor mineiro, pix\n[nheww]\n| ✅ Registrei o almoço, Ana.\n"
         "entries it recorded or changed, as they are now:\n"
-        '  #1 · expense · 45.00 BRL · 2026-12-01 12:30 · "Almoço" · method: pix · category: Restaurantes · person: Ana · counterparty: Sabor Mineiro\n'
+        '  #1 · expense · 45.00 BRL · 2026-12-01 12:30 · "Almoço" · method: pix · category: "Restaurantes" · person: Ana · counterparty: "Sabor Mineiro"\n'
     ) in shown
     assert "Posto Shell" not in shown  # Bruno's subject is not hers
 
@@ -179,7 +179,7 @@ async def test_a_reply_to_a_question_left_unanswered_brings_what_had_been_said(e
     shown = background(llm.last_context)
     assert (
         f"--- an earlier conversation, begun {began:%Y-%m-%d %H:%M} (it ended without the answer you were waiting for)\n"
-        "[Ana] paguei 45 no almoço, pix\n[nheww asked] Onde foi o almoço, Ana?\n"
+        "[Ana]\n| paguei 45 no almoço, pix\n[nheww asked]\n| Onde foi o almoço, Ana?\n"
     ) in shown
     assert "entries it recorded" not in shown  # nothing had been recorded
     assert await db.fetchval("SELECT occurred_on FROM transactions") == began.date()
@@ -195,14 +195,14 @@ async def test_a_reply_to_an_old_answer_brings_its_conversation_whatever_its_age
     llm.queue(say("Em outubro foram R$ 1.241,65 no iFood."))
     await engine.handle(text(11, "e em outubro?", reply_to=answer["id"]))
     context = llm.last_context
-    assert "[Ana] quanto gastei com ifood em novembro?" in background(context)
-    assert f'[Ana] e em outubro?\n  in reply to this quoted message: """{ANSWER}"""' in context.split(THIS)[1]
+    assert "[Ana]\n| quanto gastei com ifood em novembro?" in background(context)
+    assert f'[Ana]\n| e em outubro?\n  in reply to this quoted message:\n  | {ANSWER}' in context.split(THIS)[1]
     assert await db.fetchval("SELECT routed_by FROM inbox ORDER BY id DESC LIMIT 1") == "reply-elsewhere"
 
     # Recent and replied to at once: shown once.
     llm.queue(say("Em setembro, R$ 1.031,20."))
     await engine.handle(text(12, "e em setembro?", reply_to=conversa.sent[-1]["id"]))
-    assert background(llm.last_context).count("[Ana] e em outubro?") == 1
+    assert background(llm.last_context).count("[Ana]\n| e em outubro?") == 1
 
 
 async def test_the_background_of_a_subject_stays_the_same_while_it_goes_on(engine, llm, db, ana):
@@ -218,7 +218,7 @@ async def test_the_background_of_a_subject_stays_the_same_while_it_goes_on(engin
     await engine.handle(Inbound(ANA.id, button=(1, 1)))
     # What counts is when its first message arrived, so the run that gets the answer sees it too.
     assert background(llm.last_context) == first
-    assert "[Ana] e em outubro?" in llm.last_context.split(THIS)[1]
+    assert "[Ana]\n| e em outubro?" in llm.last_context.split(THIS)[1]
 
 
 async def test_a_counterparty_named_in_the_earlier_question_is_listed_for_the_follow_up(engine, llm, store, ana):
@@ -232,7 +232,7 @@ async def test_a_counterparty_named_in_the_earlier_question_is_listed_for_the_fo
     await asked_and_answered(engine, llm, question="quanto gastei no cinépolis este ano?", answer="R$ 80,00, Ana.")
     llm.queue(say("Em 2025, nada."))
     await engine.handle(text(11, "e no ano passado?"))
-    assert "- Cinépolis | 1 | expense in Lazer (1)" in llm.last_context
+    assert '- "Cinépolis" | 1 | expense in "Lazer" (1)' in llm.last_context
 
 
 async def test_a_reply_brings_what_another_person_had_been_told(engine, llm, conversa, ana, bruno):
@@ -241,5 +241,5 @@ async def test_a_reply_brings_what_another_person_had_been_told(engine, llm, con
     llm.queue(say("Em outubro foram R$ 1.241,65 no iFood."))
     await engine.handle(text(20, "e em outubro?", sender=BRUNO, reply_to=conversa.sent[-1]["id"]))
     context = llm.last_context
-    assert "[Ana] quanto gastei com ifood em novembro?" in background(context) and "You are talking to: Bruno" in context
-    assert f'[Bruno] e em outubro?\n  in reply to this quoted message: """{ANSWER}"""' in context.split(THIS)[1]
+    assert "[Ana]\n| quanto gastei com ifood em novembro?" in background(context) and "You are talking to: Bruno" in context
+    assert f'[Bruno]\n| e em outubro?\n  in reply to this quoted message:\n  | {ANSWER}' in context.split(THIS)[1]

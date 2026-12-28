@@ -80,6 +80,10 @@ MSG_HELD = (
     "quando os créditos forem repostos."
 )
 MSG_CREDITS_BACK = "✅ Os créditos foram repostos. Estou de volta ao atendimento."
+MSG_NO_MODEL = (
+    "⚠️ Estou indisponível: comecei sem a chave do modelo de linguagem. "
+    "Vocês podem continuar conversando."
+)
 MSG_DOCUMENT_READ = "✅ Terminei de ler o PDF."
 MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta solicitação."
 
@@ -190,18 +194,27 @@ class _Watched:
 
 class Engine:
     def __init__(
-        self, settings: Settings, store: Store, llm: LLM, conversa: Conversa, files: Files
+        self,
+        settings: Settings,
+        store: Store,
+        llm: LLM | None,
+        conversa: Conversa,
+        files: Files,
     ) -> None:
+        """Without a model (only in dev mode, without its key) nheww answers every message by
+        saying that it is unavailable."""
         self.settings = settings
         self.store = store
         # Any sign that the queue moves: an event taken or finished, an answer of the model.
         self.monotonic: Callable[[], float] = time.monotonic
         self.moved_at = float("-inf")
         self._left_since: float | None = None  # since when `stopped` has seen events in the queue
-        self.llm = llm = cast(LLM, _Watched(llm, self._moved))
+        self.available = llm is not None
         self.conversa = conversa
         self.files = files
-        self.router = Router(store, llm)
+        if llm is not None:
+            self.llm = llm = cast(LLM, _Watched(llm, self._moved))
+            self.router = Router(store, llm)
         # One lock per person: a person's events are worked one at a time, in order, while
         # other people's are worked at the same moment.
         self._lines: dict[int, asyncio.Lock] = {}
@@ -295,7 +308,10 @@ class Engine:
             )
 
     async def held(self) -> bool:
-        """Is the queue stopped because the model has no credits?"""
+        """Is the queue stopped because the model has no credits? Without a model there is
+        nothing to try again, and a hold from before waits for the next start with one."""
+        if not self.available:
+            return False
         if self._held is None:
             self._held = await self.store.job_key(CREDITS) == "out"
         return self._held
@@ -351,6 +367,9 @@ class Engine:
     async def _work(self, job: dict) -> bool:
         """Work on one queued event. False when the queue has to stop here (no credits)."""
         self._moved()
+        if not self.available:
+            await self._fail(job, MSG_NO_MODEL)
+            return True
         try:
             try:
                 await self._process(job)

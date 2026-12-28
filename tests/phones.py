@@ -13,8 +13,10 @@ from nheww.identity import Identity
 from nheww.store import Store
 from nheww.web.app import create_app
 from nheww.web.server import WebServer, listen
+from nheww.web.wire import DevMode
 
 SITE = "https://nheww.test"
+DEV_SITE = "http://localhost:8000"
 ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36"
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1"
 PASSWORD = "girassol amarelo"  # Ana's, unless a test says otherwise
@@ -25,8 +27,8 @@ class Casa:
     the same database file. The clock stands still unless `pass_time` moves it, and nobody
     really waits: `waits` holds the pauses that were made."""
 
-    def __init__(self, path: Path, *, proxies: str = "", static: Path | None = None) -> None:
-        self.path, self.proxies, self.static = path, proxies, static
+    def __init__(self, path: Path, *, proxies: str = "", static: Path | None = None, dev: DevMode | None = None) -> None:
+        self.path, self.proxies, self.static, self.dev = path, proxies, static, dev
         self.now = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
         self.waits: list[float] = []
         self.phones: list[httpx.AsyncClient] = []
@@ -38,7 +40,7 @@ class Casa:
         # A cheap hash: the real one is slow on purpose.
         self.identity = Identity(Store(self.db), wait=self._wait, work=2)
         more = {} if self.static is None else {"static": self.static}
-        self.app = create_app(self.identity, trusted_proxies=self.proxies, **more)
+        self.app = create_app(self.identity, trusted_proxies=self.proxies, dev=self.dev, **more)
 
     async def restart(self) -> None:
         await self.db.close()
@@ -60,7 +62,8 @@ class Casa:
     def phone(self, agent: str = ANDROID, *, address: str = "203.0.113.7", **headers: str) -> httpx.AsyncClient:
         """A browser that has never been here, on the app's own page."""
         transport = httpx.ASGITransport(self.app, client=(address, 50000))
-        phone = httpx.AsyncClient(transport=transport, base_url=SITE, headers={"user-agent": agent, "origin": SITE, **headers})
+        site = DEV_SITE if self.dev else SITE
+        phone = httpx.AsyncClient(transport=transport, base_url=site, headers={"user-agent": agent, "origin": site, **headers})
         self.phones.append(phone)
         return phone
 

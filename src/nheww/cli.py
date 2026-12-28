@@ -1,4 +1,4 @@
-"""Command line: `nheww run` (the program), `nheww login` (create a login, or reset its password),
+"""Command line: `nheww run` (the program), `nheww dev` (the same, in dev mode), `nheww login` (create a login, or reset its password),
 `nheww init` (create or upgrade the database), `nheww backup` (copy it now)."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from datetime import datetime
 
 from pydantic import ValidationError
 
-from . import health
+from . import dev, health
 from .config import Settings
 from .db import Database, InUse, MigrationFailed, SchemaMismatch, backup_now
 from .identity import Identity, UnusablePassword
@@ -56,7 +56,7 @@ async def _backup(settings: Settings) -> None:
     print(await backup_now(db, settings.backups, settings.backup_keep_days, now))
 
 
-async def _database(settings: Settings) -> tuple[Database, list[str]]:
+async def _database(settings: Settings, *, copy: bool = True) -> tuple[Database, list[str]]:
     """The database, connected and at the schema of this version, with the names of the
     migrations that ran now. This process becomes the one nheww on it (another one running
     makes it exit): nobody else is using a database while it is upgraded."""
@@ -64,7 +64,7 @@ async def _database(settings: Settings) -> tuple[Database, list[str]]:
     try:
         db.claim()
         await db.connect()
-        return db, await db.initialize(copies=settings.backups)
+        return db, await db.initialize(copies=settings.backups, copy=copy)
     except BaseException:
         await db.close()
         raise
@@ -122,8 +122,9 @@ async def _shared_database(settings: Settings) -> Database:
         return db
 
 
-async def _run(settings: Settings) -> None:
-    """Work until the process is told to stop (SIGTERM, or Ctrl+C)."""
+async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
+    """Work until the process is told to stop (SIGTERM, or Ctrl+C). Dev mode is known here by its
+    command alone, and `settings` are then those of dev.dev_settings."""
     from .conversa import StoredConversa
     from .engine import Engine
     from .files import NoFiles
@@ -131,8 +132,10 @@ async def _run(settings: Settings) -> None:
     from .scheduler import Scheduler
     from .web.app import create_app
     from .web.server import WebServer, listen
+    from .web.wire import DevMode
 
-    _require(settings, "deepseek_api_key")
+    if not dev_mode:
+        _require(settings, "deepseek_api_key")
     try:
         listening = listen(settings.host, settings.port)
     except OSError as exc:
@@ -140,8 +143,13 @@ async def _run(settings: Settings) -> None:
     stop = asyncio.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(number, stop.set)
-    db, _ = await _database(settings)
-    store, llm = Store(db), DeepSeek(settings)
+    db, _ = await _database(settings, copy=not dev_mode)
+    store = Store(db)
+    llm = DeepSeek(settings) if settings.deepseek_api_key else None
+    identity, told = Identity(store), None
+    if dev_mode:
+        await dev.let_in(identity)
+        told = DevMode(logins=list(dev.PEOPLE), password=dev.PASSWORD, assistant=llm is not None)
     engine = Engine(settings, store, llm, StoredConversa(store), NoFiles())
     scheduler = Scheduler(settings, store, engine)
 
@@ -155,10 +163,13 @@ async def _run(settings: Settings) -> None:
         asyncio.create_task(scheduler.run()),
     ]
     queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop
-    web = WebServer(create_app(Identity(store), trusted_proxies=settings.trusted_proxies))
+    web = WebServer(create_app(identity, trusted_proxies=settings.trusted_proxies, dev=told))
     serving = asyncio.create_task(web.serve(listening))
     serving.add_done_callback(lambda _: stop.set())  # without it nobody can reach nheww
-    log.info("nheww is running on http://localhost:%d", port)
+    if dev_mode:
+        print(dev.welcome(settings, port), flush=True)
+    else:
+        log.info("nheww is running on http://localhost:%d", port)
     try:
         await stop.wait()
         log.info("stopping")
@@ -168,7 +179,8 @@ async def _run(settings: Settings) -> None:
             serving.result()  # raises what made it stop by itself, if anything did
     finally:
         await _stop([*background, queue, serving])
-        await llm.close()
+        if llm is not None:
+            await llm.close()
         await db.close()
 
 
@@ -178,6 +190,12 @@ def main() -> None:
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("run", help="run nheww (default)")
+    local = commands.add_parser(
+        "dev", help="run nheww in dev mode: on this computer only, with invented people"
+    )
+    local.add_argument(
+        "--clear", action="store_true", help="delete the database of dev mode and exit (asks first)"
+    )
     login = commands.add_parser(
         "login", help="create a person's login, or reset its password (asks for the password)"
     )
@@ -200,7 +218,11 @@ def main() -> None:
         sys.exit(f"Invalid or missing configuration: {fields}. See .env.example.")
 
     try:
-        if args.command == "init":
+        if args.command == "dev" and args.clear:
+            dev.clear()
+        elif args.command == "dev":
+            asyncio.run(_run(dev.dev_settings(settings), dev_mode=True))
+        elif args.command == "init":
             asyncio.run(_init(settings))
         elif args.command == "login":
             _login(settings, args.name)
@@ -210,6 +232,8 @@ def main() -> None:
             asyncio.run(_run(settings))
     except KeyboardInterrupt:
         sys.exit(130)
+    except dev.NotForDev as exc:
+        sys.exit(f"Cannot start in dev mode: {exc}")
     except (SchemaMismatch, MigrationFailed, InUse) as exc:
         # Nothing was changed. The operator decides what happens to the database.
         sys.exit(f"Cannot start: {exc}")

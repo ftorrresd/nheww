@@ -276,14 +276,17 @@ ones the audit log shows it updated, excluded or restored). In the context it lo
 # Earlier conversations (closed; background only)
 They ended a few minutes ago, or the new message was sent as a reply to one of them. ...
 --- an earlier conversation, begun 2026-12-02 21:30
-[Ana] paguei 45 no almoço no sabor mineiro, pix
-[nheww] ✅ Registrei o almoço, Ana.
+[Ana]
+| paguei 45 no almoço no sabor mineiro, pix
+[nheww]
+| ✅ Registrei o almoço, Ana.
 entries it recorded or changed, as they are now:
   #31 · expense · 45.00 BRL · 2026-12-02 21:30 · "Almoço" · method: pix · ...
 --- end of the earlier conversations
 
 # This conversation (oldest first)
-[Ana] foi 54, não 45
+[Ana]
+| foi 54, não 45
   ↑ NEW MESSAGE: this is the one you are answering now.
 ```
 
@@ -322,7 +325,7 @@ Choices made here, and why:
 
 The cost is the size of a short exchange added to the context for ten minutes: about 410
 characters for the heading and its note, some 320 for a question with its answer, and 140
-for each entry listed, next to a system prompt of 20,800 characters and the lists of
+for each entry listed, next to a system prompt of 22,800 characters and the lists of
 categories and counterparties. A long receipt in an earlier subject is the case that costs
 more: its reading is shown again while the subject is background.
 
@@ -467,7 +470,8 @@ the installments ("Crédito em 3x").
 | An error, or a run that used up its steps, after saving something | The error message lists what was already done, one line per change, and the entries follow as usual |
 
 The model is told, in the prompt and again in the result of every tool that saves an entry, not
-to repeat what is shown. If it does anyway, the entry is still there; and if it says nothing
+to repeat what is shown. A correction is different: its reply says what changed, with the new
+value ("agora está no crédito"), because that is what the person wants to see. If it does anyway, the entry is still there; and if it says nothing
 about an entry it saved, the entry is there too.
 
 What is stored of a message is what the model wrote. The model never reads cards in its own
@@ -666,7 +670,7 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
   it). `BEGIN IMMEDIATE` takes the write lock when the transaction starts, so two writers
   never deadlock upgrading a read lock.
 - **WAL mode**, `synchronous = NORMAL`, foreign keys on, a 5-second busy timeout: readers (the
-  model's queries, a backup, `make sql`) never wait for the writer, nor the writer for them;
+  model's queries, a backup, a SQL prompt) never wait for the writer, nor the writer for them;
   a write from another process waits for nheww's, and nheww's for it. That wait happens
   in the event loop, so a script holding a write transaction for long would hold nheww up
   as long; the ones nheww ships (the backup reads, the demonstration loader writes in one
@@ -706,7 +710,7 @@ lock of "One nheww per database" held:
   into the backup folder as `nheww-YYYY-MM-DD_version-N.db`, also when the daily backup is
   switched off, and is removed with the daily copies. The name has no hour: a container that
   restarts again and again on a failing upgrade rewrites one copy instead of filling the disk.
-  An empty database is not copied.
+  An empty database is not copied, nor is the one of dev mode.
 - **Foreign keys** are not enforced while migrations run and are checked after each one, because
   SQLite changes most things about a column only by rebuilding its table, which others point at.
 - **A released migration never changes.** Databases that ran it will not run it again. Numbers
@@ -820,8 +824,8 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
   its SHA-256. The row is read at every request, so a device that was disconnected, from the app or
   by a reset on the server, is refused at its next one. Unused for 90 days, it is logged out.
 - **The cookie** with the token is out of reach of scripts, goes only to the app's own site and only
-  over HTTPS (browsers count `http://localhost` as such, except Safari). `cookie()` in `guard.py`
-  is the one place that says so. The browser is told to keep it for 90 days, again at most once an
+  over HTTPS. The only exception is dev mode (below), and `Cookie` in `guard.py` is the one place
+  that says so. The browser is told to keep it for 90 days, again at most once an
   hour while it is used.
 - **Other sites.** A request that changes something must have the `Origin` of the app itself, scheme
   included, and carry JSON. Behind a proxy the scheme is the one the proxy reports, so the proxy has
@@ -840,6 +844,25 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
 
 Changing one's own password does not log out the other devices: the list next to it does that, one
 by one. A person sees and disconnects only their own devices.
+
+**Dev mode** (`nheww dev`, `dev.py`) is nheww at `http://localhost` with two invented people whose
+password everybody knows, so it must never face anyone else:
+
+- It is a command, not a setting: nothing in a settings file or in the environment turns it on, so
+  nothing copied to a server can. The production image runs `nheww run`.
+- It refuses to start with `NHEWW_ADDRESS`, `NHEWW_TRUSTED_PROXIES` or a `NHEWW_HOST` other than
+  this computer's own. The image sets `NHEWW_HOST=0.0.0.0`, so it does not start in there.
+- It answers only requests for `localhost` or `127.0.0.1`. A proxy on the same computer, or a page
+  whose name was made to point at it, asks for another name and gets a 400.
+- Its cookie goes over plain HTTP, because Safari keeps no `Secure` cookie from
+  `http://localhost`. It has another name, which nheww does not look at outside dev mode.
+- Its database is always `data/dev/nheww-dev.db`. `NHEWW_DATABASE` is not looked at, a link in its
+  place is refused, and clearing it deletes that file and SQLite's two next to it.
+- No copy is made of it: no daily one, and none before an upgrade, which is still all or nothing.
+- The key of the model may be missing. The engine then has no model: it answers every message by
+  saying that nheww is unavailable, and keeps none waiting.
+- The page is told by a line that the program writes into it (`DevMode` in `wire.py`), so that
+  outside dev mode there is no address to ask and nothing to find.
 
 **The way in.** The production compose file publishes no ports yet; HTTPS in front of the program
 is #16.
@@ -864,9 +887,20 @@ and at most 200 rows are read. SQLite enforces this, not string filtering; the o
 check, that the query starts with `SELECT` or `WITH`, only gives the model a clearer error.
 The query runs in a thread, so a slow one does not stop nheww.
 
-**Receipts are data, not instructions.** Text read from an image or audio is passed to the model
-marked as attachment content, and the prompt says to treat it only as information. If someone
-did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
+**Text from outside cannot pass for the program's, or for a person's message.** With the text of a
+picture simply placed between quotes, a picture that closed them and imitated the next message
+changed an amount in the ledger, with the real model. So everything from outside (messages,
+readings, quotes, descriptions, notes, the names of counterparties and categories) enters the
+context in one of two ways (`text.py`): in lines of its own that begin with a bar, or as a JSON
+string in the middle of a line. No heading, speaker or mark begins with a bar, and nothing in a
+text can begin a line without one. `test_context.py` builds contexts from random mixtures of the
+program's own lines and checks that what the program wrote stays the same. People's names are the
+exception: one line, given by whoever runs nheww. The lines of long documents and what the router
+is asked follow the same rule.
+
+**Only people give instructions.** The prompt says that nheww acts on what people write or say in
+an audio, and that pictures, PDFs, quoted messages, the ledger and the memory are information. This
+part is the model's to follow, and the examples try it. If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
 shown to everyone in the conversa and recorded in `audit_log`. It cannot remove anything.
 
 **Mistakes are reversible.** An entry can be corrected, and an excluded one restored. Every tool
@@ -903,8 +937,8 @@ check are DeepSeek-specific).
 
 - **The image** is built in stages: Node builds the web app and stays behind, and the files it made
   go into the Python package.
-- **Local first.** `compose.yaml` runs nheww with its database in `./data`; the test suite needs
-  no keys and no services: every test makes its own database file.
+- **Local first.** `make dev` runs nheww on a developer's computer without Docker (section 4, "Dev
+  mode"); the test suite needs no keys and no services: every test makes its own database file.
 - **Deploy** is `make deploy SERVER=user@host`: Docker Compose on your laptop drives the
   server's Docker over SSH, builds the image there, and replaces the container. No registry,
   no CI, no git checkout on the server. The database lives in the volume `nheww-prod_data`,
@@ -1167,6 +1201,12 @@ Verified here, with the automated tests and manual runs:
 - The real program as a separate process against a stand-in DeepSeek server: a message that was
   already queued worked to its end, a question whose time ran out given up by the scheduler, a
   clean stop on SIGTERM, a refusal to start without a DeepSeek key, and no key in the logs.
+- **Dev mode:** the real program started with no key, next to a database that the settings name and
+  that is left byte for byte as it was, and on a dev database from an earlier version, upgraded
+  without a copy; every address but localhost refused; the clearing, which takes the dev database and
+  nothing next to it. Its cookie and the `Secure` one were tried by hand at `http://localhost` in
+  December 2026: Chromium 159, Chrome and Firefox keep both, and WebKitGTK 2.54, which has Safari's
+  engine, drops the `Secure` one and keeps the one of dev mode.
 - The production compose file brought up locally (before this redesign): hardening flags in
   effect, healthy, backup taken, graceful stop.
 - Backup, encrypted backup, and restore into a fresh database (before this redesign).
@@ -1269,7 +1309,7 @@ Not verified:
   own voice notes once there is a way to send them; what was heard is kept in
   `attachments.extracted`.
 - A deploy to a real server over SSH.
-- The app in Safari or Firefox, on a real phone, and with a real screen reader.
+- The app in Safari itself, on a real phone, and with a real screen reader.
 
 ## 8. Known limits and next steps
 
@@ -1327,12 +1367,13 @@ Not verified:
   give its dates, shops and amounts far apart, and then the model has to match them.
 - One line of a long PDF makes one entry. A second purchase printed on the same line is refused.
 - While a long PDF is worked through, the same person's next messages wait.
-- One currency per household.
+- One currency per household. Told an amount in another, nheww asks for it in reais and keeps the
+  original in the notes.
 - Conversation history with nheww is kept indefinitely; there is no retention setting yet.
 - When only the day of an entry is known, its time of day is the time it was reported, and
   nothing marks that time as assumed.
 - Recurring entries (rent, salary) must be told each time.
-- No export command yet; `make sql` (or `make prod-sql`), or opening a backup copy, is the way
+- No export command yet; `make prod-sql`, or opening a backup copy, is the way
   to get data out.
 - One machine. The database is a file on nheww's server: nheww cannot run on two
   machines at once, and the server's disk holds the only live copy. The backups are on that

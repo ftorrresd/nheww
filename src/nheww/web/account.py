@@ -18,7 +18,7 @@ from ..identity import (
     WrongPassword,
 )
 from ..models import Device
-from .guard import COOKIE, cookie, no_cookie
+from .guard import Cookie
 from .wire import DeviceInfo, Devices, LogIn, NewPassword, Person, answer, problem, read
 
 _SYSTEMS = (
@@ -59,7 +59,7 @@ def _too_many(exc: TooManyAttempts) -> Response:
     )
 
 
-def routes(identity: Identity) -> list[Route]:
+def routes(identity: Identity, cookie: Cookie) -> list[Route]:
     async def log_in(request: Request) -> Response:
         sent = await read(request, LogIn)
         try:
@@ -68,14 +68,14 @@ def routes(identity: Identity) -> list[Route]:
                 sent.password,
                 address=request.client.host if request.client else "",
                 device=device_name(request.headers.get("user-agent", "")),
-                replacing=request.cookies.get(COOKIE),
+                replacing=cookie.token(request),
             )
         except WrongPassword:
             return problem(401, "Login ou senha incorretos.")
         except TooManyAttempts as exc:
             return _too_many(exc)
         response = answer(Person(id=device.person.id, name=device.person.name))
-        response.headers["set-cookie"] = cookie(token)
+        response.headers["set-cookie"] = cookie.holding(token)
         return response
 
     async def me(request: Request) -> Response:
@@ -117,7 +117,7 @@ def routes(identity: Identity) -> list[Route]:
             raise HTTPException(404, "Este aparelho já não está conectado.")
         response = Response(status_code=204)
         if device_id == this.id:
-            response.headers["set-cookie"] = no_cookie()
+            response.headers["set-cookie"] = cookie.gone()
         return response
 
     return [
