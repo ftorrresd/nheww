@@ -143,18 +143,25 @@ def _only_a_remark(text: str, entries: Iterable[Mapping[str, Any]]) -> str:
     """The reply to a message nobody waits for an answer to, when entries were recorded and nothing
     else was done. Their lines say it all, so "✅ Registrei o almoço." goes, and so does a sentence that
     tells the number, the category or the payment method again. Any other remark stays."""
-    told = []
+    told, parties = [], []
     for entry in entries:
+        parties.append(html.escape(entry["counterparty"]))
         told += [rf"#\s?{entry['id']}\b", rf"\blançamento {entry['id']}\b"]
         if entry["category"]:
             told.append(rf"\b(?:em|categoria)\s+{re.escape(html.escape(entry['category']))}\b")
         if method := METHOD_NAMES.get(entry["method"]):
             told.append(rf"\b(?:no|na|em|por|via|com)\s+(?:cartão de\s+)?{re.escape(method)}\b")
     again = re.compile("|".join(told) or r"(?!)", re.IGNORECASE)
+
+    def repeats(sentence: str) -> bool:
+        for party in parties:  # "Energia do Vale" is not the category "Energia"
+            sentence = sentence.replace(party, "")
+        return again.search(sentence) is not None
+
     paragraphs = []
     for paragraph in text.split("\n\n"):
         sentences = re.split(r"(?<=\.)\s+", paragraph.strip())
-        kept = [one for one in sentences if not one.startswith("✅") and not again.search(one)]
+        kept = [one for one in sentences if not one.startswith("✅") and not repeats(one)]
         paragraphs.append(" ".join(kept))
     return "\n\n".join(filter(None, paragraphs))
 

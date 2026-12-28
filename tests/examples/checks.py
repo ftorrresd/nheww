@@ -345,6 +345,7 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
             found.append(f"repeats the amount: {match[0]}")
     # A remark, in the second paragraph or about a habit, may name the category. So may the reply
     # to an answer: the line that was completed stays where it was, out of sight by now.
+    # "Coloquei em Energia do Vale" names the company, not the category "Energia".
     first = "" if seen.answered or _HABIT.search(reply) else reply.split("\n\n")[0]
     for entry in shown:
         year, month, day = str(entry["date"]).split("-")
@@ -354,7 +355,7 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
         if re.search(number, reply, re.I) and not re.search(number, seen.said, re.I):
             found.append(f"repeats the number: {entry['id']}")
         known = entry["category"] and not news(entry, "category")
-        if known and re.search(rf"\b(?:em|na categoria|categoria)\s+{re.escape(entry['category'])}\b", first, re.I):
+        if known and re.search(rf"\b(?:em|na categoria|categoria)\s+{re.escape(entry['category'])}\b", first.replace(entry["counterparty"], ""), re.I):
             found.append(f"repeats the category: {entry['category']}")
         method = None if news(entry, "method") else METHOD_NAMES.get(entry["method"])
         # "Anotei o Pix para a Ronalda" names what it was; "no Pix" says how it was paid.

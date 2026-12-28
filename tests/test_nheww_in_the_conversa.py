@@ -65,6 +65,14 @@ async def test_what_the_line_says_is_not_said_again_to_people_who_called_nobody(
     assert [item["kind"] for item in conversa.items][-1] == "entry"
 
 
+async def test_a_company_with_the_name_of_a_category_may_be_named(engine, llm, conversa, store, ana):
+    store.add_category("Energia")
+    remark = "Coloquei em Energia do Vale, a única conta de luz que conheço."
+    llm.queue(use(("record_transaction", LUNCH | {"counterparty": "Energia do Vale", "category": "Energia"})), say(remark))
+    await engine.handle(text(1, "paguei 45 na conta de luz, pix"))
+    assert conversa.texts == [remark]
+
+
 async def test_nobody_is_told_to_confirm_what_is_not_there(engine, llm, conversa, store, ana):
     llm.queue(use(("record_transaction", LUNCH)), say("-"))
     await engine.handle(text(1, "paguei 45 no almoço no Sabor Mineiro, pix"))

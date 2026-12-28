@@ -586,7 +586,8 @@ RECORDED = (
 )
 RECORDED_UNASKED = (
     'Nobody waits for one, and the entry\'s line in the chat has everything, the category too: "-". '
-    "Only if you assumed who was paid or who paid, or something is unusual, that remark alone."
+    "Only when they did not say who was paid and you inferred it, or it is the expense of somebody "
+    "other than who wrote, or something is unusual: that remark, and nothing else."
 )
 CORRECTED = (
     'One short sentence with "✅" that says which entry, by what it was and not by its amount ("o '
