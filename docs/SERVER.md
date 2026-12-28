@@ -55,14 +55,16 @@ To undo: `rm /etc/apt/apt.conf.d/52-host.conf /etc/sysctl.d/99-host.conf`, then 
 ## 3. Firewall
 
 A mistake here can lock you out, so the first line takes the firewall away again after 5 minutes
-unless you stop it. **Server:**
+unless you stop it. If it says that `undo-firewall.timer` was already loaded, nothing was changed:
+the undo of an earlier try is still to come, so wait for it. **Server:**
 
 ```sh
 cd /root/server
-systemd-run --on-active=5min --unit=undo-firewall systemctl stop nftables
-install -m 644 nftables.conf /etc/nftables.conf
-install -D -m 644 nftables-stop.conf /etc/systemd/system/nftables.service.d/stop.conf
-systemctl daemon-reload
+systemd-run --on-active=5min --timer-property=AccuracySec=1s --unit=undo-firewall \
+  systemctl disable --now nftables &&
+install -m 644 nftables.conf /etc/nftables.conf &&
+install -D -m 644 nftables-stop.conf /etc/systemd/system/nftables.service.d/stop.conf &&
+systemctl daemon-reload &&
 nft -c -f /etc/nftables.conf && systemctl enable --now nftables && systemctl reload nftables
 ```
 
@@ -86,9 +88,10 @@ If your provider has a firewall of its own on its website, let TCP ports 22, 80 
 
 ```sh
 cd /root/server
-systemd-run --on-active=5min --unit=undo-ssh sh -c 'rm -f /etc/ssh/sshd_config.d/1[01]-*.conf; systemctl reload ssh'
-install -m 644 ssh-access.conf /etc/ssh/sshd_config.d/10-access.conf
-install -m 644 ssh-keys-only.conf /etc/ssh/sshd_config.d/11-keys-only.conf
+systemd-run --on-active=5min --timer-property=AccuracySec=1s --unit=undo-ssh \
+  sh -c 'rm -f /etc/ssh/sshd_config.d/1[01]-*.conf; systemctl reload ssh' &&
+install -m 644 ssh-access.conf /etc/ssh/sshd_config.d/10-access.conf &&
+install -m 644 ssh-keys-only.conf /etc/ssh/sshd_config.d/11-keys-only.conf &&
 sshd -t && systemctl reload ssh
 ```
 

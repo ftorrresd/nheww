@@ -15,6 +15,7 @@ ROOT = Path(__file__).parent.parent
 SECRET = "sk-$HOME#$(touch stolen)`touch stolen`"
 STAND_IN = """#!/bin/sh
 echo "$(basename "$0") host=$DOCKER_HOST args=$*" >> "$CALLS"
+case "$(basename "$0") $*" in *" -n "*) ;; *) sed 's/^/typed: /' >> "$CALLS" ;; esac  # both read it, unless told not to
 """
 
 
@@ -31,11 +32,11 @@ def computer(tmp_path):
         (programs / name).write_text(STAND_IN)
         (programs / name).chmod(0o755)
 
-    def make(*args: str) -> tuple[int, str, list[str]]:
+    def make(*args: str, typed: str = "") -> tuple[int, str, list[str]]:
         calls.write_text("")
         env = {k: v for k, v in os.environ.items() if k not in ("SERVER", "DOCKER_HOST", "MAKEFLAGS", "MAKELEVEL")}
         env |= {"PATH": f"{programs}:{env['PATH']}", "CALLS": str(calls)}
-        done = subprocess.run(["make", *args], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=20)
+        done = subprocess.run(["make", *args], cwd=tmp_path, env=env, input=typed, capture_output=True, text=True, timeout=20)
         assert not (tmp_path / "stolen").exists()
         return done.returncode, done.stdout + done.stderr, calls.read_text().splitlines()
 
@@ -59,6 +60,12 @@ def test_the_server_on_the_command_line_wins(computer):
     computer.settings.write_text("SERVER=ana@192.0.2.10\n")
     _, _, calls = computer("prod-status", "SERVER=bruno@192.0.2.20")
     assert calls and all("ana@" not in call for call in calls) and "host=ssh://bruno@192.0.2.20" in calls[-1]
+
+
+def test_what_is_typed_reaches_the_command_on_the_server(computer):
+    computer.settings.write_text("SERVER=ana@192.0.2.10\n")
+    _, _, calls = computer("prod-login", "NAME=Ana", typed="girassol amarelo\n")
+    assert calls[-2].endswith('nheww login Ana') and calls[-1] == "typed: girassol amarelo"
 
 
 def test_without_a_server_it_says_where_to_put_it(computer):

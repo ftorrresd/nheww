@@ -67,7 +67,7 @@ $(ON_SERVER): export PATH := $(CURDIR)/scripts/one-ssh:$(PATH)
 need-server:
 	@test -f .env.prod || { echo "Create .env.prod first (see .env.example)"; exit 1; }
 	@test -n "$(SERVER)" || { echo "Which server? Put this line in .env.prod: SERVER=user@your-server"; exit 1; }
-	@"$(CURDIR)/scripts/one-ssh/ssh" -T "ssh://$(SERVER)" true
+	@"$(CURDIR)/scripts/one-ssh/ssh" -n -T "ssh://$(SERVER)" true
 
 deploy: ## Build on the server, start the new version and wait until it works
 	$(PROD) build --pull
