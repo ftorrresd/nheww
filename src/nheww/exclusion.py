@@ -97,12 +97,7 @@ def _erase(store: Store, number: int) -> None:
         ):
             store.items_changed([row["id"]])
         _erase_from_lists(store, number)
-        # A question may hold what was known of the entry before it was recorded.
-        db.run(
-            "UPDATE questions SET draft = NULL WHERE status <> 'open' AND thread_id ="
-            " (SELECT thread_id FROM transactions WHERE id = ?1)",
-            number,
-        )
+        _erase_pending(store, number)
         db.run("UPDATE questions SET transaction_id = NULL WHERE transaction_id = ?1", number)
         db.run(
             "UPDATE document_lines SET outcome = 'erased', transaction_id = NULL, text = '',"
@@ -120,6 +115,42 @@ def _erase(store: Store, number: int) -> None:
             _erase_receipt(store, entry["attachment_id"])
 
 
+def _erase_pending(store: Store, number: int) -> None:
+    """What was known of it while it was pending, and what nheww asked then, wherever it asked. Its
+    line keeps its place, like the others, and so does a question asked again. One asked again on
+    the line only (web/conversa._visible) stays unseen: it has no words left."""
+    db = store.db
+    for row in db.rows(
+        "SELECT id, message_id, thread_id FROM pending_entries WHERE transaction_id = ?1", number
+    ):
+        db.run(
+            "UPDATE messages SET kind = 'notice', text = ?2, transaction_id = NULL WHERE id = ?1",
+            row["message_id"],
+            ERASED,
+        )
+        for asked in db.rows(
+            "UPDATE messages SET text = CASE WHEN reply_to IS NULL THEN NULL ELSE ?2 END"
+            " WHERE id IN (SELECT message_id FROM questions WHERE pending_id = ?1) AND id <> ?3"
+            " RETURNING id",
+            row["id"],
+            ERASED,
+            row["message_id"],
+        ):
+            store.items_changed([asked["id"]])
+        # Every time nheww asked about it, or tried to record it and was refused.
+        db.run(
+            "UPDATE audit_log SET args = '{}', result = NULL"
+            " WHERE (thread_id = ?1"
+            " AND (tool = 'ask_question' OR (tool = 'record_transaction' AND ok = 0)))"
+            " OR CAST(ltrim(json_extract(args, '$.pending'), 'Pp ') AS INTEGER) = ?2",
+            row["thread_id"],
+            row["id"],
+        )
+        db.run("DELETE FROM questions WHERE pending_id = ?1", row["id"])
+        db.run("DELETE FROM pending_entries WHERE id = ?1", row["id"])
+        store.items_changed([row["message_id"]])
+
+
 def _erase_receipt(store: Store, attachment_id: int) -> None:
     """The one place where a receipt is erased: with the last lançamento it documents, an excluded
     one that can still be brought back included. The message it came with stays, and so do the
@@ -135,6 +166,12 @@ def _erase_receipt(store: Store, attachment_id: int) -> None:
     message_id = db.value(
         "UPDATE attachments SET extracted = NULL, name = NULL, erased_at = now() WHERE id = ?1"
         " RETURNING message_id",
+        attachment_id,
+    )
+    # Entries it was given as the receipt of, and that were refused then.
+    db.run(
+        "UPDATE audit_log SET args = '{}', result = NULL"
+        " WHERE CAST(json_extract(args, '$.receipt') AS INTEGER) = ?1",
         attachment_id,
     )
     shown_again = db.rows("SELECT id FROM messages WHERE attachment_id = ?1", attachment_id)

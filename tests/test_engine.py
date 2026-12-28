@@ -180,13 +180,10 @@ async def test_question_with_buttons_then_tap_completes_the_transaction(engine, 
     left = waiting["waiting_until"] - ago(seconds=0)
     assert waiting["status"] == "open" and timedelta(minutes=9) < left <= timedelta(minutes=10)
 
-    # The question is Ana's: Bruno cannot answer it.
-    await engine.handle(tap(1, 1, sender=BRUNO))
-    assert len(llm.requests) == 3 and len(await store.open_questions()) == 1
-
-    # Ana taps "Crédito": the answer is recorded and a new run finishes the job.
+    # Bruno may answer as well as Ana. He taps "Crédito": the answer is recorded and a new run
+    # finishes the job.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "credit_card"})), say("✅ Lançamento #1 atualizado."))
-    await engine.handle(tap(1, 1))
+    await engine.handle(tap(1, 1, sender=BRUNO))
 
     assert (await store.get_transaction(1))["method"] == "credit_card"
     assert await store.open_questions() == []
@@ -196,8 +193,8 @@ async def test_question_with_buttons_then_tap_completes_the_transaction(engine, 
     context = llm.last_context
     assert '#1 · expense · 45.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: unknown' in context
     assert '[nheww asked; about entry #1; options: "Pix" | "Crédito"]\n| Qual foi a forma de pagamento?' in context
-    assert "[Ana tapped the button]\n| Crédito" in context
-    assert context.index("Qual foi a forma de pagamento?") < context.index("[Ana tapped the button]")
+    assert "[Bruno tapped the button]\n| Crédito" in context
+    assert context.index("Qual foi a forma de pagamento?") < context.index("[Bruno tapped the button]")
     assert tuple(await db.fetchrow("SELECT route, routed_by FROM inbox ORDER BY id DESC LIMIT 1")) == ("continuation", "button")
     # Answered, so the thread is cleared; a second tap on the same (now stale) button does nothing.
     assert await db.fetchval("SELECT status FROM threads") == "cleared"
@@ -514,6 +511,32 @@ async def test_everyone_sees_every_entry_and_change_and_who_made_it(engine, llm,
     written = len(conversa.items)
     await engine.handle(text(21, "quanto gastamos?", sender=BRUNO))
     assert [(i["kind"], i["person"]) for i in conversa.items[written:]] == [("text", bruno.id)]
+
+
+async def test_what_was_not_done_is_not_said_to_be(engine, llm, conversa, store, ana):
+    """The model once wrote that it had corrected an entry, and had called no tool."""
+    llm.queue(use(("record_transaction", LUNCH | {"method": "unknown"})), say("-"))
+    await engine.handle(text(1, "paguei 45 no almoço no Sabor Mineiro"))
+    fix = use(("update_transaction", {"transaction_id": 1, "method": "debit_card"}))
+    llm.queue(say("✅ Atualizei o lançamento: agora está no débito."), fix, say("✅ Atualizei o lançamento: agora está no débito."))
+    await engine.handle(text(2, "@nheww foi no débito"))
+    assert "Nothing was saved" in llm.requests[-2][-1]["content"]
+    assert (await store.get_transaction(1))["method"] == "debit_card"
+    assert [item["text"] for item in conversa.items if item["kind"] == "text"] == ["✅ Atualizei o lançamento: agora está no débito."]
+    # Told once, it insists: that is not said to anyone.
+    llm.queue(say("✅ Atualizei para o crédito."), say("✅ Pronto, está no crédito."))
+    await engine.handle(text(3, "@nheww foi no crédito"))
+    assert conversa.items[-1]["text"] == MSG_EMPTY
+    # An offer to exclude excludes nothing.
+    offer = use(("offer_exclusion", {"transaction_id": 1}))
+    llm.queue(offer, say("✅ Apaguei o almoço."), say("Toque em Excluir para confirmar, Ana."))
+    await engine.handle(text(5, "@nheww apaga o almoço"))
+    assert conversa.texts[-1] == "Toque em Excluir para confirmar, Ana."
+    assert (await store.get_transaction(1))["status"] == "confirmed"
+    # What was found needs no tool that saves, and is said at once.
+    llm.queue(say("Foi no débito, Ana."))
+    await engine.handle(text(4, "@nheww como foi pago?"))
+    assert conversa.items[-1]["text"] == "Foi no débito, Ana."
 
 
 async def test_a_run_that_produces_nothing_says_so(engine, llm, conversa, ana):

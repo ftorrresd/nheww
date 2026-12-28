@@ -40,7 +40,7 @@ export function Attach({ chat, camera, onProblem }: Props) {
       try {
         // One at a time: a phone has little memory for pictures as large as it takes them.
         const ready = await prepare(file);
-        if (chat.chosen.length < MOST) chat.choose(ready);
+        if (chat.chosen.length < MOST) chat.attach(ready);
         else problems[0] = `Envie até ${MOST} arquivos por mensagem.`;
       } catch (problem) {
         if (!(problem instanceof Unusable)) throw problem;

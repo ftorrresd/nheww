@@ -408,6 +408,103 @@ async def test_an_erased_receipt_that_is_arriving_again_is_not_taken_from_its_me
     assert (await ana.get(f"/api/files/{sent.json()['files'][0]['id']}")).status_code == 200
 
 
+# --- a receipt whose lançamento waits for a detail (#10) -------------------------------------------
+
+KNOWN = {"kind": "expense", "amount": 87.13, "counterparty": "Zebra Azul", "method": "pix"}
+COMPLETE = KNOWN | {"description": "Tinta especial", "category": "Casa"}
+READ = ("Zebra", "Tinta", "87,13", "87.13", "8713")  # what was on the receipt, and what it was for
+
+
+@pytest.fixture
+async def bruno(casa):
+    await casa.identity.set_login("Bruno", PASSWORD)
+    return await casa.logged_in("Bruno")
+
+
+async def waiting(casa, phone) -> tuple[dict, dict]:
+    """A photo that does not say what the payment was for. -> its message, and the line that waits."""
+    casa.llm.reading = "TYPE: Pix receipt\nPAID TO: Zebra Azul\nTOTAL AMOUNT: R$ 87,13"
+    casa.llm.queue(use(("ask_question", {"question": "O que foi da Zebra Azul?", "options": ["Tinta especial"], "entry": KNOWN})))
+    message = (await send(phone, receipt())).json()
+    await casa.engine.idle()
+    line = (await phone.get("/api/conversa")).json()["items"][-1]
+    assert line["pending"] and line["question"]["waits"] and not line["entry"]
+    return message, line
+
+
+async def tap(phone, line: dict) -> httpx.Response:
+    return await phone.post("/api/conversa/answer", json={"question": line["question"]["id"], "option": 0})
+
+
+async def test_a_receipt_is_with_its_lancamento_once_the_other_person_completes_it(casa, ana, bruno):
+    message, line = await waiting(casa, ana)
+    assert message["files"][0]["kept"] and line["files"] == []  # the picture is in its message
+    casa.llm.queue(use(("record_transaction", COMPLETE | {"receipt": message["files"][0]["id"]})), say("-"))
+    assert (await tap(bruno, line)).status_code == 200
+    await casa.engine.idle()
+    done = await item(ana, line["id"])
+    assert done["pending"] is None and done["entry"]["receipt"] == message["files"][0]
+    assert (await entry(bruno))["receipt"] == message["files"][0]
+    assert (await bruno.get(f"/api/files/{message['files'][0]['id']}")).status_code == 200
+
+
+async def test_an_answer_from_another_conversation_does_not_lose_the_receipt(casa, ana, bruno):
+    message, line = await waiting(casa, ana)
+    casa.pass_time(days=2)
+    casa.llm.queue(use(("record_transaction", COMPLETE | {"pending": 1})), say("Registrei como tinta."))
+    await write(bruno, "@nheww o da Zebra Azul foi tinta especial", "later")
+    await casa.engine.idle()
+    assert (await item(ana, line["id"]))["entry"]["receipt"] == message["files"][0]
+
+
+async def test_what_is_answered_with_a_photo_does_not_show_what_the_model_read(casa, ana, bruno):
+    _, line = await waiting(casa, ana)
+    casa.llm.queue(use(("ask_question", {"question": "E para que era?", "pending": 1})))
+    file = (await upload(bruno, receipt(width=700))).json()["file"]
+    await bruno.post("/api/conversa", json={"key": "message-b", "text": "", "reply_to": line["id"], "files": [{"file": file}]})
+    await casa.engine.idle()
+    answers = [row["answer"] for row in casa.db.rows("SELECT answer FROM questions WHERE answer IS NOT NULL")]
+    assert answers == ["com uma foto"]
+
+
+async def test_giving_up_a_pending_lancamento_keeps_its_photo(casa, ana, bruno):
+    message, line = await waiting(casa, ana)
+    assert (await bruno.post("/api/conversa/discard", json={"place": line["id"]})).status_code == 200
+    casa.pass_time(days=60)
+    await scheduler(casa).tick(casa.now)
+    assert (await item(ana, message["id"]))["files"] == message["files"]
+    assert (await ana.get(f"/api/files/{message['files'][0]['id']}")).status_code == 200
+
+
+async def test_nothing_read_from_a_receipt_survives_the_lancamento_that_had_been_pending(casa, ana, bruno):
+    """Asked, asked again in another conversation, refused once, answered with another photo, and
+    only then recorded."""
+    message, line = await waiting(casa, ana)
+    casa.pass_time(days=1)
+    casa.llm.queue(use(("ask_question", {"question": "Zebra Azul: tinta ou verniz?", "pending": 1, "entry": KNOWN})))
+    await write(bruno, "@nheww e aquele de 87,13?", "again")
+    await casa.engine.idle()
+    casa.llm.queue(
+        use(("record_transaction", COMPLETE | {"receipt": 99})), use(("record_transaction", COMPLETE | {"pending": 1, "receipt": 1})), say("-"),
+    )
+    file = (await upload(bruno, receipt(width=700))).json()["file"]
+    await bruno.post("/api/conversa", json={"key": "message-c", "text": "", "reply_to": line["id"], "files": [{"file": file}]})
+    await casa.engine.idle()
+    assert (await item(ana, line["id"]))["entry"]["receipt"] == message["files"][0]
+    before = {item["id"] for item in (await ana.get("/api/conversa")).json()["items"]}
+
+    await exclude(ana)
+    casa.pass_time(days=40)
+    await scheduler(casa).tick(casa.now)
+    # Left: what Bruno wrote, and the photo that Bruno sent, which no lançamento has.
+    left = [row for row in casa.db.conn.iterdump() if any(word in row for word in READ) and "e aquele de 87,13?" not in row]
+    assert [row[:300] for row in left if not row.startswith('INSERT INTO "attachments" VALUES(2,')] == []
+    after = (await ana.get("/api/conversa")).json()["items"]
+    assert {item["id"] for item in after} == before  # and nothing that was hidden appears
+    again = [item["text"] for item in after if item["author"] is None and item["id"] != line["id"]]
+    assert exclusion.ERASED in again  # in the place of the question that was asked again
+
+
 async def test_the_conversa_goes_on_while_a_file_is_being_read(casa, ana):
     large = asyncio.create_task(upload(ana, saved(drawn(6000, 8000))))
     longest = 0.0

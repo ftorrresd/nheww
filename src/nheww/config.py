@@ -45,9 +45,9 @@ class Settings(BaseSettings):
     trusted_proxies: str = Field("", alias="NHEWW_TRUSTED_PROXIES")
 
     # --- conversations ---
-    # How long nheww waits for an answer. A thread it is waiting on and its question are
-    # forgotten this many minutes after nheww's last message in it. A
-    # thread that was settled is shown to the model for as long, as background to the person's
+    # How long nheww waits for an answer that holds up no entry (a pending one waits for ever). A
+    # thread it is waiting on and its question are forgotten this many minutes after nheww's last
+    # message in it. A thread that was settled is shown to the model for as long, as background to the person's
     # next messages, which may follow it up.
     thread_minutes: int = Field(10, ge=1, alias="NHEWW_THREAD_MINUTES")
 

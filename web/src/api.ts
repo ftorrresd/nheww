@@ -3,6 +3,7 @@ import type {
   Around,
   Choices,
   Devices,
+  Discard,
   EntryCorrection,
   EntryDetail,
   Item,
@@ -16,6 +17,7 @@ import type {
   Page,
   Person,
   Problem,
+  Tap,
   Seen,
   Unfit,
   Uploaded,
@@ -138,6 +140,10 @@ export function upload(file: Blob, onProgress: (sent: number) => void): Promise<
   });
 }
 
+export const tap = (sent: Tap) =>
+  read<Item>(ask("POST", "/api/conversa/answer", sent, soon()));
+export const discard = (sent: Discard) =>
+  read<Item>(ask("POST", "/api/conversa/discard", sent, soon()));
 export const choices = () => read<Choices>(ask("GET", "/api/choices", undefined, soon()));
 export const entryDetail = (number: number) =>
   read<EntryDetail>(ask("GET", `/api/entries/${number}`, undefined, soon()));

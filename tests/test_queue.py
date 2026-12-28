@@ -156,11 +156,11 @@ async def test_an_event_held_by_credits_continues_from_the_stage_it_reached(engi
     assert await db.fetchval("SELECT extracted FROM attachments") == llm.reading
 
     # On the next attempt the photo is not read again: the run starts from the stored reading.
-    llm.queue(say("✅ Comprovante lido."))
+    llm.queue(say("Comprovante lido."))
     await engine.drain()
     assert len(llm.images) == 1 and await db.fetchval("SELECT count(*) FROM attachments") == 1
     assert "PAID TO: Padaria Pão Quente" in llm.last_context
-    assert conversa.texts == [MSG_NO_CREDITS, MSG_CREDITS_BACK, "✅ Comprovante lido."]
+    assert conversa.texts == [MSG_NO_CREDITS, MSG_CREDITS_BACK, "Comprovante lido."]
     # One thread through all three attempts, settled by the answer when it came: nothing in it
     # is about the subject itself.
     assert await db.fetchval("SELECT count(*) FROM threads") == 1

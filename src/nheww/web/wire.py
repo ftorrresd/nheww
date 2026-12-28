@@ -218,10 +218,36 @@ class Outdated(Wire):
     now: EntryDetail
 
 
+class Question(Wire):
+    """What nheww asked, in the `text` of its item."""
+
+    id: int
+    options: list[str]  # ready answers, to tap
+    waits: bool  # it can be answered, by anyone
+    answer: str | None
+    by: str | None  # who answered
+
+
+class Pending(Wire):
+    """What is known of a lançamento that cannot be recorded yet, because a detail is missing."""
+
+    kind: Literal["expense", "income", "transfer"] | None
+    amount: str | None  # as in Entry, like the rest
+    counterparty: str | None
+    description: str | None
+    category: str | None
+    method: str | None
+    date: str
+    person: str | None
+    discarded_by: str | None  # who gave it up; None: it waits
+
+
 class Item(Wire):
     """One item of the conversa. `id` is its place, and `changed` the number of its latest
-    change, from the same count. The line of a lançamento has its `entry`, and no `text`. With
-    `files`, the text is what was written with them, and may be empty."""
+    change, from the same count. The line of a lançamento has its `entry`, and no `text`. The
+    line of a pending one has `pending`, its question and that one's `text`, and has the `entry`
+    instead once it is recorded. With `files`, the text is what was written with them, and may be
+    empty."""
 
     id: int
     changed: int
@@ -229,9 +255,24 @@ class Item(Wire):
     key: str | None  # the one its author's device gave it
     text: str
     entry: Entry | None
+    pending: Pending | None
+    question: Question | None
     files: list[File]
     quote: int | None  # the place of the item shown above it, which it replies to
     sent_at: datetime
+
+
+class Tap(Wire):
+    """An answer chosen among the options of a question."""
+
+    question: Annotated[int, Field(strict=True, ge=1, le=10**15)]
+    option: Annotated[int, Field(strict=True, ge=0, le=100)]  # counted from 0
+
+
+class Discard(Wire):
+    """A person gives up a pending entry."""
+
+    place: Annotated[int, Field(strict=True, ge=1, le=10**15)]  # of its line
 
 
 class Piece(Wire):

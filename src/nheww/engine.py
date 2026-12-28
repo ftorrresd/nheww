@@ -10,9 +10,12 @@ Every message takes the same path, and the order is fixed by the program:
   are served at the same time. It survives a restart.
 - The first step (router.py) decides whether nheww acts on a message or stays out of it, and flags
   it as a new thread or as the continuation of one.
-- A run sees one thread, what was said around it, and nothing else. It may still find that the
-  message is not for nheww, and leave it. When it ends the thread is cleared, unless nheww now
-  waits for the person (a question): then it stays open for a few minutes.
+- A run sees one thread, what was said around it, the pending entries, and nothing else. It may
+  still find that the message is not for nheww, and leave it. When it ends the thread is cleared,
+  unless nheww now waits for an answer: for a few minutes, or, when an entry cannot be recorded
+  without it, for as long as it takes (a pending entry).
+- Anyone may answer. A thread is worked on by one message at a time, so of two answers the first
+  counts, and whoever sent the second is told.
 - While a message is being acted on the conversa is told so; it ends before the answer.
 - What a run came to is written, its thread settled and its event finished in one transaction, so
   a stop leaves either all of it or none. What it recorded before a stop is known to the next
@@ -36,6 +39,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Any, cast
+from weakref import WeakValueDictionary
 
 from .agent import run_agent
 from .config import Settings
@@ -55,10 +59,11 @@ from .documents import (
 from .files import Files
 from .llm import LLM, OutOfCredits
 from .models import Change, Inbound, OutExclusion, OutFile, OutQuestion, User
+from .pending import listed, may_settle
 from .perception import PerceptionError, Reading, perceive
 from .prompts import SYSTEM_PROMPT, build_context, said_by_people
 from .router import TALK, Router
-from .store import Queued, Store
+from .store import Queued, Store, TooLate
 from .text import to_html
 from .tools import RunState, Toolbox, entry_change
 
@@ -96,8 +101,12 @@ MSG_NO_MODEL = (
     "Vocês podem continuar conversando."
 )
 MSG_DOCUMENT_READ = "✅ Terminei de ler o PDF."
+MSG_DISCARDED = "✅ Descartei o lançamento pendente."
 MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
 MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta solicitação."
+
+# How many pending entries a run is shown, whatever it is about. The others are only counted.
+PENDING_SHOWN = 10
 
 # How much of an earlier conversation is shown as background to a possible follow-up: its last
 # messages. A subject is usually two (the question and the answer).
@@ -118,6 +127,22 @@ def thread_expired(until: str, recorded: bool = True) -> str:
     return (
         f"⚠️ Não recebi resposta até {until} e nenhum lançamento foi registrado. "
         "Quando puder, envie a mensagem novamente."
+    )
+
+
+# An answer without words, as people are told of it: "Ana respondeu: com uma foto".
+_AS_ANSWER = {"image": "com uma foto", "pdf": "com um documento"}
+
+
+def answered_before(person: str, pending: Mapping[str, Any]) -> str:
+    """For whoever answered a question that was settled by the time nheww got to the answer."""
+    first = pending["settled_by"]
+    who = "Você já tinha respondido" if first == person else f"{first} respondeu primeiro"
+    if pending["status"] == "discarded":
+        return f"⚠️ {who}, {person}, e o lançamento foi descartado."
+    return (
+        f"⚠️ {who}, {person}, e o lançamento já está registrado. "
+        "Se algo nele não estiver certo, me diga e eu corrijo."
     )
 
 
@@ -218,10 +243,12 @@ class Engine:
         self.files = files
         if llm is not None:
             self.llm = llm = cast(LLM, _Watched(llm, self._moved))
-        self.router = Router(store, llm)
+        self.router = Router(store, llm, settings.thread_minutes)
         # One lock per person: a person's events are worked one at a time, in order, while
         # other people's are worked at the same moment.
         self._lines: dict[int, asyncio.Lock] = {}
+        # And one per thread: two people may answer the same question at the same moment.
+        self._threads: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
         self._credits = asyncio.Lock()  # the hold begins and ends once, whoever notices first
         self._background: set[asyncio.Task] = set()  # lines restarted when a hold ends
         self._attending: set[asyncio.Task] = set()  # messages taken in and worked on by themselves
@@ -242,15 +269,17 @@ class Engine:
         await self.drain()
 
     async def receive(self, ev: Inbound) -> tuple[int, bool]:
-        """Take in a message, and work on it after returning: whoever sent it does not wait.
-        -> its place in the conversa, and False if it was already there."""
+        """Take in a message or a tap, and work on it after returning: whoever sent it does not
+        wait. -> its place in the conversa (of a tap, the item it is on), and False if it was
+        already there. Raises TooLate for a tap that no longer counts."""
         queued = await self.store.receive(ev)
         if queued is None:
             return await self.store.place_of(ev), False
+        place = await self.store.place_of(ev) if ev.button else queued.message_id
         task = asyncio.create_task(self._attend(ev, queued))
         self._attending.add(task)
         task.add_done_callback(self._attending.discard)
-        return queued.message_id, True
+        return place, True
 
     async def handle(self, ev: Inbound) -> None:
         """Take in one message or tap, and work that person's line. Never raises."""
@@ -258,6 +287,8 @@ class Engine:
             return
         try:
             queued = await self.store.receive(ev)
+        except TooLate:
+            return
         except Exception:
             log.exception("could not take in an inbound event")
             await self._say(MSG_ERROR, person=ev.user_id)
@@ -272,7 +303,8 @@ class Engine:
         try:
             if await self.held():
                 if await self.router.calls(ev):
-                    await self._say(MSG_HELD, person=ev.user_id, reply_to=queued.message_id)
+                    place = None if ev.button else queued.message_id
+                    await self._say(MSG_HELD, person=ev.user_id, reply_to=place)
                 return
         except Exception:
             log.exception("could not look at an inbound event")
@@ -442,9 +474,8 @@ class Engine:
         """An event that comes to nothing: people are told why, and shown what it had recorded."""
         thread_id, user_id = job["thread_id"], job["user_id"]
         async with self._ending(job, "failed"):
-            await self._say(
-                message, person=user_id, thread_id=thread_id, reply_to=job["message_id"]
-            )
+            place = None if job["routed_by"] == "button" else job["message_id"]
+            await self._say(message, person=user_id, thread_id=thread_id, reply_to=place)
             if thread_id is not None:
                 for entry in await self.store.unshown_entries(thread_id):
                     await self.conversa.show_entry(
@@ -458,8 +489,8 @@ class Engine:
         with it: all of it or, if the program stops in the middle, none. Nothing in here may wait
         for anything but the database (see Database.transaction)."""
         with self.store.db.transaction():
-            yield
             await self.store.finish_queued(job["id"], status)
+            yield
 
     async def _hold(self) -> None:
         """The model has no credits: every line stops where it is and the conversa says so, once,
@@ -509,12 +540,9 @@ class Engine:
         called = await self.router.calls(ev)
         if called or job["thread_id"] is not None:
             await self._working(user.id, True)
-        # An event that has its thread was stopped after the first step: what it recorded by then
-        # is not recorded again.
-        before = []
-        if job["thread_id"] is not None:
-            before = await self.store.unshown_entries(job["thread_id"])
-        else:
+        # An event that has its thread was stopped after the first step.
+        stopped = job["thread_id"] is not None
+        if not stopped:
             attempt = await self.held()
             # Routed as of when the message arrived, however long it waited in the queue.
             route = await self.router.route(user, ev, job["message_id"], job["received_at"])
@@ -541,15 +569,51 @@ class Engine:
                 job["id"], route.flag, thread_id, route.by, *route.tokens,
             )  # fmt: skip
             await self._working(user.id, True)
-        hints = await self._read(job, ev)
-        if before:
-            hints.append(INTERRUPTED)
-        await self._read_in_parts(job, ev, user, hints)
-        await self._run(job, user, ev, hints=hints, called=called, before=before)
+        async with self._alone_in(job["thread_id"]):
+            if await self._too_late(job, user):
+                return
+            before = await self._recorded_before(job) if stopped else []
+            hints, target = await self._read(job, ev)
+            if before:
+                hints.append(INTERRUPTED)
+            await self._read_in_parts(job, ev, user, hints)
+            await self._run(job, user, ev, hints=hints, called=called, before=before, target=target)
 
-    async def _read(self, job: dict, ev: Inbound) -> list[str]:
+    def _alone_in(self, thread_id: int) -> asyncio.Lock:
+        return self._threads.setdefault(thread_id, asyncio.Lock())
+
+    async def _recorded_before(self, job: dict) -> list[dict[str, Any]]:
+        """What an attempt that was interrupted had recorded: it is not recorded again."""
+        unshown = await self.store.unshown_entries(job["thread_id"])
+        return unshown + await self.store.entries_settled_from(job["message_id"])
+
+    async def _too_late(self, job: dict, user: User) -> bool:
+        """The message answers a pending entry that someone else's answer settled after it was sent.
+        The first one counts: this one changes nothing, and its person is told."""
+        if job["route"] != "continuation":
+            return False
+        place, tapped = job["message_id"], job["routed_by"] == "button"
+        pending = await self.store.pending_of(job["thread_id"])
+        if tapped:
+            pending = [one for one in pending if one["id"] == await self.store.answers(place)]
+        if any(one["status"] == "open" or one["settled_from"] == place for one in pending):
+            return False
+        if not tapped and any(
+            question["pending_id"] is None
+            for question in await self.store.open_questions(job["thread_id"])
+        ):
+            return False
+        settled = [one for one in pending if one["settled"] > place]
+        if not settled:
+            return False
+        await self._working(user.id, False)
+        last = max(settled, key=lambda one: one["settled"])
+        await self._last_word(job, answered_before(user.name, last), None if tapped else place)
+        return True
+
+    async def _read(self, job: dict, ev: Inbound) -> tuple[list[str], int | None]:
         """Read the attachments of a message that were not read yet; returns notices for the
-        run. What was read is kept for all of them at once: if one cannot be read, the person
+        run, and the pending entry the message answers, when that is certain. What was read is kept for all of them at once: if one cannot be read, the person
         is told why and can simply send the message again."""
         message_id = job["message_id"]
         attachments = await self.store.attachments(message_id)
@@ -586,12 +650,17 @@ class Engine:
             hints.append(
                 f"Attachment #{kept['id']} is a file that was already sent before. {entries}."
             )
+        target = None
         if job["route"] == "continuation":
             # A new message in a thread answers (or supersedes) the question open in it.
-            answer = ev.text.strip() or " ".join(kept["extracted"][:500] for kept in attachments)
-            for question in await self.store.open_questions(job["thread_id"]):
-                await self.store.answer_question(question["id"], answer)
-        return hints
+            # What was read of a receipt is the model's, and is never shown as somebody's answer.
+            answer = ev.text.strip() or " ".join(
+                dict.fromkeys(
+                    _AS_ANSWER.get(kept["kind"]) or kept["extracted"][:500] for kept in attachments
+                )
+            )
+            target = await self.store.answer_in_words(message_id, answer)
+        return hints, target
 
     async def _read_in_parts(
         self, job: dict, ev: Inbound, user: User, hints: Sequence[str]
@@ -685,6 +754,7 @@ class Engine:
             context,
             toolbox,
             max_steps=self.settings.max_steps,
+            saved=True,  # its reply is read by nobody
         )
         if attempt:
             await self._release()
@@ -719,14 +789,14 @@ class Engine:
         return said, shown, in_parts
 
     async def _button(self, job: dict, ev: Inbound, user: User) -> None:
-        if job["message_id"] is None:
-            tapped = await self.store.take_tap(job["id"], user.id, *(ev.button or (0, 0)))
-            if tapped is None:
-                return  # already answered, or the thread was forgotten
-            job["thread_id"], job["message_id"] = tapped
         await self._working(user.id, True)
-        before = await self.store.unshown_entries(job["thread_id"])
-        await self._run(job, user, ev, hints=[INTERRUPTED] if before else [], before=before)
+        async with self._alone_in(job["thread_id"]):
+            if await self._too_late(job, user):
+                return
+            before = await self._recorded_before(job)
+            hints = [INTERRUPTED] if before else []
+            target = await self.store.answers(job["message_id"])
+            await self._run(job, user, ev, hints=hints, before=before, target=target)
 
     # --- the run ---------------------------------------------------------------------------------
 
@@ -739,14 +809,16 @@ class Engine:
         hints: Sequence[str] = (),
         called: bool = True,
         before: Sequence[dict[str, Any]] = (),
+        target: int | None = None,
     ) -> None:
         """One agent run on one thread, and the end of the event. Raises OutOfCredits when the
         model could not be paid for and nothing was saved (the caller keeps the event for later).
         `called`: the message gets an answer; otherwise the run may leave it alone. `before`: what
-        an attempt that was interrupted had recorded."""
+        an attempt that was interrupted had recorded. `target`: the pending entry it answers."""
         thread_id = job["thread_id"]
         # A tap is answered where its question is, and quotes nothing.
-        message_id = reply_to = None if ev.button else job["message_id"]
+        tapped = ev.button is not None
+        message_id = reply_to = None if tapped else job["message_id"]
         now = self.store.db.clock().astimezone(self.settings.tz)
         users = await self.store.people()
         about_pdfs, pdf_entries, in_parts = await self._outcome(message_id)
@@ -762,8 +834,9 @@ class Engine:
         # A message kept in the queue for hours is still from when it was sent.
         moment = (ev.sent_at or job["received_at"]).astimezone(self.settings.tz)
         run = RunState(
-            thread_id=thread_id, user=user, input_at=moment, called=called, before=list(before)
-        )
+            thread_id=thread_id, user=user, input_at=moment, called=called, before=list(before),
+            message_id=job["message_id"], target=target,
+        )  # fmt: skip
         toolbox = Toolbox(self.store, self.settings, run, users)
         transcript = await self.store.thread_transcript(thread_id)
         # What this message may be a follow-up of: the subjects settled in the last few minutes,
@@ -791,6 +864,19 @@ class Engine:
             ]
         said = said_by_people([*(m for one in earlier for m in one["messages"]), *transcript])
         said = " ".join([said, *(one["text"] or "" for one in talk if one["person"])])
+        pending = await self.store.pending_entries()
+        here = [one["id"] for one in pending if one["thread_id"] == thread_id]
+        since = job["received_at"] - timedelta(minutes=self.settings.thread_minutes)
+        own_words = said_by_people(transcript)
+        # A tap is about what was tapped, and nothing else.
+        run.answerable = (
+            {target}
+            if tapped and target
+            else {
+                one["id"] for one in pending if may_settle(one, since=since, said=own_words)
+            }.union(here)
+        )
+        first = {target} if target else run.answerable
         context = build_context(
             now=moment,
             currency=self.settings.currency,
@@ -808,6 +894,11 @@ class Engine:
             earlier=earlier,
             talk=talk,
             called=called,
+            pending=listed(pending, first, PENDING_SHOWN),
+            pending_count=len(pending),
+            thread_id=thread_id,
+            answers=target,
+            tapped=tapped,
         )
 
         async def record(steps: int, prompt: int, completion: int, error: str | None) -> None:
@@ -828,8 +919,9 @@ class Engine:
             # it ends before anything is said.
             try:
                 result = await run_agent(
-                    self.llm, SYSTEM_PROMPT, context, toolbox, max_steps=self.settings.max_steps
-                )
+                    self.llm, SYSTEM_PROMPT, context, toolbox, max_steps=self.settings.max_steps,
+                    saved=bool(before) or in_parts,
+                )  # fmt: skip
             finally:
                 await self._working(user.id, False)
         except OutOfCredits:
@@ -887,9 +979,13 @@ class Engine:
         elif not text and in_parts and not result.asked:
             text = MSG_DOCUMENT_READ
         elif not text and entries and not result.asked:
-            # The line of a new entry says it all, unless they called and wait for a word.
-            if called or any(entry["done"] != "registrado" for entry in entries):
+            # The line of a new entry says it all, unless they called and wait for a word. Whoever
+            # tapped an answer sees what came of it on the line they tapped.
+            seen = [tapped and await self.store.was_pending(entry["id"]) for entry in entries]
+            if (called and not all(seen)) or any(e["done"] != "registrado" for e in entries):
                 text = _saved(entries)
+        elif not text and run.discarded and not tapped:
+            text = MSG_DISCARDED
         async with self._ending(job):
             await self._deliver(
                 run,
@@ -898,7 +994,9 @@ class Engine:
                 entries=entries,
                 about_pdfs=about_pdfs,
                 # The fixed message has already listed them.
-                others=[] if result.exhausted else [c for c in run.changes if c.entry is None],
+                others=[]
+                if result.exhausted
+                else [c for c in run.changes if c.entry is None and c.done != "descartado"],
             )
             await self._settle(thread_id)
 
@@ -953,15 +1051,15 @@ class Engine:
 
     async def _settle(self, thread_id: int) -> None:
         """The work on a thread is over. It is cleared for good, unless a question of nheww's is
-        open in it: then it stays, and is forgotten if nobody answers in time."""
-        if await self.store.open_questions(thread_id):
-            await self.store.wait_on_thread(thread_id, self._deadline())
+        open in it: then it stays, and is forgotten if nobody answers in time, or, with an entry
+        pending, never."""
+        if await self.store.rest_thread(thread_id, self._deadline()):
             self.on_wait()
-        else:
-            await self.store.clear_thread(thread_id)
 
     async def _show(self, run: RunState, entries: Sequence[Mapping[str, Any]]) -> None:
         for entry in entries:
+            if entry["done"] == "registrado" and await self.store.was_pending(entry["id"]):
+                continue  # its line is where it waited
             await self.conversa.show_entry(
                 entry["id"], entry["done"], person=run.user.id, thread_id=run.thread_id
             )
@@ -989,7 +1087,7 @@ class Engine:
         offers = [item for item in run.outbox if isinstance(item, OutExclusion)]
         if offers and not text:
             text = MSG_OFFERED
-        if not (text or entries or others or about_pdfs or files or questions):
+        if not (text or entries or others or about_pdfs or files or questions or run.discarded):
             text = MSG_EMPTY
         if text:
             await self.conversa.say(text, **to, reply_to=reply_to)
@@ -1007,6 +1105,7 @@ class Engine:
             )
         await self._show(run, [{"id": o.transaction_id, "done": "a excluir"} for o in offers])
         shown = {entry["id"] for entry in entries} | {o.transaction_id for o in offers}
+        said = bool(text or about_pdfs or files or offers)
         for item in questions:
             await self.conversa.ask(
                 to_html(item.text),
@@ -1015,8 +1114,13 @@ class Engine:
                 about=item.transaction_id,
                 show=item.transaction_id not in shown,
                 draft=item.entry,
-                reply_to=None if text or about_pdfs or files else reply_to,
+                pending=item.pending,
+                told_at=run.input_at,
+                # Asked again of an entry whose line may be far above: seen under the answer too,
+                # when that was written. Whoever tapped is looking at the line.
+                reply_to=reply_to if item.pending or not said else None,
             )
+            said = True
 
     # --- small helpers ---------------------------------------------------------------------------
 

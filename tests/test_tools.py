@@ -26,7 +26,7 @@ BASE = {"kind": "expense", "amount": 100, "date": "2026-12-01", "description": "
 
 def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     tools = {t["function"]["name"]: t["function"] for t in toolbox.schemas}
-    assert len(tools) == 11
+    assert len(tools) == 12
     record = tools["record_transaction"]["parameters"]
     # The four things an entry cannot exist without, and what it is called.
     assert record["required"] == ["kind", "amount", "description", "counterparty", "category"]

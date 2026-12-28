@@ -3,6 +3,7 @@ asked."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -164,10 +165,10 @@ async def test_the_model_chooses_among_the_threads_that_wait(router, store, llm,
 
     # The model saw each waiting thread with how it started and what is pending, and the message.
     [asked] = llm.routed
-    assert asked.split("\n\n")[0] == (
+    assert re.sub(r"asked \d\d/\d\d \d\d:\d\d", "asked then", asked.split("\n\n")[0]) == (
         "Open questions of nheww:\n"
-        f'[{lunch}] started with: "paguei 45 no almoço"; nheww is waiting for: "Pix ou cartão?" (options: "Pix" | "Cartão")\n'
-        f'[{market}] started with: "fui no mercado"; nheww is waiting for: "Qual foi o valor?"'
+        f'[{lunch}] started with: "paguei 45 no almoço"; nheww is waiting for: "Pix ou cartão?" (options: "Pix" | "Cartão"); told by Ana, asked then\n'
+        f'[{market}] started with: "fui no mercado"; nheww is waiting for: "Qual foi o valor?"; told by Ana, asked then'
     )
     assert asked.endswith('Ana: "250"')
 
@@ -189,12 +190,15 @@ async def test_attachments_are_described_to_the_model(router, store, llm, ana):
 
 
 @pytest.mark.parametrize("answer", ["não sei", '{"kind": "answer", "thread": 999}', '{"kind": "answer"}', '{"kind": "answer", "thread": true}', "{nope"])
-async def test_an_unusable_answer_falls_back_to_the_latest_waiting_thread(router, store, llm, ana, answer):
-    await waiting_thread(store, ana, "paguei 45 no almoço", "Pix ou cartão?")
-    latest = await waiting_thread(store, ana, "fui no mercado", "Qual foi o valor?")
-    llm.route(answer)
+async def test_an_unusable_answer_falls_back_to_the_waiting_thread_when_there_is_only_one(router, store, llm, ana, answer):
+    only = await waiting_thread(store, ana, "paguei 45 no almoço", "Pix ou cartão?")
+    llm.route(answer, answer)
     route = await router.route(ana, message("250"), datetime.now(UTC))
-    assert (route.thread_id, route.by) == (latest, "fallback")
+    assert (route.thread_id, route.by) == (only, "fallback")
+    # With two, either may be the wrong one: a run of its own can ask.
+    await waiting_thread(store, ana, "fui no mercado", "Qual foi o valor?")
+    route = await router.route(ana, message("250"), datetime.now(UTC))
+    assert (route.thread_id, route.by, route.quiet) == (None, "fallback", False)
 
 
 async def test_a_failing_model_falls_back_but_missing_credits_do_not(router, store, llm, ana):
@@ -241,17 +245,16 @@ async def test_a_reply_goes_where_the_message_it_answers_is(router, store, llm, 
     assert llm.routed == []
 
 
-async def test_a_reply_cannot_reach_another_persons_thread(router, store, llm, ana, bruno):
+async def test_anyone_may_reply_to_a_question(router, store, llm, ana, bruno):
     his = await waiting_thread(store, bruno, "paguei a luz", "Qual foi o valor?")
-    # The question waits for Bruno. What Ana says to it is a subject of her own.
     route = await router.route(ana, message("250", reply_to=await question_of(store, his)), datetime.now(UTC))
-    assert route == Route(None, "reply-elsewhere") and llm.routed == []
+    assert route == Route(his, "reply") and llm.routed == []
 
 
-async def test_only_the_persons_own_waiting_threads_are_candidates(router, store, llm, ana, bruno, db):
+async def test_the_threads_that_wait_are_candidates_whoever_writes(router, store, llm, ana, bruno, db):
     now = datetime.now(UTC)
     mine = await waiting_thread(store, ana, "fui no mercado", "Qual foi o valor?")
-    await waiting_thread(store, bruno, "paguei a luz", "Qual foi o valor?")
+    his = await waiting_thread(store, bruno, "paguei a luz", "Qual foi o valor?")
     cleared = await waiting_thread(store, ana, "gasolina", "Qual foi o valor?")
     await store.clear_thread(cleared)
     over = await waiting_thread(store, ana, "farmácia", "Qual foi o valor?")
@@ -259,7 +262,7 @@ async def test_only_the_persons_own_waiting_threads_are_candidates(router, store
 
     llm.route(f'{{"kind": "answer", "thread": {mine}}}')
     await router.route(ana, message("250"), now)
-    assert [line[:3] for line in llm.routed[0].splitlines() if line.startswith("[")] == [f"[{mine}]"]
+    assert [line[:3] for line in llm.routed[0].splitlines() if line.startswith("[")] == [f"[{mine}]", f"[{his}]"]
 
     # A message is routed as of when it arrived: one sent before the time ran out still finds
     # its thread, however long it waited in the queue.
@@ -267,7 +270,5 @@ async def test_only_the_persons_own_waiting_threads_are_candidates(router, store
     route = await router.route(ana, message("80"), now - timedelta(minutes=1))
     assert route.thread_id == over
 
-    # Bruno has one thread waiting, and it is his own.
-    llm.route('{"kind": "money"}')
-    await router.route(bruno, message("oi"), now)
-    assert "paguei a luz" in llm.routed[-1] and "fui no mercado" not in llm.routed[-1]
+    llm.route(f'{{"kind": "answer", "thread": {mine}}}')
+    assert (await router.route(bruno, message("foi 250 no mercado"), now)).thread_id == mine

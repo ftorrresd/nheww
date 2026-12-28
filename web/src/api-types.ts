@@ -37,6 +37,10 @@ export interface Devices {
   devices: Array<DeviceInfo>;
 }
 
+export interface Discard {
+  place: number;
+}
+
 export interface Entry {
   number: number;
   kind: "expense" | "income" | "transfer";
@@ -103,6 +107,8 @@ export interface Item {
   key: string | null;
   text: string;
   entry: Entry | null;
+  pending: Pending | null;
+  question: Question | null;
   files: Array<File>;
   quote: number | null;
   sent_at: string;
@@ -162,6 +168,18 @@ export interface Page {
   before: number | null;
 }
 
+export interface Pending {
+  kind: "expense" | "income" | "transfer" | null;
+  amount: string | null;
+  counterparty: string | null;
+  description: string | null;
+  category: string | null;
+  method: string | null;
+  date: string;
+  person: string | null;
+  discarded_by: string | null;
+}
+
 export interface Person {
   id: number;
   name: string;
@@ -176,6 +194,14 @@ export interface Problem {
   error: string;
 }
 
+export interface Question {
+  id: number;
+  options: Array<string>;
+  waits: boolean;
+  answer: string | null;
+  by: string | null;
+}
+
 export interface Seen {
   revision: number;
 }
@@ -184,6 +210,11 @@ export interface SentFile {
   file: string;
   name?: string | null;
   original?: string | null;
+}
+
+export interface Tap {
+  question: number;
+  option: number;
 }
 
 export interface Unfit {

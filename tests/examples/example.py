@@ -128,6 +128,11 @@ class SentReceipt:
 
 
 @dataclass(frozen=True)
+class Discarded:
+    pass
+
+
+@dataclass(frozen=True)
 class Offered:
     entries: tuple[int, ...]
 
@@ -142,7 +147,9 @@ class Either:
     outcomes: tuple[tuple[Any, ...], ...]
 
 
-Expected = Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Offered | Nothing | Either
+Expected = (
+    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Nothing | Either
+)
 
 
 def recorded(*entries: Entry) -> Recorded:
@@ -158,7 +165,8 @@ def changed(entry: int, **fields: Any) -> Changed:
 
 def asked(*, about: int | str | None = None, missing: Sequence[str] = (), known: dict[str, Any] | None = None, offers: Sequence[Any] = (), mentions: Sequence[Any] = ()) -> Asked:
     """A question was asked: `about` entry 3, or "new" for the one this message recorded; or
-    about one not recorded yet, shown with what is `known` and without what is `missing`.
+    about one not recorded yet, shown with what is `known` and without what is `missing`. Several
+    questions are expected with several of these.
     `offers` are answers it lets the person tap, `mentions` words in it."""
     return Asked(about, missing, known or {}, offers, mentions)
 
@@ -182,6 +190,11 @@ def renamed(old: str, new: str) -> Renamed:
 def sent_receipt(entry: int) -> SentReceipt:
     """The receipt of an entry was shown."""
     return SentReceipt(entry)
+
+
+def discarded() -> Discarded:
+    """A pending entry was given up."""
+    return Discarded()
 
 
 def offered(*entries: int) -> Offered:
@@ -255,7 +268,7 @@ class Person:
         )
 
     def taps(self, option: str, *expected: Expected, **how: Any) -> Message:
-        """The answer to the open question: its option with this text, or, if there is none
+        """The answer to an open question, whoever was asked: its option with this text, or, if there is none
         such, the same words written."""
         return Message(self.user, option, expected=expected, tap=True, **how)
 

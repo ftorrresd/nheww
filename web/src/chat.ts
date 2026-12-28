@@ -1,9 +1,9 @@
 // The conversa as this device has it: what was said, what still has to be sent, and the
 // connection that keeps it up to date. It lives for as long as the person is logged in, whatever
 // page is open; the page (conversa.tsx) shows it and is told when it changed.
-import { around, conversa, live, newer, older, Refused, upload, write } from "./api";
+import { around, conversa, discard, live, newer, older, Refused, tap, upload, write } from "./api";
 import type { Item, News, Person, Piece } from "./api-types";
-import type { Chosen, Kept, Waiting } from "./kept";
+import type { Chosen, Kept, Tap, Waiting } from "./kept";
 import { inTheMiddle, lookForNewVersion } from "./update";
 
 // The program says something at least every 15 s (BEAT in web/conversa.py).
@@ -16,6 +16,8 @@ const COMPLAINT = 5000; // how long it is said that one could not go
 const NEVER_ACCEPTED = [413, 415, 422];
 const OWN = 10; // pictures of some 1 MB each, and as many as one message can have
 const GONE = 409; // the program no longer has a file that was sent
+const TOO_LATE = 409; // someone else answered before
+const FILLING = 1000; // longer than the coin takes to fill (style.css)
 
 /** The pause before trying again, longer every time. It can be cut short. */
 class Pause {
@@ -72,6 +74,10 @@ export class Chat {
   items: Item[] = [];
   /** What this person wrote and the program does not have yet. */
   waiting: Waiting[];
+  /** The answers this person tapped and the program does not have yet. */
+  taps: Tap[];
+  /** The places of the lançamentos that were pending until a moment ago. */
+  filled = new Set<number>();
   /** The conversa was opened; until then `items` is what this device had kept. */
   open = false;
   /** There are older messages than the ones in `items`. */
@@ -118,6 +124,8 @@ export class Chat {
   private silence: ReturnType<typeof setTimeout> | undefined;
   private readonly listening = new Pause();
   private readonly sending = new Pause();
+  private readonly tapping = new Pause();
+  private choosing = false;
   private delivering = false;
   private stopped = false;
   private readonly watchers = new Set<() => void>();
@@ -127,6 +135,7 @@ export class Chat {
     readonly kept: Kept,
   ) {
     this.waiting = kept.waiting;
+    this.taps = kept.taps;
     this.lastRead = kept.read;
     this.reply = kept.reply;
     if (kept.last) {
@@ -156,6 +165,7 @@ export class Chat {
     addEventListener("offline", offline);
     void this.listen();
     void this.deliver();
+    void this.deliverTaps();
     return () => {
       this.stopped = true;
       inTheMiddle("chosen", false);
@@ -180,6 +190,7 @@ export class Chat {
   private tryNow() {
     this.listening.cut();
     this.sending.cut();
+    this.tapping.cut();
   }
 
   // --- listening ---------------------------------------------------------------------------
@@ -202,6 +213,7 @@ export class Chat {
             this.offline = false;
             void lookForNewVersion(); // nheww stops and starts to change version
             this.sending.cut();
+            this.tapping.cut();
             this.changed();
             void this.recall();
           }
@@ -257,11 +269,12 @@ export class Chat {
       return;
     }
     const had = this.latest.at(-1)?.id ?? 0;
-    this.merge(news);
+    const settled = this.merge(news);
     this.keep();
     const fresh = news.items.filter((item) => item.id > had && !this.mine(item));
     // Of a long absence only the last one: nobody listens to all of them.
-    if (fresh.length) this.arrived = missed ? fresh.slice(-1) : fresh;
+    const told = [...settled, ...fresh];
+    if (told.length) this.arrived = missed ? told.slice(-1) : told;
     if (missed && fresh.length) this.opened();
     else this.changed();
   }
@@ -282,7 +295,13 @@ export class Chat {
     this.kept.keepLast({ people: this.people, items, quoted: [...quoted.values()] });
   }
 
-  private merge({ items, quoted }: Piece) {
+  /** -> the lançamentos among them that were pending here, and were recorded or given up. */
+  private merge({ items, quoted }: Piece): Item[] {
+    const settled = items.filter((item) => {
+      const before = this.known.get(item.id)?.pending;
+      return before && !before.discarded_by && (!item.pending || item.pending.discarded_by);
+    });
+    this.fill(settled.filter((item) => item.entry).map((item) => item.id));
     for (const item of [...items, ...quoted]) {
       if ((this.known.get(item.id)?.changed ?? 0) < item.changed) this.known.set(item.id, item);
       const waited = this.mine(item) && this.waiting.some((message) => message.key === item.key);
@@ -292,6 +311,17 @@ export class Chat {
     const sent = new Set(items.filter((item) => this.mine(item)).map((item) => item.key));
     for (const key of sent) this.progress.delete(key!);
     this.waiting = this.waiting.filter((message) => !sent.has(message.key));
+    return settled;
+  }
+
+  /** Their coins fill, once. */
+  private fill(places: number[]) {
+    if (!places.length) return;
+    this.filled = new Set([...this.filled, ...places]);
+    setTimeout(() => {
+      this.filled = new Set([...this.filled].filter((place) => !places.includes(place)));
+      this.changed();
+    }, FILLING);
   }
 
   /** One that is in no stretch is known, and shown when its page is: a page that was on its way
@@ -499,7 +529,7 @@ export class Chat {
   }
 
   /** The same one twice is one. */
-  choose(file: Chosen) {
+  attach(file: Chosen) {
     if (this.chosen.some(({ original }) => original === file.original)) return;
     this.setChosen([...this.chosen, file]);
   }
@@ -603,6 +633,50 @@ export class Chat {
     file.sent = (await upload(file.blob, tell)).file;
     tell(file.blob.size);
     this.kept.wait(message);
+  }
+
+  // --- answering with a tap ------------------------------------------------------------------
+
+  /** Tap the answer with this number, or give the pending lançamento up (null). */
+  choose(item: Item, question: number, option: number | null) {
+    if (this.taps.some((one) => one.place === item.id)) return;
+    const chosen = { place: item.id, question, option, at: Date.now() };
+    this.kept.tap(chosen);
+    this.taps = [...this.taps, chosen];
+    this.changed();
+    void this.deliverTaps();
+  }
+
+  /** The program says at once whether one counts: someone else may have been there before. */
+  private async deliverTaps() {
+    if (this.choosing) return;
+    this.choosing = true;
+    try {
+      while (!this.stopped && this.taps.length) {
+        const { place, question, option } = this.taps[0]!;
+        try {
+          const item = await (option === null ? discard({ place }) : tap({ question, option }));
+          this.tapSent(place);
+          this.merge({ items: [item], quoted: [] });
+          this.keep();
+          this.tapping.worked();
+          this.changed();
+        } catch (problem) {
+          if (!(problem instanceof Refused)) throw problem;
+          if (problem.status === TOO_LATE || NEVER_ACCEPTED.includes(problem.status)) {
+            this.tapSent(place);
+            this.complain(problem.message);
+          } else if (!this.stopped) await this.tapping.wait();
+        }
+      }
+    } finally {
+      this.choosing = false;
+    }
+  }
+
+  private tapSent(place: number) {
+    this.kept.tapSent(place);
+    this.taps = this.taps.filter((one) => one.place !== place);
   }
 
   /** `refused`: the file that is why. The others are ready to be sent without it. */
