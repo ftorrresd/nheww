@@ -4,7 +4,7 @@
 import { around, conversa, discard, live, newer, older, Refused, tap, upload, write } from "./api";
 import type { Item, News, Person, PersonDoing, PersonReach, Piece } from "./api-types";
 import { Doing } from "./doing";
-import type { Chosen, Kept, Tap, Waiting } from "./kept";
+import type { Chosen, Kept, Raw, Tap, Waiting } from "./kept";
 import { Telling } from "./reach";
 import type { Tick } from "./ticks";
 import { inTheMiddle, lookForNewVersion } from "./update";
@@ -20,6 +20,8 @@ const NEVER_ACCEPTED = [413, 415, 422];
 const OWN = 10; // pictures of some 1 MB each, and as many as one message can have
 const GONE = 409; // the program no longer has a file that was sent
 const TOO_LATE = 409; // someone else answered before
+const NOT_RECEIVED =
+  "Não recebi o que você compartilhou. Compartilhe de novo. Pode ser foto, PDF ou texto.";
 const FILLING = 1000; // longer than the coin takes to fill (style.css)
 
 /** The pause before trying again, longer every time. It can be cut short. */
@@ -104,10 +106,13 @@ export class Chat {
   lost: string | null = null;
   /** What arrived last from someone else, for a screen reader. */
   arrived: Item[] = [];
-  /** What goes with the message being written, and how many more are being made ready. Not kept: a
-   * page that is closed before sending forgets them. */
+  /** What goes with the message being written, and how many more are being made ready. */
   chosen: Chosen[] = [];
   inPreparation = 0;
+  /** Files another app shared, or that a page before this one did not finish, for attach.tsx. */
+  raw: Raw[] = [];
+  /** Something in the message being written came from another app. */
+  fromOutside = false;
   /** How much of the files of a message has gone, from 0 to 1, while they are being sent. */
   readonly progress = new Map<string, number>();
   /** The pictures this page sent, by the key of their message and in the place each has in it: they
@@ -161,6 +166,7 @@ export class Chat {
     this.taps = kept.taps;
     this.lastRead = kept.read;
     this.reply = kept.reply;
+    this.chosen = kept.attached;
     this.reached = kept.reached;
     if (kept.last) {
       this.people = kept.last.people;
@@ -190,6 +196,7 @@ export class Chat {
     document.addEventListener("visibilitychange", back);
     addEventListener("online", online);
     addEventListener("offline", offline);
+    inTheMiddle("chosen", this.chosen.length > 0);
     void this.listen();
     void this.deliver();
     void this.deliverTaps();
@@ -637,7 +644,20 @@ export class Chat {
 
   private setChosen(files: Chosen[]) {
     this.chosen = files;
+    this.kept.attach(files);
     inTheMiddle("chosen", files.length > 0);
+    this.changed();
+  }
+
+  /** What another app shared goes next to what is being written, and waits there to be sent.
+   * `sharing`: the person has just shared something, and is told when it did not arrive. */
+  async takeShared(sharing: boolean) {
+    const { found, text, raw } = await this.kept.takeShared(sharing);
+    if (this.stopped) return;
+    this.raw = [...this.raw, ...raw];
+    this.fromOutside ||= found;
+    if (text) this.returned = { error: "" };
+    else if (sharing && !found) this.returned = { error: NOT_RECEIVED };
     this.changed();
   }
 
@@ -654,8 +674,9 @@ export class Chat {
       ...(this.reply && { reply_to: this.reply }),
       ...(files.length && { files }),
     };
+    this.kept.wait(message); // before it is not being written any more
     this.setChosen([]);
-    this.kept.wait(message);
+    this.fromOutside = false;
     this.waiting = [...this.waiting, message];
     this.mark = null;
     this.returned = null;

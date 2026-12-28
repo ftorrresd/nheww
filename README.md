@@ -64,10 +64,15 @@ like; the camera takes a picture. What you chose is shown above the text field, 
 taken out, and what you write goes with it as one message (up to 10 files of 25 MB). A picture is
 made smaller before it leaves the device, without where it was taken. If the connection drops, what
 you sent waits with a small clock and goes when it is back, also if you closed the app: open it again.
-What you chose and did not send is forgotten when the app closes. Tap a picture to see it large; a
+What you chose and did not send is still there when you open the app again. Tap a picture to see it large; a
 PDF is saved or opened by the device. The receipt of an entry is among its details: tap its line.
 Long paper receipt? Fill the picture with it from side to side, and take two if it does not fit. A
 PDF with a password is refused: save a copy without it.
+
+On an Android phone with the app installed, nheww is also in the Share menu of the other apps, such as
+the bank's. What you share waits above the text field, with what you were writing, until you send it.
+An iPhone does not offer this to web apps: there you save the receipt and attach it.
+[docs/INSTALAR.md](docs/INSTALAR.md) has the steps for both.
 
 **The Painel.** The line at the top of the conversa says what was spent this month, and opens the
 Painel: what came in, what went out and what is left, the spending of each month as columns, and by
@@ -224,7 +229,8 @@ Categories can also be renamed by asking. Voice notes can be up to 2 minutes.
 ## Install the app
 
 **[docs/INSTALAR.md](docs/INSTALAR.md) is for the people of the casa**, in Portuguese: from an address and a
-login to the app installed on an Android phone or an iPhone, with notifications that arrive. It also
+login to the app installed on an Android phone or an iPhone, with notifications that arrive, and how to
+send a receipt from the bank's app. It also
 says what to do when the app was removed, the phone was changed or lost, or the address changed. Send
 them that page, with nheww's address, their login and their password.
 

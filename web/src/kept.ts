@@ -1,11 +1,13 @@
 // What this device keeps of the casa between visits: the last messages, the last Painel, the messages
-// that were not sent yet, the one being written, and how far the person has read. All of it is in one database of the
+// that were not sent yet, the one being written with its files, and how far the person has read. All of it is in one database of the
 // browser (IndexedDB), belongs to one login, and goes with it: `forget`. A browser may refuse to
 // keep anything; then it lasts as long as the page.
 //
 // It takes files as they are (a Blob), so:
 // - Pictures and documents that wait to be sent are in `Waiting`, with their message. So is audio (#13).
 // - The copies of the casa's records (#18) get a store of their own in STORES, with VERSION one higher.
+// - What another app shared is in `shared`, put there by the service worker (worker/sw.ts), perhaps
+//   while nobody is logged in: see `takeShared`.
 // Nothing else is needed for them to go when the person logs out: `forget` empties every store.
 import type { Painel, Person, PersonReach, Piece } from "./api-types";
 
@@ -26,6 +28,21 @@ export interface Waiting {
   at: number; // when it was written, by this device's clock
   reply_to?: number; // the place of the message it replies to
   files?: Chosen[];
+}
+
+/** What another app shared, until the app shows it. */
+interface Shared {
+  key: string;
+  at: number; // by this device's clock
+  person: number | null; // who was logged in; null: nobody
+  text: string;
+  files: File[];
+}
+
+/** A file that was chosen or shared, as it came, while it is made ready to be sent. */
+export interface Raw {
+  key: string;
+  file: File;
 }
 
 /** An answer tapped on the item at `place`, which the program does not have yet. */
@@ -58,11 +75,14 @@ interface Owner {
 
 // To change this, add: a device may go back to an earlier version of the app, which then finds what
 // a later one left (`open`).
-const VERSION = 2;
+const VERSION = 3;
 const STORES: Record<string, IDBObjectStoreParameters> = {
-  kept: {}, // "owner", "last", "painel", "draft", "reply", "read", "reached", "installRefused", "notify"
+  kept: {}, // "owner", "last", "painel", "draft", "attached", "reply", "read", "reached", "installRefused", "notify"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
   taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
+  chosen: { keyPath: "original" }, // the files of the message being written; "attached" is their order (3)
+  raw: { keyPath: "key" }, // files that are being made ready (3)
+  shared: { keyPath: "key" }, // (3)
 };
 
 // --- the database -------------------------------------------------------------------------------
@@ -127,8 +147,11 @@ async function transaction<T>(
 /** Every store there is, also one that a later version of the app made. */
 const all = (database: IDBDatabase) => [...database.objectStoreNames];
 
+/** What was shared is not touched: whose it is has rules of its own. */
 function empty(stores: IDBTransaction) {
-  for (const name of stores.objectStoreNames) stores.objectStore(name).clear();
+  for (const name of stores.objectStoreNames) {
+    if (name !== "shared") stores.objectStore(name).clear();
+  }
 }
 
 let writes: Promise<unknown> = Promise.resolve();
@@ -154,16 +177,22 @@ export function whenForgotten(then: () => void) {
   forgotten = then;
 }
 
-/** Remove everything. Whoever is still writing as the one who was logged in writes nothing. */
-export async function forget() {
+/** Remove everything. Whoever is still writing as the one who was logged in writes nothing.
+ *
+ * `sharing`: the person has just shared something, and found out that they have to log in. That
+ * waits for them. So does what was shared here while nobody was logged in. */
+export async function forget(sharing: boolean) {
   let had: boolean | undefined;
   try {
     had = await transaction<boolean>(
       (stores, result) => {
         const owner = stores.objectStore("kept").get("owner");
         owner.onsuccess = () => {
-          result(owner.result !== undefined);
+          const someone = owner.result !== undefined;
+          result(someone);
           empty(stores);
+          if (someone && !sharing) stores.objectStore("shared").clear();
+          else eachShared(stores, (shared, remove) => isOld(shared) && remove());
         };
       },
       all,
@@ -173,6 +202,55 @@ export async function forget() {
   }
   current = undefined;
   if (had) tabs.postMessage("forgotten" satisfies Told);
+}
+
+// --- what another app shared ------------------------------------------------------------------------
+
+// How long it waits for somebody to log in.
+const LOGIN = 60 * 60_000;
+// One more than a message can have (MOST in attach.tsx), so that the app says that there are too many.
+const MOST_SHARED = 11;
+// Far more than a message can have. Another site can make the browser share too (worker/sw.ts).
+const LONGEST_SHARED = 100_000;
+
+const isOld = ({ at }: Shared) => Math.abs(Date.now() - at) > LOGIN;
+
+function eachShared(stores: IDBTransaction, then: (shared: Shared, remove: () => void) => void) {
+  const store = stores.objectStore("shared");
+  const all = store.getAll();
+  all.onsuccess = () => {
+    for (const shared of all.result as Shared[]) then(shared, () => store.delete(shared.key));
+  };
+}
+
+let named = 0;
+/** They are read in the order of their names. */
+const inOrder = () =>
+  `${Date.now()}-${String(named++).padStart(6, "0")}-${crypto.randomUUID().slice(0, 8)}`;
+
+/** Called by the service worker. Fails when the device keeps nothing, or has no room. */
+export async function keepShared(text: string, files: File[]) {
+  await transaction((stores) => {
+    const found = stores.objectStore("kept").get("owner");
+    found.onsuccess = () => {
+      const person = (found.result as Owner | undefined)?.person.id ?? null;
+      stores.objectStore("shared").put({
+        key: inOrder(),
+        at: Date.now(),
+        person,
+        text: text.slice(0, LONGEST_SHARED),
+        files: files.slice(0, MOST_SHARED),
+      } satisfies Shared);
+    };
+  });
+}
+
+/** Something was shared a moment ago, and waits for somebody to log in. */
+export async function sharedWaits(): Promise<boolean> {
+  const waits = await transaction<boolean>((stores, result) =>
+    eachShared(stores, (shared) => !isOld(shared) && result(true)),
+  ).catch(() => false);
+  return waits ?? false;
 }
 
 // --- what is kept ---------------------------------------------------------------------------------
@@ -188,6 +266,8 @@ export class Kept {
   private noInstall = false;
   private wantsNotices: boolean | null = null;
   private answered: number | null = null;
+  /** The files of the message being written. */
+  attached: Chosen[] = [];
   private text = "";
   private place: number | null = null;
 
@@ -242,6 +322,13 @@ export class Kept {
       if (version === PAINEL) this.painel = painel;
     });
     get("draft", (draft) => (this.text = draft));
+    let order: string[] = [];
+    get("attached", (found) => (order = found));
+    const chosen = stores.objectStore("chosen").getAll();
+    chosen.onsuccess = () => {
+      const files = chosen.result as Chosen[];
+      this.attached = order.flatMap((one) => files.filter(({ original }) => original === one));
+    };
     get("reply", (reply) => (this.answered = reply));
     get("read", (read) => (this.place = read));
     get("reached", (reached) => (this.reached = reached));
@@ -303,6 +390,69 @@ export class Kept {
   set draft(text: string) {
     this.text = text;
     this.put("draft", text);
+  }
+
+  attach(files: Chosen[]) {
+    const before = this.attached;
+    this.attached = files;
+    this.write((stores) => {
+      const store = stores.objectStore("chosen");
+      for (const file of before) if (!files.includes(file)) store.delete(file.original);
+      for (const file of files) if (!before.includes(file)) store.put(file);
+      stores.objectStore("kept").put(files.map(({ original }) => original), "attached");
+    });
+  }
+
+  /** Files that are going to be made ready: a page that ends before that (another app shares
+   * something, say) leaves them here for the next one. */
+  hold(files: File[]): Raw[] {
+    const raw = files.map((file) => ({ key: inOrder(), file }));
+    this.write((stores) => {
+      for (const one of raw) stores.objectStore("raw").put(one);
+    });
+    return raw;
+  }
+
+  /** It is among the attached ones now, or cannot be sent. */
+  letGo(raw: Raw) {
+    this.write((stores) => stores.objectStore("raw").delete(raw.key));
+  }
+
+  /** Take what another app shared to the message being written: the text goes after what is written,
+   * and the files are given back to be made ready, after any that were left halfway.
+   *
+   * What was shared while somebody was logged in is only for them. While nobody was, it is for who
+   * logs in next, on the page that the sharing opened (`sharing`) and within the hour. The rest goes. */
+  async takeShared(sharing: boolean): Promise<{ found: boolean; text: string; raw: Raw[] }> {
+    const taken = { found: false, text: "", raw: [] as Raw[] };
+    const me = this.owner.person.id;
+    this.write((stores) => {
+      const halfway = stores.objectStore("raw");
+      const left = halfway.getAll();
+      left.onsuccess = () => {
+        // Only once more: one that is too much for this phone would end every page that tries.
+        halfway.clear();
+        taken.raw.push(...(left.result as Raw[]));
+      };
+      eachShared(stores, (shared, remove) => {
+        const { person, text, files } = shared;
+        if (person === null && !sharing && !isOld(shared)) return; // another page is at the login
+        remove();
+        if (person === null ? isOld(shared) : person !== me) return;
+        taken.found = true;
+        for (const file of files) {
+          const raw = { key: inOrder(), file };
+          halfway.put(raw);
+          taken.raw.push(raw);
+        }
+        if (!text) return;
+        taken.text = [taken.text, text].filter(Boolean).join("\n");
+        this.text = [this.text, text].filter(Boolean).join("\n");
+        stores.objectStore("kept").put(this.text, "draft");
+      });
+    });
+    await writes;
+    return taken;
   }
 
   /** The place of the message that the one being written replies to. */

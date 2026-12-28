@@ -458,7 +458,8 @@ The app installs on the Home Screen (`web/manifest.json`; the icons come from `a
 **The service worker** (`web/worker/sw.ts`, served as `/sw.js`) keeps the files the app is made of:
 the page and what it asks for, all of one version. It answers for `/` and `/assets/` and leaves every
 other request alone, so no answer of `/api/` is kept by it or comes from it. Those also carry
-`no-store`.
+`no-store`. The one other thing it takes is what another app shares ("Sharing from another app",
+below).
 
 **How one version replaces another.** The files' names carry their content's hash, and `/sw.js`
 carries a hash of them all and of the headers the program sends with the page (`web/app.py`), so
@@ -493,7 +494,7 @@ storage that a newer one changed, as long as changes to it only add (`VERSION` i
   deployed again.
 
 **What is stored** (`web/src/kept.ts`) is in one database of the browser (IndexedDB): the last 50
-messages, those not sent and the answers tapped meanwhile, the one being written, how far the person
+messages, those not sent and the answers tapped meanwhile, the one being written with its files, how far the person
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
 from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
 before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
@@ -529,6 +530,49 @@ a test compares the steps for the iPhone.
 
 **In dev mode** there is no service worker, so a reload shows what `make web` just built. Turning
 notifications on asks for one that does nothing else (`/sw.js?dev`): it keeps no file.
+
+### Sharing from another app
+
+On Android the installed app is in the Share menu of the others (`share_target` in
+`web/manifest.json`), for pictures, PDFs and text. An iPhone does not offer this to web apps
+([WebKit bug 194593](https://bugs.webkit.org/show_bug.cgi?id=194593)), so there a receipt is saved
+and attached.
+
+**The way in.** Chrome opens the app with a form, `POST /compartilhar`. The service worker takes it
+(`web/worker/sw.ts`), keeps it in the store `shared` of `kept.ts` and leads to `#/compartilhado`. The
+app moves it to the message being written: files go the way of attached ones, with the same limits and
+questions, and text goes after what is written. "Veio de outro app. Confira antes de enviar." says so.
+**Nothing is sent until the person sends it.**
+
+- **Sharing adds, and never replaces.** Chrome opens the app anew, over the page that was there. So
+  what is being written is all on the device: the text, the reply, the files (`chosen`), and those
+  still being made ready (`raw`). What was shared first is part of that, and somebody who shares two
+  receipts wants both; one too many is taken out with a tap. The same file twice is one.
+- **Whose it is.** Shared while somebody was logged in, it is only for them, also if they find out at
+  that moment that the device was disconnected. Shared while nobody was, it is for who logs in on the
+  page the sharing opened, within an hour. Anything else is erased unseen. "Sair" erases it too.
+- **Another site can send the same form**, and a service worker is told nothing that tells the two
+  apart. So the way in can do nothing but put something in front of the person, marked as
+  coming from outside. It opens no page inside another site's.
+- **When it reaches the server** (`web/share.py`), because the phone has no service worker yet or
+  one from before this, the program reads it, keeps and logs nothing, and leads to the same page. That
+  finds nothing and asks the person to share again, which then works. It has to read it all: Chrome
+  shows a redirect only after everything was sent. This is the only address that takes a POST from
+  outside the app, and it changes nothing. Without a device's cookie the proxy stops at 4 KB and says
+  the same in plain words, since Chrome does show a refusal that comes early.
+
+**What Chrome does**, read in its source and documentation in December 2026
+([documentation](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target),
+[`WebApkShareTargetUtil.java`](https://github.com/chromium/chromium/blob/main/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebApkShareTargetUtil.java)):
+
+- Files need `POST` and `multipart/form-data`. A file whose type is not in `accept` is left out in
+  silence, so a form can arrive empty. That is why the message says what can be shared.
+- `url` is always empty on Android: a link comes in `text`. The title is used only when there is
+  nothing else, because apps put there what the text or the file says already.
+- No limit on size was found there. The app has its own.
+- **An app that is installed already learns of a new manifest late**: Chrome looks at most once a day,
+  when the app is opened, and changes the installed app when it is closed and the phone is charging on
+  an unmetered network ([web.dev](https://web.dev/articles/manifest-updates)). Installing it again does it at once.
 
 ### Notifications
 
@@ -1350,7 +1394,7 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
   over HTTPS. The only exception is dev mode (below), and `Cookie` in `guard.py` is the one place
   that says so. The browser is told to keep it for 90 days, again at most once an
   hour while it is used.
-- **Other sites.** A request that changes something must have the `Origin` of the app itself, scheme
+- **Other sites.** (One address is an exception, and changes nothing: "Sharing from another app".) A request that changes something must have the `Origin` of the app itself, scheme
   included, and carry JSON. Behind a proxy the scheme is the one the proxy reports, so the proxy has
   to be named in `NHEWW_TRUSTED_PROXIES`, or nobody can log in.
 - **Passwords** are kept as scrypt hashes (32 MB and about 0.2 s each), calculated one at a time so
