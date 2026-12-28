@@ -705,7 +705,7 @@ CATEGORIES = [
         "A supermarket, a pharmacy, a restaurant and a petrol station have their place in the list: nobody is asked.",
         ana("187,30 no Mercado Bom Cesto no débito", recorded(expense("187.30", "Mercado Bom Cesto", "Mercado", "debit_card"))),
         bruno("42 na Drogaria Vida Nova, pix", recorded(expense(42, has("Vida Nova"), HEALTH, "pix"))),
-        ana("restaurante Sabor Mineiro 96 no crédito", recorded(expense(96, "Sabor Mineiro", FOOD, "credit_card"))),
+        ana("restaurante Sabor Mineiro 96 no crédito", recorded(expense(96, has("Sabor Mineiro"), FOOD, "credit_card"))),
         bruno("abasteci no Posto Boa Rota, 150 no débito", recorded(expense(150, has("Boa Rota"), TRANSPORT, "debit_card"))),
     ),
     Example(

@@ -536,7 +536,8 @@ async def test_nheww_is_told_the_figures_the_painel_shows(casa, ana):
     assert (await told(casa, "2026-12"))["cotas"] == [food, house]
     # Asked about one categoria, or about one person: a cota is the whole casa's.
     assert (await told(casa, "2026-12", category="Delivery", person="Ana"))["cotas"] == [food]
-    assert (await told(casa, "2026-12", category="Mercado"))["cotas"] == []
+    without = await told(casa, "2026-12", category="Mercado")
+    assert without["cotas"] == [] and "no cota" in without["note"]
     # Where the Painel shows none, nothing is said of any.
     for period in ("2026", "2027-01", "week:2026-12-18"):
         assert "cotas" not in await told(casa, period)

@@ -17,15 +17,16 @@ def tally(found: dict[str, Any]) -> tuple[int, int]:
     return sum(one["held"] for one in judged), len(judged)
 
 
-def tokens(result: dict[str, Any], names: Any = None) -> tuple[int, int, int]:
-    """Read, written, and in how many calls."""
+def tokens(result: dict[str, Any], names: Any = None) -> tuple[int, int, int, int]:
+    """Read, written, in how many calls, and how much of what was read the provider had cached
+    (0 in results from before that was counted)."""
     attempts = [
         one
         for name, found in result["examples"].items()
         if names is None or name in names
         for one in found["attempts"]
     ]
-    return tuple(sum(one[key] for one in attempts) for key in ("read", "written", "calls"))
+    return tuple(sum(one.get(key, 0) for one in attempts) for key in ("read", "written", "calls", "cached"))
 
 
 def commit() -> str | None:
@@ -106,7 +107,7 @@ def told(result: dict[str, Any]) -> str:
             out.append(f"  {name}  {held} of {judged}{known}")
         return out
 
-    read, written, calls = tokens(result)
+    read, written, calls, cached = tokens(result)
     out = [f"Held every time: {len(groups['held'])} of {len(result['examples'])}"]
     out += listed("Did not hold every time", groups["failed"])
     out += listed("Known not to hold", groups["known"], why=True)
@@ -115,7 +116,7 @@ def told(result: dict[str, Any]) -> str:
     if groups["not run"]:
         out.append(f"Not run: {len(groups['not run'])}")
     out.append(
-        f"{_number(read)} tokens read, {_number(written)} written, in {_number(calls)} calls to "
+        f"{_number(read)} tokens read ({_number(cached)} of them cached), {_number(written)} written, in {_number(calls)} calls to "
         f"{result['model']} ({result['reasoning_effort']}); {result['seconds']:.0f} s"
     )
     return "\n".join(out)

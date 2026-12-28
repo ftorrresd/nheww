@@ -114,9 +114,9 @@ async def test_without_credits_the_queue_is_held_and_everyone_is_told(engine, ll
     # The news comes before the answer it made possible; the other person's line starts then,
     # so what the two runs say can come in either order.
     assert conversa.texts[:3] == [MSG_NO_CREDITS, MSG_HELD, MSG_CREDITS_BACK]
-    assert conversa.to(ANA)[-1] == "✅ Gasto registrado com sucesso (#1)."
     assert conversa.to(BRUNO)[-1] == "✅ Gasto registrado com sucesso (#2)."
-    assert len(conversa.texts) == 5 and sorted(conversa.done) == [(ana.id, "registrado", 1), (bruno.id, "registrado", 2)]
+    # Ana had called nobody: the line of the entry is her answer.
+    assert len(conversa.texts) == 4 and sorted(conversa.done) == [(ana.id, "registrado", 1), (bruno.id, "registrado", 2)]
     assert not await restarted.held() and await store.queued_count() == 0
     assert await db.fetchval("SELECT last_key FROM jobs WHERE name = 'credits'") == "ok"
     assert len(await store.find_transactions()) == 2

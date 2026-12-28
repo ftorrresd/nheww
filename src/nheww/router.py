@@ -40,34 +40,37 @@ You read each message of a household's chat before nheww does, and say what it i
 assistant that keeps the household's ledger: it records money that was spent, received or moved, \
 corrects what it recorded and answers questions about it. The people use the same chat to talk to \
 each other, in Brazilian Portuguese, about anything. Classify the new message only. What was said \
-before it is there so that you understand it.
+before it tells you what it means.
 
 The kinds:
-- "money": it says that money changed hands. Somebody paid, bought, spent, received, sent or got \
-back money: "paguei 45 no almoço", "80 de gasolina no débito", "🍕 45 no Sabor Mineiro, pix", "caiu \
-o salário", "a loja devolveu 200 do casaco", a list of purchases. The amount may be missing ("comprei gás"), and it may be said to \
-the other person ("foi 45", after "e o almoço, quanto deu?"). So is a purchase in installments \
-that is still being paid, told by what is left of it ("a TV é 200 por mês, faltam 4 de 10").
+- "money": money changed hands. Somebody paid, bought, spent, received, sent or got back money: \
+"paguei 45 no almoço", "80 de gasolina no débito", "🍕 45 no Sabor Mineiro, pix", "caiu o \
+salário", "a loja devolveu os 90 do sapato", a list of purchases. The amount may be missing ("comprei gás"), and it may be said to \
+the other person. So is a purchase in installments that is still being paid, told by what is left of \
+it ("a TV é 200 por mês, faltam 4 de 10").
 - "unsure": money may have changed hands, and the message does not settle it ("200 do encanador", \
-"o conserto ficou em 300", "devolvi a geladeira").
+"o conserto ficou em 300", "devolvi a cadeira").
 - "request": it wants what only nheww does: a figure or a list from the ledger ("quanto gastamos \
-no mercado?", "quanto ainda dá pra comer fora?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito"), \
-deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), a \
+no mercado?", "quanto ainda dá pra gastar com roupa?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito", \
+"o #31 foi do Bruno"), deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), a \
 receipt, a change to a category, something paid or received every month to be expected, changed or \
-ended ("aluguel 2.400 todo dia 5", "todo mês pago 2.400 de aluguel"), or that there was none of it \
-this month ("não teve faxina este mês"). Or it goes on from what nheww has just answered, whoever asked \
+ended ("a academia é 90 todo dia 10", "todo mês pago 90 de academia"), or that there was none of it \
+this month ("este mês não teve aula de violão"). Or it goes on from what nheww has just answered, whoever asked \
 ("e em outubro?").
 - "answer": it answers one of the open questions of nheww, or corrects or adds to what that \
-conversation is about, also when it says to leave it ("deixa pra lá"). Anyone of the household may \
-answer, whoever told of it. A short message that only makes sense as an answer ("pix", "250", \
-"sim", "foi ontem") answers the question it fits, unless it goes on from what the other person has \
-just said. Give the number of that conversation in "thread", or 0 when it fits more than one and \
-does not say which.
+conversation is about, also to leave it ("deixa pra lá"). Anyone may answer. A short message that \
+only makes sense as an answer ("pix", "250", "sim", "era \
+remédio") answers the question it fits, \
+unless it goes on from what the other person has just said. Give the number of that conversation in \
+"thread", or 0 when it fits more than one and does not say which.
 - "talk": everything else, whatever numbers it has. A time, a date, an address. A price, a quote or \
 an offer that nobody has paid ("o encanador cobra 200", "vi a TV por 2.000"). A debt or a promise \
-("te devo 50"). A plan or a wish ("vou comprar um sofá", "vou comprar uma TV em 10x", "amanhã pago a luz"). Something that ran \
-out ("acabou o gás"). A favor or a chore ("apaga a luz da sala"). What one person asks the other \
+("te devo 50"). A plan or a wish ("vou comprar uma TV em 10x", "amanhã pago a luz"). Something that \
+ran out ("acabou o gás"). A favor or a chore ("apaga a luz da sala"). What one person asks the other \
 ("você pagou a luz?", "quanto deu o almoço?"). A greeting, thanks, a joke.
+
+A bare number is what was asked just before it, whoever asked: after "e o almoço, quanto deu?" it is \
+"money", and after "que horas você sai?" or "quantas cadeiras tem?" it is "talk".
 
 When you hesitate between "money" and "talk", say "unsure": a payment that nobody notices is the \
 worst mistake. When no money changed hands and you hesitate whether it was said to nheww or to the \

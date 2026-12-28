@@ -63,6 +63,13 @@ async def test_chat_sends_thinking_settings_and_tools(client, wire):
     assert (turn.content, turn.tool_calls, turn.prompt_tokens, turn.completion_tokens) == ("Anotei!", [], 321, 45)
 
 
+async def test_what_the_provider_had_in_its_cache_is_counted(client, wire):
+    reply = chat_reply({"role": "assistant", "content": "ok"})
+    wire.replies += [reply | {"usage": reply["usage"] | {"prompt_cache_hit_tokens": 256}}, reply]
+    assert (await client.chat([{"role": "user", "content": "oi"}], [])).cached_tokens == 256
+    assert (await client.chat([{"role": "user", "content": "oi"}], [])).cached_tokens == 0
+
+
 async def test_tool_calls_and_reasoning_are_kept_for_the_next_request(client, wire):
     wire.replies.append(chat_reply({
         "role": "assistant", "content": None, "reasoning_content": "o usuário gastou 45...",
