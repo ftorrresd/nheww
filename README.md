@@ -286,7 +286,7 @@ There is nothing to install, sign up for or connect to, and no network between t
 data: a message's queries take milliseconds in all.
 
 One bot per database: a running nheww holds a lock on `nheww.db.lock` next to the file, and a
-second `nheww run` on the same file refuses to start with "Cannot start:
+second one (`nheww init` counts too) refuses to start with "Cannot start:
 another nheww is already running on ...". Short visits from other programs are fine while it
 runs: `make sql`, `make backup`, a script. Their writes and the bot's wait for each other for
 up to 5 seconds; nothing is ever read half-written.
@@ -348,8 +348,9 @@ make deploy SERVER=user@your-server
 ```
 
 This builds the image on the server over SSH and starts the bot. On its first start nheww
-creates the database in the volume. Run the same command again after any change to update; a
-change to the database schema itself needs a new database (see "Starting from scratch" below).
+creates the database in the volume. Run the same command again after any change to update; if
+the new version needs a different database schema, it upgrades the database itself (see
+"Upgrades" below).
 
 ```sh
 make prod-status SERVER=...     # is it up and healthy?
@@ -378,17 +379,28 @@ DOCKER_HOST=ssh://user@your-server docker run --rm -v nheww-prod_data:/data -v "
 make deploy SERVER=...
 ```
 
-A backup carries the schema it was taken from, so it is restored for the version of nheww
-that made it.
+A copy from an earlier version of nheww is upgraded when nheww starts on it. One from a newer
+version is refused.
+
+### Upgrades
+
+When a new version of nheww starts on a database from an earlier one, it upgrades it: it copies
+the database into the backup folder (`nheww-YYYY-MM-DD_version-N.db`, N being the version it was
+at; kept as long as the daily copies), then runs the migrations that are missing. A start with
+nothing to upgrade makes no copy.
+
+- **An upgrade that fails** changes nothing. nheww stops with `Cannot start: The migration ...
+  failed`, and the previous version of nheww still runs on the database.
+- **Going back to an earlier version** after an upgrade that worked: the earlier version refuses
+  the database (`Cannot start: The database is at version ...`). Restore the copy taken before
+  the upgrade, as above; what was recorded since is lost.
 
 ### Starting from scratch
 
-The database schema is one file, `src/nheww/schema.sql`. nheww creates it when it starts on an
-empty database and never changes a database after that: there are no migrations. When a new
-version of nheww comes with a different schema, it refuses to start on a database made from
-the old one (`Cannot start: The database was created from another version of the schema`)
-and leaves that database exactly as it was. The way forward is to erase it and let nheww
-create it again, which loses every entry and every login: pull a backup first if they matter.
+This erases every entry and every login: pull a backup first if they matter. It is needed only
+to begin anew, or for a database made before nheww had migrations, which cannot be upgraded
+(`Cannot start: The database was made before nheww had migrations`). nheww leaves such a database
+as it was; erase it, and the next start creates a new one.
 
 - Local: `make wipe`, then `make up`.
 - Production: stop the bot and delete its volume, then deploy:
@@ -399,7 +411,7 @@ DOCKER_HOST=ssh://user@your-server docker volume rm nheww-prod_data
 make deploy SERVER=...
 ```
 
-`nheww init` creates the database without starting the bot.
+`nheww init` creates the database, or upgrades it, without starting the bot.
 
 ## What it costs
 
@@ -469,10 +481,10 @@ src/nheww/
   perception.py  receipt photo / voice note / PDF -> text
   agent.py       the model loop          llm.py      DeepSeek client
   tools.py       what the model may do   prompts.py  what the model is told (in English)
-  store.py       all SQL                 db.py       SQLite: types, schema creation, the
+  store.py       all SQL                 db.py       SQLite: types, upgrades, the
                                                      model's queries (the ledger, read-only,
                                                      and nothing else), backups
-  scheduler.py   expiry, credit          schema.sql  the database schema, created once
+  scheduler.py   expiry, credit          migrations/  the database schema, step by step
                  retries, backup
 tests/           unit tests, database tests, a fake Telegram and a fake DeepSeek
 ```

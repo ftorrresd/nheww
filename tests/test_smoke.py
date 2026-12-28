@@ -175,10 +175,10 @@ async def test_bot_process_refuses_to_start_without_a_usable_access_key(deepseek
     assert telegram.calls == []  # it never got as far as Telegram
 
 
-async def test_init_and_backup_from_the_command_line_and_a_database_that_is_not_its_own(deepseek, telegram, tmp_path):
-    """There are no migrations. A missing database file is created with the schema; a backup
-    is a complete copy; one made from another version of the schema stops the bot before it
-    reaches Telegram, and is left as it was found."""
+async def test_init_and_backup_from_the_command_line_and_a_database_it_cannot_use(deepseek, telegram, tmp_path):
+    """A missing database file is created with the schema; a backup is a complete copy; a
+    database from a newer nheww, or from before migrations, stops the bot before it reaches
+    Telegram, and is left as it was found."""
     path = tmp_path / "data" / "nheww.db"
     env = environment(deepseek, path, TELEGRAM_BOT_TOKEN="123:smoke", NHEWW_TELEGRAM_API_URL=telegram.base)
 
@@ -191,8 +191,9 @@ async def test_init_and_backup_from_the_command_line_and_a_database_that_is_not_
         return process.returncode, out.decode(), err.decode()
 
     assert not path.exists()
-    assert (await nheww("init"))[:2] == (0, "database initialized\n")
-    assert (await nheww("init"))[:2] == (0, "database already initialized\n")
+    code, out, err = await nheww("init")
+    assert code == 0 and out.startswith("database ready: ran 0001_first_schema"), err
+    assert (await nheww("init"))[:2] == (0, "database already up to date\n")
     database = Database(path)
     await database.connect()
     try:
@@ -205,18 +206,21 @@ async def test_init_and_backup_from_the_command_line_and_a_database_that_is_not_
         assert code == 0 and copy.parent == path.parent / "backups" and copy.name.startswith("nheww-"), err
         backup = Database(copy)
         await backup.connect()
-        assert await backup.initialize() is False  # the same schema, found again
+        assert await backup.initialize() == []  # the same version, found again
         assert await backup.fetchval("SELECT count(*) FROM users") == 1
         await backup.close()
 
-        await database.execute("UPDATE schema_info SET fingerprint = 'an-older-schema'")
-        for command in ("run", "init"):
-            code, _, err = await nheww(command)
-            assert code == 1 and "Traceback" not in err
-            assert "Cannot start: The database was created from another version of the schema (an-older-schema there" in err
-            assert "erase the database and start again" in err
+        for version, reason in ((999, "The database is at version 999: a newer nheww made it"), (0, "The database was made before nheww had migrations")):
+            await database.execute(f"PRAGMA user_version = {version}")
+            for command in ("run", "init"):
+                code, _, err = await nheww(command)
+                assert code == 1 and "Traceback" not in err
+                assert f"Cannot start: {reason}" in err
+            assert await database.fetchval("PRAGMA user_version") == version
         assert await database.fetchval("SELECT count(*) FROM users") == 1
-        assert await database.fetchval("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'") == 15
+        # It can still be copied, as it is.
+        code, out, err = await nheww("backup")
+        assert code == 0 and Path(out.strip()).exists(), err
     finally:
         await database.close()
     assert telegram.calls == []  # it never got as far as Telegram
