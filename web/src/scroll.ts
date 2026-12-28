@@ -21,7 +21,7 @@ export function useScroll(chat: Chat) {
   /** Take note of where the person is. Hidden, the page stays where they left it. */
   const note = useCallback(() => {
     const box = list.current;
-    if (!box || document.hidden) return;
+    if (!box || chat.hidden) return;
     const bottom = box.scrollTop + box.clientHeight;
     const left = box.scrollHeight - bottom;
     const end = left < AT_THE_END && !chat.inPast;
@@ -73,12 +73,12 @@ export function useScroll(chat: Chat) {
   }, [chat, bottom]);
 
   const stay = useCallback(() => {
-    if (!list.current || document.hidden) return;
+    if (!list.current || chat.hidden) return;
     const { end, row, top } = at.current;
     if (end) bottom();
     else if (row?.isConnected) go(row.offsetTop - top);
     else note();
-  }, [go, note, bottom]);
+  }, [chat, go, note, bottom]);
 
   /** The person may have scrolled. If the sizes changed as well, where they were comes first: the
    * browser tells of a scroll before it tells of the new sizes, and may have scrolled by itself. */
@@ -91,7 +91,7 @@ export function useScroll(chat: Chat) {
 
   // After every render, before it is painted.
   useLayoutEffect(() => {
-    if (document.hidden) return;
+    if (chat.hidden) return;
     const opened = opening.current !== chat.openings;
     opening.current = chat.openings;
     const wanted = chat.goal !== goal.current && chat.goal;

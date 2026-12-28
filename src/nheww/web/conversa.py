@@ -93,14 +93,17 @@ class Feeds:
         while wanted() and await self._identity.connected(device):
             found = await self._store.conversa(after)
             after = found[-1]["changed"] if found else after
-            working = bool(self._store.news.at_work)
-            news = News(at=after, working=working, **await _shown(self._store, found))
+            working, ledger = bool(self._store.news.at_work), self._store.db.ledger
+            today = str(self._store.db.today())
+            shown = await _shown(self._store, found)
+            news = News(at=after, working=working, ledger=ledger, today=today, **shown)
             yield f"data: {news.model_dump_json()}\n\n"
             # Sending took time: only what is still up to date waits.
             if (
                 wanted()
                 and await self._store.conversa_end() == after
                 and bool(self._store.news.at_work) == working
+                and self._store.db.ledger == ledger
             ):
                 await self._store.news.wait(self._beat)
 

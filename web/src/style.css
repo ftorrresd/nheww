@@ -23,6 +23,8 @@
   --quote: rgb(32 38 46 / 0.07);
   --edge: #12946a;
   --found: #ffe9a8;
+  /* A month of the Painel that is not the one open */
+  --column: #c5ccd3;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -44,6 +46,7 @@
     --quote: rgb(0 0 0 / 0.22);
     --edge: #35d49a;
     --found: #54450f;
+    --column: #4f5b68;
   }
 }
 
@@ -951,7 +954,7 @@ section button.main {
 }
 
 /* Read by a screen reader only */
-.conversa .hidden {
+:is(.conversa, .painel) .hidden {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -988,5 +991,288 @@ section button.main {
   * {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* The line at the top of the conversa, the way to the Painel */
+.month-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 var(--side);
+  border-top: 1px solid var(--line);
+  font-size: 16px;
+  text-decoration: none;
+}
+.month-line > span:first-child {
+  flex: 1 1 0;
+  color: var(--quiet);
+}
+.month-line b {
+  font-weight: 700;
+}
+.month-line svg {
+  fill: none;
+  stroke: var(--quiet);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.month-line:focus-visible {
+  outline-offset: -2px;
+}
+[data-keyboard] .month-line {
+  display: none; /* the messages need the room */
+}
+
+/* The Painel: over the conversa on a phone, beside it where there is room (screen.ts) */
+.conversa[inert] {
+  visibility: hidden;
+}
+.painel {
+  position: fixed;
+  inset: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: calc(10px + env(safe-area-inset-top)) max(20px, calc(50% - 300px))
+    calc(32px + env(safe-area-inset-bottom));
+  background: var(--ground);
+}
+.painel:focus {
+  outline: none;
+}
+.painel ul {
+  list-style: none;
+}
+.dev-mode > div {
+  position: relative;
+}
+.dev-mode .casa {
+  height: 100%;
+}
+.dev-mode .painel {
+  position: absolute;
+}
+@media (min-width: 1000px) {
+  .casa {
+    --beside: clamp(400px, 34vw, 480px);
+  }
+  .casa .conversa {
+    right: var(--beside);
+  }
+  .dev-mode .casa .conversa {
+    right: auto;
+    width: calc(100% - var(--beside));
+  }
+  .casa .painel {
+    left: auto;
+    width: var(--beside);
+    padding-top: 18px;
+    padding-right: 24px;
+    padding-left: 24px;
+    border-left: 1px solid var(--line);
+  }
+}
+.painel :is(h1.week, h1.dates) {
+  font-size: 26px;
+}
+.painel h2 {
+  margin: 28px 0 4px;
+}
+.choice {
+  display: flex;
+  gap: 4px;
+  margin: 10px -12px 0;
+}
+.choice button {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 16px;
+  color: var(--quiet);
+}
+.choice button[aria-pressed="true"] {
+  background: var(--field);
+  color: var(--ink);
+}
+.around {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.around button,
+.trouble button,
+.more button {
+  min-height: 44px;
+  padding: 0;
+  font-size: 16px;
+  color: var(--done);
+}
+form.dates {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin: 8px 0;
+}
+form.dates label {
+  font-size: 15px;
+  color: var(--quiet);
+}
+form.dates input {
+  display: block;
+  width: 100%;
+  height: 48px;
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--ink);
+  font-size: 16px;
+}
+form.dates :is(button, .error) {
+  grid-column: 1 / -1;
+}
+.waiting {
+  opacity: 0.55;
+}
+.caption {
+  margin-top: 12px;
+}
+.months {
+  position: relative; /* what the columns are measured from */
+  display: flex;
+  margin: 0 -20px;
+  padding: 4px 10px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.months button {
+  flex: none;
+  width: 44px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--quiet);
+}
+.months button {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+}
+.months button > span {
+  width: 100%;
+  min-height: 18px;
+}
+.months .column {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 117px;
+  margin-bottom: 6px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--quiet);
+}
+.column > span {
+  flex: none;
+  border-radius: 4px 4px 0 0;
+  background: var(--column);
+}
+.coming .column > span {
+  border: 2px solid var(--quiet);
+  border-bottom: 0;
+  background: none;
+}
+@media (hover: hover) {
+  .months button:not([aria-pressed="true"], .coming):hover .column > span {
+    background: var(--quiet);
+  }
+}
+.months [aria-pressed="true"] {
+  font-weight: 700;
+  color: var(--ink);
+}
+[aria-pressed="true"] .column {
+  border-color: var(--ink);
+}
+[aria-pressed="true"]:not(.coming) .column > span {
+  background: var(--ink);
+}
+[aria-pressed="true"].coming .column > span {
+  border-color: var(--ink);
+}
+.until {
+  margin-top: 14px;
+}
+.summary {
+  margin-top: 8px;
+}
+:is(.summary, .shares) a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 44px;
+  text-decoration: none;
+}
+.summary a > span {
+  color: var(--quiet);
+}
+.summary .left a > span {
+  font-weight: 600;
+  color: var(--ink);
+}
+.shares a {
+  padding: 8px 0 10px;
+}
+.shares a > span {
+  font-weight: 600;
+}
+.shares .bar {
+  grid-column: 1 / -1;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 0 3px 3px 0;
+  background: var(--edge);
+}
+@media (hover: hover) {
+  :is(.summary, .shares) a:hover > span {
+    text-decoration: underline;
+  }
+}
+.nothing {
+  margin: 18px 0;
+}
+.offline {
+  margin-top: 20px;
+}
+.total {
+  margin-top: 4px;
+  font-size: 26px;
+  font-weight: 700;
+}
+.entries {
+  margin: 10px 0 0;
+}
+.entries .day {
+  text-align: left;
+}
+.entries .day span {
+  padding: 0;
+  background: none;
+}
+.entries .message.entry {
+  margin: 0;
+  padding: 0;
+}
+.entries .line {
+  padding: 0;
+  background: none;
+}
+@media (forced-colors: active) {
+  :is(.bar, .column > span) {
+    border: 2px solid CanvasText;
   }
 }

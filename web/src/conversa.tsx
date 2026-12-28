@@ -1,26 +1,34 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
-import { EditEntry } from "./edit";
 import { useGestures } from "./gestures";
 import { InstallHint } from "./install";
 import { Mark } from "./logo";
 import { Messages } from "./messages";
+import type { Panel } from "./painel";
+import { MonthLine } from "./painel-line";
 import { announce } from "./quote";
 import { useVisibleScreen } from "./screen";
 import { useScroll } from "./scroll";
 import { Title } from "./title";
 import { Writing } from "./writing";
 
+interface ConversaProps {
+  chat: Chat;
+  panel: Panel;
+  covered: boolean;
+  onEdit: (number: number) => void; // of a lançamento
+}
+
 const names = new Intl.ListFormat("pt-BR");
 
-/** The page of the conversa: the bar at the top, the messages, the text bar. */
-export function Conversa({ chat }: { chat: Chat }) {
+/** The page of the conversa: the bar at the top, the month, the messages, the text bar. While it is
+ * `covered` it stays as it is, with its place and what is being written. */
+export function Conversa({ chat, panel, covered, onEdit }: ConversaProps) {
   useState(() => chat.resume()); // before the first render: what was read is known
   const [, render] = useState(0);
   const page = useRef<HTMLDivElement>(null);
   const { list, away, look, toEnd } = useScroll(chat);
   const field = useRef<HTMLTextAreaElement>(null);
-  const [editing, setEditing] = useState<number>(); // the number of a lançamento
   const reply = (place: number) => {
     chat.answer(place);
     field.current?.focus();
@@ -36,14 +44,19 @@ export function Conversa({ chat }: { chat: Chat }) {
     [chat, look],
   );
 
+  useLayoutEffect(() => {
+    chat.covered = covered;
+    return covered ? () => chat.resume() : undefined; // like coming back to the app
+  }, [chat, covered]);
+
   const { unread } = chat;
   const empty = chat.open && !chat.items.length && !chat.waiting.length;
   return (
-    <div class="conversa" ref={page}>
+    <div class="conversa" ref={page} inert={covered}>
       <header>
         <Mark />
         <div>
-          <Title>Casa</Title>
+          <Title shown={!covered}>Casa</Title>
           <p role="status" class={chat.working ? "working" : ""}>
             {status(chat)}
           </p>
@@ -52,6 +65,7 @@ export function Conversa({ chat }: { chat: Chat }) {
           {chat.person.name}
         </a>
       </header>
+      <MonthLine panel={panel} />
       <main>
         <InstallHint kept={chat.kept} />
         {/* It scrolls, so the keyboard has to reach it */}
@@ -63,7 +77,7 @@ export function Conversa({ chat }: { chat: Chat }) {
           aria-label="Conversa"
           onScroll={look}
         >
-          <Messages chat={chat} onReply={reply} onEdit={setEditing} />
+          <Messages chat={chat} onReply={reply} onEdit={onEdit} />
           {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
         </div>
         <p class="hidden" role="log">
@@ -86,13 +100,6 @@ export function Conversa({ chat }: { chat: Chat }) {
           <Writing chat={chat} field={field} onWrite={toEnd} />
         </div>
       </main>
-      {editing !== undefined && (
-        <EditEntry
-          number={editing}
-          revision={chat.revisionOf(editing)}
-          onClose={() => setEditing(undefined)}
-        />
-      )}
     </div>
   );
 }
