@@ -101,8 +101,10 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     if of(Nothing):
         said = [*seen.replies, *([seen.question["text"]] if seen.question else [])]
         return found + [f"nothing should be said, but nheww wrote: {text}" for text in said]
-    # The line of a new entry is its confirmation.
-    if not seen.replies and (of(Replied) or not (seen.question or seen.receipts or seen.new)):
+    # The line of a new entry is its confirmation. `replied(without=...)` by itself only says what
+    # a reply, if there is one, must not have in it.
+    awaited = [one for one in of(Replied) if one.figures or one.mentions or not one.without]
+    if not seen.replies and (awaited or not (seen.question or seen.receipts or seen.new)):
         found.append("there was no reply")
     for one in of(Replied):
         found += _replied(one, "\n".join(seen.replies))
@@ -271,6 +273,9 @@ def tone_of(text: str, *, question: bool = False) -> list[str]:
     return found
 
 
+_HABIT = re.compile(r"\b(?:mantive|vezes|vez|outras?|outros?|costum\w+|sempre)\b", re.I)
+
+
 def _repeats(reply: str, seen: Seen) -> list[str]:
     """What the reply says of the entries shown under it that their list already says. What a
     correction changed may be said, and so may the name of a category that was just created, and
@@ -288,7 +293,8 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
         number = next(group for group in match.groups() if group).rstrip(".")
         if figures_in(number) & amounts:
             found.append(f"repeats the amount: {match[0]}")
-    first = reply.split("\n\n")[0]  # a remark, in the second paragraph, may name the category
+    # A remark, in the second paragraph or about a habit, may name the category.
+    first = "" if _HABIT.search(reply) else reply.split("\n\n")[0]
     for entry in shown:
         year, month, day = str(entry["date"]).split("-")
         if not news(entry, "date") and re.search(rf"\b{day}/{month}\b", reply):
@@ -320,6 +326,8 @@ def tone(seen: Seen) -> list[str]:
         claims = re.search(r"\b(?:registrei|anotei)\b", reply, re.I)
         if saved and (claims or not only_recorded) and "✅" not in reply:
             found.append("something was saved, and no line of the reply begins with ✅")
+        if claims and only_recorded and not seen.waits:
+            found.append("says that it recorded what the line shows, and nobody had called it")
         if not saved and not seen.receipts and "✅" in reply:
             found.append("✅ although nothing was saved")
         found += _repeats(reply, seen)

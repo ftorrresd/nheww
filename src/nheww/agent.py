@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from .llm import LLM
@@ -16,6 +17,11 @@ class AgentResult:
     completion_tokens: int = 0
     exhausted: bool = False  # stopped by the step limit before giving a final answer
     asked: bool = False  # stopped at a question, which was all the run did
+
+
+# What the model writes when it has nothing to say (prompts.py), however it draws the hyphen. Asked
+# for an empty reply, it always found something to say. Sometimes a remark follows all the same.
+NOTHING = re.compile(r"\s*[-–—]\s*(?:\n|$)")
 
 
 async def run_agent(
@@ -40,7 +46,8 @@ async def run_agent(
         result.completion_tokens += turn.completion_tokens
         messages.append(turn.message)
         if not turn.tool_calls:
-            result.text = turn.content
+            nothing = NOTHING.match(turn.content)
+            result.text = turn.content[nothing.end() :].lstrip() if nothing else turn.content
             return result
         # Every call gets its result, in order, before the model is asked again.
         for call in turn.tool_calls:

@@ -50,6 +50,25 @@ async def test_a_talk_between_two_people_gets_no_reply_and_records_nothing(engin
     assert len(llm.routed) == 2  # the 👍 needed no model
 
 
+@pytest.mark.parametrize("nothing", ["-", " -\n", "—", ""])
+async def test_a_recorded_entry_needs_no_words(engine, llm, conversa, ana, nothing):
+    llm.queue(use(("record_transaction", LUNCH)), say(nothing))
+    await engine.handle(text(1, "paguei 45 no almoço no Sabor Mineiro, pix"))
+    assert [item["kind"] for item in conversa.items] == ["entry"]
+    # Whoever called waits for a word.
+    llm.queue(use(("record_transaction", LUNCH | {"amount": 12})), say(nothing))
+    await engine.handle(text(2, "@nheww paguei 12 no Sabor Mineiro, pix"))
+    assert [item["kind"] for item in conversa.items] == ["entry", "text", "entry"]
+    assert conversa.items[1]["text"] == "✅ Registrei o lançamento."
+
+
+@pytest.mark.parametrize(("written", "shown"), [("-\n\nCriei a categoria Lanches.", "Criei a categoria Lanches."), ("- um\n- dois", "- um\n- dois")])
+async def test_the_mark_for_nothing_is_not_shown_before_a_remark(engine, llm, conversa, ana, written, shown):
+    llm.queue(use(("record_transaction", LUNCH)), say(written))
+    await engine.handle(text(1, "paguei 45 no almoço no Sabor Mineiro, pix"))
+    assert conversa.items[0]["text"] == shown
+
+
 async def test_what_the_first_step_let_through_the_run_may_still_leave_alone(engine, llm, conversa, store, db, ana, bruno):
     llm.queue(use(("stay_quiet", {})))
     await engine.handle(text(1, "o encanador cobra 200"))

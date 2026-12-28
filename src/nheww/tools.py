@@ -373,7 +373,8 @@ _DOCUMENT_TOOLS = ("record_transaction", "set_lines_aside", "find_transactions",
 SHOWN = (
     "The system shows this entry in the chat as a line of its own, with who was paid or who paid, "
     "the amount, the date, the category, the payment method and the number. That line is the "
-    "confirmation. Write a reply only for what it cannot say, and never those values."
+    'confirmation. Unless the new message calls or answers you, reply with "-", or with a remark on what the '
+    "line cannot say and nothing else. Never write those values."
 )
 # And with one it corrects: what changed is what the person wants to read.
 CORRECTED = (

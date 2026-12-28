@@ -27,7 +27,7 @@ from tests.examples.example import (
     transfer,
 )
 
-FOOD = ("Restaurantes", "Restaurante", "Alimentação", "Lanches", "Cafés", "Padaria")
+FOOD = ("Restaurantes", "Restaurante", "Alimentação", "Lanches", "Cafés", "Cafés e lanches", "Café e lanches", "Padaria")
 HEALTH = ("Saúde", "Farmácia", "Medicamentos", "Remédios")
 LUNCH = expense(45, "Sabor Mineiro", "Restaurantes", "pix", description="Almoço")
 

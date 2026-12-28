@@ -119,7 +119,10 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    the run recorded, changed or restored; what became of a long PDF; one notice with whatever
    else the run changed; the files asked for; and at most one question, with its options. An
    entry is shown whatever the model wrote: nothing reaches the ledger without people being
-   shown it. The line of a new entry is its confirmation, so there may be no text at all.
+   shown it. The line of a new entry is its confirmation: unless they called nheww or answered
+   it, the text is only a remark, such as a new category, and most of the time there is none.
+   The model then writes "-", which is not shown. Asked for an empty reply, it always found
+   something to say.
 
 ### The first step
 
@@ -632,8 +635,8 @@ the installments ("Crédito em 3x").
 
 The model is told, in the prompt and again in the result of every tool that saves an entry, not
 to repeat what is shown. A correction is different: its reply says what changed, with the new
-value ("agora está no crédito"), because that is what the person wants to see. If it does anyway, the entry is still there; and if it says nothing
-about an entry it saved, the entry is there too.
+value ("agora está no crédito"), because that is what the person wants to see. If it does anyway,
+the entry is still there; and if it says nothing about an entry it saved, the entry is there too.
 
 What is stored of a message is what the model wrote. The model never reads cards in its own
 turns of the transcript (it gets the entries of the thread as data), so it has nothing to
@@ -1491,9 +1494,11 @@ Not verified:
   measured about how DeepSeek answers a larger number of calls made together.
 - **A real HTTP 402.** The hold is tested against fakes that answer 402 the way DeepSeek
   documents it. The account has not actually run dry.
-- **How well the first step decides.** It has not been tried on real conversas, and its examples
-  (`TALK` in `tests/examples/cases.py`) were not run when it was written. Wrong decisions are the risk to watch: `inbox.route` and `inbox.routed_by`
-  record each one (`quiet` by `model` or by `run`).
+- **How well the first step decides on real conversas.** On 105 invented messages, three times each,
+  it took no payment for talk but "achei 50 reais na rua kkk", and let 8 kinds of talk through to a
+  run, which can still stay out. That was in December 2026, with messages of one or two lines.
+  Wrong decisions are the risk to watch: `inbox.route` and `inbox.routed_by` record each one
+  (`quiet` by `model` or by `run`).
 - **How well the prompt holds up in real use.** A handful of messages show that it works, not
   how well: ambiguous messages, corrections of older entries without their number, real
   receipts and photos of paper ones. Expect to adjust `prompts.py` after the first real

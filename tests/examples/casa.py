@@ -18,6 +18,7 @@ from nheww.db import Database
 from nheww.engine import Engine
 from nheww.llm import LLM
 from nheww.models import Attachment, Inbound
+from nheww.router import names_nheww
 from nheww.store import Store
 from nheww.text import normalize, to_plain
 from tests.examples.example import Entry, Example, Message
@@ -32,6 +33,7 @@ class Seen:
 
     sender: str
     said: str  # what they typed
+    waits: bool  # for an answer from nheww
     day: str  # the message's, "2026-03-18"
     before: dict[int, dict[str, Any]]  # the ledger, by number, the excluded entries too
     after: dict[int, dict[str, Any]]
@@ -120,11 +122,14 @@ class Casa:
         self._sent += 1
         await self.engine.sweep()
         before, notes, categories, last = await self._state()
+        awaited = bool(await self.store.open_questions())
         await self.engine.handle(await self._inbound(message))
         after, all_notes, all_categories, _ = await self._state()
         seen = Seen(
             sender=message.sender.name,
             said=message.text or "",
+            # Whoever answered nheww, called it or sent it a file waits for a word from it.
+            waits=awaited or bool(message.files or message.reply_to or names_nheww(message.text or "")),
             day=f"{self._clock[0]:%Y-%m-%d}",
             before=before,
             after=after,

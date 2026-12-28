@@ -159,7 +159,8 @@ def asked(*, about: int | str | None = None, missing: Sequence[str] = (), known:
 
 
 def replied(*, figures: Sequence[Any] = (), mentions: Sequence[Any] = (), without: Sequence[str] = ()) -> Replied:
-    """There was a reply, with these amounts and words in it, and `without` those."""
+    """There was a reply, with these amounts and words in it, and `without` those. With `without`
+    alone, an entry that was recorded and no reply is fine too."""
     return Replied(figures, mentions, without)
 
 
