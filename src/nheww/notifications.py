@@ -10,7 +10,8 @@ A person is told what the others did and nothing they did themselves:
 - once, on the next morning, a question that still holds up a lançamento. That one is for everyone,
   because anyone may answer.
 
-Of nheww's own words nothing else notifies: its answers, questions and notices follow from what a
+That the model's credits are running low or ran out is told to everyone too (credits.py). Of nheww's
+own words nothing else notifies: its answers, questions and notices follow from what a
 person did, of which the others are told already.
 
 **Nothing here can hold up or break what it tells of.** Nobody calls this module when something
@@ -21,7 +22,7 @@ happens. It reads the database after the fact, where what people were not told o
 between loses the notification; none is ever sent twice. What was not marked yet is told after the
 next start.
 
-**Another kind of notification** (reactions, credits, cotas, previstos) calls `send` with a
+**Another kind of notification** (credits.py; later reactions, cotas, previstos) calls `send` with a
 `Notice`: it returns at once and never raises. Whoever calls it marks, before, in the database and
 outside any open transaction, that it was told, if telling it again after a restart would be wrong.
 

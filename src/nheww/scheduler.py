@@ -1,10 +1,11 @@
 """Things nheww does on its own clock: forgetting threads nobody came back to, trying the queue
-again while the model has no credits, erasing what was excluded 30 days ago, and reminding of
-questions nobody answered. (The nightly backup has a clock of its own: nightly.py.)
+again while the model has no credits, erasing what was excluded 30 days ago, reminding of questions
+nobody answered, and reading what is left of the model's credits (credits.py). The nightly backup
+has a clock of its own (nightly.py).
 
 The loop sleeps until the next moment something is due instead of polling. It looks at the
 database only when a thread starts waiting, when a waiting time ends, while the queue is held,
-when an exclusion becomes final, or at 10:00 for the reminders.
+when an exclusion becomes final, at 10:00 for the reminders, or when the credits are to be read.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from datetime import datetime, timedelta
 
 from . import exclusion
 from .config import Settings
+from .credits import Credits
 from .engine import STOPPED_AFTER, Engine
 from .files import KeptFiles
 from .notifications import Notifications
@@ -35,12 +37,14 @@ class Scheduler:
         engine: Engine,
         files: KeptFiles,
         notifications: Notifications | None = None,
+        credits: Credits | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
         self.engine = engine
         self.files = files
         self.notifications = notifications
+        self.credits = credits
         self._wake = asyncio.Event()
         self._sweep_at: datetime | None = None  # None = look now
         self._erase_at: datetime | None = None  # None = look now
@@ -98,6 +102,8 @@ class Scheduler:
         retry = await self._credits(now)
         if retry is not None:
             due.append(retry)
+        if self.credits is not None:
+            due.append(await self.credits.look(now))
         return max(MIN_DELAY, (min(due) - now).total_seconds())
 
     def _remind(self, notifications: Notifications, now: datetime) -> datetime:
