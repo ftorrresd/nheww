@@ -12,7 +12,8 @@ that hears nothing for longer knows that it lost it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from starlette.exceptions import HTTPException
@@ -22,18 +23,22 @@ from starlette.routing import Route
 
 from ..identity import Identity
 from ..models import Device, Inbound
-from ..store import Store
-from ..text import to_plain
+from ..store import Store, StoreError, TooLate
+from ..text import fmt_money, method_shown, to_plain
 from .entries import entry_shown
 from .wire import (
     Around,
+    Discard,
     Item,
     Newer,
     NewMessage,
     News,
     Opening,
     Page,
+    Pending,
     Person,
+    Question,
+    Tap,
     answer,
     read,
 )
@@ -100,7 +105,8 @@ class Feeds:
                 await self._store.news.wait(self._beat)
 
 
-# Takes in a message (Engine.receive): -> its place, and False if it was already there.
+# Takes in a message or a tap (Engine.receive): -> its place, or the one of the item that was
+# tapped, and False if it was already there.
 Receive = Callable[[Inbound], Awaitable[tuple[int, bool]]]
 
 
@@ -150,8 +156,25 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
             request.state.device.person.id, key=sent.key, text=sent.text, reply_to=sent.reply_to
         )
         place, new = await receive(message)
+        return await one(place, 201 if new else 200)
+
+    async def one(place: int, status: int = 200) -> Response:
         shown = await _shown(store, [await store.conversa_item(place)])
-        return answer(shown["items"][0], 201 if new else 200)
+        return answer(shown["items"][0], status)
+
+    async def tap(request: Request) -> Response:
+        """Taken or refused at once: of two people, the first counts."""
+        sent = await read(request, Tap)
+        person = request.state.device.person.id
+        with _refused():
+            place, _ = await receive(Inbound(person, button=(sent.question, sent.option)))
+        return await one(place)
+
+    async def discard(request: Request) -> Response:
+        sent = await read(request, Discard)
+        with _refused():
+            await store.discard_at(sent.place, request.state.device.person.id)
+        return await one(sent.place)
 
     async def live(request: Request) -> Response:
         after = _number(request, "after")
@@ -164,11 +187,24 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
     return [
         Route("/api/conversa", open_it, methods=["GET"]),
         Route("/api/conversa", write, methods=["POST"]),
+        Route("/api/conversa/answer", tap, methods=["POST"]),
+        Route("/api/conversa/discard", discard, methods=["POST"]),
         Route("/api/conversa/older", older),
         Route("/api/conversa/newer", newer),
         Route("/api/conversa/around", around),
         Route("/api/conversa/live", live),
     ]
+
+
+@contextmanager
+def _refused() -> Iterator[None]:
+    """409 says that somebody was there before, in words for the person."""
+    try:
+        yield
+    except TooLate as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except StoreError as exc:
+        raise HTTPException(422, "Pedido inválido.") from exc
 
 
 def _number(request: Request, name: str, *default: None) -> Any:
@@ -202,9 +238,12 @@ async def _shown(store: Store, items: list[dict[str, Any]]) -> dict[str, list[It
 
 
 def _visible(item: dict[str, Any]) -> bool:
-    """What has words, and lançamentos. The answers to a question and files are shown by the
-    tickets that bring them (#10, #12)."""
-    return bool(item["text"] or item["entry"])
+    """What has words, and lançamentos, pending ones too. A tap is seen on what was tapped, and a
+    question asked again on the line of its pending entry, unless it answers what somebody wrote.
+    Files are shown by the ticket that brings them (#12)."""
+    if item["kind"] == "button" or (item["again"] and item["reply_to"] is None):
+        return False
+    return bool(item["text"] or item["entry"] or item["pending"])
 
 
 def _quotes(item: dict[str, Any]) -> bool:
@@ -221,10 +260,44 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         author=Person(id=item["person_id"], name=item["person"]) if person else None,
         key=item["key"],
         text=(item["text"] if person else to_plain(item["text"] or "")) or "",
-        # A question about a lançamento is words: only its own items are lines.
+        # A question may refer to an entry too. It is no line of it: nothing was done.
         entry=entry_shown(item["entry"], item["marks"], item["done"])
-        if item["kind"] == "entry"
+        if item["entry"] and item["done"]
         else None,
+        pending=_pending(item["pending"]) if item["pending"] else None,
+        question=_question(item["question"]) if _asks(item) else None,
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
         sent_at=item["created_at"],
+    )
+
+
+def _asks(item: dict[str, Any]) -> bool:
+    """The line of a recorded or discarded one asks nothing more."""
+    settled = item["pending"] is not None and item["pending"]["status"] != "open"
+    return item["question"] is not None and not settled and bool(item["text"])
+
+
+def _question(question: dict[str, Any]) -> Question:
+    return Question(
+        id=question["id"],
+        options=question["options"],
+        waits=question["status"] == "open",
+        answer=question["answer"],
+        by=question["by"],
+    )
+
+
+def _pending(pending: dict[str, Any]) -> Pending:
+    draft = pending["draft"]
+    amount = draft.get("amount")
+    return Pending(
+        kind=draft.get("kind"),
+        amount=fmt_money(amount).removeprefix("R$ ") if amount is not None else None,
+        counterparty=draft.get("counterparty"),
+        description=draft.get("description"),
+        category=draft.get("category"),
+        method=method_shown(draft) if draft.get("method") else None,
+        date=draft["date"],
+        person=pending["person"],
+        discarded_by=pending["settled_by"] if pending["status"] == "discarded" else None,
     )

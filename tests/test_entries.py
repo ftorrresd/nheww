@@ -434,6 +434,7 @@ async def test_nothing_the_model_does_in_any_order_excludes_a_lancamento(casa, s
         "rename_category": lambda: {"category": "Restaurantes", "new_name": "Excluídos"},
         "remember": lambda: {"text": HOSTILE},
         "stay_quiet": dict,
+        "discard_pending": lambda: {"pending": any_of.randint(1, 4)},
         **{name: number for name in ("delete_transaction", "exclude", "exclude_transaction", "set_transaction_status", "erase_final")},
     }
     names = list(tries)

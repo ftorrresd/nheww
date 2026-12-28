@@ -24,7 +24,7 @@ from typing import Any, NamedTuple
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .models import Device, Inbound, User
-from .text import entry_card, normalize, to_plain
+from .text import entry_card, normalize, shortened, to_plain
 
 # The shape of a transaction everywhere outside this module (tool results, prompts). The two
 # timestamps leave here in local time: occurred_at as "date" + "time", input_at as one string.
@@ -87,6 +87,10 @@ class StoreError(Exception):
     """A request that cannot be fulfilled; the message is written for the model, in English."""
 
 
+class TooLate(Exception):
+    """A tap that no longer counts: somebody was there before. The message is for the person."""
+
+
 class Outdated(Exception):
     """The entry is not any more as the person saw it when they decided to change it."""
 
@@ -132,7 +136,7 @@ def _json(value: Any) -> Any:
 
 class Queued(NamedTuple):
     id: int  # its row in the queue
-    message_id: int | None  # its place in the conversa; None for a tap, until it is worked on
+    message_id: int  # its place in the conversa
 
 
 # Values for `IN (SELECT value FROM json_each(?n))`: a list of ids, passed as one JSON array.
@@ -442,7 +446,8 @@ class Store:
         (now, if not given). The entry's day is the household's calendar day of occurred_at.
         `counterparty` is a name: the known counterparty of that name, or a new one. Every
         entry has one. `document_lines` are the lines of the document `attachment_id` it was
-        made from: they are marked as recorded in the same transaction."""
+        made from: they are marked as recorded in the same transaction. So is the `pending`
+        entry this one was until now, which `settled_from` (a message) settled."""
         occurred_at = self._local(f["occurred_at"])
         input_at = self._local(f.get("input_at") or self.db.clock())
         with self.db.transaction():
@@ -481,6 +486,10 @@ class Store:
             )
             if f.get("document_lines"):
                 self._settle_lines(f["attachment_id"], f["document_lines"], "recorded", tx_id)
+            if f.get("pending"):
+                self._settle_pending(
+                    f["pending"], "recorded", f.get("settled_by"), f.get("settled_from"), tx_id
+                )
             self.keep_change(tx_id, "registrado", f.get("created_by"), f.get("thread_id"))
         return self._tx(self.db.row(_TX_SELECT + " WHERE t.id = ?1", tx_id))
 
@@ -760,10 +769,25 @@ class Store:
             " AND NOT EXISTS (SELECT 1 FROM messages m"
             "                 WHERE m.transaction_id = t.id AND m.kind = 'entry')"
             " AND NOT EXISTS (SELECT 1 FROM document_lines l WHERE l.transaction_id = t.id)"
+            " AND NOT EXISTS (SELECT 1 FROM pending_entries p WHERE p.transaction_id = t.id)"
             " ORDER BY t.id",
             thread_id,
         )
         return [self._tx(r) for r in rows]
+
+    async def entries_settled_from(self, message_id: int | None) -> list[dict]:
+        """The pending entries that a message settled and that are recorded now."""
+        rows = self.db.rows(
+            _TX_SELECT + " WHERE t.id IN"
+            " (SELECT transaction_id FROM pending_entries WHERE settled_from = ?1) ORDER BY t.id",
+            message_id,
+        )
+        return [self._tx(r) for r in rows]
+
+    async def was_pending(self, tx_id: int) -> bool:
+        """Is the entry shown where it was pending?"""
+        sql = "SELECT 1 FROM pending_entries WHERE transaction_id = ?1"
+        return self.db.value(sql, tx_id) is not None
 
     async def thread_entries(self, thread_id: int) -> list[dict]:
         """The entries a thread was about, as they are now: the ones recorded in it and the
@@ -782,13 +806,16 @@ class Store:
 
     async def receive(self, ev: Inbound) -> Queued | None:
         """Take in what a person sent: a message goes into the conversa, where everyone sees it,
-        and it or a tap into the queue. None if this message was already received."""
+        and into the queue. None if this message was already received.
+
+        A tap counts at once or not at all: of two at the same moment the first answers the
+        question, and the other raises TooLate."""
+        if ev.button is not None:
+            return self._take_tap(ev)
         with self.db.transaction():
-            message_id = None
-            if ev.button is None:
-                if ev.key is not None and await self.place_of(ev) is not None:
-                    return None
-                message_id = self._write(ev)
+            if ev.key is not None and await self.place_of(ev) is not None:
+                return None
+            message_id = self._write(ev)
             inbox_id = self.db.value(
                 "INSERT INTO inbox (user_id, message_id, payload, received_at)"
                 " VALUES (?1, ?2, ?3, now()) RETURNING id",
@@ -799,7 +826,14 @@ class Store:
         return Queued(inbox_id, message_id)
 
     async def place_of(self, ev: Inbound) -> int | None:
-        """Where a message that was already received is in the conversa."""
+        """Where a message that was already received is in the conversa; of a tap, the item it is
+        on."""
+        if ev.button is not None:
+            return self.db.value(
+                "SELECT COALESCE(p.message_id, q.message_id) FROM questions q"
+                " LEFT JOIN pending_entries p ON p.id = q.pending_id WHERE q.id = ?1",
+                ev.button[0],
+            )
         return self.db.value(
             "SELECT id FROM messages WHERE user_id = ?1 AND device_key = ?2", ev.user_id, ev.key
         )
@@ -880,7 +914,7 @@ class Store:
         on waiting for its answer, `until` then."""
         with self.db.transaction():
             row = self.db.row(
-                "SELECT message_id, thread_id, route, received_at FROM inbox WHERE id = ?1",
+                "SELECT message_id, thread_id, route FROM inbox WHERE id = ?1",
                 inbox_id,
             )
             self.db.run(
@@ -899,44 +933,53 @@ class Store:
                 await self.clear_thread(thread_id)
                 return
             for question in self.db.rows(
-                "UPDATE questions SET status = 'open', answer = NULL, answered_at = NULL"
-                " WHERE thread_id = ?1 AND status = 'answered' AND answered_at >= ?2"
-                " RETURNING message_id",
-                thread_id,
-                row["received_at"],
+                "SELECT id FROM questions WHERE answered_in = ?1 AND status = 'answered'",
+                row["message_id"],
             ):
-                self._changed(question["message_id"])
-            await self.wait_on_thread(thread_id, until)
+                self._reopen(question["id"])
+            await self.rest_thread(thread_id, until)
 
-    async def take_tap(
-        self, inbox_id: int, user_id: int, question_id: int, option: int
-    ) -> tuple[int, int] | None:
-        """A person tapped an option: the question is answered, the option goes into the
-        conversa as theirs, and the thread goes on. -> (thread, message). None when the
-        question no longer waits, was asked to someone else, or has no such option."""
+    def _take_tap(self, ev: Inbound) -> Queued | None:
+        """A person tapped an option: the question is answered, the option goes into its thread as
+        theirs, and into the queue. None when it is the same tap again (its answer was lost on the
+        way). StoreError when there is no such option."""
+        question_id, option = ev.button or (0, 0)
         with self.db.transaction():
             question = self.db.row(self._QUESTION_SELECT + " WHERE q.id = ?1", question_id)
-            if (
-                question is None
-                or question["status"] != "open"
-                or question["user_id"] != user_id
-                or not 0 <= option < len(question["options"])
-            ):
-                return None
+            if question is None or not 0 <= option < len(question["options"]):
+                raise StoreError("There is no such option.")
             answer, thread_id = question["options"][option], question["thread_id"]
-            self._answer(question_id, answer)
-            self._resume(thread_id)
+            if question["status"] != "open":
+                if question["answered_by"] == ev.user_id and question["answer"] == answer:
+                    return None
+                raise TooLate(self._too_late(question, ev.user_id))
             message_id = self._add_message(
-                direction="in", kind="button", user_id=user_id, thread_id=thread_id, text=answer
+                direction="in", kind="button", user_id=ev.user_id, thread_id=thread_id, text=answer
             )
-            self.db.run(
-                "UPDATE inbox SET thread_id = ?2, route = 'continuation', routed_by = 'button',"
-                " message_id = ?3 WHERE id = ?1",
-                inbox_id,
-                thread_id,
+            self._answer(question_id, answer, message_id)
+            self._resume(thread_id)
+            inbox_id = self.db.value(
+                "INSERT INTO inbox (user_id, message_id, payload, received_at, thread_id, route,"
+                " routed_by) VALUES (?1, ?2, ?3, now(), ?4, 'continuation', 'button') RETURNING id",
+                ev.user_id,
                 message_id,
+                ev.payload(),
+                thread_id,
             )
-        return thread_id, message_id
+        return Queued(inbox_id, message_id)
+
+    def _too_late(self, question: sqlite3.Row, user_id: int) -> str:
+        """Why a question takes no answer any more, for whoever has just tapped one."""
+        if question["pending_status"] == "discarded":
+            by, did = question["settled_by"], "descartou este lançamento"
+        elif question["pending_status"] == "recorded" and question["answer"] is None:
+            by, did = question["settled_by"], "resolveu este lançamento"
+        elif question["answer"] is not None:
+            by, did = question["answered_by"], f"respondeu: {shortened(question['answer'])}"
+        else:
+            return "Esta pergunta não espera mais resposta."
+        name = self.db.value("SELECT name FROM users WHERE id = ?1", by)
+        return f"{'Você' if by == user_id else name} já {did.rstrip('.')}."
 
     async def finish_queued(self, inbox_id: int, status: str = "done") -> None:
         self.db.run(
@@ -953,53 +996,52 @@ class Store:
         )
 
     # A thread a message can continue: nheww asked something in it and the waiting time was not
-    # over at `at` (when the message arrived, however long it then sat in the queue).
+    # over at `at` (when the message arrived, however long it then sat in the queue). A pending
+    # entry waits without a time limit, and goes on as far as a message is concerned that was sent
+    # before it was settled: whoever wrote it has to be told.
     _WAITING = "t.status = 'open' AND t.waiting_until > {at}"
+    _PENDING_THEN = "(p.status = 'open' OR p.settled > {message})"
 
-    async def waiting_thread_of(self, message_id: int, user_id: int, at: datetime) -> int | None:
-        """The thread an item of the conversa belongs to, if nheww is still waiting for this
-        person in it."""
+    async def waiting_thread_of(self, place: int, at: datetime, message_id: int) -> int | None:
+        """The thread an item of the conversa belongs to, if nheww still waited for an answer in
+        it when the message `message_id` arrived, `at`."""
         return self.db.value(
             "SELECT t.id FROM messages m JOIN threads t ON t.id = m.thread_id"
-            " WHERE m.id = ?1 AND t.user_id = ?2 AND " + self._WAITING.format(at="?3"),
-            message_id,
-            user_id,
+            " WHERE m.id = ?1 AND ("
+            + self._WAITING.format(at="?2")
+            + " OR EXISTS (SELECT 1 FROM pending_entries p WHERE p.thread_id = t.id AND "
+            + self._PENDING_THEN.format(message="?3")
+            + "))",
+            place,
             at,
+            message_id,
         )
 
-    async def waiting_threads(self, user_id: int, at: datetime) -> list[dict]:
-        """The threads in which nheww is waiting for this person, oldest first, each with how
-        it started and the question that is pending, in plain text and with what is known of
-        the entry it is about when that is shown with it."""
+    async def waiting_threads(self, at: datetime) -> list[dict]:
+        """The threads in which nheww waits for the answer to a question that expires, oldest first,
+        each with how it started and the question, in plain text and with the entry it is about when
+        that is shown with it. (Pending entries: see waiting_pending.)"""
         rows = self.db.rows(
             """
-            SELECT t.id, q.text AS question, q.options, q.draft, asked.transaction_id AS entry,
-                   (SELECT m.text FROM messages m
-                    WHERE m.thread_id = t.id AND m.direction = 'in' ORDER BY m.turn, m.id LIMIT 1)
-                       AS subject
+            SELECT t.id, q.text AS question, q.options, asked.transaction_id AS entry,
+                   u.name AS person, q.asked_at, """
+            + self._SUBJECT
+            + """ AS subject
             FROM threads t
-            LEFT JOIN questions q ON q.id = (SELECT max(id) FROM questions
-                                             WHERE thread_id = t.id AND status = 'open')
+            LEFT JOIN users u ON u.id = t.user_id
+            LEFT JOIN questions q ON q.id = (SELECT max(id) FROM questions WHERE thread_id = t.id
+                                             AND status = 'open' AND pending_id IS NULL)
             LEFT JOIN messages asked ON asked.id = q.message_id
-            WHERE t.user_id = ?1 AND """
-            + self._WAITING.format(at="?2")
+            WHERE """
+            + self._WAITING.format(at="?1")
             + " ORDER BY t.id",
-            user_id,
             at,
         )
         waiting = []
         for r in rows:
-            entry = await self.get_transaction(r["entry"]) if r["entry"] else r["draft"]
-            parts = [entry_card(entry)] if entry else []
+            parts = [entry_card(await self.get_transaction(r["entry"]))] if r["entry"] else []
             question = to_plain("\n\n".join([*parts, r["question"]])) if r["question"] else None
-            waiting.append(
-                {
-                    "id": r["id"],
-                    "subject": r["subject"],
-                    "question": question,
-                    "options": r["options"],
-                }
-            )
+            waiting.append(dict(r) | {"question": question})
         return waiting
 
     async def wait_on_thread(self, thread_id: int, until: datetime) -> None:
@@ -1018,6 +1060,41 @@ class Store:
             "UPDATE threads SET waiting_until = NULL WHERE id = ?1 AND status = 'open'", thread_id
         )
 
+    async def rest_thread(self, thread_id: int, until: datetime) -> bool:
+        """The work on a thread is over for now. It waits, without a time limit, while an entry is
+        pending in it; `until` then, if a question about anything else is open (True); and is
+        cleared for good when nothing is.
+
+        An entry that is still pending has its question open again, whatever happened to the
+        answer: it failed, it was not one, or it did not say enough."""
+        with self.db.transaction():
+            for question in self.db.rows(
+                "SELECT max(q.id) AS id FROM pending_entries p JOIN questions q ON q.pending_id = p.id"
+                " WHERE p.thread_id = ?1 AND p.status = 'open' GROUP BY p.id",
+                thread_id,
+            ):
+                self._reopen(question["id"])
+            if self.db.value(
+                "SELECT 1 FROM questions WHERE thread_id = ?1 AND status = 'open'"
+                " AND pending_id IS NULL",
+                thread_id,
+            ):
+                await self.wait_on_thread(thread_id, until)
+                return True
+            if self._is_pending(thread_id):
+                self.db.run(
+                    "UPDATE threads SET status = 'open', waiting_until = NULL, closed_at = NULL"
+                    " WHERE id = ?1",
+                    thread_id,
+                )
+            else:
+                await self.clear_thread(thread_id)
+        return False
+
+    def _is_pending(self, thread_id: int) -> bool:
+        sql = "SELECT 1 FROM pending_entries WHERE thread_id = ?1 AND status = 'open'"
+        return self.db.value(sql, thread_id) is not None
+
     async def clear_thread(self, thread_id: int) -> bool:
         """The subject is settled. The thread is never read again. False if it was not open."""
         closed = self.db.value(
@@ -1031,29 +1108,33 @@ class Store:
         """Forget every thread whose waiting time is over, with its question. Returns one row
         per forgotten thread, oldest first: the thread, its person (`user_id`), until when it
         waited (`until`), and the item of the last question that went unanswered (`question`).
+        Where an entry is pending only the question is forgotten, and the thread goes on.
 
-        A thread is kept while its person has a message in the queue: that message may be the
+        Nothing is forgotten while anyone has a message in the queue: that message may be the
         answer, sent in time and still waiting for its turn (a long queue, or no credits)."""
         with self.db.transaction():
             expired = {
                 r["id"]: {
                     "thread_id": r["id"],
                     "user_id": r["user_id"],
-                    "until": parse_utc(r["waiting_until"]),
+                    "until": r["waiting_until"],
                     "question": None,
                 }
                 for r in self.db.rows(
-                    "UPDATE threads SET status = 'expired', closed_at = now()"
+                    "SELECT id, user_id, waiting_until FROM threads"
                     " WHERE status = 'open' AND waiting_until <= ?1"
-                    " AND NOT EXISTS (SELECT 1 FROM inbox i"
-                    "                 WHERE i.user_id = threads.user_id AND i.status = 'queued')"
-                    " RETURNING id, user_id, CAST(waiting_until AS TEXT) AS waiting_until",
+                    " AND NOT EXISTS (SELECT 1 FROM inbox WHERE status = 'queued')",
                     now,
                 )
             }
+            for thread_id in expired:
+                over = not self._is_pending(thread_id)
+                change = "status = 'expired', closed_at = now()" if over else "waiting_until = NULL"
+                self.db.run(f"UPDATE threads SET {change} WHERE id = ?1", thread_id)
             for r in self.db.rows(
                 "SELECT id, thread_id, message_id FROM questions"
-                f" WHERE thread_id {_IN_LIST.format(n=1)} AND status = 'open' ORDER BY id",
+                f" WHERE thread_id {_IN_LIST.format(n=1)} AND status = 'open'"
+                " AND pending_id IS NULL ORDER BY id",
                 sorted(expired),
             ):
                 self.db.run("UPDATE questions SET status = 'expired' WHERE id = ?1", r["id"])
@@ -1080,10 +1161,10 @@ class Store:
         for message_id in message_ids:
             self._changed(message_id)
 
-    def _changed(self, message_id: int | None) -> None:
-        self.db.run(
-            "UPDATE messages SET changed = ?2 WHERE id = ?1", message_id, self._next_number()
-        )
+    def _changed(self, message_id: int | None) -> int:
+        number = self._next_number()
+        self.db.run("UPDATE messages SET changed = ?2 WHERE id = ?1", message_id, number)
+        return number
 
     def entries_changed(self, which: str, value: Any) -> None:
         """Entries were changed (`which`: a condition on transactions): so was every item of
@@ -1187,7 +1268,11 @@ class Store:
         """Items of the conversa. `which`: a condition on messages `m`, and their order.
 
         `interrupted`: between an item and the one it replies to there is something else, which is
-        anything but more of the same answer."""
+        anything but more of the same answer.
+
+        `pending`: the item is the line of a pending entry, until that is recorded; from then on it
+        shows the entry. Its question is the last one asked. `again`: it asks again about a pending
+        entry, whose line shows the question too."""
         rows = self.db.rows(
             f"""
             SELECT m.id, m.changed, m.direction, m.user_id AS person_id, u.name AS person, m.kind,
@@ -1199,10 +1284,20 @@ class Store:
                                 AND b.thread_id IS m.thread_id
                                 AND COALESCE(b.reply_to, m.reply_to) = m.reply_to)
                    ) AS interrupted,
-                   q.id AS question_id, q.options, q.status, q.answer, q.draft
+                   p.id AS pending_id, p.draft, p.status AS pending_status, told.name AS told_by,
+                   settled.name AS settled_by,
+                   q.id AS question_id, q.text AS question, q.options, q.status, q.answer,
+                   q.pending_id AS asked_about, who.name AS answered_by
             FROM messages m
             LEFT JOIN users u ON u.id = m.user_id
-            LEFT JOIN questions q ON q.message_id = m.id
+            LEFT JOIN pending_entries p ON p.message_id = m.id
+            LEFT JOIN users told ON told.id = p.told_by
+            LEFT JOIN users settled ON settled.id = p.settled_by
+            LEFT JOIN questions q ON q.id = CASE WHEN p.id IS NULL
+                THEN (SELECT id FROM questions WHERE message_id = m.id)
+                ELSE (SELECT max(id) FROM questions WHERE pending_id = p.id) END
+            LEFT JOIN messages answered ON answered.id = q.answered_in
+            LEFT JOIN users who ON who.id = answered.user_id
             WHERE {which}
             """,
             *args,
@@ -1220,6 +1315,22 @@ class Store:
                 if row["transaction_id"] is not None
                 else None
             )
+            is_line = row["pending_id"] is not None
+            if is_line:
+                item["text"] = row["question"] if row["pending_status"] == "open" else ""
+                item["done"] = "registrado" if row["pending_status"] == "recorded" else None
+            item["pending"] = (
+                {
+                    "id": row["pending_id"],
+                    "draft": row["draft"],
+                    "status": row["pending_status"],
+                    "person": row["draft"].get("person") or row["told_by"],
+                    "settled_by": row["settled_by"],
+                }
+                if is_line and row["pending_status"] != "recorded"
+                else None
+            )
+            item["again"] = row["asked_about"] is not None and not is_line
             item["marks"] = marks.get(row["transaction_id"])
             item["question"] = (
                 {
@@ -1227,7 +1338,7 @@ class Store:
                     "options": row["options"],
                     "status": row["status"],
                     "answer": row["answer"],
-                    "draft": row["draft"],
+                    "by": row["answered_by"],
                 }
                 if row["question_id"] is not None
                 else None
@@ -1288,7 +1399,9 @@ class Store:
         """An item of the conversa as a reply to it quotes it: whether nheww wrote it (`out`), its
         `kind`, the `person` and what it says now."""
         row = self.db.row(
-            "SELECT m.direction, m.kind, u.name AS person FROM messages m"
+            "SELECT m.direction, u.name AS person,"
+            " CASE p.status WHEN 'recorded' THEN 'entry' ELSE m.kind END AS kind FROM messages m"
+            " LEFT JOIN pending_entries p ON p.message_id = m.id"
             " LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?1",
             message_id,
         )
@@ -1461,10 +1574,15 @@ class Store:
             """
             SELECT * FROM (
                 SELECT msg.id, msg.turn, msg.direction, msg.kind, msg.text, u.name AS person,
-                       other.id AS replied, q.options, q.transaction_id AS about, q.status AS question_status
+                       msg.created_at, other.id AS replied, q.options, q.transaction_id AS about,
+                       q.status AS question_status, p.id AS pending, p.status AS pending_status,
+                       p.transaction_id AS recorded, answered.pending_id AS answers
                 FROM messages msg
                 LEFT JOIN users u ON u.id = msg.user_id
                 LEFT JOIN questions q ON q.message_id = msg.id
+                LEFT JOIN pending_entries p ON p.id = q.pending_id
+                LEFT JOIN questions answered ON answered.answered_in = msg.id
+                      AND answered.pending_id IS NOT NULL
                 LEFT JOIN messages other
                        ON other.id = msg.reply_to AND other.thread_id IS NOT msg.thread_id
                 WHERE msg.thread_id = ?1 AND msg.kind NOT IN ('notice', 'entry')
@@ -1502,11 +1620,15 @@ class Store:
     async def _quote(self, message_id: int | None) -> str | None:
         """What an item of the conversa says, in plain text."""
         row = self.db.row(
-            "SELECT direction, text, transaction_id FROM messages WHERE id = ?1", message_id
+            "SELECT m.direction, m.text, m.transaction_id, p.status, p.draft FROM messages m"
+            " LEFT JOIN pending_entries p ON p.message_id = m.id WHERE m.id = ?1",
+            message_id,
         )
         if row is None:
             return None
         said = to_plain(row["text"] or "") if row["direction"] == "out" else row["text"]
+        if row["status"] is not None:  # it is a lançamento by now, or never will be one
+            said = "" if row["status"] == "recorded" else to_plain(entry_card(row["draft"]))
         parts = [said, *(a["extracted"] for a in await self.attachments(message_id))]
         if row["transaction_id"] is not None:
             entry = await self.get_transaction(row["transaction_id"])
@@ -1562,10 +1684,13 @@ class Store:
 
     _QUESTION_SELECT = """
         SELECT q.id, q.thread_id, q.message_id, q.text, q.options, q.status, q.answer,
-               q.transaction_id, q.draft, q.asked_at, t.user_id, t.status AS thread_status,
-               t.waiting_until
+               q.transaction_id, q.asked_at, t.user_id, t.status AS thread_status,
+               t.waiting_until, q.pending_id, p.draft, p.status AS pending_status, p.settled_by,
+               answered.user_id AS answered_by
         FROM questions q
         JOIN threads t ON t.id = q.thread_id
+        LEFT JOIN pending_entries p ON p.id = q.pending_id
+        LEFT JOIN messages answered ON answered.id = q.answered_in
     """
 
     async def add_question(
@@ -1578,10 +1703,36 @@ class Store:
         about: int | None = None,
         show: bool = True,
         draft: dict[str, Any] | None = None,
+        pending: int | None = None,
+        told_at: datetime | None = None,
         reply_to: int | None = None,
     ) -> int:
         """Put a question in the conversa (see Conversa.ask). -> its place there."""
+        if draft is not None:
+            draft = json.loads(json.dumps(draft, default=str))
         with self.db.transaction():
+            line = None
+            if pending is not None:
+                known = self.db.row(
+                    "SELECT thread_id, message_id, draft FROM pending_entries"
+                    " WHERE id = ?1 AND status = 'open'",
+                    pending,
+                )
+                if known is None:
+                    raise StoreError(f"P{pending} does not wait any more.")
+                # The rest of what is said of it goes where it was told.
+                thread_id, line = known["thread_id"], known["message_id"]
+                self.db.run(
+                    "UPDATE questions SET status = 'expired' WHERE pending_id = ?1"
+                    " AND status = 'open'",
+                    pending,
+                )
+                news = {name: value for name, value in (draft or {}).items() if value is not None}
+                self.db.run(
+                    "UPDATE pending_entries SET draft = ?2 WHERE id = ?1",
+                    pending,
+                    known["draft"] | news,
+                )
             message_id = self._add_message(
                 direction="out",
                 kind="question",
@@ -1589,18 +1740,30 @@ class Store:
                 thread_id=thread_id,
                 text=text,
                 reply_to=reply_to,
-                transaction_id=about if show else None,
+                transaction_id=about if show and draft is None and pending is None else None,
             )
+            if draft is not None and pending is None:
+                pending = self.db.value(
+                    "INSERT INTO pending_entries (message_id, thread_id, draft, told_by, told_at)"
+                    " VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+                    message_id,
+                    thread_id,
+                    draft,
+                    user_id,
+                    told_at or self.db.clock(),
+                )
             self.db.run(
-                "INSERT INTO questions (thread_id, message_id, transaction_id, text, options, draft)"
-                " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO questions (thread_id, message_id, transaction_id, text, options,"
+                " pending_id, asked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, now())",
                 thread_id,
                 message_id,
                 about,
                 text,
                 list(options),
-                json.loads(json.dumps(draft, default=str)) if draft is not None else None,
+                pending,
             )
+            if line is not None:
+                self._changed(line)
         return message_id
 
     async def get_question(self, question_id: int) -> dict | None:
@@ -1608,32 +1771,188 @@ class Store:
         return dict(row) if row else None
 
     async def open_questions(self, thread_id: int | None = None) -> list[dict]:
-        if thread_id is None:
-            rows = self.db.rows(self._QUESTION_SELECT + " WHERE q.status = 'open' ORDER BY q.id")
-        else:
-            rows = self.db.rows(
-                self._QUESTION_SELECT
-                + " WHERE q.status = 'open' AND q.thread_id = ?1 ORDER BY q.id",
-                thread_id,
-            )
+        rows = self.db.rows(
+            self._QUESTION_SELECT
+            + " WHERE q.status = 'open' AND (?1 IS NULL OR q.thread_id = ?1) ORDER BY q.id",
+            thread_id,
+        )
         return [dict(r) for r in rows]
 
-    async def answer_question(self, question_id: int, answer: str) -> bool:
-        """Close an open question. False if it was already answered or has expired."""
+    async def answer_in_words(self, message_id: int, answer: str) -> int | None:
+        """A message was written in a thread that waits, and is taken for the answer: its question
+        cannot be tapped any more. With several pending entries there it is the one the message
+        replies to; without a reply nobody knows yet, and all of them go on waiting.
+        -> the pending entry it answers."""
         with self.db.transaction():
-            return self._answer(question_id, answer)
+            row = self.db.row("SELECT thread_id, reply_to FROM messages WHERE id = ?1", message_id)
+            open_now = await self.open_questions(row["thread_id"])
+            asked = [one for one in open_now if one["pending_id"] is not None]
+            if len(asked) > 1:
+                replied = self.db.value(
+                    "SELECT COALESCE((SELECT id FROM pending_entries WHERE message_id = ?1),"
+                    " (SELECT pending_id FROM questions WHERE message_id = ?1))",
+                    row["reply_to"],
+                )
+                asked = [one for one in asked if one["pending_id"] == replied]
+            for question in [*asked, *(one for one in open_now if one["pending_id"] is None)]:
+                self._answer(question["id"], answer, message_id)
+        return asked[0]["pending_id"] if asked else None
 
-    def _answer(self, question_id: int, answer: str) -> bool:
-        closed = self.db.row(
-            "UPDATE questions SET status = 'answered', answer = ?2, answered_at = now()"
-            " WHERE id = ?1 AND status = 'open' RETURNING message_id",
+    def _answer(self, question_id: int, answer: str, message_id: int | None = None) -> None:
+        self.db.run(
+            "UPDATE questions SET status = 'answered', answer = ?2, answered_in = ?3,"
+            " answered_at = now() WHERE id = ?1",
             question_id,
             answer,
+            message_id,
         )
-        if closed is None:
-            return False
-        self._changed(closed["message_id"])
-        return True
+        self._question_changed(question_id)
+
+    def _reopen(self, question_id: int) -> None:
+        """It waits again, unless it does, or its answer is still in the queue."""
+        if self.db.run(
+            "UPDATE questions SET status = 'open', answer = NULL, answered_at = NULL,"
+            " answered_in = NULL WHERE id = ?1 AND status <> 'open' AND NOT EXISTS"
+            " (SELECT 1 FROM inbox i WHERE i.message_id = answered_in AND i.status = 'queued')",
+            question_id,
+        ):
+            self._question_changed(question_id)
+
+    def _question_changed(self, question_id: int) -> None:
+        """So did every item that shows it."""
+        for row in self.db.rows(
+            "SELECT message_id FROM questions WHERE id = ?1 UNION SELECT p.message_id"
+            " FROM questions q JOIN pending_entries p ON p.id = q.pending_id WHERE q.id = ?1",
+            question_id,
+        ):
+            self._changed(row["message_id"])
+
+    # --- pending entries (what may settle one is in pending.py) ------------------------------------
+
+    # How a thread started.
+    _SUBJECT = """(SELECT m.text FROM messages m WHERE m.thread_id = t.id AND m.direction = 'in'
+                    ORDER BY m.turn, m.id LIMIT 1)"""
+
+    _PENDING_SELECT = (
+        """
+        SELECT p.id, p.message_id, p.thread_id, p.draft, p.status, p.transaction_id, p.told_by,
+               told.name AS person, p.told_at, p.settled, p.settled_from,
+               settled.name AS settled_by, q.text AS question, q.options, q.asked_at, """
+        + _SUBJECT
+        + """ AS subject
+        FROM pending_entries p
+        JOIN threads t ON t.id = p.thread_id
+        JOIN questions q ON q.id = (SELECT max(id) FROM questions WHERE pending_id = p.id)
+        LEFT JOIN users told ON told.id = p.told_by
+        LEFT JOIN users settled ON settled.id = p.settled_by
+    """
+    )
+
+    def _pending(self, which: str, *args: Any) -> list[dict]:
+        rows = self.db.rows(f"{self._PENDING_SELECT} WHERE {which} ORDER BY p.id", *args)
+        return [dict(row) | {"question": to_plain(row["question"])} for row in rows]
+
+    async def pending_entries(self) -> list[dict]:
+        """Every entry that waits for a detail, oldest first."""
+        return self._pending("p.status = 'open'")
+
+    async def pending_settled_from(self, message_id: int | None) -> list[dict]:
+        """The ones a message settled, before the work on it was interrupted."""
+        return self._pending("p.settled_from = ?1", message_id)
+
+    async def pending_entry(self, pending_id: int) -> dict | None:
+        found = self._pending("p.id = ?1", pending_id)
+        return found[0] if found else None
+
+    async def pending_of(self, thread_id: int) -> list[dict]:
+        """The pending entries of a thread, also the ones that were settled."""
+        return self._pending("p.thread_id = ?1", thread_id)
+
+    async def waiting_pending(self, message_id: int) -> list[dict]:
+        """The entries that were pending for whoever sent this message."""
+        return self._pending(self._PENDING_THEN.format(message="?1"), message_id)
+
+    async def answers(self, message_id: int) -> int | None:
+        """The pending entry whose question a message answered."""
+        return self.db.value(
+            "SELECT pending_id FROM questions WHERE answered_in = ?1 AND pending_id IS NOT NULL",
+            message_id,
+        )
+
+    async def pending_at(self, place: int) -> dict | None:
+        """The pending entry whose line is at a place of the conversa."""
+        found = self._pending("p.message_id = ?1", place)
+        return found[0] if found else None
+
+    async def discard_pending(
+        self, pending_id: int, by: int, settled_from: int | None = None
+    ) -> None:
+        """It is given up. Nothing had been recorded, so there is nothing to undo."""
+        with self.db.transaction():
+            self._settle_pending(pending_id, "discarded", by, settled_from)
+
+    async def discard_at(self, place: int, by: int) -> None:
+        """A person discards the pending entry of a line. Raises TooLate when it was settled, or
+        somebody has just answered."""
+        with self.db.transaction():
+            pending = await self.pending_at(place)
+            if pending is None:
+                raise StoreError("There is no pending entry there.")
+            me = self.db.value("SELECT name FROM users WHERE id = ?1", by)
+            if pending["status"] == "discarded" and pending["settled_by"] == me:
+                return  # the same tap again
+            question = self.db.row(
+                self._QUESTION_SELECT + " WHERE q.pending_id = ?1 ORDER BY q.id DESC LIMIT 1",
+                pending["id"],
+            )
+            if pending["status"] != "open" or question["status"] != "open":
+                raise TooLate(self._too_late(question, by))
+            self._settle_pending(pending["id"], "discarded", by)
+            await self.audit(pending["thread_id"], by, "discard_pending", {"pending": pending["id"]}, True, "from its line")  # fmt: skip
+
+    def _settle_pending(
+        self,
+        pending_id: int,
+        status: str,
+        by: int | None,
+        settled_from: int | None = None,
+        transaction_id: int | None = None,
+    ) -> None:
+        """The first one to settle it counts. Whoever comes later gets StoreError."""
+        pending = self.db.row(
+            "SELECT message_id, thread_id FROM pending_entries WHERE id = ?1 AND status = 'open'",
+            pending_id,
+        )
+        if pending is None:
+            raise StoreError(f"P{pending_id} does not wait any more. Nothing was saved.")
+        for question in self.db.rows(
+            "SELECT id FROM questions WHERE pending_id = ?1 AND status = 'open'", pending_id
+        ):
+            self.db.run("UPDATE questions SET status = 'expired' WHERE id = ?1", question["id"])
+            self._question_changed(question["id"])
+        self.db.run(
+            "UPDATE messages SET transaction_id = ?2 WHERE id = ?1",
+            pending["message_id"],
+            transaction_id,
+        )
+        self.db.run(
+            "UPDATE pending_entries SET status = ?2, settled_by = ?3, settled_from = ?4,"
+            " transaction_id = ?5, settled = ?6 WHERE id = ?1",
+            pending_id,
+            status,
+            by,
+            settled_from,
+            transaction_id,
+            self._changed(pending["message_id"]),
+        )
+        # Nothing is left to say in its thread, unless a message is being worked on there.
+        self.db.run(
+            "UPDATE threads SET status = 'cleared', closed_at = now()"
+            " WHERE id = ?1 AND status = 'open' AND waiting_until IS NULL AND NOT EXISTS"
+            " (SELECT 1 FROM pending_entries WHERE thread_id = ?1 AND status = 'open')"
+            " AND NOT EXISTS (SELECT 1 FROM inbox WHERE thread_id = ?1 AND status = 'queued')",
+            pending["thread_id"],
+        )
 
     # --- notes (the household's standing instructions) -------------------------------------------
 
