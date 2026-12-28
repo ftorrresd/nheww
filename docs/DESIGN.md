@@ -11,7 +11,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
   over HTTP, for devices        │      │                                         │
   that are logged in            │ router.py     for nheww? which thread?         │
                                 │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
-                                │ agent.py      model loop with 10 tools         │    (chat, vision,
+                                │ agent.py      model loop with 11 tools         │    (chat, vision,
                                 │ conversa.py   the one way nheww writes         │     speech-to-text)
                                 │ scheduler.py  expiry, credits, backup          │
                                 │      │                                         │
@@ -59,6 +59,9 @@ that must always hold are code, and the model is only told that they exist:
 | Nothing is excluded, no two categories are merged and no memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet. Exclusion returns as a button that a person confirms (#11) |
 | nheww always answers whoever calls it, by its name or by replying to it | `router.py` (no model decides whether it was called) and `tools.py` (`stay_quiet` is refused) |
 | A message is handled exactly once, whatever happens to the program | `engine.py`: what an event came to is written, and the event finished, in one transaction; what an interrupted run recorded is known to the next |
+| What waits for a detail is in no total and in no query | It is a row of `pending_entries`, not of the ledger, so there is nothing to leave out. The copy the model queries does not have that table |
+| An answer never lands on the wrong pending entry | `pending.py`, `tools.py`: only one that the message answers, was asked about minutes ago or is named can be settled by it. Which of those is meant is the model's reading, and it is told to ask |
+| Of two people who answer, the first counts, and the other is told | `store.receive` (taps), `engine.py` (one message at a time in a thread) and `_settle_pending` |
 | Every message nheww acts on is assigned to one thread before the run; the model answers that thread and nothing else | `router.py`, `engine.py` |
 | Which earlier subjects the model is shown as background to a possible follow-up: everyone's, settled in the last `NHEWW_THREAD_MINUTES` (three at most), and the one of the message it replies to | `store.earlier_threads`, `engine.py`. Whether the new message follows one of them is the model's decision |
 | A reply to nheww names its thread by itself: the one the answered message belongs to, or a new one | `router.py`, without a model call |
@@ -85,8 +88,8 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    order of arrival. Each person has their own line in it: a person's events are worked oldest
    first, one at a time, while different people's lines are worked at the same time (see
    "Several people at once" below). A message carries a key its device gave it, so one that is
-   sent twice (a lost connection) is taken once. A tapped option is an event without a message
-   of its own: it answers its question, where the question is. Each stage an event passes
+   sent twice (a lost connection) is taken once. A tapped option answers its question in that same
+   transaction, or is refused there when somebody was first. Each stage an event passes
    (routed, read) is written down, so an event that was interrupted continues from where it was.
    An event that fails is marked `failed`, the person is told, and that person's line moves on.
 2. **First step.** `router.py` decides whether nheww acts on the message at all, and flags it as a
@@ -114,10 +117,12 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    (`stay_quiet`). A run in which the model asks a
    question before recording or changing anything ends at that question: see "Asking before
    recording" below. While it lasts, the conversa is told that nheww is working
-   (`Conversa.working`), and told that it is not before anything is written.
+   (`Conversa.working`), and told that it is not before anything is written. It is also shown the
+   pending entries (see "Pending entries").
 5. **Delivery.** In this order: the text of the answer, as a reply to the message; every entry
    the run recorded, changed or restored; what became of a long PDF; one notice with whatever
-   else the run changed; the files asked for; and at most one question, with its options. An
+   else the run changed; the files asked for; and the question, with its options (several only when a
+   message told of several entries that cannot be recorded yet, one for each). An
    entry is shown whatever the model wrote: nothing reaches the ledger without people being
    shown it. The line of a new entry is its confirmation: unless they called nheww or answered
    it, the text is only a remark, such as a new category, and most of the time there is none.
@@ -136,21 +141,22 @@ Decided in code, without a model:
 | The message | What happens |
 |---|---|
 | Names nheww: "@nheww" anywhere, or its name set apart by punctuation ("nheww, quanto gastamos?") | It is *called*: it always answers |
-| Replies to something nheww said | Called too. If that belongs to a thread waiting for this person, it continues it; otherwise it is a new thread, with the quote |
+| Replies to something nheww said | Called too. If that belongs to a thread that waits for an answer, it continues it, whoever writes; otherwise it is a new thread, with the quote |
 | Replies to a lançamento | A run, which may stay quiet: "que caro" is for the other person, "foi no débito" is not |
 | Has a file | A run |
-| Has neither letters nor digits ("👍"), and nheww asked this person nothing | Nothing |
+| Has neither letters nor digits ("👍"), and no question is fresh | Nothing |
 | A tapped option | Its question's thread |
 
 For the rest, one small call (JSON mode, no thinking, no tools, 15 seconds) says what the message
 is: `money`, `unsure`, `request`, `answer` or `talk`. Only `talk` is left alone. An `answer` comes
-with the number of the thread it continues, among the ones that wait for this person. It is shown
-those threads, the last eight messages of the 12 hours before (cut to 300 characters each) and the
+with the number of the thread it continues, or with 0 when it fits several and does not say which.
+It is shown the threads it may continue, whoever they began with (of the pending entries, only the
+ones a message like this can be about: see "Pending entries"), the last eight messages of the 12 hours before (cut to 300 characters each) and the
 new message whole. Texts reach it only through `quoted`, and it has no tool: the most a message
 can talk it into is a run that was not needed, or silence about that same message.
 
 - **An answer that cannot be read, or a provider that fails,** counts as "may be for nheww": a run
-  follows, in the thread waited on most recently if there is one. Missing credits hold the queue.
+  follows, in the thread that waits if there is only one, and otherwise in a new one, which can ask. Missing credits hold the queue.
 - **The run fails as well.** Then nobody knows whether the message was for nheww. If it has a
   number, or is the first since the model last answered, nheww says that it could not read it
   (`MSG_UNREAD`); the others pass, or it would interrupt every sentence for as long as the provider is
@@ -186,7 +192,8 @@ event may be interrupted anywhere:
 - When nheww stops, no other event is begun, and the ones being worked on have 15 seconds.
 
 A test stops the program at every statement of a message with two entries and a note, starts it
-again, and finds the same conversa and the same ledger.
+again, and finds the same conversa and the same ledger. Another does the same with a tap that
+settles a pending entry.
 
 ### The conversa
 
@@ -197,7 +204,7 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
 |---|---|
 | `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows |
 | `entry` | A lançamento, with what was done to it ("registrado", "atualizado", "restaurado") and by whom |
-| `question` | A question of nheww's, with its options and, later, its answer |
+| `question` | A question of nheww's, with its options and, later, its answer. The first one about an entry that cannot be recorded yet is the line of that pending entry, and later of the lançamento |
 | `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long PDF, a category renamed, a note remembered |
 | `button` | A tapped option, kept for the thread's transcript. The question shows the answer, so it is not an item of its own |
 
@@ -243,6 +250,10 @@ losing it, it asks again from the last number it has, so nothing is missed or re
 its storage until the program has it. Messages go one at a time, in order, until each is
 accepted; the key makes sending one again harmless. Its place is the one the program gives it, so
 everyone sees one order. One the program will never accept goes back to the text field.
+
+**Tapping.** A tap is shown at once and kept in the device's storage (`taps`) until the program
+takes it or says that it came too late, which is then said to the person. It needs no key: a question
+is answered once, and the same tap again gets the same answer.
 
 **Reading.** How far a person has read is kept on each device, not on the server: read on the phone,
 a message is still unread on the computer. #38 needs it on the server and can move it there.
@@ -326,7 +337,7 @@ storage that a newer one changed, as long as changes to it only add (`VERSION` i
   deployed again.
 
 **What is stored** (`web/src/kept.ts`) is in one database of the browser (IndexedDB): the last 50
-messages, those not sent, the one being written, and how far the person has read. localStorage, used
+messages, those not sent and the answers tapped meanwhile, the one being written, and how far the person has read. localStorage, used
 before, holds only text and a few megabytes; this holds files as they are. Pictures and audio that wait
 (#12, #13) go with their message in `Waiting`, and the copies of the records (#18) in a store of
 their own. The installed app asks the browser not to throw it away when the device is full.
@@ -392,15 +403,15 @@ the first part only: a document is not left halfway.
 
 ### Threads
 
-A thread is one subject with one person, and it is what the model answers. Nothing else of
+A thread is one subject, begun by one person, and it is what the model answers. Anyone may go on with it. Nothing else of
 the conversation is kept in mind between messages, except what "Follow-ups" below describes.
 
 | State | Meaning |
 |---|---|
 | `open`, working | An agent run is in progress. |
-| `open`, waiting | nheww asked a question (`ask_question`) and waits `NHEWW_THREAD_MINUTES` (10) counted from its last message. |
+| `open`, waiting | nheww asked a question (`ask_question`) and waits `NHEWW_THREAD_MINUTES` (10) counted from its last message; or, when an entry cannot be recorded without the answer, for as long as it takes (`waiting_until` is empty). |
 | `cleared` | The run ended with nothing pending: the entry was recorded or the request answered. Never continued; read again only as background to a follow-up. |
-| `expired` | The person did not come back in time. Its questions expire with it and their options can no longer be tapped. Never continued; read again only when someone replies to one of its messages. |
+| `expired` | Nobody answered in time, and no entry was waiting for it. Its questions expire with it and their options can no longer be tapped. Never continued; read again only when someone replies to one of its messages. |
 
 **What people are told about a thread.** Nothing, until it is given up: a question that nobody
 answered expires with a notice, as a reply to it. With an entry already made in the thread: "⚠️ Não
@@ -472,11 +483,9 @@ Choices made here, and why:
   entry of the ledger, which may be someone else's by then.
 - **Everyone's subjects.** Everyone reads every answer, so "e em outubro?" may come from either
   person.
-- **A subject that expired is shown only when pointed at.** After "nenhum lançamento foi
-  registrado. Quando puder, envie a mensagem novamente.", a late answer sent as a reply to
-  the question brings what had been said, marked as ended without its answer, so the entry
-  can be recorded then, on the day of that conversation. Without the reply it stays out: an
-  unfinished entry in the background of an unrelated message is an invitation to record it.
+- **A subject that expired is shown only when pointed at.** A late answer sent as a reply to the
+  question brings what had been said, marked as ended without its answer. Without the reply it stays
+  out.
 - **The time counts from the arrival of the thread's first message.** A follow-up that
   waited in the queue (no credits, a restart) still gets its background, and every run of
   that thread gets the same one, also when its own question is answered much later.
@@ -486,7 +495,7 @@ Choices made here, and why:
 
 The cost is the size of a short exchange added to the context for ten minutes: about 410
 characters for the heading and its note, some 320 for a question with its answer, and 140
-for each entry listed, next to a system prompt of 22,800 characters and the lists of
+for each entry listed, next to a system prompt of 25,500 characters and the lists of
 categories and counterparties. A long receipt in an earlier subject is the case that costs
 more: its reading is shown again while the subject is background.
 
@@ -495,12 +504,65 @@ entries of the ledger, with their numbers, and the prompt tells the model that a
 with nothing to refer to normally means the most recent entry of whoever wrote, and to ask
 when it is unclear.
 
-A thread is not expired while its person still has an event in the queue: after a long hold
-that event may be the answer, and it is routed by the time it was sent.
+No thread expires while anyone has an event in the queue: after a long hold that event may be the
+answer, and it is routed by the time it was sent.
 
 Runs are stateless: nothing is kept in memory between messages. That is what makes restarts
 safe, and it sidesteps a DeepSeek rule (thinking-mode `reasoning_content` must be sent back
 within a tool loop): each run is a self-contained loop.
+
+### Pending entries
+
+"pix de 150 pra Ronalda", the first time, does not say what it was for. Such an entry waits, with
+nheww's question and the answers to tap, until somebody answers or gives it up.
+
+**It is not in the ledger.** It is a row of `pending_entries`: what is known of it (`draft`), who told
+it and when. Every total, list and search reads `transactions` or the view `ledger`, so none of them can
+count it, and none has to remember to leave it out. The model's own queries run on a copy that has
+only `ledger`.
+
+**It has one place.** Its line is the item of the first question. If nheww has to ask something
+else about it, the same line asks that. When it is recorded, the item refers to the lançamento and is shown
+like any other, where it was; when it is given up, it says by whom. The entry keeps the day it was told and
+the person who told it, whoever completes it and however much later.
+
+**What still expires.** Only a question about anything else: how an entry that is already recorded
+was paid, whether to restore one, what a request meant. There nothing is lost by giving it up. A question that
+holds up an entry never expires, and neither does "É outro café?" about an equal entry: without an
+answer that second coffee would vanish.
+
+**Who can answer, and what.** Anyone, by a tap, a reply to the line, or in words. A wrong landing is
+worse than one more question, so the program (`pending.py`) decides which entries a message may settle at all:
+
+| The message | May settle |
+|---|---|
+| A tap | That one |
+| A reply to the line, or to anything else of its thread | The ones of that thread |
+| Any other, within `NHEWW_THREAD_MINUTES` of the question | The ones asked about in that time |
+| Any other, later | The ones it names: the counterparty, the amount, or a word of four letters or more of what was told that is not a common one |
+
+"45", said between the two people an hour later, is none of these: the first step is not even shown the question.
+Among the ones that are possible the model reads which is meant. It names it by its number (`pending`);
+without one, the program takes it only if a single entry of that thread fits everything
+known, and otherwise refuses and asks the model to say. When the message does not say, the model asks which.
+
+**Two at once.** A tap is taken, in one transaction, only if its question is still open; the
+other person's gets "Bruno já respondeu: Diarista." (409). That covers two taps at the same moment and
+one made without a connection that arrives a day later. The same tap twice is one. Words need the model to be understood, so they
+wait for their turn: a lock per thread. If by then the entry was settled by someone
+who came first, no run is made, and nheww says so to whoever wrote.
+
+**An answer that comes to nothing** (the provider fails, the daily limit, a model that does nothing)
+leaves the question open again (`rest_thread`). So whatever happens the entry is recorded, given up or waiting.
+
+**Giving it up.** "Deixa pra lá" (`discard_pending`), or "Descartar" on its line, which asks no
+model. It is no exclusion, because nothing had been recorded, and it cannot be taken back: the
+message is still there to be told again.
+
+**What the model is sent.** A run sees the pending entries under a heading of their own, some 240
+characters each: at most ten, first the ones the message may be about, then the newest, and how many more there
+are. The first step sees at most eight, and only ones that the message may settle. So a hundred
+old ones add some 2,500 characters to a run and nothing to the first step (tested).
 
 ### Several people at once
 
@@ -512,6 +574,7 @@ other. What is serial and what is not:
 | Taking a message in (its place in the conversa and its row in `inbox`) | One at a time for everyone. It is quick, calls no model, and fixes the order of arrival. |
 | One person's events | One at a time, oldest first: a lock per person. A second message waits for the first one's run, so its routing sees what that run left (a question now waiting, for instance). |
 | Different people's events | At the same time. Nothing is shared between two runs but the database. |
+| Two answers in one thread | One at a time: a lock per thread. The second finds what the first did. |
 | Recording an entry | The duplicate check and the insert are one step, under a lock, so two people reporting the same purchase at the same moment do not both save it: the second is shown the first. |
 | The hold for missing credits | Begins and ends once, whoever notices first. |
 
@@ -602,9 +665,13 @@ they are the record of what the tools did.
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
 are shown the entry, by the program; the model takes no part. In the conversa it is a reference
 (see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
-struck through once excluded, with the word), who was paid, category and method, and the amount
+struck through once excluded, with the word; hollow and followed by the question while it is
+pending), who was paid, category and method, and the amount
 at the right. Tapped, it opens and shows the date, the payment, the person and the number. It is
-replied to and slid like a message, and changes when the entry does. Where an entry has to be text, it is
+replied to and slid like a message, and changes when the entry does. A pending one's coin fills
+when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none
+for whoever asked their device for less motion. The state is always said in words too ("Falta uma informação",
+"Registrado", "Descartado"), and what was just recorded is announced to a screen reader. Where an entry has to be text, it is
 always the same six lines, in the same order (`text.entry_card`): in the quote the model reads
 when someone replies to an entry, and in what the router reads of a question about one.
 
@@ -628,7 +695,7 @@ the installments ("Crédito em 3x").
 |---|---|
 | The run recorded, changed or restored entries | The model's reply, then each entry once, with what was first done to it. With no reply at all, a fixed line comes first ("✅ Registrei o lançamento.") |
 | An entry recorded without its payment method | The same; the question about it follows, without showing the entry again |
-| An entry that cannot be recorded yet (who was paid, what it was for or the amount is missing) | The model passes what it already knows in `ask_question(entry=...)`; it is kept with the question as a draft (`questions.draft`), whose missing fields read "a informar" |
+| An entry that cannot be recorded yet (who was paid, what it was for or the amount is missing) | The model passes what it already knows in `ask_question(entry=...)`; it becomes a pending entry, whose line shows it with the question |
 | A question about an entry recorded earlier, which the run did not touch | The question refers to that entry |
 | More than 8 entries came from a PDF of the message | One line each, in the report of the document (see "Long documents") |
 | An error, or a run that used up its steps, after saving something | The error message lists what was already done, one line per change, and the entries follow as usual |
@@ -654,7 +721,8 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it); bringing an excluded entry back. |
 | `find_transactions` | Looks up recent entries to correct or show. |
 | `query_ledger` | Runs one read-only SQL query, for every figure in an answer. |
-| `ask_question` | One question, optionally with options to tap, to the person being talked to. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which is shown with the question. |
+| `ask_question` | One question, optionally with options to tap, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
+| `discard_pending` | Gives up a pending entry. |
 | `send_receipt` | Re-sends the stored receipt of an entry. |
 | `rename_category` | Category housekeeping. |
 | `remember` | Adds a long-lived household note ("mercado é sempre no crédito"). |
@@ -768,10 +836,8 @@ with an error that tells the model to wait for the answer.
 What this rules out is a reply next to a question in a run that did nothing else: a greeting
 followed by a question arrives as the question alone.
 
-**The price of asking first.** Until the person answers there is no entry. If they never do,
-the thread expires and nothing was recorded, where the earlier design would have saved the
-entry with what it knew. The expiry message says which of the two happened (see "What the
-person is told about a thread"), and asks them to send the message again. Asking first also
+**The price of asking first.** Until somebody answers there is no entry, only a pending one (see
+"Pending entries"), and the totals are short of it. Asking first also
 means more questions, and one more run per entry that needs one, mostly while the ledger is
 young: in the live check four of the first eight entries needed a question, and the ones
 that repeated a known counterparty did not.
@@ -786,12 +852,13 @@ that repeated a known counterparty did not.
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
-| `threads` | One subject with one person: where it stands and until when it waits. |
+| `threads` | One subject, and who began it: where it stands and until when it waits. |
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), and the tokens of the first step. |
 | `attachments` | For each file someone sent, its name (its content identifies it) and the text read from it. Not the file. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
-| `questions` | The question a thread is waiting on, its options, what is known of the entry it is about, the answer. |
+| `questions` | The questions of a thread: options, the answer, and the entry or pending entry each is about. |
+| `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. |
 | `notes` | Things you asked it to remember. |
 | `audit_log` | Every tool call: arguments, result, who triggered it. |
 | `runs` | One row per agent run: steps, tokens, error. Feeds the daily limit and cost queries. |
@@ -961,7 +1028,7 @@ indexes are chosen.
   none of their columns (SQLite does not drop them through a view); each is a lookup by
   primary key, and the full scan above includes them.
 - `threads_waiting_idx (user_id, waiting_until) WHERE status = 'open'`: the router's question
-  ("which threads is this person still in?") and the expiry sweep. `inbox_queue_idx` holds only
+  ("which threads wait?") and the expiry sweep. `inbox_queue_idx` holds only
   queued rows, a handful at most. A partial index on open `questions`,
   `messages (thread_id, turn)` for rebuilding a thread, and `messages (changed)`, unique, for
   what is new in the conversa.
@@ -1051,7 +1118,7 @@ reaches the containers only since RootlessKit 3.0 and with Docker's userland pro
 ([Docker's documentation](https://docs.docker.com/engine/security/rootless/troubleshoot/)); whether
 it does over IPv6 was not tried.
 
-**What the model can do** is limited to the 10 tools. It cannot run code, fetch URLs or read
+**What the model can do** is limited to the 11 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
 touches the database, and no tool removes anything.
 
@@ -1520,9 +1587,6 @@ Not verified:
 
 - A file sent to nheww has nowhere to be kept until #12 and #13: `NoFiles` says of every file that it could not be read.
 - Nothing can be excluded, merged or forgotten until #11 and what follows it.
-- A question belongs to the person it was asked, and is given up after ten minutes. #10 makes it
-  last until either person answers.
-- The options of a question are not in the app until #10: it is answered in words.
 - A payment that the first step takes for talk is missed, and nothing shows it. Saying it again
   with "@nheww" always works.
 - An upgrade goes one way: there are no migrations back to an earlier version, only the copy
@@ -1531,10 +1595,9 @@ Not verified:
   other: a second message waits for the first one's answer. In the live check a message took
   1.3 to 4.7 seconds with a local database; a receipt photo adds one more model call to that.
 - An entry that needs a question before it can be recorded (who was paid, what it was for)
-  does not exist until the question is answered. Left unanswered for `NHEWW_THREAD_MINUTES`,
-  it is gone: the person is told so and has to send it again. A draft entry kept in the
-  meantime would avoid that, at the price of entries with a placeholder in a field that is
-  now required.
+  is in no total until the question is answered, and nothing reminds people of it yet (#15). There is no
+  list of what is pending: "o que está pendente, nheww?" shows ten at most.
+- A pending entry given up by mistake is told again; it cannot be brought back.
 - A run that does nothing but ask sends nothing but the question: whatever the model would
   have written next to it (a greeting, a remark) is never requested. A run that recorded,
   changed or found something still gets its reply, and there the model can still say the
@@ -1548,9 +1611,8 @@ Not verified:
 - The history is evidence for the model, not a rule: a consistent history is normally
   followed, but nothing in the program forces the category, and a household that wants a
   fixed rule can still say "lembra que iFood é sempre Restaurantes".
-- A reply always follows the message it answers. Someone who answers a pending question by
-  replying to some other message opens a new thread, and the question stays unanswered until
-  it expires.
+- A reply always follows the message it answers. Someone who answers a question by replying to some
+  other message opens a new thread, and an entry that was pending goes on waiting unless they name it.
 - The daily limit of runs is checked when a run starts; with several people served at once it
   can be passed by a run or two.
 - A settled subject is background for ten minutes, and after that only for a reply to one of
@@ -1562,7 +1624,7 @@ Not verified:
   neither in fifteen messages. Only the last three settled subjects are shown, and the last
   eight messages of each.
 - The first step can be wrong about the thread, too. A message taken for a continuation is handled inside that thread; a
-  message taken for a new subject leaves its question unanswered until it expires.
+  message taken for a new subject leaves its question unanswered.
 - During a credit hold the database is polled every minute.
 - Installments are stored as a count on one entry; a 10x purchase is not spread over ten months.
 - Scanned pages of a PDF are not read: nheww names them (send a photo instead).

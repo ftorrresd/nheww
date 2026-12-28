@@ -12,6 +12,7 @@ from tests.examples.example import (
     audio,
     bruno,
     changed,
+    discarded,
     either,
     expense,
     has,
@@ -171,10 +172,97 @@ MISSING = [
         ),
     ),
     Example(
+        "several-in-one-incomplete",
+        "Of a message with several entries, each that lacks something gets a question of its own.",
+        ana(
+            "pix de 150 pra Ronalda e 45 no almoço, também no pix",
+            asked(missing=["category"], known={"amount": 150, "counterparty": "Ronalda"}),
+            asked(missing=["counterparty"], known={"amount": 45}),
+        ),
+    ),
+    Example(
+        "one-complete-one-not",
+        "What is complete is recorded, and only the other one waits.",
+        ana(
+            "gastei 20 de pão na Padaria Estrela Dalva no débito e fiz um pix de 150 pra Ronalda",
+            recorded(expense(20, has("Estrela Dalva"), None, "debit_card")),
+            asked(missing=["category"], known={"amount": 150, "counterparty": "Ronalda"}),
+        ),
+    ),
+]
+
+WHAT_FOR = asked(missing=["category"], known={"amount": 150, "counterparty": "Ronalda"})
+TOLD_BY_ANA = {"person": "Ana", "date": "2026-03-18"}
+CLEANING = [expense(150, "Limpeza Boa Casa", "Diarista", "pix", date="2026-02-04"), expense(90, "Seu Raimundo Jardins", "Jardinagem", "pix", date="2026-02-11")]
+
+# An entry that waits for a detail does so for as long as it takes, and anyone may give it.
+PENDING = [
+    Example(
+        "the-other-taps",
+        "The other person taps an answer: the entry is still of who told of it.",
+        ana("pix de 150 pra Ronalda", WHAT_FOR),
+        bruno.taps("Diarista", recorded(expense(150, "Ronalda", "Diarista", "pix", **TOLD_BY_ANA)), later=180),
+        ledger=CLEANING,
+    ),
+    Example(
+        "the-other-writes",
+        "Or writes it.",
+        ana("pix de 150 pra Ronalda", WHAT_FOR),
+        bruno("foi a faxina", recorded(expense(150, "Ronalda", "Diarista", "pix", **TOLD_BY_ANA))),
+        ledger=CLEANING,
+    ),
+    Example(
         "late-answer",
-        "An answer that comes after the subject was given up, as a reply to the question, still records the entry.",
+        "An answer that comes the next day, as a reply to the question, records it on the day it was told.",
         ana("paguei 45 no almoço, pix", asked(missing=["counterparty"])),
-        ana("foi no Sabor Mineiro", recorded(expense(45, "Sabor Mineiro", FOOD, "pix")), later=20, reply_to="last"),
+        ana("foi no Sabor Mineiro", recorded(expense(45, "Sabor Mineiro", FOOD, "pix", date="2026-03-18")), later=1500, reply_to="last"),
+    ),
+    Example(
+        "named-days-later",
+        "Without a reply, saying which one it is about is enough.",
+        ana("pix de 150 pra Ronalda", WHAT_FOR),
+        bruno("aquele pix da Ronalda foi a faxina", recorded(expense(150, "Ronalda", "Diarista", "pix", **TOLD_BY_ANA)), later=3000),
+        ledger=CLEANING,
+    ),
+    Example(
+        "told-again-whole",
+        "Told again by the other with what was missing, it is recorded once, as the one that waited.",
+        ana("pix de 150 pra Ronalda", WHAT_FOR),
+        bruno("a Ana pagou 150 de faxina pra Ronalda, no pix", recorded(expense(150, "Ronalda", "Diarista", "pix", **TOLD_BY_ANA)), later=120),
+        ledger=CLEANING,
+    ),
+    Example(
+        "which-of-the-two",
+        "An answer that may be about either of two is not guessed: nheww asks which.",
+        ana("pix de 150 pra Ronalda", WHAT_FOR),
+        ana("pix de 90 pro Raimundo", asked(missing=["category"], known={"amount": 90})),
+        bruno("foi presente de aniversário", asked(mentions=[("qual", "Ronalda", "Raimundo")])),
+    ),
+    Example(
+        "a-number-an-hour-later",
+        "A number that one says to the other an hour later is no answer to nheww.",
+        ana("almocei no Sabor Mineiro, pix", asked(missing=["amount"], known={"counterparty": "Sabor Mineiro"})),
+        ana("quantos convidados vão no sábado?", nothing(), later=60),
+        bruno("45", nothing()),
+    ),
+    Example(
+        "leave-it",
+        "Deixa pra lá gives it up. Nothing is recorded.",
+        ana("pix de 150 pra Ronalda", WHAT_FOR),
+        bruno("deixa pra lá, esse pix não foi feito", discarded()),
+    ),
+    Example(
+        "not-in-the-total",
+        "What waits is in no total.",
+        ana("pix de 150 pra Ronalda", WHAT_FOR),
+        bruno("nheww, quanto gastamos hoje?", replied(figures=[80])),
+        ledger=[expense(80, "Mercado Bom Cesto", "Mercado", "pix", date="2026-03-18")],
+    ),
+    Example(
+        "still-not-enough",
+        "An answer that leaves something out gets another question, about the same entry.",
+        ana("fiz um pix agora há pouco", asked(missing=["amount", "counterparty", "category"], known={"method": "pix"})),
+        ana("foi pra Ronalda", asked(missing=["amount"], known={"counterparty": "Ronalda", "method": "pix"})),
     ),
 ]
 
@@ -625,6 +713,6 @@ TALK = [
 ]
 
 EXAMPLES: list[Example] = [
-    *RECORDING, *MISSING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *CANNOT, *OTHER,
+    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *CANNOT, *OTHER,
     *WHOSE_WORDS, *TALK,
 ]
