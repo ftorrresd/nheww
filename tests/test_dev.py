@@ -185,7 +185,7 @@ def test_clearing_says_what_goes_asks_and_takes_nothing_else(nheww, tmp_path):
 
     code, told = nheww("dev", "--clear", typed="\n", **settings)
     assert "data/dev/nheww-dev.db" in told and "nheww-dev.db-wal" in told and "notes.txt" not in told
-    assert "Nothing was deleted." in str(code) and dev.exists()
+    assert code == 0 and "Nothing was deleted." in told and dev.exists()
 
     code, told = nheww("dev", "--clear", typed="y\n", **settings)
     assert code == 0 and "Deleted" in told
@@ -199,7 +199,7 @@ def test_clearing_says_what_goes_asks_and_takes_nothing_else(nheww, tmp_path):
 def test_clearing_needs_an_answer_and_no_nheww_running_on_it(nheww, tmp_path):
     dev = tmp_path / "data" / "dev" / "nheww-dev.db"
     an_older_database(dev)
-    assert "Nothing was deleted." in str(nheww("dev", "--clear")[0])  # nobody there to answer
+    assert "Nothing was deleted." in nheww("dev", "--clear")[1]  # nobody there to answer
     running = Database(dev)
     running.claim()
     code, _ = nheww("dev", "--clear", typed="y\n")

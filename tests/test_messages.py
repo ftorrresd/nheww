@@ -9,7 +9,7 @@ from nheww import engine
 
 def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
     fixed = [getattr(engine, name) for name in dir(engine) if name.startswith("MSG_")]
-    assert len(fixed) == 8
+    assert len(fixed) == 9
     # The ones that are built: the lines and notices about a thread.
     built = [
         engine.thread_waiting(3, "21:40"), engine.thread_resolved(3),

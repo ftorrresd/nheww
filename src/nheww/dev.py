@@ -79,7 +79,8 @@ def clear() -> None:
         except EOFError:
             answer = ""
         if answer.strip().lower() not in ("y", "yes"):
-            raise SystemExit("Nothing was deleted.")
+            print("Nothing was deleted.")
+            return
         for path in files:
             path.unlink()
         print("Deleted. The next start of dev mode makes a new one.")
