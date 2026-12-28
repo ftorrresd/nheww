@@ -38,7 +38,8 @@ lançamento has one.
 _Avoid_: merchant, payee
 
 **Categoria**:
-What a lançamento was for. Every lançamento has exactly one.
+What a lançamento was for: one of the list that the casa keeps. A gasto always has exactly one; what
+came in, or was moved between accounts, may have none.
 _Avoid_: kind (that is expense, income or transfer)
 
 **Painel**:

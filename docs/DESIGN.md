@@ -11,7 +11,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
   over HTTP, for devices        │      │                                         │
   that are logged in            │ router.py     for nheww? which thread?         │
                                 │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
-                                │ agent.py      model loop with 13 tools         │    (chat, vision,
+                                │ agent.py      model loop with 14 tools         │    (chat, vision,
                                 │ money.py      every figure: Painel and answers │     speech-to-text)
                                 │ conversa.py   the one way nheww writes         │
                                 │ scheduler.py  expiry, credits, backup          │
@@ -60,7 +60,9 @@ that must always hold are code, and the model is only told that they exist:
 | Rule | Where it is enforced |
 |---|---|
 | Only a person excludes an entry | `exclusion.py` does it, for a logged-in device; `web/entries.py` is what calls it, and nothing that runs the model imports it. The model's `offer_exclusion` puts a button in the conversa and no more |
-| No two categories are merged and no memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
+| Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
+| nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
+| No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
 | Nobody overwrites what they did not see | `web/entries.py`: a change names the revision it was made on, and an older one is refused with the entry as it is now |
 | nheww always answers whoever calls it, by its name or by replying to it | `router.py` (no model decides whether it was called) and `tools.py` (`stay_quiet` is refused) |
 | A message is handled exactly once, whatever happens to the program | `engine.py`: what an event came to is written, and the event finished, in one transaction; what an interrupted run recorded is known to the next |
@@ -113,7 +115,7 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    model saw. A file is known by its content, so one that is sent again is recognised.
 4. **Agent run.** The model receives one system prompt and one context message built fresh from
    the database: the moment the message was sent, the registered people and who is talking,
-   existing categories, the known counterparties with what their entries have been (see
+   the list of categories, the known counterparties with what their entries have been (see
    "Counterparties" below), remembered notes, the entries already made in this thread, the
    five latest entries of the ledger, the subjects this message may be a follow-up of (see
    "Follow-ups" below), what else was said in the conversa just before, whether the message calls
@@ -130,7 +132,7 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    message told of several entries that cannot be recorded yet, one for each). An
    entry is shown whatever the model wrote: nothing reaches the ledger without people being
    shown it. The line of a new entry is its confirmation: unless they called nheww or answered
-   it, the text is only a remark, such as a new category, and most of the time there is none.
+   it, the text is only a remark, and most of the time there is none.
    The model then writes "-", which is not shown. Asked for an empty reply, it always found
    something to say.
 
@@ -207,10 +209,10 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
 
 | Kind | What it is |
 |---|---|
-| `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows |
+| `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows. A `text` may have the button that merges two categories, for as long as that can be done |
 | `entry` | A lançamento, with what was done to it ("registrado", "atualizado", "restaurado") and by whom; or with the button that excludes it ("a excluir", and "excluído" once somebody did) |
 | `question` | A question of nheww's, with its options and, later, its answer. The first one about an entry that cannot be recorded yet is the line of that pending entry, and later of the lançamento |
-| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long PDF, a category renamed, a note remembered |
+| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long PDF, a category renamed or created, a note remembered |
 | `button` | A tapped option, kept for the thread's transcript. The question shows the answer, so it is not an item of its own |
 
 - **An item belongs to the conversa and to a person**: who wrote it, whom it answers, or who did
@@ -417,7 +419,8 @@ forgotten), and `today`. A device asks again for what it is showing when either 
 has, one request at a time and at most once a second, so a long PDF being recorded does not become a
 request per line. What a device has is kept in `web/src/painel.ts`, which lives as long as the conversa.
 
-**Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`
+**Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
+`#/painel/2026-03/categorias` for the list of categories, which is the same in every period
 (`web/src/place.ts`). Choosing another period replaces the address, so "back" leaves the Painel however
 many were seen; opening a list is a step, and "back" returns to the figure that opened it. From
 1000 pixels on, the Painel is beside the conversa; below that it covers it. The conversa stays as it
@@ -814,7 +817,8 @@ A person opens the line of an entry and corrects it, excludes it or brings it ba
 
 **One place for the rules.** The form and the model's `update_transaction` end in
 `Store.update_transaction`: the counterparty and the category are names, looked up or created in
-the same transaction, and neither can be left empty. The form is stricter about amounts, because it
+the same transaction, and neither can be left empty (an income or a transfer may never have had a
+category). The form is stricter about amounts, because it
 reads what a person typed: "1.234,56", "1234,5" and "45.90", and nothing it would have to guess. A
 new category is made with the correction that uses it, so one that is refused leaves none behind.
 
@@ -858,8 +862,7 @@ entry, for as long as they are kept (section 5).
 in the form. They do not wait to be sent as messages do: they rest on what the entry is now, and an
 exclusion that went through hours later would take away something the person no longer sees.
 
-Merging two categories and forgetting a memory note cannot be done yet, and the prompt has the model
-say so.
+Forgetting a memory note cannot be done yet, and the prompt has the model say so.
 
 ### How an entry is shown
 
@@ -919,16 +922,16 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 
 | Tool | Does |
 |---|---|
-| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description, counterparty and category are required. Refuses a probable duplicate until told otherwise. |
+| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description and counterparty are required, and for an expense the category, which is one of the list. Refuses a probable duplicate until told otherwise. |
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it); bringing an excluded entry back. |
-| `offer_exclusion` | Shows an entry with the button that excludes it, for a person to press and confirm. Changes nothing. |
+| `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
 | `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several. |
 | `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
-| `ask_question` | One question, optionally with options to tap, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
+| `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
 | `send_receipt` | Re-sends the stored receipt of an entry. |
-| `rename_category` | Category housekeeping. |
+| `rename_category` | Gives a category another name, or changes what is said to belong in it. |
 | `remember` | Adds a long-lived household note ("mercado é sempre no crédito"). |
 
 **Money is never computed by the model.** Amounts are whole cents in the database (an integer
@@ -937,12 +940,48 @@ which is the Painel's calculation in whole cents, or from SQL through `query_led
 SQLite; results are rounded to six decimals on the way out, so a sum of thousands of entries
 reads 2154.0 and not 2153.9999999999995, and the model is told to round sums to two.
 
-**Categories** are plain rows the model creates by naming them. The existing list is in every
-prompt, and names are matched ignoring case and accents, so "alimentacao" lands in
-"Alimentação" instead of becoming a near-duplicate.
+**Categories** are a list that the household keeps, with what belongs in each; see "Categories"
+below.
 
 **People** in a tool call are an enum of the registered names. An entry keeps who paid or
 received (`user_id`, by default whoever sent the message) and who reported it (`created_by`).
+
+### Categories
+
+The household keeps the list, and nheww files with it. A new database gets eleven categories, each
+with a short description; one that had categories or entries before keeps its own
+(`migrations/0012_categories.sql`). Every run is shown the list: name, description, number of
+entries, and what a category was called before. Names are the same when they differ only in accents,
+capitals or spaces.
+
+**When none fits,** the entry is a pending one, and `ask_question` offers the closest ones and, with
+`new_category`, a new one, which becomes the option "Criar a categoria Animais". Whoever answers with
+it creates it. The model cannot create one otherwise: a name that is not on the list is refused with
+the list, unless a question of that thread or pending entry offered it, or the person's own message
+has that name and either the word "categoria" or an answer to a question that offered a new one. A
+new one is told to everyone by a notice. An income or a transfer that fits nowhere is recorded without
+a category and nobody is asked: spending is what the categories are for.
+
+**In a long PDF** nobody could answer a question for each line. A line that fits nowhere is set aside
+as `needs_person`, with a note, and the rest go on. The report quotes those lines, and the run that
+answers asks about them once, together. "Outros" is not used to get past the question, there or
+anywhere: it is for what the household puts in it.
+
+**Merging** (`categories.merge`) is the one place where the entries of a category go to another.
+Removing one that is in use is a merge too, so the cotas have one place to follow (#24). In one
+transaction it moves the entries, excluded and pending ones included, the options of open questions,
+the names in the history, and the names that lead there. A stop in the middle leaves everything as
+it was. Habits need nothing: they are counted from the ledger. There is no undo, since afterwards
+nothing says which entries came from where. So the person is told how many move, the request carries
+that number, and with another one nothing is done (409) and the app shows the new one.
+
+**Old names** go on leading somewhere (`former_categories`): a memory note, or a person, may still say
+the name from before a rename or a merge. A person who gives that name to another category in the
+Painel takes it back.
+
+**The history says the name of today.** After a rename or a merge it reads as if the category had
+always been called that, and a correction from one of the two merged into the other is no longer a
+change.
 
 ### Counterparties
 
@@ -987,9 +1026,8 @@ says wins ("comprei remédio pelo iFood" is not a restaurant order); and that th
 the other way too, a category that has only ever had one counterparty telling who was paid
 when the message says only what. A split history, or a single entry, is only a hint.
 
-So both categories and counterparties are dynamic. Neither has a fixed list: each is a row
-created the first time the model names it. And the relation between them is not stored
-anywhere: it is counted from the ledger before each run and interpreted by the model in that
+Counterparties have no fixed list: each is a row created the first time it is named. The relation
+between them and the categories is not stored anywhere: it is counted from the ledger before each run and interpreted by the model in that
 run. There is no table of rules to maintain, and nothing to retrain.
 
 **Which ones are listed.** The 40 most used, and besides them any counterparty whose name
@@ -1008,12 +1046,12 @@ and never files an entry by itself, so a wrong guess is corrected like any other
 
 ### Asking before recording
 
-An entry cannot exist without four things: its kind, its amount, its counterparty and its
+An expense cannot exist without four things: its kind, its amount, its counterparty and its
 category. When one of them is not in the message or the receipt and cannot be inferred as
 described above, the model is told not to guess and not to record: it asks, and records when
 the answer arrives. The category is asked for when neither the message nor the history of
-the counterparty says what a payment was ("pix de 150 pra Ronalda", the first time): the
-earlier prompt told the model to avoid asking for the category, and that line is gone.
+the counterparty says what a payment was ("pix de 150 pra Ronalda", the first time), and when
+no category on the list covers it (see "Categories").
 
 For everything else the rule is still *record first, ask after*: an entry with an unknown
 payment method is saved as such and completed when the answer arrives, so nothing is lost if
@@ -1054,7 +1092,9 @@ that repeated a known counterparty did not.
 | `devices` | The browsers each person is logged in with: the token's hash, a name such as "Chrome no Android", and when it was last used. |
 | `push_subscriptions` | For each device with notifications on: the address they go to and the keys to encrypt them with. It goes with the device. |
 | `push_key` | The one key pair push services know nheww by, made at the first start. |
-| `categories` | Name, accent-free slug (unique), optional description. |
+| `categories` | The household's list: name, accent-free slug (unique), what belongs in it. |
+| `former_categories` | What a category was called before a rename or a merge, and which one that is now. |
+| `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
 | `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. |
@@ -1065,7 +1105,7 @@ that repeated a known counterparty did not.
 | `files` | One row for each file that is on the disk: its name, kind, size and measures. An attachment without one shows that there is nothing to open. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
-| `questions` | The questions of a thread: options, the answer, and the entry or pending entry each is about. |
+| `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
 | `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. |
 | `notes` | Things you asked it to remember. |
 | `audit_log` | Every tool call: arguments, result, who triggered it. |
@@ -1441,7 +1481,7 @@ addresses and 50 IPv6 networks, on 28 December 2026:
   stranger who knows a login can also keep it refused, as said above.
 - **A stranger behind the casa's own address** shares its 64 connections.
 
-**What the model can do** is limited to the 13 tools. It cannot run code, fetch URLs or read
+**What the model can do** is limited to the 14 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
 touches the database, and no tool removes anything.
 
@@ -1696,6 +1736,12 @@ Verified here, with the automated tests and manual runs:
   left of an erased entry or its receipt; the same file sent again after that. A scripted model
   trying every tool in random order excludes nothing. In Chromium: the form, a change arriving
   while it is open, an exclusion meanwhile, no connection, the keyboard, light and dark.
+- **Categories:** over HTTP with two people: the starting list, adding, renaming, two spellings of one
+  name, merging with the number the person was told and with another, a stop at every statement of a
+  merge, removing; a name that nobody chose refused, in a long PDF too, and the same one taken once a
+  person tapped or wrote it. In Chromium: the list and its form, the button in the conversa, a number
+  that changes while the person reads, no connection, the keyboard, light and dark. **Not verified:**
+  how often the real model asks; the examples about categories are there to show it.
 - **The first step:** called by its name in several ways and not by its name in a sentence or an
   address; a reply to nheww, to a lançamento and to a person; a lone emoji; only `talk` left alone;
   every unusable answer and a provider that fails leading to a run; what it is shown of the talk;
@@ -1947,7 +1993,8 @@ Not verified:
 - A message with files holds the ones written after it on the same device until it has gone.
 - A picture sent twice stays while either message has it: when the entry read from the first is
   erased, the one that was only questioned keeps its picture and what was read of it.
-- No two categories can be merged, and no memory note forgotten.
+- No memory note can be forgotten.
+- A merge of two categories cannot be undone. Only the daily copy still has them apart.
 - A payment that the first step takes for talk is missed, and nothing shows it. Saying it again
   with "@nheww" always works.
 - An upgrade goes one way: there are no migrations back to an earlier version, only the copy
