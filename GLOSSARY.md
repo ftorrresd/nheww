@@ -35,6 +35,12 @@ _Avoid_: merchant, payee
 What a lançamento was for. Every lançamento has exactly one.
 _Avoid_: kind (that is expense, income or transfer)
 
+**Painel**:
+What came in, what went out and what is left in a period, with the spending by month, categoria,
+person and payment method. Every figure is the sum of lançamentos that can be seen behind it, and
+nheww's answers give the same figures.
+_Avoid_: dashboard, relatório
+
 ### Planning
 
 **Cota**:

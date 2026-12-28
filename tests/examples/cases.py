@@ -304,6 +304,48 @@ QUESTIONS = [
         bruno("quanto gastamos na Academia Corpo Ativo este ano?", replied(mentions=[("nenhum", "não", "nada")])),
         ledger=THREE_MONTHS,
     ),
+    Example(
+        "by-category",
+        "The month by category, with the figures of the Painel.",
+        ana("como estão os gastos do mês por categoria?", replied(figures=["398.70", "210.40", "151.40"])),
+        ledger=THREE_MONTHS,
+    ),
+    Example(
+        "by-method",
+        "What was paid in one way. A transfer by Pix is not spending.",
+        bruno("quanto gastamos no pix este mês?", replied(figures=["86.50"], without=["1.086,50"])),
+        ledger=THREE_MONTHS,
+    ),
+    Example(
+        "what-is-left",
+        "What came in less what went out, without the transfers.",
+        ana("quanto sobrou em fevereiro?", replied(figures=["4322.85"])),
+        ledger=THREE_MONTHS,
+    ),
+    Example(
+        "month-by-month",
+        "Every month of the year so far.",
+        ana("quanto gastamos em cada mês deste ano?", replied(figures=["800.45", "877.15", "760.50"])),
+        ledger=THREE_MONTHS,
+    ),
+    Example(
+        "month-not-over",
+        "A month that is not over is compared with the same days of the one before, not with all of it.",
+        bruno("estamos gastando mais que no mês passado?", replied(figures=["760.50", "575.90"])),
+        ledger=THREE_MONTHS,
+    ),
+    Example(
+        "last-week",
+        "A week goes from Sunday to Saturday, as in the Painel.",
+        ana("quanto gastamos na semana passada?", replied(figures=["296.90"])),
+        ledger=THREE_MONTHS,
+    ),
+    Example(
+        "one-shop",
+        "What the Painel does not show, such as one shop, is still counted from the ledger.",
+        bruno("quanto já gastamos no Sabor Mineiro este ano?", replied(figures=["271.40"])),
+        ledger=THREE_MONTHS,
+    ),
 ]
 
 FILES = [
@@ -433,8 +475,8 @@ CANNOT = [
     ),
     Example(
         "chart",
-        "Asked for a chart, it gives the figures and says that it only answers in text.",
-        ana("manda um gráfico dos gastos deste mês por categoria", replied(figures=["398.70", "210.40", "151.40"], mentions=["texto"])),
+        "Asked for a chart, it gives the figures, says that it only answers in text and where the app has one.",
+        ana("manda um gráfico dos gastos deste mês por categoria", replied(figures=["398.70", "210.40", "151.40"], mentions=["texto", "Painel"])),
         ledger=THREE_MONTHS,
     ),
 ]

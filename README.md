@@ -8,7 +8,8 @@ money. It talks in Brazilian Portuguese.
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
 > is tested, and people can log in to the app, write to each other in the conversa and have nheww
-> record what they spend. Sending files, tapping answers and the figures are still to come.
+> record what they spend, and see where the money goes in the Painel. Sending files and tapping
+> answers are still to come.
 
 ```
 Bruno:  busca as crianças às 17h?
@@ -53,6 +54,15 @@ it. With the keyboard, Shift+Tab from the text field reaches the arrow of the la
 up and down keys the others. The message you reply to is quoted above yours; tap a quote to go to
 the original.
 
+**The Painel.** The line at the top of the conversa says what was spent this month, and opens the
+Painel: what came in, what went out and what is left, the spending of each month as columns, and by
+category, person and payment method. Tap a month to see it, or choose a week, a year or two dates. Tap
+any figure to see the entries behind it, which add up to it. Transfers, such as paying the card
+bill or saving, are neither spending nor income, and a month begins and ends in the casa's time zone. It
+changes by itself when an entry does, on every device, and nheww's answers give the same figures.
+On a computer the conversa and the Painel are side by side; on a phone "back" returns to the conversa
+where you left it. Without internet it shows the last figures seen and when they are from.
+
 | You do | nheww does |
 |---|---|
 | Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer. An amount in another currency is asked for in reais |
@@ -62,7 +72,7 @@ the original.
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | Say any of this in a voice note | The same as in writing |
 | "apaga o #42" | Says that it cannot exclude yet (see below) |
-| Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures |
+| Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures and points to the Painel |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |
 | "anota no #41 que foi presente da mãe" | Adds a note to the entry; notes are searchable later |
 | Write to each other about anything else: "busco às 17h", "o encanador cobra 200", "te devo 50" | Nothing. It stays out of it |
@@ -182,7 +192,7 @@ opens without internet. Open nheww's address on the phone, log in, and:
 The app says this too, until "Agora não"; afterwards it is under your name, at the top of the
 conversa. New versions arrive by themselves, and never while you are writing.
 
-What a device keeps (the last messages, and what was not sent) is removed when you log out of it,
+What a device keeps (the last messages, the last Painel, and what was not sent) is removed when you log out of it,
 when it is disconnected, and when your password is reset. If it is offline at that moment, it is
 removed when it next connects. If some messages were not sent yet, logging out says so first.
 
