@@ -877,9 +877,9 @@ class Store:
         if self.db.value("SELECT status FROM transactions WHERE id = ?1", tx_id) == "void":
             raise StoreError(
                 f"Entry #{tx_id} is deleted, so it cannot be corrected. Nothing was changed. Tell "
-                "the person that it is deleted and offer to restore it, in one ask_question with "
-                "this transaction_id. If they accept, call restore_transaction and then make the "
-                "correction again."
+                "the person so and offer to restore it, in one ask_question with this "
+                'transaction_id ("O lançamento #31 está excluído. Posso restaurar e já corrigir para '
+                'R$ 54,00?"). If they accept, call restore_transaction and then make the correction.'
             )
 
     async def update_transaction(

@@ -95,8 +95,8 @@ async def test_what_is_not_one_emoji_is_refused(casa, other):
 
 async def test_lancamentos_and_what_nheww_says_take_reactions_too(casa):
     ana, bruno = await casa.logged_in("Ana"), await casa.logged_in("Bruno")
-    casa.llm.queue(use(("record_transaction", LUNCH)), say("Criei a categoria Restaurantes."))
-    await write(ana, "paguei 45 no almoço no Sabor Mineiro, pix", "a")
+    casa.llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana."))
+    await write(ana, "@nheww paguei 45 no almoço no Sabor Mineiro, pix", "a")
     await casa.engine.idle()
     [_, said, line] = (await ana.get("/api/conversa")).json()["items"]
     assert line["entry"] and said["author"] is None
@@ -165,8 +165,8 @@ async def test_only_whoever_wrote_the_message_is_told(casa):
     assert hers.got[0]["place"] == place
     assert his.told == carlas.told == []
     # Nobody wrote what nheww said or the line of a lançamento.
-    casa.llm.queue(use(("record_transaction", LUNCH)), say("Criei a categoria Restaurantes."))
-    await write(ana, "paguei 45 no almoço no Sabor Mineiro, pix", "b")
+    casa.llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana."))
+    await write(ana, "@nheww paguei 45 no almoço no Sabor Mineiro, pix", "b")
     await told(casa)
     hers.got.clear()
     for item in (await ana.get("/api/conversa")).json()["items"][-2:]:
