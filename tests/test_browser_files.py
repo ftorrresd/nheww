@@ -369,7 +369,7 @@ async def test_a_refused_camera_is_explained_and_the_rest_works(casa, new_page):
     await enter(page)
     await page.get_by_role("button", name="Fotografar um comprovante").click()
     await expect(page.get_by_role("alert")).to_contain_text("Para permitir, clique no ícone ao lado do endereço")
-    await page.get_by_role("button", name="Fechar").click()
+    await page.get_by_role("button", name="Fechar", exact=True).click()
     await choose(page, file("a.jpg", receipt()))
     await expect(tray(page)).to_have_count(1)
 
