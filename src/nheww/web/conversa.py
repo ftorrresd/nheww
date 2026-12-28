@@ -53,9 +53,14 @@ from .wire import (
 # after a little more than two (web/src/chat.ts).
 BEAT = 15.0
 
-# Seconds. A message, a change to one and nheww's work are told at once. How far people have read
+# Seconds. A message, a change to one or to the ledger, and nheww's work are told at once. How far people have read
 # and who is writing change much more often, and wait until the feed's last event is this old.
 PACE = 1.0
+
+# Live feeds of one device; a new one takes the place of the oldest. A browser has 6 connections
+# for nheww, all its pages together, and each feed keeps one: this leaves it as many to send and
+# load with. And a phone that changes networks leaves a feed behind that looks open for minutes.
+DEVICE_FEEDS = 3
 
 PAGE = 50
 LARGEST_OPENING = 1000  # items, for whoever comes back to that many unread
@@ -68,6 +73,7 @@ class Feeds:
         self._identity, self._store = identity, store
         self._beat, self._pace = beat, pace
         self._ended = False
+        self._open: dict[int, list[object]] = {}  # by device, the oldest first
 
     def end(self) -> None:
         """nheww is stopping."""
@@ -76,11 +82,28 @@ class Feeds:
 
     async def follow(self, device: Device, after: int) -> AsyncIterator[str]:
         """What happens after a number, for as long as the device is logged in."""
+        mine, this = self._open.setdefault(device.id, []), object()
+        mine.append(this)
+        if len(mine) > DEVICE_FEEDS:
+            del mine[0]
+            self._store.news.tell()  # it looks, and ends
+        try:
+            async for news in self._news(device, after, lambda: not self._ended and this in mine):
+                yield news
+        finally:
+            if this in mine:
+                mine.remove(this)
+            if not mine and self._open.get(device.id) is mine:
+                del self._open[device.id]
+
+    async def _news(
+        self, device: Device, after: int, wanted: Callable[[], bool]
+    ) -> AsyncIterator[str]:
         after = min(after, await self._store.conversa_end())
         news, clock = self._store.news, asyncio.get_running_loop().time
         told: News | None = None
         told_at = 0.0
-        while not self._ended and await self._identity.connected(device):
+        while wanted() and await self._identity.connected(device):
             found = await self._store.conversa(after)
             after = found[-1]["changed"] if found else after
             now = News(
@@ -92,9 +115,12 @@ class Feeds:
                     if person != device.person.id
                 ],
                 reached=[PersonReach(**one) for one in await self._store.reached()],
+                ledger=self._store.db.ledger,
+                today=str(self._store.db.today()),
                 **await _shown(self._store, found),
             )
-            if told and not found and now.working == told.working:
+            urgent = (now.working, now.ledger, now.today)
+            if told and not found and urgent == (told.working, told.ledger, told.today):
                 same = (now.doing, now.reached) == (told.doing, told.reached)
                 wait = told_at + (self._beat if same else self._pace) - clock()
                 if wait > 0:

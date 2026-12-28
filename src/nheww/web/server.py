@@ -17,14 +17,19 @@ STOP_SECONDS = 5
 def listen(host: str, port: int) -> socket.socket:
     """Raises OSError when the port cannot be had."""
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
-    return socket.create_server((host, port), family=family, backlog=100)
+    listening = socket.create_server((host, port), family=family, backlog=100)
+    # Every connection takes this from here. Without it the end of an answer waits some 40 ms for
+    # the other side to acknowledge its beginning; asyncio leaves it out for a socket made elsewhere.
+    listening.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    return listening
 
 
 class WebServer:
     def __init__(self, app: Starlette) -> None:
         # Its own log says when it starts and stops, which nheww says already, and every
-        # request, which nobody needs to keep.
-        logging.getLogger("uvicorn").setLevel(logging.WARNING)
+        # request, which nobody needs to keep. It warns of every one that makes no sense, which is
+        # a way for strangers to fill the log.
+        logging.getLogger("uvicorn").setLevel(logging.ERROR)
         self._app = app
         self._server = _Server(
             uvicorn.Config(

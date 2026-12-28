@@ -38,6 +38,7 @@ from .models import (
     OutQuestion,
     User,
 )
+from .money import Figures, Money, Month, Part, Period
 from .pending import alike, conflict
 from .prompts import LEDGER_SCHEMA
 from .store import Store, StoreError
@@ -208,7 +209,7 @@ entry."""
 
 class FindTransactions(_Args):
     """Looks up entries (most recent first) to check or correct. For sums and reports \
-use query_ledger."""
+use get_figures or query_ledger."""
 
     text: str | None = Field(
         None, description="Part of the description, of the merchant's name or of the notes."
@@ -223,10 +224,37 @@ use query_ledger."""
     limit: int = Field(20, ge=1, le=50)
 
 
+def _period(value: Any) -> Any:
+    try:
+        return value if isinstance(value, Period) else Period.parse(str(value))
+    except ValueError as exc:
+        raise ValueError(
+            'a period looks like "2026-03", "2026", "week:2026-03-18", "2026-03-18" or '
+            '"2026-03-01..2026-03-15"'
+        ) from exc
+
+
+class GetFigures(_Args):
+    """What was spent, what came in and what is left in a period, with the spending by category, \
+by person and by payment method, and month by month when the period is of several whole months. \
+These are the figures the app itself shows, so an answer about any of them comes from here. Call \
+it once for each period to compare. Transfers and deleted entries are in none of them."""
+
+    period: Annotated[Period, BeforeValidator(_period), WithJsonSchema({"type": "string"})] = Field(
+        description='The month "2026-03", the year "2026", the week (Sunday to Saturday) with a '
+        'given day in it "week:2026-03-18", one day "2026-03-18", or from one day to another, '
+        'both included, "2026-03-01..2026-03-15".'
+    )
+    category: str | None = Field(None, description="Only this category, as it is listed.")
+    person: str | None = Field(None, description="Only what this person paid or received.")
+    method: Method | None = Field(None, description="Only this payment method.")
+
+
 class QueryLedger(_Args):
     __doc__ = (
-        "Runs ONE read-only SQL query (SELECT) on the ledger and returns up to 200 rows. Every "
-        "number in answers and reports comes from here.\n\n" + LEDGER_SCHEMA
+        "Runs ONE read-only SQL query (SELECT) on the ledger and returns up to 200 rows: for what "
+        "get_figures does not give, such as one counterparty, a word, the largest expenses, days "
+        "of the week or averages.\n\n" + LEDGER_SCHEMA
     )
 
     sql: str = Field(description="A single SELECT (or WITH ... SELECT) in SQLite SQL.")
@@ -359,7 +387,7 @@ class RunState:
     # what was done to it ("done"). They are shown under the reply, whatever the model writes:
     # nothing is written to the ledger without people being shown it.
     entries: dict[int, dict[str, Any]] = field(default_factory=dict)
-    # A lookup (find_transactions, query_ledger) returned something: the run may have an answer
+    # A lookup (find_transactions, get_figures, query_ledger) returned something: the run may have an answer
     # to give, whatever else it does.
     found: bool = False
     # The document this run works through a part of; None in an ordinary run.
@@ -421,6 +449,7 @@ _TOOLS: dict[str, type[_Args]] = {
     "restore_transaction": RestoreTransaction,
     "offer_exclusion": OfferExclusion,
     "find_transactions": FindTransactions,
+    "get_figures": GetFigures,
     "query_ledger": QueryLedger,
     "ask_question": AskQuestion,
     "discard_pending": DiscardPending,
@@ -471,6 +500,19 @@ REPEATED_IN_DOCUMENT = (
 )
 
 
+def _reais(cents: int) -> str:
+    """-50005 -> "-500.05"."""
+    return f"{'-' if cents < 0 else ''}{abs(cents) // 100}.{abs(cents) % 100:02d}"
+
+
+def _three(figures: Figures | Month) -> dict[str, str]:
+    return {
+        "income": _reais(figures.income),
+        "spending": _reais(figures.spending),
+        "left": _reais(figures.left),
+    }
+
+
 def describe_entry(tx: dict) -> str:
     """One entry in plain words (pt-BR): what, with whom, how much, how, in which category.
     The counterparty is named unless the description already does: "Almoço (Sabor Mineiro)",
@@ -498,6 +540,7 @@ class Toolbox:
         self.settings = settings
         self.run = run
         self.users = users
+        self.money = Money(store)
         self.calls = 0
 
     @property
@@ -857,6 +900,59 @@ class Toolbox:
         )
         self.run.found = self.run.found or bool(rows)
         return {"ok": True, "count": len(rows), "transactions": rows}
+
+    async def _get_figures(self, a: GetFigures) -> dict:
+        period, today = a.period, self.store.db.today()
+        only: dict[str, Any] = {}
+        if a.category:
+            category = await self.store.get_category(a.category)
+            if category is None:
+                known = ", ".join(c["name"] for c in await self.store.list_categories())
+                raise StoreError(f"There is no category {a.category!r}. The categories: {known}.")
+            only["category"] = category["id"]
+        if a.person:
+            only["person"] = self._person(a.person).id
+        if a.method:
+            only["method"] = a.method
+        figures = self.money.figures(period, **only)
+        self.run.found = self.run.found or figures.entries > 0
+
+        def shares(parts: list[Part]) -> list[list[str]]:
+            return [
+                [part.key if part.by == "method" else part.name or "(none)", _reais(part.spending)]
+                for part in parts
+            ]
+
+        state = period.state(today)
+        told = {
+            "first": str(period.first),
+            "last": str(period.last),
+            "state": state,
+            "entries": figures.entries,
+            **_three(figures),
+            "spending_by_category": shares(figures.categories),
+            "spending_by_person": shares(figures.people),
+            "spending_by_method": shares(figures.methods),
+        }
+        if state == "running":
+            told["note"] = (
+                f"This period is not over: today is {today}. Do not compare it with a whole one; "
+                "compare the same days of each."
+            )
+        whole = Period.month(period.first).first == period.first
+        whole = whole and Period.month(period.last).last == period.last
+        months = self.money.months(period.first, period.last, **only) if whole else []
+        if len(months) > 1:
+            told["by_month"] = [
+                {"month": month.period.text, **_three(month)}
+                for month in months
+                if month.period.state(today) != "coming" or month.income or month.spending
+            ]
+        if a.category or a.method:
+            # Nothing comes in through a category of expenses: this would only mislead.
+            for one in (told, *told.get("by_month", ())):
+                del one["left"]
+        return {"ok": True, **told}
 
     async def _query_ledger(self, a: QueryLedger) -> dict:
         result = await self.store.db.query_readonly(a.sql)

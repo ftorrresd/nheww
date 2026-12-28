@@ -27,7 +27,7 @@ async def test_categories_are_matched_ignoring_case_and_accents(store):
     assert first[2] is True and again[2] is False
     assert again[:2] == first[:2]  # same row, original spelling kept
     assert [c["name"] for c in await store.list_categories()] == ["Alimentação"]
-    assert await store.get_category("ALIMENTACAO") == {"name": "Alimentação", "entries": 0}
+    assert await store.get_category("ALIMENTACAO") == {"id": 1, "name": "Alimentação", "entries": 0}
     assert await store.get_category("Lazer") is None
 
 

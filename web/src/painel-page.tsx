@@ -1,0 +1,436 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Behind, MonthShown, Painel, PeriodShown, Share } from "./api-types";
+import { Line } from "./messages";
+import type { Panel } from "./painel";
+import { useFigures } from "./painel-line";
+import { dayName, fullMonth, periodName, shortMonth } from "./periods";
+import { backTo, parts, swap } from "./place";
+
+const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+
+interface PainelPageProps {
+  panel: Panel;
+  wide: boolean;
+  onEdit: (number: number) => void; // of a lançamento
+}
+
+/** The Painel, or the lançamentos behind one of its figures: the page of one address. On a computer
+ * (`wide`) it is beside the conversa, which keeps the focus and the title of the page. */
+export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
+  useFigures(panel);
+  const { of: here } = panel;
+  const page = useRef<HTMLDivElement>(null);
+  const listing = here !== "";
+  const { seen } = panel.figures;
+  const { chat } = panel;
+
+  // Back where the person was, once there is something to scroll.
+  const there = listing ? panel.listed !== null : seen !== null;
+  useLayoutEffect(() => {
+    if (there) page.current!.scrollTop = panel.scrolls.get(here) ?? 0;
+  }, [there]);
+  useEffect(() => {
+    if (!wide) document.title = "Painel · nheww";
+    const of = !listing && panel.opened;
+    if (of) panel.opened = null;
+    const figure = of && page.current!.querySelector<HTMLElement>(`[data-of="${of}"]`);
+    if (figure) figure.focus({ preventScroll: true });
+    else if (!wide || listing) page.current!.querySelector("h1")?.focus({ preventScroll: true });
+  }, []);
+
+  // What had the focus may go with a change, such as a lançamento that is now of another category.
+  const inside = page.current?.contains(document.activeElement);
+  useLayoutEffect(() => {
+    if (inside && !page.current!.contains(document.activeElement)) {
+      page.current!.querySelector("h1")?.focus({ preventScroll: true });
+    }
+  });
+
+  const back = listing ? `#/painel/${parts(here).period}` : "#";
+  return (
+    <div
+      class="painel"
+      ref={page}
+      role={wide ? "region" : "main"} // the same element, so that turning a tablet loses nothing
+      aria-label={wide ? "Painel" : undefined}
+      tabIndex={-1}
+      onScroll={() => {
+        // One can still come when the page is gone: it says nothing of where the person was.
+        if (page.current) panel.scrolls.set(here, page.current.scrollTop);
+      }}
+    >
+      {(listing || !wide) && (
+        <a class="back" href={back} onClick={(event) => backTo(event, back)}>
+          <svg aria-hidden="true" viewBox="0 0 18 18" width="18" height="18">
+            <path d="M11.5 3.5L6 9l5.5 5.5" />
+          </svg>
+          {listing ? "Painel" : "Conversa"}
+        </a>
+      )}
+      {listing ? <List panel={panel} onEdit={onEdit} /> : <Figures panel={panel} />}
+      {!chat.connected && chat.offline && there && (
+        <p class="note offline">Sem conexão. Valores de {moment.format(panel.at)}.</p>
+      )}
+    </div>
+  );
+}
+
+function Problem({ of }: { of: Panel["figures"] | Panel["list"] }) {
+  if (!of.problem) return null;
+  return (
+    <div class="trouble">
+      <p class="error" role="alert">
+        {of.problem.message}
+      </p>
+      <button type="button" onClick={of.retry}>
+        Tentar de novo
+      </button>
+    </div>
+  );
+}
+
+// --- the figures -----------------------------------------------------------------------------------
+
+function Figures({ panel }: { panel: Panel }) {
+  const { figures, chat } = panel;
+  const { seen } = figures;
+  if (!seen) {
+    return (
+      <>
+        <h1 tabIndex={-1}>Painel</h1>
+        {figures.problem ? <Problem of={figures} /> : <p class="note">Carregando…</p>}
+      </>
+    );
+  }
+  const { period, today } = seen;
+  const name = periodName(period, today);
+  const other = figures.answers !== figures.wanted; // the one asked for is on its way
+  return (
+    <>
+      <h1 tabIndex={-1} class={period.kind}>
+        {name}
+      </h1>
+      {/* Said when it changes, also by the other person. */}
+      <p class="hidden" aria-live="polite">
+        {name}: saiu R$ {seen.spending}, entrou R$ {seen.income}
+      </p>
+      {(chat.connected || other) && <Problem of={figures} />}
+      <Choice period={period} />
+      <div class={other ? "waiting" : ""} aria-busy={other && !figures.problem}>
+        <Months months={seen.months} period={period} />
+        {seen.entries ? <Summary seen={seen} /> : <Empty period={period} />}
+        <Shares title="Gastos por categoria" parts={seen.categories} period={period} />
+        <Shares title="Gastos por pessoa" parts={seen.people} period={period} />
+        <Shares title="Gastos por forma de pagamento" parts={seen.methods} period={period} />
+      </div>
+    </>
+  );
+}
+
+const goTo = (period: string) => swap(`#/painel/${period}`);
+const listOf = (period: PeriodShown, of: string) => `#/painel/${period.text}/${of}`;
+
+/** Which period: a month, a week, a year or two dates. */
+function Choice({ period }: { period: PeriodShown }) {
+  const { kind } = period;
+  const [dating, setDating] = useState(""); // the period that was open when "Datas" was chosen
+  const dates = dating === period.text || kind === "dates";
+  const kinds = [
+    ["month", "Mês"],
+    ["week", "Semana"],
+    ["year", "Ano"],
+  ] as const;
+  return (
+    <>
+      <div class="choice" role="group" aria-label="Período">
+        {kinds.map(([one, name]) => (
+          <button
+            type="button"
+            aria-pressed={!dates && kind === one}
+            onClick={() => (kind === one ? setDating("") : goTo(period[one]))}
+          >
+            {name}
+          </button>
+        ))}
+        <button type="button" aria-pressed={dates} onClick={() => setDating(period.text)}>
+          Datas
+        </button>
+      </div>
+      {dates && <Dates period={period} />}
+      {!dates && kind !== "month" && (
+        <div class="around">
+          <button type="button" onClick={() => goTo(period.earlier)}>
+            {kind === "week" ? "Semana anterior" : "Ano anterior"}
+          </button>
+          <button type="button" onClick={() => goTo(period.later)}>
+            {kind === "week" ? "Próxima semana" : "Próximo ano"}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Dates({ period }: { period: PeriodShown }) {
+  const { text, first, last } = period;
+  const [typed, setTyped] = useState({ text, first, last, error: "" });
+  // Another period came, perhaps from another button: it starts from its dates.
+  const now = typed.text === text ? typed : { text, first, last, error: "" };
+  const choose = (event: Event) => {
+    event.preventDefault();
+    let error = "";
+    if (!now.first || !now.last) error = "Escolha as duas datas.";
+    else if (now.last < now.first) error = "A segunda data vem antes da primeira.";
+    else goTo(now.first === now.last ? now.first : `${now.first}..${now.last}`);
+    setTyped({ ...now, error });
+  };
+  const limits = { type: "date", min: "1900-01-01", max: "2199-12-31" } as const;
+  return (
+    <form class="dates" noValidate onSubmit={choose}>
+      <label>
+        De
+        <input {...limits} value={now.first} onInput={(e) => setTyped({ ...now, first: e.currentTarget.value })} />
+      </label>
+      <label>
+        Até
+        <input {...limits} value={now.last} onInput={(e) => setTyped({ ...now, last: e.currentTarget.value })} />
+      </label>
+      <button class="main">Ver</button>
+      {now.error && (
+        <p class="error" role="alert">
+          {now.error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+const SPENT = { over: "gastos", running: "gastos até agora", coming: "já registrados" };
+
+/** What was spent each month, as columns: past ones filled, coming ones outlined. */
+function Months({ months, period }: { months: MonthShown[]; period: PeriodShown }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const [about, setAbout] = useState<string | null>(null); // the one being pointed at
+  const isIn = ({ month }: MonthShown) =>
+    period.kind !== "week" && period.first <= `${month}-01` && period.last >= `${month}-28`;
+  const one = months.findIndex(({ month }) => month === period.month);
+  const stop = one < 0 ? months.length - 1 : one; // of the Tab key; the arrows go on from it
+  useLayoutEffect(() => {
+    const box = strip.current!;
+    const column = box.children[stop] as HTMLElement;
+    box.scrollLeft = column.offsetLeft - (box.clientWidth - column.offsetWidth) / 2;
+  }, [period.text, months.length]);
+
+  const along = (event: KeyboardEvent) => {
+    const columns = [...strip.current!.children] as HTMLElement[];
+    const at = columns.indexOf(event.target as HTMLElement);
+    const next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: columns.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    columns[next]?.focus();
+  };
+  const pointed = months.find(({ month }) => month === about);
+  return (
+    <>
+      <p class="note caption" aria-hidden="true">
+        {pointed ? `${fullMonth(pointed.month)}: ${pointed.spending}` : "Gastos por mês"}
+      </p>
+      <div
+        class="months"
+        ref={strip}
+        role="group"
+        aria-label="Gastos por mês"
+        onKeyDown={along}
+        onPointerLeave={() => setAbout(null)}
+      >
+        {months.map((shown, n) => (
+          <button
+            type="button"
+            key={shown.month}
+            class={shown.state}
+            tabIndex={n === stop ? 0 : -1}
+            aria-pressed={isIn(shown)}
+            onClick={() => goTo(shown.month)}
+            onPointerEnter={() => setAbout(shown.month)}
+            onFocus={() => setAbout(shown.month)}
+            onBlur={() => setAbout(null)}
+          >
+            <span class="column">
+              {shown.size > 0 && <span style={{ height: `${shown.size / 10}%` }} />}
+            </span>
+            <span class="hidden">
+              {`${fullMonth(shown.month)}: R$ ${shown.spending} ${SPENT[shown.state]}`}
+            </span>
+            <span aria-hidden="true">{shortMonth(shown.month)}</span>
+            <span aria-hidden="true">{(n === 0 || shown.month.endsWith("-01")) && shown.month.slice(0, 4)}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+const WORDS = {
+  over: { income: "Entrou", spending: "Saiu", left: "Sobrou", short: "Faltou" },
+  running: {
+    income: "Entrou",
+    spending: "Saiu",
+    left: "Sobra até agora",
+    short: "Falta até agora",
+  },
+  coming: { income: "Entra", spending: "Sai", left: "Sobra", short: "Falta" },
+};
+
+/** An amount that is less than nothing is said in words, never only with a sign. */
+const positive = (amount: string) => amount.replace("-", "");
+
+function Summary({ seen: { period, today, income, spending, left } }: { seen: Painel }) {
+  const words = WORDS[period.state];
+  const rows = [
+    { of: "income", name: words.income, amount: income },
+    { of: "spending", name: words.spending, amount: spending },
+    { of: "left", name: left.startsWith("-") ? words.short : words.left, amount: positive(left) },
+  ];
+  return (
+    <>
+      {period.state === "running" && period.first !== period.last && (
+        <p class="note until">Até hoje, {dayName(today, today)}.</p>
+      )}
+      <ul class="summary">
+        {rows.map(({ of, name, amount }) => (
+          <li key={of} class={of}>
+            <a href={listOf(period, of)} data-of={of}>
+              <span>{name}</span>{" "}
+              <b>
+                <span class="hidden">R$ </span>
+                {amount}
+              </b>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+const HERE = { month: "neste mês", week: "nesta semana", year: "neste ano", dates: "nestas datas" };
+
+function Empty({ period: { kind, state } }: { period: PeriodShown }) {
+  return (
+    <div class="nothing">
+      <p>
+        <b>Nenhum lançamento {HERE[kind]}.</b>
+      </p>
+      <p class="note">
+        {state === "over"
+          ? "Faltou registrar algum? Escreva na conversa com o dia, como “dia 12 paguei 45 no mercado, no débito”."
+          : "Escreva na conversa o que gastou ou recebeu, como “mercado 120 no débito”, e aparece aqui."}
+      </p>
+    </div>
+  );
+}
+
+interface SharesProps {
+  title: string;
+  parts: Share[];
+  period: PeriodShown;
+}
+
+function Shares({ title, parts, period }: SharesProps) {
+  if (!parts.length) return null;
+  return (
+    <>
+      <h2>{title}</h2>
+      <ul class="shares" aria-label={title}>
+        {parts.map(({ of, name, amount, size }) => (
+          <li key={of}>
+            <a href={listOf(period, of)} data-of={of}>
+              <span>{name}</span>{" "}
+              <b>
+                <span class="hidden">R$ </span>
+                {amount}
+              </b>
+              <span class="bar" style={{ width: `${size / 10}%` }} />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// --- the lançamentos behind one ----------------------------------------------------------------------
+
+function List({ panel, onEdit }: Omit<PainelPageProps, "wide">) {
+  const seen = panel.listed;
+  const { list } = panel;
+  if (!seen) {
+    return (
+      <>
+        <h1 tabIndex={-1}>Lançamentos</h1>
+        {list.problem ? <Problem of={list} /> : <p class="note">Carregando…</p>}
+      </>
+    );
+  }
+  const { entries, count, amount, period, today } = seen;
+  const { name, note } = figureName(seen);
+  const lines = panel.lines(seen);
+  const days = [...new Set(lines.map((entry) => entry.date))].sort().reverse();
+  return (
+    <>
+      <h1 tabIndex={-1}>{name}</h1>
+      <p class="total">
+        <span class="hidden">R$ </span>
+        {positive(amount)}
+      </p>
+      <p class="note">
+        {periodName(period, today)}, {howMany(count, seen.name === null ? "lançamento" : "gasto")}
+        {note && `. ${note}`}
+      </p>
+      {panel.chat.connected && <Problem of={list} />}
+      <ul class="entries" aria-label="Lançamentos">
+        {days.flatMap((day) => [
+          <li key={day} class="day">
+            <span>{dayName(day, today)}</span>
+          </li>,
+          ...lines
+            .filter((entry) => entry.date === day)
+            .map((entry) => (
+              <Line
+                key={entry.number}
+                entry={entry}
+                onEdit={onEdit}
+                onOpen={(number) => panel.hold(number)}
+              />
+            )),
+        ])}
+      </ul>
+      {entries.length < count && (
+        <div class="more">
+          <p class="note">
+            Os {entries.length} mais recentes de {count.toLocaleString("pt-BR")}. O total é de todos.
+          </p>
+          <button type="button" onClick={() => panel.showMore()}>
+            Mostrar mais
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function howMany(count: number, what: string): string {
+  if (count === 0) return `nenhum ${what}`;
+  return `${count.toLocaleString("pt-BR")} ${what}${count === 1 ? "" : "s"}`;
+}
+
+function figureName({ of, name, amount, period }: Behind): { name: string; note?: string } {
+  const words = WORDS[period.state];
+  if (of === "income") return { name: words.income };
+  if (of === "spending") return { name: words.spending };
+  if (of === "left") {
+    const less = "O que entrou (+) menos o que saiu";
+    return { name: amount.startsWith("-") ? words.short : words.left, note: less };
+  }
+  return { name: name! };
+}

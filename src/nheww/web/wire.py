@@ -291,6 +291,75 @@ class News(Piece):
     working: bool  # nheww is working on somebody's message at this moment
     doing: list[PersonDoing]  # the others, at this moment
     reached: list[PersonReach]  # as in Opening
+    ledger: int  # higher after every change to the ledger, whether the conversa shows it or not
+    today: str  # "2026-12-01", in the casa
+
+
+State = Literal["over", "running", "coming"]
+
+
+class PeriodShown(Wire):
+    """The days that figures are of. The texts are what the Painel is asked for: its own, the
+    periods right before and after it, and the month, the week and the year to go to from it."""
+
+    text: str
+    kind: Literal["month", "week", "year", "dates"]
+    first: str  # "2026-12-01"
+    last: str
+    state: State
+    earlier: str
+    later: str
+    month: str
+    week: str
+    year: str
+
+
+class MonthShown(Wire):
+    month: str  # "2026-12"
+    spending: str  # "1.234,56"
+    size: int  # 1000 is the month with the most
+    state: State
+
+
+class Share(Wire):
+    """A part of the spending: a categoria, a person or a payment method."""
+
+    of: str  # what its lançamentos are asked for with
+    name: str
+    amount: str
+    size: int  # 1000 is the largest of its list
+    entries: int
+
+
+class Fresh(Wire):
+    """Figures are up to date while the feed says the same two."""
+
+    ledger: int
+    today: str  # in the casa
+
+
+class Painel(Fresh):
+    this_month: MonthShown  # for the line at the top of the conversa, whatever the period
+    months: list[MonthShown]
+    period: PeriodShown
+    income: str
+    spending: str
+    left: str  # "-500,05" when more went out than came in
+    entries: int
+    categories: list[Share]
+    people: list[Share]
+    methods: list[Share]
+
+
+class Behind(Fresh):
+    """The lançamentos behind a figure: the latest of them, and what all of them come to."""
+
+    period: PeriodShown
+    of: str
+    name: str | None  # of the categoria, the person or the method
+    amount: str
+    count: int
+    entries: list[Entry]
 
 
 class DevMode(Wire):
@@ -323,3 +392,9 @@ def answer(body: Wire, status: int = 200) -> Response:
 
 def problem(status: int, error: str, headers: dict[str, str] | None = None) -> Response:
     return JSONResponse({"error": error}, status, headers)
+
+
+def busy(seconds: float, status: int = 503) -> Response:
+    """There is no room for this request now, and nothing wrong with it."""
+    error = "Muitos pedidos ao mesmo tempo. Tente de novo em alguns segundos."
+    return problem(status, error, {"retry-after": f"{seconds:.0f}"})

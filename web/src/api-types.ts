@@ -7,6 +7,17 @@ export interface Around {
   before: number | null;
 }
 
+export interface Behind {
+  ledger: number;
+  today: string;
+  period: PeriodShown;
+  of: string;
+  name: string | null;
+  amount: string;
+  count: number;
+  entries: Array<Entry>;
+}
+
 export interface Changed {
   what: string;
   before: string | null;
@@ -83,6 +94,11 @@ export interface EntryDetail {
   history: Array<Happened>;
 }
 
+export interface Fresh {
+  ledger: number;
+  today: string;
+}
+
 export interface Happened {
   revision: number;
   done: "registrado" | "atualizado" | "excluído" | "restaurado";
@@ -115,6 +131,13 @@ export interface MethodName {
   name: string;
 }
 
+export interface MonthShown {
+  month: string;
+  spending: string;
+  size: number;
+  state: "over" | "running" | "coming";
+}
+
 export interface NewMessage {
   key: string;
   text: string;
@@ -139,6 +162,8 @@ export interface News {
   working: boolean;
   doing: Array<PersonDoing>;
   reached: Array<PersonReach>;
+  ledger: number;
+  today: string;
 }
 
 export interface Opening {
@@ -161,6 +186,21 @@ export interface Page {
   before: number | null;
 }
 
+export interface Painel {
+  ledger: number;
+  today: string;
+  this_month: MonthShown;
+  months: Array<MonthShown>;
+  period: PeriodShown;
+  income: string;
+  spending: string;
+  left: string;
+  entries: number;
+  categories: Array<Share>;
+  people: Array<Share>;
+  methods: Array<Share>;
+}
+
 export interface Pending {
   kind: "expense" | "income" | "transfer" | null;
   amount: string | null;
@@ -171,6 +211,19 @@ export interface Pending {
   date: string;
   person: string | null;
   discarded_by: string | null;
+}
+
+export interface PeriodShown {
+  text: string;
+  kind: "month" | "week" | "year" | "dates";
+  first: string;
+  last: string;
+  state: "over" | "running" | "coming";
+  earlier: string;
+  later: string;
+  month: string;
+  week: string;
+  year: string;
 }
 
 export interface Person {
@@ -213,6 +266,14 @@ export interface Reach {
 
 export interface Seen {
   revision: number;
+}
+
+export interface Share {
+  of: string;
+  name: string;
+  amount: string;
+  size: number;
+  entries: number;
 }
 
 export interface Tap {

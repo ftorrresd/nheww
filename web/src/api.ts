@@ -1,6 +1,7 @@
 // Everything the web app asks of the program. The shapes come from it (api-types.ts).
 import type {
   Around,
+  Behind,
   Choices,
   Devices,
   Discard,
@@ -16,6 +17,7 @@ import type {
   Opening,
   Outdated,
   Page,
+  Painel,
   Person,
   Problem,
   Reach,
@@ -111,6 +113,16 @@ export const discard = (sent: Discard) =>
 /** How far this device has the conversa, and has shown it. */
 export const reach = (sent: Reach) => ask("POST", "/api/conversa/reached", sent, soon());
 export const doing = (sent: Doing) => ask("POST", "/api/conversa/doing", sent, soon());
+
+/** The figures of a period (Period in money.py has how one is written); "" is this month. */
+export const painel = (period: string) =>
+  read<Painel>(ask("GET", `/api/painel${period && `?period=${period}`}`, undefined, soon()));
+/** The latest `size` lançamentos behind a figure, and what all of them come to. */
+export const behind = (period: string, of: string, size: number) =>
+  read<Behind>(
+    ask("GET", `/api/painel/entries?period=${period}&of=${of}&size=${size}`, undefined, soon()),
+  );
+
 export const choices = () => read<Choices>(ask("GET", "/api/choices", undefined, soon()));
 export const entryDetail = (number: number) =>
   read<EntryDetail>(ask("GET", `/api/entries/${number}`, undefined, soon()));

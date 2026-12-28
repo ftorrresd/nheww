@@ -8,7 +8,8 @@ money. It talks in Brazilian Portuguese.
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
 > is tested, and people can log in to the app, write to each other in the conversa and have nheww
-> record what they spend. Sending files, tapping answers and the figures are still to come.
+> record what they spend, tap an answer to its questions, and see where the money goes in the Painel.
+> Sending files is still to come.
 
 ```
 Bruno:  busca as crianças às 17h?
@@ -58,6 +59,17 @@ it. With the keyboard, Shift+Tab from the text field reaches the arrow of the la
 up and down keys the others. The message you reply to is quoted above yours; tap a quote to go to
 the original.
 
+**The Painel.** The line at the top of the conversa says what was spent this month, and opens the
+Painel: what came in, what went out and what is left, the spending of each month as columns, and by
+category, person and payment method. Tap a month to see it, or choose a week, a year or two dates. Tap
+any figure to see the entries behind it, which add up to it, and tap one of those to correct or
+exclude it. Transfers, such as paying the card
+bill or saving, are neither spending nor income; an entry that still
+waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone. It
+changes by itself when an entry does, on every device, and nheww's answers give the same figures.
+On a computer the conversa and the Painel are side by side; on a phone "back" returns to the conversa
+where you left it. Without internet it shows the last figures seen and when they are from.
+
 | You do | nheww does |
 |---|---|
 | Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer. An amount in another currency is asked for in reais |
@@ -68,7 +80,7 @@ the original.
 | Say any of this in a voice note | The same as in writing |
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
 | "apaga o almoço de ontem" | Shows it with an "Excluir" button. nheww excludes nothing itself: a person taps and confirms |
-| Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures |
+| Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures and points to the Painel |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |
 | "anota no #41 que foi presente da mãe" | Adds a note to the entry; notes are searchable later |
 | Write to each other about anything else: "busco às 17h", "o encanador cobra 200", "te devo 50" | Nothing. It stays out of it |
@@ -202,7 +214,7 @@ opens without internet. Open nheww's address on the phone, log in, and:
 The app says this too, until "Agora não"; afterwards it is under your name, at the top of the
 conversa. New versions arrive by themselves, and never while you are writing.
 
-What a device keeps (the last messages, and what was not sent) is removed when you log out of it,
+What a device keeps (the last messages, the last Painel, and what was not sent) is removed when you log out of it,
 when it is disconnected, and when your password is reset. If it is offline at that moment, it is
 removed when it next connects. If some messages were not sent yet, logging out says so first.
 
@@ -236,7 +248,12 @@ The tests need no keys, and each makes its own database:
 ```sh
 make test          # every test, over HTTP and in a real browser, which it downloads the first time
 make test-docker   # the same without the browser tests, inside Docker, which is all it needs
+make flood         # apart from the others: two people go on writing while strangers flood the production setup
 ```
+
+`make flood` makes its own server on this computer, in containers with no way out, and takes 2 to 3
+minutes, of which 40 seconds of flood. It needs [podman](https://podman.io), or a Docker your user
+can reach.
 
 How well nheww follows its instructions is tried apart from the tests, on the real model, with about
 sixty short invented conversas (`tests/examples/cases.py`), each with what should come of it. This
@@ -283,13 +300,16 @@ your password.
 
 After three wrong passwords in a row each attempt takes longer, and after ten that login is
 refused for 15 minutes, from anywhere; an address is refused after thirty. Devices already logged
-in are not affected.
+in are not affected. When many people try passwords at the same moment, a login may be told to try again
+in a few seconds.
 
 ## Deploy
 
 One small server (2 GB of memory is plenty) runs two containers: nheww, with its database in a
 Docker volume on the same machine, and [Caddy](https://caddyserver.com) in front of it, which gets
-the HTTPS certificate, renews it, and is all that the internet reaches.
+the HTTPS certificate, renews it, and is all that the internet reaches. It is made to go on working
+for whoever is logged in while strangers flood it; docs/SERVER.md says what to do if that is not
+enough.
 
 **[docs/SERVER.md](docs/SERVER.md) goes from an empty server to a working address**, one command
 at a time. It ends with three lines in `.env.prod` on your computer (`DEEPSEEK_API_KEY`,
@@ -435,7 +455,8 @@ and can be deleted.
 src/nheww/
   web/           the HTTP interface: guard.py (every request passes it), account.py (login,
                  password, devices), conversa.py (messages and the live feed), wire.py (what is
-                 sent and received), app.py, server.py
+                 sent and received), strangers.py (what requests without a login may take),
+                 app.py, server.py
   identity.py    logins, passwords, devices, limits on guessing
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
@@ -461,7 +482,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   worker/        the service worker: opens the app without internet
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
-                 connection to the server
+                 connection to the server; flood/ is `make flood`
 tests/           unit tests, database tests, a conversa that records, and a fake DeepSeek;
                  test_login.py is over HTTP, test_browser.py and test_installed.py in a browser
                  (phones.py)

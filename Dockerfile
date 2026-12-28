@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- web: the web app, built into static files. Nothing of Node reaches the other stages ------
-FROM node:26-slim AS web
+FROM docker.io/library/node:26-slim AS web
 WORKDIR /app/web
 COPY web/package.json web/package-lock.json web/.npmrc ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
@@ -10,7 +10,7 @@ COPY web ./
 RUN npm run check && npm run build -- /static
 
 # ---- base: locked dependencies + nheww installed into /app/.venv (no dev tools) -------------
-FROM python:3.12-slim AS base
+FROM docker.io/library/python:3.12-slim AS base
 COPY --from=ghcr.io/astral-sh/uv:0.10.11 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -37,7 +37,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 CMD ["sh", "-c", "ruff check src tests && pytest -q -m 'not browser'"]
 
 # ---- runtime: only Python and the virtualenv, as an unprivileged user ----------------------
-FROM python:3.12-slim AS runtime
+FROM docker.io/library/python:3.12-slim AS runtime
 LABEL nheww=runtime
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin nheww \
     && mkdir /data && chown 10001:10001 /data
@@ -59,7 +59,7 @@ ENTRYPOINT ["nheww"]
 CMD ["run"]
 
 # ---- proxy: Caddy with our Caddyfile, as an unprivileged user --------------------------------
-FROM caddy:2.11-alpine AS proxy
+FROM docker.io/library/caddy:2.11-alpine AS proxy
 LABEL nheww=proxy
 # The program may not carry a privilege of its own where none can be gained (no-new-privileges).
 # Docker lets anyone inside a container open ports 80 and 443.

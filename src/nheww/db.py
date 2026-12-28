@@ -57,6 +57,13 @@ log = logging.getLogger(__name__)
 BUSY_TIMEOUT_MS = 5000  # how long a write waits for another process holding the file
 
 
+# What a lançamento counts for, by its `kind`, in whichever unit {amount} is in: the rule behind every
+# figure, those of money.py and those the model works out with SQL. A transfer counts for nothing.
+COUNTS = "kind IN ('expense', 'income')"
+SPENT = "CASE kind WHEN 'expense' THEN {amount} ELSE 0 END"
+RECEIVED = "CASE kind WHEN 'income' THEN {amount} ELSE 0 END"
+
+
 def utc_text(moment: datetime) -> str:
     """An aware datetime as the text a TIMESTAMP column holds."""
     if moment.tzinfo is None:
@@ -196,6 +203,11 @@ class Database:
         self.timezone = timezone
         self.tz = ZoneInfo(timezone)
         self.clock = clock
+        # Higher after every change to the ledger, also across restarts, so that whoever shows
+        # figures knows whether they are the latest. `on_ledger` is called at each change, inside
+        # its transaction: look only after awaiting something.
+        self.ledger = time.time_ns() // 1000
+        self.on_ledger: list[Callable[[], None]] = []
         self._conn: sqlite3.Connection | None = None
         self._depth = 0  # transactions in progress, outermost first
         self._owner: asyncio.Task | None = None  # the task whose transaction is open
@@ -358,10 +370,40 @@ class Database:
                     self._migrate(migration)
         finally:
             self.conn.execute("PRAGMA foreign_keys = ON")
+        self._watch_ledger()
         names = [m.name for m in missing]
         if names:
             log.info("database upgraded from version %d: %s", version, ", ".join(names))
         return names
+
+    def _watch_ledger(self) -> None:
+        """SQLite itself tells of every change to a lançamento, or to a name it is shown with,
+        whichever part of the program makes it. The triggers belong to this connection only and
+        are not in the file: nheww is the one that writes to it."""
+        self.conn.create_function("ledger_changed", 0, self._ledger_changed)
+        tables = {row["name"] for row in self.rows("SELECT name FROM sqlite_master")}
+        for table, event in (
+            ("transactions", "INSERT"),
+            ("transactions", "UPDATE"),
+            ("transactions", "DELETE"),
+            ("categories", "UPDATE"),
+            ("counterparties", "UPDATE"),
+            ("users", "UPDATE OF name"),
+        ):
+            if table in tables:  # some tests have migrations of their own
+                self.conn.execute(
+                    f"CREATE TEMP TRIGGER IF NOT EXISTS watch_{table}_{event.split()[0]}"
+                    f" AFTER {event} ON main.{table} BEGIN SELECT ledger_changed(); END"
+                )
+
+    def _ledger_changed(self) -> None:
+        self.ledger += 1
+        for tell in self.on_ledger:
+            tell()
+
+    def today(self) -> date:
+        """The day it is in the household."""
+        return self.clock().astimezone(self.tz).date()
 
     def up_to_date(self) -> bool:
         """Is the schema the one of this version of nheww?"""
@@ -443,13 +485,16 @@ class Database:
         household = f"file:{quote(str(self.path.resolve()))}?mode=ro"
         conn = sqlite3.connect(":memory:", uri=True)
         try:
-            today = self.clock().astimezone(self.tz).date().isoformat()
+            today = self.today().isoformat()
             conn.create_function("today", 0, lambda: today)
             deadline = time.monotonic() + timeout_ms / 1000
             conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
             try:
                 conn.execute("ATTACH DATABASE ? AS household", (household,))
-                conn.execute("CREATE TABLE ledger AS SELECT * FROM household.ledger")
+                conn.execute(
+                    f"CREATE TABLE ledger AS SELECT *, {SPENT.format(amount='amount')} AS spent,"
+                    f" {RECEIVED.format(amount='amount')} AS received FROM household.ledger"
+                )
                 conn.execute("DETACH DATABASE household")
                 conn.execute("PRAGMA query_only = ON")
                 conn.set_authorizer(_ledger_only)

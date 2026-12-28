@@ -210,7 +210,9 @@ class Store:
         # otherwise two people reporting the same purchase together would both be saved. (The
         # check and the insert are separate calls from the tools, with the model in between.)
         self.recording = asyncio.Lock()
-        self.news = News(db.clock)  # of the conversa, at every number its sequence gives out
+        # Of the conversa, at every number its sequence gives out, and of the ledger.
+        self.news = News(db.clock)
+        db.on_ledger.append(self.news.tell)
 
     def _local(self, moment: datetime) -> str:
         """A moment as the household's wall clock: '2026-12-02 19:30:00'."""
@@ -327,7 +329,7 @@ class Store:
     async def get_category(self, name: str) -> dict | None:
         row = self.db.row(
             """
-            SELECT c.name, count(t.id) AS entries
+            SELECT c.id, c.name, count(t.id) AS entries
             FROM categories c LEFT JOIN transactions t ON t.category_id = c.id
             WHERE c.slug = ?1 GROUP BY c.id
             """,
@@ -532,6 +534,15 @@ class Store:
     def _transaction(self, tx_id: int) -> dict | None:
         row = self.db.row(_TX_SELECT + " WHERE t.id = ?1", tx_id)
         return self._tx(row) if row is not None else None
+
+    def entries(self, ids: Collection[int]) -> list[dict]:
+        """These entries, the latest day first, and of one day the last recorded."""
+        rows = self.db.rows(
+            _TX_SELECT
+            + f" WHERE t.id {_IN_LIST.format(n=1)} ORDER BY t.occurred_on DESC, t.id DESC",
+            json.dumps(list(ids)),
+        )
+        return [self._tx(r) for r in rows]
 
     def refuse_deleted(self, tx_id: int) -> None:
         """Raise StoreError if the entry is deleted. A deleted entry is not corrected: it would

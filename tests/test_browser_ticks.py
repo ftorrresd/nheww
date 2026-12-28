@@ -130,23 +130,29 @@ async def test_a_message_is_read_when_it_was_on_the_screen_and_not_before(casa, 
     await as_bruno(his)
     await said(casa, 1, "um")
     await until_far(casa, his, 1, 1, person=2)
-    # Somewhere else in the app, with the app in the background, further up in the conversa.
+    # Somewhere else in the app, under the Painel, with the app in the background, further up in the conversa.
     await his.get_by_role("link", name="Bruno, sua conta").click()
     await expect(his.get_by_role("heading", name="Sua conta")).to_be_visible()
     await said(casa, 1, "dois")
     await until_far(casa, his, 2, 1, person=2)
     await his.go_back()
     await until_far(casa, his, 2, 2, person=2)
+    await his.evaluate("location.hash = '#/painel'")
+    await expect(his.locator(".painel")).to_be_visible()
+    await said(casa, 1, "três")
+    await until_far(casa, his, 3, 2, person=2)
+    await his.go_back()
+    await until_far(casa, his, 3, 3, person=2)
     await show(his, "hidden")
-    await said(casa, 1, *many(3, 40))
-    await until_far(casa, his, 40, 2, person=2)
+    await said(casa, 1, *many(4, 40))
+    await until_far(casa, his, 40, 3, person=2)
     await show(his, "visible")
     await expect(his.locator(".unread")).to_be_in_viewport()
     for _ in range(250):
-        if (await far(casa, 2))[1] > 2:
+        if (await far(casa, 2))[1] > 3:
             break
         await his.wait_for_timeout(20)
-    assert 2 < (await far(casa, 2))[1] < 40  # what fits on the screen
+    assert 3 < (await far(casa, 2))[1] < 40  # what fits on the screen
     await his.locator("button.newest").click()
     await until_far(casa, his, 40, 40, person=2)
 

@@ -221,16 +221,19 @@ function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
 }
 
 interface LineProps {
-  message: Message;
+  message?: Pick<Message, "place" | "found">; // where it is in the conversa; the Painel has none
   entry: Entry;
-  filled: boolean; // it was pending until this moment
-  last: boolean;
-  onReply: (place: number) => void;
+  filled?: boolean; // it was pending until this moment
+  last?: boolean;
+  onReply?: (place: number) => void;
   onEdit: (number: number) => void;
+  onOpen?: (number: number) => void;
 }
 
 /** A lançamento: one line, which opens to show the rest of it. */
-function Line({ message: { place, found }, entry, filled, last, onReply, onEdit }: LineProps) {
+export function Line(props: LineProps) {
+  const { message, entry, filled = false, last = false, onReply, onEdit, onOpen } = props;
+  const { place, found } = message ?? {};
   const [open, setOpen] = useState(false);
   const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
   const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
@@ -240,11 +243,15 @@ function Line({ message: { place, found }, entry, filled, last, onReply, onEdit 
     method,
     excluded ? "excluído" : told,
   ];
+  const toggle = () => {
+    if (!open) onOpen?.(entry.number);
+    setOpen(!open);
+  };
   const state = `message entry${excluded ? " excluded" : ""}${found ? " found" : ""}${filled ? " filled" : ""}`;
   return (
     <li class={state} data-place={place} tabIndex={-1}>
       <div class="line">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" aria-expanded={open} onClick={toggle}>
           <span class="coin" role="img" aria-label={excluded ? "Excluído" : "Registrado"} />
           <span>
             <b>{counterparty}</b> <span class="meta">{meta.filter(Boolean).join(", ")}</span>
@@ -261,11 +268,13 @@ function Line({ message: { place, found }, entry, filled, last, onReply, onEdit 
           done === "a excluir" && <Exclusion entry={entry} />
         )}
       </div>
-      <Reply
-        to={`ao lançamento ${shorten(counterparty, 60)}, R$ ${amount}`}
-        last={last}
-        onReply={() => onReply(place!)}
-      />
+      {onReply && (
+        <Reply
+          to={`ao lançamento ${shorten(counterparty, 60)}, R$ ${amount}`}
+          last={last}
+          onReply={() => onReply(place!)}
+        />
+      )}
     </li>
   );
 }

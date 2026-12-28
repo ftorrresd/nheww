@@ -26,13 +26,14 @@ class Pause {
   private skip = false;
   private end = () => {};
 
-  async wait() {
+  /** `timed` false: until it is cut short. */
+  async wait(timed = true) {
     if (this.skip) {
       this.skip = false;
       return;
     }
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, this.next);
+      const timer = timed ? setTimeout(resolve, this.next) : undefined;
       this.end = () => {
         clearTimeout(timer);
         resolve();
@@ -109,6 +110,11 @@ export class Chat {
   readonly mineDoing = new Doing();
   /** How far each person has the conversa, on any of their devices. */
   reached: PersonReach[];
+  /** What the feed last said of the figures: they are up to date with these two (painel.ts). */
+  ledger = 0;
+  today = "";
+  /** On a phone the Painel lies over the conversa: what arrives is not being read. */
+  covered = false;
 
   private readonly known = new Map<number, Item>();
   private latest: Item[] = []; // the newest messages, also while `items` are older ones
@@ -242,7 +248,9 @@ export class Chat {
       this.working = false;
       this.doing = [];
       this.changed();
-      await this.listening.wait();
+      // A device has few feeds (DEVICE_FEEDS in web/conversa.py), and the oldest gives way. A page
+      // nobody looks at does not take its place back until someone does (`back`, above).
+      await this.listening.wait(document.visibilityState === "visible");
     }
   }
 
@@ -277,8 +285,10 @@ export class Chat {
 
   private take(news: News, missed: boolean) {
     this.at = news.at;
-    const seen = this.working;
+    const { working, ledger, today } = this;
     this.working = news.working;
+    this.ledger = news.ledger;
+    this.today = news.today;
     const others = [this.doing, this.reached];
     this.doing = news.doing;
     this.hear(news.reached);
@@ -286,8 +296,12 @@ export class Chat {
     this.telling.heard(mine);
     if (mine.read > (this.lastRead ?? 0)) this.setRead(mine.read); // on another device
     if (!news.items.length) {
-      const same = JSON.stringify(others) === JSON.stringify([this.doing, this.reached]);
-      if (seen !== this.working || !same) this.changed();
+      const same =
+        working === news.working &&
+        ledger === news.ledger &&
+        today === news.today &&
+        JSON.stringify(others) === JSON.stringify([this.doing, this.reached]);
+      if (!same) this.changed();
       this.telling.look(); // what could not be told before
       return;
     }
@@ -476,6 +490,11 @@ export class Chat {
   }
 
   // --- reading -------------------------------------------------------------------------------
+
+  /** Nobody is looking at the messages. */
+  get hidden(): boolean {
+    return document.hidden || this.covered;
+  }
 
   /** The messages of others that were not on the screen yet. */
   get unread(): number {

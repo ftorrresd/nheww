@@ -21,7 +21,7 @@ export function useScroll(chat: Chat) {
   /** Take note of where the person is. Hidden, the page stays where they left it. */
   const note = useCallback(() => {
     const box = list.current;
-    if (!box || document.hidden) return;
+    if (!box || chat.hidden) return;
     const bottom = box.scrollTop + box.clientHeight;
     const left = box.scrollHeight - bottom;
     const end = left < AT_THE_END && !chat.inPast;
@@ -77,7 +77,7 @@ export function useScroll(chat: Chat) {
   const stay = useCallback(() => {
     // The person just came back: the next render goes to what they missed. Following it to the end
     // first would take all of it for read.
-    if (!list.current || document.hidden || opening.current !== chat.openings) return;
+    if (!list.current || chat.hidden || opening.current !== chat.openings) return;
     const { end, row, top } = at.current;
     if (end) bottom();
     else if (row?.isConnected) go(row.offsetTop - top);
@@ -95,7 +95,7 @@ export function useScroll(chat: Chat) {
 
   // After every render, before it is painted.
   useLayoutEffect(() => {
-    if (document.hidden) return;
+    if (chat.hidden) return;
     const opened = opening.current !== chat.openings;
     opening.current = chat.openings;
     const wanted = chat.goal !== goal.current && chat.goal;

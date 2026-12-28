@@ -1,5 +1,5 @@
-// What this device keeps of the casa between visits: the last messages, the ones that were not sent
-// yet, the one being written, and how far the person has read. All of it is in one database of the
+// What this device keeps of the casa between visits: the last messages, the last Painel, the messages
+// that were not sent yet, the one being written, and how far the person has read. All of it is in one database of the
 // browser (IndexedDB), belongs to one login, and goes with it: `forget`. A browser may refuse to
 // keep anything; then it lasts as long as the page.
 //
@@ -7,7 +7,7 @@
 // - Pictures, documents and audio that wait to be sent (#12, #13) go in `Waiting`, with their message.
 // - The copies of the casa's records (#18) get a store of their own in STORES, with VERSION one higher.
 // Nothing else is needed for them to go when the person logs out: `forget` empties every store.
-import type { Person, PersonReach, Piece } from "./api-types";
+import type { Painel, Person, PersonReach, Piece } from "./api-types";
 
 export interface Waiting {
   key: string;
@@ -29,6 +29,15 @@ export interface Last extends Piece {
   people: Person[];
 }
 
+/** The last figures that were seen. An app of another version may not know what to do with them:
+ * PAINEL goes up whenever something in `Painel` (wire.py) is no longer what it was, or is new. */
+export interface KeptPainel {
+  period: string; // as it was asked for
+  at: number; // when, by this device's clock
+  answer: Painel;
+}
+const PAINEL = 1;
+
 /** Whose all of this is. `login` is another one each time somebody logs in. */
 interface Owner {
   person: Person;
@@ -39,7 +48,7 @@ interface Owner {
 // a later one left (`open`).
 const VERSION = 2;
 const STORES: Record<string, IDBObjectStoreParameters> = {
-  kept: {}, // "owner", "last", "draft", "reply", "read", "reached" and "installRefused"
+  kept: {}, // "owner", "last", "painel", "draft", "reply", "read", "reached" and "installRefused"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
   taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
 };
@@ -163,6 +172,7 @@ export class Kept {
   last: Last | null = null;
   /** How far everyone had the conversa when the device was last connected. */
   reached: PersonReach[] = [];
+  painel: KeptPainel | null = null;
   private noInstall = false;
   private answered: number | null = null;
   private text = "";
@@ -215,6 +225,9 @@ export class Kept {
       asked.onsuccess = () => asked.result !== undefined && then(asked.result as never);
     };
     get("last", (last) => (this.last = last));
+    get("painel", ({ version, ...painel }: KeptPainel & { version: number }) => {
+      if (version === PAINEL) this.painel = painel;
+    });
     get("draft", (draft) => (this.text = draft));
     get("reply", (reply) => (this.answered = reply));
     get("read", (read) => (this.place = read));
@@ -263,6 +276,10 @@ export class Kept {
 
   keepReached(reached: PersonReach[]) {
     this.put("reached", reached);
+  }
+
+  keepPainel(painel: KeptPainel) {
+    this.put("painel", { ...painel, version: PAINEL });
   }
 
   get draft(): string {

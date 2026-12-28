@@ -13,10 +13,13 @@ import asyncio
 import hashlib
 import hmac
 import ipaddress
+import os
 import secrets
+import sys
 import unicodedata
 from base64 import b64decode, b64encode
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import NamedTuple
@@ -33,6 +36,11 @@ USED_EVERY = timedelta(hours=1)
 # setting for this much memory). The server has 2 GB, so passwords are checked one at a time.
 WORK = 2**15
 _BLOCK, _LANES = 8, 3
+# How many logins may wait for that: a second or two in all, which is as long as a person waits
+# before pressing again. Whoever comes after them is refused at once, so guesses from any number of
+# addresses take one check at a time and nothing more.
+LINE = 5
+AGAIN_AFTER = timedelta(seconds=5)
 
 
 class WrongPassword(Exception):
@@ -47,6 +55,10 @@ class TooManyAttempts(Exception):
     def __init__(self, wait: timedelta) -> None:
         super().__init__(f"refused for {wait}")
         self.wait = wait
+
+
+class Busy(Exception):
+    """There is no room now, whoever is asking: try again in AGAIN_AFTER."""
 
 
 class NewLogin(NamedTuple):
@@ -113,16 +125,22 @@ class Attempts:
             del self._wrong[next(iter(self._wrong))]
         return pause
 
+    def not_made(self, keys: Collection[str]) -> None:
+        """An attempt that was counted, and whose password nobody looked at."""
+        for key in keys:
+            count, last = self._wrong.get(key, (0, self._now()))
+            if count:
+                self._wrong[key] = (count - 1, last)
+
     def right(self, own: str, shared: str | None = None) -> None:
         """The password was right: its own key starts again. On a key others share only this
         attempt is taken back, or one good login would excuse the guesses at another."""
         self._wrong.pop(own, None)
-        if shared is not None and shared in self._wrong:
-            count, last = self._wrong[shared]
-            self._wrong[shared] = (max(0, count - 1), last)
+        if shared is not None:
+            self.not_made([shared])
 
 
-def _network(address: str) -> str:
+def network(address: str) -> str:
     """What counts as one address: an IPv6 customer has at least a whole /64 to choose from."""
     try:
         ip = ipaddress.ip_address(address)
@@ -158,6 +176,13 @@ def _matches(password: str, stored: str) -> bool:
     return hmac.compare_digest(found, b64decode(key))
 
 
+def _give_way() -> None:
+    """The thread that checks passwords runs when the rest of nheww has nothing to do: otherwise
+    guesses would slow down everything else. (Only Linux has a priority for each thread.)"""
+    if sys.platform == "linux":
+        os.nice(15)
+
+
 def _token_hash(token: str) -> str:
     """A token is 256 random bits, so there is nothing to guess and a fast hash is enough."""
     return hashlib.sha256(token.encode()).hexdigest()
@@ -179,7 +204,8 @@ class Identity:
         self.store = store
         self._now, self._wait, self._work = store.db.clock, wait, work
         self._attempts = Attempts(self._now)
-        self._hashing = asyncio.Semaphore(1)  # see WORK
+        self._hashing = ThreadPoolExecutor(1, "passwords", _give_way)  # one at a time: see WORK
+        self._in_line = 0  # logins that are being checked, or wait for it
         self._nobody = _hash(secrets.token_hex(), work)  # checked when the login does not exist
 
     async def set_login(self, name: str, password: str) -> NewLogin:
@@ -200,18 +226,27 @@ class Identity:
         self, name: str, password: str, *, address: str, device: str, replacing: str | None = None
     ) -> tuple[Device, str]:
         """-> the new device and its token, which is not kept anywhere else. `replacing` is the
-        token the browser had until now. Raises WrongPassword and TooManyAttempts."""
+        token the browser had until now. Raises WrongPassword, TooManyAttempts and Busy."""
         own = f"login {name_key(name)}"
-        network = f"address {_network(address)}"
-        await self._wait_turn({own: PER_LOGIN, network: PER_ADDRESS})
-        person, stored = await self.store.login(name) or (None, None)
-        right = await self._check(password, stored or self._nobody)
+        shared = f"address {network(address)}"
+        if self._in_line > LINE:
+            raise Busy  # before it is counted, so that it costs nothing on either side
+        await self._wait_turn({own: PER_LOGIN, shared: PER_ADDRESS})
+        if self._in_line > LINE:  # by now
+            self._attempts.not_made([own, shared])
+            raise Busy
+        self._in_line += 1
+        try:
+            person, stored = await self.store.login(name) or (None, None)
+            right = await self._check(password, stored or self._nobody)
+        finally:
+            self._in_line -= 1
         if person is None or stored is None or not right:
             raise WrongPassword
         # Checking took a while: a password that was reset meanwhile lets nobody in.
         if await self.store.login(name) != (person, stored):
             raise WrongPassword
-        self._attempts.right(own, network)
+        self._attempts.right(own, shared)
         now, token = self._now(), secrets.token_urlsafe(32)
         await self.store.remove_devices_unused_since(self._oldest())
         if replacing and (old := await self.store.device(_token_hash(replacing))):
@@ -266,13 +301,14 @@ class Identity:
             await self._wait(pause)
 
     async def _check(self, password: str, stored: str) -> bool:
-        async with self._hashing:
-            return await asyncio.to_thread(_matches, password, stored)
+        return await self._in_turn(_matches, password, stored)
 
     async def _new_hash(self, password: str) -> str:
         _require_usable(password)
-        async with self._hashing:
-            return await asyncio.to_thread(_hash, password, self._work)
+        return await self._in_turn(_hash, password, self._work)
+
+    async def _in_turn[RESULT](self, work: Callable[..., RESULT], *args: object) -> RESULT:
+        return await asyncio.get_running_loop().run_in_executor(self._hashing, work, *args)
 
 
 def _require_usable(password: str) -> None:
