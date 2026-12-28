@@ -281,6 +281,7 @@ async def test_without_internet_it_waits_like_any_other_message(casa, new_page):
     await stored(page)
     await casa.start()
     page = await opened_again(page)
+    await expect(bubbles(page)).to_have_text(["Pix de 50"])
     await expect(page.locator("progress, .time [aria-label='Esperando para enviar']")).to_have_count(0, timeout=15_000)
     assert await texts_sent(casa) == ["Pix de 50"]
 
