@@ -32,6 +32,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 | Agent runtime | A loop inside the program | The model picks tools; the program runs them. Nothing else to host. |
 | Database | SQLite, one file in a Docker volume | In nheww's own process: no network between the program and its data, nothing to run or pay for. A household's ledger is small and has one writer. See "The database" in section 3. |
 | Hosting | One small VPS, Docker Compose | Cheapest thing that stays up; deploy is one command over SSH. |
+| HTTPS | Caddy, in a container of its own | It gets and renews the certificate by itself, sends HTTP to HTTPS, and passes a live feed on as it comes. Its configuration is ten lines. |
 | State in the container | None outside the volume | Any restart or redeploy loses nothing: the queue, the threads and a credit hold are all rows in the database file, which lives in a volume. Files people send have no place yet: keeping them on the server is #12 and #13. |
 
 The engine knows nothing of how a message arrives or is shown. It is given `Inbound` events, it
@@ -1026,8 +1027,26 @@ password everybody knows, so it must never face anyone else:
 - The page is told by a line that the program writes into it (`DevMode` in `wire.py`), so that
   outside dev mode there is no address to ask and nothing to find.
 
-**The way in.** The production compose file publishes no ports yet; HTTPS in front of the program
-is #16.
+**The way in.** The internet reaches ports 80 and 443 of Caddy, and nothing of nheww directly.
+Caddy tells nheww who the client is, dropping what the client says of itself, and nheww takes the
+word only of the small network the two share. That network has IPv6 of its own: without it Docker
+passes IPv6 connections on as if they were its own, and everyone's wrong passwords would be counted
+together. HTTP/3 is off, because it would need one more open port.
+
+**The server** lets in SSH, by key only, and those two ports. Its firewall (`server/nftables.conf`)
+has a chain for what goes to containers, because a port that Docker publishes never passes the chain
+for the server itself: without it, whatever a compose file publishes by mistake would be open.
+
+Nobody logs in as root. The user `nheww` deploys, with a key, and has no password and no `sudo`; what
+needs root is done with `su -` and root's password. This keeps root off the network, and **does not
+contain a stolen key**: `nheww` is in the group `docker`, and whoever is can start a container that
+has the whole disk, and so become root on that server. Rootless Docker would keep them from root. It
+was not taken, because the key would still open everything of worth there (the database, the
+backups, the DeepSeek key), and it asks for more to set up and keep right: permission for ports 80
+and 443, other firewall rules, and the client's address, which limits wrong passwords. That last one
+reaches the containers only since RootlessKit 3.0 and with Docker's userland proxy off
+([Docker's documentation](https://docs.docker.com/engine/security/rootless/troubleshoot/)); whether
+it does over IPv6 was not tried.
 
 **What the model can do** is limited to the 10 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
@@ -1072,13 +1091,13 @@ until confirmed, and the same file sent twice is flagged.
 **Cost guard.** `NHEWW_DAILY_RUN_LIMIT` and the per-run step limit bound what a loop or a flood
 of messages can spend.
 
-**The container** runs as an unprivileged user with a read-only filesystem, no Linux
-capabilities, `no-new-privileges`, and memory and process limits. The one place it writes to
-disk is the volume with the database and its backups.
+**The containers**, nheww's and Caddy's, run as unprivileged users with a read-only filesystem, no
+Linux capabilities, `no-new-privileges`, and memory and process limits. Each writes to disk in one
+place, its volume: the database and its backups, and the certificates.
 
 **Secrets** live in `.env.prod` on your laptop and reach the server only as container
 environment. Anyone with Docker access on the server can read them there, so the server's SSH
-access is the thing to protect: keys only, no password login.
+access is the thing to protect: keys only, no password login, and not as root.
 
 **Logs** carry one line per run (thread number, steps, token counts) and one per routing
 decision, not what was said. An error traceback can still include a fragment of the data it
@@ -1101,17 +1120,29 @@ check are DeepSeek-specific).
   go into the Python package.
 - **Local first.** `make dev` runs nheww on a developer's computer without Docker (section 4, "Dev
   mode"); the test suite needs no keys and no services: every test makes its own database file.
-- **Deploy** is `make deploy SERVER=user@host`: Docker Compose on your laptop drives the
-  server's Docker over SSH, builds the image there, and replaces the container. No registry,
-  no CI, no git checkout on the server. The database lives in the volume `nheww-prod_data`,
-  which a redeploy keeps; on an empty volume the first start creates it.
+- **Deploy** is `make deploy`: Docker Compose on your laptop drives the server's Docker over SSH
+  (one connection, `scripts/one-ssh`), builds the images there with the latest base images, replaces
+  the containers that changed, and fails unless nheww turns healthy. No registry, no CI, no git
+  checkout on the server. The volumes `nheww-prod_data` (on an empty one the first start creates the
+  database) and `nheww-prod_certificates` stay; Let's Encrypt issues 5 certificates a week for a name.
+- **Memory**, measured on 28 December 2026 with Docker 29 on a Debian 13 stand-in limited to 2 cores
+  and 2 GB without swap: the whole system peaked at 411 MiB in a first deployment, caches not
+  counted. Running, nheww takes 58 MiB and Caddy 14.
 - **Stopping** is graceful: on `docker stop` a message being processed gets 15 seconds to
   finish, and an open request 5. If one is cut off anyway, its event is still in the queue and is worked on again at
   the next start; that run sees the entries the interrupted one already made in its thread,
   and the duplicate check stands behind it.
-- **Health.** nheww touches a heartbeat file every 30 seconds; Docker marks the container
-  unhealthy if it goes stale, and `restart: unless-stopped` brings it back after a crash or a
-  reboot. `make prod-status` shows both.
+- **Health** (`health.py`). Every 15 seconds nheww writes in a file which of its parts have
+  stopped. The queue has when something is in it, it is not held for lack of credits, and for 10
+  minutes no event was taken or finished and no call to the model ended (a failing call gives up
+  after about 6). The scheduler has when it ended, slept a minute past its time, or has been at one
+  thing for those 10 minutes. Docker runs a check every 30 seconds that reads the file, takes an old
+  one for a hanging program, and asks the HTTP interface for the page.
+- **Coming back.** Docker restarts a program that ends, but only marks one that is unhealthy. So in
+  production the check itself ends nheww: at the third failure in a row it asks it to stop, at
+  the fourth it kills it. Measured: 90 to 130 seconds from the fault to a new start, plus the 10
+  minutes for a queue that hangs. The policy is `restart: always`: with `unless-stopped`, a reboot
+  just after a crash of Docker left both containers down.
 - **Rollback** is deploying the previous version of the code. If the newer one had upgraded the
   database, the previous one refuses it, and the copy taken before the upgrade has to be put
   back as well (see "Migrations" in section 3), without what was recorded since.
@@ -1159,7 +1190,7 @@ first in it, which is what DeepSeek's automatic cache can keep (best effort; not
 people who write 200 messages a day to each other cost under US$1 a month with it, and nothing else.
 At 30 messages a day that are for nheww its runs are about US$3 a month before DeepSeek's automatic discount
 for repeated prompt prefixes, which applies to most of the fixed part. The database costs nothing: it is a file on the
-server's disk, 14 MB for 15 years of a household. A 1 GB VPS is US$0–5 a month depending on
+server's disk, 14 MB for 15 years of a household. A small VPS is US$0–5 a month depending on
 provider.
 
 The live check of this design agrees with the estimate: five messages (an expense with a
@@ -1476,7 +1507,8 @@ Not verified:
   include DeepSeek puts Whisper large-v3-turbo at 6.7% word error rate. Try a dozen of your
   own voice notes once there is a way to send them; what was heard is kept in
   `attachments.extracted`.
-- A deploy to a real server over SSH.
+- A deploy to the real server, with a certificate of Let's Encrypt. Everything else about
+  deploying was tried on stand-ins with Debian 13 and Ubuntu 24.04.
 - The app in Safari itself, on a real phone, and with a real screen reader.
 
 ## 8. Known limits and next steps

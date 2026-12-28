@@ -1,0 +1,8 @@
+#!/bin/sh
+# ssh as Docker finds it during the production commands of the Makefile. Docker opens many
+# connections to the server; here they are all one, so a passphrase is asked for once. It stays
+# open for a minute after its last use.
+here=$(dirname "$0")
+PATH=${PATH#"$here":}
+exec ssh -o ControlMaster=auto -o ControlPersist=60 -o 'ControlPath=~/.ssh/nheww-%C' \
+    -o ServerAliveInterval=15 "$@"

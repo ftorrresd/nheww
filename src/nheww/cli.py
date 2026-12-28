@@ -11,11 +11,10 @@ import signal
 import sys
 from contextlib import suppress
 from datetime import datetime
-from pathlib import Path
 
 from pydantic import ValidationError
 
-from . import dev
+from . import dev, health
 from .config import Settings
 from .db import Database, InUse, MigrationFailed, SchemaMismatch, backup_now
 from .identity import Identity, UnusablePassword
@@ -23,7 +22,6 @@ from .store import Store, StoreError
 
 log = logging.getLogger("nheww")
 
-HEARTBEAT = Path("/tmp/nheww.alive")  # noqa: S108 - read by the container healthcheck
 STOP_GRACE = 15.0  # seconds that work in progress has to finish; compose kills after 20
 
 
@@ -34,12 +32,6 @@ def _require(settings: Settings, *fields: str) -> None:
     ]
     if missing:
         sys.exit(f"Missing configuration: {', '.join(missing)}. See .env.example.")
-
-
-async def _heartbeat() -> None:
-    while True:
-        HEARTBEAT.touch()
-        await asyncio.sleep(30)
 
 
 async def _stop(tasks: list[asyncio.Task]) -> None:
@@ -159,9 +151,16 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         await dev.let_in(identity)
         told = DevMode(logins=list(dev.PEOPLE), password=dev.PASSWORD, assistant=llm is not None)
     engine = Engine(settings, store, llm, StoredConversa(store), NoFiles())
+    scheduler = Scheduler(settings, store, engine)
+
+    async def scheduler_stopped() -> bool:
+        return scheduler.stopped()
+
+    port = listening.getsockname()[1]
+    parts = {"the queue": engine.stopped, "the scheduler": scheduler_stopped}
     background = [
-        asyncio.create_task(_heartbeat()),
-        asyncio.create_task(Scheduler(settings, store, engine).run()),
+        asyncio.create_task(health.beat(port, parts)),
+        asyncio.create_task(scheduler.run()),
     ]
     queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop
     app = create_app(
@@ -170,7 +169,6 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     web = WebServer(app)
     serving = asyncio.create_task(web.serve(listening))
     serving.add_done_callback(lambda _: stop.set())  # without it nobody can reach nheww
-    port = listening.getsockname()[1]
     if dev_mode:
         print(dev.welcome(settings, port), flush=True)
     else:
