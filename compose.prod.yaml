@@ -11,6 +11,7 @@
 #   nheww-prod_data           /data/nheww.db, the database. nheww copies it every day at 03:00
 #                             into /data/backups, 30 days kept; `make backup-pull` brings those
 #                             copies to your computer.
+#                             /data/files, the pictures and PDFs people sent: in no copy until #17.
 #   nheww-prod_certificates   the certificates. Let's Encrypt gives an address only 5 a week.
 
 name: nheww-prod

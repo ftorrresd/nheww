@@ -425,6 +425,12 @@ in one line what it shows.
 
 Household members, to recognise names on the receipt: {members}."""
 
+# Added when a picture is cut (apart.pieces).
+VISION_PIECES = """
+
+The receipt comes as {count} images: one picture cut from top to bottom, in this order. Read them \
+as one receipt. Each begins with the end of the one before it, so what stands in both is there once."""
+
 _WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 MAX_ENTRIES = 30  # of one conversation, shown to the model

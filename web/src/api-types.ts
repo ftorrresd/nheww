@@ -35,6 +35,17 @@ export interface Entry {
   person: string | null;
   excluded: boolean;
   done: "registrado" | "alterado" | "restaurado";
+  receipt: File | null;
+}
+
+export interface File {
+  id: number;
+  kind: "image" | "pdf";
+  name: string | null;
+  size: number | null;
+  width: number | null;
+  height: number | null;
+  kept: boolean;
 }
 
 export interface Item {
@@ -44,6 +55,7 @@ export interface Item {
   key: string | null;
   text: string;
   entry: Entry | null;
+  files: Array<File>;
   quote: number | null;
   sent_at: string;
 }
@@ -57,6 +69,7 @@ export interface NewMessage {
   key: string;
   text: string;
   reply_to?: number | null;
+  files?: Array<SentFile>;
 }
 
 export interface NewPassword {
@@ -103,4 +116,14 @@ export interface Piece {
 
 export interface Problem {
   error: string;
+}
+
+export interface SentFile {
+  file: string;
+  name?: string | null;
+  original?: string | null;
+}
+
+export interface Uploaded {
+  file: string;
 }

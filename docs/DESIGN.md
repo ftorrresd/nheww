@@ -16,7 +16,8 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
                                 │ scheduler.py  expiry, credits, backup          │
                                 │      │                                         │
                                 │ /data/nheww.db  SQLite: all state, the conversa│
-                                │      and the queue too (a volume), and backups/│
+                                │      and the queue too (a volume), backups/ and│
+                                │      files/, the pictures and PDFs people sent │
                                 └────────────────────────────────────────────────┘
 ```
 
@@ -33,13 +34,13 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 | Database | SQLite, one file in a Docker volume | In nheww's own process: no network between the program and its data, nothing to run or pay for. A household's ledger is small and has one writer. See "The database" in section 3. |
 | Hosting | One small VPS, Docker Compose | Cheapest thing that stays up; deploy is one command over SSH. |
 | HTTPS | Caddy, in a container of its own | It gets and renews the certificate by itself, sends HTTP to HTTPS, and passes a live feed on as it comes. Its configuration is ten lines. |
-| State in the container | None outside the volume | Any restart or redeploy loses nothing: the queue, the threads and a credit hold are all rows in the database file, which lives in a volume. Files people send have no place yet: keeping them on the server is #12 and #13. |
+| State in the container | None outside the volume | Any restart or redeploy loses nothing: the queue, the threads and a credit hold are all rows in the database file, which lives in a volume. Files people send are in the same volume. |
 
 The engine knows nothing of how a message arrives or is shown. It is given `Inbound` events, it
 writes through the small interface `Conversa` (`conversa.py`: say something, show an entry, ask
-a question, show a file, and show that it is working), and it reads a file's bytes through
+a question, show a file, and show that it is working), and it reads files through
 `Files` (`files.py`). The running program uses `StoredConversa`, which writes in the database,
-and `NoFiles`, which has none to give; the tests use a conversa that also records what was
+and `KeptFiles`, which keeps them on the disk; the tests use a conversa that also records what was
 written, and files held in memory.
 
 nheww writes only in answer to someone, or to say that a subject expired or that the credits
@@ -283,6 +284,48 @@ place of the original (`reply_to`) and nothing of its text.
 over the page, so the conversa takes the size of what is left (`web/src/screen.ts`). That was tried
 only with a simulated keyboard, not on an iPhone.
 
+### Pictures and documents
+
+**On the device** (`web/src/picture.ts`, `attach.tsx`, `camera.tsx`).
+
+- A picture is drawn again on a canvas: at most 5 million points, upright, as a JPEG. Nothing the phone
+  noted in the file survives that. A photo of 12 million points becomes about 1 MB. The limit is on the points
+  and not on the longer side, so a long receipt stays as wide as it can.
+- HEIC opens only in Safari. An iPhone is asked for JPEG and PNG, and then gives its HEIC pictures as
+  JPEG. On Android every picture can be chosen; a HEIC one cannot be opened by the browser and goes as
+  it is, with Exif and XMP emptied on the device, and the program opens it.
+- A phone takes pictures with its own camera app (`capture`), which takes better ones than a page can. A
+  computer has none, so there the page shows the camera. Android does not tell the page that the
+  camera was refused, only that no picture came. If the page never left the screen, the camera app
+  never opened, and the app says how to allow it.
+- What was chosen is only in memory. Sent, it is in the device's storage until the program has it.
+- An installed app on an iPhone would show a downloaded PDF in its own place with no way back
+  ([WebKit 290847](https://bugs.webkit.org/show_bug.cgi?id=290847)), so there the PDF goes to the
+  system's share sheet.
+
+**On the way.** Each file is sent by itself (`POST /api/files`), as its bytes, and gets a name; then
+the message is sent with the names, its caption and its key. So the message appears whole, a dropped
+connection repeats one file at most, and one that arrived is not sent again, also after the app was
+closed. The same bytes have the same name, so repeating adds nothing.
+
+**On the server** (`files.py`).
+
+- A file is in the folder `files` next to the database, called by the SHA-256 of its content. It is
+  written under another name and gets its own once it is complete and on the disk. Its row in `files`
+  comes first, so a stop in the middle leaves a `.part`, removed at the next start, or a file no
+  message has, erased after a day. A file on the disk that the database does not know is never
+  touched: the database may be an older copy that was put back.
+- `KeptFiles.names` lists them, for the backup (#17), and `KeptFiles.erase` removes one for good (#11).
+- Next to each picture is one of 520 points across, some 30 KB, which is what the conversa shows.
+- **The same receipt** is recognised by its content, or by the hash of the file the device made it from:
+  two browsers reduce the same picture to different bytes. A second photo of the same paper is
+  another file; there the check for repeated entries is what notices.
+
+**For the model.** DeepSeek scales every picture down to about the points of 1300 × 1300
+([its guide](https://api-docs.deepseek.com/guides/vision.md)), which would leave a long receipt too
+small to read. So a picture with more is cut from top to bottom into pieces within that, each with
+the last 100 points of the one before, all in the same question (`apart.pieces`).
+
 ### The app on a device
 
 The app installs on the Home Screen (`web/manifest.json`; the icons come from `assets/logo` with
@@ -327,8 +370,8 @@ storage that a newer one changed, as long as changes to it only add (`VERSION` i
 
 **What is stored** (`web/src/kept.ts`) is in one database of the browser (IndexedDB): the last 50
 messages, those not sent, the one being written, and how far the person has read. localStorage, used
-before, holds only text and a few megabytes; this holds files as they are. Pictures and audio that wait
-(#12, #13) go with their message in `Waiting`, and the copies of the records (#18) in a store of
+before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that wait,
+and audio (#13), go with their message in `Waiting`, and the copies of the records (#18) in a store of
 their own. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
@@ -788,7 +831,8 @@ that repeated a known counterparty did not.
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
 | `threads` | One subject with one person: where it stands and until when it waits. |
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), and the tokens of the first step. |
-| `attachments` | For each file someone sent, its name (its content identifies it) and the text read from it. Not the file. |
+| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it. Not the file. |
+| `files` | One row for each file that is on the disk: its name, kind, size and measures. An attachment without one shows as erased. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
 | `questions` | The question a thread is waiting on, its options, what is known of the entry it is about, the answer. |
@@ -1004,7 +1048,8 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
   The price: a stranger who knows a login can keep it from logging in on a new device. The counts
   are in memory, and a restart forgets them.
 - **The page** loads nothing from anywhere else: the content policy sent with every answer allows
-  the app's own files only, with nothing inline.
+  the app's own files only, with nothing inline, and pictures of the device itself (`blob:`) before they
+  are sent.
 
 Changing one's own password does not log out the other devices: the list next to it does that, one
 by one. A person sees and disconnects only their own devices.
@@ -1051,6 +1096,23 @@ reaches the containers only since RootlessKit 3.0 and with Docker's userland pro
 ([Docker's documentation](https://docs.docker.com/engine/security/rootless/troubleshoot/)); whether
 it does over IPv6 was not tried.
 
+**Files from outside** are taken for hostile until proven otherwise.
+
+- What a file is, is decided by how it begins, never by its name or by what the sender says it is.
+  Only JPEG, PNG, WebP, GIF, HEIC and PDF are taken, up to 25 MB, counted while it arrives.
+- nheww never opens one in its own process. `apart.py` starts another for one file, one at a time,
+  without the keys, without permission to write, with a limit of 640 MB of addresses and 60 seconds.
+  A file that breaks it, or makes it use all the memory, costs that process and an answer to the
+  person. The largest picture that is accepted (50 million points, looked at before opening it)
+  was tried in the production image with its 512 MB and 2 cores: HEIC took 1.6 s, the container peaked
+  at 453 MB, and the event loop was never held for more than 12 ms.
+- A picture is drawn again there, so what is kept and given back is nheww's own JPEG, without anything
+  else that was in the file. A PDF is kept as it came.
+- They are given by the number of the attachment, to logged-in devices only, with the type nheww
+  knows them to have, `nosniff`, `no-store` and a content policy that allows nothing. A PDF is always
+  a download (`attachment`): the browser does not run what is inside it.
+- What the sender called a file is only shown. No path is ever made of it.
+
 **What the model can do** is limited to the 10 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
 touches the database, and no tool removes anything.
@@ -1096,7 +1158,7 @@ of messages can spend.
 
 **The containers**, nheww's and Caddy's, run as unprivileged users with a read-only filesystem, no
 Linux capabilities, `no-new-privileges`, and memory and process limits. Each writes to disk in one
-place, its volume: the database and its backups, and the certificates.
+place, its volume: the database, its backups and the files people sent, and the certificates.
 
 **Secrets** live in `.env.prod` on your laptop and reach the server only as container
 environment. Anyone with Docker access on the server can read them there, so the server's SSH
@@ -1111,7 +1173,7 @@ failed on.
 | Party | Receives |
 |---|---|
 | DeepSeek | Every message a person sends (text, receipt images, voice notes), and the ledger rows needed to answer. DeepSeek is a Chinese company and processes data under its own privacy policy. |
-| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), its backups, which are not encrypted, and, in container memory, the DeepSeek key. |
+| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and PDFs, its backups, which are not encrypted, and, in container memory, the DeepSeek key. |
 
 Only DeepSeek's API is implemented in `llm.py`. Moving to another provider with an
 OpenAI-compatible API means adjusting that one file (the thinking-mode parameters and the 402
@@ -1157,7 +1219,7 @@ check are DeepSeek-specific).
   as it is, without upgrading it. A copy is a
   complete database, opened like any other: restoring is putting it in place of
   `nheww.db` with nheww stopped. The copies sit on the same disk as the database and are not
-  encrypted; `make backup-pull` copies them to your laptop, and that is the only copy off the
+  encrypted, and do not have the pictures and PDFs (#17); `make backup-pull` copies them to your laptop, and that is the only copy off the
   server. The earlier design had a sidecar running `pg_dump`, encrypted with `age`; that went
   with Postgres.
 
@@ -1514,11 +1576,17 @@ Not verified:
   `attachments.extracted`.
 - A deploy to the real server, with a certificate of Let's Encrypt. Everything else about
   deploying was tried on stand-ins with Debian 13 and Ubuntu 24.04.
-- The app in Safari itself, on a real phone, and with a real screen reader.
+- The app in Safari itself, on a real phone, and with a real screen reader. Of pictures and documents:
+  the camera apps, a refused camera, HEIC from real phones, and the share sheet for a PDF.
+- **How well DeepSeek reads real paper receipts**, and long ones cut into pieces.
 
 ## 8. Known limits and next steps
 
-- A file sent to nheww has nowhere to be kept until #12 and #13: `NoFiles` says of every file that it could not be read.
+- Audio cannot be sent until #13.
+- The files people sent are on the server's disk only, in no copy, until #17.
+- If one of several files in a message cannot be read, nothing of that message is recorded, and the
+  answer says which one it was.
+- A message with files holds the ones written after it on the same device until it has gone.
 - Nothing can be excluded, merged or forgotten until #11 and what follows it.
 - A question belongs to the person it was asked, and is given up after ten minutes. #10 makes it
   last until either person answers.

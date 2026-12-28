@@ -11,6 +11,7 @@ Its database is one fixed file, whatever the settings say, and no copy of it is 
 from __future__ import annotations
 
 import asyncio
+import shutil
 from pathlib import Path
 
 from .config import Settings
@@ -18,6 +19,7 @@ from .db import Database
 from .identity import Identity
 
 DATABASE = Path("data/dev/nheww-dev.db")
+FILES = DATABASE.parent / "files"  # Settings.files
 PEOPLE = ("Ana", "Bruno")
 PASSWORD = "casa de teste"  # noqa: S105 - it is no secret: these people do not exist
 LOCALHOST = ("127.0.0.1", "localhost")
@@ -41,13 +43,13 @@ def dev_settings(settings: Settings) -> Settings:
 
 
 def _own_files() -> list[Path]:
-    """The database and what SQLite keeps next to it, those that exist. Raises NotForDev when
-    one is a link: it could lead to another database."""
+    """The database, what SQLite keeps next to it and the folder of the files people sent, those
+    that exist. Raises NotForDev when one is a link: it could lead to another database."""
     beside = [DATABASE.with_name(DATABASE.name + end) for end in ("", "-wal", "-shm")]
-    for path in (DATABASE.parent, *beside):
+    for path in (DATABASE.parent, FILES, *beside):
         if path.is_symlink():
             raise NotForDev(f"{path} is a link, and dev mode uses only a database of its own.")
-    return [path for path in beside if path.is_file()]
+    return [path for path in beside if path.is_file()] + ([FILES] if FILES.is_dir() else [])
 
 
 async def let_in(identity: Identity) -> None:
@@ -79,7 +81,10 @@ def clear() -> None:
             print("Nothing was deleted.")
             return
         for path in files:
-            path.unlink()
+            if path == FILES:
+                shutil.rmtree(path)
+            else:
+                path.unlink()
         print("Deleted. The next start of dev mode makes a new one.")
     finally:
         asyncio.run(db.close())

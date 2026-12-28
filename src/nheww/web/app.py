@@ -17,28 +17,31 @@ from starlette.responses import FileResponse, HTMLResponse, Response
 from starlette.routing import Route
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from ..files import KeptFiles
 from ..identity import Identity
 from ..store import Store
 from . import account, conversa
+from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
 
 STATIC = Path(__file__).parent / "static"
 DEV_HOSTS = ["localhost", "127.0.0.1"]
-LARGEST_BODY = 64 * 1024  # everything sent so far is JSON; the longest is a message
+LARGEST_BODY = 64 * 1024  # of JSON, the longest of which is a message; files.py has its own limit
 
 
 def create_app(
     identity: Identity,
     store: Store,
     receive: conversa.Receive,
+    kept: KeptFiles,
     *,
     trusted_proxies: str = "",
     beat: float = conversa.BEAT,
     static: Path = STATIC,
     dev: DevMode | None = None,
 ) -> Starlette:
-    """`receive` is given what people write (Engine.receive). `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
+    """`receive` is given what people write (Engine.receive); `kept` has the files they send. `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
     who the client is (X-Forwarded-For) and whether it came over HTTPS (X-Forwarded-Proto). From
     anyone else those headers mean nothing. `beat`: see conversa.py; the tests shorten it.
 
@@ -54,7 +57,12 @@ def create_app(
     open_to_all = {("POST", "/api/login")}
     open_to_all |= {(method, route.path) for route in files for method in ("GET", "HEAD")}
     app = Starlette(
-        routes=[*account.routes(identity, cookie), *conversa.routes(store, receive, feeds), *files],
+        routes=[
+            *account.routes(identity, cookie),
+            *conversa.routes(store, receive, feeds),
+            *sent_files.routes(store, kept),
+            *files,
+        ],
         middleware=[
             *own_name,
             Middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies),

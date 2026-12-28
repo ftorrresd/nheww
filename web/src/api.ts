@@ -12,6 +12,7 @@ import type {
   Page,
   Person,
   Problem,
+  Uploaded,
 } from "./api-types";
 
 /** Something that did not work, in words for the person. */
@@ -47,14 +48,18 @@ async function ask(
     throw new Refused(NO_CONNECTION, 0);
   }
   if (answer.ok) return answer;
-  if (answer.status === 401) dispatchEvent(new Event(LOGGED_OUT));
+  throw refused(answer.status, await answer.text().catch(() => ""));
+}
+
+function refused(status: number, answer: string): Refused {
+  if (status === 401) dispatchEvent(new Event(LOGGED_OUT));
   let error = "O nheww teve um problema. Tente de novo em alguns instantes.";
   try {
-    error = ((await answer.json()) as Problem).error;
+    error = (JSON.parse(answer) as Problem).error;
   } catch {
     // Not from the program itself: the proxy in front, or a failure without words.
   }
-  throw new Refused(error, answer.status);
+  return new Refused(error, status);
 }
 
 async function read<T>(asked: Promise<Response>): Promise<T> {
@@ -90,6 +95,39 @@ export const around = (place: number) =>
   read<Around>(ask("GET", `/api/conversa/around?place=${place}`, undefined, soon()));
 export const write = (sent: NewMessage) =>
   read<Item>(ask("POST", "/api/conversa", sent, soon()));
+
+const STALLED = 45_000; // without a byte going out, or an answer once all of them are there
+
+/** Send a file. `onProgress` is told how many of its bytes are gone: fetch cannot tell. */
+export function upload(file: Blob, onProgress: (sent: number) => void): Promise<Uploaded> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    let timer: ReturnType<typeof setTimeout>;
+    const alive = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => request.abort(), STALLED);
+    };
+    request.upload.onprogress = ({ loaded }) => {
+      alive();
+      onProgress(loaded);
+    };
+    request.onload = () => {
+      const { status, responseText } = request;
+      try {
+        if (status !== 200) throw refused(status, responseText);
+        resolve(JSON.parse(responseText) as Uploaded);
+      } catch (problem) {
+        reject(problem instanceof Refused ? problem : new Refused(NO_CONNECTION, 0));
+      }
+    };
+    request.onerror = request.onabort = () => reject(new Refused(NO_CONNECTION, 0));
+    request.onloadend = () => clearTimeout(timer);
+    request.open("POST", "/api/files");
+    request.setRequestHeader("content-type", "application/octet-stream");
+    alive();
+    request.send(file);
+  });
+}
 
 /** The live feed: what happens after a number of the conversa's sequence, until the connection
  * ends, however it ends. Throws only when it could not begin. */

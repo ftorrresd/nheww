@@ -555,16 +555,25 @@ class Engine:
         if any(kept["extracted"] is None for kept in attachments):
             names = [user.name for user in await self.store.people()]
             readings: list[tuple[int, str, dict | None]] = []
-            for kept, attachment in zip(attachments, ev.attachments, strict=True):
-                data = await self.files.read(attachment.file)
-                reading = await perceive(self.llm, data, attachment, names)
+            for number, (kept, attachment) in enumerate(
+                zip(attachments, ev.attachments, strict=True), start=1
+            ):
+                try:
+                    reading = await perceive(self.llm, self.files, attachment, names)
+                except PerceptionError as exc:
+                    if len(attachments) == 1:
+                        raise
+                    which = f"(Arquivo {number} de {len(attachments)}; não registrei nenhum deles.)"
+                    raise PerceptionError(f"{exc} {which}") from exc
                 readings.append((kept["id"], reading.text, _pdf(reading)))
             await self.store.keep_readings(readings)
             attachments = await self.store.attachments(message_id)
 
         hints: list[str] = []
         for kept in attachments:
-            made = await self.store.transactions_for_file(kept["file"], message_id)
+            made = await self.store.transactions_for_file(
+                kept["file"], message_id, kept["original"]
+            )
             if made is None:
                 continue
             more = f" and {len(made) - 30} more" if len(made) > 30 else ""

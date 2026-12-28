@@ -75,7 +75,7 @@ async def new_page(chromium, casa):
     for context in contexts:
         await context.close()
     assert broken == []
-    assert [url for url in asked if not url.startswith(f"{casa.site}/")] == []
+    assert [url for url in asked if not url.startswith((f"{casa.site}/", f"blob:{casa.site}/"))] == []
 
 
 async def log_in(page: Page, password: str = PASSWORD) -> None:
@@ -195,7 +195,7 @@ async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
     assert ground == {"light": "rgb(255, 255, 255)", "dark": "rgb(20, 24, 29)"}[scheme]
     assert await page.evaluate("document.fonts.check('17px Figtree')")
     # Touch targets, and nothing wider than the screen, even a narrow one.
-    small = """[...document.querySelectorAll('a, button, input')]
+    small = """[...document.querySelectorAll('a, button, input:not([hidden])')]
         .map(e => e.type === 'checkbox' ? e.closest('label') : e)
         .filter(e => e.offsetHeight < 44).map(e => e.outerHTML)"""
     assert await page.evaluate(small) == []

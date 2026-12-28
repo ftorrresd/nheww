@@ -1,9 +1,10 @@
 // How an item of the conversa is said in short, wherever another one refers to it: above the text
 // field, inside the bubble of a reply, and in the name of the reply button. It is always read from
 // the item as it is now.
-import type { Entry, Item } from "./api-types";
+import type { Entry, File, Item } from "./api-types";
 import type { Chat } from "./chat";
 
+const list = new Intl.ListFormat("pt-BR");
 const LONGEST = 200; // more than two lines on any screen
 
 export interface Brief {
@@ -22,7 +23,15 @@ export function brief(chat: Chat, place: number): Brief {
 /** One line for each kind of item, added by the ticket that brings it to the app. */
 function says(item: Item): string {
   if (item.entry) return amountAndCategory(item.entry);
-  return shorten(item.text);
+  return shorten(withFiles(item.text, item.files));
+}
+
+/** "Foto: almoço de ontem", "2 fotos e fatura.pdf" */
+export function withFiles(text: string, files: Pick<File, "kind" | "name">[]): string {
+  const pictures = files.filter(({ kind }) => kind === "image").length;
+  const documents = files.filter(({ kind }) => kind === "pdf").map(({ name }) => name ?? "Documento");
+  const what = [pictures === 1 ? "Foto" : pictures ? `${pictures} fotos` : "", ...documents];
+  return [list.format(what.filter(Boolean)), text].filter(Boolean).join(": ");
 }
 
 function amountAndCategory({ amount, category, excluded }: Entry): string {
@@ -30,8 +39,8 @@ function amountAndCategory({ amount, category, excluded }: Entry): string {
 }
 
 /** What a screen reader says of an item that arrives. */
-export function announce({ author, entry, text }: Item): string {
-  if (!entry) return `${author?.name ?? "nheww"}: ${text}`;
+export function announce({ author, entry, text, files }: Item): string {
+  if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(text, files)}`;
   return `Lançamento ${entry.done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
 }
 

@@ -692,10 +692,13 @@ class Store:
         )
         for attachment in ev.attachments:
             self.db.run(
-                "INSERT INTO attachments (message_id, kind, file) VALUES (?1, ?2, ?3)",
+                "INSERT INTO attachments (message_id, kind, file, name, original)"
+                " VALUES (?1, ?2, ?3, ?4, ?5)",
                 message_id,
                 attachment.kind,
                 attachment.file,
+                attachment.name,
+                attachment.original,
             )
         return message_id
 
@@ -1102,15 +1105,12 @@ class Store:
                 if row["question_id"] is not None
                 else None
             )
-            item["files"] = [
-                dict(a)
-                for a in self.db.rows(
-                    "SELECT id, kind, file FROM attachments WHERE message_id = ?1 OR id = ?2"
-                    " ORDER BY id",
-                    row["id"],
-                    row["attachment_id"],
-                )
-            ]
+            item["files"] = self._files(
+                "a.message_id = ?1 OR a.id = ?2 ORDER BY a.id", row["id"], row["attachment_id"]
+            )
+            item["receipt"] = None
+            if item["entry"] and item["entry"]["receipt"]:
+                [item["receipt"]] = self._files("a.id = ?1", item["entry"]["receipt"])
             items.append(item)
         return items
 
@@ -1180,7 +1180,7 @@ class Store:
         return [
             dict(r)
             for r in self.db.rows(
-                "SELECT id, kind, file, extracted FROM attachments WHERE message_id = ?1"
+                "SELECT id, kind, file, original, extracted FROM attachments WHERE message_id = ?1"
                 " ORDER BY id",
                 message_id,
             )
@@ -1218,11 +1218,69 @@ class Store:
 
     async def get_attachment(self, attachment_id: int) -> dict | None:
         row = self.db.row(
-            "SELECT a.id, a.kind, a.file, m.thread_id FROM attachments a"
+            "SELECT a.id, a.kind, a.file, a.name, m.thread_id FROM attachments a"
             " JOIN messages m ON m.id = a.message_id WHERE a.id = ?1",
             attachment_id,
         )
         return dict(row) if row else None
+
+    def _files(self, which: str, *args: Any) -> list[dict]:
+        """Attachments as the conversa shows them. `which`: a condition on attachments `a`.
+        `kept`: is the file still there?"""
+        return [
+            dict(r) | {"kept": bool(r["kept"])}
+            for r in self.db.rows(
+                "SELECT a.id, a.kind, a.file, a.name, f.size, f.width, f.height,"
+                " f.file IS NOT NULL AS kept"
+                f" FROM attachments a LEFT JOIN files f ON f.file = a.file WHERE {which}",
+                *args,
+            )
+        ]
+
+    # --- the files on the disk: only files.py changes them, and these rows with them ---------------
+
+    async def keep_file(
+        self, file: str, kind: str, size: int, width: int | None, height: int | None
+    ) -> None:
+        self.db.run(
+            "INSERT INTO files (file, kind, size, width, height, kept_at)"
+            " VALUES (?1, ?2, ?3, ?4, ?5, now())"
+            " ON CONFLICT (file) DO UPDATE SET kept_at = excluded.kept_at",
+            file,
+            kind,
+            size,
+            width,
+            height,
+        )
+
+    async def kind_of_file(self, file: str) -> str | None:
+        """None: there is no such file."""
+        return self.db.value("SELECT kind FROM files WHERE file = ?1", file)
+
+    async def files(self) -> list[str]:
+        return [row["file"] for row in self.db.rows("SELECT file FROM files ORDER BY file")]
+
+    async def unsent_files(self, before: datetime) -> list[str]:
+        """The files that arrived before a moment and that no message has."""
+        rows = self.db.rows(
+            "SELECT file FROM files f WHERE kept_at < ?1"
+            " AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.file = f.file)",
+            before,
+        )
+        return [row["file"] for row in rows]
+
+    async def forget_file(self, file: str) -> None:
+        """It is gone from the disk. What shows it says so from now on."""
+        with self.db.transaction():
+            self.db.run("DELETE FROM files WHERE file = ?1", file)
+            for row in self.db.rows(
+                "SELECT m.id FROM messages m WHERE EXISTS (SELECT 1 FROM attachments a"
+                " WHERE a.file = ?1 AND (a.message_id = m.id OR a.id = m.attachment_id"
+                " OR a.id = (SELECT attachment_id FROM transactions WHERE id = m.transaction_id)))"
+                " ORDER BY m.id",
+                file,
+            ):
+                self._changed(row["id"])
 
     # --- documents: the PDFs, and the lines of the long ones --------------------------------------
 
@@ -1301,19 +1359,24 @@ class Store:
             note,
         )
 
-    async def transactions_for_file(self, file: str, message_id: int) -> list[int] | None:
-        """The live transactions made from this exact file when it was sent in a message other
-        than this one; None if it never was (or could not be read then)."""
+    async def transactions_for_file(
+        self, file: str, message_id: int, original: str | None = None
+    ) -> list[int] | None:
+        """The live transactions made from this exact file, or from the same `original` reduced
+        by another device, when it was sent in a message other than this one; None if it never
+        was (or could not be read then)."""
         rows = self.db.rows(
             """
             SELECT t.id
             FROM attachments a
             JOIN messages m ON m.id = a.message_id
             LEFT JOIN transactions t ON t.thread_id = m.thread_id AND t.status = 'confirmed'
-            WHERE a.file = ?1 AND a.message_id < ?2 AND a.extracted IS NOT NULL
+            WHERE (a.file = ?1 OR a.original = ?3) AND a.message_id < ?2
+              AND a.extracted IS NOT NULL
             """,
             file,
             message_id,
+            original,
         )
         if not rows:
             return None

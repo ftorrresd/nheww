@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import base64
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -56,7 +56,9 @@ class LLM(Protocol):
         """A short, cheap answer in JSON (no tools, no reasoning). Used by the first step."""
         ...
 
-    async def read_image(self, image: bytes, instructions: str) -> str: ...
+    async def read_image(self, pieces: Sequence[bytes], instructions: str) -> str:
+        """`pieces`: one picture, whole or cut from top to bottom."""
+        ...
 
     async def transcribe(self, audio: bytes) -> str: ...
 
@@ -191,9 +193,12 @@ class DeepSeek:
             completion_tokens=usage.completion_tokens if usage else 0,
         )
 
-    async def read_image(self, image: bytes, instructions: str) -> str:
+    async def read_image(self, pieces: Sequence[bytes], instructions: str) -> str:
         """Read a receipt photo with the vision model and return its faithful description."""
-        data_url = f"data:{_image_mime(image)};base64,{base64.b64encode(image).decode('ascii')}"
+        images = [
+            f"data:{_image_mime(piece)};base64,{base64.b64encode(piece).decode('ascii')}"
+            for piece in pieces
+        ]
         response = await _paid(
             lambda: self._client.chat.completions.create(
                 model=self._s.vision_model,
@@ -202,7 +207,7 @@ class DeepSeek:
                         "role": "user",
                         "content": [
                             {"type": "text", "text": instructions},
-                            {"type": "image_url", "image_url": {"url": data_url}},
+                            *({"type": "image_url", "image_url": {"url": url}} for url in images),
                         ],
                     }
                 ],

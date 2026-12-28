@@ -181,17 +181,20 @@ def test_clearing_says_what_goes_asks_and_takes_nothing_else(nheww, tmp_path):
     dev = tmp_path / "data" / "dev" / "nheww-dev.db"
     an_older_database(dev)
     (dev.parent / "nheww-dev.db-wal").write_bytes(b"")
+    for folder in (dev.parent, real.parent):  # what people sent, in dev mode and for real
+        (folder / "files").mkdir()
+        (folder / "files" / "a.jpg").write_bytes(b"receipt")
     (dev.parent / "notes.txt").write_text("minhas")
     settings = {"NHEWW_DATABASE": str(real), "NHEWW_BACKUP_DIR": str(real.parent)}
 
     code, told = nheww("dev", "--clear", typed="\n", **settings)
-    assert "data/dev/nheww-dev.db" in told and "nheww-dev.db-wal" in told and "notes.txt" not in told
+    assert "data/dev/nheww-dev.db" in told and "nheww-dev.db-wal" in told and "data/dev/files" in told and "notes.txt" not in told
     assert code == 0 and "Nothing was deleted." in told and dev.exists()
 
     code, told = nheww("dev", "--clear", typed="y\n", **settings)
     assert code == 0 and "Deleted" in told
     left = {str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file() and p.suffix != ".lock"}
-    assert left == {"data/nheww.db", "data/dev/notes.txt"} and real.read_bytes() == before
+    assert left == {"data/nheww.db", "data/files/a.jpg", "data/dev/notes.txt"} and real.read_bytes() == before
 
     code, told = nheww("dev", "--clear", **settings)
     assert code == 0 and "There is no dev database" in told

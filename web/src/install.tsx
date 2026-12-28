@@ -30,7 +30,7 @@ export const isInstalled =
 const agent = navigator.userAgent;
 // An iPad says that it is a Mac. The other browsers, and the apps that open pages inside
 // themselves, either have no "Version/" or add a name of their own.
-const isApple =
+export const isApple =
   /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
 const isSafari =
   /Version\/.* Safari\//.test(agent) &&

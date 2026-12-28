@@ -13,7 +13,7 @@ that hears nothing for longer knows that it lost it.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -21,12 +21,14 @@ from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 
 from ..identity import Identity
-from ..models import Device, Inbound
+from ..models import Attachment, AttachmentKind, Device, Inbound
 from ..store import Store
 from ..text import fmt_money, method_shown, to_plain
+from .files import harmless
 from .wire import (
     Around,
     Entry,
+    File,
     Item,
     Newer,
     NewMessage,
@@ -123,8 +125,26 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
     async def write(request: Request) -> Response:
         """The answer does not wait for nheww, which begins to look at the message after it."""
         sent = await read(request, NewMessage)
+        attachments = []
+        for file in {file.file: file for file in sent.files}.values():
+            kind = await store.kind_of_file(file.file)
+            if kind is None:
+                raise HTTPException(409, "O arquivo não chegou. Envie novamente.")
+            attachments.append(
+                Attachment(
+                    cast(AttachmentKind, kind),
+                    file.file,
+                    name=harmless(file.name, kind),
+                    original=file.original,
+                )
+            )
+        # From here on nothing waits, so the files are not erased before the message has them.
         message = Inbound(
-            request.state.device.person.id, key=sent.key, text=sent.text, reply_to=sent.reply_to
+            request.state.device.person.id,
+            key=sent.key,
+            text=sent.text,
+            attachments=attachments,
+            reply_to=sent.reply_to,
         )
         place, new = await receive(message)
         shown = await _shown(store, [await store.conversa_item(place)])
@@ -179,9 +199,9 @@ async def _shown(store: Store, items: list[dict[str, Any]]) -> dict[str, list[It
 
 
 def _visible(item: dict[str, Any]) -> bool:
-    """What has words, and lançamentos. The answers to a question and files are shown by the
-    tickets that bring them (#10, #12)."""
-    return bool(item["text"] or item["entry"])
+    """What has words, lançamentos and files. The answers to a question are shown by the ticket
+    that brings them (#10)."""
+    return bool(item["text"] or item["entry"] or _files(item))
 
 
 def _quotes(item: dict[str, Any]) -> bool:
@@ -198,13 +218,24 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         author=Person(id=item["person_id"], name=item["person"]) if person else None,
         key=item["key"],
         text=(item["text"] if person else to_plain(item["text"] or "")) or "",
-        entry=_entry(item["entry"], item["done"]) if item["entry"] else None,
+        entry=_entry(item) if item["entry"] else None,
+        files=_files(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
         sent_at=item["created_at"],
     )
 
 
-def _entry(entry: dict[str, Any], done: str) -> Entry:
+def _files(item: dict[str, Any]) -> list[File]:
+    """Audio is shown by its ticket (#13)."""
+    return [_file(file) for file in item["files"] if file["kind"] != "voice"]
+
+
+def _file(file: dict[str, Any]) -> File:
+    return File(**{name: file[name] for name in File.model_fields})
+
+
+def _entry(item: dict[str, Any]) -> Entry:
+    entry, receipt = item["entry"], item["receipt"]
     return Entry(
         number=entry["id"],
         kind=entry["kind"],
@@ -215,5 +246,6 @@ def _entry(entry: dict[str, Any], done: str) -> Entry:
         date=entry["date"],
         person=entry["person"],
         excluded=entry["status"] == "void",
-        done=done,
+        done=item["done"],
+        receipt=_file(receipt) if receipt and receipt["kind"] != "voice" else None,
     )
