@@ -151,4 +151,4 @@ class StoredConversa:
         )
 
     async def working(self, person: int, on: bool) -> None:
-        """Nobody can be watching yet: showing it comes with the live conversa (#8)."""
+        """Not shown yet: "digitando…" comes with nheww in the conversa (#9)."""

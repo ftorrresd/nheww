@@ -1,18 +1,79 @@
-import type { Person } from "./api-types";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Chat } from "./chat";
+import { Mark } from "./logo";
+import { Messages } from "./messages";
+import { useVisibleScreen } from "./screen";
+import { useScroll } from "./scroll";
 import { Title } from "./title";
+import { Writing } from "./writing";
 
-export function Conversa({ person }: { person: Person }) {
+const names = new Intl.ListFormat("pt-BR");
+
+/** The page of the conversa: the bar at the top, the messages, the text bar. */
+export function Conversa({ chat }: { chat: Chat }) {
+  useState(() => chat.resume()); // before the first render: what was read is known
+  const [, render] = useState(0);
+  const page = useRef<HTMLDivElement>(null);
+  const { list, away, look, toEnd } = useScroll(chat);
+  useVisibleScreen(page);
+  useLayoutEffect(
+    () =>
+      chat.watch(() => {
+        look(); // a scroll the browser did not tell of yet
+        render((n) => n + 1);
+      }),
+    [chat, look],
+  );
+
+  const { unread } = chat;
+  const empty = chat.open && !chat.items.length && !chat.waiting.length;
   return (
-    <div class="conversa">
+    <div class="conversa" ref={page}>
       <header>
-        <Title>Conversa</Title>
-        <a href="#conta" aria-label={`${person.name}, sua conta`}>
-          {person.name}
+        <Mark />
+        <div>
+          <Title>Casa</Title>
+          <p role="status">
+            {chat.connected ? names.format(chat.people.map((person) => person.name)) : "Conectando…"}
+          </p>
+        </div>
+        <a href="#conta" aria-label={`${chat.person.name}, sua conta`}>
+          {chat.person.name}
         </a>
       </header>
-      <main aria-label="Mensagens">
-        <p class="empty">Nenhuma mensagem ainda.</p>
+      <main>
+        {/* It scrolls, so the keyboard has to reach it */}
+        <div
+          class="messages"
+          ref={list}
+          tabIndex={0}
+          role="group"
+          aria-label="Conversa"
+          onScroll={look}
+        >
+          <Messages chat={chat} />
+          {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
+        </div>
+        <p class="hidden" role="log">
+          {chat.arrived && `${chat.arrived.author?.name ?? "nheww"}: ${chat.arrived.text}`}
+        </p>
+        <div class="bottom">
+          {away && (
+            <button type="button" class="newest" aria-label={newest(unread)} onClick={toEnd}>
+              {unread > 0 && <span>{unread}</span>}
+              <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
+                <path d="M4 7l6 6 6-6" />
+              </svg>
+            </button>
+          )}
+          <Writing chat={chat} onWrite={toEnd} />
+        </div>
       </main>
     </div>
   );
+}
+
+function newest(unread: number): string {
+  if (unread === 0) return "Ir para a mensagem mais recente";
+  return unread === 1 ? "Ir para a mensagem nova" : `Ir para as ${unread} mensagens novas`;
 }

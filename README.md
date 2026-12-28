@@ -7,9 +7,9 @@ money. It talks in Brazilian Portuguese.
 
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
-> is tested, and people can log in to the app, but **nobody can write to it yet**: that comes with
-> [#8](https://github.com/ftorrresd/nheww/issues/8). What follows about using it describes what the
-> assistant does with a message.
+> is tested, and people can log in to the app and write to each other in the conversa, but **nheww is
+> not in it yet**: it answers from [#9](https://github.com/ftorrresd/nheww/issues/9) on. What follows
+> about using it describes what the assistant does with a message.
 
 ```
 Ana:    paguei 45 no almoço, pix
@@ -44,6 +44,12 @@ attention, ❌ failed. The voice is set in the "How you talk" section of
 How it is built and why: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Using it
+
+The conversa works like the chats you know: your messages on the right, everyone else's on the left,
+and new ones appear by themselves. On a computer Enter sends and Shift+Enter breaks the line; on a
+phone the button sends. Without a connection you can go on writing: a message with a small clock is
+waiting, and goes by itself when the connection is back, also if you closed the page meanwhile and
+open it again. "Mensagens não lidas" marks where you stopped reading on that device.
 
 | You do | nheww does |
 |---|---|
@@ -396,7 +402,8 @@ and can be deleted.
 ```
 src/nheww/
   web/           the HTTP interface: guard.py (every request passes it), account.py (login,
-                 password, devices), wire.py (what is sent and received), app.py, server.py
+                 password, devices), conversa.py (messages and the live feed), wire.py (what is
+                 sent and received), app.py, server.py
   identity.py    logins, passwords, devices, limits on guessing
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -32,15 +35,17 @@ class Casa:
         self.now = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
         self.waits: list[float] = []
         self.phones: list[httpx.AsyncClient] = []
+        self.beat = 15.0  # seconds between two signs of life of a live feed
 
     async def start(self) -> None:
         self.db = Database(self.path, "America/Sao_Paulo", clock=lambda: self.now)
         await self.db.connect()
         await self.db.initialize()
         # A cheap hash: the real one is slow on purpose.
-        self.identity = Identity(Store(self.db), wait=self._wait, work=2)
+        self.store = Store(self.db)
+        self.identity = Identity(self.store, wait=self._wait, work=2)
         more = {} if self.static is None else {"static": self.static}
-        self.app = create_app(self.identity, trusted_proxies=self.proxies, dev=self.dev, **more)
+        self.app = create_app(self.identity, self.store, trusted_proxies=self.proxies, beat=self.beat, dev=self.dev, **more)
 
     async def restart(self) -> None:
         await self.db.close()
@@ -78,8 +83,14 @@ async def log_in(phone: httpx.AsyncClient, name: str = "Ana", password: str = PA
     return await phone.post("/api/login", json={"login": name, "password": password})
 
 
+async def write(phone: httpx.AsyncClient, text: str, key: str) -> httpx.Response:
+    """Send a message. `key` is what the device calls it."""
+    return await phone.post("/api/conversa", json={"key": f"message-{key}", "text": text})
+
+
 class ServedCasa(Casa):
-    """The same program on a real port of this computer, for a real browser."""
+    """The same program on a real port of this computer: for a real browser, and for a feed that
+    stays open, which a phone without a network cannot show."""
 
     site = ""
 
@@ -98,3 +109,29 @@ class ServedCasa(Casa):
         self.server.stop()
         await self.serving
         await super().stop()
+
+    def phone(self, agent: str = ANDROID, **headers: str) -> httpx.AsyncClient:
+        phone = httpx.AsyncClient(base_url=self.site, headers={"user-agent": agent, "origin": self.site, **headers})
+        self.phones.append(phone)
+        return phone
+
+    async def logged_in(self, name: str = "Ana", password: str = PASSWORD, agent: str = ANDROID, **where) -> httpx.AsyncClient:
+        phone = self.phone(agent, **where)
+        answer = await log_in(phone, name, password)
+        # A browser takes http://localhost for secure and httpx does not: the cookie by hand.
+        phone.headers["cookie"] = answer.headers["set-cookie"].partition(";")[0]
+        return phone
+
+
+@asynccontextmanager
+async def live(phone: httpx.AsyncClient, after: int) -> AsyncIterator[AsyncIterator[dict]]:
+    """The live feed: what the device is told, one piece of news at a time, until it ends."""
+    async with asyncio.timeout(10), phone.stream("GET", f"/api/conversa/live?after={after}", timeout=None) as answer:
+        assert answer.status_code == 200, await answer.aread()
+
+        async def news() -> AsyncIterator[dict]:
+            async for line in answer.aiter_lines():
+                if line:
+                    yield json.loads(line.removeprefix("data: "))
+
+        yield news()

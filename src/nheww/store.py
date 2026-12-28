@@ -15,6 +15,7 @@ import re
 import sqlite3
 import unicodedata
 from collections.abc import Sequence
+from contextlib import suppress
 from datetime import date, datetime, timedelta
 from datetime import time as dt_time
 from decimal import ROUND_HALF_UP, Decimal
@@ -113,6 +114,24 @@ class Queued(NamedTuple):
 _IN_LIST = "IN (SELECT value FROM json_each(?{n}))"
 
 
+class News:
+    """Tells whoever waits that something happened. It may be told for nothing, and never says
+    what: look again."""
+
+    def __init__(self) -> None:
+        self._next = asyncio.Event()
+
+    def tell(self) -> None:
+        self._next.set()
+        self._next = asyncio.Event()
+
+    async def wait(self, seconds: float) -> None:
+        """Until the next `tell`, or for `seconds`. Whoever looked just before, without awaiting
+        in between, misses nothing."""
+        with suppress(TimeoutError):
+            await asyncio.wait_for(self._next.wait(), seconds)
+
+
 class Store:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -122,6 +141,7 @@ class Store:
         # otherwise two people reporting the same purchase together would both be saved. (The
         # check and the insert are separate calls from the tools, with the model in between.)
         self.recording = asyncio.Lock()
+        self.news = News()  # of the conversa, at every number its sequence gives out
 
     def _local(self, moment: datetime) -> str:
         """A moment as the household's wall clock: '2026-12-02 19:30:00'."""
@@ -214,6 +234,7 @@ class Store:
     async def remove_device(self, user_id: int, device_id: int) -> bool:
         """False when that person has no such device."""
         sql = "DELETE FROM devices WHERE id = ?1 AND user_id = ?2"
+        self.news.tell()  # a live feed it has open ends now
         return self.db.run(sql, device_id, user_id) > 0
 
     async def remove_devices_unused_since(self, moment: datetime) -> None:
@@ -613,32 +634,14 @@ class Store:
     # --- the queue -------------------------------------------------------------------------------
 
     async def receive(self, ev: Inbound) -> Queued | None:
-        """Take in what a person sent: a message goes into the conversa, and it or a tap into
-        the queue. None if this message was already received."""
+        """Take in what a person sent, for nheww to work on: a message goes into the conversa,
+        and it or a tap into the queue. None if this message was already received."""
         with self.db.transaction():
             message_id = None
             if ev.button is None:
-                if ev.key is not None and self.db.value(
-                    "SELECT id FROM messages WHERE user_id = ?1 AND device_key = ?2",
-                    ev.user_id,
-                    ev.key,
-                ):
+                message_id, new = self._write(ev)
+                if not new:
                     return None
-                message_id = self._add_message(
-                    direction="in",
-                    kind="media" if ev.attachments else "text",
-                    user_id=ev.user_id,
-                    text=ev.text.strip() or None,
-                    reply_to=self.db.value("SELECT id FROM messages WHERE id = ?1", ev.reply_to),
-                    device_key=ev.key,
-                )
-                for attachment in ev.attachments:
-                    self.db.run(
-                        "INSERT INTO attachments (message_id, kind, file) VALUES (?1, ?2, ?3)",
-                        message_id,
-                        attachment.kind,
-                        attachment.file,
-                    )
             inbox_id = self.db.value(
                 "INSERT INTO inbox (user_id, message_id, payload, received_at)"
                 " VALUES (?1, ?2, ?3, now()) RETURNING id",
@@ -647,6 +650,38 @@ class Store:
                 ev.payload(),
             )
         return Queued(inbox_id, message_id)
+
+    async def write(self, ev: Inbound) -> tuple[int, bool]:
+        """Put a person's message in the conversa and nowhere else: nheww never works on it.
+        -> its place, and False if it was already there."""
+        with self.db.transaction():
+            return self._write(ev)
+
+    def _write(self, ev: Inbound) -> tuple[int, bool]:
+        if ev.key is not None and (
+            there := self.db.value(
+                "SELECT id FROM messages WHERE user_id = ?1 AND device_key = ?2",
+                ev.user_id,
+                ev.key,
+            )
+        ):
+            return there, False
+        message_id = self._add_message(
+            direction="in",
+            kind="media" if ev.attachments else "text",
+            user_id=ev.user_id,
+            text=ev.text.strip() or None,
+            reply_to=self.db.value("SELECT id FROM messages WHERE id = ?1", ev.reply_to),
+            device_key=ev.key,
+        )
+        for attachment in ev.attachments:
+            self.db.run(
+                "INSERT INTO attachments (message_id, kind, file) VALUES (?1, ?2, ?3)",
+                message_id,
+                attachment.kind,
+                attachment.file,
+            )
+        return message_id, True
 
     async def next_queued(self, user_id: int | None = None) -> dict | None:
         """The oldest queued event: of one person, or of anyone when no person is given."""
@@ -848,7 +883,10 @@ class Store:
     # --- the conversa ----------------------------------------------------------------------------
 
     def _next_number(self) -> int:
-        """The next number of the conversa's sequence, for a new item or for a change to one."""
+        """The next number of the conversa's sequence, for a new item or for a change to one.
+        Whoever waits for news looks only after the transaction this is part of: nothing awaits
+        inside one."""
+        self.news.tell()
         return self.db.value("SELECT COALESCE(max(changed), 0) + 1 FROM messages")
 
     def _changed(self, message_id: int | None) -> None:
@@ -909,24 +947,61 @@ class Store:
         """What happened in the conversa after a number of its sequence: the items added or
         changed since, in the order of their latest change (`changed`), each as it is now.
         An item's place is its `id`. An entry is read from the ledger, never copied."""
+        return await self._items("m.changed > ?1 ORDER BY m.changed", after)
+
+    async def conversa_item(self, message_id: int) -> dict:
+        [item] = await self._items("m.id = ?1", message_id)
+        return item
+
+    async def conversa_page(
+        self, *, before: int | None = None, since: int | None = None, size: int, most: int
+    ) -> tuple[list[dict], bool]:
+        """The last items of the conversa, or the last ones placed `before` one of them, by
+        place: `size` of them, or as many as it takes to have every one `since` a place, up to
+        `most`. -> the items, and whether there are older ones."""
+        places = [
+            row["id"]
+            for row in self.db.rows(
+                "SELECT id FROM messages WHERE ?1 IS NULL OR id < ?1 ORDER BY id DESC LIMIT ?2",
+                before,
+                most + 1,
+            )
+        ]
+        wanted = [
+            place
+            for n, place in enumerate(places[:most])
+            if n < size or (since is not None and place >= since)
+        ]
+        if not wanted:
+            return [], False
+        items = await self._items("m.id BETWEEN ?1 AND ?2 ORDER BY m.id", wanted[-1], wanted[0])
+        return items, len(places) > len(wanted)
+
+    async def conversa_end(self) -> int:
+        """The number of the latest change; 0 when nothing was ever said."""
+        return self.db.value("SELECT COALESCE(max(changed), 0) FROM messages")
+
+    async def _items(self, which: str, *args: Any) -> list[dict]:
+        """Items of the conversa. `which`: a condition on messages `m`, and their order."""
         rows = self.db.rows(
-            """
-            SELECT m.id, m.changed, m.direction, u.name AS person, m.kind, m.text, m.standing,
-                   m.reply_to, m.transaction_id, m.done, m.attachment_id, m.created_at,
+            f"""
+            SELECT m.id, m.changed, m.direction, m.user_id AS person_id, u.name AS person, m.kind,
+                   m.text, m.standing, m.reply_to, m.transaction_id, m.done, m.attachment_id,
+                   m.device_key AS key, m.created_at,
                    q.id AS question_id, q.options, q.status, q.answer, q.draft
             FROM messages m
             LEFT JOIN users u ON u.id = m.user_id
             LEFT JOIN questions q ON q.message_id = m.id
-            WHERE m.changed > ?1 ORDER BY m.changed
+            WHERE {which}
             """,
-            after,
+            *args,
         )
         items = []
         for row in rows:
             item = {
                 key: row[key]
-                for key in ("id", "changed", "direction", "person", "kind", "text", "standing",
-                            "reply_to", "done", "created_at")
+                for key in ("id", "changed", "direction", "person_id", "person", "kind", "text",
+                            "standing", "reply_to", "done", "key", "created_at")
             }  # fmt: skip
             item["entry"] = (
                 await self.get_transaction(row["transaction_id"])

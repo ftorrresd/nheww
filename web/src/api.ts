@@ -1,5 +1,16 @@
 // Everything the web app asks of the program. The shapes come from it (api-types.ts).
-import type { Devices, LogIn, NewPassword, Person, Problem } from "./api-types";
+import type {
+  Devices,
+  Item,
+  LogIn,
+  NewMessage,
+  NewPassword,
+  News,
+  Opening,
+  Page,
+  Person,
+  Problem,
+} from "./api-types";
 
 /** Something that did not work, in words for the person. */
 export class Refused extends Error {
@@ -13,17 +24,25 @@ export class Refused extends Error {
 
 export const LOGGED_OUT = "nheww:logged-out";
 
-async function ask(method: string, address: string, body?: unknown): Promise<Response> {
+const NO_CONNECTION = "Não consegui falar com o nheww. Verifique a conexão.";
+
+async function ask(
+  method: string,
+  address: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<Response> {
   let answer: Response;
   try {
     answer = await fetch(address, {
       method,
+      signal,
       ...(body === undefined
         ? {}
         : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
     });
   } catch {
-    throw new Refused("Não consegui falar com o nheww. Verifique a conexão.", 0);
+    throw new Refused(NO_CONNECTION, 0);
   }
   if (answer.ok) return answer;
   if (answer.status === 401) dispatchEvent(new Event(LOGGED_OUT));
@@ -36,13 +55,54 @@ async function ask(method: string, address: string, body?: unknown): Promise<Res
   throw new Refused(error, answer.status);
 }
 
-const read = async <T>(answer: Promise<Response>) => (await (await answer).json()) as T;
+async function read<T>(asked: Promise<Response>): Promise<T> {
+  const answer = await asked;
+  try {
+    return (await answer.json()) as T;
+  } catch {
+    throw new Refused(NO_CONNECTION, 0); // lost in the middle of the answer
+  }
+}
 
 export const me = () => read<Person>(ask("GET", "/api/me"));
 export const logIn = (sent: LogIn) => read<Person>(ask("POST", "/api/login", sent));
 export const changePassword = (sent: NewPassword) => ask("PUT", "/api/password", sent);
 export const devices = () => read<Devices>(ask("GET", "/api/devices"));
 export const disconnect = (id: number) => ask("DELETE", `/api/devices/${id}`);
+
+/** A phone that changes networks can leave a request without an answer for minutes. */
+const soon = () => AbortSignal.timeout(20_000);
+
+/** The last messages, or as many as it takes to have everything since the last one read. */
+export const conversa = (lastRead: number | null) =>
+  read<Opening>(
+    ask("GET", `/api/conversa${lastRead === null ? "" : `?read=${lastRead}`}`, undefined, soon()),
+  );
+export const older = (before: number) =>
+  read<Page>(ask("GET", `/api/conversa/older?before=${before}`, undefined, soon()));
+export const write = (sent: NewMessage) =>
+  read<Item>(ask("POST", "/api/conversa", sent, soon()));
+
+/** The live feed: what happens after a number of the conversa's sequence, until the connection
+ * ends, however it ends. Throws only when it could not begin. */
+export async function* live(after: number, signal: AbortSignal): AsyncGenerator<News> {
+  const answer = await ask("GET", `/api/conversa/live?after=${after}`, undefined, signal);
+  const reader = answer.body!.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    let piece;
+    try {
+      piece = await reader.read();
+    } catch {
+      return;
+    }
+    if (piece.done) return;
+    const events = (rest + decoder.decode(piece.value, { stream: true })).split("\n\n");
+    rest = events.pop()!;
+    for (const event of events) yield JSON.parse(event.slice("data: ".length)) as News;
+  }
+}
 
 /** What to tell the person about anything that was thrown. */
 export function words(problem: unknown): string {
