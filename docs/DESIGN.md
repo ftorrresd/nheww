@@ -893,8 +893,10 @@ password everybody knows, so it must never face anyone else:
 
 - It is a command, not a setting: nothing in a settings file or in the environment turns it on, so
   nothing copied to a server can. The production image runs `nheww run`.
-- It refuses to start with `NHEWW_ADDRESS`, `NHEWW_TRUSTED_PROXIES` or a `NHEWW_HOST` other than
-  this computer's own. The image sets `NHEWW_HOST=0.0.0.0`, so it does not start in there.
+- It listens on this computer only, and refuses to start with a `NHEWW_HOST` that says otherwise.
+  The image sets `NHEWW_HOST=0.0.0.0`, so it does not start in there.
+- Its settings may be the server's: `.env` can be a link to `.env.prod`, so that a key is in one
+  place. `NHEWW_ADDRESS` and `NHEWW_TRUSTED_PROXIES` are then there, and dev mode uses neither.
 - It answers only requests for `localhost` or `127.0.0.1`. A proxy on the same computer, or a page
   whose name was made to point at it, asks for another name and gets a 400.
 - Its cookie goes over plain HTTP, because Safari keeps no `Secure` cookie from
@@ -1246,7 +1248,7 @@ Verified here, with the automated tests and manual runs:
   clean stop on SIGTERM, a refusal to start without a DeepSeek key, and no key in the logs.
 - **Dev mode:** the real program started with no key, next to a database that the settings name and
   that is left byte for byte as it was, and on a dev database from an earlier version, upgraded
-  without a copy; every address but localhost refused; the clearing, which takes the dev database and
+  without a copy, with the settings of a server; listening anywhere else refused; the clearing, which takes the dev database and
   nothing next to it. Its cookie and the `Secure` one were tried by hand at `http://localhost` in
   December 2026: Chromium 159, Chrome and Firefox keep both, and WebKitGTK 2.54, which has Safari's
   engine, drops the `Secure` one and keeps the one of dev mode.

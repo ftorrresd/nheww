@@ -2,8 +2,8 @@
 
 It is asked for with a command of its own, `nheww dev`, and with nothing else: no setting turns it
 on, so no settings file can carry it to a server. What makes it unfit for one (a cookie that goes
-over plain HTTP, logins that everybody knows) comes only with that command, which starts only
-when nothing in the settings speaks of another address.
+over plain HTTP, logins that everybody knows) comes only with that command, which listens on this
+computer alone. The settings may be the server's own file: its address and its proxy are not used.
 
 Its database is one fixed file, whatever the settings say, and no copy of it is ever made.
 """
@@ -29,18 +29,15 @@ class NotForDev(RuntimeError):
 
 def dev_settings(settings: Settings) -> Settings:
     """The settings of dev mode, from those of `.env`. Raises NotForDev."""
-    elsewhere = {
-        "NHEWW_ADDRESS": settings.address not in ("", "localhost"),
-        "NHEWW_HOST": settings.host not in LOCALHOST,
-        "NHEWW_TRUSTED_PROXIES": bool(settings.trusted_proxies),
-    }
-    if found := [name for name, wrong in elsewhere.items() if wrong]:
+    if settings.host not in LOCALHOST:  # as in the production image, where this has no place
         raise NotForDev(
-            f"{', '.join(found)} is set, and dev mode is only for http://localhost on this"
-            " computer. Take it out of the settings (.env, the environment)."
+            "NHEWW_HOST is set, and dev mode is only for http://localhost on this computer."
+            " Take it out of the settings (.env, the environment)."
         )
     _own_files()
-    return settings.model_copy(update={"database": DATABASE, "backup": False})
+    return settings.model_copy(
+        update={"database": DATABASE, "backup": False, "address": "", "trusted_proxies": ""}
+    )
 
 
 def _own_files() -> list[Path]:
