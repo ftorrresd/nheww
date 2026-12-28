@@ -42,10 +42,11 @@ export function useScroll(chat: Chat) {
       chat.seen(place);
       break;
     }
-    // What was just loaded is not on the page yet: how much there is to scroll is not known.
-    if (!row || chat.goal !== goal.current) return;
-    if (chat.open && box.scrollTop < box.clientHeight * 1.5) void chat.older();
-    if (chat.inPast && left < box.clientHeight * 1.5) void chat.newer();
+    // Before the first messages are drawn the list is empty, which is not being at the top of it. Nor
+    // is the message one is going to on the page yet.
+    const drawn = rows.some((one) => one.dataset.place) && chat.goal === goal.current;
+    if (chat.open && drawn && box.scrollTop < box.clientHeight * 1.5) void chat.older();
+    if (chat.inPast && drawn && left < box.clientHeight * 1.5) void chat.newer();
   }, [chat]);
 
   const go = useCallback(

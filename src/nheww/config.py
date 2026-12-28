@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     deepseek_api_key: str = Field("", alias="DEEPSEEK_API_KEY")
 
     # --- the app's address ---
-    # The name people open the app at. Dev mode refuses to start with one.
+    # The name people open the app at. Dev mode does not use it.
     address: str = Field("", alias="NHEWW_ADDRESS")
     # Where the program listens, for HTTP. By default only this computer reaches it.
     host: str = Field("127.0.0.1", alias="NHEWW_HOST")

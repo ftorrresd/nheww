@@ -186,9 +186,9 @@ the terminal and the login page say their password. Ctrl+C stops it.
 - **Its database is its own**, `data/dev/nheww-dev.db`, whatever the settings say, and is never
   backed up, not even before an upgrade. `make dev-clear` deletes it, after saying what goes and
   asking; `make dev-sql` opens a SQL prompt on it.
-- **Only this computer reaches it.** It does not start when the settings speak of another address
-  (`NHEWW_ADDRESS`, `NHEWW_HOST`, `NHEWW_TRUSTED_PROXIES`), and no setting turns it on: it is a
-  command of its own, `nheww dev`.
+- **Only this computer reaches it**, and no setting turns it on: it is a command of its own,
+  `nheww dev`. If you also deploy from here, `.env` can be a link to `.env.prod`
+  (`ln -s .env.prod .env`): dev mode does not use the server's address.
 - **What it cannot show you** is nheww on a phone: installing the app, notifications and the
   microphone need HTTPS there, so try those on a real phone after deploying. HTTPS itself and
   backups are not part of it either.
