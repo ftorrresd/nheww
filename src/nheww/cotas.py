@@ -31,6 +31,7 @@ import json
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import date
 
 from .money import Figures, Listed, Money, NoSuchFigure, Period
 from .store import Store
@@ -160,15 +161,19 @@ class Cotas:
             )
         return found
 
-    def of(self, period: Period, figures: Figures | None = None) -> Month | None:
+    def of(
+        self, period: Period, figures: Figures | None = None, today: date | None = None
+    ) -> Month | None:
         """None for what is not one month that began: what a coming one has is only committed, and its
-        cotas are not shown until it begins. `figures`: those of that period, if they are known."""
-        if period.kind != "month" or period.state(self._db.today()) == "coming":
+        cotas are not shown until it begins. `figures`: those of that period, if they are known.
+        `today`: as of another day than this one."""
+        today = today or self._db.today()
+        if period.kind != "month" or period.state(today) == "coming":
             return None
         terms = self.terms(period.text)
         if not terms:
             return Month([], 0, 0, [])
-        parts = (figures or self._money.figures(period)).categories
+        parts = (figures or self._money.figures(period, today)).categories
         spent = {part.key: part.spending for part in parts}
         covered = {category for one in terms for category in one.categories}
         rest = [part for part in parts if part.key not in covered]

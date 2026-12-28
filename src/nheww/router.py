@@ -168,7 +168,9 @@ class Router:
         return original is not None and original["out"] and original["kind"] != "entry"
 
     async def route(self, user: User, ev: Inbound, message_id: int, now: datetime) -> Route:
-        """What to do with the message at a place of the conversa, as of when it arrived (`now`).
+        """What to do with the message at a place of the conversa, as of when it arrived (`now`):
+        until then nheww waited for an answer. What it was written after is counted from when it was
+        written.
         Raises OutOfCredits (the message waits)."""
         called = await self.calls(ev)
         original = await self.store.quote(ev.reply_to) if ev.reply_to is not None else None
@@ -219,11 +221,11 @@ class Router:
 
     async def _waiting(self, ev: Inbound, message_id: int, now: datetime) -> list[dict]:
         """The questions a message without a reply may answer, by thread."""
-        since = now - timedelta(minutes=self.minutes)
+        written, fresh = ev.sent_at or now, timedelta(minutes=self.minutes)
         near = [
             one
             for one in await self.store.waiting_pending(message_id)
-            if may_settle(one, since=since, said=ev.text)
+            if may_settle(one, written=written, fresh=fresh, said=ev.text)
         ]
         first = {one["id"] for one in near if names(ev.text, one)}
         pending = [
@@ -267,7 +269,7 @@ class Router:
                 for said in talk
             ]
             lines += [""]
-        lines += [f"New message, {self._clock(now)} {user.name}: {_describe(ev)}"]
+        lines += [f"New message, {self._clock(ev.sent_at or now)} {user.name}: {_describe(ev)}"]
         if original is not None:
             lines += [
                 f"It is a reply to {original['person'] if not original['out'] else 'nheww'}: "

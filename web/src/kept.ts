@@ -20,6 +20,7 @@ export interface Chosen {
   width: number | null; // null: this browser cannot open it
   height: number | null;
   seconds?: number; // of an audio
+  recorded?: number; // when its recording stopped, by this device's clock
   sent?: string; // the program has it, under this name
 }
 

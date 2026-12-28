@@ -14,6 +14,7 @@ from nheww.llm import OutOfCredits
 from nheww.models import Attachment, Inbound
 from nheww.push import Unreachable
 from nheww.scheduler import Scheduler
+from nheww.web.wire import CLOCK, MADE_AT
 from tests.helpers import FakeFiles, FakeLLM, say, use
 from tests.pdfs import pdf
 from tests.phones import PASSWORD, Browser, Casa, claims_of, log_in, turn_on, write
@@ -627,6 +628,20 @@ async def test_a_lancamento_of_another_day_is_told_with_its_day(casa):
         ("Ana", "Registrou Sabor Mineiro, R$ 46,00"),
         ("Ana", "Registrou Sabor Mineiro, R$ 47,00, de 30 de novembro de 2025"),
     ]
+
+
+async def test_one_written_the_day_before_it_arrived_is_told_with_its_day(casa):
+    ana = await casa.logged_in()
+    _, his = await casa.notified_phone("Bruno")
+    written = casa.now
+    casa.pass_time(days=1)
+    casa.llm.queue(use(("record_transaction", LUNCH)), say("-"))
+    made = {name: str(round(moment.timestamp() * 1000)) for name, moment in ((MADE_AT, written), (CLOCK, casa.now))}
+    sent = {"key": "message-late", "text": "paguei 45 no almoço"}
+    assert (await ana.post("/api/conversa", json=sent, headers=made)).status_code == 201
+    await casa.engine.idle()
+    await casa.notify()
+    assert his.told[-1] == ("Ana", "Registrou Sabor Mineiro, R$ 45,00, de 1 de dezembro")
 
 
 async def test_of_several_lancamentos_each_says_its_own_day(casa):

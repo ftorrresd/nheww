@@ -15,6 +15,11 @@ _Avoid_: family, group
 The one chat everyone in the casa shares with nheww. Everyone sees all of it.
 _Avoid_: private chat, group
 
+**When a message was written**:
+The moment somebody sent it on their aparelho, stopped recording it, or tapped an option, however much later
+it reached nheww. "Hoje" and "ontem" count from it. Its place in the conversa is by arrival.
+_Avoid_: input time; when it was recorded (that is about a lançamento)
+
 **Aparelho**:
 A browser or installed app one person is logged in with. Each is disconnected on its own.
 _Avoid_: session, dispositivo

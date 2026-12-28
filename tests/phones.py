@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import random
+import socket
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -203,6 +205,17 @@ async def write(phone: httpx.AsyncClient, text: str, key: str) -> httpx.Response
     return await phone.post("/api/conversa", json={"key": f"message-{key}", "text": text})
 
 
+def _own_port() -> socket.socket:
+    """A port that nothing takes while a casa restarts: below the ones the system gives to whoever asks
+    for any, such as every connection the other tests make."""
+    for _ in range(100):
+        try:
+            return listen("127.0.0.1", random.randrange(20_000, 32_000))
+        except OSError:
+            continue  # taken
+    raise OSError("no free port")
+
+
 class ServedCasa(Casa):
     """The same program on a real port of this computer: for a real browser, and for a feed that
     stays open, which a phone without a network cannot show."""
@@ -211,7 +224,7 @@ class ServedCasa(Casa):
 
     async def start(self) -> None:
         await super().start()
-        listening = listen("127.0.0.1", int(self.site.rpartition(":")[2] or 0))
+        listening = listen("127.0.0.1", int(self.site.rpartition(":")[2])) if self.site else _own_port()
         self.site = f"http://localhost:{listening.getsockname()[1]}"
         self.server = WebServer(self.app)
         self.serving = asyncio.create_task(self.server.serve(listening))

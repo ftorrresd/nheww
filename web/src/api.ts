@@ -73,6 +73,7 @@ async function ask(
   body?: unknown,
   signal?: AbortSignal,
   keepalive = false, // it goes even if the page is closed meanwhile
+  told: Record<string, string> = {}, // more headers
 ): Promise<Response> {
   let answer: Response;
   try {
@@ -82,7 +83,10 @@ async function ask(
       keepalive,
       ...(body === undefined
         ? {}
-        : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
+        : {
+            body: JSON.stringify(body),
+            headers: { "content-type": "application/json", ...told },
+          }),
     });
   } catch {
     throw new Refused(NO_CONNECTION, 0);
@@ -123,6 +127,11 @@ export const disconnect = (id: number) => ask("DELETE", `/api/devices/${id}`);
 /** A phone that changes networks can leave a request without an answer for minutes. */
 const soon = () => AbortSignal.timeout(20_000);
 
+/** When the person made what is being sent, by this device's clock, and what that clock says now: the
+ * program counts back from its own, so this one may be wrong. Headers, which a program of another
+ * version ignores: a field it does not know is refused (`made_at` in web/wire.py). */
+const madeAt = (at: number) => ({ "nheww-made-at": `${at}`, "nheww-clock": `${Date.now()}` });
+
 /** The last messages, or as many as it takes to have everything since the last one read. */
 export const conversa = (lastRead: number | null) =>
   read<Opening>(
@@ -135,8 +144,9 @@ export const newer = (after: number) =>
 /** The messages before and after one of them, which is there as well. */
 export const around = (place: number) =>
   read<Around>(ask("GET", `/api/conversa/around?place=${place}`, undefined, soon()));
-export const write = (sent: NewMessage) =>
-  read<Item>(ask("POST", "/api/conversa", sent, soon()));
+/** `at`: when it was written or recorded, by this device's clock. */
+export const write = (sent: NewMessage, at: number) =>
+  read<Item>(ask("POST", "/api/conversa", sent, soon(), false, madeAt(at)));
 
 const STALLED = 45_000; // without a byte going out, or an answer once all of them are there
 
@@ -171,8 +181,9 @@ export function upload(file: Blob, onProgress: (sent: number) => void): Promise<
   });
 }
 
-export const tap = (sent: Tap) =>
-  read<Item>(ask("POST", "/api/conversa/answer", sent, soon()));
+/** `at`: when it was tapped, by this device's clock. */
+export const tap = (sent: Tap, at: number) =>
+  read<Item>(ask("POST", "/api/conversa/answer", sent, soon(), false, madeAt(at)));
 export const discard = (sent: Discard) =>
   read<Item>(ask("POST", "/api/conversa/discard", sent, soon()));
 export const react = (sent: React) =>

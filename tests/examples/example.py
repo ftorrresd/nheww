@@ -19,7 +19,8 @@ out: the date (the message's day), the person (the sender), the method ("unknown
 installments (none, and all of the purchase together).
 
 It is Wednesday, 18 March 2026, 14:30, unless `now` says otherwise. Every message comes a minute
-after the one before it, or `later` minutes.
+after the one before it, or `later` minutes. One that the phone could not deliver at once was
+`written` before it comes, and its day is that one.
 """
 
 from __future__ import annotations
@@ -318,6 +319,7 @@ class Message:
     files: tuple[File, ...] = ()
     expected: tuple[Expected, ...] = ()
     later: int = 1
+    written: str | None = None  # "2026-03-31 22:15"; None: when it comes
     # A reply to: the item that shows entry 3, "last" (the last thing nheww said) or "before"
     # (the example's old message).
     reply_to: int | str | None = None
