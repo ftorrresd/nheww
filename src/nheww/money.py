@@ -185,10 +185,13 @@ class Money:
         self._db = store.db
         self._all_months: tuple[tuple[Any, ...], list[Month]] = ((), [])
 
-    def figures(self, period: Period, **only: int | str | None) -> Figures:
-        """`only`: of one category, person or method, by its key."""
+    def figures(
+        self, period: Period, today: date | None = None, **only: int | str | None
+    ) -> Figures:
+        """`today`: as of another day than this one, which decides what is still coming. `only`: of one
+        category, person or method, by its key."""
         which, values = _only(only)
-        last = self._counts_until(period)
+        last = self._counts_until(period, today or self._db.today())
         rows = self._db.rows(
             "SELECT category, person, method, sum(spent) AS spent, sum(received) AS received,"
             " count(*) AS entries, count(*) FILTER (WHERE spent <> 0) AS spendings"
@@ -225,11 +228,11 @@ class Money:
             else 0,
         )
 
-    def _counts_until(self, period: Period) -> date:
+    def _counts_until(self, period: Period, today: date) -> date:
         """The last day of a period that is in its figures."""
-        if period.state(self._db.today()) == "coming":
+        if period.state(today) == "coming":
             return period.last
-        return min(period.last, self._db.month_end())
+        return min(period.last, self._db.month_end(today))
 
     def _names(self, by: By) -> Callable[[Any], str | None]:
         if by == "method":
@@ -299,7 +302,7 @@ class Money:
         which, values = _only(only)
         amount = {"income": "received", "left": "received - spent"}.get(of, "spent")
         counted = f"({_COUNTED}){which} {'AND' if which else 'WHERE'} ({amount}) <> 0"
-        first, last = period.first, self._counts_until(period)
+        first, last = period.first, self._counts_until(period, self._db.today())
         if of == "coming":
             first, last = last + timedelta(days=1), period.last
         args = (first, last, *values)

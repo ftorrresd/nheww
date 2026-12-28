@@ -472,8 +472,9 @@ class RunState:
 
     thread_id: int
     user: User  # who the run is for
-    # When the message being answered was sent, in the household's time zone. It is the input
-    # timestamp of every entry this run records, and their default for when they happened.
+    # When the message being answered was written, in the household's time zone. It is the input
+    # timestamp of every entry this run records, and their default for when they happened. Its day is
+    # what "hoje" means to the whole run: to the model, and to every figure it asks for.
     input_at: dt.datetime
     outbox: list[OutItem] = field(default_factory=list)
     # What was saved, in order (pt-BR): said as lines when the run fails; the changes that are
@@ -1151,12 +1152,13 @@ class Toolbox:
             method=a.method,
             include_void=a.include_deleted,
             limit=a.limit,
+            today=self.run.input_at.date(),
         )
         self.run.found = self.run.found or bool(rows)
         return {"ok": True, "count": len(rows), "transactions": rows}
 
     async def _get_figures(self, a: GetFigures) -> dict:
-        period, today = a.period, self.store.db.today()
+        period, today = a.period, self.run.input_at.date()
         only: dict[str, Any] = {}
         if a.category:
             category = self.store.find_category(a.category)
@@ -1167,7 +1169,7 @@ class Toolbox:
             only["person"] = self._person(a.person).id
         if a.method:
             only["method"] = a.method
-        figures = self.money.figures(period, **only)
+        figures = self.money.figures(period, today, **only)
         self.run.found = self.run.found or figures.entries > 0 or figures.coming > 0
 
         def shares(parts: list[Part]) -> list[list[str]]:
@@ -1226,7 +1228,7 @@ class Toolbox:
         return {"ok": True, **told}
 
     async def _query_ledger(self, a: QueryLedger) -> dict:
-        result = await self.store.db.query_readonly(a.sql)
+        result = await self.store.db.query_readonly(a.sql, today=self.run.input_at.date())
         self.run.found = self.run.found or bool(result["rows"])
         return {"ok": True, **result}
 

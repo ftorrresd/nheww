@@ -103,6 +103,7 @@ async def test_the_minutes_count_from_when_the_message_arrived_not_from_when_it_
     # The follow-up arrives a minute later, but sits in the queue for an hour (no credits, say).
     queued = await store.receive(text(11, "e em outubro?"))
     await db.execute("UPDATE threads SET closed_at = ?1", ago(minutes=61))
+    await db.execute("UPDATE inbox SET received_at = ?1 WHERE id < ?2", ago(minutes=62), queued.id)
     await db.execute("UPDATE inbox SET received_at = ?1 WHERE id = ?2", ago(minutes=60), queued.id)
     llm.queue(say("Em outubro foram R$ 1.241,65 no iFood."))
     await engine.drain()
@@ -164,6 +165,7 @@ async def test_a_reply_to_a_question_left_unanswered_brings_what_had_been_said(e
     await engine.handle(text(10, "paguei 45 no almoço, pix"))
     question = conversa.sent[-1]
     await db.execute("UPDATE threads SET waiting_until = ?1, created_at = ?2", ago(seconds=1), ago(days=1))
+    await db.execute("UPDATE inbox SET received_at = ?1", ago(days=1))
     await engine.sweep()
     assert await db.fetchval("SELECT status FROM threads") == "expired"
     began = (await db.fetchval("SELECT created_at FROM threads")).astimezone(settings.tz)

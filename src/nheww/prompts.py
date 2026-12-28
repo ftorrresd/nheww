@@ -735,7 +735,7 @@ def build_context(
     outside goes in only through `quoted` and `barred`; people's names (one line, checked when
     they are added) are written as they are.
 
-    `now` is the moment the message being answered was sent. `transcript` and `transactions`
+    `now` is the moment the message being answered was written. `transcript` and `transactions`
     belong to this thread only; `latest` is the tail of the ledger, which stands in for the
     closed threads the model no longer sees. `counterparties` is what the entries with each
     known counterparty have been. `earlier` is the conversations this one may be a follow-up
@@ -813,8 +813,8 @@ def build_context(
         out += ["", TALK_HEADING, *map(_talk_block, talk)]
 
     out += ["", "# This conversation (oldest first)"]
-    begun = transcript[0].get("created_at") if transcript else None
-    if begun is not None and now - begun > timedelta(hours=1):
+    begun = transcript[0].get("written") if transcript else None
+    if begun is not None and abs(now - begun) > timedelta(hours=1):
         begun = begun.astimezone(now.tzinfo)
         out += [f"(begun {begun:%Y-%m-%d %H:%M}: what was said then counts its days from then)"]
     last_inbound = max((i for i, m in enumerate(transcript) if m["direction"] == "in"), default=-1)

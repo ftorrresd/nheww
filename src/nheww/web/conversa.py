@@ -55,6 +55,7 @@ from .wire import (
     Reaction,
     Tap,
     answer,
+    made_at,
     read,
 )
 
@@ -229,6 +230,7 @@ def routes(store: Store, receive: Receive, withdraw: Withdraw, feeds: Feeds) -> 
             text=sent.text,
             attachments=attachments,
             reply_to=sent.reply_to,
+            sent_at=made_at(request, store.db.clock()),
         )
         store.news.stopped(message.user_id)
         place, new = await receive(message)
@@ -243,7 +245,9 @@ def routes(store: Store, receive: Receive, withdraw: Withdraw, feeds: Feeds) -> 
         sent = await read(request, Tap)
         person = request.state.device.person.id
         with _refused():
-            place, _ = await receive(Inbound(person, button=(sent.question, sent.option)))
+            made = made_at(request, store.db.clock())
+            tapped = Inbound(person, button=(sent.question, sent.option), sent_at=made)
+            place, _ = await receive(tapped)
         return await one(place)
 
     async def discard(request: Request) -> Response:

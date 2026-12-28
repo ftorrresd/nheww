@@ -164,7 +164,7 @@ async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_alw
     await db.execute("UPDATE threads SET closed_at = ?1", ago(minutes=11))
     await db.execute("UPDATE messages SET created_at = ?1", ago(hours=13))
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "debit_card"})), say("✅ Lançamento #1 atualizado."))
-    await engine.handle(text(12, "na verdade foi no débito"))
+    await engine.handle(text(12, "na verdade foi no débito", sent_at=ago()))
     context = llm.last_context
     assert EARLIER_HEADING not in context and "paguei 45 no almoço" not in context and "foi 54" not in context
     assert '#1 · expense · 54.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: pix' in context

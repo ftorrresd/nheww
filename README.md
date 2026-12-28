@@ -47,7 +47,8 @@ The conversa works like the chats you know: your messages on the right, everyone
 and new ones appear by themselves. On a computer Enter sends and Shift+Enter breaks the line; on a
 phone the button sends. Without a connection you can go on writing: a message with a small clock is
 waiting, and goes by itself when the connection is back, also if you closed the app meanwhile: open
-it again. Without internet the app opens with the last messages and says "Sem conexão". "Mensagens não lidas" marks where you stopped reading, on any of your devices.
+it again. It counts from when you wrote it: "hoje" in it is that day, and a purchase you wrote on the 31st is
+of that month, even if it only goes on the 1st. The clock of your phone may be wrong. Without internet the app opens with the last messages and says "Sem conexão". "Mensagens não lidas" marks where you stopped reading, on any of your devices.
 
 The marks on your own messages say what became of them: a clock while it waits, one tick when nheww
 has it, two when it reached the other person's phone or computer, and two in bold blue when it was on their
@@ -521,7 +522,7 @@ explanations. The ones you may want to change:
 | `NHEWW_CREDIT_RETRY_SECONDS` | `60` | while the model has no credits, how often nheww tries again |
 | `NHEWW_LOW_CREDITS` | `1.00` | everyone is warned when less than this is left of the model's credits, in the currency of the DeepSeek account; `0` = never |
 | `NHEWW_STT_PROVIDER` | `deepseek` | `openai` + the `NHEWW_STT_*` settings to use Whisper elsewhere |
-| `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hour of the backup |
+| `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means (counted from when the message was written), the day of each entry, the hour of the backup |
 | `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file (dev mode has its own) |
 | `NHEWW_HOST`, `NHEWW_PORT` | `127.0.0.1`, `8000` | where the app listens, for HTTP (Docker sets them) |
 | `NHEWW_ADDRESS` | none | the address of the app in production, such as `example.duckdns.org`; push services are given it as the contact of who sends |
