@@ -693,7 +693,7 @@ async def slid(message: Locator, far: int) -> None:
     """The browser hands a finger's moves over once per frame."""
     async with asyncio.timeout(5):
         while await moved(message) != far:
-            await asyncio.sleep(0.01)
+            await message.page.wait_for_timeout(10)
 
 
 async def moved(message: Locator) -> float:
