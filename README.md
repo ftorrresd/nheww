@@ -210,19 +210,15 @@ Categories are created as you go and can be renamed by asking. Voice notes can b
 
 ## Install the app
 
+**[docs/INSTALAR.md](docs/INSTALAR.md) is for the people of the casa**, in Portuguese: from an address and a
+login to the app installed on an Android phone or an iPhone, with notifications that arrive. It also
+says what to do when the app was removed, the phone was changed or lost, or the address changed. Send
+them that page, with nheww's address, their login and their password.
+
 nheww is a web page that installs like an app: its icon on the Home Screen, no browser bars, and it
-opens without internet. Open nheww's address on the phone, log in, and:
-
-- **Android** (Chrome): tap "Instalar" in the message above the conversa, or "Instalar app" in the
-  browser's menu.
-- **iPhone** (Safari; other browsers and links opened inside other apps do not show these steps):
-  1. Tap Compartilhar. If it is not in sight, tap ••• first.
-  2. Choose "Adicionar à Tela de Início".
-  3. If "Abrir como App da Web" shows, leave it on. Tap "Adicionar".
-  4. Open nheww from the new icon and log in again: the app does not share Safari's login.
-
-The app says this too, until "Agora não"; afterwards it is under your name, at the top of the
-conversa. New versions arrive by themselves, and never while you are writing.
+opens without internet. The app itself says how to install it, until "Agora não"; afterwards that is
+under your name, at the top of the conversa. New versions arrive by themselves, and never while you are
+writing.
 
 What a device keeps (the last messages, the last Painel, and what was not sent) is removed when you log out of it,
 when it is disconnected, and when your password is reset. If it is offline at that moment, it is
@@ -238,7 +234,7 @@ morning.
 - **Turn them on** with "Ativar", above the conversa, or later under your name, in "Notificações". Say
   yes to the phone's question. "As notificações estão ativas neste aparelho." arrives at once: if it
   does not, look at the phone's own settings for nheww.
-- **On an iPhone or iPad** they need the app on the Home Screen (above) and iOS 16.4 or later.
+- **On an iPhone or iPad** they need the app on the Home Screen and iOS 16.4 or later.
 - **Turn them off** in the same place, for that device only. Logging out, or disconnecting the device,
   does it too.
 - **If the phone says they are blocked**, allow them in its settings (or the browser's) and open the app

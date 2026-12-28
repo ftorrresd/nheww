@@ -60,6 +60,7 @@ function ask() {
   void asked?.prompt().catch(() => {});
 }
 
+// The names are those of docs/INSTALAR.md, and of Apple's guide to the iPhone.
 function Steps() {
   return (
     <ol class="steps">
@@ -69,10 +70,14 @@ function Steps() {
           <path d="M10 12.5V2.5M6.5 5.5L10 2l3.5 3.5M7 8.5H4.5v9h11v-9H13" />
         </svg>
         <strong>Compartilhar</strong>. Se o botão não estiver à vista, toque antes em{" "}
-        <strong>•••</strong>.
+        <strong>•••</strong> ou, no iOS 27, em
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
+          <path d="M2.5 5h15M2.5 10h15M2.5 15h10" />
+        </svg>
+        <strong>Menu da Página</strong>.
       </li>
       <li>
-        Escolha <strong>Adicionar à Tela de Início</strong>.
+        Role a lista para baixo e escolha <strong>Adicionar à Tela de Início</strong>.
       </li>
       <li>
         Se aparecer <strong>Abrir como App da Web</strong>, deixe ligado. Toque em{" "}
