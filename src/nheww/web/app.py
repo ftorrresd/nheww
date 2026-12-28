@@ -17,17 +17,19 @@ from starlette.responses import FileResponse, HTMLResponse, Response
 from starlette.routing import Route
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from ..files import KeptFiles
 from ..identity import Identity
 from ..notifications import Notifications
 from ..store import Store
 from . import account, conversa, entries, notifications, painel
+from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
 
 STATIC = Path(__file__).parent / "static"
 DEV_HOSTS = ["localhost", "127.0.0.1"]
-# A larger request is refused before it is read. Everything sent so far is JSON, and the longest is
-# a message. An address that takes files gives its own size, `Route(..., max_body_size=...)`; the
+# A larger request is refused before it is read. This is for JSON, the longest of which is a
+# message. The address that takes files has no limit here, because files.py counts and says why; the
 # proxy lets up to 64 MB through (Caddyfile), and gives a slow phone the time it needs.
 LARGEST_BODY = 64 * 1024
 
@@ -36,16 +38,19 @@ def create_app(
     identity: Identity,
     store: Store,
     receive: conversa.Receive,
+    kept: KeptFiles,
     notifying: Notifications,
     *,
     trusted_proxies: str = "",
     beat: float = conversa.BEAT,
+    pace: float = conversa.PACE,
     static: Path = STATIC,
     dev: DevMode | None = None,
 ) -> Starlette:
-    """`receive` is given what people write (Engine.receive). `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
+    """`receive` is given what people write (Engine.receive); `kept` has the files they send. `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
     who the client is (X-Forwarded-For) and whether it came over HTTPS (X-Forwarded-Proto). From
-    anyone else those headers mean nothing. `beat`: see conversa.py; the tests shorten it.
+    anyone else those headers mean nothing. `beat` and `pace`: see conversa.py; the tests
+    change them.
 
     `dev`: dev mode (nheww/dev.py), over plain HTTP. Its logins are known to all, so it answers only
     to a browser that calls this computer localhost: not through a proxy, nor on another name that
@@ -54,7 +59,7 @@ def create_app(
         raise ValueError("dev mode cannot be behind a proxy")
     cookie = DEV_ONLY if dev else HTTPS_ONLY
     own_name = [Middleware(TrustedHostMiddleware, allowed_hosts=DEV_HOSTS)] if dev else []
-    feeds = conversa.Feeds(identity, store, beat)
+    feeds = conversa.Feeds(identity, store, beat, pace)
     files = _files(static, dev)
     open_to_all = {("POST", "/api/login")}
     open_to_all |= {(method, route.path) for route in files for method in ("GET", "HEAD")}
@@ -62,6 +67,7 @@ def create_app(
         routes=[
             *account.routes(identity, cookie),
             *conversa.routes(store, receive, feeds),
+            *sent_files.routes(store, kept),
             *entries.routes(store),
             *notifications.routes(notifying),
             *painel.routes(store),

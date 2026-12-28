@@ -127,7 +127,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     command alone, and `settings` are then those of dev.dev_settings."""
     from .conversa import StoredConversa
     from .engine import Engine
-    from .files import NoFiles
+    from .files import KeptFiles
     from .llm import DeepSeek
     from .notifications import Notifications
     from .push import PushServices
@@ -152,13 +152,15 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     if dev_mode:
         await dev.let_in(identity)
         told = DevMode(logins=list(dev.PEOPLE), password=dev.PASSWORD, assistant=llm is not None)
-    engine = Engine(settings, store, llm, StoredConversa(store), NoFiles())
+    files = KeptFiles(settings.files, store)
+    await files.start()
+    engine = Engine(settings, store, llm, StoredConversa(store), files)
     services = PushServices()
     # Whoever runs a push service finds nheww at the app's address. Without one (dev mode) it is an
     # address that belongs to nobody.
     contact = f"https://{settings.address or 'example.com'}"
     notifications = Notifications(store, services.post, contact, held=engine.held)
-    scheduler = Scheduler(settings, store, engine, notifications)
+    scheduler = Scheduler(settings, store, engine, files, notifications)
 
     async def scheduler_stopped() -> bool:
         return scheduler.stopped()
@@ -179,6 +181,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         identity,
         store,
         engine.receive,
+        files,
         notifications,
         trusted_proxies=settings.trusted_proxies,
         dev=told,

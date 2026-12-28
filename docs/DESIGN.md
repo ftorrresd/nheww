@@ -17,7 +17,8 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
                                 │ scheduler.py  expiry, credits, backup          │
                                 │      │                                         │
                                 │ /data/nheww.db  SQLite: all state, the conversa│
-                                │      and the queue too (a volume), and backups/│
+                                │      and the queue too (a volume), backups/ and│
+                                │      files/, the pictures and PDFs people sent │
                                 └────────────────────────────────────────────────┘
 ```
 
@@ -35,13 +36,13 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 | Database | SQLite, one file in a Docker volume | In nheww's own process: no network between the program and its data, nothing to run or pay for. A household's ledger is small and has one writer. See "The database" in section 3. |
 | Hosting | One small VPS, Docker Compose | Cheapest thing that stays up; deploy is one command over SSH. |
 | HTTPS | Caddy, in a container of its own | It gets and renews the certificate by itself, sends HTTP to HTTPS, and passes a live feed on as it comes. Its configuration is ten lines. |
-| State in the container | None outside the volume | Any restart or redeploy loses nothing: the queue, the threads and a credit hold are all rows in the database file, which lives in a volume. Files people send have no place yet: keeping them on the server is #12 and #13. |
+| State in the container | None outside the volume | Any restart or redeploy loses nothing: the queue, the threads and a credit hold are all rows in the database file, which lives in a volume. Files people send are in the same volume. |
 
 The engine knows nothing of how a message arrives or is shown. It is given `Inbound` events, it
 writes through the small interface `Conversa` (`conversa.py`: say something, show an entry, ask
-a question, show a file, and show that it is working), and it reads a file's bytes through
+a question, show a file, and show that it is working), and it reads files through
 `Files` (`files.py`). The running program uses `StoredConversa`, which writes in the database,
-and `NoFiles`, which has none to give; the tests use a conversa that also records what was
+and `KeptFiles`, which keeps them on the disk; the tests use a conversa that also records what was
 written, and files held in memory.
 
 nheww writes only in answer to someone, or to say that a subject expired or that the credits
@@ -238,7 +239,7 @@ losing it, it asks again from the last number it has, so nothing is missed or re
 - One way only. What people write goes in requests of its own, which can be checked and repeated.
 - Every number the sequence gives out wakes the open feeds, which then read what is new. There is no
   polling and no second record of what happened.
-- An empty event every 15 s keeps proxies from cutting a quiet connection. A device that hears
+- An event with nothing new every 15 s keeps proxies from cutting a quiet connection. A device that hears
   nothing for 40 s gives the connection up, whatever the browser thinks of it; so does one that
   comes back to the screen after more than 25 s of silence. It tries again after 1 s, then 2, 4, 8
   and 15, and at once when the network or the person is back.
@@ -259,8 +260,42 @@ everyone sees one order. One the program will never accept goes back to the text
 takes it or says that it came too late, which is then said to the person. It needs no key: a question
 is answered once, and the same tap again gets the same answer.
 
-**Reading.** How far a person has read is kept on each device, not on the server: read on the phone,
-a message is still unread on the computer. #38 needs it on the server and can move it there.
+**Delivered and read.** Two places in the conversa for each person (`users.delivered`, `users.read`),
+not a row for each message and device: the last item that reached one of their devices, and the last
+that was on the screen of one.
+
+- **They belong to the person and only go forward.** Read on the phone is read on the computer. A
+  device that was offline for days, signed out or disconnected holds nothing back.
+- **A device tells both places** (`POST /api/conversa/reached`, `web/src/reach.ts`) when it is further
+  than the program says the person is. So nothing has to be queued: what was read without a
+  connection is told when there is one. It keeps a copy of the last read place, for the next opening.
+- **Read** is what the scroll finds on the screen: the page visible, the conversa open, nothing over
+  it, and the end of the message in view. Older messages count as read with it, as in WhatsApp.
+  Coming back to the app does not count what was missed until it is scrolled to.
+- **The ticks** of one's own message are worked out from the places of the others (`Chat.tick`): one
+  when the program has it, two when all of them have it, two in bold and in colour when all have read
+  it. nheww does not count. Someone who never opened the conversa does not either, or they would hold
+  back every tick; so with only one person in the casa a message stays at one tick.
+- A tick has its state in words, and is in no live region: a screen reader says it with the message
+  and not when it changes.
+
+**"digitando…"** Whether a person is writing is in memory only (`News.does` in `store.py`), next to
+whether nheww is at work, and is never told to the person's own devices. A device says only that its person
+writes (`POST /api/conversa/doing`), and the request has no room for a word of it. It is believed for
+6 s, so it ends by itself when they stop or lose the connection, and at once when the message comes.
+"gravando áudio…" (#13) is another `Activity` in `models.py`, with its words in `web/src/doing.ts`.
+
+**How often.** None of this is an item of the conversa or a change to one, and nheww never sees it.
+Both ends are bounded:
+
+| Who | What | At most |
+|---|---|---|
+| An open page | tells how far it is | once every 2 s, and once more as it leaves the screen |
+| An open page | tells that its person writes | once every 4 s, and once more after each message sent |
+| A live feed | repeats either | one event a second, with everything that changed; at once with a message |
+
+So reading and writing without a pause is 45 requests a minute from one page. A page with nothing new
+to tell asks nothing.
 
 **Without a connection** the conversa shows the last 50 messages the device had, and says "Sem
 conexão" where the names of the casa are otherwise. When the connection is back it is opened anew,
@@ -297,6 +332,56 @@ place of the original (`reply_to`) and nothing of its text.
 **The keyboard** of an Android phone makes the page smaller (`interactive-widget`). An iPhone lays it
 over the page, so the conversa takes the size of what is left (`web/src/screen.ts`). That was tried
 only with a simulated keyboard, not on an iPhone.
+
+### Pictures and documents
+
+**On the device** (`web/src/picture.ts`, `attach.tsx`, `camera.tsx`).
+
+- A picture is drawn again on a canvas: at most 5 million points, upright, as a JPEG. Nothing the phone
+  noted in the file survives that. A photo of 12 million points becomes about 1 MB. The limit is on the points
+  and not on the longer side, so a long receipt stays as wide as it can.
+- HEIC opens only in Safari. An iPhone is asked for JPEG and PNG, and then gives its HEIC pictures as
+  JPEG. On Android every picture can be chosen; a HEIC one cannot be opened by the browser and goes as
+  it is, with Exif and XMP emptied on the device, and the program opens it.
+- A phone takes pictures with its own camera app (`capture`), which takes better ones than a page can. A
+  computer has none, so there the page shows the camera. Android does not tell the page that the
+  camera was refused, only that no picture came. If the page never left the screen, the camera app
+  never opened, and the app says how to allow it.
+- What was chosen is only in memory. Sent, it is in the device's storage until the program has it.
+- An installed app on an iPhone would show a downloaded PDF in its own place with no way back
+  ([WebKit 290847](https://bugs.webkit.org/show_bug.cgi?id=290847)), so there the PDF goes to the
+  system's share sheet.
+
+**On the way.** Each file is sent by itself (`POST /api/files`), as its bytes, and gets a name; then
+the message is sent with the names, its caption and its key. So the message appears whole, a dropped
+connection repeats one file at most, and one that arrived is not sent again, also after the app was
+closed. The same bytes have the same name, so repeating adds nothing.
+
+A browser has 6 connections for nheww, one of them the live feed's. So a page sends one file at a time,
+asks only for the pictures near what is on the screen, some 30 KB each, and asks the browser to let
+everything else go before them.
+
+**On the server** (`files.py`).
+
+- A file is in the folder `files` next to the database, called by the SHA-256 of its content. It is
+  written under another name and gets its own once it is complete and on the disk. Its row in `files`
+  comes first, so a stop in the middle leaves a `.part`, removed at the next start, or a file no
+  message has. A file on the disk that the database does not know is never
+  touched: the database may be an older copy that was put back.
+- `KeptFiles.names` lists them, for the backup (#17), and `KeptFiles.tidy` is the one place that erases
+  them: a file goes when no attachment has it, or only ones that were erased with their entry, and a day
+  has passed since it last arrived (its message may be on the way). The database says which those are, so
+  nothing has to be remembered: `tidy` runs at every start, when the scheduler erases an entry, and on
+  the first upload of a day.
+- Next to each picture is one of 520 points across, some 30 KB, which is what the conversa shows.
+- **The same receipt** is recognised by its content, or by the hash of the file the device made it from:
+  two browsers reduce the same picture to different bytes. A second photo of the same paper is
+  another file; there the check for repeated entries is what notices.
+
+**For the model.** DeepSeek scales every picture down to about the points of 1300 × 1300
+([its guide](https://api-docs.deepseek.com/guides/vision.md)), which would leave a long receipt too
+small to read. So a picture with more is cut from top to bottom into pieces within that, each with
+the last 100 points of the one before, all in the same question (`apart.pieces`).
 
 ### The Painel
 
@@ -389,8 +474,8 @@ storage that a newer one changed, as long as changes to it only add (`VERSION` i
 messages, those not sent and the answers tapped meanwhile, the one being written, how far the person
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
 from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
-before, holds only text and a few megabytes; this holds files as they are. Pictures and audio that wait
-(#12, #13) go with their message in `Waiting`, and the copies of the records (#18) in a store of
+before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
+wait, and audio (#13), go with their message in `Waiting`, and the copies of the records (#18) in a store of
 their own. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
@@ -679,6 +764,12 @@ who came first, no run is made, and nheww says so to whoever wrote.
 **An answer that comes to nothing** (the provider fails, the daily limit, a model that does nothing)
 leaves the question open again (`rest_thread`). So whatever happens the entry is recorded, given up or waiting.
 
+**Its receipt.** The picture stays in the message it came with, and the pending line has none. Once
+recorded, the entry has the receipt, also when the answer came from another conversation, whose run
+does not see the file: if the model gives none, the program takes the file that was there when the
+entry began to wait, when it is only one. Giving a pending entry up erases no file. An answer that is
+only a photo is told as "com uma foto", and not with what the model read in it.
+
 **Giving it up.** "Deixa pra lá" (`discard_pending`), or "Descartar" on its line, which asks no
 model. It is no exclusion, because nothing had been recorded, and it cannot be taken back: the
 message is still there to be told again.
@@ -753,9 +844,13 @@ receipt that asks for it gets, at worst, a button nobody presses.
 (`exclusion.erase_final`). What pointed at them stays and says so: the items that showed it are a
 notice, with their place and the quotes of them; its line in a report says that it was erased; the
 lines of a long PDF have the outcome `erased`, without their text. What was known of it while it was
-pending goes too, with nheww's questions about it. The audit log keeps that a tool
+pending goes too, with nheww's questions about it, wherever it asked them. The audit log keeps that a tool
 was called and loses what the entry was. A receipt goes with the last entry it documents, and the
-name of its file stays, so that the same file is recognised if it is sent again. What people and
+hashes of its file stay, so that the same file is recognised if it is sent again. From that
+transaction on nobody can open it, and its message, the quotes of it and every device say that it was
+erased. The file goes from the disk once the transaction has ended (`KeptFiles.tidy`), unless another
+attachment that was not erased has it; after a stop between the two it goes at the next start, and one
+that will not go is tried again in an hour. What people and
 nheww wrote in the conversa stays as written. Copies of the database made before still have the
 entry, for as long as they are kept (section 5).
 
@@ -773,7 +868,7 @@ are shown the entry, by the program; the model takes no part. In the conversa it
 (see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
 struck through once excluded, with the word; hollow and followed by the question while it is
 pending), who was paid, category and method, and the amount
-at the right. Tapped, it opens and shows the date, the payment, the person, the number and its
+at the right. Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
 history, with the buttons to edit and exclude it. It is
 replied to and slid like a message, and changes when the entry does. A pending one's coin fills
 when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none
@@ -955,7 +1050,7 @@ that repeated a known counterparty did not.
 
 | Table | Holds |
 |---|---|
-| `users` | The people of the casa: their name, the same name in lower case (unique), which is also their login, and their password's hash. |
+| `users` | The people of the casa: their name, the same name in lower case (unique), which is also their login, their password's hash, and how far they have the conversa: delivered and read. |
 | `devices` | The browsers each person is logged in with: the token's hash, a name such as "Chrome no Android", and when it was last used. |
 | `push_subscriptions` | For each device with notifications on: the address they go to and the keys to encrypt them with. It goes with the device. |
 | `push_key` | The one key pair push services know nheww by, made at the first start. |
@@ -966,7 +1061,8 @@ that repeated a known counterparty did not.
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), and the tokens of the first step. |
-| `attachments` | For each file someone sent, its name (its content identifies it) and the text read from it, until it is erased with its entry. Not the file. |
+| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay). Not the file. |
+| `files` | One row for each file that is on the disk: its name, kind, size and measures. An attachment without one shows that there is nothing to open. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
 | `questions` | The questions of a thread: options, the answer, and the entry or pending entry each is about. |
@@ -1199,7 +1295,8 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
   The price: a stranger who knows a login can keep it from logging in on a new device. The counts
   are in memory, and a restart forgets them.
 - **The page** loads nothing from anywhere else: the content policy sent with every answer allows
-  the app's own files only, with nothing inline.
+  the app's own files only, with nothing inline, and pictures of the device itself (`blob:`) before they
+  are sent.
 
 Changing one's own password does not log out the other devices: the list next to it does that, one
 by one. A person sees and disconnects only their own devices.
@@ -1260,6 +1357,32 @@ and 443, other firewall rules, and the client's address, which limits wrong pass
 reaches the containers only since RootlessKit 3.0 and with Docker's userland proxy off
 ([Docker's documentation](https://docs.docker.com/engine/security/rootless/troubleshoot/)); whether
 it does over IPv6 was not tried.
+
+**Files from outside** are taken for hostile until proven otherwise.
+
+- What a file is, is decided by how it begins, never by its name or by what the sender says it is.
+  Only JPEG, PNG, WebP, GIF, HEIC and PDF are taken, up to 25 MB, counted while it arrives.
+- nheww never opens one in its own process. `apart.py` starts another for one file, one at a time,
+  without the keys, without permission to write, with a limit of 640 MB of addresses and 60 seconds.
+  A file that breaks it, or makes it use all the memory, costs that process and an answer to the
+  person.
+- **Memory.** The container has 512 MB and nheww uses some 110 of them, so 400 are left for that
+  process, and because there is only ever one, however many files arrive or are read for the model,
+  that is all they take together. The others wait on the disk, but for a
+  PDF to be read for the model, which waits in nheww's memory (25 MB at most, one for each person). It needs up to 350 MB for the largest picture
+  that is accepted (50 million points, looked at before opening it). The limit of 640 MB is of
+  addresses, of which it uses about half, so a hostile file can still reach the end of the
+  container's memory. The kernel then ends that process and not nheww, because it has asked to be the first
+  (`oom_score_adj`). Tried in the production image on 28 December 2026, with 2 cores and nheww at 110 MB: four
+  HEIC pictures of 49 million points sent at the same moment took 7.7 s, the container peaked at 453 MB,
+  and the event loop was never held for more than 12 ms. With 300 MB for the container all four were
+  refused with a reason, and nheww went on.
+- A picture is drawn again there, so what is kept and given back is nheww's own JPEG, without anything
+  else that was in the file. A PDF is kept as it came.
+- They are given by the number of the attachment, to logged-in devices only, with the type nheww
+  knows them to have, `nosniff`, `no-store` and a content policy that allows nothing. A PDF is always
+  a download (`attachment`): the browser does not run what is inside it.
+- What the sender called a file is only shown. No path is ever made of it.
 
 ### Under a flood
 
@@ -1365,7 +1488,7 @@ of messages can spend.
 
 **The containers**, nheww's and Caddy's, run as unprivileged users with a read-only filesystem, no
 Linux capabilities, `no-new-privileges`, and memory and process limits. Each writes to disk in one
-place, its volume: the database and its backups, and the certificates.
+place, its volume: the database, its backups and the files people sent, and the certificates.
 
 **Secrets** live in `.env.prod` on your laptop and reach the server only as container
 environment. Anyone with Docker access on the server can read them there, so the server's SSH
@@ -1380,7 +1503,7 @@ failed on.
 | Party | Receives |
 |---|---|
 | DeepSeek | Every message a person sends (text, receipt images, voice notes), and the ledger rows needed to answer. DeepSeek is a Chinese company and processes data under its own privacy policy. |
-| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), its backups, which are not encrypted, and, in container memory, the DeepSeek key. |
+| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and PDFs, its backups, which are not encrypted, and, in container memory, the DeepSeek key. |
 
 Only DeepSeek's API is implemented in `llm.py`. Moving to another provider with an
 OpenAI-compatible API means adjusting that one file (the thinking-mode parameters and the 402
@@ -1426,10 +1549,11 @@ check are DeepSeek-specific).
   as it is, without upgrading it. A copy is a
   complete database, opened like any other: restoring is putting it in place of
   `nheww.db` with nheww stopped. The copies sit on the same disk as the database and are not
-  encrypted; `make backup-pull` copies them to your laptop, and that is the only copy off the
-  server. A copy has what the database had: an entry that was excluded and erased is still in the
-  copies made before, on the server for `NHEWW_BACKUP_KEEP_DAYS` and on your laptop until you delete
-  them. The earlier design had a sidecar running `pg_dump`, encrypted with `age`; that went
+  encrypted, and do not have the pictures and PDFs (#17); `make backup-pull` copies them to your
+  laptop, and that is the only copy off the server. A copy has what the database had: an entry that
+  was excluded and erased is still in the copies made before, on the server for
+  `NHEWW_BACKUP_KEEP_DAYS` and on your laptop until you delete them. Its receipt's file is in none. The
+  earlier design had a sidecar running `pg_dump`, encrypted with `age`; that went
   with Postgres.
 
 ### Where a message's time goes
@@ -1580,6 +1704,13 @@ Verified here, with the automated tests and manual runs:
   with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
   a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen
   at work until it answers, fails or stops; the program stopped at every statement of a message.
+- **Ticks and "digitando…":** over HTTP: the places never going back nor past the end, and staying when
+  the device goes; what the others hear and one's own devices do not; writing that ends with the message, with
+  time, and with nothing else happening; forty changes that wait for one event while a message does
+  not; no message, no call of the model and nothing written of it. In Chromium: each state and its
+  words; what is not read with the app hidden, on another page, under a form or further down; what
+  was read offline told later; read on one device and gone from the other; how many requests ten seconds of
+  chatting take; light and dark. Not tried on a phone.
 - **Threads:** cleared when the run ends, kept while a question is open, forgotten after the
   waiting time with a notice that says the time and what became of the entry.
 - **Concurrency on SQLite:** a statement from another task while a transaction is open is
@@ -1799,7 +1930,9 @@ Not verified:
   `attachments.extracted`.
 - A deploy to the real server, with a certificate of Let's Encrypt. Everything else about
   deploying was tried on stand-ins with Debian 13 and Ubuntu 24.04.
-- The app in Safari itself, on a real phone, and with a real screen reader.
+- The app in Safari itself, on a real phone, and with a real screen reader. Of pictures and documents:
+  the camera apps, a refused camera, HEIC from real phones, and the share sheet for a PDF.
+- **How well DeepSeek reads real paper receipts**, and long ones cut into pieces.
 - **Notifications through a real push service.** The encryption gives the example of RFC 8291 byte for
   byte, and the tests decrypt with a second implementation, but no notification has gone through
   Apple, Google or Mozilla. In the browser tests, the browser's own part (permission, address, and the
@@ -1807,10 +1940,14 @@ Not verified:
 
 ## 8. Known limits and next steps
 
-- A file sent to nheww has nowhere to be kept until #12 and #13: `NoFiles` says of every file that it could not be read.
+- Audio cannot be sent until #13.
+- The files people sent are on the server's disk only, in no copy, until #17.
+- If one of several files in a message cannot be read, nothing of that message is recorded, and the
+  answer says which one it was.
+- A message with files holds the ones written after it on the same device until it has gone.
+- A picture sent twice stays while either message has it: when the entry read from the first is
+  erased, the one that was only questioned keeps its picture and what was read of it.
 - No two categories can be merged, and no memory note forgotten.
-- Files come with #12: until then erasing a receipt erases what was read of it. The one place that
-  has to delete the file as well is `exclusion._erase_receipt`.
 - A payment that the first step takes for talk is missed, and nothing shows it. Saying it again
   with "@nheww" always works.
 - An upgrade goes one way: there are no migrations back to an earlier version, only the copy

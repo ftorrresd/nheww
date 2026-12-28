@@ -15,7 +15,10 @@ from nheww.models import Attachment, Inbound
 from nheww.push import Unreachable
 from nheww.scheduler import Scheduler
 from tests.helpers import FakeFiles, FakeLLM, say, use
+from tests.pdfs import pdf
 from tests.phones import PASSWORD, Browser, Casa, claims_of, log_in, turn_on, write
+from tests.pictures import receipt
+from tests.test_files import send
 
 LUNCH = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix"}
 QUIET = '{"kind": "talk"}'
@@ -288,7 +291,7 @@ async def test_a_question_nobody_answered_is_reminded_of_once_at_ten_the_next_mo
     _, his = await casa.notified_phone("Bruno")
     question = await asks(casa, ana)
     his.got.clear()
-    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.notifications)
+    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files, casa.notifications)
     assert await pass_until(casa, scheduler, "2026-12-01 13:00") == 21 * 3600
     assert await pass_until(casa, scheduler, "2026-12-02 09:59") == 60
     assert hers.told == his.told == []
@@ -297,7 +300,7 @@ async def test_a_question_nobody_answered_is_reminded_of_once_at_ten_the_next_mo
     assert hers.told == his.told == [reminder]
     assert his.got[0]["place"] == question["id"]
     await casa.restart()
-    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.notifications)
+    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files, casa.notifications)
     for moment in ("2026-12-02 10:01", "2026-12-03 10:00", "2026-12-04 12:00"):
         await pass_until(casa, scheduler, moment)
     assert hers.told == his.told == [reminder]
@@ -307,7 +310,7 @@ async def test_a_question_that_was_answered_or_given_up_is_not_reminded_of(casa)
     ana, hers = await casa.notified_phone("Ana")
     question = await asks(casa, ana)
     assert (await ana.post("/api/conversa/discard", json={"place": question["id"]})).status_code == 200
-    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.notifications)
+    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files, casa.notifications)
     await pass_until(casa, scheduler, "2026-12-02 10:00")
     assert hers.told == []
 
@@ -316,7 +319,7 @@ async def test_a_question_asked_in_the_morning_waits_for_the_next_one(casa):
     casa.now = at("2026-12-01 09:00")
     ana, hers = await casa.notified_phone("Ana")
     await asks(casa, ana)
-    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.notifications)
+    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files, casa.notifications)
     await pass_until(casa, scheduler, "2026-12-01 10:00")
     assert hers.told == []
     await pass_until(casa, scheduler, "2026-12-02 10:00")
@@ -327,7 +330,7 @@ async def test_several_questions_are_one_reminder_which_never_comes_at_night(cas
     ana, hers = await casa.notified_phone("Ana")
     await asks(casa, ana)
     await asks(casa, ana, "r", "Padaria Pão Quente", 12)
-    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.notifications)
+    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files, casa.notifications)
     await pass_until(casa, scheduler, "2026-12-02 23:00")  # nheww was off all day
     assert hers.told == []
     await pass_until(casa, scheduler, "2026-12-03 10:00")
@@ -573,3 +576,14 @@ async def test_logging_in_again_on_the_same_browser_moves_them(casa):
     await write(ana, "oi", "a")
     await casa.notify()
     assert browser.told == []  # until the app of whoever is there now turns them on
+
+
+async def test_files_sent_from_the_app_are_told_by_what_they_are_or_by_their_words(casa):
+    ana = await casa.logged_in()
+    _, his = await casa.notified_phone("Bruno")
+    casa.llm.route(OutOfCredits("out"))
+    photo, invoice = receipt(), pdf([["TOTAL 9,00"]])
+    for key, text, files in (("a", "", [photo]), ("b", "", [photo, invoice]), ("c", "olha isso", [invoice]), ("d", "", [invoice])):
+        assert (await send(ana, *files, key=key, text=text)).status_code == 201
+        await casa.notify()
+    assert his.told == [("Ana", "Enviou uma foto"), ("Ana", "Enviou 2 arquivos"), ("Ana", "olha isso"), ("Ana", "Enviou um PDF")]

@@ -26,6 +26,7 @@ from .. import exclusion
 from ..store import Outdated as ChangedMeanwhile
 from ..store import Store
 from ..text import METHOD_NAMES, fmt_day, fmt_money, method_shown, normalize, parse_amount
+from .files import file_shown
 from .wire import (
     Changed,
     Choices,
@@ -66,9 +67,14 @@ _LABELS = {
 _KINDS = {"expense": "Gasto", "income": "Receita", "transfer": "Transferência"}
 
 
-def entry_shown(entry: Mapping[str, Any], marks: Mapping[str, Any], done: str | None) -> Entry:
-    """An entry of the store as the app gets it. `marks`: Store.marks. `done`: what the item of
-    the conversa tells of it; None outside the conversa."""
+def entry_shown(
+    entry: Mapping[str, Any],
+    marks: Mapping[str, Any],
+    receipt: Mapping[str, Any] | None,
+    done: str | None,
+) -> Entry:
+    """An entry of the store as the app gets it. `marks`: Store.marks. `receipt`: Store.receipt.
+    `done`: what the item of the conversa tells of it; None outside the conversa."""
     return Entry(
         number=entry["id"],
         kind=entry["kind"],
@@ -82,6 +88,7 @@ def entry_shown(entry: Mapping[str, Any], marks: Mapping[str, Any], done: str | 
         edited=marks["edited"],
         revision=marks["revision"],
         done=done,
+        receipt=file_shown(receipt) if receipt and receipt["kind"] != "voice" else None,
     )
 
 
@@ -94,7 +101,7 @@ def routes(store: Store) -> list[Route]:
         people = {person.name: person.id for person in await store.people()}
         excluded = marks["excluded_at"]
         return EntryDetail(
-            entry=entry_shown(entry, marks, None),
+            entry=entry_shown(entry, marks, await store.receipt(entry), None),
             description=entry["description"],
             notes=entry["notes"],
             method_code=entry["method"],

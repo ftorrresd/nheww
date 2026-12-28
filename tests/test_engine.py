@@ -394,7 +394,7 @@ async def test_receipt_photo_is_read_stored_and_recognised_if_sent_again(engine,
     await engine.handle(text(11, "cadê o comprovante da padaria?"))
     shown = conversa.sent[-1]
     assert (shown["kind"], shown["person"], shown["text"]) == ("file", ana.id, "Comprovante do lançamento #1: Padaria Pão Quente")
-    assert (await store.conversa())[-1]["files"] == [{"id": 1, "kind": "image", "file": "f1"}]
+    assert (await store.conversa())[-1]["files"][0]["file"] == "f1"
 
 
 async def test_voice_note_is_transcribed(engine, llm, conversa, store, ana, files):

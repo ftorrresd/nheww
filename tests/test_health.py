@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from nheww.files import KeptFiles
 from nheww.llm import OutOfCredits
 from nheww.models import Inbound
 from nheww.scheduler import Scheduler
@@ -85,7 +86,7 @@ async def test_a_queue_that_moves_slowly_or_is_held_has_not_stopped(store, engin
 
 async def test_the_scheduler_has_stopped_when_it_does_not_wake_or_never_ends(settings, store, engine, ana):
     clock = engine.monotonic = Clock()
-    scheduler = Scheduler(settings, store, engine)
+    scheduler = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     assert not scheduler.stopped()  # about to start
 
     # Asleep for as long as it said it would be, however long that is.
@@ -107,7 +108,7 @@ async def test_the_scheduler_has_stopped_when_it_does_not_wake_or_never_ends(set
     # Something it does never ends.
     never = asyncio.Event()
     engine.sweep = never.wait
-    stuck = Scheduler(settings, store, engine)
+    stuck = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     running = asyncio.create_task(stuck.run())
     await asyncio.sleep(0.05)
     clock.pass_time(9 * MINUTE)

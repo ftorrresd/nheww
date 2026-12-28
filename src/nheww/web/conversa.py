@@ -12,9 +12,10 @@ that hears nothing for longer knows that it lost it.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, cast
 
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -22,13 +23,16 @@ from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 
 from ..identity import Identity
-from ..models import Device, Inbound
+from ..models import Attachment, AttachmentKind, Device, Inbound
 from ..store import Store, StoreError, TooLate
 from ..text import fmt_money, method_shown, to_plain
 from .entries import entry_shown
+from .files import file_shown, harmless
 from .wire import (
     Around,
     Discard,
+    Doing,
+    File,
     Item,
     Newer,
     NewMessage,
@@ -37,7 +41,10 @@ from .wire import (
     Page,
     Pending,
     Person,
+    PersonDoing,
+    PersonReach,
     Question,
+    Reach,
     Tap,
     answer,
     read,
@@ -47,6 +54,10 @@ from .wire import (
 # the server is noticed here, and no news is sent before looking. The web app gives a feed up
 # after a little more than two (web/src/chat.ts).
 BEAT = 15.0
+
+# Seconds. A message, a change to one or to the ledger, and nheww's work are told at once. How far people have read
+# and who is writing change much more often, and wait until the feed's last event is this old.
+PACE = 1.0
 
 # Live feeds of one device; a new one takes the place of the oldest. A browser has 6 connections
 # for nheww, all its pages together, and each feed keeps one: this leaves it as many to send and
@@ -60,8 +71,9 @@ LARGEST_OPENING = 1000  # items, for whoever comes back to that many unread
 class Feeds:
     """The live feeds that are open."""
 
-    def __init__(self, identity: Identity, store: Store, beat: float) -> None:
-        self._identity, self._store, self._beat = identity, store, beat
+    def __init__(self, identity: Identity, store: Store, beat: float, pace: float) -> None:
+        self._identity, self._store = identity, store
+        self._beat, self._pace = beat, pace
         self._ended = False
         self._open: dict[int, list[object]] = {}  # by device, the oldest first
 
@@ -90,22 +102,35 @@ class Feeds:
         self, device: Device, after: int, wanted: Callable[[], bool]
     ) -> AsyncIterator[str]:
         after = min(after, await self._store.conversa_end())
+        news, clock = self._store.news, asyncio.get_running_loop().time
+        told: News | None = None
+        told_at = 0.0
         while wanted() and await self._identity.connected(device):
             found = await self._store.conversa(after)
             after = found[-1]["changed"] if found else after
-            working, ledger = bool(self._store.news.at_work), self._store.db.ledger
-            today = str(self._store.db.today())
-            shown = await _shown(self._store, found)
-            news = News(at=after, working=working, ledger=ledger, today=today, **shown)
-            yield f"data: {news.model_dump_json()}\n\n"
-            # Sending took time: only what is still up to date waits.
-            if (
-                wanted()
-                and await self._store.conversa_end() == after
-                and bool(self._store.news.at_work) == working
-                and self._store.db.ledger == ledger
-            ):
-                await self._store.news.wait(self._beat)
+            now = News(
+                at=after,
+                working=bool(news.at_work),
+                doing=[
+                    PersonDoing(person=person, what=what)
+                    for person, what in news.doing().items()
+                    if person != device.person.id
+                ],
+                reached=[PersonReach(**one) for one in await self._store.reached()],
+                ledger=self._store.db.ledger,
+                today=str(self._store.db.today()),
+                **await _shown(self._store, found),
+            )
+            urgent = (now.working, now.ledger, now.today)
+            if told and not found and urgent == (told.working, told.ledger, told.today):
+                same = (now.doing, now.reached) == (told.doing, told.reached)
+                wait = told_at + (self._beat if same else self._pace) - clock()
+                if wait > 0:
+                    await news.wait(min(wait, news.next_end()))
+                    continue
+            yield f"data: {now.model_dump_json()}\n\n"
+            # Sending took time: it looks again before it waits.
+            told, told_at = now, clock()
 
 
 # Takes in a message or a tap (Engine.receive): -> its place, or the one of the item that was
@@ -115,7 +140,12 @@ Receive = Callable[[Inbound], Awaitable[tuple[int, bool]]]
 
 def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
     async def open_it(request: Request) -> Response:
-        since = _number(request, "read", None)
+        # The device may have read on without a connection, and the person on another device.
+        reached = [PersonReach(**one) for one in await store.reached()]
+        me = request.state.device.person.id
+        read = [one.read for one in reached if one.person == me and one.read]
+        asked = _number(request, "read", None)
+        since = max(read if asked is None else [asked, *read], default=None)
         at = await store.conversa_end()
         items, more = await store.conversa_page(since=since, size=PAGE, most=LARGEST_OPENING)
         return answer(
@@ -123,6 +153,7 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
                 **await _shown(store, items),
                 before=items[0]["id"] if more else None,
                 people=[Person(id=p.id, name=p.name) for p in await store.people()],
+                reached=reached,
                 at=at,
             )
         )
@@ -155,9 +186,28 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
     async def write(request: Request) -> Response:
         """The answer does not wait for nheww, which begins to look at the message after it."""
         sent = await read(request, NewMessage)
+        attachments = []
+        for file in {file.file: file for file in sent.files}.values():
+            kind = await store.kind_of_file(file.file)
+            if kind is None:
+                raise HTTPException(409, "O arquivo não chegou. Envie novamente.")
+            attachments.append(
+                Attachment(
+                    cast(AttachmentKind, kind),
+                    file.file,
+                    name=harmless(file.name, kind),
+                    original=file.original,
+                )
+            )
+        # From here on nothing waits, so the files are not erased before the message has them.
         message = Inbound(
-            request.state.device.person.id, key=sent.key, text=sent.text, reply_to=sent.reply_to
+            request.state.device.person.id,
+            key=sent.key,
+            text=sent.text,
+            attachments=attachments,
+            reply_to=sent.reply_to,
         )
+        store.news.stopped(message.user_id)
         place, new = await receive(message)
         return await one(place, 201 if new else 200)
 
@@ -179,6 +229,17 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
             await store.discard_at(sent.place, request.state.device.person.id)
         return await one(sent.place)
 
+    async def reach(request: Request) -> Response:
+        sent = await read(request, Reach)
+        person = request.state.device.person.id
+        await store.reach(person, delivered=sent.delivered, read=sent.read)
+        return Response(status_code=204)
+
+    async def doing(request: Request) -> Response:
+        sent = await read(request, Doing)
+        store.news.does(request.state.device.person.id, sent.what)
+        return Response(status_code=204)
+
     async def live(request: Request) -> Response:
         after = _number(request, "after")
         return StreamingResponse(
@@ -192,6 +253,8 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
         Route("/api/conversa", write, methods=["POST"]),
         Route("/api/conversa/answer", tap, methods=["POST"]),
         Route("/api/conversa/discard", discard, methods=["POST"]),
+        Route("/api/conversa/reached", reach, methods=["POST"]),
+        Route("/api/conversa/doing", doing, methods=["POST"]),
         Route("/api/conversa/older", older),
         Route("/api/conversa/newer", newer),
         Route("/api/conversa/around", around),
@@ -241,12 +304,12 @@ async def _shown(store: Store, items: list[dict[str, Any]]) -> dict[str, list[It
 
 
 def _visible(item: dict[str, Any]) -> bool:
-    """What has words, and lançamentos, pending ones too. A tap is seen on what was tapped, and a
-    question asked again on the line of its pending entry, unless it answers what somebody wrote.
-    Files are shown by the ticket that brings them (#12)."""
+    """What has words, files, and lançamentos, pending ones too. A tap is seen on what was tapped,
+    and a question asked again on the line of its pending entry, unless it answers what somebody
+    wrote."""
     if item["kind"] == "button" or (item["again"] and item["reply_to"] is None):
         return False
-    return bool(item["text"] or item["entry"] or item["pending"])
+    return bool(item["text"] or item["entry"] or item["pending"] or _files(item))
 
 
 def _quotes(item: dict[str, Any]) -> bool:
@@ -264,14 +327,20 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         key=item["key"],
         text=(item["text"] if person else to_plain(item["text"] or "")) or "",
         # A question may refer to an entry too. It is no line of it: nothing was done.
-        entry=entry_shown(item["entry"], item["marks"], item["done"])
+        entry=entry_shown(item["entry"], item["marks"], item["receipt"], item["done"])
         if item["entry"] and item["done"]
         else None,
         pending=_pending(item["pending"]) if item["pending"] else None,
         question=_question(item["question"]) if _asks(item) else None,
+        files=_files(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
         sent_at=item["created_at"],
     )
+
+
+def _files(item: dict[str, Any]) -> list[File]:
+    """Audio is shown by its ticket (#13)."""
+    return [file_shown(file) for file in item["files"] if file["kind"] != "voice"]
 
 
 def _asks(item: dict[str, Any]) -> bool:

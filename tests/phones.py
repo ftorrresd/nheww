@@ -22,7 +22,7 @@ from nheww.config import Settings
 from nheww.conversa import StoredConversa
 from nheww.db import Database
 from nheww.engine import Engine
-from nheww.files import NoFiles
+from nheww.files import KeptFiles
 from nheww.identity import Identity
 from nheww.notifications import Notifications
 from nheww.push import b64, unb64
@@ -109,19 +109,23 @@ class Casa:
         self.llm = None  # without a model nheww stays out of everything that does not call it
         self.beat = 15.0  # seconds between two signs of life of a live feed
         self.push = PushService()
+        self.pace = 0.0  # seconds between two of its events about reading and writing alone
+        self.clock = lambda: self.now
         self.work = 2  # a cheap hash: the real one is slow on purpose
 
     async def start(self) -> None:
-        self.db = Database(self.path, "America/Sao_Paulo", clock=lambda: self.now)
+        self.db = Database(self.path, "America/Sao_Paulo", clock=lambda: self.clock())
         await self.db.connect()
         await self.db.initialize()
         self.store = Store(self.db)
         self.identity = Identity(self.store, wait=self._wait, work=self.work)
         more = {} if self.static is None else {"static": self.static}
         settings = Settings(_env_file=None, database=self.path, timezone="America/Sao_Paulo", backup=False)
-        self.engine = Engine(settings, self.store, self.llm, StoredConversa(self.store), NoFiles())
+        self.files = KeptFiles(settings.files, self.store)
+        await self.files.start()
+        self.engine = Engine(settings, self.store, self.llm, StoredConversa(self.store), self.files)
         self.notifications = Notifications(self.store, self.push.post, "https://example.duckdns.org", held=self.engine.held, wait=self._wait)
-        self.app = create_app(self.identity, self.store, self.engine.receive, self.notifications, trusted_proxies=self.proxies, beat=self.beat, dev=self.dev, **more)
+        self.app = create_app(self.identity, self.store, self.engine.receive, self.files, self.notifications, trusted_proxies=self.proxies, beat=self.beat, pace=self.pace, dev=self.dev, **more)
 
     async def restart(self) -> None:
         await self.engine.stop(0)

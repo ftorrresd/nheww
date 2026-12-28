@@ -77,7 +77,7 @@ async def new_page(chromium, casa):
     for context in contexts:
         await context.close()
     assert broken == []
-    assert [url for url in asked if not url.startswith(f"{casa.site}/")] == []
+    assert [url for url in asked if not url.startswith((f"{casa.site}/", f"blob:{casa.site}/"))] == []
 
 
 async def log_in(page: Page, password: str = PASSWORD) -> None:
@@ -197,7 +197,7 @@ async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
     assert ground == {"light": "rgb(255, 255, 255)", "dark": "rgb(20, 24, 29)"}[scheme]
     assert await page.evaluate("document.fonts.check('17px Figtree')")
     # Touch targets, and nothing wider than the screen, even a narrow one.
-    small = """[...document.querySelectorAll('a, button, input')]
+    small = """[...document.querySelectorAll('a, button, input:not([hidden])')]
         .map(e => e.type === 'checkbox' ? e.closest('label') : e)
         .filter(e => e.offsetHeight < 44).map(e => e.outerHTML)"""
     assert await page.evaluate(small) == []
@@ -1367,7 +1367,7 @@ async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, sc
         await page.evaluate(AXE.read_text(encoding="utf-8"))
         found = await page.evaluate("axe.run()")
         assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == []
-        small = "[...document.querySelectorAll('button, input, select')].filter(e => e.offsetHeight < 44 || e.offsetWidth < 44).map(e => e.outerHTML)"
+        small = "[...document.querySelectorAll('button, input:not([hidden]), select')].filter(e => e.offsetHeight < 44 || e.offsetWidth < 44).map(e => e.outerHTML)"
         assert await page.evaluate(small) == []
         await page.set_viewport_size({"width": 320, "height": 568})
         wide = "Math.max(...['.messages', '.edit'].map(s => document.querySelector(s)).filter(Boolean).map(e => e.scrollWidth - e.clientWidth), document.documentElement.scrollWidth - 320)"
