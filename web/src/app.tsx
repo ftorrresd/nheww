@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { Account } from "./account";
 import { LOGGED_OUT, me, Refused, words } from "./api";
 import type { Person } from "./api-types";
+import { Chat } from "./chat";
 import { Conversa } from "./conversa";
 import { Login } from "./login";
 
@@ -55,5 +56,12 @@ export function App() {
       </main>
     );
   }
-  return place === "#conta" ? <Account /> : <Conversa person={who} />;
+  return <Casa key={who.id} person={who} place={place} />;
+}
+
+/** What a person who is logged in has open. The conversa stays connected behind other pages. */
+function Casa({ person, place }: { person: Person; place: string }) {
+  const chat = useMemo(() => new Chat(person), []);
+  useEffect(() => chat.start(), [chat]);
+  return place === "#conta" ? <Account /> : <Conversa chat={chat} />;
 }

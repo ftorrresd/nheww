@@ -1,0 +1,226 @@
+"""The conversa over HTTP: what a phone sends, what it gets back, and the live feed."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from nheww.models import Inbound
+from tests.helpers import FakeFiles, FakeLLM, RecordingConversa
+from tests.phones import PASSWORD, Casa, ServedCasa, live, write
+
+
+async def _with_people(casa: Casa) -> Casa:
+    await casa.start()
+    for name in ("Ana", "Bruno"):
+        await casa.identity.set_login(name, PASSWORD)
+    return casa
+
+
+@pytest.fixture
+async def casa(tmp_path):
+    casa = await _with_people(Casa(tmp_path / "nheww.db"))
+    yield casa
+    await casa.stop()
+
+
+@pytest.fixture
+async def served(tmp_path):
+    casa = await _with_people(ServedCasa(tmp_path / "nheww.db"))
+    yield casa
+    await casa.stop()
+
+
+async def opened(phone, **asked) -> dict:
+    answer = await phone.get("/api/conversa", params=asked)
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def texts(answer: dict) -> list[str]:
+    return [item["text"] for item in answer["items"]]
+
+
+# --- writing and reading --------------------------------------------------------------------------
+
+
+async def test_what_one_person_writes_the_other_reads_as_it_was_typed(casa):
+    ana, bruno = await casa.logged_in(), await casa.logged_in("Bruno")
+    assert (await opened(ana))["people"] == [{"id": 1, "name": "Ana"}, {"id": 2, "name": "Bruno"}]
+    typed = "mercado 120\n\n  farmácia 30\n<b>oi</b> &amp; 👩🏽‍👩🏽‍👧🏽 🇧🇷 1️⃣"
+    sent = await write(ana, typed, "a")
+    assert sent.status_code == 201
+    casa.pass_time(minutes=1)
+    await write(bruno, "certo", "b")
+
+    first, second = (await opened(bruno))["items"]
+    assert first == sent.json()
+    assert (first["author"], first["text"], first["sent_at"]) == ({"id": 1, "name": "Ana"}, typed, "2026-12-01T15:00:00Z")
+    assert (second["author"]["name"], second["text"]) == ("Bruno", "certo")
+
+
+async def test_the_same_message_sent_again_is_one_message(casa):
+    ana, bruno = await casa.logged_in(), await casa.logged_in("Bruno")
+    first = await write(ana, "oi", "a")
+    again = await write(ana, "oi", "a")
+    assert (again.status_code, again.json()) == (200, first.json())
+    assert (await write(bruno, "oi", "a")).status_code == 201  # another person's is another
+    assert texts(await opened(ana)) == ["oi", "oi"]
+
+
+@pytest.mark.parametrize("body", [
+    {"key": "message-a", "text": " \n "}, {"key": "message-a", "text": "a" * 10_001}, {"key": "a", "text": "oi"},
+    {"key": "message a", "text": "oi"}, {"text": "oi"}, {"key": "message-a", "text": "oi", "author": 2},
+])
+async def test_a_message_that_is_not_one_is_refused(casa, body):
+    ana = await casa.logged_in()
+    assert (await ana.post("/api/conversa", json=body)).status_code == 422
+    assert texts(await opened(ana)) == []
+
+
+async def test_the_longest_message_fits_whatever_it_is_made_of(casa):
+    ana = await casa.logged_in()
+    for key, char in (("a", "€"), ("b", "🍕"), ("c", "\x01")):
+        assert (await write(ana, char * (10_000 // len(char.encode("utf-16-le")) * 2), key)).status_code == 201
+
+
+async def test_older_messages_come_a_page_at_a_time(casa):
+    ana = await casa.logged_in()
+    for n in range(1, 121):
+        await casa.store.write(Inbound(1, key=str(n), text=str(n)))
+    page = await opened(ana)
+    read = texts(page)
+    assert read == [str(n) for n in range(71, 121)]
+    while page["before"] is not None:
+        answer = await ana.get("/api/conversa/older", params={"before": page["before"]})
+        page = answer.json()
+        read = texts(page) + read
+    assert read == [str(n) for n in range(1, 121)]
+
+
+async def test_it_opens_with_everything_since_what_was_read(casa):
+    ana = await casa.logged_in()
+    for n in range(1, 121):
+        await casa.store.write(Inbound(1, key=str(n), text=str(n)))
+    assert texts(await opened(ana, read=10))[0] == "10"
+    assert texts(await opened(ana, read=119))[0] == "71"  # a page, at least
+
+
+@pytest.mark.parametrize("address", ["/api/conversa?read=x", "/api/conversa/older", "/api/conversa/older?before=x", "/api/conversa/live", "/api/conversa/live?after=9999999999999999999999"])
+async def test_an_address_that_makes_no_sense_is_refused(casa, address):
+    ana = await casa.logged_in()
+    assert (await ana.get(address)).status_code == 422
+
+
+# --- nheww is not in it yet -----------------------------------------------------------------------
+
+
+async def test_nothing_people_write_waits_for_nheww(casa, settings):
+    from nheww.engine import Engine
+
+    ana = await casa.logged_in()
+    await write(ana, "paguei 45 no almoço no Sabor Mineiro, pix", "a")
+    llm = FakeLLM()  # fails when it is asked anything
+    await Engine(settings, casa.store, llm, RecordingConversa(casa.store), FakeFiles()).start()
+    assert (llm.requests, llm.routed) == ([], [])
+    assert await casa.store.queued_count() == 0
+    assert texts(await opened(ana)) == ["paguei 45 no almoço no Sabor Mineiro, pix"]
+
+
+# --- the live feed --------------------------------------------------------------------------------
+
+
+async def test_a_message_appears_on_the_other_devices_by_itself(served):
+    ana, bruno = await served.logged_in(), await served.logged_in("Bruno")
+    at = (await opened(bruno))["at"]
+    async with live(bruno, at) as news:
+        assert (await anext(news))["items"] == []  # connected
+        sent = (await write(ana, "oi\nBruno", "a")).json()
+        assert await anext(news) == {"at": sent["changed"], "items": [sent]}
+
+
+async def test_a_device_catches_up_from_the_last_thing_it_had(served):
+    ana, bruno = await served.logged_in(), await served.logged_in("Bruno")
+    async with live(bruno, 0) as news:
+        await anext(news)
+        await write(ana, "um", "1")
+        had = await anext(news)
+    for n in range(2, 260):
+        await served.store.write(Inbound(1, key=str(n), text=str(n)))
+    async with live(bruno, had["at"]) as news:
+        missed = []
+        while len(missed) < 258:
+            missed += texts(await anext(news))
+        assert missed == [str(n) for n in range(2, 260)]
+        await write(ana, "agora", "agora")
+        assert texts(await anext(news)) == ["agora"]
+
+
+async def test_everyone_sees_what_was_written_at_the_same_moment_in_the_same_order(served):
+    ana, bruno = await served.logged_in(), await served.logged_in("Bruno")
+    async with live(ana, 0) as hers, live(bruno, 0) as his:
+        await asyncio.gather(*(write(p, f"{n} {who}", f"{n}") for n in range(10) for p, who in ((ana, "Ana"), (bruno, "Bruno"))))
+
+        async def seen(news) -> list[int]:
+            ids: list[int] = []
+            while len(ids) < 20:
+                ids += [item["id"] for item in (await anext(news))["items"]]
+            return ids
+
+        first, second = await seen(hers), await seen(his)
+    assert first == second == sorted(first) == [i["id"] for i in (await opened(ana))["items"]]
+
+
+async def test_a_quiet_feed_gives_a_sign_of_life(served):
+    served.beat = 0.01
+    await served.restart()
+    ana = await served.logged_in()
+    async with live(ana, 0) as news:
+        assert [await anext(news) for _ in range(3)] == [{"at": 0, "items": []}] * 3
+
+
+async def test_a_feed_ends_when_its_device_is_disconnected(served):
+    lost, ana = await served.logged_in(), await served.logged_in()
+    async with live(lost, 0) as news:
+        await anext(news)
+        [device] = [d for d in (await lost.get("/api/devices")).json()["devices"] if d["this"]]
+        await ana.delete(f"/api/devices/{device['id']}")
+        await write(ana, "ninguém mais lê isto", "a")
+        assert [piece async for piece in news] == []
+    assert (await lost.get("/api/conversa/live?after=0")).status_code == 401
+
+
+async def test_a_quiet_feed_ends_soon_after_a_password_reset_by_another_process(served):
+    from nheww.db import Database
+    from nheww.identity import Identity
+    from nheww.store import Store
+
+    served.beat = 0.01
+    await served.restart()
+    ana = await served.logged_in()
+    async with live(ana, 0) as news:
+        await anext(news)
+        other = Database(served.path, "America/Sao_Paulo")
+        await other.connect()
+        await Identity(Store(other), work=2).set_login("Ana", "margarida branca")
+        await other.close()
+        assert [piece async for piece in news if piece["items"]] == []  # it ends
+
+
+async def test_a_device_ahead_of_the_conversa_is_told_where_it_is(served):
+    # The database was put back from a copy: what the device had last is no longer there.
+    ana = await served.logged_in()
+    await write(ana, "oi", "a")
+    async with live(ana, 50) as news:
+        assert await anext(news) == {"at": 1, "items": []}
+
+
+async def test_nheww_stops_at_once_with_feeds_open(served):
+    ana = await served.logged_in()
+    async with live(ana, 0) as news:
+        await anext(news)
+        async with asyncio.timeout(3):  # not the 5 s that work in progress is given
+            served.server.stop()
+            assert [piece async for piece in news] == []
+            await served.serving

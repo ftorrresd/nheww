@@ -8,9 +8,9 @@ import socket
 from collections.abc import Iterator
 
 import uvicorn
-from starlette.types import ASGIApp
+from starlette.applications import Starlette
 
-# How long open requests have to finish when nheww stops. A live feed never finishes: it is cut.
+# How long open requests have to finish when nheww stops. The live feeds are ended at once.
 STOP_SECONDS = 5
 
 
@@ -21,10 +21,11 @@ def listen(host: str, port: int) -> socket.socket:
 
 
 class WebServer:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: Starlette) -> None:
         # Its own log says when it starts and stops, which nheww says already, and every
         # request, which nobody needs to keep.
         logging.getLogger("uvicorn").setLevel(logging.WARNING)
+        self._app = app
         self._server = _Server(
             uvicorn.Config(
                 app,
@@ -44,6 +45,7 @@ class WebServer:
 
     def stop(self) -> None:
         self._server.should_exit = True
+        self._app.state.feeds.end()
 
 
 class _Server(uvicorn.Server):

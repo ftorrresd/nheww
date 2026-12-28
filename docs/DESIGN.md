@@ -22,9 +22,9 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 
 | Decision | Choice | Why |
 |---|---|---|
-| Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone, and **until the live conversa arrives (#8) nobody can write to nheww**: people log in to an empty conversa. |
+| Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone, and **until #9 nheww is not in the conversa**: people write to each other there, live, and nheww neither reads it nor answers. |
 | HTTP | Starlette on uvicorn, inside `nheww run` | Two small packages (most of what they need was already here), on the same event loop as the queue and the scheduler, so a live feed is one more coroutine. uvicorn knows how to take a client's address from a proxy that is trusted. |
-| The web app | TypeScript and Preact, bundled by esbuild into static files | Five files, 45 KB in all, fonts included. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
+| The web app | TypeScript and Preact, bundled by esbuild into static files | Five files, 60 KB in all, fonts included. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
@@ -126,7 +126,7 @@ reply.**
    question before recording or changing anything ends at that question: see "Asking before
    recording" below. From the moment the event is taken off the queue until the run ends, the
    conversa is told that nheww is working for that person (`Conversa.working`), and told that it
-   is not before anything is written. Showing it is the live conversa's part (#8); until then
+   is not before anything is written. Showing it is #9's part; until then
    nothing comes of it in the running program.
 5. **Delivery.** In this order: the text of the answer, as a reply to the message; every entry
    the run recorded, changed or restored; what became of a long PDF; one notice with whatever
@@ -157,12 +157,55 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
   `changed` is the number of its latest change, taken from the same count: an entry corrected or
   excluded, a category renamed, a question answered or expired give every item that shows them
   the next numbers. `Store.conversa(after)` returns what is new or different since a number,
-  which is what the live feed (#8) will be made of.
+  which is what the live feed is made of (below).
 - **Nobody is told apart.** Before, each change was announced in the chat of every other person.
   In one conversa the item is the announcement: it says who did what. A change that is not about
   an entry is one line each in one notice ("✅ Categoria Lanches renomeada para Padaria", "✅ Nota
   de memória registrada: ..."). It is built from what the tools did, so it does not depend on
   what the model chose to write.
+
+### The conversa on a device
+
+**Not for nheww yet.** What a person writes goes into the conversa (`Store.write`) and not into the
+queue (`Store.receive`): nothing is spent on the model, and #9 finds nothing waiting to be answered
+all at once.
+
+**The live feed.** A device opens the conversa with the last 50 messages, or as many as it takes to
+have everything unread, and the number of the latest change. Then it keeps
+`GET /api/conversa/live?after=N` open, a stream of server-sent events (`web/conversa.py`). After
+losing it, it asks again from the last number it has, so nothing is missed or repeated.
+
+- One way only. What people write goes in requests of its own, which can be checked and repeated.
+- Every number the sequence gives out wakes the open feeds, which then read what is new. There is no
+  polling and no second record of what happened.
+- An empty event every 15 s keeps proxies from cutting a quiet connection. A device that hears
+  nothing for 40 s gives the connection up, whatever the browser thinks of it; so does one that
+  comes back to the screen after more than 25 s of silence. It tries again after 1 s, then 2, 4, 8
+  and 15, and at once when the network or the person is back.
+- Before each event the device is checked again. Disconnected in the app, its feed ends at once; by a
+  password reset from the server's command, another process, within 15 s, and nothing is sent to it
+  in between.
+- A device that is ahead of the conversa (a copy of the database was restored) is told so and opens
+  it again.
+- The browser's `EventSource` is not used: it does not say why a connection was refused, and stops
+  trying for good after an error from a proxy.
+
+**Sending.** The device makes a key for each message, shows the message at once and keeps it in the
+browser's storage until the program has it. Messages go one at a time, in order, until each is
+accepted; the key makes sending one again harmless. Its place is the one the program gives it, so
+everyone sees one order. One the program will never accept goes back to the text field.
+
+**Reading.** How far a person has read is kept on each device, not on the server: read on the phone,
+a message is still unread on the computer. #38 needs it on the server and can move it there.
+
+**The scroll** (`web/src/scroll.ts`) has one rule. At the end, new messages are followed; anywhere
+else the first message on the screen stays where it is, whatever changes around it: a page of older
+messages, a new one, the keyboard, a taller text field. What arrives while the page is hidden or
+disconnected is not followed: the first unread message is marked and brought into view.
+
+**The keyboard** of an Android phone makes the page smaller (`interactive-widget`). An iPhone lays it
+over the page, so the conversa takes the size of what is left (`web/src/screen.ts`). That was tried
+only with a simulated keyboard, not on an iPhone.
 
 ### Long documents
 
@@ -1313,7 +1356,7 @@ Not verified:
 
 ## 8. Known limits and next steps
 
-- Nobody can write to nheww until #8, and a file sent to it has nowhere to be kept until
+- nheww does not read the conversa until #9, and a file sent to it has nowhere to be kept until
   #12 and #13: `NoFiles` says of every file that it could not be read.
 - Nothing can be excluded, merged or forgotten until #11 and what follows it.
 - A question belongs to the person it was asked, and is given up after ten minutes. #10 makes it
