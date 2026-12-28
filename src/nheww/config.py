@@ -12,11 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_KEY_LENGTH = 4
 
-# When the reports go out, on the household's clock (NHEWW_TIMEZONE).
-DAILY_HOUR = 10  # every day at 10:00
-MONTHLY_HOUR = 15  # the 1st of the month at 15:00
-WEEKLY_HOUR = 16  # Mondays at 16:00
-# When the daily backup of the database is taken, on the same clock.
+# When the daily backup of the database is taken, on the household's clock (NHEWW_TIMEZONE).
 BACKUP_HOUR = 3
 
 
@@ -25,7 +21,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         env_ignore_empty=True,  # "NHEWW_TIMEZONE=" in .env means "not set"
-        extra="ignore",
+        extra="ignore",  # a settings file may still have settings that no longer exist
         populate_by_name=True,
     )
 
@@ -74,16 +70,13 @@ class Settings(BaseSettings):
     stt_model: str = Field("whisper-large-v3-turbo", alias="NHEWW_STT_MODEL")
 
     # --- household ---
-    # The household's clock: what "hoje" means, the day of each entry, and when the reports go
-    # out (the hours are at the top of this file).
+    # The household's clock: what "hoje" means, the day of each entry, and when the daily
+    # backup is taken (the hour is at the top of this file).
     timezone: str = Field("America/Manaus", alias="NHEWW_TIMEZONE")
     currency: str = Field("BRL", alias="NHEWW_CURRENCY")
 
-    # --- guard rails and scheduled reports ---
+    # --- guard rails ---
     daily_run_limit: int = Field(300, alias="NHEWW_DAILY_RUN_LIMIT")
-    daily_summary: bool = Field(True, alias="NHEWW_DAILY_SUMMARY")
-    weekly_summary: bool = Field(True, alias="NHEWW_WEEKLY_SUMMARY")
-    monthly_summary: bool = Field(True, alias="NHEWW_MONTHLY_SUMMARY")
     # While the model has no credits, how often the queue is tried again.
     credit_retry_seconds: int = Field(60, ge=5, alias="NHEWW_CREDIT_RETRY_SECONDS")
 
@@ -95,11 +88,6 @@ class Settings(BaseSettings):
     def backups(self) -> Path:
         """Where the daily copies of the database go."""
         return self.backup_dir or self.database.parent / "backups"
-
-    @property
-    def place(self) -> str:
-        """The household's clock as people call it: "Manaus" for America/Manaus."""
-        return self.timezone.rsplit("/", 1)[-1].replace("_", " ")
 
     @property
     def access_key_problem(self) -> str | None:

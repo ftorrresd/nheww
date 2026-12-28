@@ -48,9 +48,9 @@ def test_a_reply_carries_the_text_of_what_it_answers_whoever_wrote_it():
     inbound = build_inbound([msg(6, text="pix", reply_to_message=question)])
     assert (inbound.reply_to_message_id, inbound.quoted, inbound.text) == (5, "Qual a forma?", "pix")
 
-    notice = msg(8, sender=BOT, photo=PHOTO, caption="Gastos por categoria").model_dump(by_alias=True, exclude_none=True)
+    notice = msg(8, sender=BOT, photo=PHOTO, caption="Comprovante do lançamento #1").model_dump(by_alias=True, exclude_none=True)
     inbound = build_inbound([msg(9, text="e o mês passado?", reply_to_message=notice)])
-    assert inbound.quoted == "Gastos por categoria" and inbound.attachments == []
+    assert inbound.quoted == "Comprovante do lançamento #1" and inbound.attachments == []
 
 
 def test_an_album_becomes_one_event():
@@ -133,29 +133,20 @@ def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks(sett
     assert not any(system_wording.search(text) for text in (*fixed, *built))
 
 
-def test_help_explains_threads_replies_and_reports_and_no_longer_mentions_a_group(settings):
-    text = gate.help_text(settings)  # the test household: São Paulo's clock, no reports
+def test_help_explains_threads_and_replies_and_mentions_no_group_and_no_report(settings):
+    text = gate.help_text(settings)
     assert "Responda em até 10 minutos" in text and "chave de acesso" in text
     assert "grupo" not in text and "@" not in text
     assert "<i>Assunto 12: aguardo sua resposta até 21:40.</i>" in text and "<b>Responder</b>" in text
     assert "atendimento" not in text
-    assert "Relatórios" not in text
     # Who was paid is part of every entry, and nheww asks when the message does not say.
     assert "todo lançamento tem um. Se faltar, eu pergunto antes de registrar." in text
 
-    # With the defaults: the three reports, with their hours, on the Manaus clock.
     defaults = Settings(_env_file=None, NHEWW_THREAD_MINUTES="5")
-    text = gate.help_text(defaults)
-    assert "Responda em até 5 minutos" in text
-    assert text.splitlines()[-1] == (
-        "• Relatórios (horário de Manaus): diário, todos os dias às 10h; "
-        "semanal, às segundas-feiras às 16h; mensal, no dia 1º às 15h."
-    )
-    defaults.weekly_summary = defaults.monthly_summary = False
-    assert gate.help_text(defaults).splitlines()[-1] == "• Relatórios (horário de Manaus): diário, todos os dias às 10h."
+    assert "Responda em até 5 minutos" in gate.help_text(defaults)
+    assert "relatório" not in gate.help_text(defaults).lower()
     defaults.thread_minutes = 1
     assert "Responda em até 1 minuto, por texto" in gate.help_text(defaults)
-    assert Settings(_env_file=None, NHEWW_TIMEZONE="America/Sao_Paulo").place == "Sao Paulo"
 
 
 def test_the_command_menu_is_in_portuguese_and_matches_what_the_gate_understands():

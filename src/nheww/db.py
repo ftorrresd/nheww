@@ -2,7 +2,7 @@
 read-only runner for the queries the model writes, and backups.
 
 Concurrency, which SQLite leaves to its users:
-  - One process. A bot (`nheww run`, `nheww console`) claims the database file with an OS lock
+  - One process. A bot (`nheww run`) claims the database file with an OS lock
     and keeps it while it runs; a second one on the same file refuses to start instead of
     working the same queue twice. Other processes may still read and write it briefly: a
     backup, a SQL prompt, a script.

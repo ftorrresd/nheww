@@ -16,7 +16,6 @@ from collections import Counter
 from nheww.engine import MSG_CREDITS_BACK, MSG_HELD, MSG_NO_CREDITS
 from nheww.llm import OutOfCredits
 from nheww.models import Inbound, Sender
-from nheww.scheduler import DAILY
 from tests.helpers import ANA, BRUNO, let_in, said, say, talking_to, use
 
 PATIENCE = 5  # seconds a run waits for something that should happen at once
@@ -355,30 +354,3 @@ async def test_waiting_for_restarted_lines_that_have_already_finished_ends(engin
     engine._background.add(finished)  # finished, and nothing has taken it out yet
     await engine._settled()
     assert engine._background == set() and waits == 1
-
-
-async def test_a_scheduled_report_and_a_persons_message_do_not_wait_for_each_other(engine, llm, transport, db, ana, bruno):
-    ana_is_being_served, ana_may_be_answered = asyncio.Event(), asyncio.Event()
-
-    async def respond(messages):
-        if talking_to(messages) == "Ana":
-            ana_is_being_served.set()
-            await ana_may_be_answered.wait()
-            return say("Resposta para Ana.")
-        return say("Ontem: nenhum lançamento.")
-
-    llm.respond = respond
-    slow = asyncio.create_task(engine.handle(text(10, "quanto gastamos no ano?")))
-    await asyncio.wait_for(ana_is_being_served.wait(), PATIENCE)
-
-    # The daily report comes due while Ana's run is in the air: it goes out to both.
-    assert await asyncio.wait_for(engine.run_task(DAILY), PATIENCE) is True
-    assert transport.to(222) == ["Ontem: nenhum lançamento."]
-    assert transport.all_to(111) == ["Ontem: nenhum lançamento."] and not slow.done()
-
-    ana_may_be_answered.set()
-    await asyncio.wait_for(slow, PATIENCE)
-    assert transport.all_to(111)[-1:] == ["Resposta para Ana."]
-    # The report was a thread of nobody, and Ana's was settled at once: no line about either,
-    # and Ana's run did not see the report.
-    assert transport.notices == [] and "Scheduled task" not in llm.requests[0][1]["content"]

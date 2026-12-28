@@ -7,6 +7,7 @@ key and destructive operations are in test_gate.py, and the queue and its hold i
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -103,7 +104,7 @@ async def test_the_person_sees_typing_for_as_long_as_their_message_is_worked_on(
     assert len(transport.typed) > signals and transport.typed[-1][0] == ana.chat_id
 
 
-async def test_typing_is_cosmetic_it_never_breaks_a_run_and_a_report_shows_none(engine, llm, transport, monkeypatch, store, ana):
+async def test_typing_is_cosmetic_it_never_breaks_a_run(engine, llm, transport, monkeypatch, store, ana):
     async def refused(_chat_id):
         raise RuntimeError("Telegram said no")
 
@@ -111,12 +112,6 @@ async def test_typing_is_cosmetic_it_never_breaks_a_run_and_a_report_shows_none(
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro"))
     assert transport.to(ana.chat_id) == ["✅ Registrei o almoço (#1)."] and len(await store.find_transactions()) == 1
-
-    # A scheduled report is nobody's conversation: there is no chat to show anything in.
-    monkeypatch.undo()
-    llm.queue(say("Ontem: R$ 45,00."))
-    await engine.run_task("send the daily report")
-    assert transport.to(ana.chat_id)[-1] == "Ontem: R$ 45,00." and transport.typed == []
 
 
 async def test_a_typing_signal_on_its_way_reaches_telegram_before_the_answer(engine, llm, transport, monkeypatch, ana):
@@ -478,28 +473,43 @@ async def test_invalid_tool_arguments_come_back_to_the_model_as_errors(engine, l
     assert transport.texts == ["⚠️ Falta o valor."]
 
 
-async def test_report_with_query_and_chart(engine, llm, transport, store, ana, bruno):
+async def test_a_question_about_the_money_is_answered_from_the_whole_ledger(engine, llm, transport, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Gasto registrado com sucesso (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço"))
 
     llm.queue(
         use(("query_ledger", {"sql": "SELECT category, person, sum(amount) AS total FROM ledger WHERE kind = 'expense' GROUP BY 1, 2"})),
-        use(("send_chart", {
-            "kind": "bar", "title": "Gastos por categoria", "labels": ["Restaurantes"],
-            "series": [{"name": "Gastos", "values": [45]}], "show_share": True,
-        })),
         say("Total de gastos no mês: <b>R$ 45,00</b>, em Restaurantes."),
     )
     await engine.handle(text(20, "quanto gastamos este mês?", sender=BRUNO))
 
-    # The ledger is the household's: Bruno's report includes what Ana paid.
+    # The ledger is the household's: Bruno's answer includes what Ana paid.
     assert llm.tool_results()[0] == {
         "ok": True, "columns": ["category", "person", "total"], "rows": [["Restaurantes", "Ana", 45.0]], "truncated": False,
     }
-    reply, chart = transport.sent[-2:]
-    assert (reply["chat"], chart["chat"]) == (222, 222)
-    assert reply["text"].startswith("Total de gastos no mês: <b>R$ 45,00</b>")
-    assert chart["photo"].startswith(b"\x89PNG") and chart["text"] == "Gastos por categoria"
+    assert transport.sent[-1]["chat"] == 222
+    assert transport.sent[-1]["text"].startswith("Total de gastos no mês: <b>R$ 45,00</b>")
+
+
+async def test_asked_for_a_chart_nheww_answers_with_the_figures_in_text(engine, llm, transport, ana):
+    llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Registrei o almoço, Ana."))
+    await engine.handle(text(10, "paguei 45 no almoço, pix"))
+    before = len(transport.raw)
+
+    # The model has no way to send an image. If it tries to, it is told so and answers in text.
+    llm.queue(
+        use(("send_chart", {"kind": "bar", "title": "Gastos", "labels": ["Restaurantes"], "series": [{"name": "Gastos", "values": [45]}]})),
+        say("Este mês, por categoria:\n<pre>Restaurantes  R$ 45,00</pre>"),
+    )
+    await engine.handle(text(11, "manda um gráfico dos gastos por categoria"))
+    assert llm.tool_results()[0] == {"ok": False, "error": "Unknown tool: send_chart."}
+    assert [m["text"] for m in transport.raw[before:]] == ["Este mês, por categoria:\n<pre>Restaurantes  R$ 45,00</pre>"]
+
+    # And it is told beforehand: no tool speaks of charts, and the instructions say what to do.
+    assert "chart" not in json.dumps(llm.tools).lower()
+    instructions = llm.requests[-1][0]["content"]
+    assert "You cannot send charts or images." in instructions
+    assert "answer with the figures in text" in instructions and "never promise an image" in instructions
 
 
 async def test_the_other_users_are_told_of_every_entry_and_change(engine, llm, transport, ana, bruno):
@@ -544,18 +554,6 @@ async def test_daily_limit_stops_runs(engine, llm, transport, settings, db, ana)
     await engine.handle(text(11, "ok de novo"))
     assert transport.texts == ["Certo.", MSG_LIMIT] and len(llm.requests) == 1
     assert [r["status"] for r in await db.fetch("SELECT status FROM threads")] == ["cleared", "cleared"]
-
-
-async def test_scheduled_task_runs_without_a_sender_and_goes_to_everyone(engine, llm, transport, db, ana, bruno):
-    llm.queue(say("Resumo da semana: nenhum lançamento."))
-    assert await engine.run_task("Scheduled task: send the summary of last week.") is True
-    assert [(m["chat"], m["text"], m["reply_to"]) for m in transport.sent] == [
-        (111, "Resumo da semana: nenhum lançamento.", None),
-        (222, "Resumo da semana: nenhum lançamento.", None),
-    ]
-    assert "[system scheduled task] Scheduled task: send the summary" in llm.last_context
-    assert "You are talking to: nobody: this is a scheduled task, sent to everyone" in llm.last_context
-    assert tuple(await db.fetchrow("SELECT user_id, status FROM threads")) == (None, "cleared")
 
 
 async def test_memory_notes_reach_later_runs_and_the_other_users(engine, llm, transport, ana, bruno):

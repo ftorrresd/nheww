@@ -610,7 +610,7 @@ class Store:
 
     # --- threads ---------------------------------------------------------------------------------
 
-    async def create_thread(self, user_id: int | None, chat_id: int | None) -> int:
+    async def create_thread(self, user_id: int, chat_id: int) -> int:
         return self.db.value(
             "INSERT INTO threads (user_id, chat_id) VALUES (?1, ?2) RETURNING id", user_id, chat_id
         )
@@ -750,7 +750,7 @@ class Store:
         self,
         *,
         thread_id: int,
-        chat_id: int | None,
+        chat_id: int,
         direction: str,
         kind: str,
         tg_message_id: int | None = None,
@@ -817,13 +817,9 @@ class Store:
             return None
         return sorted({r["id"] for r in rows if r["id"] is not None})
 
-    async def thread_transcript(
-        self, thread_id: int, limit: int = 30, *, chat_id: int | None = None
-    ) -> list[dict]:
+    async def thread_transcript(self, thread_id: int, limit: int = 30) -> list[dict]:
         """The last messages of a thread, oldest first, with attachments and question details.
-        Notices about the thread itself (opened, closed) are not part of the conversation.
-        With `chat_id`, only what was said in that chat: a report is one thread sent to every
-        chat, and one person's copy of it is enough."""
+        Notices about the thread itself (opened, closed) are not part of the conversation."""
         messages = self.db.rows(
             """
             SELECT * FROM (
@@ -833,14 +829,12 @@ class Store:
                 LEFT JOIN users u ON u.id = msg.user_id
                 LEFT JOIN questions q ON q.message_id = msg.id
                 WHERE msg.thread_id = ?1 AND msg.kind <> 'notice'
-                  AND (?3 IS NULL OR msg.chat_id IS NULL OR msg.chat_id = ?3)
                 ORDER BY msg.id DESC
                 LIMIT ?2
             ) recent ORDER BY id
             """,
             thread_id,
             limit,
-            chat_id,
         )
         attachments = self.db.rows(
             "SELECT a.id, a.message_id, a.kind, a.extracted FROM attachments a"
@@ -869,7 +863,7 @@ class Store:
         thread = self.db.row(
             "SELECT user_id, chat_id, created_at FROM threads WHERE id = ?1", thread_id
         )
-        if thread is None or thread["user_id"] is None:
+        if thread is None:
             return []
         first = self.db.row(
             "SELECT payload, received_at FROM inbox WHERE thread_id = ?1 ORDER BY id LIMIT 1",

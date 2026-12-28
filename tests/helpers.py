@@ -65,7 +65,7 @@ def use(*calls: tuple[str, dict]) -> Turn:
 
 
 def talking_to(messages: list[dict]) -> str:
-    """Whose run this is: the name in the context block ("nobody..." for a scheduled task)."""
+    """Whose run this is: the name in the context block."""
     found = re.search(r"^You are talking to: (.+)$", messages[1]["content"], re.MULTILINE)
     return found.group(1) if found else ""
 
@@ -246,7 +246,7 @@ class FakeTransport:
         message["text"], line = unframe(message["text"] or "")
         message["text"], cards = uncard(message["text"])
         self.cards += [{"chat": message["chat"], "text": text, "id": message["id"], "in": message} for text in cards]
-        alone = THREAD_NOTICE.match(message["text"]) and "photo" not in message
+        alone = THREAD_NOTICE.match(message["text"])
         (self.notices if alone else self.sent).append(message)
         self.everything.append(message)
         if line:
@@ -257,9 +257,6 @@ class FakeTransport:
 
     async def send_text(self, chat_id, text, *, reply_to=None, buttons=None) -> int:
         return self._record(chat=chat_id, text=text, reply_to=reply_to, buttons=buttons)
-
-    async def send_photo(self, chat_id, png, caption) -> int:
-        return self._record(chat=chat_id, text=caption, photo=png)
 
     async def send_file(self, chat_id, kind, file_id, caption) -> int:
         return self._record(chat=chat_id, text=caption, file=file_id, kind=kind)

@@ -25,10 +25,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, WithJsonSchema
 
-from .charts import ChartError, render_chart
 from .config import Settings
 from .db import QueryRejected
-from .models import Change, OutChart, OutFile, OutItem, OutQuestion, User
+from .models import Change, OutFile, OutItem, OutQuestion, User
 from .prompts import LEDGER_SCHEMA
 from .store import Store, StoreError
 from .text import METHOD_NAMES, fmt_money, normalize, parse_amount
@@ -152,7 +151,7 @@ _NEEDS_AUTHORIZATION = (
 
 
 class DeleteTransaction(_Args):
-    __doc__ = "Requests the deletion of an entry (it leaves the reports)." + _NEEDS_AUTHORIZATION
+    __doc__ = "Requests the deletion of an entry (it leaves every total)." + _NEEDS_AUTHORIZATION
 
     transaction_id: int
     reason: str = Field(description="Why it is being deleted, in a few words.")
@@ -229,34 +228,6 @@ the person gets: put in it everything they need to answer."""
     )
 
 
-class ChartSeries(_Args):
-    name: str
-    values: list[float]
-
-
-class SendChart(_Args):
-    """Sends a chart to the person. bar = ranked bars (e.g. spending by category); columns = \
-columns per period, up to 3 series (e.g. income vs expenses per month); line = a trend over \
-time, up to 6 series. The values come from query_ledger. The title, labels and series names are \
-shown to people: write them in Portuguese."""
-
-    kind: Literal["bar", "columns", "line"]
-    title: str = Field(min_length=1, max_length=80)
-    subtitle: str | None = Field(
-        None, max_length=100, description="The period and the total, for example."
-    )
-    labels: list[str] = Field(
-        min_length=1, description="Categories (bar) or periods in order (columns, line)."
-    )
-    series: list[ChartSeries] = Field(
-        min_length=1, description="Each series has one value per label."
-    )
-    unit: Literal["money", "number", "percent"] = "money"
-    show_share: bool = Field(
-        False, description="bar: show each bar's % of the total (parts of a whole)."
-    )
-
-
 class SendReceipt(_Args):
     """Re-sends to the person the receipt (photo or PDF) of an entry."""
 
@@ -298,7 +269,7 @@ class RunState:
     """What one agent run is working on and what it has produced so far."""
 
     thread_id: int
-    user: User | None  # who the run is for; None for scheduled tasks
+    user: User  # who the run is for
     # When the message being answered was sent, in the household's time zone. It is the input
     # timestamp of every entry this run records, and their default for when they happened.
     input_at: dt.datetime
@@ -359,7 +330,6 @@ _TOOLS: dict[str, type[_Args]] = {
     "find_transactions": FindTransactions,
     "query_ledger": QueryLedger,
     "ask_question": AskQuestion,
-    "send_chart": SendChart,
     "send_receipt": SendReceipt,
     "rename_category": RenameCategory,
     "merge_categories": MergeCategories,
@@ -493,7 +463,7 @@ class Toolbox:
                 for e in exc.errors()
             )
             result = {"ok": False, "error": f"Invalid arguments: {problems}"}
-        except (StoreError, ChartError, QueryRejected) as exc:
+        except (StoreError, QueryRejected) as exc:
             result = {"ok": False, "error": str(exc)}
         except Exception:
             log.exception("tool %s crashed", name)
@@ -503,18 +473,14 @@ class Toolbox:
             logged = json.loads(arguments or "{}")
         except ValueError:
             logged = {"raw": arguments}
-        user_id = self.run.user.id if self.run.user else None
-        await self.store.audit(self.run.thread_id, user_id, name, logged, ok, text)
+        await self.store.audit(self.run.thread_id, self.run.user.id, name, logged, ok, text)
         return text
 
     # --- destructive operations: requested here, executed only by the gate ------------------------
 
     async def _request_authorization(self, name: str, args: _Args) -> dict:
-        user = self.run.user
-        if user is None:
-            raise StoreError("A scheduled task cannot delete or merge anything.")
         if not self.run.pending and await self.store.pending_authorization(
-            user.id, dt.datetime.now(dt.UTC)
+            self.run.user.id, dt.datetime.now(dt.UTC)
         ):
             raise StoreError(
                 "This person already has another operation waiting for their authorization. "
@@ -560,7 +526,7 @@ class Toolbox:
 
     # --- helpers ---------------------------------------------------------------------------------
 
-    def _person(self, name: str | None) -> User | None:
+    def _person(self, name: str | None) -> User:
         if not name:
             return self.run.user
         wanted = normalize(name).lstrip("@")
@@ -637,13 +603,13 @@ class Toolbox:
                 description=a.description,
                 counterparty=a.counterparty,
                 method=a.method,
-                user_id=person.id if person else None,
+                user_id=person.id,
                 category_id=category_id,
                 installments=a.installments,
                 notes=a.notes,
                 thread_id=self.run.thread_id,
                 attachment_id=receipt,
-                created_by=self.run.user.id if self.run.user else None,
+                created_by=self.run.user.id,
             )
         self._log_change("registrado", tx)
         return {
@@ -666,8 +632,7 @@ class Toolbox:
             if key == "category":
                 changes["category_id"] = (await self.store.resolve_category(value, description))[0]
             elif key == "person":
-                person = self._person(value)
-                changes["user_id"] = person.id if person else None
+                changes["user_id"] = self._person(value).id
             elif key == "receipt":
                 changes["attachment_id"] = await self._receipt(value)
             elif key == "notes":
@@ -716,8 +681,6 @@ class Toolbox:
         return {"ok": True, **result}
 
     async def _ask_question(self, a: AskQuestion) -> dict:
-        if self.run.user is None:
-            raise StoreError("A scheduled task has nobody to ask. Decide without asking.")
         if any(isinstance(item, OutQuestion) for item in self.run.outbox):
             raise StoreError(
                 "A question is already queued in this turn. Ask one at a time and wait for the "
@@ -744,20 +707,6 @@ class Toolbox:
             "answer arrives.",
         }
 
-    async def _send_chart(self, a: SendChart) -> dict:
-        png = render_chart(
-            a.kind,
-            a.title,
-            a.labels,
-            [(s.name, s.values) for s in a.series],
-            unit=a.unit,
-            subtitle=a.subtitle,
-            currency=self.settings.currency,
-            show_share=a.show_share,
-        )
-        self.run.outbox.append(OutChart(png, a.title))
-        return {"ok": True, "status": "The chart will be sent along with your reply."}
-
     async def _send_receipt(self, a: SendReceipt) -> dict:
         tx = await self.store.get_transaction(a.transaction_id)
         if tx is None:
@@ -775,7 +724,6 @@ class Toolbox:
         return {"ok": True, **result}
 
     async def _remember(self, a: Remember) -> dict:
-        user_id = self.run.user.id if self.run.user else None
-        note_id = await self.store.add_note(a.text, user_id)
+        note_id = await self.store.add_note(a.text, self.run.user.id)
         self.run.changes.append(Change(f"Nota de memória registrada: {a.text}"))
         return {"ok": True, "note_id": note_id}

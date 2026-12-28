@@ -1,7 +1,6 @@
 # Local development and testing. Production uses compose.prod.yaml.
 #
 #   make up             the bot, talking to your *dev* Telegram bot; its database is ./data/nheww.db
-#   make console        chat with nheww in the terminal, no Telegram (database ./data/console.db)
 #   make test-docker    run the test suite inside Docker
 #   make down           stop (the database stays in ./data; make wipe deletes it)
 
@@ -17,13 +16,9 @@ services:
         required: false
     environment:
       NHEWW_DATABASE: /data/nheww.db
-    user: "${NHEWW_UID:-1000}:${NHEWW_GID:-1000}"   # so files in ./data and ./out belong to you
+    user: "${NHEWW_UID:-1000}:${NHEWW_GID:-1000}"   # so files in ./data belong to you
     volumes:
       - ./data:/data             # the database and its daily backups
-      - ./samples:/samples:ro    # receipt files for the terminal chat: /foto /samples/x.jpg
-      - ./out:/app/out           # charts produced by the terminal chat
-    stdin_open: true
-    tty: true
 
   tests:
     profiles: ["test"]

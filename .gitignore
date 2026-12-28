@@ -3,12 +3,12 @@
 .env.*
 !.env.example
 
-# Local data: the database files (and their .lock), their backups, charts
+# Local data: the database files (and their .lock), their backups
 data/
-out/
 backups/
-samples/*
-!samples/README.md
+# Left on the disk by the terminal chat of earlier versions: may hold real receipts
+out/
+samples/
 
 # Python
 .venv/

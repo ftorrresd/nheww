@@ -25,7 +25,7 @@ from nheww.engine import (
     unframed,
 )
 from nheww.gate import MSG_AUTH_CANCELLED, MSG_AUTH_CONFIRM, MSG_AUTH_KEY
-from nheww.models import Inbound
+from nheww.models import Attachment, Inbound
 from tests.helpers import ANA, BRUNO, KEY, ago, say, use, waiting
 
 LUNCH = {
@@ -153,26 +153,30 @@ async def test_a_subject_that_waits_says_until_when_and_its_continuation_says_it
 
 
 async def test_the_line_goes_in_whatever_is_sent_last(engine, llm, transport, db, ana):
-    # Text, then a chart, then the question: only the question, the last, says nheww waits.
-    chart = ("send_chart", {"kind": "bar", "title": "Gastos por categoria", "labels": ["Mercado"], "series": [{"name": "Gastos", "values": [120]}]})
-    ask = ("ask_question", {"question": "Quer o detalhe por semana?", "options": ["Sim", "Não"]})
-    llm.queue(use(chart, ask), say("Gastos de dezembro: R$ 120,00."))
-    await engine.handle(text(10, "manda um gráfico dos gastos"))
-    answer, picture, question = transport.raw
-    assert answer["text"] == "Gastos de dezembro: R$ 120,00."
-    assert picture["text"] == "Gastos por categoria" and picture["photo"]
+    transport.files["f1"] = b"\xff\xd8jpeg"
+    llm.queue(use(("record_transaction", LUNCH | {"receipt": 1})), say("✅ Registrei o almoço, Ana."))
+    await engine.handle(text(9, "", attachments=[Attachment("image", "f1", "u1")]))
+    before = len(transport.raw)
+
+    # Text, then a receipt, then the question: only the question, the last, says nheww waits.
+    ask = ("ask_question", {"question": "Quer o de outro lançamento?", "options": ["Sim", "Não"]})
+    llm.queue(use(("send_receipt", {"transaction_id": 1}), ask), say("Aqui está o comprovante."))
+    await engine.handle(text(10, "manda o comprovante do almoço"))
+    answer, receipt, question = transport.raw[before:]
+    assert answer["text"] == "Aqui está o comprovante."
+    assert receipt["text"].startswith("Comprovante do lançamento #1: ") and "Assunto" not in receipt["text"] and receipt["file"] == "f1"
     said, line = question["text"].split("\n\n")
-    assert said == "Quer o detalhe por semana?" and line.startswith("<i>") and waiting(1).match(line[3:-4])
-    assert await db.fetchval("SELECT text FROM messages WHERE kind = 'chart'") == "Gastos por categoria"
+    assert said == "Quer o de outro lançamento?" and line.startswith("<i>") and waiting(2).match(line[3:-4])
+    assert await db.fetchval("SELECT text FROM messages WHERE kind = 'file'") == receipt["text"]
 
     # A long answer that settles the subject goes out in parts: the line is in the last one.
-    llm.route('{"thread": 1}')
+    llm.route('{"thread": 2}')
     llm.queue(say("\n\n".join(f"Linha {n}: " + "gasto " * 150 for n in range(10))))
     await engine.handle(text(11, "sim"))
-    parts = transport.raw[3:]
+    parts = transport.raw[before + 3:]
     assert len(parts) > 1 and all(len(part["text"]) <= 4096 for part in parts)
     assert all("Assunto" not in part["text"] for part in parts[:-1])
-    assert parts[-1]["text"].endswith("\n\n<i>Assunto 1 resolvido.</i>")
+    assert parts[-1]["text"].endswith("\n\n<i>Assunto 2 resolvido.</i>")
 
 
 async def test_an_empty_answer_does_not_say_it_resolved_anything(engine, llm, transport, ana):

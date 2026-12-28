@@ -1,4 +1,4 @@
-"""Plain data passed between the transport (Telegram or console), the engine and the agent."""
+"""Plain data passed between the transport, the engine and the agent."""
 
 from __future__ import annotations
 
@@ -104,19 +104,13 @@ class OutQuestion:
 
 
 @dataclass
-class OutChart:
-    png: bytes
-    caption: str
-
-
-@dataclass
 class OutFile:
     kind: AttachmentKind
     file_id: str
     caption: str
 
 
-OutItem = OutQuestion | OutChart | OutFile
+OutItem = OutQuestion | OutFile
 
 
 # --- what was saved, as people are told of it ---------------------------------------------------

@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import signal
 import sys
 import time
@@ -78,13 +77,10 @@ async def telegram():
 
 def environment(deepseek: FakeDeepSeek, database: Path, **extra: str) -> dict[str, str]:
     keep = {k: v for k, v in os.environ.items() if not k.startswith(("NHEWW_", "TELEGRAM_", "DEEPSEEK_"))}
-    # The reports and the backup are off: these processes live for a few seconds, and one that
-    # happened to be running at the hour of a report would ask the stand-in model for something
-    # it has no answer to.
-    off = dict.fromkeys(("NHEWW_DAILY_SUMMARY", "NHEWW_WEEKLY_SUMMARY", "NHEWW_MONTHLY_SUMMARY", "NHEWW_BACKUP"), "false")
-    return keep | off | {
+    return keep | {
+        "NHEWW_BACKUP": "false",  # these processes live for a few seconds
         "NHEWW_DATABASE": str(database), "DEEPSEEK_API_KEY": "sk-smoke", "NHEWW_LLM_BASE_URL": deepseek.base,
-        "NHEWW_ACCESS_KEY": SMOKE_KEY, "MPLCONFIGDIR": "/tmp/mpl", **extra,
+        "NHEWW_ACCESS_KEY": SMOKE_KEY, **extra,
     }
 
 
@@ -97,7 +93,14 @@ LUNCH = {
 async def test_bot_process_handles_a_message_and_stops_cleanly(db, store, ana, telegram, deepseek, tmp_path):
     deepseek.tool_call("record_transaction", LUNCH)
     deepseek.say("✅ Gasto registrado com sucesso.\nAlmoço — <b>R$ 45,00</b>, Pix, Restaurantes (#1)")
-    env = environment(deepseek, db.path, TELEGRAM_BOT_TOKEN="123:smoke", NHEWW_TELEGRAM_API_URL=telegram.base)
+    # The bot's token comes from a settings file of an earlier version, which still has the
+    # settings of the reports: they are not read, whatever they say.
+    (tmp_path / ".env").write_text(
+        "TELEGRAM_BOT_TOKEN=123:smoke\n"
+        "NHEWW_DAILY_SUMMARY=true\nNHEWW_WEEKLY_SUMMARY=às segundas\nNHEWW_MONTHLY_SUMMARY=\n",
+        encoding="utf-8",
+    )
+    env = environment(deepseek, db.path, NHEWW_TELEGRAM_API_URL=telegram.base, NHEWW_DAILY_SUMMARY="às 10h")
     started = time.time()
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "nheww", "run", env=env, cwd=tmp_path, stderr=asyncio.subprocess.PIPE,
@@ -127,7 +130,7 @@ async def test_bot_process_handles_a_message_and_stops_cleanly(db, store, ana, t
     # request the first answer's reasoning sent back together with the tool result.
     first, second = deepseek.requests
     assert first["authorization"] == "Bearer sk-smoke" and first["model"] == "deepseek-flash"
-    assert first["thinking"] == {"type": "enabled"} and len(first["tools"]) == 13
+    assert first["thinking"] == {"type": "enabled"} and len(first["tools"]) == 12
     assert "paguei 45 no almoço, pix" in first["messages"][1]["content"]
     assert second["messages"][2]["reasoning_content"] == "hmm"
     assert json.loads(second["messages"][3]["content"])["transaction"]["id"] == 1
@@ -223,64 +226,11 @@ async def test_init_and_backup_from_the_command_line_and_a_database_it_cannot_us
     assert telegram.calls == []  # it never got as far as Telegram
 
 
-async def test_terminal_chat_process(db, store, deepseek, tmp_path):
-    deepseek.tool_call("record_transaction", LUNCH | {"method": "unknown"})
-    deepseek.tool_call("send_chart", {"kind": "bar", "title": "Gastos", "labels": ["Restaurantes"], "series": [{"name": "Gastos", "values": [45]}]})
-    deepseek.tool_call("ask_question", {"question": "Qual foi a forma de pagamento?", "options": ["Pix", "Crédito"]})
-    deepseek.say("✅ Gasto registrado com sucesso (#1).")
-    deepseek.tool_call("update_transaction", {"transaction_id": 1, "method": "credit_card"})
-    deepseek.say("✅ Lançamento #1 atualizado.")
-    deepseek.tool_call("update_transaction", {"transaction_id": 1, "notes": "Presente da mãe"})
-    deepseek.say("✅ Lançamento #1 atualizado: observação incluída.")
-
+async def test_the_terminal_chat_is_gone(deepseek, tmp_path):
     process = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "nheww", "console", "--out", str(tmp_path / "out"),
-        env=environment(deepseek, db.path), cwd=tmp_path,
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        sys.executable, "-m", "nheww", "console", env=environment(deepseek, tmp_path / "nheww.db"), cwd=tmp_path,
+        stdin=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
     )
-    # Person 1 logs in like anyone else: /entrar (101) gets "restricted" (102), the key (103),
-    # typed the way a phone would capitalise it, is accepted (104), the name (105) is welcomed
-    # (106). Then the expense (107) is answered with text (108), a chart (109) and the question
-    # (110, which says until when nheww waits), whose second button is tapped; the answer to that
-    # says that the subject is resolved. Her reply to the confirmation (108) is then a new
-    # subject, about the message it quotes. Person 2 then says hello and is asked for the key.
-    typed = f"/entrar\n{SMOKE_KEY.capitalize()}\nAna\npaguei 45 no almoço\n/b 110 2\n/r 108 foi presente da mãe\n/eu 2\noi\n/sair\n"
-    stdout, stderr = await asyncio.wait_for(process.communicate(typed.encode()), 60)
-    screen = stdout.decode()
-
-    assert process.returncode == 0, stderr.decode()
-    assert "Olá. Sou o nheww, o assistente financeiro desta casa." in screen
-    assert "(mensagem #103 apagada da conversa: continha a chave de acesso)" in screen
-    assert "✅ Chave aceita. Como devo chamar você?" in screen and "✅ Prazer, Ana. O seu cadastro está concluído." in screen
-    # While the model works on a message the terminal says so, once per answer, as Telegram's
-    # "digitando…" does; nothing of the kind is shown for what the gate answers on its own.
-    typing = "(nheww está digitando para a pessoa 1…)"
-    assert screen.count(typing) == 3 and screen.index("Como devo chamar você?") < screen.index(typing) < screen.index("✅ Gasto registrado")
-    assert "✅ Gasto registrado com sucesso (#1)." in screen and "Qual foi a forma de pagamento?" in screen
-    assert "[1] Pix" in screen and "[2] Crédito" in screen
-    assert "✅ Lançamento #1 atualizado." in screen
-    # The subject stayed open for the question, which says until when nheww waits; the answer
-    # to the tap says that it is resolved. No message is only about that.
-    assert re.search(r"Qual foi a forma de pagamento\?\n\nAssunto 1: aguardo sua resposta até \d{2}:\d{2}\.", screen)
-    # Each answer about the entry shows it as its card: first without the payment method, then,
-    # after the tap, with it. In the terminal the card is plain text.
-    assert "✅ Gasto registrado com sucesso (#1).\n\n• Pago a: Sabor Mineiro\n• Valor: R$ 45,00\n• Data: 01/12/2026\n• Categoria: Restaurantes\n• Forma de pagamento: não informada\n• Lançamento: #1" in screen
-    assert "✅ Lançamento #1 atualizado.\n\n• Pago a: Sabor Mineiro\n• Valor: R$ 45,00\n• Data: 01/12/2026\n• Categoria: Restaurantes\n• Forma de pagamento: Crédito\n• Lançamento: #1\n\nAssunto 1 resolvido." in screen
-    # (The help, shown at login, has "Assunto 12" as its example: that is not subject 1.)
-    assert len(re.findall(r"Assunto 1\b", screen)) == 2 and "<i>" not in screen
-    # /r quotes the message it answers, the way Telegram does, so the model knows what
-    # "foi presente da mãe" is about although the thread of that message is closed. That
-    # subject is settled in one message, which says nothing about it.
-    assert "✅ Lançamento #1 atualizado: observação incluída." in screen and "Assunto 2" not in screen
-    said_to_the_model = [m["content"] for request in deepseek.requests for m in request["messages"] if isinstance(m.get("content"), str)]
-    # The quote is the message as she read it, card included: the entry's number is in it.
-    quote = '[Ana] foi presente da mãe\n  in reply to this quoted message: """✅ Gasto registrado com sucesso (#1).\n\n• Pago a: Sabor Mineiro\n'
-    assert any(quote in content and "• Lançamento: #1" in content for content in said_to_the_model)
-    assert SMOKE_KEY not in screen.lower()  # nheww never repeats the key, however it was typed
-    assert "Ana> " in screen  # the prompt uses the name she gave
-    assert screen.count("O acesso é restrito") == 2 and "nheww → pessoa 2" in screen
-    [chart] = (tmp_path / "out").glob("*.png")
-    assert chart.read_bytes().startswith(b"\x89PNG")
-    tx = await store.get_transaction(1)
-    assert (tx["method"], tx["person"], tx["notes"]) == ("credit_card", "Ana", "Presente da mãe")
-    assert [(u.name, u.active) for u in await store.active_users()] == [("Ana", True)]
+    _, stderr = await asyncio.wait_for(process.communicate(), 30)
+    assert process.returncode == 2 and "invalid choice: 'console'" in stderr.decode()
+    assert list(tmp_path.iterdir()) == []

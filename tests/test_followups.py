@@ -19,7 +19,6 @@ from decimal import Decimal
 
 from nheww.models import Inbound
 from nheww.prompts import EARLIER_HEADING, EARLIER_NOTE, SYSTEM_PROMPT
-from nheww.scheduler import DAILY
 from tests.helpers import ANA, BRUNO, ago, say, use
 
 LUNCH = {
@@ -205,20 +204,6 @@ async def test_a_reply_to_an_old_answer_brings_its_conversation_whatever_its_age
     llm.queue(say("Em setembro, R$ 1.031,20."))
     await engine.handle(text(12, "e em setembro?", reply_to_message_id=transport.raw[-1]["id"], quoted="Em outubro foram R$ 1.241,65 no iFood."))
     assert background(llm.last_context).count("[Ana] e em outubro?") == 1
-
-
-async def test_a_reply_to_a_report_brings_that_report_once(engine, llm, transport, ana, bruno):
-    # The daily report is one subject, of nobody, sent to both.
-    llm.queue(say("Ontem: R$ 45,00 em Restaurantes."))
-    assert await engine.run_task(DAILY) is True
-    [hers] = [m for m in transport.raw if m["chat"] == 111]
-    assert len(transport.raw) == 2
-
-    llm.queue(say("Foi o almoço no Sabor Mineiro."))
-    await engine.handle(text(10, "o que foi isso em restaurantes?", reply_to_message_id=hers["id"], quoted="Ontem: R$ 45,00 em Restaurantes."))
-    shown = background(llm.last_context)
-    # Her copy of the report, not Bruno's as well.
-    assert shown.count("[nheww] Ontem: R$ 45,00 em Restaurantes.") == 1 and "[system scheduled task]" in shown
 
 
 async def test_the_background_of_a_subject_stays_the_same_while_it_goes_on(engine, llm, db, ana):

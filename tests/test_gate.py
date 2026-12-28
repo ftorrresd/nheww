@@ -358,14 +358,6 @@ async def test_a_second_request_waits_for_the_first_to_be_decided(engine, llm, t
     assert await db.fetchval("SELECT count(*) FROM authorizations") == 1
 
 
-async def test_a_scheduled_task_cannot_destroy_anything(engine, llm, transport, store, ana):
-    await recorded_lunch(engine, llm)
-    llm.queue(use(DELETE), say("Resumo da semana."))
-    await engine.run_task("Scheduled task: send the summary of last week.")
-    assert "A scheduled task cannot delete" in llm.tool_results()[0]["error"]
-    assert (await store.get_transaction(1))["status"] == "confirmed" and transport.texts[-1] == "Resumo da semana."
-
-
 async def test_buttons_of_other_threads_still_work_while_an_authorization_waits(engine, llm, transport, store, db, ana):
     llm.queue(
         use(("record_transaction", LUNCH | {"method": "unknown"}), ("ask_question", {"question": "Pix ou cartão?", "options": ["Pix", "Cartão"]})),

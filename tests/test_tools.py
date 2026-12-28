@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from nheww.models import OutChart, OutQuestion
+from nheww.models import OutQuestion
 from nheww.prompts import SYSTEM_PROMPT, VISION_INSTRUCTIONS
 from nheww.store import StoreError
 from nheww.tools import DESTRUCTIVE, RunState, Toolbox, execute_destructive
@@ -28,7 +28,7 @@ BASE = {"kind": "expense", "amount": 100, "date": "2026-12-01", "description": "
 
 def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     tools = {t["function"]["name"]: t["function"] for t in toolbox.schemas}
-    assert len(tools) == 13
+    assert len(tools) == 12
     record = tools["record_transaction"]["parameters"]
     # The four things an entry cannot exist without, and what it is called.
     assert record["required"] == ["kind", "amount", "description", "counterparty", "category"]
@@ -45,7 +45,6 @@ def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
         "enum": ["Ana", "Bruno"],
     }
     assert tools["find_transactions"]["parameters"]["properties"]["person"]["enum"] == ["Ana", "Bruno"]
-    assert set(tools["send_chart"]["parameters"]["properties"]) >= {"kind", "title", "labels", "series"}
     assert "ledger" in tools["query_ledger"]["description"]
     dumped = json.dumps(toolbox.schemas)
     assert "$ref" not in dumped and "anyOf" not in dumped and '"title":' not in dumped.replace('"title": {', "")
@@ -342,17 +341,17 @@ async def test_nothing_is_recorded_in_a_run_that_began_by_asking_about_it(toolbo
     assert await store.find_transactions() == [] and toolbox.run.changes == [] and toolbox.only_asked
 
 
-async def test_a_question_next_to_a_chart_does_not_end_the_run(toolbox):
-    await call(toolbox, "send_chart", kind="bar", title="Gastos", labels=["a"], series=[{"name": "Gastos", "values": [1]}])
-    await call(toolbox, "ask_question", question="Quer o detalhe de alguma categoria?")
-    assert not toolbox.only_asked  # the chart needs its text: the model is asked for it
-
-
-async def test_chart_is_rendered_or_the_problem_is_explained(toolbox):
-    ok = await call(toolbox, "send_chart", kind="line", title="Evolução", labels=["out", "nov"], series=[{"name": "Gastos", "values": [1, 2]}])
-    assert ok["ok"] is True and isinstance(toolbox.run.outbox[0], OutChart)
-    bad = await call(toolbox, "send_chart", kind="bar", title="x", labels=["a", "b"], series=[{"name": "s", "values": [1]}])
-    assert bad["ok"] is False and "1 values for 2 labels" in bad["error"]
+async def test_a_question_next_to_a_receipt_does_not_end_the_run(toolbox, store):
+    message = await store.add_message(thread_id=toolbox.run.thread_id, chat_id=111, direction="in", kind="media")
+    receipt = await store.add_attachment(message, "image", "f1", "u1", "leitura")
+    category, _, _ = await store.resolve_category("Saúde", None)
+    entry = await store.insert_transaction(
+        kind="expense", amount=Decimal("100"), currency="BRL", occurred_at=toolbox.run.input_at,
+        description="Farmácia", method="pix", category_id=category, counterparty="Drogasil", attachment_id=receipt,
+    )
+    assert (await call(toolbox, "send_receipt", transaction_id=entry["id"]))["ok"] is True
+    await call(toolbox, "ask_question", question="Quer o comprovante de mais algum lançamento?")
+    assert not toolbox.only_asked  # the receipt needs its text: the model is asked for it
 
 
 async def test_renaming_a_category_and_remembering_are_reported_as_changes(toolbox, store):
@@ -363,12 +362,3 @@ async def test_renaming_a_category_and_remembering_are_reported_as_changes(toolb
         ("Categoria saude renomeada para Saúde e bem-estar", None),
         ("Nota de memória registrada: Farmácia é no débito", None),
     ]
-
-
-async def test_a_scheduled_task_has_nobody_to_ask_and_nothing_to_destroy(store, settings, ana):
-    thread = await store.create_thread(None, None)
-    task = Toolbox(store, settings, RunState(thread, None, dt.datetime.now(settings.tz)), [ana])
-    assert "nobody to ask" in (await call(task, "ask_question", question="?"))["error"]
-    assert "cannot delete or merge" in (await call(task, "forget", note_id=1))["error"]
-    recorded = await call(task, "record_transaction", **BASE)
-    assert recorded["transaction"]["person"] is None  # nobody sent it
