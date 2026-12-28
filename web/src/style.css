@@ -247,6 +247,9 @@ section form {
 section button.main {
   justify-self: start;
 }
+.note + button.main {
+  margin-top: 10px;
+}
 
 .leaving {
   margin: 12px 0;
@@ -277,6 +280,9 @@ section button.main {
 .install p {
   font-size: 15px;
   color: var(--quiet);
+}
+.install p.error {
+  color: var(--danger);
 }
 .install div {
   display: flex;

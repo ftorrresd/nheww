@@ -39,15 +39,17 @@ const { metafile } = await build({
 const built = Object.keys(metafile.outputs).map(
   (file) => "/" + path.relative(out, path.resolve(here, file)).split(path.sep).join("/"),
 );
+const named = (name, extension) =>
+  built.filter(
+    (f) => f.replace(/-[A-Z0-9]{8}\.\w+$/, "") === `/assets/${name}` && f.endsWith(`.${extension}`),
+  );
 /** The text of a file of web/, with the addresses of the files it asks for as %name.extension%. */
 async function filled(file) {
   const asked = [];
   const text = (await readFile(path.join(here, file), "utf8")).replace(
     /%([\w-]+)\.(\w+)%/g,
     (_, name, extension) => {
-      const found = built.filter(
-        (f) => f.replace(/-[A-Z0-9]{8}\.\w+$/, "") === `/assets/${name}` && f.endsWith(`.${extension}`),
-      );
+      const found = named(name, extension);
       if (found.length !== 1) throw new Error(`${file} asks for ${name}.${extension}: ${found}`);
       asked.push(found[0]);
       return found[0];
@@ -73,6 +75,7 @@ const worker = await build({
   define: {
     VERSION: JSON.stringify("%version%-%served%"),
     FILES: JSON.stringify(page.asked.filter((file) => !file.endsWith(".png"))),
+    ICON: JSON.stringify(named("icon-192", "png")[0]),
   },
   write: false,
   logLevel: "warning",

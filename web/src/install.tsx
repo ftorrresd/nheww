@@ -1,5 +1,6 @@
 // Installing the app. Android's browsers say when they can, and ask the person when told to. An
 // iPhone has no such thing: there the app explains how, only where it works (Safari).
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { Kept } from "./kept";
 
@@ -30,9 +31,9 @@ export const isInstalled =
 const agent = navigator.userAgent;
 // An iPad says that it is a Mac. The other browsers, and the apps that open pages inside
 // themselves, either have no "Version/" or add a name of their own.
-const isApple =
+export const isApple =
   /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
-const isSafari =
+export const isSafari =
   /Version\/.* Safari\//.test(agent) &&
   !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|DuckDuckGo|YaBrowser|Instagram|FBAN|FBAV/.test(agent);
 const isPhone = matchMedia("(pointer: coarse)").matches;
@@ -82,16 +83,20 @@ function Steps() {
   );
 }
 
-/** On a phone, above the messages, until the person installs it or says "not now". */
-export function InstallHint({ kept }: { kept: Kept }) {
+/** On a phone, above the messages, until the person installs it or says "not now". `children` have
+ * the place when it is not needed: one thing is asked at a time. */
+export function InstallHint({ kept, children }: { kept: Kept; children?: ComponentChildren }) {
   const way = useWay();
   const [open, setOpen] = useState(false);
   const [refused, setRefused] = useState(kept.installRefused);
-  if (!way || !isPhone || refused) return null;
+  if (!way || !isPhone || refused) return <>{children}</>;
   return (
     <section class="install" aria-labelledby="install">
       <h2 id="install">Instale o nheww</h2>
-      <p>Ele abre como os outros apps, também sem internet.</p>
+      <p>
+        Ele abre como os outros apps, também sem internet.
+        {way === "explain" && " No iPhone, as notificações só chegam com ele instalado."}
+      </p>
       {open && <Steps />}
       <div>
         {way === "ask" ? (

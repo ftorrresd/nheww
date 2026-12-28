@@ -265,6 +265,8 @@ class Notifications:
                 except Exception:
                     log.exception("could not look for what to notify of")
                     seconds = 60.0
+                # Nothing is missed in between: after it reads the database, `look` awaits only the
+                # store, which never gives way to another task.
                 await self._store.news.wait(seconds)
         finally:
             self._ended = True

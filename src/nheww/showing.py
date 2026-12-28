@@ -2,7 +2,7 @@
 
 An open live feed does not tell: a phone keeps one for a while after its screen goes dark, and so
 does a computer with the page behind another. So the app says when the conversa comes on the
-screen and when it leaves it, and repeats the first every 20 s (web/src/notifications.ts). A phone
+screen and when it leaves it, and repeats the first every 20 s (web/src/notifications.tsx). A phone
 that loses its network says nothing, and counts as showing it for LEASE more.
 
 It is only in memory: after a restart the devices say it again within those 20 s.
