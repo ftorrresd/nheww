@@ -12,8 +12,10 @@ the lançamento, its history and its receipt. What pointed at it goes on working
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date, datetime, timedelta, tzinfo
+from sqlite3 import Row
 
 from .db import parse_utc
 from .deletion import forget_attachment
@@ -26,26 +28,43 @@ ERASED = "O lançamento que estava aqui foi excluído e apagado de vez."
 RECEIPT_ERASED = "O comprovante que estava aqui foi apagado com o lançamento."
 
 
-def exclude(store: Store, number: int, device: Device, revision: int) -> None:
-    """What the person of this device confirmed, seeing the entry as of `revision`. Raises
+def exclude(
+    store: Store, number: int, device: Device, revision: int, *, whole: bool = False
+) -> None:
+    """What the person of this device confirmed, seeing the entry as of `revision`; `whole`: with
+    every other parcela of its purchase, which can only be brought back together. Raises
     store.Outdated if somebody changed it meanwhile. One that is excluded already stays so, and
     whoever did it first is who did it."""
     db = store.db
     with db.transaction():
-        if db.value("SELECT status FROM transactions WHERE id = ?1", number) != "confirmed":
+        live = [
+            row["id"]
+            for row in db.rows(
+                "SELECT id FROM transactions WHERE status = 'confirmed' AND (id = ?1 OR (?2 AND"
+                " purchase_id = (SELECT purchase_id FROM transactions WHERE id = ?1)))",
+                number,
+                whole,
+            )
+        ]
+        if not live:
             return
         store.refuse_outdated(number, revision)
-        db.run(
-            "UPDATE transactions SET status = 'void', excluded_at = now(), updated_at = now()"
-            " WHERE id = ?1",
-            number,
-        )
-        store.keep_change(number, "excluído", device.person.id)
+        change = store.keep_change(live[0], "excluído", device.person.id, whole=len(live) > 1)
+        for one in live:
+            db.run(
+                "UPDATE transactions SET status = 'void', excluded_at = now(), excluded_in = ?2,"
+                " updated_at = now() WHERE id = ?1",
+                one,
+                change,
+            )
         # The buttons nheww had put in the conversa for it have been answered.
-        db.run(
-            "UPDATE messages SET done = 'excluído' WHERE transaction_id = ?1 AND done = 'a excluir'",
-            number,
-        )
+        for one in live:
+            db.run(
+                "UPDATE messages SET done = 'excluído' WHERE transaction_id = ?1 AND done = 'a excluir'"
+                " AND (NOT whole OR NOT EXISTS (SELECT 1 FROM transactions t WHERE t.status = 'confirmed'"
+                " AND t.purchase_id = (SELECT purchase_id FROM transactions WHERE id = ?1)))",
+                one,
+            )
         store.entries_changed("id = ?1", number)
 
 
@@ -58,13 +77,17 @@ def erase_final(store: Store, now: datetime) -> datetime | None:
     """Erase for good what was excluded too long ago to be brought back. -> when the next one is
     due; None when nothing is excluded."""
     due: list[datetime] = []
+    # What was excluded together goes together: nobody finds half of a purchase to bring back.
     for row in store.db.rows(
-        "SELECT id, CAST(excluded_at AS TEXT) AS at FROM transactions WHERE status = 'void'"
-        " ORDER BY id"
+        "SELECT json_group_array(id) AS ids, CAST(min(excluded_at) AS TEXT) AS at FROM"
+        " (SELECT * FROM transactions WHERE status = 'void' ORDER BY id)"
+        " GROUP BY COALESCE(-excluded_in, id) ORDER BY min(id)"
     ):
         last = last_day(parse_utc(row["at"]), store.tz)
         if now.astimezone(store.tz).date() > last:
-            _erase(store, row["id"])
+            with store.db.transaction():
+                for number in json.loads(row["ids"]):
+                    _erase(store, number)
         else:
             after = last + timedelta(days=1)
             due.append(datetime(after.year, after.month, after.day, tzinfo=store.tz))
@@ -76,8 +99,24 @@ def _erase(store: Store, number: int) -> None:
     db = store.db
     with db.transaction():
         entry = db.row(
-            "SELECT attachment_id, counterparty_id FROM transactions WHERE id = ?1", number
+            "SELECT attachment_id, counterparty_id, purchase_id, excluded_at FROM transactions"
+            " WHERE id = ?1",
+            number,
         )
+        numbers = [number]
+        if entry["purchase_id"] is not None:
+            stays = db.value(
+                "SELECT id FROM transactions WHERE purchase_id = ?1 AND id <> ?2 ORDER BY parcela",
+                entry["purchase_id"],
+                number,
+            )
+            if stays is not None:
+                _erase_parcela(store, number, entry, stays)
+                return
+            former = "SELECT former FROM purchases WHERE id = ?1"
+            numbers += json.loads(
+                db.value(f"SELECT CAST(({former}) AS TEXT)", entry["purchase_id"])
+            )
         # Its lines in the conversa keep their place, and quotes of them too. A question about it
         # keeps its words.
         for row in db.rows(
@@ -89,31 +128,67 @@ def _erase(store: Store, number: int) -> None:
             ERASED,
         ):
             store.items_changed([row["id"]])
-        # The receipt shown again names the lançamento in its caption (tools._send_receipt).
-        for row in db.rows(
-            "UPDATE messages SET kind = 'notice', text = ?2, attachment_id = NULL"
-            " WHERE kind = 'file' AND text LIKE ?1 RETURNING id",
-            f"Comprovante do lançamento #{number}:%",
-            RECEIPT_ERASED,
-        ):
-            store.items_changed([row["id"]])
-        _erase_from_lists(store, number)
+        for one in numbers:
+            _erase_mentions(store, one, entry["excluded_at"])
         _erase_pending(store, number)
         db.run("UPDATE questions SET transaction_id = NULL WHERE transaction_id = ?1", number)
-        db.run(
-            "UPDATE document_lines SET outcome = 'erased', transaction_id = NULL, text = '',"
-            " note = NULL WHERE transaction_id = ?1",
-            number,
-        )
-        _erase_from_log(store, number)
+        _erase_lines(store, number)
         db.run("DELETE FROM transactions WHERE id = ?1", number)  # and its history with it
-        db.run(
-            "DELETE FROM counterparties WHERE id = ?1 AND NOT EXISTS"
-            " (SELECT 1 FROM transactions WHERE counterparty_id = ?1)",
-            entry["counterparty_id"],
-        )
-        if entry["attachment_id"] is not None:
-            _erase_receipt(store, entry["attachment_id"])
+        db.run("DELETE FROM purchases WHERE id = ?1", entry["purchase_id"])
+        _erase_unused(store, entry)
+
+
+def _erase_parcela(store: Store, number: int, entry: Row, stays: int) -> None:
+    """One parcela, of a purchase that has others. What says something of the whole purchase stays:
+    the receipt, and the items that show it, which refer to one that `stays`."""
+    db = store.db
+    for row in db.rows(
+        "UPDATE messages SET kind = 'notice', text = ?2, transaction_id = NULL, done = NULL"
+        " WHERE transaction_id = ?1 AND kind = 'entry' AND NOT whole RETURNING id",
+        number,
+        ERASED,
+    ):
+        store.items_changed([row["id"]])
+    for table in ("messages", "questions", "pending_entries"):
+        db.run(f"UPDATE {table} SET transaction_id = ?2 WHERE transaction_id = ?1", number, stays)
+    _erase_lines(store, number)
+    _erase_from_lists(store, number)
+    _erase_from_log(store, number, entry["excluded_at"])
+    store.remember_former(entry["purchase_id"], number)
+    db.run("DELETE FROM transactions WHERE id = ?1", number)
+    _erase_unused(store, entry)
+    store.entries_changed("id = ?1", stays)
+
+
+def _erase_unused(store: Store, entry: Row) -> None:
+    store.db.run(
+        "DELETE FROM counterparties WHERE id = ?1 AND NOT EXISTS"
+        " (SELECT 1 FROM transactions WHERE counterparty_id = ?1)",
+        entry["counterparty_id"],
+    )
+    if entry["attachment_id"] is not None:
+        _erase_receipt(store, entry["attachment_id"])
+
+
+def _erase_mentions(store: Store, number: int, excluded_at: datetime) -> None:
+    # The receipt shown again names the lançamento in its caption (tools._send_receipt).
+    for row in store.db.rows(
+        "UPDATE messages SET kind = 'notice', text = ?2, attachment_id = NULL"
+        " WHERE kind = 'file' AND text LIKE ?1 RETURNING id",
+        f"Comprovante do lançamento #{number}:%",
+        RECEIPT_ERASED,
+    ):
+        store.items_changed([row["id"]])
+    _erase_from_lists(store, number)
+    _erase_from_log(store, number, excluded_at)
+
+
+def _erase_lines(store: Store, number: int) -> None:
+    store.db.run(
+        "UPDATE document_lines SET outcome = 'erased', transaction_id = NULL, text = '',"
+        " note = NULL WHERE transaction_id = ?1",
+        number,
+    )
 
 
 def _erase_pending(store: Store, number: int) -> None:
@@ -196,7 +271,7 @@ def _erase_from_lists(store: Store, number: int) -> None:
             store.items_changed([row["id"]])
 
 
-def _erase_from_log(store: Store, number: int) -> None:
+def _erase_from_log(store: Store, number: int, excluded_at: datetime) -> None:
     """The audit log keeps that a tool was called, and nothing of what this entry was. What a
     query of the ledger found, or a figure, does not say of which entries it is: until this one was
     excluded, it may have been one of them."""
@@ -211,7 +286,7 @@ def _erase_from_log(store: Store, number: int) -> None:
     )
     db.run(
         "UPDATE audit_log SET result = NULL WHERE result LIKE ?1 OR (tool IN ('query_ledger', 'get_figures') AND"
-        " created_at <= (SELECT excluded_at FROM transactions WHERE id = ?2))",
+        " created_at <= ?2)",
         f'%"id": {number},%',
-        number,
+        excluded_at,
     )

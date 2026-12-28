@@ -16,7 +16,7 @@ of tone (checks.py), the same for every example.
 In an expected value, a tuple means any of them, `has(...)` means a text with these words, and a
 field left out is not checked. Case and accents never count. The exceptions, checked even when left
 out: the date (the message's day), the person (the sender), the method ("unknown") and the
-installments (none).
+installments (none, and all of the purchase together).
 
 It is Wednesday, 18 March 2026, 14:30, unless `now` says otherwise. Every message comes a minute
 after the one before it, or `later` minutes.
@@ -64,7 +64,8 @@ class Entry:
     person: Any = None  # "Bruno"; None is the sender (in the ledger, Ana)
     description: Any = None  # in the ledger, the name of the counterparty when left out
     notes: Any = None
-    installments: Any = None
+    installments: Any = None  # with the `amount` of all that are recorded together
+    installment: Any = None  # it is this one alone
     receipt: bool = False  # expected: it has the file of the message as its receipt
     deleted: bool = False  # in the ledger: it was excluded
 
@@ -209,7 +210,8 @@ def discarded() -> Discarded:
 
 
 def offered(*entries: int) -> Offered:
-    """These entries were shown with the button that excludes them, and no other."""
+    """These entries were shown with the button that excludes them, and no other. A purchase in
+    installments has the number of its first."""
     return Offered(entries)
 
 

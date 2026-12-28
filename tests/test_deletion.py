@@ -11,12 +11,12 @@ import pytest
 from nheww import exclusion
 from nheww.llm import OutOfCredits
 from nheww.push import Unreachable
-from tests.helpers import FakeLLM, excluded, say, use
+from tests.helpers import FakeLLM, excluded, rows_with, say, use
 from tests.pdfs import pdf
 from tests.phones import PASSWORD, Casa, write
 from tests.pictures import receipt
 from tests.sounds import wav
-from tests.test_entries import midnight
+from tests.test_entries import midnight, opened
 from tests.test_files import on_disk, send
 from tests.test_reactions import react
 
@@ -69,11 +69,6 @@ async def came(phone, place: int) -> dict:
     return answer.json()
 
 
-def found(casa, *words: str) -> list[str]:
-    """The rows of the whole database with one of these words."""
-    return [line for line in casa.db.conn.iterdump() if any(word in line for word in words)]
-
-
 # --- who can, and what everyone sees ---------------------------------------------------------------
 
 
@@ -92,7 +87,7 @@ async def test_whoever_wrote_a_message_deletes_it_for_everyone(casa, ana, bruno)
     # Its place stays, and the quote of it, whose device hears of it too.
     assert (await items(bruno))[reply]["quote"] == first
     assert {item["id"] for item in await casa.store.conversa(at)} == {first, reply}
-    assert found(casa, "surpresa", "😮") == []
+    assert rows_with(casa.db, "surpresa", "😮") == []
 
 
 async def test_nobody_else_can_and_neither_can_what_nheww_wrote_be_deleted(casa, ana, bruno):
@@ -115,7 +110,7 @@ async def test_deleting_twice_is_the_same_as_once_and_nothing_can_be_done_to_it_
     # The device that sends it again, because it never got the answer, adds nothing.
     again = await write(ana, "oi", "a")
     assert again.status_code == 200 and again.json()["deleted"]
-    assert found(casa, "'oi'") == []
+    assert rows_with(casa.db, "'oi'") == []
 
 
 async def test_a_deleted_message_still_counts_for_how_far_people_read(casa, ana, bruno):
@@ -138,12 +133,12 @@ async def test_nothing_of_a_message_is_left_in_the_database_or_on_the_disk(casa,
     document = (await send(ana, pdf([["LAUDO ZEBRA"]]), key="2", text="@nheww", name="zebra.pdf")).json()["id"]
     await casa.engine.idle()
     words = ("zebra", "Zebra", "ZEBRA")
-    assert len(on_disk(casa)) >= 2 and len(found(casa, *words)) >= 5
+    assert len(on_disk(casa)) >= 2 and len(rows_with(casa.db, *words)) >= 5
     [photo] = (await items(ana))[place]["files"]
     for one in (place, document):
         await delete(ana, one)
         assert (await items(ana))[one]["files"] == []
-    assert found(casa, *words) == []
+    assert rows_with(casa.db, *words) == []
     assert (await ana.get(f"/api/files/{photo['id']}")).status_code == 404
     # The scheduler was woken, and does not wait a day for these.
     await casa.tick()
@@ -176,10 +171,10 @@ async def test_nheww_never_reads_it_again(casa, ana, bruno):
 async def test_the_answer_somebody_wrote_to_a_question_goes_with_the_message(casa, ana):
     await said(casa, ana, "paguei o Sabor Mineiro", "a", ASKS)
     answer = await said(casa, ana, "foram quarenta e cinco", "b", use(("record_transaction", LUNCH | {"pending": "P1"})), say("-"))
-    assert found(casa, "quarenta")
+    assert rows_with(casa.db, "quarenta")
     assert await came(ana, answer) == {"entries": 1, "pending": 0}
     await delete(ana, answer)
-    assert found(casa, "quarenta") == []
+    assert rows_with(casa.db, "quarenta") == []
     assert [item["entry"]["amount"] for item in (await items(ana)).values() if item["entry"]] == ["45,00"]
 
 
@@ -198,7 +193,7 @@ async def test_its_lancamento_stays_with_its_receipt(casa, ana):
     assert line["amount"] == "45,00" and not line["excluded"] and line["receipt"]["kept"]
     assert (await ana.get(f"/api/files/{line['receipt']['id']}")).status_code == 200
     assert (await items(ana))[place]["files"] == []
-    assert found(casa, "zebra", "Recibo Sabor") == []
+    assert rows_with(casa.db, "zebra", "Recibo Sabor") == []
     # The same receipt sent again is still known.
     casa.llm.queue(say("Já estava registrado."))
     again = (await send(ana, receipt(), key="2", text="@nheww registra")).json()["id"]
@@ -252,7 +247,7 @@ async def test_one_deleted_before_nheww_got_to_it_is_not_worked_on(casa, ana):
     await casa.engine.idle()
     await casa.engine.drain()
     assert len(casa.llm.requests) == asked and await casa.store.queued_count() == 0
-    assert found(casa, "girafa", "zebra") == []
+    assert rows_with(casa.db, "girafa", "zebra") == []
     assert casa.db.value("SELECT count(*) FROM threads WHERE status = 'open'") == 0
 
 
@@ -271,7 +266,7 @@ async def test_one_deleted_while_nheww_works_on_it_is_dropped(casa, ana, bruno):
     await casa.engine.idle()
     answers.set()
     assert list(await items(bruno)) == [place]
-    assert casa.db.value("SELECT count(*) FROM transactions") == 0 and found(casa, "girafa") == []
+    assert casa.db.value("SELECT count(*) FROM transactions") == 0 and rows_with(casa.db, "girafa") == []
     # The next one of the same person is worked on as ever.
     casa.llm.respond = None
     await said(casa, ana, "@nheww oi", "b", say("Oi, Ana."))
@@ -294,7 +289,7 @@ async def test_what_was_recorded_before_it_was_deleted_is_shown(casa, ana):
     await delete(ana, place)
     await casa.engine.idle()
     [_, line] = (await items(ana)).values()
-    assert line["entry"]["counterparty"] == "Sabor Mineiro" and found(casa, "girafa") == []
+    assert line["entry"]["counterparty"] == "Sabor Mineiro" and rows_with(casa.db, "girafa") == []
 
 
 async def test_a_question_waits_again_when_the_answer_is_deleted_before_it_was_read(casa, ana):
@@ -366,6 +361,77 @@ async def test_the_notification_on_a_screen_gives_way_to_one_without_the_words(c
     assert his.told[2:] == [("Ana", "o bolo")]
 
 
+# --- purchases in parcelas ------------------------------------------------------------------------
+
+FRIDGE = {"kind": "expense", "amount": 3000, "installments": 10, "description": "Geladeira", "category": "Casa", "method": "credit_card", "counterparty": "Loja Azul"}
+
+
+async def test_a_purchase_in_parcelas_is_one_lancamento_that_stays(casa, ana):
+    place = await said(casa, ana, "@nheww geladeira girafa 3.000 em 10x", "a", use(("record_transaction", FRIDGE)), say("-"))
+    [line] = [item for item in (await items(ana)).values() if item["entry"]]
+    assert line["entry"]["whole"] and line["entry"]["parcelas"] == 10
+    assert await came(ana, place) == {"entries": 1, "pending": 0}
+    await delete(ana, place)
+    assert rows_with(casa.db, "girafa") == []
+    assert (await items(ana))[line["id"]]["entry"] == line["entry"]
+
+
+async def test_a_purchase_is_one_when_it_was_divided_after_and_when_only_some_parcelas_are_left(casa, ana):
+    place = await said(casa, ana, "@nheww geladeira 3.000", "a", use(("record_transaction", FRIDGE | {"installments": None})), say("-"))
+    for change in ({"installments": 3}, {"installments": 2}):
+        detail = await opened(ana, 1, whole=True)
+        answer = await ana.patch("/api/entries/1", json={"revision": detail["entry"]["revision"], "whole": True, **change})
+        assert answer.status_code == 200, answer.text
+        assert await came(ana, place) == {"entries": 1, "pending": 0}
+    for number, left in ((1, 1), (2, 0)):
+        revision = (await opened(ana, number))["entry"]["revision"]
+        assert (await ana.post(f"/api/entries/{number}/exclude", json={"revision": revision, "whole": False})).status_code == 200
+        assert await came(ana, place) == {"entries": left, "pending": 0}
+
+
+async def test_the_receipt_of_a_purchase_goes_with_its_last_parcela(casa, ana):
+    casa.llm.queue(use(("record_transaction", FRIDGE | {"receipt": 1})), say("-"))
+    place = (await send(ana, receipt(), text="@nheww geladeira")).json()["id"]
+    await casa.engine.idle()
+    assert await came(ana, place) == {"entries": 1, "pending": 0}
+    await delete(ana, place)
+    await casa.files.tidy()
+    kept = on_disk(casa)
+    assert kept
+    revision = (await opened(ana, 1, whole=True))["entry"]["revision"]
+    assert (await ana.post("/api/entries/1/exclude", json={"revision": revision, "whole": True})).status_code == 200
+    await casa.files.tidy()
+    assert on_disk(casa) == kept  # it can still be brought back
+    casa.pass_time(days=32)
+    exclusion.erase_final(casa.store, casa.now)
+    await casa.files.tidy()
+    assert on_disk(casa) == [] and casa.db.value("SELECT count(*) FROM attachments") == 0
+
+
+@pytest.mark.parametrize(("fields", "whole"), [({}, True), ({"amount": 300, "installment": 3}, False)])
+async def test_a_purchase_recorded_before_its_message_was_deleted_is_shown_as_it_was_told(casa, ana, fields, whole):
+    """All of it, or the one parcela the message was about, of a purchase that has another."""
+    if not whole:
+        other = {"amount": 300, "installment": 2, "date": "2026-11-01"}
+        await said(casa, ana, "@nheww a parcela 2", "a", use(("record_transaction", FRIDGE | other)), say("-"))
+    at_it, before = asyncio.Event(), set(await items(ana))
+
+    async def slow(messages):
+        if messages[-1]["role"] != "tool":
+            return use(("record_transaction", FRIDGE | fields))
+        at_it.set()
+        await asyncio.Event().wait()
+
+    casa.llm.respond = slow
+    place = (await write(ana, "@nheww girafa", "b")).json()["id"]
+    await asyncio.wait_for(at_it.wait(), 5)
+    await delete(ana, place)
+    await asyncio.wait_for(casa.engine.idle(), 5)
+    [line] = [item["entry"] for item in (await items(ana)).values() if item["entry"] and item["id"] not in before]
+    assert line["whole"] is whole
+    assert line["amount"] == ("3.000,00" if whole else "300,00")
+
+
 # --- audio ----------------------------------------------------------------------------------------
 
 
@@ -378,7 +444,7 @@ async def test_the_words_of_an_audio_go_with_it(casa, ana):
     assert (await delete(ana, place)).status_code == 200
     shown = (await items(ana))[place]
     assert (shown["deleted"], shown["text"], shown["audio"], shown["files"]) == (True, "", None, [])
-    assert found(casa, "surpresa") == []
+    assert rows_with(casa.db, "surpresa") == []
 
 
 async def test_an_audio_deleted_while_it_waits_for_another_try_is_never_listened_to(casa, ana):

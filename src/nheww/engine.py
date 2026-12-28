@@ -537,6 +537,7 @@ class Engine:
                             "registrado",
                             person=job["user_id"],
                             thread_id=job["thread_id"],
+                            whole=entry.get("installment") is None,
                         )
                     if not recorded:
                         await self.store.reopen_answered_in(job["message_id"])
@@ -553,7 +554,11 @@ class Engine:
             if thread_id is not None:
                 for entry in await self.store.unshown_entries(thread_id):
                     await self.conversa.show_entry(
-                        entry["id"], "registrado", person=user_id, thread_id=thread_id
+                        entry["id"],
+                        "registrado",
+                        person=user_id,
+                        thread_id=thread_id,
+                        whole=entry.get("installment") is None,
                     )
                 await self._settle(thread_id)
 
@@ -896,7 +901,7 @@ class Engine:
             await self.store.documents(message_id=message_id) if message_id is not None else []
         )
         for number, document in enumerate(documents, start=1):
-            found = [await self.store.get_transaction(i) for i in document.entries()]
+            found = [await self.store.as_recorded(i) for i in document.entries()]
             entries = [entry for entry in found if entry is not None]
             few = len(entries) <= CARDS
             if few:
@@ -1180,7 +1185,11 @@ class Engine:
             if entry["done"] == "registrado" and await self.store.was_pending(entry["id"]):
                 continue  # its line is where it waited
             await self.conversa.show_entry(
-                entry["id"], entry["done"], person=run.user.id, thread_id=run.thread_id
+                entry["id"],
+                entry["done"],
+                person=run.user.id,
+                thread_id=run.thread_id,
+                whole=entry.get("installment") is None,
             )
 
     async def _deliver(
@@ -1225,7 +1234,13 @@ class Engine:
             await self.conversa.show_file(
                 file.attachment_id, html.escape(file.caption, quote=False), **to
             )
-        await self._show(run, [{"id": o.transaction_id, "done": "a excluir"} for o in offers])
+        await self._show(
+            run,
+            [
+                {"id": o.transaction_id, "done": "a excluir", "installment": o.installment}
+                for o in offers
+            ],
+        )
         for merge in merges:
             await self.conversa.offer_merge(merge.source, merge.target, **to)
         shown = {entry["id"] for entry in entries} | {o.transaction_id for o in offers}

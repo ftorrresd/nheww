@@ -8,6 +8,7 @@ import { Files, waiting as notSent } from "./attachments";
 import { SpokenMark } from "./audio";
 import type { Chat } from "./chat";
 import type { Waiting } from "./kept";
+import type { Editable } from "./entry";
 import { withLinks } from "./links";
 import { audioOf } from "./messages";
 import { overlay } from "./overlay";
@@ -23,7 +24,7 @@ export interface Subject {
   message?: Waiting; // one that was not sent yet
   row: HTMLElement; // where it is on the page
   onReply: (place: number) => void;
-  onEdit: (number: number) => void; // of a lançamento
+  onEdit: (what: Editable) => void; // of a lançamento
 }
 
 /** `held`: by a finger, which is still on the screen. */
@@ -118,7 +119,7 @@ function Menu({ close, ...subject }: Subject & { close: () => void }) {
           </button>
         )}
         {entry && !entry.excluded && (
-          <button type="button" onClick={then(() => onEdit(entry.number))}>
+          <button type="button" onClick={then(() => onEdit(entry))}>
             Editar
           </button>
         )}

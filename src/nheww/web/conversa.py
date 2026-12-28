@@ -441,7 +441,7 @@ def _pending(pending: dict[str, Any]) -> Pending:
         counterparty=draft.get("counterparty"),
         description=draft.get("description"),
         category=draft.get("category"),
-        method=method_shown(draft) if draft.get("method") else None,
+        method=method_shown(draft),
         date=draft["date"],
         person=pending["person"],
         discarded_by=pending["settled_by"] if pending["status"] == "discarded" else None,

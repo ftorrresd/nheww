@@ -16,7 +16,7 @@ from nheww import documents, exclusion
 from nheww.conversa import StoredConversa
 from nheww.models import Attachment, Inbound
 from nheww.scheduler import Scheduler
-from tests.helpers import FakeFiles, FakeLLM, excluded, say, use
+from tests.helpers import FakeFiles, FakeLLM, excluded, rows_with, say, use
 from tests.phones import PASSWORD, Casa, write
 
 
@@ -67,8 +67,8 @@ async def test_what_nheww_corrects_or_asks_about_is_a_line_too(casa):
 # --- the detail, and correcting it ----------------------------------------------------------------
 
 
-async def opened(phone, number: int = 1) -> dict:
-    answer = await phone.get(f"/api/entries/{number}")
+async def opened(phone, number: int = 1, *, whole: bool = False) -> dict:
+    answer = await phone.get(f"/api/entries/{number}", params={"whole": 1} if whole else {})
     assert answer.status_code == 200, answer.text
     return answer.json()
 
@@ -92,12 +92,12 @@ async def test_a_correction_from_the_line_is_everywhere_it_appears_and_says_who_
     assert answer.status_code == 200, answer.text
     for line in [*await lines(ana), answer.json()["entry"]]:
         assert (line["amount"], line["date"], line["category"], line["counterparty"]) == ("1.054,30", "2026-11-30", "Restaurantes", "Café Aurora")
-        assert (line["method"], line["person"], line["edited"]) == ("Crédito em 3x", "Bruno", True)
+        assert (line["method"], line["person"], line["edited"]) == ("Crédito em 3x de R$ 351,43", "Bruno", True)
     # Both items changed, and none was added: the conversa does not fill up with notices.
     told = await casa.store.conversa(before)
     assert [item["id"] for item in told] == [1, 2]
 
-    detail = await opened(ana, number)
+    detail = await opened(ana, number, whole=True)
     assert detail == answer.json()
     assert (detail["description"], detail["method_code"], detail["installments"], detail["person_id"]) == ("Jantar", "credit_card", 3, 2)
     made, changed = detail["history"]
@@ -315,15 +315,13 @@ async def test_a_lancamento_that_is_erased_leaves_nothing_of_itself_or_of_its_re
     await engine.idle()
     await store.add_message(kind="notice", text=documents.report(documents.Document(9, 1), [await store.get_transaction(1)]))
     secrets = ("Tinta especial", "Zebra Azul", "zebra", "Verniz", "87,13", "8713", "87.13")
-    dump = "\n".join(casa.db.conn.iterdump())
-    assert [word for word in secrets if word not in dump] == []
+    assert [word for word in secrets if not rows_with(casa.db, word)] == []
 
     casa.pass_time(minutes=1)
     await excluded(store, 1)
     at = await store.conversa_end()
     exclusion.erase_final(store, midnight("2027-02-01"))
-    dump = "\n".join(casa.db.conn.iterdump())
-    assert [line for line in dump.splitlines() if any(word in line for word in secrets)] == []
+    assert rows_with(casa.db, *secrets) == []
     # Devices are told of every item that is not as it was.
     told = [item["text"] for item in await store.conversa(at)]
     assert "O comprovante que estava aqui foi apagado com o lançamento." in told and any("#1</b> excluído e apagado" in (text or "") for text in told)

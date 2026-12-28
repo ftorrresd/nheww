@@ -35,6 +35,7 @@ from tests.test_browser import (  # noqa: F401
     new_page,
     playwright,
     quote,
+    recorded,
     replying,
     said,
     scroll,
@@ -148,6 +149,16 @@ async def test_an_audio_without_words_yet(casa, llm, bruno, new_page):
     await expect(menu(page).locator(".bubble")).to_contain_text("Áudio, 0:07")
     await expect(action(page, "Responder")).to_be_visible()
     await expect(action(page, "Copiar")).to_have_count(0)
+
+
+async def test_editar_on_a_purchase_is_the_whole_purchase(casa, new_page):
+    await recorded(casa, amount=3000, counterparty="Loja Azul", category="Casa", method="credit_card", installments=10)
+    page = await new_page()
+    await enter(page)
+    await hold(page, page.locator(".entry .line"))
+    await expect(menu(page).locator(".bubble")).to_contain_text("Loja Azul R$ 3.000,00")
+    await action(page, "Editar").tap()
+    await expect(page.get_by_label("Valor da compra em reais")).to_have_value("3.000,00")
 
 
 async def test_with_the_mouse_and_with_the_keyboard(casa, bruno, new_page):

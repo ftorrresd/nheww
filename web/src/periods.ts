@@ -19,6 +19,15 @@ export const monthName = (text: string) => month.format(date(text));
 /** "Dezembro de 2026" */
 export const fullMonth = (text: string) => capital(monthAndYear.format(date(text)));
 
+/** "novembro de 2026", "agosto a novembro de 2026", of months in order; "" of none. */
+export function monthsBetween(months: string[]): string {
+  const [first, last] = [months[0], months.at(-1)];
+  if (!first || !last) return "";
+  const end = monthAndYear.format(date(last));
+  if (first === last) return end;
+  return `${(sameYear(first, last) ? month : monthAndYear).format(date(first))} a ${end}`;
+}
+
 /** "dez" */
 export const shortMonth = (text: string) => short.format(date(text)).replace(".", "");
 

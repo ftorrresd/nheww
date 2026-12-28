@@ -46,7 +46,8 @@ The kinds:
 - "money": it says that money changed hands. Somebody paid, bought, spent, received, sent or got \
 back money: "paguei 45 no almoço", "80 de gasolina no débito", "🍕 45 no Sabor Mineiro, pix", "caiu \
 o salário", a list of purchases. The amount may be missing ("comprei gás"), and it may be said to \
-the other person ("foi 45", after "e o almoço, quanto deu?").
+the other person ("foi 45", after "e o almoço, quanto deu?"). So is a purchase in installments \
+that is still being paid, told by what is left of it ("a TV é 200 por mês, faltam 4 de 10").
 - "unsure": money may have changed hands, and the message does not settle it ("200 do encanador", \
 "o conserto ficou em 300").
 - "request": it wants what only nheww does: a figure or a list from the ledger ("quanto gastamos \
@@ -62,7 +63,7 @@ just said. Give the number of that conversation in "thread", or 0 when it fits m
 does not say which.
 - "talk": everything else, whatever numbers it has. A time, a date, an address. A price, a quote or \
 an offer that nobody has paid ("o encanador cobra 200", "vi a TV por 2.000"). A debt or a promise \
-("te devo 50"). A plan or a wish ("vou comprar um sofá", "amanhã pago a luz"). Something that ran \
+("te devo 50"). A plan or a wish ("vou comprar um sofá", "vou comprar uma TV em 10x", "amanhã pago a luz"). Something that ran \
 out ("acabou o gás"). A favor or a chore ("apaga a luz da sala"). What one person asks the other \
 ("você pagou a luz?", "quanto deu o almoço?"). A greeting, thanks, a joke.
 

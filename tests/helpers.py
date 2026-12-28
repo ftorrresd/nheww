@@ -35,14 +35,14 @@ def wall_clock(text: str, tz: tzinfo) -> datetime:
     return datetime.fromisoformat(text).replace(tzinfo=tz)
 
 
-async def excluded(store: Store, number: int, by: User = ANA) -> dict:
+async def excluded(store: Store, number: int, by: User = ANA, *, whole: bool = False) -> dict:
     """An entry that a person excluded, from a device they are logged in with."""
     if await store.person(by.id) is None:
         await let_in(store, by)
     revision = (await store.marks([number]))[number]["revision"]
     now = datetime.now(UTC)
-    exclusion.exclude(store, number, Device(1, by, "Chrome no Android", now, now), revision)
-    entry = await store.get_transaction(number)
+    exclusion.exclude(store, number, Device(1, by, "Chrome no Android", now, now), revision, whole=whole)
+    entry = await store.get_transaction(number, whole=whole)
     assert entry is not None
     return entry
 
@@ -187,6 +187,13 @@ THREAD_NOTICE = re.compile(r"^⚠️ Não recebi resposta até ")
 TEST_TZ = ZoneInfo("America/Sao_Paulo")  # the household's clock in the tests (conftest.py)
 
 
+def rows_with(db, *words: str) -> list[str]:
+    """The rows of the whole database with one of these words. The keys of devices and the names of
+    files are left out: they are random, and now and then have the digits of an amount in them."""
+    rows = (re.sub(r"[0-9a-f]{32,}", "", row) for row in db.conn.iterdump())
+    return [row for row in rows if any(word in row for word in words)]
+
+
 def card(party: str, amount: str, category: str, method: str, number: int | None = None, *, label: str = "Pago a", date: str | None = None) -> str:
     """The card of an entry (text.entry_card). `method` and `party` as shown; "" for one
     that is still to be given (or, for the method of a recorded entry, not given). `date` as
@@ -265,7 +272,7 @@ class RecordingConversa(StoredConversa):
 
     async def show_entry(self, entry_id, done, **where) -> int:
         item_id = await super().show_entry(entry_id, done, **where)
-        entry = await self.store.get_transaction(entry_id)
+        entry = await self.store.get_transaction(entry_id, whole=where.pop("whole", True))
         await self._record(item_id, kind="entry", text="", entry=entry_id, done=done, **where)
         self._card(entry)
         return item_id
@@ -276,7 +283,7 @@ class RecordingConversa(StoredConversa):
         )
         await self._record(item_id, kind="question", text=text, **where | {"options": options})
         if about is not None and show:
-            self._card(await self.store.get_transaction(about))
+            self._card(await self.store.as_recorded(about))
         elif draft is not None and pending is None:
             self._card(draft)
         return item_id

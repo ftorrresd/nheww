@@ -29,14 +29,16 @@ class NotTheirs(Exception):
 
 def came_of(store: Store, place: int, person: int) -> tuple[int, int]:
     """What stays when this message is deleted: how many lançamentos were recorded from it, not
-    counting excluded ones, and how many pending entries it began that still wait."""
+    counting excluded ones and a purchase in parcelas as one, and how many pending entries it began
+    that still wait."""
     db = store.db
     _own(store, place, person)
     entries = db.value(
-        "SELECT count(*) FROM transactions t WHERE t.status = 'confirmed' AND ("
+        "SELECT count(DISTINCT COALESCE(-t.purchase_id, t.id)) FROM transactions t WHERE t.status = 'confirmed' AND ("
         " t.attachment_id IN (SELECT id FROM attachments WHERE message_id = ?1)"
         " OR EXISTS (SELECT 1 FROM entry_changes h JOIN inbox i ON i.thread_id = h.thread_id"
-        "   WHERE i.message_id = ?1 AND h.transaction_id = t.id AND h.done = 'registrado'"
+        "   WHERE i.message_id = ?1 AND (h.transaction_id = t.id OR h.purchase_id = t.purchase_id)"
+        "   AND h.done = 'registrado'"
         f"  AND h.at {_WHILE_AT_IT}))",
         place,
     )

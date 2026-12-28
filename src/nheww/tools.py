@@ -43,10 +43,11 @@ from .models import (
     User,
 )
 from .money import Figures, Money, Month, Part, Period
+from .parcelas import MOST, AmountIs, Plan, plan
 from .pending import alike, conflict
 from .prompts import LEDGER_SCHEMA
 from .store import Store, StoreError
-from .text import METHOD_NAMES, fmt_money, normalize, parse_amount
+from .text import METHOD_NAMES, fmt_money, normalize, parcelas_shown, parse_amount
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +98,45 @@ class _Args(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-class RecordTransaction(_Args):
+class _Divided(_Args):
+    """What was said of a purchase in installments. The program divides."""
+
+    installments: int | None = Field(
+        None, ge=1, le=MOST, description='How many the purchase was divided into: 10 for "em 10x".'
+    )
+    amount_is: AmountIs | None = Field(
+        None,
+        description="Only with installments: what `amount` is, as it was said. total = the whole "
+        'purchase ("3.000 em 10x"); each = one installment ("10x de 300"); left = all that is still '
+        "to be paid, with installments_left. Empty = total. Never multiply or divide it yourself.",
+    )
+    installment: int | None = Field(
+        None,
+        ge=1,
+        le=MOST,
+        description="Only for a line of a card bill or statement that is one installment: which one "
+        '(3 for "3/10", with installments 10). Only that one is recorded, and `amount` is its own.',
+    )
+    installments_left: int | None = Field(
+        None,
+        ge=1,
+        le=MOST,
+        description="Only for a purchase that was already being paid: how many are still to come "
+        '(4 for "faltam 4 de 10", with installments 10). Only those are recorded, the next one on '
+        "`date`.",
+    )
+    purchase_date: dt.date | None = Field(
+        None,
+        description="With installment or installments_left: the day of the purchase itself, "
+        "YYYY-MM-DD, when that is the day that was said or printed. The day of each installment "
+        "follows from it: leave `date` empty.",
+    )
+
+
+_SAID_OF_PARCELAS = tuple(_Divided.model_fields)
+
+
+class RecordTransaction(_Divided):
     """Records an entry (expense, income or transfer) in the household ledger. Returns the \
 saved entry with its number, or possible_duplicate (nothing saved) when an equal one already \
 exists."""
@@ -146,9 +185,6 @@ exists."""
     method: Method = Field("unknown", description="Payment method; unknown if it cannot be told.")
     person: str | None = Field(
         None, description="Who paid or received. Empty = whoever sent the new message."
-    )
-    installments: int | None = Field(
-        None, ge=1, le=120, description="Credit card installments, if any."
     )
     notes: str | None = Field(
         None,
@@ -202,15 +238,36 @@ class UpdateTransaction(_Args):
         max_length=MAX_COUNTERPARTY,
         description="Who was paid, or who paid. It can be changed, never removed.",
     )
-    installments: int | None = Field(None, ge=1, le=120)
+    installments: int | None = Field(
+        None,
+        ge=1,
+        le=MOST,
+        description="Into how many the purchase is divided; 1 = it is not. The whole purchase is "
+        "divided again.",
+    )
     notes: str | None = Field(
         None, max_length=500, description='Replaces the notes of the entry; "" removes them.'
     )
     receipt: int | None = None
+    whole: bool | None = Field(
+        None,
+        description="Only for a purchase in installments: true = correct the whole purchase, also "
+        "when only its amount or its date was said; false = only the installment with this number.",
+    )
+    amount_is: Literal["total", "each"] | None = Field(
+        None,
+        description="Only with whole: what `amount` is, as it was said: of the whole purchase "
+        "(also when empty) or of each installment.",
+    )
+    months_over: bool = Field(
+        False,
+        description="true only after the person agreed to change months that are over, which this "
+        "tool asks for when it is needed.",
+    )
 
 
 class RestoreTransaction(_Args):
-    """Restores a deleted entry."""
+    """Restores a deleted entry, with the installments that were deleted together with it."""
 
     transaction_id: int
 
@@ -221,11 +278,17 @@ It deletes nothing: only a person can, by pressing the button and confirming. On
 entry."""
 
     transaction_id: int
+    whole: bool = Field(
+        False,
+        description="true when they want a whole purchase in installments gone. Otherwise the "
+        "button lets them choose between that installment and the purchase.",
+    )
 
 
 class FindTransactions(_Args):
-    """Looks up entries (most recent first) to check or correct. For sums and reports \
-use get_figures or query_ledger."""
+    """Looks up entries (most recent first) to check or correct. A purchase in installments is \
+listed once, by the installment of now: for the one of another month, give the dates of that month. \
+For sums and reports use get_figures or query_ledger."""
 
     text: str | None = Field(
         None, description="Part of the description, of the merchant's name or of the notes."
@@ -276,7 +339,7 @@ class QueryLedger(_Args):
     sql: str = Field(description="A single SELECT (or WITH ... SELECT) in SQLite SQL.")
 
 
-class EntrySoFar(_Args):
+class EntrySoFar(_Divided):
     """What is already known of an entry that cannot be recorded yet. Leave out what is not \
 known."""
 
@@ -537,6 +600,59 @@ REPEATED_IN_DOCUMENT = (
 )
 
 
+WHICH_PARCELAS = (
+    "Nothing was changed: this is one installment of a purchase that has others. Pass whole=true to "
+    "correct the purchase, or whole=false for this installment alone. What is true of the purchase "
+    "(its shop, its price, how it was paid) is of the whole. When what they said does not tell, ask "
+    'with ask_question ("Só esta parcela", "A compra toda").'
+)
+MONTHS_OVER = (
+    "Nothing was changed yet. The purchase has installments in months that are over ({months}), and "
+    "the figures of those months would change too. Tell the person so and ask with ask_question "
+    "whether to go on. If they agree, call again with months_over=true."
+)
+# What a correction can change that moves a figure of a month.
+_IN_FIGURES = {"kind", "amount", "each", "category", "method", "user_id", "installments"}
+
+
+def _divide(said: dict[str, Any], day: dt.date) -> Plan | None:
+    """The parcelas of what was said of an entry (the fields of _Divided and its amount), the first
+    of them on `day` unless the day of the purchase was said. None when it is not in parcelas."""
+    if (said.get("installments") or 1) < 2:
+        if said.get("installment") or said.get("installments_left"):
+            raise StoreError("Say in `installments` into how many the purchase was divided.")
+        return None
+    if said.get("kind") not in (None, "expense"):
+        raise StoreError("Only an expense is divided into installments.")
+    try:
+        return plan(
+            int(parse_amount(said["amount"]) * 100),
+            said["installments"],
+            amount_is=said.get("amount_is"),
+            which=said.get("installment"),
+            left=said.get("installments_left"),
+            day=day,
+            bought_on=said.get("purchase_date"),
+        )
+    except ValueError as exc:
+        raise StoreError(f"Nothing was saved: {exc}.") from exc
+
+
+def _as_total(said: dict[str, Any], day: dt.date) -> dict[str, Any]:
+    """What is known of an entry, with the amount that will be recorded: of all the parcelas."""
+    divided = _divide(said, day) if said.get("amount") is not None else None
+    if divided is None:
+        return said
+    amounts = [one.cents for one in divided.parcelas]
+    return said | {
+        "amount": Decimal(divided.total) / 100,
+        "amount_is": "left" if said.get("installments_left") else None,
+        "each": _reais(amounts[-1]) if len(amounts) > 1 else None,
+        "purchase_date": None,
+        "date": divided.parcelas[0].day,
+    }
+
+
 def _reais(cents: int) -> str:
     """-50005 -> "-500.05"."""
     return f"{'-' if cents < 0 else ''}{abs(cents) // 100}.{abs(cents) % 100:02d}"
@@ -560,6 +676,8 @@ def describe_entry(tx: dict) -> str:
     parts = [fmt_money(tx["amount"], tx["currency"])]
     if tx["method"] in METHOD_NAMES:
         parts.append(METHOD_NAMES[tx["method"]])
+    if parcelas := parcelas_shown(tx):
+        parts.append(parcelas)
     if tx["category"]:
         parts.append(tx["category"])
     return f"{what} — {', '.join(parts)}"
@@ -790,7 +908,9 @@ class Toolbox:
     # --- handlers --------------------------------------------------------------------------------
 
     async def _record_transaction(self, a: RecordTransaction) -> dict:
-        known = {"kind": a.kind, "amount": a.amount, "counterparty": a.counterparty}
+        said = a.model_dump(include={"kind", "amount", *_SAID_OF_PARCELAS})
+        total = _as_total(said, self.run.input_at.date())["amount"]
+        known = {"kind": a.kind, "amount": total, "counterparty": a.counterparty}
         asked = [item.entry for item in self.run.outbox if isinstance(item, OutQuestion)]
         if self.run.asked_first and any(entry is None or alike(entry, known) for entry in asked):
             # The run began by asking about something that is not recorded: as a rule, what
@@ -803,11 +923,17 @@ class Toolbox:
             )
         pending = await self._pending_meant(a, known)
         if pending is not None and pending["status"] == "recorded":
-            entry = await self.store.get_transaction(pending["transaction_id"])
+            entry = await self.store.as_recorded(pending["transaction_id"])
             self.run.before = [one for one in self.run.before if one["id"] != entry["id"]]
             self._log_change("registrado", entry)
             return {"ok": True, "transaction": entry, "status": "You had already recorded this one, before you were interrupted.", "shown": SETTLED}  # fmt: skip
         draft = pending["draft"] if pending else {}
+        if a.installments in (None, draft.get("installments")):
+            for name in _SAID_OF_PARCELAS:
+                if said[name] is None and (
+                    name != "amount_is" or parse_amount(draft.get("amount") or 1) == a.amount
+                ):
+                    said[name] = draft.get(name)
         person = self._person(a.person or draft.get("person") or (pending or {}).get("person"))
         if self.run.document is not None and not a.lines:
             raise StoreError(
@@ -834,9 +960,15 @@ class Toolbox:
             day = a.date or dt.date.fromisoformat(draft["date"])
             hour = a.time or (dt.time.fromisoformat(draft["time"]) if draft.get("time") else None)
             when = self._when(day, hour, input_at)
+        if said["purchase_date"] and not said["installments"]:
+            raise StoreError("purchase_date goes with installments. For any other entry use date.")
+        divided, amount = _divide(said, when.date()), a.amount
+        if divided is not None:
+            when = dt.datetime.combine(divided.parcelas[0].day, when.timetz())
+            amount = Decimal(divided.total) / 100
         for entry in self.run.before if pending is None else ():
             if (entry["kind"], Decimal(entry["amount"]), entry["date"]) == (
-                a.kind, a.amount, f"{when:%Y-%m-%d}",
+                a.kind, amount, f"{when:%Y-%m-%d}",
             ):  # fmt: skip
                 self.run.before.remove(entry)
                 self._log_change("registrado", entry)
@@ -851,10 +983,11 @@ class Toolbox:
         async with self.store.recording:
             if not a.allow_duplicate:
                 candidates = await self.store.find_duplicates(
-                    a.kind, a.amount, when.date(), receipt if a.lines else None
+                    a.kind, amount, when.date(), receipt if a.lines else None, divided
                 )
                 if candidates:
-                    held = a.model_dump(include=set(EntrySoFar.model_fields))
+                    held = a.model_dump(include=set(EntrySoFar.model_fields)) | said
+                    held = _as_total(held, when.date())
                     held |= {"date": when.date(), "currency": self.settings.currency}
                     held["person"] = person.name
                     for one in candidates:
@@ -874,16 +1007,16 @@ class Toolbox:
                 self._new_category(category)
             tx = await self.store.insert_transaction(
                 kind=a.kind,
-                amount=a.amount,
+                amount=amount,
                 currency=self.settings.currency,
                 occurred_at=when,
+                plan=divided,
                 input_at=input_at,
                 description=a.description,
                 counterparty=a.counterparty,
                 method=a.method,
                 user_id=person.id,
                 category_id=category_id,
-                installments=a.installments,
                 notes=a.notes,
                 thread_id=self.run.thread_id,
                 attachment_id=receipt,
@@ -912,7 +1045,18 @@ class Toolbox:
     async def _update_transaction(self, a: UpdateTransaction) -> dict:
         self.store.refuse_deleted(a.transaction_id)  # whatever else is wrong with the call
         given = {k: getattr(a, k) for k in a.model_fields_set if getattr(a, k) is not None}
-        given.pop("transaction_id", None)
+        for name in ("transaction_id", "whole", "amount_is", "months_over"):
+            given.pop(name, None)
+        if not given.keys() - {"category_description"}:
+            raise StoreError("No field to change was given.")
+        entry = await self.store.get_transaction(a.transaction_id)
+        if entry is None:
+            raise StoreError(f"Entry #{a.transaction_id} does not exist.")
+        several = (await self.store.marks([a.transaction_id]))[a.transaction_id]["parcelas"] > 1
+        divides = (a.installments or 1) != (entry["installments"] or 1)
+        whole = True if a.installments and divides else a.whole
+        if given.get("installments") and not divides:
+            given.pop("installments")
         day, time = given.pop("date", None), given.pop("time", None)
         changes: dict[str, Any] = {}
         created = False
@@ -930,10 +1074,18 @@ class Toolbox:
                 changes[key] = value
         if not changes.keys() - {"category_description"} and day is None and time is None:
             raise StoreError("No field to change was given.")
-        if a.kind == "expense" and "category" not in changes:
-            entry = await self.store.get_transaction(a.transaction_id)
-            if entry is not None and entry["category"] is None:
-                raise StoreError(f"An expense needs its category: give it too. {self._known()}")
+        if a.kind == "expense" and "category" not in changes and entry["category"] is None:
+            raise StoreError(f"An expense needs its category: give it too. {self._known()}")
+        if several and whole is None:
+            raise StoreError(WHICH_PARCELAS)
+        whole = bool(whole)
+        if whole and a.amount_is == "each" and "amount" in changes:
+            changes["each"] = changes.pop("amount")
+        if whole and not a.months_over and (day is not None or changes.keys() & _IN_FIGURES):
+            count = changes.get("installments", 0)
+            over = await self.store.months_over(a.transaction_id, day=day, installments=count)
+            if over and (several or count):
+                raise StoreError(MONTHS_OVER.format(months=", ".join(over)))
         tx = await self.store.update_transaction(
             a.transaction_id,
             changes,
@@ -941,9 +1093,9 @@ class Toolbox:
             time=time.replace(tzinfo=None) if time is not None else None,
             by=self.run.user.id,
             thread_id=self.run.thread_id,
+            whole=whole,
         )
-        if tx is None:
-            raise StoreError(f"Entry #{a.transaction_id} does not exist.")
+        assert tx is not None  # noqa: S101 - it was there just before
         if created:
             self._new_category(tx["category"])
         self._log_change("atualizado", tx)
@@ -964,7 +1116,10 @@ class Toolbox:
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
         if tx["status"] == "void":
             raise StoreError(f"Entry #{a.transaction_id} is already excluded: say so.")
-        offer = OutExclusion(a.transaction_id)
+        several = (await self.store.marks([a.transaction_id]))[a.transaction_id]["parcelas"] > 1
+        offer = OutExclusion(
+            a.transaction_id, None if a.whole or not several else tx["installment"]
+        )
         offers = [item for item in self.run.outbox if isinstance(item, OutExclusion)]
         if offer not in offers:
             if len(offers) == MAX_OFFERS:
@@ -1009,7 +1164,7 @@ class Toolbox:
         if a.method:
             only["method"] = a.method
         figures = self.money.figures(period, **only)
-        self.run.found = self.run.found or figures.entries > 0
+        self.run.found = self.run.found or figures.entries > 0 or figures.coming > 0
 
         def shares(parts: list[Part]) -> list[list[str]]:
             return [
@@ -1033,12 +1188,24 @@ class Toolbox:
                 f"This period is not over: today is {today}. Do not compare it with a whole one; "
                 "compare the same days of each."
             )
+        if state == "coming":
+            told["note"] = (
+                "This period has not begun: none of it was spent or received yet. It is what the "
+                "ledger already holds for it, such as the installments that fall in it."
+            )
+        if figures.coming:
+            told["coming"] = _reais(figures.coming)
+            told["note"] = (
+                f"{told.get('note', '')} `coming` is what the ledger already holds for the months "
+                "after this one, such as installments: it is not spent yet and is in no other figure."
+            ).strip()
         whole = Period.month(period.first).first == period.first
         whole = whole and Period.month(period.last).last == period.last
         months = self.money.months(period.first, period.last, **only) if whole else []
         if len(months) > 1:
             told["by_month"] = [
                 {"month": month.period.text, **_three(month)}
+                | ({"state": "coming"} if month.period.state(today) == "coming" else {})
                 for month in months
                 if month.period.state(today) != "coming" or month.income or month.spending
             ]
@@ -1094,6 +1261,11 @@ class Toolbox:
         """What is known of the entry a question holds up, and its number if it is pending already.
         For one that is, only what the question corrects of it."""
         so_far = a.entry.model_dump() if a.entry is not None else {}
+        if a.entry is not None and a.entry.installments:
+            day = a.entry.date or self.run.input_at.date()
+            so_far = _as_total(a.entry.model_dump(), day)
+            if a.entry.date is None and a.entry.purchase_date is None:
+                so_far["date"] = None
         if so_far.get("person"):
             so_far["person"] = self._person(so_far["person"]).name
         if a.pending:
@@ -1114,7 +1286,7 @@ class Toolbox:
         if a.entry is None:
             return None, None
         # With nothing said about when, an entry gets the day its message was sent.
-        day = a.entry.date or self.run.input_at.date()
+        day = so_far.get("date") or self.run.input_at.date()
         return so_far | {"currency": self.settings.currency, "date": day}, None
 
     async def _discard_pending(self, a: DiscardPending) -> dict:

@@ -101,6 +101,7 @@ where you left it. Without internet it shows the last figures seen and when they
 | Send a receipt photo or PDF | Reads the receipt and records it; the receipt stays linked to the entry |
 | Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or scanned) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
+| "geladeira 3.000 em 10x no cartão", "10x de 300", "faltam 4 de 10" | Records one lançamento a month, each in its month, and shows the purchase as one line. Months to come are outlined in the Painel: committed, not spent |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | Say any of this in a voice note | The same as in writing |
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
@@ -112,7 +113,8 @@ where you left it. Without internet it shows the last figures seen and when they
 | Call it, with "@nheww" or by replying to it | It always answers, if only to say that it looks after the household's finances and nothing else |
 
 **When it speaks.** People use the conversa to talk to each other, and nheww reads it to find what
-is for it: money that was spent or received, corrections, and questions about the ledger. A recorded
+is for it: money that was spent or received, what is left of a purchase in parcelas ("a TV é 200 por
+mês, faltam 4 de 10"), corrections, and questions about the ledger. A recorded
 entry appears as a line; tap it for the date, the person and the number. If nheww is not sure
 that money changed hands, it asks. If it is not sure that it was spoken to, it stays quiet, and
 "@nheww" calls it. While it works on a message, the top of the conversa says "nheww está digitando…" too.
@@ -207,12 +209,13 @@ sent them.
 
 **Editing and excluding.** Tap an entry to see all of it: who recorded, edited or excluded it, when,
 and what changed. "Editar" opens a form. If someone else changes the same entry while you type,
-the form shows what they changed, keeps what you wrote and lets you choose. "Excluir" asks once
-more and leaves the entry out of every answer and total. For 30 days anyone can bring it back as
-it was, with "Desfazer a exclusão" or by asking nheww ("restaura o #2"). It cannot be corrected
-while excluded. After that the entry, its history and its receipt are erased for good; what you
-wrote about it in the conversa stays, and so do the copies in the backups (see "Backups"). Both
-need a connection.
+the form shows what they changed, keeps what you wrote and lets you choose. Of a purchase in
+parcelas you choose between one parcela and all of it, and the form says which months that are over
+would change too. "Excluir" asks once more and leaves the entry out of every answer and total. For
+30 days anyone can bring it back as it was, with "Desfazer a exclusão" or by asking nheww ("restaura
+o #2"). It cannot be corrected while excluded. After that the entry, its history and its receipt are
+erased for good; what you wrote about it in the conversa stays, and so do the copies in the backups
+(see "Backups"). Both need a connection.
 
 Asked to merge two categories, nheww puts a "Juntar" button in the conversa, and a person taps and
 confirms. It cannot forget something it was asked to remember, and says so.

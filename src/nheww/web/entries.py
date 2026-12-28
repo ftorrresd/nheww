@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -23,8 +24,9 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .. import exclusion
+from ..money import Period
+from ..store import NotDivisible, Store, TooSmall
 from ..store import Outdated as ChangedMeanwhile
-from ..store import Store
 from ..text import METHOD_NAMES, fmt_day, fmt_money, method_shown, normalize, parse_amount
 from .files import file_shown
 from .wire import (
@@ -36,6 +38,7 @@ from .wire import (
     Happened,
     MethodName,
     Outdated,
+    Parcela,
     Person,
     Seen,
     Unfit,
@@ -45,6 +48,10 @@ from .wire import (
 
 GONE = "Este lançamento não existe mais."
 EXCLUDED = "Este lançamento está excluído. Para alterá-lo, desfaça antes a exclusão."
+NOT_DIVISIBLE = (
+    "Não dá para mudar em quantas vezes foi. Se precisar, exclua e conte de novo na conversa."
+)
+TOO_SMALL = "O valor é baixo demais para dividir em tantas parcelas."
 CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
 
 # "1.234,56", "1234,5", "1.234", "R$ 45" and "45.90". What a tool may be sent is wider, because
@@ -89,15 +96,20 @@ def entry_shown(
         revision=marks["revision"],
         done=done,
         receipt=file_shown(receipt) if receipt and receipt["kind"] != "voice" else None,
+        parcelas=marks["parcelas"],
+        whole=entry.get("whole", False),
+        coming=marks["coming"],
     )
 
 
 def routes(store: Store) -> list[Route]:
-    async def detail(number: int) -> EntryDetail:
-        entry = await store.get_transaction(number) if number <= 10**15 else None
+    async def detail(number: int, whole: bool = False) -> EntryDetail:
+        entry = await store.get_transaction(number, whole=whole) if number <= 10**15 else None
         if entry is None:
             raise HTTPException(404, GONE)
-        marks = (await store.marks([number]))[number]
+        marks = (await store.marks([number], whole=whole))[number]
+        parcelas = await store.parcelas(number)
+        today = store.db.today()
         people = {person.name: person.id for person in await store.people()}
         excluded = marks["excluded_at"]
         return EntryDetail(
@@ -118,22 +130,41 @@ def routes(store: Store) -> list[Route]:
                     by_nheww=one["by_nheww"],
                     at=one["at"],
                     changes=_changes(one["fields"], entry),
+                    parcela=one["parcela"] if whole else None,
                 )
-                for one in await store.history(number)
+                for one in await store.history(number, whole=whole)
             ],
+            purchase=[
+                Parcela(
+                    number=one["id"],
+                    which=one["installment"],
+                    amount=fmt_money(one["amount"]).removeprefix("R$ "),
+                    date=one["date"],
+                    excluded=one["status"] == "void",
+                    state=Period.month(date.fromisoformat(one["date"])).state(today),
+                )
+                for one in parcelas
+            ],
+            today=str(today),
+            divisible=store.divisible(number),
+            together=store.excluded_together(number, whole=whole),
         )
 
-    async def outdated(number: int) -> Response:
-        return answer(Outdated(error=CHANGED, now=await detail(number)), 409)
+    async def outdated(number: int, whole: bool) -> Response:
+        return answer(Outdated(error=CHANGED, now=await detail(number, whole)), 409)
 
     async def look(request: Request) -> Response:
-        return answer(await detail(request.path_params["number"]))
+        return answer(await detail(request.path_params["number"], _whole(request)))
 
     async def correct(request: Request) -> Response:
         number = request.path_params["number"]
-        before = await detail(number)
+        await detail(number)
         sent = await read(request, EntryCorrection)
-        fields = {name: getattr(sent, name) for name in sent.model_fields_set - {"revision"}}
+        whole = sent.whole
+        before = await detail(number, whole)
+        fields = {
+            name: getattr(sent, name) for name in sent.model_fields_set - {"revision", "whole"}
+        }
         if wrong := _wrong(fields):
             return answer(wrong, 422)
         if "amount" in fields:
@@ -152,27 +183,33 @@ def routes(store: Store) -> list[Route]:
                 day=day,
                 by=request.state.device.person.id,
                 revision=sent.revision,
+                whole=whole,
             )
         except ChangedMeanwhile:
-            return await outdated(number)
-        return answer(await detail(number))
+            return await outdated(number, whole)
+        except NotDivisible as exc:
+            raise HTTPException(409, NOT_DIVISIBLE) from exc
+        except TooSmall:
+            return answer(Unfit(field="amount", error=TOO_SMALL), 422)
+        return answer(await detail(number, whole or "installments" in fields))
 
     async def exclude(request: Request) -> Response:
         number = request.path_params["number"]
         await detail(number)
         sent = await read(request, Seen)
         try:
-            exclusion.exclude(store, number, request.state.device, sent.revision)
+            exclusion.exclude(store, number, request.state.device, sent.revision, whole=sent.whole)
         except ChangedMeanwhile:
-            return await outdated(number)
-        return answer(await detail(number))
+            return await outdated(number, sent.whole)
+        return answer(await detail(number, sent.whole))
 
     async def restore(request: Request) -> Response:
         """Nothing is lost by it, so it needs no revision."""
         number = request.path_params["number"]
         await detail(number)
-        await store.restore_transaction(number, by=request.state.device.person.id)
-        return answer(await detail(number))
+        whole = _whole(request)
+        await store.restore_transaction(number, by=request.state.device.person.id, whole=whole)
+        return answer(await detail(number, whole))
 
     async def choices(request: Request) -> Response:
         return answer(
@@ -197,6 +234,11 @@ def routes(store: Store) -> list[Route]:
         Route("/api/entries/{number:int}/exclude", exclude, methods=["POST"]),
         Route("/api/entries/{number:int}/restore", restore, methods=["POST"]),
     ]
+
+
+def _whole(request: Request) -> bool:
+    """Is it about the whole purchase the lançamento is a parcela of?"""
+    return request.query_params.get("whole") == "1"
 
 
 def _wrong(fields: Mapping[str, Any]) -> Unfit | None:
