@@ -13,7 +13,7 @@ import { forgetNotifications, resumeNotifications } from "./notifications";
 import { Panel } from "./painel";
 import { useFigures } from "./painel-line";
 import { PainelPage } from "./painel-page";
-import { messageAt, parts, swap, usePlace } from "./place";
+import { messageAt, parts, SHARED, swap, usePlace } from "./place";
 import { useWide } from "./screen";
 
 type Who = { person: Person; kept: Kept } | "asking" | "nobody" | { problem: string };
@@ -50,7 +50,7 @@ export function App() {
     const loggedOut = async () => {
       if (now.current === "nobody") return; // a wrong password
       setWho("asking");
-      await Promise.all([forget(), forgetNotifications().catch(() => {})]);
+      await Promise.all([forget(location.hash === SHARED), forgetNotifications().catch(() => {})]);
       setWho("nobody");
     };
     whenForgotten(ask);
@@ -91,6 +91,14 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
     if (message === null) return;
     swap("#"); // once: a reload does not go there again
     chat.goTo(message);
+  }, [chat, place]);
+  const looked = useRef(false);
+  useEffect(() => {
+    const sharing = place === SHARED;
+    if (looked.current && !sharing) return;
+    looked.current = true;
+    if (sharing) swap("#");
+    void chat.takeShared(sharing);
   }, [chat, place]);
   useEffect(() => {
     // So that the browser does not throw away what waits to be sent when the device is full. Only

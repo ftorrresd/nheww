@@ -87,6 +87,15 @@ http://{$NHEWW_ADDRESS} {
 		}
 	}
 
+	# What another app shared, from a phone with neither the cookie nor the service worker (web/share.py):
+	# this is shown by the browser as it is.
+	handle_errors 413 {
+		@share path /compartilhar
+		header @share Content-Type "text/plain; charset=utf-8"
+		header Connection close
+		respond @share "Não recebi o que você compartilhou. Feche e abra o nheww, e compartilhe de novo."
+	}
+
 	handle_errors 503 {
 		header Content-Type application/json
 		header Retry-After 5
