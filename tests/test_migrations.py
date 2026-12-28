@@ -377,9 +377,9 @@ async def test_what_waited_for_an_answer_goes_on_waiting_as_a_pending_entry(db_p
 
 @pytest.mark.parametrize("spelled", [(), ("Lanches", "LANCHES", "Café", "Cafe ", "Saúde")])
 async def test_a_casa_keeps_its_categories_and_two_spellings_become_one(db_path, release, spelled):
-    """0011 (#23), on a new database and on a casa with categories, some of them twice. The second
+    """0012 (#23), on a new database and on a casa with categories, some of them twice. The second
     spelling has the most entries."""
-    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:10]}
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:11]}
     await start(db_path, release(**before))
     conn = sqlite3.connect(db_path)
     for number, name in enumerate(spelled, 1):
@@ -396,7 +396,7 @@ async def test_a_casa_keeps_its_categories_and_two_spellings_become_one(db_path,
     conn.close()
     db = Database(db_path)
     await db.connect()
-    assert "0011_categories" in await db.initialize()
+    assert "0012_categories" in await db.initialize()
     store = Store(db)
     listed = {category["name"]: category["uses"] for category in await store.list_categories()}
     if spelled:

@@ -452,6 +452,26 @@ class Merging(Wire):
     seen: Annotated[int, Field(strict=True, ge=0, le=10**15)]
 
 
+class PushKey(Wire):
+    key: str  # the server's public one, which a browser is given to turn notifications on
+
+
+class PushAddress(Wire):
+    """Where a browser takes its notifications, and what they are encrypted with: all of it made by
+    the browser."""
+
+    address: Annotated[str, StringConstraints(max_length=1000)]
+    p256dh: Annotated[str, StringConstraints(max_length=100)]
+    auth: Annotated[str, StringConstraints(max_length=40)]
+
+
+class OnScreen(Wire):
+    """The conversa came on the screen of this device, is still there, or left it."""
+
+    page: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]  # each tab is one
+    showing: bool
+
+
 class DevMode(Wire):
     """What the page is told in dev mode, inside itself. Outside dev mode it is told nothing."""
 

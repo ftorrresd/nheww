@@ -3,12 +3,14 @@ import { changePassword, devices, disconnect, LOGGED_OUT, Refused, words } from 
 import type { DeviceInfo } from "./api-types";
 import { Field } from "./field";
 import { InstallSection } from "./install";
+import type { Kept } from "./kept";
+import { NotifySection } from "./notifications";
 import { Title } from "./title";
 
 const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
 /** `unsent`: how many messages were written on this device and not sent yet. */
-export function Account({ unsent }: { unsent: () => Promise<number> }) {
+export function Account({ unsent, kept }: { unsent: () => Promise<number>; kept: Kept }) {
   return (
     <main class="page">
       <a class="back" href="#">
@@ -18,6 +20,7 @@ export function Account({ unsent }: { unsent: () => Promise<number> }) {
         Conversa
       </a>
       <Title>Sua conta</Title>
+      <NotifySection kept={kept} />
       <DeviceList unsent={unsent} />
       <InstallSection />
       <Password />

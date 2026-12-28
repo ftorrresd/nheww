@@ -19,8 +19,9 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from ..files import KeptFiles
 from ..identity import Identity
+from ..notifications import Notifications
 from ..store import Store
-from . import account, categories, conversa, entries, painel
+from . import account, categories, conversa, entries, notifications, painel
 from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
@@ -38,6 +39,7 @@ def create_app(
     store: Store,
     receive: conversa.Receive,
     kept: KeptFiles,
+    notifying: Notifications,
     *,
     trusted_proxies: str = "",
     beat: float = conversa.BEAT,
@@ -67,6 +69,7 @@ def create_app(
             *conversa.routes(store, receive, feeds),
             *sent_files.routes(store, kept),
             *entries.routes(store),
+            *notifications.routes(notifying),
             *painel.routes(store),
             *categories.routes(store),
             *files,
