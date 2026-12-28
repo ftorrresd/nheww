@@ -2,8 +2,11 @@
 // connection that keeps it up to date. It lives for as long as the person is logged in, whatever
 // page is open; the page (conversa.tsx) shows it and is told when it changed.
 import { around, conversa, discard, live, newer, older, Refused, tap, write } from "./api";
-import type { Item, News, Person, Piece } from "./api-types";
+import type { Item, News, Person, PersonDoing, PersonReach, Piece } from "./api-types";
+import { Doing } from "./doing";
 import type { Kept, Tap, Waiting } from "./kept";
+import { Telling } from "./reach";
+import type { Tick } from "./ticks";
 import { lookForNewVersion } from "./update";
 
 // The program says something at least every 15 s (BEAT in web/conversa.py).
@@ -100,6 +103,12 @@ export class Chat {
   arrived: Item[] = [];
   /** nheww is working on somebody's message. Known only while connected. */
   working = false;
+  /** What the others are doing. Likewise. */
+  doing: PersonDoing[] = [];
+  /** What this person is doing. */
+  readonly mineDoing = new Doing();
+  /** How far each person has the conversa, on any of their devices. */
+  reached: PersonReach[];
 
   private readonly known = new Map<number, Item>();
   private latest: Item[] = []; // the newest messages, also while `items` are older ones
@@ -108,6 +117,12 @@ export class Chat {
   private trip = 0; // to the last message the person asked for
   private at = 0; // the feed goes on from here
   private lastRead: number | null;
+  private old = 0; // up to here nothing is news, read or not: it was there before this person was
+  private readonly telling = new Telling(() =>
+    this.connected && this.open
+      ? { delivered: this.latest.at(-1)?.id ?? 0, read: this.lastRead ?? 0 }
+      : null,
+  );
   private heard = 0; // when the program last said something
   private line = new AbortController();
   private silence: ReturnType<typeof setTimeout> | undefined;
@@ -127,6 +142,7 @@ export class Chat {
     this.taps = kept.taps;
     this.lastRead = kept.read;
     this.reply = kept.reply;
+    this.reached = kept.reached;
     if (kept.last) {
       this.people = kept.last.people;
       this.newest = stretch(kept.last.items[0]?.id ?? null, null); // there may be older ones
@@ -137,7 +153,10 @@ export class Chat {
   /** -> what stops it. */
   start(): () => void {
     const back = () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") {
+        void this.telling.tell();
+        return;
+      }
       this.resume();
       // A phone that slept may still believe in a connection that is long gone.
       if (Date.now() - this.heard > ASLEEP) this.line.abort();
@@ -161,6 +180,7 @@ export class Chat {
       removeEventListener("online", online);
       removeEventListener("offline", offline);
       clearTimeout(this.silence);
+      this.telling.stop();
       this.line.abort();
       this.tryNow();
     };
@@ -172,6 +192,7 @@ export class Chat {
   }
 
   private changed() {
+    this.telling.look();
     for (const watcher of this.watchers) watcher();
   }
 
@@ -219,6 +240,7 @@ export class Chat {
       this.offline = !this.connected || !navigator.onLine;
       this.connected = false;
       this.working = false;
+      this.doing = [];
       this.changed();
       await this.listening.wait();
     }
@@ -242,9 +264,14 @@ export class Chat {
     this.open = true;
     this.merge(opening);
     this.keep();
+    this.hear(opening.reached);
+    const mine = this.reachOf(this.person.id);
+    this.telling.heard(mine, true);
     const last = this.latest.at(-1)?.id ?? 0;
-    // On a device that never showed the conversa, what is there is not news.
-    this.setRead(Math.min(this.lastRead ?? last, last));
+    // To someone who never saw the conversa, what is there is not news. It is not read either,
+    // until it is on the screen.
+    if (this.lastRead === null && !mine.read && last) this.old = last;
+    else this.setRead(Math.min(Math.max(this.lastRead ?? 0, mine.read), last));
     this.opened();
   }
 
@@ -252,8 +279,16 @@ export class Chat {
     this.at = news.at;
     const seen = this.working;
     this.working = news.working;
+    const others = [this.doing, this.reached];
+    this.doing = news.doing;
+    this.hear(news.reached);
+    const mine = this.reachOf(this.person.id);
+    this.telling.heard(mine);
+    if (mine.read > (this.lastRead ?? 0)) this.setRead(mine.read); // on another device
     if (!news.items.length) {
-      if (seen !== this.working) this.changed();
+      const same = JSON.stringify(others) === JSON.stringify([this.doing, this.reached]);
+      if (seen !== this.working || !same) this.changed();
+      this.telling.look(); // what could not be told before
       return;
     }
     const had = this.latest.at(-1)?.id ?? 0;
@@ -444,19 +479,18 @@ export class Chat {
 
   /** The messages of others that were not on the screen yet. */
   get unread(): number {
-    const read = this.lastRead ?? 0;
-    return this.latest.filter((item) => item.id > read && !this.mine(item)).length;
+    return this.latest.filter((item) => this.isUnread(item.id) && !this.mine(item)).length;
   }
 
   /** Is this place among the ones not read yet? */
   isUnread(place: number): boolean {
-    return place > (this.lastRead ?? 0);
+    return place > Math.max(this.lastRead ?? 0, this.old);
   }
 
   /** The person has read up to this place. */
   seen(place: number) {
     // In the moment before the conversa opens, what is kept is not being read.
-    if (!this.isUnread(place) || !(this.open || this.offline)) return;
+    if (place <= (this.lastRead ?? 0) || !(this.open || this.offline)) return;
     this.setRead(place);
     this.changed();
   }
@@ -472,6 +506,25 @@ export class Chat {
   private setRead(place: number) {
     this.lastRead = place;
     this.kept.read = place;
+  }
+
+  private hear(reached: PersonReach[]) {
+    if (JSON.stringify(reached) !== JSON.stringify(this.reached)) this.kept.keepReached(reached);
+    this.reached = reached;
+  }
+
+  private reachOf(person: number): PersonReach {
+    return this.reached.find((one) => one.person === person) ?? { person, delivered: 0, read: 0 };
+  }
+
+  /** What became of the message this person wrote at a place: how far the others have it, all of
+   * them. nheww does not count, nor does someone who never opened the conversa: they would hold
+   * every tick back. Alone in the casa, a message stays "sent". */
+  tick(place: number): Tick {
+    const others = this.reached.filter(({ person }) => person !== this.person.id);
+    if (!others.length) return "sent";
+    if (others.every(({ read }) => read >= place)) return "read";
+    return others.every(({ delivered }) => delivered >= place) ? "delivered" : "sent";
   }
 
   private opened() {
@@ -520,6 +573,7 @@ export class Chat {
     this.waiting = [...this.waiting, message];
     this.mark = null;
     this.returned = null;
+    this.mineDoing.over();
     this.answer(null);
     void this.deliver();
   }

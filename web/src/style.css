@@ -23,6 +23,7 @@
   --quote: rgb(32 38 46 / 0.07);
   --edge: #12946a;
   --found: #ffe9a8;
+  --read: #1d6fb8;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -44,6 +45,7 @@
     --quote: rgb(0 0 0 / 0.22);
     --edge: #35d49a;
     --found: #54450f;
+    --read: #8fbef5;
   }
 }
 
@@ -824,6 +826,16 @@ section button.main {
   stroke: currentColor;
   stroke-width: 1.4;
   stroke-linecap: round;
+}
+.bubble .time .ticks {
+  width: 18px;
+  height: 12px;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.bubble .time .read {
+  color: var(--read);
+  stroke-width: 2.2;
 }
 
 .bottom {

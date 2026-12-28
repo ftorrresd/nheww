@@ -236,7 +236,7 @@ losing it, it asks again from the last number it has, so nothing is missed or re
 - One way only. What people write goes in requests of its own, which can be checked and repeated.
 - Every number the sequence gives out wakes the open feeds, which then read what is new. There is no
   polling and no second record of what happened.
-- An empty event every 15 s keeps proxies from cutting a quiet connection. A device that hears
+- An event with nothing new every 15 s keeps proxies from cutting a quiet connection. A device that hears
   nothing for 40 s gives the connection up, whatever the browser thinks of it; so does one that
   comes back to the screen after more than 25 s of silence. It tries again after 1 s, then 2, 4, 8
   and 15, and at once when the network or the person is back.
@@ -257,8 +257,42 @@ everyone sees one order. One the program will never accept goes back to the text
 takes it or says that it came too late, which is then said to the person. It needs no key: a question
 is answered once, and the same tap again gets the same answer.
 
-**Reading.** How far a person has read is kept on each device, not on the server: read on the phone,
-a message is still unread on the computer. #38 needs it on the server and can move it there.
+**Delivered and read.** Two places in the conversa for each person (`users.delivered`, `users.read`),
+not a row for each message and device: the last item that reached one of their devices, and the last
+that was on the screen of one.
+
+- **They belong to the person and only go forward.** Read on the phone is read on the computer. A
+  device that was offline for days, signed out or disconnected holds nothing back.
+- **A device tells both places** (`POST /api/conversa/reached`, `web/src/reach.ts`) when it is further
+  than the program says the person is. So nothing has to be queued: what was read without a
+  connection is told when there is one. It keeps a copy of the last read place, for the next opening.
+- **Read** is what the scroll finds on the screen: the page visible, the conversa open, nothing over
+  it, and the end of the message in view. Older messages count as read with it, as in WhatsApp.
+  Coming back to the app does not count what was missed until it is scrolled to.
+- **The ticks** of one's own message are worked out from the places of the others (`Chat.tick`): one
+  when the program has it, two when all of them have it, two in bold and in colour when all have read
+  it. nheww does not count. Someone who never opened the conversa does not either, or they would hold
+  back every tick; so with only one person in the casa a message stays at one tick.
+- A tick has its state in words, and is in no live region: a screen reader says it with the message
+  and not when it changes.
+
+**"digitando…"** Whether a person is writing is in memory only (`News.does` in `store.py`), next to
+whether nheww is at work, and is never told to the person's own devices. A device says only that its person
+writes (`POST /api/conversa/doing`), and the request has no room for a word of it. It is believed for
+6 s, so it ends by itself when they stop or lose the connection, and at once when the message comes.
+"gravando áudio…" (#13) is another `Activity` in `models.py`, with its words in `web/src/doing.ts`.
+
+**How often.** None of this is an item of the conversa or a change to one, and nheww never sees it.
+Both ends are bounded:
+
+| Who | What | At most |
+|---|---|---|
+| An open page | tells how far it is | once every 2 s, and once more as it leaves the screen |
+| An open page | tells that its person writes | once every 4 s, and once more after each message sent |
+| A live feed | repeats either | one event a second, with everything that changed; at once with a message |
+
+So reading and writing without a pause is 45 requests a minute from one page. A page with nothing new
+to tell asks nothing.
 
 **Without a connection** the conversa shows the last 50 messages the device had, and says "Sem
 conexão" where the names of the casa are otherwise. When the connection is back it is opened anew,
@@ -832,7 +866,7 @@ that repeated a known counterparty did not.
 
 | Table | Holds |
 |---|---|
-| `users` | The people of the casa: their name, the same name in lower case (unique), which is also their login, and their password's hash. |
+| `users` | The people of the casa: their name, the same name in lower case (unique), which is also their login, their password's hash, and how far they have the conversa: delivered and read. |
 | `devices` | The browsers each person is logged in with: the token's hash, a name such as "Chrome no Android", and when it was last used. |
 | `categories` | Name, accent-free slug (unique), optional description. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
@@ -1357,6 +1391,13 @@ Verified here, with the automated tests and manual runs:
   with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
   a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen
   at work until it answers, fails or stops; the program stopped at every statement of a message.
+- **Ticks and "digitando…":** over HTTP: the places never going back nor past the end, and staying when
+  the device goes; what the others hear and one's own devices do not; writing that ends with the message, with
+  time, and with nothing else happening; forty changes that wait for one event while a message does
+  not; no message, no call of the model and nothing written of it. In Chromium: each state and its
+  words; what is not read with the app hidden, on another page, under a form or further down; what
+  was read offline told later; read on one device and gone from the other; how many requests ten seconds of
+  chatting take; light and dark. Not tried on a phone.
 - **Threads:** cleared when the run ends, kept while a question is open, forgotten after the
   waiting time with a notice that says the time and what became of the entry.
 - **Concurrency on SQLite:** a statement from another task while a transaction is open is

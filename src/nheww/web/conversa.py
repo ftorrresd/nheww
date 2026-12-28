@@ -12,6 +12,7 @@ that hears nothing for longer knows that it lost it.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -29,6 +30,7 @@ from .entries import entry_shown
 from .wire import (
     Around,
     Discard,
+    Doing,
     Item,
     Newer,
     NewMessage,
@@ -37,7 +39,10 @@ from .wire import (
     Page,
     Pending,
     Person,
+    PersonDoing,
+    PersonReach,
     Question,
+    Reach,
     Tap,
     answer,
     read,
@@ -48,6 +53,10 @@ from .wire import (
 # after a little more than two (web/src/chat.ts).
 BEAT = 15.0
 
+# Seconds. A message, a change to one and nheww's work are told at once. How far people have read
+# and who is writing change much more often, and wait until the feed's last event is this old.
+PACE = 1.0
+
 PAGE = 50
 LARGEST_OPENING = 1000  # items, for whoever comes back to that many unread
 
@@ -55,8 +64,9 @@ LARGEST_OPENING = 1000  # items, for whoever comes back to that many unread
 class Feeds:
     """The live feeds that are open."""
 
-    def __init__(self, identity: Identity, store: Store, beat: float) -> None:
-        self._identity, self._store, self._beat = identity, store, beat
+    def __init__(self, identity: Identity, store: Store, beat: float, pace: float) -> None:
+        self._identity, self._store = identity, store
+        self._beat, self._pace = beat, pace
         self._ended = False
 
     def end(self) -> None:
@@ -67,19 +77,32 @@ class Feeds:
     async def follow(self, device: Device, after: int) -> AsyncIterator[str]:
         """What happens after a number, for as long as the device is logged in."""
         after = min(after, await self._store.conversa_end())
+        news, clock = self._store.news, asyncio.get_running_loop().time
+        told: News | None = None
+        told_at = 0.0
         while not self._ended and await self._identity.connected(device):
             found = await self._store.conversa(after)
             after = found[-1]["changed"] if found else after
-            working = bool(self._store.news.at_work)
-            news = News(at=after, working=working, **await _shown(self._store, found))
-            yield f"data: {news.model_dump_json()}\n\n"
-            # Sending took time: only what is still up to date waits.
-            if (
-                not self._ended
-                and await self._store.conversa_end() == after
-                and bool(self._store.news.at_work) == working
-            ):
-                await self._store.news.wait(self._beat)
+            now = News(
+                at=after,
+                working=bool(news.at_work),
+                doing=[
+                    PersonDoing(person=person, what=what)
+                    for person, what in news.doing().items()
+                    if person != device.person.id
+                ],
+                reached=[PersonReach(**one) for one in await self._store.reached()],
+                **await _shown(self._store, found),
+            )
+            if told and not found and now.working == told.working:
+                same = (now.doing, now.reached) == (told.doing, told.reached)
+                wait = told_at + (self._beat if same else self._pace) - clock()
+                if wait > 0:
+                    await news.wait(min(wait, news.next_end()))
+                    continue
+            yield f"data: {now.model_dump_json()}\n\n"
+            # Sending took time: it looks again before it waits.
+            told, told_at = now, clock()
 
 
 # Takes in a message or a tap (Engine.receive): -> its place, or the one of the item that was
@@ -89,7 +112,12 @@ Receive = Callable[[Inbound], Awaitable[tuple[int, bool]]]
 
 def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
     async def open_it(request: Request) -> Response:
-        since = _number(request, "read", None)
+        # The device may have read on without a connection, and the person on another device.
+        reached = [PersonReach(**one) for one in await store.reached()]
+        me = request.state.device.person.id
+        read = [one.read for one in reached if one.person == me and one.read]
+        asked = _number(request, "read", None)
+        since = max(read if asked is None else [asked, *read], default=None)
         at = await store.conversa_end()
         items, more = await store.conversa_page(since=since, size=PAGE, most=LARGEST_OPENING)
         return answer(
@@ -97,6 +125,7 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
                 **await _shown(store, items),
                 before=items[0]["id"] if more else None,
                 people=[Person(id=p.id, name=p.name) for p in await store.people()],
+                reached=reached,
                 at=at,
             )
         )
@@ -132,6 +161,7 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
         message = Inbound(
             request.state.device.person.id, key=sent.key, text=sent.text, reply_to=sent.reply_to
         )
+        store.news.stopped(message.user_id)
         place, new = await receive(message)
         return await one(place, 201 if new else 200)
 
@@ -153,6 +183,17 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
             await store.discard_at(sent.place, request.state.device.person.id)
         return await one(sent.place)
 
+    async def reach(request: Request) -> Response:
+        sent = await read(request, Reach)
+        person = request.state.device.person.id
+        await store.reach(person, delivered=sent.delivered, read=sent.read)
+        return Response(status_code=204)
+
+    async def doing(request: Request) -> Response:
+        sent = await read(request, Doing)
+        store.news.does(request.state.device.person.id, sent.what)
+        return Response(status_code=204)
+
     async def live(request: Request) -> Response:
         after = _number(request, "after")
         return StreamingResponse(
@@ -166,6 +207,8 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
         Route("/api/conversa", write, methods=["POST"]),
         Route("/api/conversa/answer", tap, methods=["POST"]),
         Route("/api/conversa/discard", discard, methods=["POST"]),
+        Route("/api/conversa/reached", reach, methods=["POST"]),
+        Route("/api/conversa/doing", doing, methods=["POST"]),
         Route("/api/conversa/older", older),
         Route("/api/conversa/newer", newer),
         Route("/api/conversa/around", around),

@@ -4,6 +4,7 @@ import type {
   Choices,
   Devices,
   Discard,
+  Doing,
   EntryCorrection,
   EntryDetail,
   Item,
@@ -17,6 +18,7 @@ import type {
   Page,
   Person,
   Problem,
+  Reach,
   Tap,
   Seen,
   Unfit,
@@ -106,6 +108,9 @@ export const tap = (sent: Tap) =>
   read<Item>(ask("POST", "/api/conversa/answer", sent, soon()));
 export const discard = (sent: Discard) =>
   read<Item>(ask("POST", "/api/conversa/discard", sent, soon()));
+/** How far this device has the conversa, and has shown it. */
+export const reach = (sent: Reach) => ask("POST", "/api/conversa/reached", sent, soon());
+export const doing = (sent: Doing) => ask("POST", "/api/conversa/doing", sent, soon());
 export const choices = () => read<Choices>(ask("GET", "/api/choices", undefined, soon()));
 export const entryDetail = (number: number) =>
   read<EntryDetail>(ask("GET", `/api/entries/${number}`, undefined, soon()));

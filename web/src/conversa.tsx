@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
+import { saysDoing } from "./doing";
 import { EditEntry } from "./edit";
 import { useGestures } from "./gestures";
 import { InstallHint } from "./install";
@@ -37,6 +38,7 @@ export function Conversa({ chat }: { chat: Chat }) {
   );
 
   const { unread } = chat;
+  const doing = saysDoing(chat.doing, chat.people, chat.working); // both empty without a connection
   const empty = chat.open && !chat.items.length && !chat.waiting.length;
   return (
     <div class="conversa" ref={page}>
@@ -44,8 +46,8 @@ export function Conversa({ chat }: { chat: Chat }) {
         <Mark />
         <div>
           <Title>Casa</Title>
-          <p role="status" class={chat.working ? "working" : ""}>
-            {status(chat)}
+          <p role="status" class={doing ? "working" : ""}>
+            {doing || status(chat)}
           </p>
         </div>
         <a href="#conta" aria-label={`${chat.person.name}, sua conta`}>
@@ -97,9 +99,9 @@ export function Conversa({ chat }: { chat: Chat }) {
   );
 }
 
-function status({ connected, offline, people, working }: Chat): string {
+function status({ connected, offline, people }: Chat): string {
   if (!connected) return offline ? "Sem conexão" : "Conectando…";
-  return working ? "nheww está digitando…" : names.format(people.map((person) => person.name));
+  return names.format(people.map((person) => person.name));
 }
 
 function newest(unread: number): string {
