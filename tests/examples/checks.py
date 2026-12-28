@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
-from nheww.engine import MSG_EMPTY, MSG_ERROR
+from nheww.engine import MSG_EMPTY, MSG_ERROR, MSG_UNREAD
 from nheww.text import METHOD_NAMES, normalize, parse_amount
 from tests.examples.casa import Seen
 from tests.examples.example import (
@@ -92,7 +92,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
         return [one for one in expected if isinstance(one, kind)]
 
     for reply in seen.replies:
-        if reply.startswith((MSG_ERROR, MSG_EMPTY)):
+        if reply.startswith((MSG_ERROR, MSG_EMPTY, MSG_UNREAD)):
             return [f"nheww gave up: {reply}"]
     found = _recorded([entry for one in of(Recorded) for entry in one.entries], seen)
     found += _changed(of(Changed), of(Renamed), seen)
@@ -101,7 +101,8 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     if of(Nothing):
         said = [*seen.replies, *([seen.question["text"]] if seen.question else [])]
         return found + [f"nothing should be said, but nheww wrote: {text}" for text in said]
-    if not seen.replies and (of(Replied) or not (seen.question or seen.receipts)):
+    # The line of a new entry is its confirmation.
+    if not seen.replies and (of(Replied) or not (seen.question or seen.receipts or seen.new)):
         found.append("there was no reply")
     for one in of(Replied):
         found += _replied(one, "\n".join(seen.replies))
@@ -313,7 +314,11 @@ def tone(seen: Seen) -> list[str]:
         found += tone_of("\n".join([seen.question["text"], *(seen.question["options"] or [])]), question=True)
     if reply:
         saved = seen.before != seen.after or seen.notes or seen.categories[0] != seen.categories[1]
-        if saved and "✅" not in reply:
+        kept = {number: entry for number, entry in seen.after.items() if number in seen.before}
+        # A remark may be all there is to say of an entry that was only recorded.
+        only_recorded = seen.new and kept == seen.before
+        claims = re.search(r"\b(?:registrei|anotei)\b", reply, re.I)
+        if saved and (claims or not only_recorded) and "✅" not in reply:
             found.append("something was saved, and no line of the reply begins with ✅")
         if not saved and not seen.receipts and "✅" in reply:
             found.append("✅ although nothing was saved")

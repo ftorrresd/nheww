@@ -7,22 +7,19 @@ money. It talks in Brazilian Portuguese.
 
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
-> is tested, and people can log in to the app and write to each other in the conversa, but **nheww is
-> not in it yet**: it answers from [#9](https://github.com/ftorrresd/nheww/issues/9) on. What follows
-> about using it describes what the assistant does with a message.
+> is tested, and people can log in to the app, write to each other in the conversa and have nheww
+> record what they spend. Sending files, tapping answers and the figures are still to come.
 
 ```
-Ana:    paguei 45 no almoço, pix
+Bruno:  busca as crianças às 17h?
+Ana:    busco. paguei 45 no almoço, pix
 nheww:  Onde foi o almoço, Ana?
-        Assunto 1: aguardo sua resposta até 21:40.
 Ana:    no Sabor Mineiro
-nheww:  ✅ Registrei o almoço, Ana.
-        [ #1 · Sabor Mineiro · R$ 45,00 · 02/12/2026 · Restaurantes · Pix ]  registrado, Ana
-        Assunto 1 resolvido.
+        ● Sabor Mineiro  Restaurantes, Pix                    45,00
 
 Bruno:  pix de 160 pra ronalda
-nheww:  ✅ Anotei o Pix para a Ronalda, Bruno. Mantive em Diarista, como das outras vezes.
-        [ #2 · Ronalda · R$ 160,00 · 02/12/2026 · Diarista · Pix ]  registrado, Bruno
+        ● Ronalda  Diarista, Pix                             160,00
+nheww:  Mantive em Diarista, como das outras vezes.
 ```
 
 Ana did not say where the lunch was. Every entry says who was paid, so nheww asked before
@@ -68,7 +65,14 @@ the original.
 | Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |
 | "anota no #41 que foi presente da mãe" | Adds a note to the entry; notes are searchable later |
-| Anything else: "oi", "me conta uma piada", "qual é a capital da França?" | Answers in one line that it only looks after the household's finances ("valeu" gets "De nada."). It records nothing, and it does not answer the question |
+| Write to each other about anything else: "busco às 17h", "o encanador cobra 200", "te devo 50" | Nothing. It stays out of it |
+| Call it, with "@nheww" or by replying to it | It always answers, if only to say that it looks after the household's finances and nothing else |
+
+**When it speaks.** People use the conversa to talk to each other, and nheww reads it to find what
+is for it: money that was spent or received, corrections, and questions about the ledger. A recorded
+entry appears as a line; tap it for the date, the person and the number. If nheww is not sure
+that money changed hands, it asks. If it is not sure that it was spoken to, it stays quiet, and
+"@nheww" calls it. While it works on a message, the top of the conversa says "nheww está digitando…".
 
 **Everyone sees everything.** There is one conversa, so what someone records, changes or restores
 is there for all, with who did it. A category renamed or something nheww was asked to remember is
@@ -98,14 +102,13 @@ A question asked before recording is the whole message, and nothing is in the le
 answer. The other details are asked after recording (the payment method, usually), so those
 entries exist even if you never answer.
 
-**Assuntos.** Each subject is its own thread, an *assunto*: an expense and what follows from
-it, or a question and its answer. Most are settled in one message, and nheww says nothing about
-them. Once it has recorded the entry or answered the request, the subject is over; your next
-message starts a new one.
+**Subjects.** An expense and what follows from it, or a question and its answer, is a subject. Once
+nheww has recorded the entry or answered the request, the subject is over; the next message starts a
+new one.
 
 **Follow-ups.** A subject that is over is still remembered for a while. For 10 minutes
-(`NHEWW_THREAD_MINUTES`) after an answer, your next messages are read with it in mind, so you
-can go on without repeating yourself:
+(`NHEWW_THREAD_MINUTES`) after an answer, the next messages are read with it in mind, whoever writes
+them, so nobody has to repeat it:
 
 ```
 Ana:    quanto gastei com ifood em novembro?
@@ -113,29 +116,21 @@ nheww:  Em novembro você gastou R$ 1.263,97 no iFood, Ana, em 21 pedidos.
 Ana:    e em outubro?
 nheww:  Em outubro você gastou R$ 1.241,65 no iFood, Ana, em 19 pedidos.
 Ana:    paguei 45 no almoço no Sabor Mineiro, pix
-nheww:  ✅ Registrei o almoço, Ana. (...)
+        ● Sabor Mineiro  Restaurantes, Pix                    45,00
 Ana:    foi 54, não 45
 nheww:  ✅ Corrigi o valor do almoço no Sabor Mineiro, Ana. (...)
 ```
 
-nheww keeps your last three subjects in mind that way, and a message that has nothing to do with
+nheww keeps the last three subjects in mind that way, and a message that has nothing to do with
 them is read by itself. After the 10 minutes, reply to the message you want to go on from,
 however old and whoever it was said to: its whole subject comes along. That also works for a
 question you did not answer in time: reply to it with the answer and the entry is recorded then.
 
-A subject stays open only while nheww is waiting for you: for the answer to a question it
-asked. Then, and only then, the last thing it
-says comes with the subject's number and the time it waits until, 10 minutes later
-(`NHEWW_THREAD_MINUTES`): "Assunto 12: aguardo sua resposta até 21:40." When your answer
-settles it, the last thing said comes with "Assunto 12 resolvido." (An error does not say that: it
-resolved nothing.) The numbers are shared by the whole household, so yours have gaps.
-
-When the time runs out, nheww forgets the subject and says so, in the only message that is
-about a subject and nothing else: "⚠️ Assunto 12: não recebi resposta até 21:40. O que já
-registrei permanece." An entry that was already saved stays, and "o #42 foi no pix" completes
+A subject stays open only while nheww is waiting for the answer to a question, 10 minutes
+(`NHEWW_THREAD_MINUTES`). Then nheww gives it up and says so: "⚠️ Não recebi resposta até 21:40. O
+que já registrei permanece." An entry that was already saved stays, and "o #42 foi no pix" completes
 it later. When the question came before recording (who was paid, what it was for), there is
-no entry yet, and the message says so: "... não recebi resposta até 21:40 e nenhum lançamento
-foi registrado. Quando puder, envie a mensagem novamente." An answer that comes after that is
+no entry yet, and the message says so. An answer that comes after that is
 read as a new subject, which knows what you had said only if you send it as a reply to the
 question.
 
@@ -156,8 +151,11 @@ that was excluded before is left out of every answer and total, not erased: "res
 brings it back. It cannot be corrected while excluded: nheww changes nothing, says so and offers
 to restore it first.
 
-**When the DeepSeek credits run out**, nheww says so in the conversa, once, and stops answering.
-Messages sent meanwhile are kept in a queue, in order, and each is acknowledged. Every minute
+**At the daily limit** (`NHEWW_DAILY_RUN_LIMIT`) people also go on writing, and a message that needed
+nheww is answered with a notice to send it again the next day.
+
+**When the DeepSeek credits run out**, nheww says so in the conversa, once, and stops reading.
+People go on writing; messages are kept in a queue, in order, and whoever calls nheww is told so. Every minute
 nheww tries one of them; once credits are added that one goes through, nheww says it is back, and
 the rest of the queue is worked from where it stopped.
 
@@ -379,19 +377,18 @@ for a tool (record an entry, query the ledger, ask a question), the program carr
 and calls the model again with the result, and so on until there is an answer (at most
 `NHEWW_MAX_STEPS` calls, 10 by default). Each run is one row in the table `runs`. Measured
 against the real API: "valeu" is a run of one call, about 8,000 input tokens, US$0.001; an
-expense is a run of two or three calls, about US$0.0025. A subject (*assunto*) has one run
+expense is a run of two or three calls, about US$0.0025. A subject has one run
 per message in it: the expense is one run, your answer to its question is another. An expense
 that nheww has to ask about before recording (who was paid, what it was for) costs one more
 run of one call, the question itself; the more history the ledger has, the less often that
 happens.
 
 The model cost is an estimate from DeepSeek's price list and the size of nheww's prompts. Every
-message costs a run, small talk and off-topic questions included; a PDF of more than 50 lines
-costs one more for every 50 lines or so; a message sent while a question of nheww's is pending
-costs one more small call, to decide which thread it belongs to (a reply decides that without a
-call), and a receipt photo or a voice note one more, to read or hear it. The lines about threads
-and the notices call no model and cost nothing; neither does the history of who was paid, which
-is a database query. `NHEWW_DAILY_RUN_LIMIT` (default 300) is the most runs in one day,
+message is first read by a small call that decides whether it is for nheww, some 900 tokens,
+US$0.00014; a message people write to each other costs that and no more. It is not a run. A PDF of
+more than 50 lines costs one more run for every 50 lines or so, and a receipt photo or a voice note
+one more call, to read or hear it. The notices call no model; neither does the history of who was
+paid, which is a database query. `NHEWW_DAILY_RUN_LIMIT` (default 300) is the most runs in one day,
 everyone's together; past it nheww says that the daily limit was reached and answers again the
 next day. To see real usage:
 
@@ -433,9 +430,9 @@ src/nheww/
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
   files.py       where the bytes of a file someone sent are read from
-  engine.py      the queue (people in parallel, each person in order) -> router -> one agent
-                 run -> the reply, the entries, the question
-  router.py      new thread, or the continuation of one that is waiting?
+  engine.py      the queue (people in parallel, each person in order) -> the first step -> one
+                 agent run -> the reply, the entries, the question
+  router.py      the first step: is a message for nheww, and which thread does it continue?
   perception.py  receipt photo / voice note / PDF -> text
   documents.py   a PDF too long for one run: its parts, and what is said of it
   agent.py       the model loop          llm.py      DeepSeek client

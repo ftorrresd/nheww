@@ -164,7 +164,7 @@ function Bubble({ message, first, last, onQuote, onReply }: BubbleProps) {
       </div>
       {place !== undefined && (
         <Reply
-          to={`${mine ? "você" : name}: ${shorten(text, 60)}`}
+          to={`a ${mine ? "você" : name}: ${shorten(text, 60)}`}
           last={last}
           onReply={() => onReply(place)}
         />
@@ -224,7 +224,7 @@ function Line({ message: { place, found }, entry, last, onReply }: LineProps) {
         )}
       </div>
       <Reply
-        to={`lançamento ${shorten(counterparty, 60)}, R$ ${amount}`}
+        to={`ao lançamento ${shorten(counterparty, 60)}, R$ ${amount}`}
         last={last}
         onReply={() => onReply(place!)}
       />
@@ -239,7 +239,7 @@ function Reply({ to, last, onReply }: { to: string; last: boolean; onReply: () =
       type="button"
       class="reply"
       tabIndex={last ? 0 : -1}
-      aria-label={`Responder a ${to}`}
+      aria-label={`Responder ${to}`}
       onClick={onReply}
     >
       <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">

@@ -531,6 +531,7 @@ section button.main {
 .line button {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-content: center;
   align-items: baseline;
   width: 100%;
   padding: 8px 0;

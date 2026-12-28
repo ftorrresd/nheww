@@ -9,9 +9,9 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
  the conversa ◀──────────────── ┌──────────────── one container ─────────────────┐
  (one chat everyone shares;     │ engine.py     the queue: one line per person   │
   over HTTP, for devices        │      │                                         │
-  that are logged in            │ router.py     new thread, or a continuation?   │
+  that are logged in            │ router.py     for nheww? which thread?         │
                                 │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
-                                │ agent.py      model loop with 9 tools          │    (chat, vision,
+                                │ agent.py      model loop with 10 tools         │    (chat, vision,
                                 │ conversa.py   the one way nheww writes         │     speech-to-text)
                                 │ scheduler.py  expiry, credits, backup          │
                                 │      │                                         │
@@ -22,7 +22,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 
 | Decision | Choice | Why |
 |---|---|---|
-| Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone, and **until #9 nheww is not in the conversa**: people write to each other there, live, and nheww neither reads it nor answers. |
+| Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. People also use it to talk to each other, so nheww acts only on what is for it (section 2, "The first step"). nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone. |
 | HTTP | Starlette on uvicorn, inside `nheww run` | Two small packages (most of what they need was already here), on the same event loop as the queue and the scheduler, so a live feed is one more coroutine. uvicorn knows how to take a client's address from a proxy that is trusted. |
 | The web app | TypeScript and Preact, bundled by esbuild into static files | A page, a script, a style sheet, a font and a mark, some 70 KB in all, which a service worker keeps on the device (section 2, "The app on a device"), and the icons. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
@@ -56,14 +56,16 @@ that must always hold are code, and the model is only told that they exist:
 | Rule | Where it is enforced |
 |---|---|
 | Nothing is excluded, no two categories are merged and no memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet. Exclusion returns as a button that a person confirms (#11) |
-| Every message is assigned to one thread before the model runs; the model answers that thread and nothing else | `router.py`, `engine.py` |
-| Which earlier subjects the model is shown as background to a possible follow-up: the same person's, settled in the last `NHEWW_THREAD_MINUTES` (three at most), and the one of the message they replied to, whoever it was with | `store.earlier_threads`, `engine.py`. Whether the new message follows one of them is the model's decision |
-| A reply names its thread by itself: the one the answered message belongs to, or a new one | `router.py`, without a model call |
+| nheww always answers whoever calls it, by its name or by replying to it | `router.py` (no model decides whether it was called) and `tools.py` (`stay_quiet` is refused) |
+| A message is handled exactly once, whatever happens to the program | `engine.py`: what an event came to is written, and the event finished, in one transaction; what an interrupted run recorded is known to the next |
+| Every message nheww acts on is assigned to one thread before the run; the model answers that thread and nothing else | `router.py`, `engine.py` |
+| Which earlier subjects the model is shown as background to a possible follow-up: everyone's, settled in the last `NHEWW_THREAD_MINUTES` (three at most), and the one of the message it replies to | `store.earlier_threads`, `engine.py`. Whether the new message follows one of them is the model's decision |
+| A reply to nheww names its thread by itself: the one the answered message belongs to, or a new one | `router.py`, without a model call |
 | One person's events are worked one at a time, in arrival order; different people are served at the same time | `engine.py`, the `inbox` table |
-| A person is told until when nheww waits for them, and when a subject it waited on is settled or forgotten | `engine.py`, fixed text, kept apart from what was said |
+| A person is told when a question of nheww's was given up | `engine.py`, fixed text |
 | Every entry has a counterparty, which is one row per name, and the model is shown what each one's entries have been | `tools.py` (a required argument), `store.py` (no insert without one, no update that removes it; the name is looked up or created; the history is a query) and the database (`NOT NULL`). Who it is, and which category the entry gets, stay the model's decision |
 | A run that only asks ends at the question, which is the whole message; nothing is recorded in a run that began by asking about it | `agent.py` (the model is not called again) and `tools.py` (`record_transaction` is refused after such a question) |
-| It is shown that nheww is working on a message, and no longer once it answers; nothing is written for it | `engine.py`, `Conversa.working`, for as long as the router, the reading of attachments and the agent run last |
+| It is shown that nheww is working on a message, and no longer once it answers; nothing is written for it | `engine.py`, `Conversa.working`, from when it decides to act (at once, when called) until the run ends; kept in memory only |
 | Everyone sees every change, and who made it | `engine.py`: every entry touched is shown in the conversa, and any other change is a notice there, from the record of what the tools did, not from the model's reply |
 | An entry is always shown as the ledger has it, never as the model tells it | The conversa holds a reference to the entry; the model writes a sentence and never the values |
 | Without credits the queue stops and the conversa says so, once | `engine.py`, `scheduler.py` |
@@ -74,8 +76,8 @@ known person.
 
 ## 2. From a message to a ledger entry
 
-The path is fixed by the program: **conversa and queue → router → one agent run on one thread →
-reply.**
+The path is fixed by the program: **conversa and queue → first step → one agent run on one thread
+→ what came of it, for all.**
 
 1. **Arrival.** `Store.receive` puts the message in the conversa, where everyone can see it from
    then on, and its event in the queue (`inbox`), in one transaction. The queue's order is the
@@ -86,24 +88,8 @@ reply.**
    of its own: it answers its question, where the question is. Each stage an event passes
    (routed, read) is written down, so an event that was interrupted continues from where it was.
    An event that fails is marked `failed`, the person is told, and that person's line moves on.
-2. **Router.** `router.py` flags the message as a **new thread** or the **continuation** of
-   one. Only threads nheww is still waiting on, of that same person, can be continued:
-   - A reply decides by itself. If the item it answers belongs to a waiting thread of that
-     person (the question, the person's own message, the answer that opened the thread), it
-     continues that thread. If it answers anything else (someone's entry, a message of a thread
-     already closed, a question that waits for another person), it is a new thread, and the text
-     it answered travels with it as a quote. Either way no model is asked: the person pointed at
-     a message, and that says more than a guess from the wording.
-   - If the person has no thread waiting, the message is new. No model call.
-   - Otherwise a small model call (JSON mode, no thinking, no tools) is shown each waiting
-     thread as its first message and its pending question, plus the new message, and answers
-     `{"thread": 12}` or `{"thread": null}`.
-   - If that answer is unusable, the message continues the thread waited on most recently. A
-     wrong "continuation" costs little (the agent sees the thread and is told to treat an
-     unrelated message as a new subject); a wrong "new" would lose the answer to a question.
-
-   A tapped option needs no routing: it names its question, and the question its thread.
-   Messages are routed as of the moment they arrived, not the moment the queue got to them.
+2. **First step.** `router.py` decides whether nheww acts on the message at all, and flags it as a
+   **new thread** or the **continuation** of one. Most messages end here: see "The first step" below.
 3. **Perception.** Each attachment becomes text before the agent sees it:
    - **Photo or screenshot** → sent to `deepseek-flash` (vision) with instructions to
      transcribe the receipt into labelled lines: type, total, date, who paid, who received,
@@ -121,19 +107,82 @@ reply.**
    existing categories, the known counterparties with what their entries have been (see
    "Counterparties" below), remembered notes, the entries already made in this thread, the
    five latest entries of the ledger, the subjects this message may be a follow-up of (see
-   "Follow-ups" below), and the thread's transcript. It then calls tools until
-   it has an answer (at most `NHEWW_MAX_STEPS`, default 10). A run in which the model asks a
+   "Follow-ups" below), what else was said in the conversa just before, whether the message calls
+   nheww, and the thread's transcript. It then calls tools until
+   it has an answer (at most `NHEWW_MAX_STEPS`, default 10), or leaves the message alone
+   (`stay_quiet`). A run in which the model asks a
    question before recording or changing anything ends at that question: see "Asking before
-   recording" below. From the moment the event is taken off the queue until the run ends, the
-   conversa is told that nheww is working for that person (`Conversa.working`), and told that it
-   is not before anything is written. Showing it is #9's part; until then
-   nothing comes of it in the running program.
+   recording" below. While it lasts, the conversa is told that nheww is working
+   (`Conversa.working`), and told that it is not before anything is written.
 5. **Delivery.** In this order: the text of the answer, as a reply to the message; every entry
    the run recorded, changed or restored; what became of a long PDF; one notice with whatever
    else the run changed; the files asked for; and at most one question, with its options. An
    entry is shown whatever the model wrote: nothing reaches the ledger without people being
-   shown it. The last of them says how the subject stands, when there is something to say about
-   it (see "What the person is told about a thread").
+   shown it. The line of a new entry is its confirmation, so there may be no text at all.
+
+### The first step
+
+Two people write to each other all day in the conversa, and nheww is in it. What it must not do
+is not equally bad: a payment missed in silence is the worst, because nothing shows that it is
+missing; then butting into a talk. So a doubt about money leads to a run, and a doubt about whether
+nheww was spoken to leads to silence.
+
+Decided in code, without a model:
+
+| The message | What happens |
+|---|---|
+| Names nheww: "@nheww" anywhere, or its name set apart by punctuation ("nheww, quanto gastamos?") | It is *called*: it always answers |
+| Replies to something nheww said | Called too. If that belongs to a thread waiting for this person, it continues it; otherwise it is a new thread, with the quote |
+| Replies to a lançamento | A run, which may stay quiet: "que caro" is for the other person, "foi no débito" is not |
+| Has a file | A run |
+| Has neither letters nor digits ("👍"), and nheww asked this person nothing | Nothing |
+| A tapped option | Its question's thread |
+
+For the rest, one small call (JSON mode, no thinking, no tools, 15 seconds) says what the message
+is: `money`, `unsure`, `request`, `answer` or `talk`. Only `talk` is left alone. An `answer` comes
+with the number of the thread it continues, among the ones that wait for this person. It is shown
+those threads, the last eight messages of the 12 hours before (cut to 300 characters each) and the
+new message whole. Texts reach it only through `quoted`, and it has no tool: the most a message
+can talk it into is a run that was not needed, or silence about that same message.
+
+- **An answer that cannot be read, or a provider that fails,** counts as "may be for nheww": a run
+  follows, in the thread waited on most recently if there is one. Missing credits hold the queue.
+- **The run fails as well.** Then nobody knows whether the message was for nheww. If it has a
+  number, or is the first since the model last answered, nheww says that it could not read it
+  (`MSG_UNREAD`); the others pass, or it would interrupt every sentence for as long as the provider is
+  down.
+- **The run can still stay out.** `stay_quiet` ends it without a word. It is refused when nheww was
+  called and after anything was done. The message then belongs to no thread, and a question that was
+  open stays open.
+- **What it stayed out of is still part of the conversa.** A run is shown the last eight messages
+  that are in none of the threads it has, 500 characters each, with who wrote them, when, and what
+  became of them (left alone, handled, still to be handled). That is what makes "foi 45" after "e o
+  almoço, quanto deu?" a lunch.
+- **It is no run.** Its tokens are in `inbox`, not in `runs`, and the daily limit does not count it.
+- Messages are judged as of the moment they arrived, not the moment the queue got to them.
+
+When nheww cannot work, people go on writing to each other, and only what was meant for it is
+answered about: without a key, whoever calls it is told so and the rest is left alone; without credits,
+whoever calls it is told that the message is kept, and every message is read later, in order; over the daily limit
+the first step goes on, and a message that needed a run is answered with `MSG_LIMIT`.
+
+### Exactly once
+
+`POST /api/conversa` takes a message in and answers; the engine works on it afterwards
+(`Engine.receive`), so nobody waits for nheww to see a message. Between its arrival and its end an
+event may be interrupted anywhere:
+
+- What an event came to (texts, entries shown, questions, the state of its thread) is written in
+  one transaction with the end of the event. Before it nobody saw anything; after it nothing is left to do.
+- Entries are saved as the model records them, before that. An event that begins with its thread
+  already set was interrupted, and the entries of that thread that the conversa does not show are
+  what it had recorded. The model is told, and each of them stands for one equal entry (kind, amount, day)
+  that it records again. They are shown at the end, whatever the model does.
+- The same note is not remembered twice, and corrections give the same result when repeated.
+- When nheww stops, no other event is begun, and the ones being worked on have 15 seconds.
+
+A test stops the program at every statement of a message with two entries and a note, starts it
+again, and finds the same conversa and the same ledger.
 
 ### The conversa
 
@@ -165,10 +214,6 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
   what the model chose to write.
 
 ### The conversa on a device
-
-**Not for nheww yet.** What a person writes goes into the conversa (`Store.write`) and not into the
-queue (`Store.receive`): nothing is spent on the model, and #9 finds nothing waiting to be answered
-all at once.
 
 **The live feed.** A device opens the conversa with the last 50 messages, or as many as it takes to
 have everything unread, and the number of the latest change. Then it keeps
@@ -353,36 +398,11 @@ the conversation is kept in mind between messages, except what "Follow-ups" belo
 | `cleared` | The run ended with nothing pending: the entry was recorded or the request answered. Never continued; read again only as background to a follow-up. |
 | `expired` | The person did not come back in time. Its questions expire with it and their options can no longer be tapped. Never continued; read again only when someone replies to one of its messages. |
 
-**What the person is told about a thread.** To people a thread is an *assunto*, and they hear
-about it only when it matters to them: when nheww is waiting for them, and when a subject it had
-waited on is settled. Its number is the row's id, shared by everyone's threads, so one person's
-numbers have gaps; it carries no "#", which is how entries are written. The line goes with the
-last thing nheww says at that moment, and is never a message of its own (except when the subject
-expires).
-
-| When | What the person reads |
-|---|---|
-| A subject settled at the first answer, which is most of them | Nothing about the subject |
-| nheww now waits for the person: a question, or an error in a subject whose question is still open | "Assunto 12: aguardo sua resposta até 21:40." under the last message |
-| The run that settles a subject nheww had waited on: an answer, or a receipt it shows | "Assunto 12 resolvido." under the last message |
-| The same, when that run ends on an error, the daily limit or nothing to say | Nothing: it resolved nothing |
-| The subject expires | A message of its own, as a reply to the unanswered question. With an entry already made in the thread: "⚠️ Assunto 12: não recebi resposta até 21:40. O que já registrei permanece." With none (the question came before recording): "...: não recebi resposta até 21:40 e nenhum lançamento foi registrado. Quando puder, envie a mensagem novamente." |
-
-The time is the deadline itself, on the household's clock: the engine works it out once, when
-it decides the thread will wait, and the same moment goes into the line and into the thread's
-`waiting_until`, so the expiry message names the time the person was given. Whether a run leaves
-its thread waiting is known before anything is written (it asked a question, or an earlier one
-is still open), so the line is there from the start.
-
-This replaced an earlier wording, "Atendimento 12 aberto." above the first message of every
-thread and "Atendimento 12 encerrado." below its last, which put two lines around even a
-"De nada." The household found the term wrong for what it did. The present lines say only what
-a person can act on: that an answer is expected, by when, and that it is no longer.
-
-The line is stored apart from what was said (`messages.standing`, next to `messages.text`). So
-the transcript the model reads never contains it, nor does the quote of a message someone
-replied to, and the prompt only tells the model that such lines exist and that it must not
-write them. The expiry message is a `notice`, which the transcript leaves out.
+**What people are told about a thread.** Nothing, until it is given up: a question that nobody
+answered expires with a notice, as a reply to it. With an entry already made in the thread: "⚠️ Não
+recebi resposta até 21:40. O que já registrei permanece." With none: "⚠️ Não recebi resposta até
+21:40 e nenhum lançamento foi registrado. Quando puder, envie a mensagem novamente." The numbered
+lines there used to be ("Assunto 12 resolvido.") made sense in a private chat with a bot, and are gone.
 
 Clearing a thread the moment its run ends is what lets many subjects be in flight without
 bleeding into each other: three receipts sent in a row are three threads, each run answers
@@ -403,7 +423,7 @@ it may be a follow-up of:
 
 | Which | Until when |
 |---|---|
-| The same person's subjects that were settled (`cleared`), the three most recent | `NHEWW_THREAD_MINUTES` (10) after each was settled, counted to the moment the new message arrived |
+| The subjects that were settled (`cleared`) and in which nheww said or showed something, whoever they were with, the three most recent | `NHEWW_THREAD_MINUTES` (10) after each was settled, counted to the moment the new message arrived |
 | The subject of the message the person replied to, settled or expired, theirs or another person's | Always |
 
 `store.earlier_threads` picks them and `engine.py` loads each one: when it began, its last
@@ -439,17 +459,15 @@ none of them is ever answered again.
 Choices made here, and why:
 
 - **The thread model stays.** A follow-up is a new thread with background, not the old
-  thread reopened. Reopening would make "Assunto 12 resolvido." untrue, would let a subject
-  grow without end, and would bring back the bleeding between subjects that clearing avoids.
+  thread reopened. Reopening would let a subject grow without end, and would bring back the bleeding between subjects that clearing avoids.
   Nothing is told to the person about it: they ask, and the answer shows that it was
   understood.
 - **The entries are listed, because the transcript does not have them.** What is stored of a
   message is what the model wrote, without the entry, so "✅ Registrei o almoço, Ana." says
   nothing of entry #31. Without the list, "esse foi no débito" would fall back on the latest
   entry of the ledger, which may be someone else's by then.
-- **Only one's own subjects, unless pointed at.** Another person's question is not background to
-  a message that just follows it in the conversa. Everyone reads it, though, so a reply to it
-  brings it.
+- **Everyone's subjects.** Everyone reads every answer, so "e em outubro?" may come from either
+  person.
 - **A subject that expired is shown only when pointed at.** After "nenhum lançamento foi
   registrado. Quando puder, envie a mensagem novamente.", a late answer sent as a reply to
   the question brings what had been said, marked as ended without its answer, so the entry
@@ -529,8 +547,8 @@ DeepSeek answers HTTP 402 when the balance is gone. Any of the four kinds of cal
 - The conversa says so once, to everyone, however many runs met the missing credits at the
   same moment. The hold is a row in `jobs`, so a restart does not forget it and does not announce
   it again.
-- Messages that arrive meanwhile are queued and acknowledged; the model is not called
-  for them.
+- Messages that arrive meanwhile are queued; the model is not called for them. Only one that
+  calls nheww is acknowledged.
 - The scheduler tries again every `NHEWW_CREDIT_RETRY_SECONDS` (60): with events queued it works
   one, the oldest; with none (the credits ended in a run that had already saved something, so its
   event is finished) it asks the model something tiny. When that attempt succeeds the hold ends,
@@ -548,7 +566,7 @@ DeepSeek answers HTTP 402 when the balance is gone. Any of the four kinds of cal
 | Read by | Language | What |
 |---|---|---|
 | The model | English | System prompt, tool descriptions, router and receipt-reading instructions, the per-run context, tool results and errors |
-| People | Brazilian Portuguese | nheww's replies, questions and their options, the engine's fixed messages, the lines about threads, notices |
+| People | Brazilian Portuguese | nheww's replies, questions and their options, the engine's fixed messages, notices |
 | Both | Brazilian Portuguese | What is stored and shown back: descriptions, category names, notes |
 
 The system prompt states that people read Portuguese and keeps Portuguese examples of the
@@ -579,7 +597,10 @@ they are the record of what the tools did.
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
 are shown the entry, by the program; the model takes no part. In the conversa it is a reference
-(see "The conversa"), and how it looks will be the app's. Where an entry has to be text, it is
+(see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
+struck through once excluded, with the word), who was paid, category and method, and the amount
+at the right. Tapped, it opens and shows the date, the payment, the person and the number. It is
+replied to and slid like a message, and changes when the entry does. Where an entry has to be text, it is
 always the same six lines, in the same order (`text.entry_card`): in the quote the model reads
 when someone replies to an entry, and in what the router reads of a question about one.
 
@@ -760,16 +781,16 @@ that repeated a known counterparty did not.
 | `categories` | Name, accent-free slug (unique), optional description. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
-| `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to, the entry it shows and, apart from the text, the line about the subject. See "The conversa" in section 2. |
+| `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
 | `threads` | One subject with one person: where it stands and until when it waits. |
-| `inbox` | The queue: each event as received, its status, and the stages it reached (thread, route, which rule decided). |
+| `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), and the tokens of the first step. |
 | `attachments` | For each file someone sent, its name (its content identifies it) and the text read from it. Not the file. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
 | `questions` | The question a thread is waiting on, its options, what is known of the entry it is about, the answer. |
 | `notes` | Things you asked it to remember. |
 | `audit_log` | Every tool call: arguments, result, who triggered it. |
-| `runs` | One row per agent run: steps, tokens (the router's included), error. Feeds the daily limit and cost queries. |
+| `runs` | One row per agent run: steps, tokens, error. Feeds the daily limit and cost queries. |
 | `jobs` | Small states that survive a restart: the day of the last backup, and whether the queue is held for lack of credits. |
 
 The view `ledger` (confirmed entries with names resolved, the person as `person`, the amount
@@ -1000,15 +1021,15 @@ password everybody knows, so it must never face anyone else:
 - Its database is always `data/dev/nheww-dev.db`. `NHEWW_DATABASE` is not looked at, a link in its
   place is refused, and clearing it deletes that file and SQLite's two next to it.
 - No copy is made of it: no daily one, and none before an upgrade, which is still all or nothing.
-- The key of the model may be missing. The engine then has no model: it answers every message by
-  saying that nheww is unavailable, and keeps none waiting.
+- The key of the model may be missing. The engine then has no model: whoever calls nheww is told that
+  it is unavailable, the rest is left alone, and nothing is kept waiting.
 - The page is told by a line that the program writes into it (`DevMode` in `wire.py`), so that
   outside dev mode there is no address to ask and nothing to find.
 
 **The way in.** The production compose file publishes no ports yet; HTTPS in front of the program
 is #16.
 
-**What the model can do** is limited to the 9 tools. It cannot run code, fetch URLs or read
+**What the model can do** is limited to the 10 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
 touches the database, and no tool removes anything.
 
@@ -1132,11 +1153,12 @@ counterparties is at most a few dozen lines of it) plus the thread, over 2–3 m
 run that only asks a question is one call. That comes to roughly US$0.003 per message, and
 US$0.004 for an entry that needs a question before it can be recorded (the question's run
 and the answer's), US$0.0005 more for a receipt
-photo, and US$0.116 per hour of audio. The router adds one call of a few hundred tokens, only
-for a message sent while that person has a thread waiting, and not when the message is a
-reply. At 30 messages a day that is about US$3 a month before DeepSeek's automatic discount
-for repeated prompt prefixes, which applies to most of the fixed part. The lines about
-threads are fixed text and cost nothing. The database costs nothing: it is a file on the
+photo, and US$0.116 per hour of audio. The first step reads some 900 tokens for a typical message
+and writes about 10, US$0.00014. About 700 of them are its instructions, the same in every call and
+first in it, which is what DeepSeek's automatic cache can keep (best effort; not measured here). Two
+people who write 200 messages a day to each other cost under US$1 a month with it, and nothing else.
+At 30 messages a day that are for nheww its runs are about US$3 a month before DeepSeek's automatic discount
+for repeated prompt prefixes, which applies to most of the fixed part. The database costs nothing: it is a file on the
 server's disk, 14 MB for 15 years of a household. A 1 GB VPS is US$0–5 a month depending on
 provider.
 
@@ -1231,20 +1253,16 @@ Verified here, with the automated tests and manual runs:
   sent twice taken once.
 - **Excluding:** asked for it, nheww says it cannot yet; a model that calls the tools that are
   gone (exclude, merge, forget) is told they do not exist, and nothing changes.
-- **The router:** no call when nothing waits; a reply decides without the model, continuing the
-  waiting thread of the message it answers (the answer that opened it included) and opening a new
-  one otherwise, even while another thread waits; the model's choice; the fallback on an unusable
-  answer; only the person's own waiting threads are candidates, also when they reply to a
-  question that waits for someone else; a message is routed by its arrival time.
-- **Threads and the lines about them:** cleared when the run ends, kept while a question is
-  open, forgotten after the waiting time. A subject settled at the first answer carries no
-  line, for one person or several. When a subject waits, the last thing said (a question after
-  an answer and a receipt) has "Assunto N: aguardo sua resposta até HH:MM.", the time being the
-  thread's own `waiting_until` on the household's clock; when a typed answer, a reply or a tap
-  settles it, the last thing said has "Assunto N resolvido."; an error, the daily limit or a run
-  with nothing to say never claims that. Nothing is written before there is something to say. The
-  line is kept apart from the text, and the model never reads it. The forgetting is a message of
-  its own, with the time and the reason, as a reply to the unanswered question.
+- **The first step:** called by its name in several ways and not by its name in a sentence or an
+  address; a reply to nheww, to a lançamento and to a person; a lone emoji; only `talk` left alone;
+  every unusable answer and a provider that fails leading to a run; what it is shown of the talk;
+  only the person's own waiting threads as candidates; a message judged by its arrival time.
+- **nheww in the conversa:** a talk that leaves no trace; a run that stays out, also of a thread
+  with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
+  a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen
+  at work until it answers, fails or stops; the program stopped at every statement of a message.
+- **Threads:** cleared when the run ends, kept while a question is open, forgotten after the
+  waiting time with a notice that says the time and what became of the entry.
 - **Concurrency on SQLite:** a statement from another task while a transaction is open is
   refused and the transaction ends as its own task meant; the connection refuses another
   thread; a second claim on a database file is refused until the first is released, and a
@@ -1285,9 +1303,8 @@ Verified here, with the automated tests and manual runs:
   from the conversation it is answered in, with when it began, what was said and the entries it
   recorded or changed as they are now (also the ones it only changed); the three most recent
   subjects, oldest first; none after the waiting time, counted from when the message arrived and
-  not from when the queue got to it; the same background for every run of a thread; only the
-  person's own subjects, not one still waiting and not one that expired; a reply to what another
-  person had been told bringing that; a reply to an old answer bringing its subject whatever its
+  not from when the queue got to it; the same background for every run of a thread; everyone's
+  subjects, not one still waiting and not one that expired; a reply to an old answer bringing its subject whatever its
   age, once; a reply to a question that expired bringing what had been said, marked as left
   unanswered; a counterparty named only in the earlier question listed for the follow-up. **With
   the real DeepSeek**, fifteen messages against a copy of the demonstration ledger on 2 December
@@ -1443,8 +1460,9 @@ Not verified:
   measured about how DeepSeek answers a larger number of calls made together.
 - **A real HTTP 402.** The hold is tested against fakes that answer 402 the way DeepSeek
   documents it. The account has not actually run dry.
-- **How well the router decides.** Two decisions in one live session were right. Wrong
-  decisions are the risk to watch: `inbox.route` and `inbox.routed_by` record each one.
+- **How well the first step decides.** It has not been tried on real conversas, and its examples
+  (`TALK` in `tests/examples/cases.py`) were not run when it was written. Wrong decisions are the risk to watch: `inbox.route` and `inbox.routed_by`
+  record each one (`quiet` by `model` or by `run`).
 - **How well the prompt holds up in real use.** A handful of messages show that it works, not
   how well: ambiguous messages, corrections of older entries without their number, real
   receipts and photos of paper ones. Expect to adjust `prompts.py` after the first real
@@ -1463,20 +1481,18 @@ Not verified:
 
 ## 8. Known limits and next steps
 
-- nheww does not read the conversa until #9, and a file sent to it has nowhere to be kept until
-  #12 and #13: `NoFiles` says of every file that it could not be read.
+- A file sent to nheww has nowhere to be kept until #12 and #13: `NoFiles` says of every file that it could not be read.
 - Nothing can be excluded, merged or forgotten until #11 and what follows it.
 - A question belongs to the person it was asked, and is given up after ten minutes. #10 makes it
   last until either person answers.
-- Every message to the conversa is acted on, also one the people of the casa write to each other
-  (#9).
+- The options of a question are not in the app until #10: it is answered in words.
+- A payment that the first step takes for talk is missed, and nothing shows it. Saying it again
+  with "@nheww" always works.
 - An upgrade goes one way: there are no migrations back to an earlier version, only the copy
   taken before it.
 - People are served at the same time, but one person's messages are worked one after the
   other: a second message waits for the first one's answer. In the live check a message took
   1.3 to 4.7 seconds with a local database; a receipt photo adds one more model call to that.
-- The lines about subjects cannot be turned off, and thread numbers are shared by everyone, so
-  they do not count a person's own subjects.
 - An entry that needs a question before it can be recorded (who was paid, what it was for)
   does not exist until the question is answered. Left unanswered for `NHEWW_THREAD_MINUTES`,
   it is gone: the person is told so and has to send it again. A draft entry kept in the
@@ -1508,7 +1524,7 @@ Not verified:
   that stands on its own for a follow-up, or the other way round; in the live check it did
   neither in fifteen messages. Only the last three settled subjects are shown, and the last
   eight messages of each.
-- The router can be wrong. A message taken for a continuation is handled inside that thread; a
+- The first step can be wrong about the thread, too. A message taken for a continuation is handled inside that thread; a
   message taken for a new subject leaves its question unanswered until it expires.
 - During a credit hold the database is polled every minute.
 - Installments are stored as a count on one entry; a 10x purchase is not spread over ten months.
