@@ -7,6 +7,7 @@
 //   "#/painel/2026-03"          the Painel of a period; without one, of this month
 //   "#/painel/2026-03/spending" the lançamentos behind a figure of it
 //   "#/painel/2026-03/categorias" the list of categorias, which is the same in every period
+//   "#/painel/2026-03/fixos"    the list of fixos, likewise
 import { useEffect, useState } from "preact/hooks";
 
 /** What an address of the Painel says. It begins with "#/" so that nothing that reads the page takes

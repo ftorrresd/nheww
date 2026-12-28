@@ -96,7 +96,7 @@ export class Chat {
   waiting: Waiting[];
   /** The answers this person tapped and the program does not have yet. */
   taps: Tap[];
-  /** The places of the lançamentos that were pending until a moment ago. */
+  /** The places of the lançamentos that were pending, or a previsto, until a moment ago. */
   filled = new Set<number>();
   /** The conversa was opened; until then `items` is what this device had kept. */
   open = false;
@@ -374,7 +374,7 @@ export class Chat {
     this.kept.keepLast({ people: this.people, items, quoted: [...quoted.values()] });
   }
 
-  /** -> the lançamentos among them that were pending here, and were recorded or given up, and the
+  /** -> the lançamentos among them that were pending here, or expected, and were recorded or given up, and the
    * audios that came to something. */
   private merge({ items, quoted }: Piece): Item[] {
     const settled = items.filter((item) => {
@@ -383,6 +383,7 @@ export class Chat {
         const { state } = item.audio;
         return state !== known.audio.state && state !== "waiting" && state !== "later";
       }
+      if (known?.previsto) return item.entry !== null;
       const before = known?.pending;
       return before && !before.discarded_by && (!item.pending || item.pending.discarded_by);
     });

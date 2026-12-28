@@ -1,11 +1,12 @@
 """Things nheww does on its own clock: forgetting threads nobody came back to, trying the queue
 again while the model has no credits, listening again to an audio that could not be transcribed,
-erasing what was excluded 30 days ago, reminding of questions nobody answered, and reading what is
+erasing what was excluded 30 days ago, putting in the conversa what is expected on its day
+(confirming.py), reminding of questions nobody answered and of what is due, and reading what is
 left of the model's credits (credits.py). The nightly backup has a clock of its own (nightly.py).
 
 The loop sleeps until the next moment something is due instead of polling. It looks at the
 database only when a thread starts waiting, when a waiting time ends, while the queue is held,
-when an exclusion becomes final, at 10:00 for the reminders, or when the credits are to be read.
+when an exclusion becomes final, when the day of a previsto begins, at 10:00 for the reminders, or when the credits are to be read.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from . import exclusion
+from . import confirming, exclusion
 from .config import Settings
 from .credits import Credits
 from .engine import STOPPED_AFTER, Engine
@@ -49,6 +50,8 @@ class Scheduler:
         self._sweep_at: datetime | None = None  # None = look now
         self._erase_at: datetime | None = None  # None = look now
         self._again_at: datetime | None = None  # None = look now
+        self._due_at: datetime | None = None  # None = look now
+        store.on_fixos = self._fixos_changed
         self._retry_at: datetime | None = None  # next attempt at a held queue
         self._tick_began: float | None = None  # on the engine's clock; None = asleep
         self._wakes_by = float("inf")
@@ -65,6 +68,10 @@ class Scheduler:
     def erase(self) -> None:
         """A message was deleted: its files are to go from the disk now."""
         self._erase_at = None
+        self._wake.set()
+
+    def _fixos_changed(self) -> None:
+        self._due_at = None
         self._wake.set()
 
     async def run(self) -> None:
@@ -105,7 +112,9 @@ class Scheduler:
             self._sweep_at = await self._sweep(now)
         if self._erase_at is None or now >= self._erase_at:
             self._erase_at = await self._erase(now)
-        due = [self._sweep_at, self._erase_at, self._again_at]
+        if self._due_at is None or now >= self._due_at:
+            self._due_at = self._show_due(now)
+        due = [self._sweep_at, self._erase_at, self._again_at, self._due_at]
         if self.notifications is not None:
             due.append(self._remind(self.notifications, now))
 
@@ -115,6 +124,18 @@ class Scheduler:
         if self.credits is not None:
             due.append(await self.credits.look(now))
         return max(MIN_DELAY, (min(due) - now).total_seconds())
+
+    def _show_due(self, now: datetime) -> datetime:
+        """Put the previstos of today in the conversa, and the ones of the days nheww was off;
+        return when the next day of one begins."""
+        try:
+            day = confirming.show_due(self.store)
+        except Exception:
+            log.exception("could not show what is expected today; trying again in an hour")
+            return now + timedelta(hours=1)
+        if day is None:
+            return now + timedelta(days=30)
+        return datetime(day.year, day.month, day.day, tzinfo=self.settings.tz)
 
     def _remind(self, notifications: Notifications, now: datetime) -> datetime:
         try:

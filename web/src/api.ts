@@ -6,19 +6,26 @@ import type {
   Categories,
   CategoryGiven,
   Choices,
+  Confirmed,
   Delete,
   Devices,
   Discard,
+  Dismissed,
   Doing,
+  Ending,
   EntryCorrection,
   EntryDetail,
+  FixoGiven,
+  Fixos,
   Item,
   LogIn,
   Merging,
+  NewFixo,
   NewMessage,
   NewPassword,
   Newer,
   News,
+  OfferTaken,
   OnScreen,
   Opening,
   Outdated,
@@ -30,8 +37,8 @@ import type {
   PushKey,
   Reach,
   React,
-  Tap,
   Seen,
+  Tap,
   Unfit,
   Uploaded,
 } from "./api-types";
@@ -213,6 +220,23 @@ export const mergeCategory = (id: number, sent: Merging) =>
   read<Categories>(ask("POST", `/api/categories/${id}/merge`, sent, soon()));
 export const removeCategory = (id: number) =>
   read<Categories>(ask("DELETE", `/api/categories/${id}`, undefined, soon()));
+
+/** What the casa pays or receives every month. Whatever is done to one is answered with the list. */
+export const fixos = () => read<Fixos>(ask("GET", "/api/fixos", undefined, soon()));
+export const addFixo = (sent: NewFixo) => read<Fixos>(ask("POST", "/api/fixos", sent, soon()));
+export const changeFixo = (id: number, sent: FixoGiven) =>
+  read<Fixos>(ask("PATCH", `/api/fixos/${id}`, sent, soon()));
+export const endFixo = (id: number, month: string) =>
+  read<Fixos>(ask("POST", `/api/fixos/${id}/end`, { month } satisfies Ending, soon()));
+/** The button that nheww put in the conversa, or the one that leaves things as they are. */
+export const takeOffer = (sent: OfferTaken) => ask("POST", "/api/fixos/offer", sent, soon());
+export const confirmPrevisto = (sent: Confirmed) =>
+  ask("POST", "/api/previstos/confirm", sent, soon());
+export const dismissPrevisto = (sent: Dismissed) =>
+  ask("POST", "/api/previstos/dismiss", sent, soon());
+/** It was dismissed by mistake. */
+export const expectPrevisto = (sent: Dismissed) =>
+  ask("POST", "/api/previstos/expect", sent, soon());
 
 /** How the lançamento is, when somebody changed it meanwhile and so nothing was done to it. */
 export const now = (problem: unknown) =>

@@ -149,7 +149,7 @@ def _erase_parcela(store: Store, number: int, entry: Row, stays: int) -> None:
         ERASED,
     ):
         store.items_changed([row["id"]])
-    for table in ("messages", "questions", "pending_entries"):
+    for table in ("messages", "questions", "pending_entries", "previstos"):
         db.run(f"UPDATE {table} SET transaction_id = ?2 WHERE transaction_id = ?1", number, stays)
     _erase_lines(store, number)
     _erase_from_lists(store, number)
@@ -163,7 +163,8 @@ def _erase_parcela(store: Store, number: int, entry: Row, stays: int) -> None:
 def _erase_unused(store: Store, entry: Row) -> None:
     store.db.run(
         "DELETE FROM counterparties WHERE id = ?1 AND NOT EXISTS"
-        " (SELECT 1 FROM transactions WHERE counterparty_id = ?1)",
+        " (SELECT 1 FROM transactions WHERE counterparty_id = ?1) AND NOT EXISTS"
+        " (SELECT 1 FROM fixo_terms WHERE counterparty_id = ?1)",
         entry["counterparty_id"],
     )
     if entry["attachment_id"] is not None:
@@ -279,7 +280,9 @@ def _erase_from_log(store: Store, number: int, excluded_at: datetime) -> None:
     db.run(
         "UPDATE audit_log SET args = '{}', result = NULL"
         " WHERE json_extract(args, '$.transaction_id') = ?1 OR json_extract(args, '$.entry') = ?1"
-        " OR (tool = 'record_transaction' AND (result LIKE ?2 OR result LIKE ?3))",
+        " OR (tool = 'record_transaction' AND (result LIKE ?2 OR result LIKE ?3 OR (ok = 0"
+        # Refused before it was recorded, until somebody said whether it is a previsto (tools.PERHAPS).
+        " AND thread_id = (SELECT thread_id FROM transactions WHERE id = ?1))))",
         number,
         f'%"id": {number},%',  # recorded, or refused for being the same as this one
         f'{{"ok": true, "entry": {number},%',

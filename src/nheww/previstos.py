@@ -1,0 +1,286 @@
+"""What the casa expects: the previstos that its fixos give, month by month.
+
+A fixo gives one previsto in each month from its first to its last. This module only reads, and works
+them out for any month, past or to come, without a row for each: `of_month` is what a month expects,
+with what became of each, and `waiting` everything that is not settled up to a day. None of it is in
+any total of what was spent, received or committed (money.py): it has not happened.
+
+What is done to one is in confirming.py, and to a fixo in fixos.py.
+
+- The day is the one that was said. A month without it has the previsto on its last day, as the
+  parcelas do.
+- The amount of one that varies is what the last one that was paid came to, as an estimate; before any
+  was paid since the fixo was made or last changed, it is the amount that was said.
+- One is late from the day after its own, for as long as nobody says what became of it: also once the
+  month is over, and once the fixo ended after that month.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Any, Literal
+
+from .db import Database
+from .parcelas import day_of
+from .text import fmt_cents
+
+Status = Literal["waiting", "confirmed", "dismissed"]
+
+
+MONTHS = (
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+)  # fmt: skip
+
+
+def month_of(day: date) -> str:
+    return f"{day:%Y-%m}"
+
+
+def months_after(month: str, count: int) -> str:
+    return month_of(day_of(month, 1, count + 1))
+
+
+@dataclass(frozen=True)
+class Terms:
+    """What a fixo is from a month on."""
+
+    month: str
+    name: str
+    counterparty: str
+    category: str | None
+    category_id: int | None
+    day: int
+    cents: int
+    varies: bool
+
+
+@dataclass(frozen=True)
+class Fixo:
+    id: int
+    kind: Literal["expense", "income"]
+    first: str
+    last: str | None
+    terms: tuple[Terms, ...]  # the first month first
+
+    def in_month(self, month: str) -> Terms:
+        """The first terms stand for the months before them too."""
+        return next((one for one in reversed(self.terms) if one.month <= month), self.terms[0])
+
+    def gives(self, month: str) -> bool:
+        return self.first <= month and (self.last is None or month <= self.last)
+
+
+@dataclass(frozen=True)
+class Previsto:
+    fixo: int
+    month: str
+    kind: Literal["expense", "income"]
+    name: str
+    counterparty: str
+    category: str | None
+    category_id: int | None
+    day: date
+    cents: int  # what it came to, once it is confirmed
+    estimate: bool  # nobody knows the amount before it is paid
+    status: Status
+    by: str | None  # who settled it
+    by_id: int | None
+    transaction_id: int | None  # its lançamento, while that counts
+    place: int | None  # of the line where it waits in the conversa
+    shown: bool
+    notified: bool
+
+    @property
+    def key(self) -> tuple[int, str]:
+        return self.fixo, self.month
+
+    def late(self, today: date) -> bool:
+        return self.status == "waiting" and self.day < today
+
+
+def fixos(db: Database, which: int | None = None) -> list[Fixo]:
+    """All of them, the ones that ended too, by the day of the month."""
+    terms: dict[int, list[Terms]] = {}
+    for row in db.rows(
+        "SELECT t.*, p.name AS counterparty, c.name AS category FROM fixo_terms t"
+        " JOIN counterparties p ON p.id = t.counterparty_id"
+        " LEFT JOIN categories c ON c.id = t.category_id"
+        " WHERE ?1 IS NULL OR t.fixo_id = ?1 ORDER BY t.month",
+        which,
+    ):
+        terms.setdefault(row["fixo_id"], []).append(
+            Terms(
+                row["month"],
+                row["name"],
+                row["counterparty"],
+                row["category"],
+                row["category_id"],
+                row["day"],
+                row["amount_cents"],
+                bool(row["varies"]),
+            )
+        )
+    found = [
+        Fixo(row["id"], row["kind"], row["first"], row["last"], tuple(terms[row["id"]]))
+        for row in db.rows("SELECT * FROM fixos WHERE ?1 IS NULL OR id = ?1", which)
+        if row["id"] in terms  # not while it is being created
+    ]
+    return sorted(found, key=lambda one: (one.terms[-1].day, one.id))
+
+
+def of_month(db: Database, month: str, which: int | None = None) -> list[Previsto]:
+    """What a month expects or expected, by day."""
+    return _worked_out(db, fixos(db, which), lambda _: (month,))
+
+
+def one(db: Database, fixo: int, month: str) -> Previsto | None:
+    return next(iter(of_month(db, month, fixo)), None)
+
+
+def waiting(db: Database, until: date) -> list[Previsto]:
+    """What is not settled, of every month so far and up to a day, by day."""
+    end = month_of(until)
+
+    def months(fixo: Fixo) -> Iterable[str]:
+        month, last = fixo.first, min(end, fixo.last or end)
+        while month <= last:
+            yield month
+            month = months_after(month, 1)
+
+    found = _worked_out(db, fixos(db), months)
+    return [one for one in found if one.status == "waiting" and one.day <= until]
+
+
+def of_transactions(db: Database, numbers: Iterable[int]) -> list[Previsto]:
+    """The previstos that these lançamentos settled."""
+    wanted = set(numbers)
+    rows = db.rows("SELECT fixo_id, month, transaction_id FROM previstos ORDER BY month, fixo_id")
+    keys = [(row["fixo_id"], row["month"]) for row in rows if row["transaction_id"] in wanted]
+    return [found for key in keys if (found := one(db, *key))]
+
+
+def _worked_out(db: Database, of: list[Fixo], months: Any) -> list[Previsto]:
+    rows = {
+        (row["fixo_id"], row["month"]): row
+        for row in db.rows(
+            "SELECT p.*, u.name AS person, t.amount_cents, t.status FROM previstos p"
+            " LEFT JOIN users u ON u.id = p.settled_by"
+            " LEFT JOIN transactions t ON t.id = p.transaction_id ORDER BY p.month"
+        )
+    }
+    paid: dict[int, list[tuple[str, int]]] = {}
+    for (fixo_id, month), row in rows.items():
+        if row["status"] == "confirmed":
+            paid.setdefault(fixo_id, []).append((month, row["amount_cents"]))
+    found = []
+    for fixo in of:
+        for month in months(fixo):
+            row = rows.get((fixo.id, month))
+            counts = row is not None and row["status"] == "confirmed"
+            # What was settled stays so, also when the fixo was ended from that month on.
+            if not fixo.gives(month) and not counts:
+                continue
+            terms = fixo.in_month(month)
+            cents = terms.cents
+            if terms.varies:
+                before = [c for m, c in paid.get(fixo.id, ()) if terms.month <= m < month]
+                cents = before[-1] if before else cents
+            status: Status = "waiting"
+            if counts:
+                status, cents = "confirmed", row["amount_cents"]
+            elif row is not None and row["dismissed"]:
+                status = "dismissed"
+            settled = row is not None and status != "waiting"
+            found.append(
+                Previsto(
+                    fixo=fixo.id,
+                    month=month,
+                    kind=fixo.kind,
+                    name=terms.name,
+                    counterparty=terms.counterparty,
+                    category=terms.category,
+                    category_id=terms.category_id,
+                    day=day_of(month, terms.day, 1),
+                    cents=cents,
+                    estimate=terms.varies and status != "confirmed",
+                    status=status,
+                    by=row["person"] if settled else None,
+                    by_id=row["settled_by"] if settled else None,
+                    transaction_id=row["transaction_id"] if counts else None,
+                    place=row["message_id"] if row is not None else None,
+                    shown=row is not None and bool(row["shown"]),
+                    notified=row is not None and bool(row["notified"]),
+                )
+            )
+    return sorted(found, key=lambda one: (one.day, one.fixo))
+
+
+def amount_said(one: Previsto) -> str:
+    return f"{'cerca de ' if one.estimate else ''}R$ {fmt_cents(one.cents)}"
+
+
+def sentence(one: Previsto) -> str:
+    """What its line says, wherever only text can be: "Aluguel, R$ 2.400,00, previsto para 05/12"."""
+    if one.status == "dismissed":
+        return f"{one.name}, previsto para {one.day:%d/%m}: não teve em {MONTHS[one.day.month - 1]}"
+    return f"{one.name}, {amount_said(one)}, previsto para {one.day:%d/%m}"
+
+
+@dataclass(frozen=True)
+class Told:
+    """A fixo as the model is told of it."""
+
+    fixo: Fixo
+    month: str  # this one
+    terms: Terms  # as it is this month, or in its first
+    waiting: tuple[tuple[Previsto, bool], ...]  # and is it late?
+
+
+SOON = timedelta(days=15)
+
+
+def told(db: Database, today: date) -> list[Told]:
+    """The fixos that go on, or that still expect something, with what waits up to two weeks from
+    now."""
+    month, expected = month_of(today), waiting(db, today + SOON)
+    found = []
+    for fixo in fixos(db):
+        mine = tuple((one, one.late(today)) for one in expected if one.fixo == fixo.id)
+        if mine or fixo.last is None or fixo.last >= max(month, fixo.first):
+            found.append(Told(fixo, month, fixo.in_month(max(month, fixo.first)), mine))
+    return found
+
+
+# --- a fixo in words ------------------------------------------------------------------------------
+
+
+def month_said(month: str) -> str:
+    return f"{MONTHS[int(month[5:]) - 1]} de {month[:4]}"
+
+
+def fixo_said(kind: str, terms: Terms, month: str) -> str:
+    """ "R$ 2.400,00 todo dia 5 para Imobiliária Sol, em Casa, a partir de janeiro de 2027"."""
+    about = "cerca de " if terms.varies else ""
+    party = f"{'de' if kind == 'income' else 'para'} {terms.counterparty}"
+    where = f", em {terms.category}" if terms.category else ""
+    return (
+        f"{about}R$ {fmt_cents(terms.cents)} todo dia {terms.day} {party}{where},"
+        f" a partir de {month_said(month)}"
+    )
+
+
+OFFERED = {
+    "create": "Criar o fixo {name}? {said}.",
+    "change": "Mudar o fixo {name}? Fica assim: {said}.",
+    "end": "Encerrar o fixo {name}? Não conto mais com ele a partir de {month}.",
+}
+
+
+def offer_said(what: str, kind: str, terms: Terms, month: str) -> str:
+    said = fixo_said(kind, terms, month)
+    if what == "create":
+        said = said[0].upper() + said[1:]
+    return OFFERED[what].format(name=terms.name, said=said, month=month_said(month))

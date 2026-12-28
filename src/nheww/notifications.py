@@ -13,7 +13,10 @@ A person is told what the others did and nothing they did themselves:
 - that a message was deleted, without a sound, in the place of the notification that had its words,
   and only where that one may still be on the screen;
 - once, on the next morning, a question that still holds up a lançamento. That one is for everyone,
-  because anyone may answer.
+  because anyone may answer;
+- once, on the morning before, an expense that is expected (previstos.py) and that nobody confirmed. A
+  nheww that was off that morning tells it on the day itself, and not later: the conversa and the
+  Painel show what is late. That one is for everyone too.
 
 That the model's credits are running low or ran out is told to everyone too (credits.py). Of nheww's
 own words nothing else notifies: its answers, questions and notices follow from what a
@@ -27,7 +30,7 @@ happens. It reads the database after the fact, where what people were not told o
 between loses the notification; none is ever sent twice. What was not marked yet is told after the
 next start.
 
-**Another kind of notification** (credits.py; later cotas, previstos) calls `send` with a
+**Another kind of notification** (credits.py; later cotas) calls `send` with a
 `Notice`: it returns at once and never raises. Whoever calls it marks, before, in the database and
 outside any open transaction, that it was told, if telling it again after a restart would be wrong.
 
@@ -45,8 +48,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
+from .confirming import take_due
 from .identity import DEVICE_DAYS
 from .models import Device
+from .previstos import Previsto, amount_said
 from .push import ServerKey, Unreachable, check, encrypt, new_key, reader
 from .showing import Showing
 from .store import Store
@@ -445,8 +450,9 @@ class Notifications:
     # --- the morning after -----------------------------------------------------------------------
 
     def remind(self, now: datetime) -> datetime:
-        """Remind everyone, once, of the questions of the days before that nobody answered (the
-        scheduler calls this). `now` is on the casa's clock. -> when to look again.
+        """Remind everyone, once, of the questions of the days before that nobody answered, and of
+        the expenses that are due (the scheduler calls this). `now` is on the casa's clock. -> when
+        to look again.
 
         A nheww that was not running at that hour does it when it starts, if that is not at night."""
         today = now.replace(hour=REMIND_AT, minute=0, second=0, microsecond=0)
@@ -464,6 +470,9 @@ class Notifications:
                     self._db.run("UPDATE questions SET reminded = 1 WHERE id = ?1", question["id"])
             if waiting:
                 self.send(_reminder(waiting, now))
+            due = take_due(self._store, now.date())
+            for day in sorted({one.day for one in due}):
+                self.send(_due([one for one in due if one.day == day], now))
         return today + timedelta(days=1)
 
 
@@ -474,6 +483,18 @@ def _tag_of(place: int) -> str:
 def _named(entry: Mapping[str, Any]) -> str:
     sign = "+" if entry["kind"] == "income" else ""  # as on its line
     return f"{shortened(entry['counterparty'], 60)}, {sign}{amount_shown(entry)}"
+
+
+def _due(expected: Sequence[Previsto], now: datetime) -> Notice:
+    """Of one day, which is today or tomorrow."""
+    first = expected[0]
+    when = "hoje" if first.day == now.date() else "amanhã"
+    if len(expected) == 1:
+        body = f"{first.name} vence {when}: {amount_said(first)}."
+    else:
+        each = "; ".join(f"{one.name}, {amount_said(one)}" for one in expected)
+        body = shortened(f"Vencem {when}: {each}.", LONGEST)
+    return Notice("nheww", body, now, first.place, f"previstos-{first.day}")
 
 
 def _reminder(waiting: Sequence[Mapping[str, Any]], now: datetime) -> Notice:
