@@ -245,7 +245,8 @@ nheww:  ✅ Lançamento #2 excluído: Salário de dezembro (Empresa X) — R$ 3.
 ```
 
 A deleted entry is hidden from reports, not erased: "restaura o #2" brings it back, and that
-needs no key.
+needs no key. A deleted entry cannot be corrected: nheww changes nothing, says that it is
+deleted and offers to restore it first.
 
 **When the DeepSeek credits run out**, nheww tells every user, once, and stops answering.
 Messages sent meanwhile are kept in a queue, in order, and each is acknowledged. Every minute
@@ -512,8 +513,8 @@ src/nheww/
   agent.py       the model loop          llm.py      DeepSeek client
   tools.py       what the model may do   prompts.py  what the model is told (in English)
   store.py       all SQL                 db.py       SQLite: types, upgrades, the
-                                                     read-only guard for the model's queries,
-                                                     backups
+                                                     model's queries (the ledger, read-only,
+                                                     and nothing else), backups
   charts.py      report charts           scheduler.py  expiry, credit retries, reports, backup
   console.py     the terminal chat       migrations/   the database schema, step by step
 tests/           unit tests, database tests, a fake Telegram and a fake DeepSeek

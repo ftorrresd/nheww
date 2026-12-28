@@ -145,19 +145,28 @@ def _bind(sql: str, args: tuple[Any, ...]) -> tuple[str, tuple[Any, ...]]:
     return (text, tuple(args[i] for i in order)) if order else (sql, args)
 
 
-# What a model-written query may make SQLite do: read tables and views, call functions, select,
-# recurse in a WITH. Anything else (write, create, attach a file, change a setting) is refused
-# by SQLite before the statement runs.
-_READ_ONLY_ACTIONS = {
+# What a model-written query may make SQLite do: read the ledger, call functions, select, recurse
+# in a WITH. Anything else (read the catalogue, write, create, attach a file, change a setting)
+# is refused by SQLite before the statement runs.
+_QUERY_ACTIONS = {
     sqlite3.SQLITE_SELECT,
-    sqlite3.SQLITE_READ,
     sqlite3.SQLITE_FUNCTION,
     getattr(sqlite3, "SQLITE_RECURSIVE", 33),
 }
 
 
-def _reads_only(action: int, *_: Any) -> int:
-    return sqlite3.SQLITE_OK if action in _READ_ONLY_ACTIONS else sqlite3.SQLITE_DENY
+def _ledger_only(action: int, table: str | None, column: str | None, *_: Any) -> int:
+    """The authorizer of the model's queries, on a connection that holds only the ledger."""
+    if action == sqlite3.SQLITE_READ:
+        # A table read without naming a column, as in count(*), comes with an empty column and
+        # the name as the query wrote it, which may be that of a WITH. No other table is there
+        # to be counted, only what SQLite itself provides.
+        allowed = table == "ledger" or (
+            not column and not (table or "").lower().startswith(("sqlite_", "pragma_"))
+        )
+    else:
+        allowed = action in _QUERY_ACTIONS
+    return sqlite3.SQLITE_OK if allowed else sqlite3.SQLITE_DENY
 
 
 def _task() -> asyncio.Task | None:
@@ -399,10 +408,12 @@ class Database:
         """Run one model-written SELECT and return at most `limit` rows.
 
         SQLite enforces the safety, not string inspection:
-        - the query runs on a connection of its own that opened the file read-only, with
-          query_only on;
-        - an authorizer lets it read and call functions, and refuses anything else (writing,
-          ATTACH, PRAGMA) before the statement runs;
+        - the query runs on a database of its own, in memory, that holds a copy of the ledger
+          view and nothing else: messages, logins, files and deleted entries are not there to be
+          found, whatever the query says. The household's file is opened read-only for the copy
+          and detached before the query runs. Copying 30,000 entries takes about 20 ms;
+        - an authorizer lets it read the ledger and call functions, and refuses anything else
+          (the catalogue, writing, ATTACH, PRAGMA) before the statement runs;
         - the driver refuses more than one statement per call;
         - a progress handler stops it after `timeout_ms`; at most `limit` rows are read.
         It runs in a thread, so a slow query does not stop the bot.
@@ -416,14 +427,18 @@ class Database:
         return await asyncio.to_thread(self._read_only, statement, limit, timeout_ms)
 
     def _read_only(self, statement: str, limit: int, timeout_ms: int) -> dict:
-        conn = sqlite3.connect(f"file:{quote(str(self.path.resolve()))}?mode=ro", uri=True)
+        household = f"file:{quote(str(self.path.resolve()))}?mode=ro"
+        conn = sqlite3.connect(":memory:", uri=True)
         try:
-            conn.execute("PRAGMA query_only = ON")
             conn.create_function("today", 0, lambda: datetime.now(self.tz).date().isoformat())
-            conn.set_authorizer(_reads_only)
             deadline = time.monotonic() + timeout_ms / 1000
             conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
             try:
+                conn.execute("ATTACH DATABASE ? AS household", (household,))
+                conn.execute("CREATE TABLE ledger AS SELECT * FROM household.ledger")
+                conn.execute("DETACH DATABASE household")
+                conn.execute("PRAGMA query_only = ON")
+                conn.set_authorizer(_ledger_only)
                 cursor = conn.execute(statement)
                 columns = [d[0] for d in cursor.description or ()]
                 records = cursor.fetchmany(limit + 1)

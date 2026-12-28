@@ -13,6 +13,7 @@ from nheww.db import (
     backup_now,
     utc_text,
 )
+from nheww.prompts import LEDGER_SCHEMA
 
 
 async def test_a_new_database_has_the_schema_the_program_needs(db):
@@ -296,6 +297,103 @@ async def test_report_query_cannot_change_anything(db, store, sql):
         await db.query_readonly(sql)
     assert await db.fetchval("SELECT count(*) FROM transactions") == 3
     assert await db.fetchval("SELECT count(*) FROM notes") == 0
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # What people wrote, their logins, files, the audit log, and everything else.
+        "SELECT text FROM messages",
+        "SELECT count(*) FROM messages",
+        "SELECT name, telegram_id, failed_keys FROM users",
+        "SELECT payload FROM inbox",
+        "SELECT file_id, extracted FROM attachments",
+        "SELECT args, result FROM audit_log",
+        "SELECT text FROM notes",
+        "SELECT operations FROM authorizations",
+        "SELECT user_version FROM pragma_user_version",
+        # The tables behind the ledger: they hold the excluded entries too.
+        "SELECT description FROM transactions WHERE status = 'void'",
+        "SELECT count(*) FROM transactions",
+        "SELECT name FROM counterparties",
+        # The ways around: a subquery, a join, a WITH that borrows the ledger's name.
+        "SELECT (SELECT max(text) FROM messages) FROM ledger",
+        "SELECT id FROM ledger WHERE EXISTS (SELECT 1 FROM users WHERE telegram_id = 111)",
+        "SELECT m.text FROM ledger l JOIN messages m ON m.id = l.id",
+        "SELECT id FROM ledger UNION ALL SELECT text FROM messages",
+        "WITH ledger AS (SELECT text FROM messages) SELECT * FROM ledger",
+        "WITH ledger AS (SELECT * FROM transactions) SELECT * FROM ledger",
+        "WITH ledger AS (SELECT 1) SELECT m.text FROM ledger, main.messages m",
+        "WITH messages AS (SELECT * FROM main.messages) SELECT count(*) FROM messages",
+        "SELECT text FROM household.messages",
+        # The catalogue, by each of its names, counted or read, and the pragma functions.
+        "SELECT sql FROM sqlite_master",
+        "SELECT sql FROM sqlite_schema",
+        "SELECT count(*) FROM sqlite_master",
+        'SELECT count(*) FROM "SQLite_Schema"',
+        "SELECT count(*) FROM ledger, sqlite_schema",
+        "SELECT name FROM sqlite_temp_master",
+        "SELECT count(*) FROM sqlite_temp_schema",
+        "SELECT * FROM sqlite_sequence",
+        "WITH ledger AS (SELECT sql FROM sqlite_master) SELECT * FROM ledger",
+        "SELECT name FROM pragma_table_list",
+        "SELECT count(*) FROM pragma_table_list",
+        "SELECT file FROM pragma_database_list",
+        "SELECT count(*) FROM pragma_table_info('ledger')",
+        "SELECT name FROM dbstat",
+    ],
+)
+async def test_report_query_reaches_the_ledger_and_nothing_else(db, store, sql):
+    await _seed(store)
+    with pytest.raises(QueryRejected):
+        await db.query_readonly(sql)
+
+
+@pytest.mark.parametrize(
+    ("sql", "rows"),
+    [
+        ("SELECT count(*) FROM ledger", [[3]]),
+        ("SELECT count(*), round(sum(amount), 2) FROM ledger WHERE kind = 'expense'", [[3, 65.0]]),
+        ("SELECT category, sum(amount) FROM ledger GROUP BY category ORDER BY 2", [["Casa", 5.0], ["Mercado", 60.0]]),
+        ("SELECT counterparty, count(*) FROM ledger GROUP BY 1 ORDER BY 1", [["Ronalda", 1], ["Sabor Mineiro", 2]]),
+        ("SELECT person, sum(amount) FROM ledger GROUP BY person ORDER BY person", [["Ana", 15.0], ["Bruno", 50.0]]),
+        (
+            "SELECT strftime('%Y-%m', occurred_on) AS month, sum(amount) FILTER (WHERE kind = 'expense')"
+            " FROM ledger GROUP BY 1 ORDER BY 1",
+            [["2026-10", 10.0], ["2026-11", 55.0]],
+        ),
+        ("WITH m AS (SELECT amount FROM ledger) SELECT count(*) FROM m", [[3]]),
+        (
+            "WITH m AS (SELECT person, sum(amount) AS total FROM ledger GROUP BY 1)"
+            " SELECT person FROM m WHERE total = (SELECT max(total) FROM m)",
+            [["Bruno"]],
+        ),
+        # A WITH that reads no table: SQLite reports counting it as reading a table of its name.
+        ("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 5) SELECT count(*) FROM n", [[5]]),
+        ("SELECT a.id FROM ledger a JOIN ledger b ON b.id = a.id AND b.amount > 20", [[2]]),
+    ],
+)
+async def test_report_query_can_do_what_the_model_is_taught(db, store, ana, bruno, sql, rows):
+    for person, amount, month, category, counterparty in [
+        (ana, "10.00", 10, "Mercado", "Sabor Mineiro"),
+        (bruno, "50.00", 11, "Mercado", "Sabor Mineiro"),
+        (ana, "5.00", 11, "Casa", "Ronalda"),
+    ]:
+        category_id, _, _ = await store.resolve_category(category, None)
+        await store.insert_transaction(
+            kind="expense", amount=Decimal(amount), currency="BRL", user_id=person.id,
+            occurred_at=dt.datetime(2026, month, 3, 12, 0, tzinfo=store.tz), description="Compra",
+            method="pix", category_id=category_id, counterparty=counterparty,
+        )
+    assert (await db.query_readonly(sql))["rows"] == rows
+
+
+async def test_the_example_queries_in_the_models_instructions_run(db, store):
+    await _seed(store)
+    examples = LEDGER_SCHEMA.split("Examples:")[1].split(";")[:-1]
+    assert len(examples) == 2
+    for sql in examples:
+        await db.query_readonly(sql)
 
 
 async def test_report_query_is_stopped_when_it_runs_too_long_and_does_not_stop_the_bot(db):
