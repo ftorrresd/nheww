@@ -280,7 +280,7 @@ function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: Bub
       <div class="bubble">
         {first && <strong class={mine ? "hidden" : name === "nheww" ? "nheww" : ""}>{name}</strong>}
         {quote && (
-          <button type="button" class="quote" onClick={() => onQuote(quote.place)}>
+          <button type="button" class={`quote${quote.entry ? " is-entry" : ""}`} onClick={() => onQuote(quote.place)}>
             <span class="hidden">Em resposta a </span>
             <b>{quote.name}</b> <span class="said">{quote.text}</span>
           </button>

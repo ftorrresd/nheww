@@ -16,6 +16,8 @@ const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle:
 interface PainelPageProps {
   panel: Panel;
   wide: boolean;
+  quiet?: boolean; // it opens again where it was, and leaves the focus where that is
+  onClose?: () => void; // on a wide screen
   onEdit: (what: Editable) => void; // of a lançamento
   onCota: (which: number | "new") => void;
   onAdd: () => void; // one more
@@ -24,7 +26,7 @@ interface PainelPageProps {
 /** The Painel, the lançamentos behind one of its figures, or the list of categorias
  * or of fixos: the page of one address. On a computer
  * (`wide`) it is beside the conversa, which keeps the focus and the title of the page. */
-export function PainelPage({ panel, wide, onEdit, onCota, onAdd }: PainelPageProps) {
+export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota, onAdd }: PainelPageProps) {
   useFigures(panel);
   const { of: here } = panel;
   const page = useRef<HTMLDivElement>(null);
@@ -47,6 +49,7 @@ export function PainelPage({ panel, wide, onEdit, onCota, onAdd }: PainelPagePro
     if (!wide) document.title = "Painel · nheww";
     const of = !listing && panel.opened;
     if (of) panel.opened = null;
+    if (quiet) return;
     const figure = of && page.current!.querySelector<HTMLElement>(`[data-of="${of}"]`);
     if (figure) figure.focus({ preventScroll: true });
     else if (!wide || listing) page.current!.querySelector("h1")?.focus({ preventScroll: true });
@@ -74,6 +77,13 @@ export function PainelPage({ panel, wide, onEdit, onCota, onAdd }: PainelPagePro
         if (page.current) panel.scrolls.set(here, page.current.scrollTop);
       }}
     >
+      {onClose && (
+        <button type="button" class="close" aria-label="Fechar o Painel" title="Fechar o Painel" onClick={onClose}>
+          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
+            <path d="M4 4l12 12M16 4L4 16" />
+          </svg>
+        </button>
+      )}
       {(listing || !wide) && (
         <a class="back" href={back} onClick={(event) => backTo(event, back)}>
           <svg aria-hidden="true" viewBox="0 0 18 18" width="18" height="18">

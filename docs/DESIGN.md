@@ -583,6 +583,15 @@ many were seen; opening a list is a step, and "back" returns to the figure that 
 1000 pixels on, the Painel is beside the conversa; below that it covers it. The conversa stays as it
 was, out of reach, and what arrives meanwhile counts as unread.
 
+**Closing it.** On a wide screen the Painel is there until somebody closes it, with its own button or with the line of
+the month, which opens it again; the arrow on that line points where the Painel goes. The device keeps the choice for the person who is
+logged in, with the address it was closed at (`painelClosed` in `kept.ts`), so it opens at the same period and
+list, and without a reload in between at the same height. An address of the Painel always shows it: a link opens
+a closed one, and closing takes the address back to the conversa's, which is what a window made narrow then shows. A
+narrow screen neither uses nor changes the choice. Closing gives the focus to the line of the month, and opening leaves it there.
+`Casa` in `app.tsx` decides what is beside the conversa: something else that needs the place for a while is shown
+instead of `PainelPage` and leaves `closed` alone.
+
 **The charts** are plain HTML. Columns are filled for months that began and outlined for those to
 come, so the difference is not one of colour, and the month shown has its name in bold. Each column is a
 button whose name says month and amount; the arrow keys go along them, and the Tab key stops once.
@@ -654,6 +663,15 @@ wait, and audio, go with their message in `Waiting`. The installed app asks the 
 - With messages not sent, "Sair" says how many would be lost, and asks. Logging out needs a
   connection: without one the device would stay valid on the server.
 - It is as protected as the phone is: the browser does not encrypt it on its own.
+
+**Light and dark** (`web/src/theme.ts`) follow the device until somebody presses the moon or the sun in the
+top bar. The choice is kept in localStorage: it belongs to the device and not to a login, stays after logging out, and can
+be read at once, which IndexedDB cannot. A small script of its own (`early.ts`), which the page asks for before the style
+sheet, writes it into the page (`data-theme`) before anything is drawn. It is a file because the content policy
+allows nothing inline, and no module because browsers do not wait for those; the service worker keeps it with the
+rest. The style sheet has each colour once and never asks the device, so there is one answer for the page, for what the browser draws
+(`color-scheme`) and for the system's bar (`theme-color`). "Aparência", under the person's name, says which is in
+use and goes back to following the device. An open picture and the camera are dark in both.
 
 **Installing.** Chromium tells the page when it can be installed, and the app offers it, once, above
 the messages. An iPhone tells nothing, so in Safari, and only there and while it is not installed, the
@@ -1341,6 +1359,16 @@ has no line of its own. The date is the day the entry happened (`occurred_on`), 
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
 message, which is the day the entry will get. The method is named as people name it, with
 the parcelas ("Crédito em 10x de R$ 300,00", or "Crédito, parcela 2 de 10" for one of them).
+
+**Its colour.** In the conversa a lançamento has a background no message has, the slate of the disc in nheww's
+mark (`--entry` in `style.css`): its line in every state, a quote of it, and the menu that opens on it. Green is
+one's own messages, white (dark grey in dark mode) those of the others, and yellow is a mark or a warning. Both a lighter and a
+darker slate were tried, and lilac: the lighter one had to be looked for, the mark's own dark disc was heavy
+with many lines in a row, and lilac belongs to nothing nheww has. It differs from the bubbles and from the conversa behind them in lightness as well as
+in hue, so it does not depend on telling red from green; `test_browser_colours.py` measures that for three
+kinds of eyes. The small print, links, buttons and rules on it have tones of their own (`--entry-quiet`
+and the others), because the usual ones are too faint there. Where the system takes the colours away (forced colours) the
+line has a border above and below. The lists of the Painel have no bubbles beside them, and no such colour.
 
 | Case | What is shown |
 |---|---|
