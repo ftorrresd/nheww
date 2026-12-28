@@ -33,6 +33,7 @@
   --entry-line: #8c9bb2;
   --entry-inner: #d7e0ec;
   --entry-edge: #0b6e4f;
+  --entry-name: #12406f;
   /* A month of the Painel that is not the one open */
   --column: #c5ccd3;
 }
@@ -64,6 +65,7 @@
     --entry-line: #6d83a3;
     --entry-inner: #34435a;
     --entry-edge: #35d49a;
+    --entry-name: #cfe3fc;
     --column: #4f5b68;
   }
 }
@@ -507,6 +509,7 @@ section button.main {
   --wall: var(--entry-inner);
   --field: var(--entry-inner);
   --edge: var(--entry-edge);
+  --name: var(--entry-name);
 }
 [data-sliding] :is(.bubble, .line) {
   transform: translateX(calc(var(--slid) * 1px));

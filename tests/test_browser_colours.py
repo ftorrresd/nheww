@@ -14,6 +14,7 @@ from nheww.conversa import StoredConversa
 from nheww.models import Inbound
 from tests.helpers import excluded
 from tests.pictures import receipt
+from tests.test_adding import added
 from tests.test_browser import (  # noqa: F401
     AXE,
     COMPUTER,
@@ -39,7 +40,7 @@ from tests.test_files import send
 
 pytestmark = pytest.mark.browser
 
-LINES = ["Sabor Mineiro", "Horizonte Azul", "Loja Azul", "Fogão Bom", "Loja Verde", "Luz", "Café Aurora"]
+LINES = ["Sabor Mineiro", "Horizonte Azul", "Loja Azul", "Fogão Bom", "Loja Verde", "Luz", "Café Aurora", "Padaria Sol"]
 
 
 @pytest.fixture
@@ -57,6 +58,7 @@ async def busy(casa, bruno):
     await recorded(casa, amount=3000, counterparty="Fogão Bom", category="Casa", method="credit_card", installments=10)
     gone = await recorded(casa, counterparty="Café Aurora", amount=8, category="Lanches")
     await excluded(casa.store, gone)
+    await added(bruno, counterparty="Padaria Sol", amount="12")  # by hand: the line says who
     await pending(casa)
     fixo(casa, POWER)
     casa.pass_time(days=4)
