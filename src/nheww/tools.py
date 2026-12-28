@@ -30,6 +30,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 from . import previstos
 from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
+from .cotas import Cotas
 from .db import QueryRejected
 from .documents import MAX_LINES
 from .models import (
@@ -349,9 +350,9 @@ def _period(value: Any) -> Any:
 
 class GetFigures(_Args):
     """What was spent, what came in and what is left in a period, with the spending by category, \
-by person and by payment method, and month by month when it has several whole months. The app shows \
-these same figures, so whatever is among them comes from here. Call it once for each period to \
-compare. Transfers and deleted entries are in none of them."""
+by person and by payment method, and month by month when it has several whole months. For one month, \
+`cotas` are the most the household means to spend on some categories. The app shows these same \
+figures, so whatever is among them comes from here. Call it once for each period to compare. Transfers and deleted entries are in none of them."""
 
     period: Annotated[Period, BeforeValidator(_period), WithJsonSchema({"type": "string"})] = Field(
         description='The month "2026-03", the year "2026", the week (Sunday to Saturday) with a '
@@ -826,7 +827,7 @@ class Toolbox:
         self.settings = settings
         self.run = run
         self.users = users
-        self.money = Money(store)
+        self.money, self.cotas = Money(store), Cotas(store)
         self.calls = 0
         self.refused = 0  # entries that were not recorded: the model was told what is wrong
 
@@ -1416,6 +1417,22 @@ class Toolbox:
             "spending_by_person": shares(figures.people),
             "spending_by_method": shares(figures.methods),
         }
+        if kept := self.cotas.of(period):
+            told["cotas"] = [
+                {
+                    "categories": list(one.terms.names),
+                    "limit": _reais(one.limit),
+                    "spent": _reais(one.spent),
+                    **(
+                        {"left": _reais(one.left)}
+                        if one.left >= 0
+                        else {"over_by": _reais(-one.left)}
+                    ),
+                }
+                for one in kept.cotas
+                if "category" not in only or only["category"] in one.terms.categories
+            ]
+            self.run.found = self.run.found or bool(told["cotas"])
         if state == "running":
             told["note"] = (
                 f"This period is not over: today is {today}. Compare it with the same days of "
@@ -1439,6 +1456,11 @@ class Toolbox:
                 f"{told.get('note', '')} A spending below zero means that shops gave back more in "
                 "refunds than was spent. Write every figure without a minus sign, in a table too, and say in words what it is: "
                 '"voltaram R$ 90,00 a mais do que se gastou".'
+            ).strip()
+        if state == "running" and told.get("cotas") == []:
+            told["note"] = (
+                f"{told.get('note', '')} There is no cota for this: asked what can still be spent, "
+                "say so, with what was spent."
             ).strip()
         whole = Period.month(period.first).first == period.first
         whole = whole and Period.month(period.last).last == period.last

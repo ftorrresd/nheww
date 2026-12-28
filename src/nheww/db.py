@@ -399,6 +399,9 @@ class Database:
             ("categories", "DELETE"),
             ("counterparties", "UPDATE"),
             ("users", "UPDATE OF name"),
+            ("cotas", "INSERT"),  # cotas.py writes here with every change to one
+            ("cotas", "UPDATE"),
+            ("cotas", "DELETE"),
             ("pending_entries", "INSERT"),  # in no figure: a list says that they wait
             ("pending_entries", "UPDATE"),
             ("pending_entries", "DELETE"),

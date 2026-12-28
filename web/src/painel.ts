@@ -1,8 +1,8 @@
 // The figures of the Painel as this device has them. The program works all of them out (money.py);
 // here they are asked for again when the live feed says that the ledger changed or the day did.
 // It lives as long as the conversa, so that both know the same, whichever is on the screen.
-import { behind, categories, entryDetail, fixos, painel, Refused, search } from "./api";
-import type { Behind, Categories, Entry, Fixos, Fresh, Painel } from "./api-types";
+import { behind, categories, cotas, entryDetail, fixos, painel, Refused, search } from "./api";
+import type { Behind, Categories, Cotas, Entry, Fixos, Fresh, Painel } from "./api-types";
 import type { Chat } from "./chat";
 import type { Kept } from "./kept";
 import { parts } from "./place";
@@ -101,6 +101,11 @@ export class Panel {
   readonly figures: Current<Painel>;
   readonly list: Current<Behind>;
   readonly categories: Current<Categories>;
+  /** For the form of one, while it is open. */
+  readonly cotas: Current<Cotas>;
+  /** The cota whose choices are open, and what was just done to one. They outlive the page. */
+  cota: number | null = null;
+  said = "";
   readonly fixos: Current<Fixos>;
   /** When what is shown was up to date, by this device's clock. */
   at = 0;
@@ -151,6 +156,7 @@ export class Panel {
       changed,
     );
     this.categories = new Current(chat, categories, changed);
+    this.cotas = new Current(chat, cotas, changed);
     this.fixos = new Current(chat, fixos, changed);
     this.place = kept.painelClosed ?? this.place; // it opens again where it was
     if (kept.painel) {
@@ -169,13 +175,14 @@ export class Panel {
     let { connected } = this.chat;
     const stop = this.chat.watch(() => {
       if (this.chat.connected && !connected) {
-        this.figures.problem = this.list.problem = null;
-        this.categories.problem = this.fixos.problem = null;
+        this.figures.problem = this.list.problem = this.categories.problem = null;
+        this.fixos.problem = this.cotas.problem = null;
       }
       connected = this.chat.connected;
       void this.figures.refresh();
       void this.list.refresh();
       void this.categories.refresh();
+      void this.cotas.refresh();
       void this.fixos.refresh();
     });
     this.go(this.place);
@@ -184,6 +191,7 @@ export class Panel {
       this.figures.stop();
       this.list.stop();
       this.categories.stop();
+      this.cotas.stop();
       this.fixos.stop();
     };
   }
@@ -193,6 +201,17 @@ export class Panel {
     return () => this.watchers.delete(watcher);
   }
 
+  openCota(which: number | null) {
+    this.cota = which;
+    for (const watcher of this.watchers) watcher();
+  }
+
+  /** What was done to a cota, for the person who did it. */
+  tellOfCota(said: string) {
+    this.said = said;
+    for (const watcher of this.watchers) watcher();
+  }
+
   /** Have what an address of the Painel shows. */
   go(place: string) {
     const { period, of, query } = parts(place);
@@ -200,7 +219,7 @@ export class Panel {
     // The full list is one page, whatever its filters.
     const here = all ? `#/painel//${ALL}` : of ? place : "";
     const other = here !== this.of || (all && place !== this.place);
-    if (other) this.told = "";
+    if (other) this.told = this.said = "";
     this.place = place;
     if (other) {
       this.held.clear();

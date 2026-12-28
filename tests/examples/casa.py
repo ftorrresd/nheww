@@ -16,6 +16,7 @@ from typing import Any
 from nheww import previstos
 from nheww.config import Settings
 from nheww.conversa import StoredConversa
+from nheww.cotas import Cotas
 from nheww.db import Database
 from nheww.engine import Engine
 from nheww.fixos import Given, create
@@ -100,6 +101,9 @@ class Casa:
         people = {person.name: (await let_in(self.store, person)).id for person in (ANA, BRUNO)}
         for entry in example.ledger:
             await self._insert(entry, people)
+        for cota in example.cotas:
+            of = [(await self.store.resolve_category(name))[0] for name in cota.categories]
+            Cotas(self.store).add(cota.limit * 100, of, ANA.id)
         for note in example.memory:
             await self.store.add_note(note, ANA.id)
         now = self._clock[0]

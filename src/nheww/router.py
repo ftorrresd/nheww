@@ -51,7 +51,7 @@ it ("a TV é 200 por mês, faltam 4 de 10").
 - "unsure": money may have changed hands, and the message does not settle it ("200 do encanador", \
 "o conserto ficou em 300", "devolvi a cadeira").
 - "request": it wants what only nheww does: a figure or a list from the ledger ("quanto gastamos \
-no mercado?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito", \
+no mercado?", "quanto ainda dá pra gastar com roupa?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito", \
 "o #31 foi do Bruno"), deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), a \
 receipt, a change to a category, something paid or received every month to be expected, changed or \
 ended ("a academia é 90 todo dia 10", "todo mês pago 90 de academia"), or that there was none of it \

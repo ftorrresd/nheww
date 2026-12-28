@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./api-types";
 import { CategoryList } from "./categories";
+import { CotaList } from "./cotas";
 import type { Editable } from "./entry";
 import { Expected, FixoList } from "./fixos";
 import { Line } from "./messages";
@@ -18,13 +19,14 @@ interface PainelPageProps {
   quiet?: boolean; // it opens again where it was, and leaves the focus where that is
   onClose?: () => void; // on a wide screen
   onEdit: (what: Editable) => void; // of a lançamento
+  onCota: (which: number | "new") => void;
   onAdd: () => void; // one more
 }
 
 /** The Painel, the lançamentos behind one of its figures, or the list of categorias
  * or of fixos: the page of one address. On a computer
  * (`wide`) it is beside the conversa, which keeps the focus and the title of the page. */
-export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onAdd }: PainelPageProps) {
+export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota, onAdd }: PainelPageProps) {
   useFigures(panel);
   const { of: here } = panel;
   const page = useRef<HTMLDivElement>(null);
@@ -100,7 +102,7 @@ export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onAdd 
       ) : listing ? (
         <List panel={panel} onEdit={onEdit} />
       ) : (
-        <Figures panel={panel} onAdd={onAdd} />
+        <Figures panel={panel} onCota={onCota} onAdd={onAdd} />
       )}
       {!chat.connected && chat.offline && there && !managed && (
         <p class="note offline">Sem conexão. Valores de {moment.format(panel.at)}.</p>
@@ -125,7 +127,7 @@ export function Problem({ of }: { of: Panel["figures" | "list" | "categories" | 
 
 // --- the figures -----------------------------------------------------------------------------------
 
-function Figures({ panel, onAdd }: { panel: Panel; onAdd: () => void }) {
+function Figures({ panel, onCota, onAdd }: Pick<PainelPageProps, "panel" | "onCota" | "onAdd">) {
   const { figures, chat } = panel;
   const { seen } = figures;
   if (!seen) {
@@ -160,6 +162,7 @@ function Figures({ panel, onAdd }: { panel: Panel; onAdd: () => void }) {
             Buscar lançamentos
           </a>
         </div>
+        <CotaList panel={panel} seen={seen} onEdit={onCota} />
         <Expected previstos={seen.previstos ?? []} today={today} />
         <a class="manage" href={listOf(period, FIXOS)} data-of={FIXOS}>
           Editar fixos

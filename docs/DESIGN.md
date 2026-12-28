@@ -64,6 +64,7 @@ that must always hold are code, and the model is only told that they exist:
 | Only whoever wrote a message deletes it | `deletion.py` does it, for the device that person is logged in with, through `Engine.withdraw`. No tool of the model reaches it |
 | Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
 | Only a person creates, changes or ends a fixo | `fixos.py` does it, for a logged-in device; `web/fixos.py` is what calls it, and nothing that runs the model imports it. The model's `offer_fixo` puts a button in the conversa and no more |
+| Only a person creates, changes or removes a cota | `web/cotas.py`, for a logged-in device; no tool of the model does it |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
 | No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
@@ -759,7 +760,8 @@ While the queue is held for lack of credits, messages do not wait. Several lanç
 are one notification, with the first three. A tapped answer is told only for the lançamento it completes.
 
 **nheww's own words do not notify**: not its answers, nor its questions, nor that the credits are back.
-They follow from what a person did, and the others were told of that. There are three exceptions. An expense that is
+They follow from what a person did, and the others were told of that. There are four exceptions. A cota that reached 80% or 100% is
+told to everyone, also where the conversa is on the screen, because nothing in it says so (see "Cotas"). An expense that is
 expected (a previsto) is told once, at 10:00 of the day before, to everyone, unless it was confirmed or dismissed by then; if nheww was off that
 morning, on the day itself, and not later. Several of one day are one notification. An income is not told. That
 the credits are running low, or ran out, goes to everyone, whoever's message met it: somebody has to add more. The
@@ -781,8 +783,9 @@ changed at once is told as it ended or not at all; and once for each person and 
 change later. **A deleted message** that was not told yet is not told. If a notification with its words
 may still be on a screen, a silent one, "Mensagem apagada", takes its place: a push cannot take one away.
 
-**Another kind of notification** (the credits, the previstos; later cotas) has one way in:
-`Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. It returns at once and never
+**Another kind of notification** (the credits, the previstos, the cotas) has one way in:
+`Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. With `address` a tap opens that
+page and not a place in the conversa, and with `anyway` it is shown whatever is on the screen. It returns at once and never
 raises. If telling it again after a restart would be wrong, the caller marks that it was told, first.
 
 **Where a tap leads.** A notification carries a place in the conversa. The service worker gives it to
@@ -1235,6 +1238,40 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
 - **Three hollow coins.** A pending lançamento says "Ainda não registrado", a parcela to come "a vencer", and a previsto
   "Previsto para", "Atrasado" or "Ainda não caiu". The coin is the same because all three are money that is not in the figures.
 
+### Cotas
+
+A cota is the most the casa means to spend in a month on one or more categorias (#24). `cotas.py` keeps
+them, and adds up `spent` with the rule of `money.py`: so an estorno lowers the use, below zero too, a
+parcela counts in its month, and what is pending, excluded or only expected counts for nothing.
+
+- **It has no name of its own.** It is called by its categorias ("Restaurantes e Delivery"), and follows
+  them when they are renamed. A categoria is in one cota at most, by a unique row in the database.
+- **How it is, from a month on** (`cota_terms`, `cota_categories`). A change, or removing it, writes how it is from this
+  month on; the months before keep what they had. One made and removed in the same month leaves nothing.
+  A past month shows its cotas and has nothing to change. A month to come shows none, because what it has is only
+  committed; nor do weeks, years and dates, because the limit is of a month.
+- **Only people change them,** in the Painel. nheww reads them in `get_figures` and has no tool for more.
+- **Two people at once.** A change carries the revision its author saw. With another one nothing is done
+  (409), and the form shows what became of the cota and asks about a field that both changed.
+- **Merging two categorias** moves the lançamentos of every month, so it changes the cotas of every month
+  (`Cotas.follow`). If the one that stays is in no cota, it takes the place of the one that goes; if it is
+  in another cota, the spending counts there. No limit changes. A cota left with no categoria ends. The
+  person reads which of these it will be before confirming.
+- **At the top of the conversa** all the cotas together, once there is one; until then, what was spent.
+
+**Who is told, and when.** At 80% and at 100%, everyone, whoever spent it, once for each cota, threshold
+and month (`cota_alerts`). It is looked for where the notifications look for everything else, after the
+fact, and only in the month that runs.
+
+| What happens | Then |
+|---|---|
+| one lançamento crosses both | One notification, the one of 100% |
+| it goes below, and above again | Nothing more that month |
+| 100% after 80% | It takes the place of the first on the screen |
+| the cota is made, or changed, or two categorias are merged, and it is already above | Nobody is told: whoever did it sees it |
+| a lançamento in a month that is over | Nobody is told |
+| the month begins with parcelas that already cross it | It is told at 10:00 of day 1, not in the night |
+
 ### How an entry is shown
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
@@ -1309,7 +1346,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `dismiss_previsto` | Says that a fixo gave nothing this month. It can be undone in the app. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
-| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. |
+| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too. |
 | `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
@@ -1351,7 +1388,7 @@ answers asks about them once, together. "Outros" is not used to get past the que
 anywhere: it is for what the household puts in it.
 
 **Merging** (`categories.merge`) is the one place where the entries of a category go to another.
-Removing one that is in use is a merge too, so the cotas have one place to follow (#24). In one
+Removing one that is in use is a merge too, so the cotas have one place to follow (see "Cotas"). In one
 transaction it moves the entries, excluded and pending ones included, the options of open questions,
 the names in the history, and the names that lead there. A stop in the middle leaves everything as
 it was. Habits need nothing: they are counted from the ledger. There is no undo, since afterwards
@@ -1528,6 +1565,8 @@ that repeated a known counterparty did not.
 | `fixos`, `fixo_terms` | What is paid or received every month: its first and last month, and what it is (name, counterparty, category, day, amount) from each month on that it changed. |
 | `previstos` | What became of a fixo in one month: its lançamento, or that there was none, its line in the conversa, and whether it was shown and notified. No row: nothing happened yet. |
 | `fixo_offers` | The buttons in the conversa that create, change or end a fixo. A row is there for as long as its button. |
+| `cotas`, `cota_terms`, `cota_categories` | The cotas, and what each is (limit, categorias) from each month on that it changed. A limit of NULL: it ended. |
+| `cota_alerts` | Which thresholds of a cota were crossed in a month, and whether people were told. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |

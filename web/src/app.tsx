@@ -4,6 +4,7 @@ import { LOGGED_OUT, me, Refused, words } from "./api";
 import type { Person } from "./api-types";
 import { Chat } from "./chat";
 import { Conversa } from "./conversa";
+import { CotaDialog } from "./cotas";
 import { AddEntry, EditEntry } from "./edit";
 import type { Editable } from "./entry";
 import { isInstalled } from "./install";
@@ -85,6 +86,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const again = useRef({ place, opened: false }); // the line at the top opened it, at this address
   if (again.current.place !== place) again.current = { place, opened: false };
   const [editing, setEditing] = useState<Editable>(); // a lançamento
+  const [cota, setCota] = useState<number | "new">(); // in its form
   const [adding, setAdding] = useState(false);
   const open = parts(place).painel;
   if (open) panel.go(place);
@@ -145,6 +147,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
             quiet={again.current.opened}
             onClose={wide ? toggle : undefined}
             onEdit={setEditing}
+            onCota={setCota}
             onAdd={() => setAdding(true)}
           />
         )}
@@ -170,6 +173,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
             onClose={() => setEditing(undefined)}
           />
         )}
+        {cota !== undefined && <EditingCota panel={panel} which={cota} onClose={() => setCota(undefined)} />}
       </div>
     );
   }
@@ -191,12 +195,20 @@ function Editing({ number, whole, typed, chat, panel, onClose }: EditingProps) {
   useEffect(() => chat.watch(() => render((n) => n + 1)), [chat]);
   useFigures(panel);
   const heard = Math.max(chat.revisionOf(number) ?? 0, panel.revisionOf(number) ?? 0);
-  const close = () => {
-    onClose();
-    // The line it was opened from is not in the list any more.
-    if (document.activeElement === document.body) {
-      document.querySelector<HTMLElement>(".painel h1")?.focus({ preventScroll: true });
-    }
-  };
+  const close = () => closed(onClose);
   return <EditEntry {...{ number, whole, typed }} revision={heard || undefined} onClose={close} />;
+}
+
+/** The form of a cota, in neither page for the same reason. */
+function EditingCota({ panel, which, onClose }: { panel: Panel; which: number | "new"; onClose: () => void }) {
+  useFigures(panel);
+  return <CotaDialog panel={panel} which={which} onClose={(gone) => closed(onClose, gone)} />;
+}
+
+function closed(onClose: () => void, gone = false) {
+  onClose();
+  // What it was opened from is not on the page any more, or is about to go.
+  if (gone || document.activeElement === document.body) {
+    document.querySelector<HTMLElement>(".painel h1")?.focus({ preventScroll: true });
+  }
 }

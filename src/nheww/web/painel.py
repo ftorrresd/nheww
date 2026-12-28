@@ -15,12 +15,17 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .. import previstos
+from ..cotas import Cotas, Use, named
+from ..cotas import Month as MonthOfCotas
 from ..money import Money, Month, NoSuchFigure, Part, Period, Wanted
 from ..store import Store
 from ..text import fmt_cents
 from .entries import entry_shown, previsto_shown
 from .wire import (
     Behind,
+    CotaShown,
+    CotasShown,
+    CotaUse,
     Entry,
     MonthShown,
     Painel,
@@ -39,7 +44,7 @@ NOT_SAID = {"category": "Sem categoria", "person": "Sem pessoa", "method": "Não
 
 
 def routes(store: Store) -> list[Route]:
-    money, db = Money(store), store.db
+    money, cotas, db = Money(store), Cotas(store), store.db
 
     def shown(period: Period) -> PeriodShown:
         day = period.day_in(db.today())
@@ -66,11 +71,17 @@ def routes(store: Store) -> list[Route]:
     async def painel(request: Request) -> Response:
         period = _period(request) or Period.month(db.today())
         figures, months = money.figures(period), _months(money.all_months(), db.today())
+        this = Period.month(db.today())
+        now = cotas.of(this, figures if period == this else None)
+        kept = now if period == this else cotas.of(period, figures)
         return answer(
             Painel(
                 ledger=db.ledger,
                 today=str(db.today()),
                 this_month=next(one for one in months if one.state == "running"),
+                cotas_now=CotaUse(**_use(now.together)) if now and now.cotas else None,
+                cotas=_cotas(kept) if kept and (kept.cotas or period == this) else None,
+                month_gone=db.today().day * 1000 // this.last.day,
                 months=months,
                 period=shown(period),
                 income=fmt_cents(figures.income),
@@ -91,10 +102,13 @@ def routes(store: Store) -> list[Route]:
         if not (size.isascii() and size.isdigit() and 0 < int(size[:9]) <= LONGEST_LIST):
             raise HTTPException(422, "Pedido inválido.")
         try:
-            found = money.behind(period, of, int(size))
+            by, part, key = of.partition(":")
+            if by == "cota":
+                found = cotas.behind(period, key, int(size))
+            else:
+                found = money.behind(period, of, int(size))
         except NoSuchFigure as exc:
             raise HTTPException(404, "Isso não está mais no painel.") from exc
-        by, part, _ = of.partition(":")
         return answer(
             Behind(
                 ledger=db.ledger,
@@ -194,6 +208,33 @@ def _months(months: Sequence[Month], today: date) -> list[MonthShown]:
         )
         for month in months
     ]
+
+
+def _use(of: Use) -> dict[str, Any]:
+    return {
+        "spent": fmt_cents(of.spent),
+        "limit": fmt_cents(of.limit),
+        "left": fmt_cents(of.left),
+        "size": min(1000, _size(of.spent, of.limit)),
+        "state": ("under", "near", "over")[len(of.reached)],
+    }
+
+
+def _cotas(month: MonthOfCotas) -> CotasShown:
+    outside = None
+    if month.cotas and month.outside_entries:
+        outside = Share(
+            of="cota:none",
+            name=named(month.outside_names),
+            amount=fmt_cents(month.outside),
+            size=0,
+            entries=month.outside_entries,
+        )
+    each = [
+        CotaShown(id=one.terms.id, of=f"cota:{one.terms.id}", name=one.terms.name, **_use(one))
+        for one in month.cotas
+    ]
+    return CotasShown(each=each, outside=outside)
 
 
 def _shares(parts: Sequence[Part]) -> list[Share]:
