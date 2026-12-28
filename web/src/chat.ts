@@ -350,7 +350,7 @@ export class Chat {
     const had = this.latest.at(-1)?.id ?? 0;
     const settled = this.merge(news);
     this.keep();
-    const fresh = news.items.filter((item) => item.id > had && !this.mine(item));
+    const fresh = news.items.filter((item) => item.id > had && !this.did(item));
     // Of a long absence only the last one: nobody listens to all of them.
     const told = [...settled, ...fresh];
     if (told.length) this.arrived = missed ? told.slice(-1) : told;
@@ -425,6 +425,11 @@ export class Chat {
 
   mine(item: Item): boolean {
     return item.author?.id === this.person.id;
+  }
+
+  /** It is no news to this person: they wrote it, or added it with the form. */
+  private did(item: Item): boolean {
+    return this.mine(item) || item.by?.id === this.person.id;
   }
 
   /** Load the page before the oldest message there is. */
@@ -571,7 +576,7 @@ export class Chat {
 
   /** The messages of others that were not on the screen yet. */
   get unread(): number {
-    return this.latest.filter((item) => this.isUnread(item.id) && !this.mine(item)).length;
+    return this.latest.filter((item) => this.isUnread(item.id) && !this.did(item)).length;
   }
 
   /** Is this place among the ones not read yet? */
@@ -620,7 +625,7 @@ export class Chat {
   }
 
   private opened() {
-    const first = this.latest.find((item) => this.isUnread(item.id) && !this.mine(item));
+    const first = this.latest.find((item) => this.isUnread(item.id) && !this.did(item));
     // After a very long time away the first one is on a page that is not loaded.
     const { before } = this.newest;
     const certain = before === null || !this.isUnread(before);

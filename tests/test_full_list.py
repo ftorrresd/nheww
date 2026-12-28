@@ -134,15 +134,21 @@ async def test_what_is_searched_is_in_no_address_and_in_no_log(casa, ana, caplog
     assert (await ana.get("/api/painel/search", params={"words": "x"})).status_code == 405
 
 
-async def test_many_years_of_lancamentos_are_searched_at_once(casa, ana):
+async def many(casa, count: int) -> None:
+    """Purchases of 1,00 over many years, and one with "Açaí" in its words."""
     await entry(casa, "10", shop="Açaí na Praça")
     casa.db.run(
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)"
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)"
         " INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, input_at, description, counterparty_id, search, user_id)"
         " SELECT 'expense', 100, date('2026-12-01', '-' || (i / 10) || ' days') || ' 10:00:00', date('2026-12-01', '-' || (i / 10) || ' days'),"
-        " '2026-12-01 10:00:00', 'Compra', 1, 'compra ' || i, 1 FROM n"
+        " '2026-12-01 10:00:00', 'Compra', 1, 'compra ' || i, 1 FROM n",
+        count,
     )
     casa.db.run("INSERT INTO entry_changes (transaction_id, done, at) SELECT id, 'registrado', now() FROM transactions WHERE id > 1")
+
+
+async def test_many_years_of_lancamentos_are_searched_at_once(casa, ana):
+    await many(casa, 20000)
     begun = time.process_time()
     assert (await found(ana, words="acai"))["count"] == 1
     assert (await found(ana, words="compra"))["count"] == 20000

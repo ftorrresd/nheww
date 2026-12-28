@@ -4,7 +4,7 @@ import { LOGGED_OUT, me, Refused, words } from "./api";
 import type { Person } from "./api-types";
 import { Chat } from "./chat";
 import { Conversa } from "./conversa";
-import { EditEntry } from "./edit";
+import { AddEntry, EditEntry } from "./edit";
 import type { Editable } from "./entry";
 import { isInstalled } from "./install";
 import { forget, Kept, whenForgotten } from "./kept";
@@ -81,6 +81,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const panel = useMemo(() => new Panel(chat, kept), []);
   const wide = useWide();
   const [editing, setEditing] = useState<Editable>(); // a lançamento
+  const [adding, setAdding] = useState(false);
   const open = parts(place).painel;
   if (open) panel.go(place);
   useEffect(() => chat.start(), [chat]);
@@ -109,11 +110,28 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
     return (
       <div class="casa">
         <Conversa chat={chat} panel={panel} covered={open && !wide} onEdit={setEditing} />
-        {(open || wide) && <PainelPage key={panel.of} panel={panel} wide={wide} onEdit={setEditing} />}
+        {(open || wide) && (
+          <PainelPage
+            key={panel.of}
+            panel={panel}
+            wide={wide}
+            onEdit={setEditing}
+            onAdd={() => setAdding(true)}
+          />
+        )}
+        {adding && (
+          <AddEntry
+            me={person.id}
+            onAdded={({ entry }) => panel.tell(`Registrado: ${entry.counterparty}, R$ ${entry.amount}.`)}
+            onAlready={setEditing}
+            onClose={() => setAdding(false)}
+          />
+        )}
         {editing !== undefined && (
           <Editing
             number={editing.number}
             whole={editing.whole}
+            typed={editing.typed}
             chat={chat}
             panel={panel}
             onClose={() => setEditing(undefined)}
@@ -135,7 +153,7 @@ interface EditingProps extends Editable {
 
 /** The form to correct a lançamento of either page. It is in neither, so that it stays, with what was
  * typed, when a tablet is turned and one of them goes. */
-function Editing({ number, whole, chat, panel, onClose }: EditingProps) {
+function Editing({ number, whole, typed, chat, panel, onClose }: EditingProps) {
   const [, render] = useState(0);
   useEffect(() => chat.watch(() => render((n) => n + 1)), [chat]);
   useFigures(panel);
@@ -147,5 +165,5 @@ function Editing({ number, whole, chat, panel, onClose }: EditingProps) {
       document.querySelector<HTMLElement>(".painel h1")?.focus({ preventScroll: true });
     }
   };
-  return <EditEntry number={number} whole={whole} revision={heard || undefined} onClose={close} />;
+  return <EditEntry {...{ number, whole, typed }} revision={heard || undefined} onClose={close} />;
 }

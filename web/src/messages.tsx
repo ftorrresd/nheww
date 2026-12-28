@@ -324,6 +324,9 @@ export function Line(props: LineProps) {
   return (
     <li class={state} data-place={place} tabIndex={-1}>
       <div class="line">
+        {item?.by && (
+          <p class="by">{item.by.id === chat?.person.id ? "Você" : item.by.name} adicionou</p>
+        )}
         <button type="button" aria-expanded={open} onClick={toggle}>
           <span class="coin" role="img" aria-label={excluded ? "Excluído" : coming ? "Ainda não chegou" : "Registrado"} />
           <span>
