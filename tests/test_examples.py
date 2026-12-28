@@ -265,6 +265,13 @@ async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
     told = say("✅ Corrigi o almoço de R$ 45,00 em 18/03: agora está no crédito.")
     amount, date = await problems(settings, ana("foi no crédito", changed(1, method="credit_card")), ledger=[AT_LUNCH], turns=[only_method, told])
     assert "amount" in amount and "date" in date
+    # So may the number, by whoever is told about it with the number.
+    it_was_yesterday = use(("update_transaction", {"transaction_id": 1, "date": "2026-03-17"}))
+    numbered = say("✅ Atualizei o lançamento #1: agora está em 17/03.")
+    yesterday = changed(1, date="2026-03-17")
+    assert await problems(settings, ana("o #1 foi ontem", yesterday), ledger=[AT_LUNCH], turns=[it_was_yesterday, numbered]) == []
+    [number] = await problems(settings, ana("foi ontem", yesterday), ledger=[AT_LUNCH], turns=[it_was_yesterday, numbered])
+    assert "number" in number
     # In an answer figures and dates are what was asked for. A mark there claims that something was done.
     assert await problems(settings, ana("quanto foi?", replied()), ledger=[AT_LUNCH], turns=[say("Foram R$ 45,00 em 18/03, no Pix.")]) == []
     [claim] = await problems(settings, ana("apaga o #1", replied()), ledger=[AT_LUNCH], turns=[say("✅ Apaguei o almoço, Ana.")])

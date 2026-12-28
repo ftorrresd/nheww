@@ -188,7 +188,7 @@ def summary(document: Document) -> list[str]:
             "been worked through line by line already; record nothing more from it on your own."
         )
         out.append(
-            f"Entries recorded from it: {len(made)}"
+            f"New entries recorded from it: {len(made)}"
             + (f", from #{made[0]} to #{made[-1]}. " if made else ". ")
             + f"Lines the ledger already had: {len(document.having('existing'))}"
             + (f" (entries {_some(had)})" if had else "")

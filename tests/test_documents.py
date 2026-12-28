@@ -325,7 +325,7 @@ async def test_what_was_written_with_the_document_reaches_every_part_and_the_rep
     first_of_runs = [r[1]["content"] for r in llm.requests if len(r) == 2]
     assert len(first_of_runs) == 4 and all("Quanto deu?" in context for context in first_of_runs)
     # The reply is written with what the document came to, not with its text over again.
-    assert "Entries recorded from it: 120, from #1 to #120." in first_of_runs[-1] and purchase(5) not in first_of_runs[-1]
+    assert "New entries recorded from it: 120, from #1 to #120." in first_of_runs[-1] and purchase(5) not in first_of_runs[-1]
 
 
 async def test_the_daily_limit_does_not_stop_a_document_halfway(engine, llm, conversa, files, settings, db, ana):

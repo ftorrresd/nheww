@@ -272,7 +272,8 @@ def tone_of(text: str, *, question: bool = False) -> list[str]:
 
 def _repeats(reply: str, seen: Seen) -> list[str]:
     """What the reply says of the entries shown under it that their list already says. What a
-    correction changed may be said, and so may the name of a category that was just created."""
+    correction changed may be said, and so may the name of a category that was just created, and
+    the number of an entry when the person called it by its number."""
     found = []
 
     def news(entry: dict[str, Any], name: str) -> bool:
@@ -291,7 +292,8 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
         year, month, day = str(entry["date"]).split("-")
         if not news(entry, "date") and re.search(rf"\b{day}/{month}\b", reply):
             found.append(f"repeats the date: {day}/{month}")
-        if re.search(rf"#\s?{entry['id']}\b|\blançamento (?:número )?{entry['id']}\b", reply, re.I):
+        number = rf"#\s?{entry['id']}\b|\blançamento (?:número )?{entry['id']}\b"
+        if re.search(number, reply, re.I) and not re.search(number, seen.said, re.I):
             found.append(f"repeats the number: {entry['id']}")
         known = entry["category"] and entry["category"] not in created and not news(entry, "category")
         if known and re.search(rf"\b(?:em|na categoria|categoria)\s+{re.escape(entry['category'])}\b", first, re.I):
