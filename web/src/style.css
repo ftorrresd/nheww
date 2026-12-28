@@ -2136,3 +2136,119 @@ form.dates :is(button, .error) {
 .who li button {
   margin-left: auto;
 }
+
+/* The full list of lançamentos (search.tsx), the way to it, and the button that adds one */
+.ledger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 24px;
+  margin-top: 8px;
+}
+.ledger .done {
+  width: 100%;
+}
+.painel h1 + .done:not(:empty) {
+  margin-top: 6px;
+}
+.looking {
+  grid-template-columns: auto 1fr;
+  gap: 4px 20px;
+  margin-top: 4px;
+}
+.looking > .field,
+.filters {
+  grid-column: 1 / -1;
+}
+.looking input {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.more-filters {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0;
+  font-size: 16px;
+  color: var(--done);
+}
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.filters .field {
+  gap: 4px;
+  font-size: 15px;
+  color: var(--quiet);
+}
+.filters select {
+  color: var(--ink);
+  font-size: 16px;
+}
+.sums {
+  margin: 4px 0 0;
+}
+.sums div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 12px;
+  padding: 3px 0;
+}
+.sums dt {
+  color: var(--quiet);
+}
+.sums dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+/* Known, and not there yet: lighter, like the outlined months */
+.sums :is(.to_pay, .to_receive, .to_move) dd {
+  font-weight: 500;
+}
+.count {
+  margin-top: 8px;
+}
+.painel .passed {
+  margin-top: 12px;
+}
+.entries .ahead-of-now {
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-size: 17px;
+  color: var(--ink);
+}
+/* A list can have thousands of lines: the browser draws the ones near the screen. */
+.entries > .message.entry {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+.edit .choice {
+  margin-top: 0;
+}
+.alike ul {
+  margin: 8px 0;
+  list-style: none;
+}
+.alike li + li {
+  margin-top: 8px;
+}
+.alike button {
+  display: block;
+  min-height: 44px;
+}
+.alike:focus {
+  outline: none;
+}
+/* Who added a lançamento by hand, over its line in the conversa */
+.line .by {
+  margin-left: 24px;
+  padding-top: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--name);
+}

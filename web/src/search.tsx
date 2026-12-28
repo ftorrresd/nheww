@@ -1,0 +1,323 @@
+// The full list of lançamentos, in the Painel: looked through with words and filters. It is the list
+// behind a figure (Lines in painel-page.tsx), of everything there is.
+//
+// What is looked for is in the address of the page, after the "#", so that "back" and a reload
+// find it again. The program is told in the body of a request: words that people look for are in no
+// address that a server writes down.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { choices } from "./api";
+import type { Behind, Choices, Search } from "./api-types";
+import type { Editable } from "./entry";
+import { cameBack, type Panel, positive } from "./painel";
+import { Add, Dates, howMany, Lines, Problem, taken } from "./painel-page";
+import { fullMonth, periodName } from "./periods";
+import { parts, swap } from "./place";
+
+/** What the address says, in place of a figure, for the full list. */
+export const ALL = "lancamentos";
+// In place of a period.
+const ANY = "tudo";
+const COMING = "proximos";
+
+const PAUSE = 250; // ms without a key before what was typed is looked for
+
+type Name = "words" | "category" | "person" | "method" | "kind";
+type Filters = Partial<Record<Name | "period", string>>;
+const IN_ADDRESS: Record<Name, string> = {
+  words: "texto",
+  category: "categoria",
+  person: "pessoa",
+  method: "pagamento",
+  kind: "tipo",
+};
+const names = Object.keys(IN_ADDRESS) as Name[];
+
+/** The address of the list with these filters. */
+export function placeOf({ period, ...filters }: Filters): string {
+  const query = new URLSearchParams();
+  for (const name of names) if (filters[name]) query.set(IN_ADDRESS[name], filters[name]);
+  return `#/painel/${period || ANY}/${ALL}${query.size ? `?${query}` : ""}`;
+}
+
+function filtersAt(period: string, query: string): Filters {
+  const said = new URLSearchParams(query);
+  const filters: Filters = { period: period === ANY ? "" : period };
+  for (const name of names) filters[name] = said.get(IN_ADDRESS[name]) ?? "";
+  return filters;
+}
+
+/** The same, as the program is asked for it. */
+export function wantedAt(address: string, query: string): Partial<Search> {
+  const { period, words, ...others } = filtersAt(address, query);
+  const set = Object.entries(others).filter(([, value]) => value);
+  return { period: period === COMING ? "coming" : period, words, ...Object.fromEntries(set) };
+}
+
+interface FullListProps {
+  panel: Panel;
+  onEdit: (what: Editable) => void;
+  onAdd: () => void;
+}
+
+export function FullList({ panel, onEdit, onAdd }: FullListProps) {
+  const { period, query } = parts(panel.place);
+  const filters = filtersAt(period, query);
+  const { list } = panel;
+  const seen = panel.listed;
+  const other = list.answers !== list.wanted; // what was asked for is on its way
+  const some = Object.values(filters).some(Boolean);
+  return (
+    <>
+      <h1 tabIndex={-1}>Lançamentos</h1>
+      <Add panel={panel} onAdd={onAdd} />
+      <Looking {...{ panel, filters }} />
+      <Problem of={list} />
+      {!seen && !list.problem && <p class="note">Carregando…</p>}
+      {seen && (
+        <div class={other ? "waiting" : ""} aria-busy={other && !list.problem}>
+          <Sums seen={seen} />
+          <Waiting places={seen.pending} />
+          {seen.count === 0 && (
+            <div class="nothing">
+              <p>
+                <b>{some ? "Nenhum lançamento encontrado." : "Nenhum lançamento ainda."}</b>
+              </p>
+              {some && <p class="note">Tente outras palavras ou tire algum filtro.</p>}
+            </div>
+          )}
+          <Lines {...{ panel, seen, onEdit }} />
+        </div>
+      )}
+    </>
+  );
+}
+
+const SUMS = [
+  ["spent", "Saiu"],
+  ["received", "Entrou"],
+  ["moved", "Transferências"],
+  ["to_pay", "A vencer"],
+  ["to_receive", "A receber"],
+  ["to_move", "Transferências futuras"],
+] as const;
+
+/** What a spending is called when more came back in estornos. */
+const BACK: Record<string, string> = { spent: "Voltou", to_pay: "Volta nos próximos meses" };
+
+/** What all that was found comes to. What is still to come is never in what went out. */
+function Sums({ seen: { totals, count, entries } }: { seen: Behind }) {
+  const there = SUMS.filter(([name]) => totals![name] !== null);
+  const estornos = entries.some(({ kind }) => kind === "refund");
+  const passed = there.some(([name]) => cameBack(totals![name]!));
+  return (
+    <>
+      <p class="note count" role="status">
+        {count > 0 && howMany(count, "lançamento")}
+        {estornos && `. ${taken(passed)}`}
+      </p>
+      {there.length > 0 && (
+        <dl class="sums">
+          {there.map(([name, label]) => (
+            <div key={name} class={name}>
+              <dt>{cameBack(totals![name]!) ? BACK[name] : label}</dt>
+              <dd>
+                <span class="hidden">R$ </span>
+                {positive(totals![name]!)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
+  );
+}
+
+function Waiting({ places }: { places: number[] }) {
+  if (!places.length) return null;
+  return (
+    <p class="passed">
+      {places.length === 1
+        ? "1 lançamento ainda espera um detalhe. Ele não está nesta lista nem no total."
+        : `${places.length} lançamentos ainda esperam um detalhe. Eles não estão nesta lista nem no total.`}{" "}
+      <a href={`#/mensagem/${places[0]}`}>Ver na conversa</a>
+    </p>
+  );
+}
+
+/** The words and the filters. Each one is in the address as soon as it is chosen, in the place of the
+ * ones before, so that "back" leaves the list. */
+function Looking({ panel, filters }: { panel: Panel; filters: Filters }) {
+  const [offer, setOffer] = useState<Choices>();
+  const [open, setOpen] = useState(() => !!filters.period || names.some((name) => name !== "words" && filters[name]));
+  const [dating, setDating] = useState(false); // two dates are being chosen
+  const [typed, setTyped] = useState(filters.words ?? "");
+  const looked = useRef(filters.words); // what the address got from here
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const field = useRef<HTMLInputElement>(null);
+
+  // Only a filter needs them: without them the words still work.
+  useEffect(() => void choices().then(setOffer, () => {}), [panel.chat.connected]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (filters.words === looked.current) return;
+    looked.current = filters.words; // another address was opened
+    setTyped(filters.words ?? "");
+  }, [filters.words]);
+
+  const look = (change: Filters) => {
+    clearTimeout(timer.current);
+    const next = { ...filters, words: typed, ...change };
+    looked.current = next.words;
+    swap(placeOf(next));
+  };
+  const type = (words: string) => {
+    setTyped(words);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => latest.current({ words }), PAUSE);
+  };
+  const latest = useRef(look);
+  latest.current = look; // with the filters as they are when the time comes
+
+  const today = panel.figures.seen?.today || panel.chat.today;
+  const { period = "" } = filters;
+  const isDates = /^\d{4}-\d\d-\d\d/.test(period);
+  const dates = dating || isDates;
+  const periods: [string, string][] = [["", "Qualquer dia"], ...usual(today), [COMING, "Próximos meses"]];
+  const shown = panel.listed?.period;
+  if (!dates && !periods.some(([text]) => text === period)) {
+    periods.push([period, shown?.text === period ? periodName(shown, today) : period]);
+  }
+  periods.push([DATES, "Escolher datas"]);
+
+  const selects: { name: Name; label: string; options: [string, string][] }[] = [
+    {
+      name: "category",
+      label: "Categoria",
+      options: [
+        ["", "Todas"],
+        ...(panel.categories.seen?.categories ?? []).map(({ id, name }): [string, string] => [String(id), name]),
+        ["none", "Sem categoria"],
+      ],
+    },
+    {
+      name: "person",
+      label: "Pessoa",
+      options: [
+        ["", "Todas"],
+        ...(offer?.people ?? []).map(({ id, name }): [string, string] => [String(id), name]),
+        ["none", "Não informada"],
+      ],
+    },
+    {
+      name: "method",
+      label: "Pagamento",
+      options: [["", "Todos"], ...(offer?.methods ?? []).map(({ code, name }): [string, string] => [code, name])],
+    },
+    {
+      name: "kind",
+      label: "Tipo",
+      options: [["", "Todos"], ["expense", "Gastos"], ["income", "Receitas"], ["transfer", "Transferências"], ["refund", "Estornos"]],
+    },
+  ];
+  const active = selects.filter(({ name }) => filters[name]).length + (period ? 1 : 0);
+  return (
+    <>
+      <form
+        class="looking"
+        role="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          look({});
+          field.current!.blur(); // the keyboard of a phone goes, and the list is seen
+        }}
+      >
+        <label class="field">
+          <span class="hidden">Buscar lançamentos</span>
+          <input
+            ref={field}
+            type="search"
+            value={typed}
+            maxLength={200}
+            placeholder="Loja, pessoa, descrição…"
+            autocomplete="off"
+            enterkeyhint="search"
+            onInput={(event) => type(event.currentTarget.value)}
+          />
+        </label>
+        <button type="button" class="more-filters" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Filtros{active > 0 && ` (${active})`}
+        </button>
+        {active > 0 && (
+          <button
+            type="button"
+            class="more-filters"
+            onClick={() => {
+              setDating(false);
+              swap(placeOf({ words: typed }));
+            }}
+          >
+            Limpar filtros
+          </button>
+        )}
+        {open && (
+          <div class="filters">
+            <label class="field">
+              <span>Período</span>
+              <select
+                value={dates ? DATES : period}
+                onChange={({ currentTarget: { value } }) => {
+                  setDating(value === DATES);
+                  if (value !== DATES) look({ period: value });
+                }}
+              >
+                {periods.map(([value, name]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {selects.map(({ name, label, options }) => (
+              <label class="field" key={name}>
+                <span>{label}</span>
+                <select value={filters[name]} onChange={(event) => look({ [name]: event.currentTarget.value })}>
+                  {options.map(([value, text]) => (
+                    <option key={value} value={value}>
+                      {text}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        )}
+      </form>
+      {open && dates && (
+        <Dates
+          period={isDates ? datesOf(period) : { text: "", first: "", last: "" }}
+          onChoose={(chosen) => look({ period: chosen })}
+        />
+      )}
+    </>
+  );
+}
+
+const DATES = "datas";
+
+function datesOf(text: string) {
+  const [first = "", last = first] = text.split("..");
+  return { text, first, last };
+}
+
+/** This month, the last one, this year and the last one. */
+function usual(today: string): [string, string][] {
+  if (!today) return [];
+  const [year, month] = today.split("-").map(Number) as [number, number];
+  const before = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
+  return [
+    [today.slice(0, 7), fullMonth(today.slice(0, 7))],
+    [before, fullMonth(before)],
+    [String(year), String(year)],
+    [String(year - 1), String(year - 1)],
+  ];
+}
