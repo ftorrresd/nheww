@@ -13,7 +13,7 @@ import pytest
 from nheww import exclusion
 from nheww.files import LARGEST_FILE
 from nheww.scheduler import Scheduler
-from tests.helpers import FakeLLM, say, use
+from tests.helpers import FakeLLM, rows_with, say, use
 from tests.pdfs import pdf
 from tests.phones import PASSWORD, Casa, write
 from tests.pictures import GPS, drawn, opened, receipt, saved, upright
@@ -499,7 +499,7 @@ async def test_nothing_read_from_a_receipt_survives_the_lancamento_that_had_been
     casa.pass_time(days=40)
     await scheduler(casa).tick(casa.now)
     # Left: what Bruno wrote, and the photo that Bruno sent, which no lançamento has.
-    left = [row for row in casa.db.conn.iterdump() if any(word in row for word in READ) and "e aquele de 87,13?" not in row]
+    left = [row for row in rows_with(casa.db, *READ) if "e aquele de 87,13?" not in row]
     assert [row[:300] for row in left if not row.startswith('INSERT INTO "attachments" VALUES(2,')] == []
     after = (await ana.get("/api/conversa")).json()["items"]
     assert {item["id"] for item in after} == before  # and nothing that was hidden appears
