@@ -1108,8 +1108,8 @@ async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
     # It follows the entry, and stays open.
     await casa.store.update_transaction(number, {"amount": 54, "method": "credit_card", "installments": 3})
     await expect(line(page, "Sabor Mineiro").locator(".amount")).to_contain_text("54,00")
-    await expect(page.locator("dl")).to_contain_text("Crédito em 3x")
-    await excluded(casa.store, number)
+    await expect(page.locator("dl")).to_contain_text("Crédito em 3x de R$ 18,00")
+    await excluded(casa.store, number, whole=True)
     await expect(page.get_by_role("img", name="Excluído")).to_be_visible()
     await line(page, "Sabor Mineiro").get_by_role("button", expanded=True).click()
     await expect(page.locator("dl")).to_have_count(0)
@@ -1219,16 +1219,18 @@ async def test_a_lancamento_is_corrected_from_its_line(casa, bruno, new_page):
     await form.get_by_label("Quem pagou").select_option("Bruno")
     await form.get_by_role("button", name="Salvar").click()
     await expect(form).to_have_count(0)
-    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("Comer fora, Crédito em 3x, atualizado")
+    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("Comer fora, Crédito em 3x de R$ 351,43, atualizado")
     await expect(line(page, "Sabor Mineiro").locator(".amount")).to_contain_text("1.054,30")
     await expect(line(page, "Sabor Mineiro").get_by_role("button", name="Editar")).to_be_focused()
     history = page.get_by_role("list", name="Histórico").get_by_role("listitem")
     await expect(history).to_have_count(2)
     await expect(history.last).to_contain_text("Atualizado por Ana")
     await expect(history.last).to_contain_text("Valor: de R$ 45,00 para R$ 1.054,30")
-    # Paid another way, it has no parcelas any more.
-    await page.get_by_role("button", name="Editar").click()
+    # Paid another way and at once.
+    await page.get_by_role("button", name="Editar a compra").click()
+    form = page.get_by_role("dialog", name="Editar a compra")
     await form.get_by_label("Pagamento").select_option("Pix")
+    await form.get_by_label("Parcelas").select_option("À vista")
     await form.get_by_role("button", name="Salvar").click()
     await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("Comer fora, Pix, atualizado")
     assert (await casa.store.get_transaction(number))["installments"] is None
@@ -1392,7 +1394,7 @@ async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, sc
             await page.screenshot(path=f"{SHOTS}/{name}-narrow-{scheme}.png")
         await page.set_viewport_size(screen["viewport"])
 
-    await change(casa, number, method="credit_card", installments=2)
+    await change(casa, number, method="credit_card")
     item = await open_line(page)
     await expect(item.get_by_role("listitem")).to_have_count(2)
     await check("details")

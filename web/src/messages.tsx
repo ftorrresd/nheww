@@ -4,7 +4,7 @@ import { saysAudio, type Spoken, SpokenMark } from "./audio";
 import { Merge } from "./categories";
 import type { Chat } from "./chat";
 import { Files, type Shown, waiting as notSent } from "./attachments";
-import { EntryDetails, Exclusion } from "./entry";
+import { type Editable, EntryDetails, Exclusion } from "./entry";
 import type { Waiting } from "./kept";
 import { withLinks } from "./links";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
@@ -53,7 +53,7 @@ interface Message {
 interface MessagesProps {
   chat: Chat;
   onReply: (place: number) => void;
-  onEdit: (number: number) => void; // of a lançamento
+  onEdit: (what: Editable) => void; // of a lançamento
 }
 
 /** Everything in the conversa, one <li> each: the days, the mark of what is unread, and the items.
@@ -258,7 +258,7 @@ interface LineProps {
   filled?: boolean; // it was pending until this moment
   last?: boolean;
   onReply?: (place: number) => void;
-  onEdit: (number: number) => void;
+  onEdit: (what: Editable) => void;
   onOpen?: (number: number) => void;
 }
 
@@ -268,23 +268,27 @@ export function Line(props: LineProps) {
   const { place, found } = message ?? {};
   const [open, setOpen] = useState(false);
   const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
+  // In the conversa a hollow coin is one that waits for a detail.
+  const coming = !message && entry.coming && !excluded;
+  const later = kind === "income" ? "a receber" : "a vencer";
   const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
   const meta = [
     kind === "transfer" && "Transferência",
     category,
     method,
+    coming && later,
     excluded ? "excluído" : told,
   ];
   const toggle = () => {
     if (!open) onOpen?.(entry.number);
     setOpen(!open);
   };
-  const state = `message entry${excluded ? " excluded" : ""}${found ? " found" : ""}${filled ? " filled" : ""}`;
+  const state = `message entry${excluded ? " excluded" : ""}${coming ? " ahead" : ""}${found ? " found" : ""}${filled ? " filled" : ""}`;
   return (
     <li class={state} data-place={place} tabIndex={-1}>
       <div class="line">
         <button type="button" aria-expanded={open} onClick={toggle}>
-          <span class="coin" role="img" aria-label={excluded ? "Excluído" : "Registrado"} />
+          <span class="coin" role="img" aria-label={excluded ? "Excluído" : coming ? "Ainda não chegou" : "Registrado"} />
           <span>
             <b>{counterparty}</b> <span class="meta">{meta.filter(Boolean).join(", ")}</span>
           </span>
@@ -295,7 +299,7 @@ export function Line(props: LineProps) {
           </span>
         </button>
         {open ? (
-          <EntryDetails entry={entry} onEdit={() => onEdit(entry.number)} />
+          <EntryDetails entry={entry} onEdit={() => onEdit(entry)} />
         ) : (
           done === "a excluir" && <Exclusion entry={entry} />
         )}

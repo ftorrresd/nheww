@@ -350,7 +350,7 @@ async def test_the_months_with_the_keyboard_and_as_text(december, new_page):
     await enter(page)
     now = month(page, "Dezembro de 2026")
     await expect(now).to_have_accessible_name("Dezembro de 2026: R$ 760,50 gastos até agora")
-    await expect(month(page, "Janeiro de 2027")).to_have_accessible_name("Janeiro de 2027: R$ 900,00 já registrados")
+    await expect(month(page, "Janeiro de 2027")).to_have_accessible_name("Janeiro de 2027: R$ 900,00 já comprometidos")
     # One stop of the Tab key for all of them, at the month that is shown.
     await page.get_by_role("button", name="Datas").focus()
     await page.keyboard.press("Tab")

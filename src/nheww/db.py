@@ -40,6 +40,7 @@ import logging
 import re
 import sqlite3
 import time
+from calendar import monthrange
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -63,6 +64,10 @@ BUSY_TIMEOUT_MS = 5000  # how long a write waits for another process holding the
 COUNTS = "kind IN ('expense', 'income')"
 SPENT = "CASE kind WHEN 'expense' THEN {amount} ELSE 0 END"
 RECEIVED = "CASE kind WHEN 'income' THEN {amount} ELSE 0 END"
+# In the ledger the model queries, which has no period to go by: what is on a day after this month (a
+# parcela, as a rule) is neither yet, but `coming`.
+_SO_FAR = "CASE WHEN occurred_on <= month_end() THEN {counted} ELSE 0 END"
+_COMING = "CASE WHEN occurred_on > month_end() THEN {counted} ELSE 0 END"
 
 
 def utc_text(moment: datetime) -> str:
@@ -409,6 +414,12 @@ class Database:
         """The day it is in the household."""
         return self.clock().astimezone(self.tz).date()
 
+    def month_end(self) -> date:
+        """The last day of this month: what is on a later one has not happened, and is only known
+        already, like the parcelas of the coming months."""
+        today = self.today()
+        return today.replace(day=monthrange(today.year, today.month)[1])
+
     def up_to_date(self) -> bool:
         """Is the schema the one of this version of nheww?"""
         return self.value("PRAGMA user_version") == len(load(FOLDER))
@@ -491,13 +502,17 @@ class Database:
         try:
             today = self.today().isoformat()
             conn.create_function("today", 0, lambda: today)
+            end = self.month_end().isoformat()
+            conn.create_function("month_end", 0, lambda: end)
+            spent, received = SPENT.format(amount="amount"), RECEIVED.format(amount="amount")
             deadline = time.monotonic() + timeout_ms / 1000
             conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
             try:
                 conn.execute("ATTACH DATABASE ? AS household", (household,))
                 conn.execute(
-                    f"CREATE TABLE ledger AS SELECT *, {SPENT.format(amount='amount')} AS spent,"
-                    f" {RECEIVED.format(amount='amount')} AS received FROM household.ledger"
+                    f"CREATE TABLE ledger AS SELECT *, {_SO_FAR.format(counted=spent)} AS spent,"
+                    f" {_SO_FAR.format(counted=received)} AS received,"
+                    f" {_COMING.format(counted=spent)} AS coming FROM household.ledger"
                 )
                 conn.execute("DETACH DATABASE household")
                 conn.execute("PRAGMA query_only = ON")

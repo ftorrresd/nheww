@@ -7,6 +7,11 @@ three lines, and every figure follows.
 
 Amounts are whole cents from the table to the text that is shown. A period is made of days, and
 the day of a lançamento is already the casa's: only what day it is today needs the time zone.
+
+A parcela belongs to its month, whichever the day: it counts from the first of that month. What is
+on a day of a later month is known, and not spent yet. A period that has not begun shows it, as what
+is already committed. One that has begun and goes on after this month, such as the year, leaves it out
+of its figures and says apart how much is `coming`.
 """
 
 from __future__ import annotations
@@ -141,6 +146,7 @@ class Figures:
     categories: list[Part]
     people: list[Part]
     methods: list[Part]
+    coming: int = 0  # spending of the months after this one, in none of the others
 
     @property
     def left(self) -> int:
@@ -178,12 +184,13 @@ class Money:
     def figures(self, period: Period, **only: int | str | None) -> Figures:
         """`only`: of one category, person or method, by its key."""
         which, values = _only(only)
+        last = self._counts_until(period)
         rows = self._db.rows(
             "SELECT category, person, method, sum(spent) AS spent, sum(received) AS received,"
             " count(*) AS entries, count(*) FILTER (WHERE spent <> 0) AS spendings"
             f" FROM ({_COUNTED}){which} GROUP BY 1, 2, 3",
             period.first,
-            period.last,
+            last,
             *values,
         )
 
@@ -204,7 +211,21 @@ class Money:
             categories=parts("category"),
             people=parts("person"),
             methods=parts("method"),
+            coming=self._db.value(
+                f"SELECT COALESCE(sum(spent), 0) FROM ({_COUNTED}){which}",
+                last + timedelta(days=1),
+                period.last,
+                *values,
+            )
+            if last < period.last
+            else 0,
         )
+
+    def _counts_until(self, period: Period) -> date:
+        """The last day of a period that is in its figures."""
+        if period.state(self._db.today()) == "coming":
+            return period.last
+        return min(period.last, self._db.month_end())
 
     def _names(self, by: By) -> Callable[[Any], str | None]:
         if by == "method":
@@ -260,7 +281,7 @@ class Money:
         return self.months(min(first, _months_on(today, 1 - FEWEST_MONTHS)), max(last, today))
 
     def behind(self, period: Period, of: str, size: int) -> Listed:
-        """The lançamentos a figure is made of. `of`: "income", "spending", "left", or a part:
+        """The lançamentos a figure is made of. `of`: "income", "spending", "left", "coming", or a part:
         "category:3", "person:1", "method:pix", "category:none". Raises NoSuchFigure."""
         by, _, key = of.partition(":")
         name, only = None, {}
@@ -269,12 +290,15 @@ class Money:
             name = self._names(by)(only[by])
             if name is None and key not in ("none", "unknown"):
                 raise NoSuchFigure(of)
-        elif of not in ("income", "spending", "left"):
+        elif of not in ("income", "spending", "left", "coming"):
             raise NoSuchFigure(of)
         which, values = _only(only)
         amount = {"income": "received", "left": "received - spent"}.get(of, "spent")
         counted = f"({_COUNTED}){which} {'AND' if which else 'WHERE'} ({amount}) <> 0"
-        args = (period.first, period.last, *values)
+        first, last = period.first, self._counts_until(period)
+        if of == "coming":
+            first, last = last + timedelta(days=1), period.last
+        args = (first, last, *values)
         total = self._db.row(
             f"SELECT COALESCE(sum({amount}), 0) AS amount, count(*) AS n FROM {counted}", *args
         )

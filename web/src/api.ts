@@ -170,14 +170,16 @@ export const behind = (period: string, of: string, size: number) =>
   );
 
 export const choices = () => read<Choices>(ask("GET", "/api/choices", undefined, soon()));
-export const entryDetail = (number: number) =>
-  read<EntryDetail>(ask("GET", `/api/entries/${number}`, undefined, soon()));
+const ofAll = (whole?: boolean) => (whole ? "?whole=1" : "");
+/** `whole`: the purchase it is a parcela of, with all of them. */
+export const entryDetail = (number: number, whole?: boolean) =>
+  read<EntryDetail>(ask("GET", `/api/entries/${number}${ofAll(whole)}`, undefined, soon()));
 export const correct = (number: number, sent: EntryCorrection) =>
   read<EntryDetail>(ask("PATCH", `/api/entries/${number}`, sent, soon()));
 export const exclude = (number: number, sent: Seen) =>
   read<EntryDetail>(ask("POST", `/api/entries/${number}/exclude`, sent, soon()));
-export const restore = (number: number) =>
-  read<EntryDetail>(ask("POST", `/api/entries/${number}/restore`, undefined, soon()));
+export const restore = (number: number, whole?: boolean) =>
+  read<EntryDetail>(ask("POST", `/api/entries/${number}/restore${ofAll(whole)}`, undefined, soon()));
 
 /** The list of categorias. Whatever is done to it is answered with the list as it is then. */
 export const categories = () =>

@@ -116,6 +116,9 @@ class File(Wire):
     erased: bool  # it went for good with the last lançamento it documented
 
 
+State = Literal["over", "running", "coming"]
+
+
 class Audio(Wire):
     """Of a message that somebody spoke. The audio itself cannot be opened: it is kept only until
     its words are the message's text ("heard"). "waiting": it is being transcribed; "later": that did not
@@ -144,6 +147,11 @@ class Entry(Wire):
     # leaves that to a person; "excluído": somebody then did. None: outside the conversa.
     done: Literal["registrado", "atualizado", "restaurado", "a excluir", "excluído"] | None
     receipt: File | None  # what it was read from
+    # Of a purchase in parcelas: how many of them count, 0 for any other lançamento. `whole`: this is
+    # the purchase, with all of them in its amount, and not one of its parcelas.
+    parcelas: int
+    whole: bool
+    coming: bool  # its month did not begin: known already, and not spent yet
 
 
 class Changed(Wire):
@@ -159,6 +167,16 @@ class Happened(Wire):
     by_nheww: bool  # because that person asked it to
     at: datetime
     changes: list[Changed]
+    parcela: int | None  # done to this one alone, in the history of a whole purchase
+
+
+class Parcela(Wire):
+    number: int  # of its lançamento
+    which: int  # the 2 of "2 de 10"
+    amount: str  # "300,00"
+    date: str
+    excluded: bool
+    state: State  # of its month
 
 
 class EntryDetail(Wire):
@@ -172,6 +190,12 @@ class EntryDetail(Wire):
     person_id: int | None
     restorable_until: str | None  # of an excluded one, the last day: "2026-12-31"
     history: list[Happened]
+    purchase: list[
+        Parcela
+    ]  # all that are recorded of it, whichever is shown; empty when not in parcelas
+    divisible: bool  # the number of parcelas can be corrected
+    today: str  # in the casa
+    together: int  # how many were excluded with it, itself included, and come back with it
 
 
 Revision = Annotated[int, Field(strict=True, ge=1, le=10**15)]
@@ -198,12 +222,16 @@ class EntryCorrection(Wire):
     method: Method = "unknown"
     installments: Annotated[int, Field(strict=True, ge=1, le=120)] | None = None
     person: Annotated[int, Field(strict=True, ge=1, le=10**15)] = 0
+    # The whole purchase, and not only this parcela: then `amount` is what all of them cost, and
+    # `date` the day of the first. A new number of parcelas is always of the whole.
+    whole: bool = False
 
 
 class Seen(Wire):
     """What the person had before them when they decided to exclude it."""
 
     revision: Revision
+    whole: bool = False  # with all the parcelas of its purchase
 
 
 class MethodName(Wire):
@@ -369,9 +397,6 @@ class News(Piece):
     today: str  # "2026-12-01", in the casa
 
 
-State = Literal["over", "running", "coming"]
-
-
 class PeriodShown(Wire):
     """The days that figures are of. The texts are what the Painel is asked for: its own, the
     periods right before and after it, and the month, the week and the year to go to from it."""
@@ -419,6 +444,7 @@ class Painel(Fresh):
     income: str
     spending: str
     left: str  # "-500,05" when more went out than came in
+    coming: str | None  # already recorded for the months after this one, and in none of the others
     entries: int
     categories: list[Share]
     people: list[Share]

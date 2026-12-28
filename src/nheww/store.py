@@ -25,15 +25,24 @@ from typing import Any, NamedTuple
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .models import Activity, Device, Inbound, User
+from .parcelas import Plan, begun, day_of, each_of, plan, split
 from .text import entry_card, normalize, shortened, to_plain
 
 # The shape of a transaction everywhere outside this module (tool results, prompts). The two
 # timestamps leave here in local time: occurred_at as "date" + "time", input_at as one string.
+#
+# One in parcelas is the parcela `installment` of `installments`, with an amount and a day of its own.
+# Where a purchase is shown or changed as one thing (`whole`: Store._whole) the amount is that of all
+# its parcelas and the day the first one's; `each` is what a parcela costs, `recorded` which ones there
+# are, and `installment` is None.
 _TX_SELECT = """
 SELECT t.id, t.kind, t.amount_cents AS amount, t.currency, t.occurred_on AS date, t.occurred_at,
        t.description, p.name AS counterparty, t.method, u.name AS person, c.name AS category,
-       t.installments, t.notes, t.status, t.attachment_id AS receipt, t.input_at
+       CASE WHEN q.id IS NULL THEN t.installments WHEN q.parcelas > 1 THEN q.parcelas END AS installments,
+       CASE WHEN q.parcelas > 1 THEN t.parcela END AS installment, t.purchase_id AS purchase,
+       t.notes, t.status, t.attachment_id AS receipt, t.input_at
 FROM transactions t
+LEFT JOIN purchases q ON q.id = t.purchase_id
 LEFT JOIN users u ON u.id = t.user_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN counterparties p ON p.id = t.counterparty_id
@@ -100,6 +109,19 @@ class TooLate(Exception):
     """A tap that no longer counts: somebody was there before. The message is for the person."""
 
 
+def _said(row: sqlite3.Row) -> dict[str, Any]:
+    """All that a correction can change in a row of transactions."""
+    return {name: row[name] for name in row.keys() if name != "updated_at"}  # noqa: SIM118
+
+
+class NotDivisible(StoreError):
+    """The number of parcelas of a lançamento cannot be corrected."""
+
+
+class TooSmall(StoreError):
+    """There is not a cent for each parcela."""
+
+
 class Outdated(Exception):
     """The entry is not any more as the person saw it when they decided to change it."""
 
@@ -147,6 +169,16 @@ class Queued(NamedTuple):
     id: int  # its row in the queue
     message_id: int  # its place in the conversa
 
+
+# Of what was recorded together, the parcelas of a purchase are one: the first stands for it. A line of
+# a later fatura was recorded apart, and is a parcela of its own.
+_FIRST = """(t.purchase_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM transactions e WHERE e.purchase_id = t.purchase_id
+    AND e.thread_id IS t.thread_id AND e.parcela < t.parcela))"""
+# How often something was used, by purchases and not by parcelas.
+_USES = "count(DISTINCT CASE WHEN t.status = 'confirmed' THEN COALESCE(-t.purchase_id, t.id) END)"
+
+_MONTH = 31  # days between a parcela and the same one with another day, at most
 
 # Values for `IN (SELECT value FROM json_each(?n))`: a list of ids, passed as one JSON array.
 _IN_LIST = "IN (SELECT value FROM json_each(?{n}))"
@@ -334,9 +366,10 @@ class Store:
         """The categorias of the casa, the most used first, and before anything is used in the
         order they were made. Of each its `id`, `name` and `description`, how many lançamentos
         it has (`uses`), how many `others` have it that count nowhere (the excluded ones, which
-        can come back, and the pending ones), and what it was called before (`formerly`)."""
+        can come back, and the pending ones), and what it was called before (`formerly`).
+        A purchase in parcelas counts once."""
         rows = self.db.rows(
-            """
+            f"""
             SELECT c.id, c.name, c.slug, c.description, COALESCE(t.uses, 0) AS uses,
                    COALESCE(t.excluded, 0) + (
                        SELECT count(*) FROM pending_entries p WHERE p.status = 'open'
@@ -346,9 +379,9 @@ class Store:
                     WHERE f.category_id = c.id) AS formerly
             FROM categories c
             LEFT JOIN (
-                SELECT category_id, count(*) FILTER (WHERE status = 'confirmed') AS uses,
-                       count(*) FILTER (WHERE status = 'void') AS excluded
-                FROM transactions GROUP BY category_id
+                SELECT t.category_id, {_USES} AS uses,
+                       count(DISTINCT COALESCE(-t.purchase_id, t.id)) - {_USES} AS excluded
+                FROM transactions t GROUP BY t.category_id
             ) t ON t.category_id = c.id
             ORDER BY uses DESC, c.id
             """
@@ -561,7 +594,8 @@ class Store:
             """
             SELECT p.id, p.name, p.slug, used.kind, c.name AS category, used.entries, used.latest
             FROM (
-                SELECT counterparty_id, kind, category_id, count(*) AS entries, max(id) AS latest
+                SELECT counterparty_id, kind, category_id, max(id) AS latest,
+                       count(DISTINCT COALESCE(-purchase_id, id)) AS entries
                 FROM transactions
                 WHERE status = 'confirmed'
                 GROUP BY counterparty_id, kind, category_id
@@ -603,9 +637,20 @@ class Store:
         `counterparty` is a name: the known counterparty of that name, or a new one. Every
         entry has one. `document_lines` are the lines of the document `attachment_id` it was
         made from: they are marked as recorded in the same transaction. So is the `pending`
-        entry this one was until now, which `settled_from` (a message) settled."""
+        entry this one was until now, which `settled_from` (a message) settled.
+
+        A `plan` divides it into parcelas, all of them recorded here, with the hour of
+        `occurred_at` and the days and amounts of the plan. (`installments` alone divides the
+        `amount` into so many.) Parcelas that a purchase of the ledger lacks join that purchase: the
+        line of a fatura after the one of the month before."""
         occurred_at = self._local(f["occurred_at"])
         input_at = self._local(f.get("input_at") or self.db.clock())
+        divided: Plan | None = f.get("plan")
+        if divided is None and (f.get("installments") or 1) > 1:
+            day = date.fromisoformat(occurred_at[:10])
+            divided = plan(_cents(f["amount"]), f["installments"], day=day)
+        if divided is not None and divided.count == 1:
+            f["amount"], divided = Decimal(divided.total) / 100, None
         with self.db.transaction():
             counterparty_id, counterparty = self._counterparty(f.get("counterparty"))
             if counterparty_id is None:
@@ -613,48 +658,162 @@ class Store:
                     "An entry needs a counterparty: who was paid, or who paid. If it is not "
                     "known, ask the person before recording."
                 )
-            tx_id = self.db.value(
-                """
-                INSERT INTO transactions (kind, amount_cents, currency, occurred_at, occurred_on,
-                                          input_at, description, counterparty_id, method, user_id,
-                                          category_id, installments, notes, search, thread_id,
-                                          attachment_id, created_by)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
-                RETURNING id
-                """,
-                f["kind"],
-                _cents(f["amount"]),
-                f["currency"],
-                occurred_at,
-                occurred_at[:10],
-                input_at,
-                f["description"],
-                counterparty_id,
-                f["method"],
-                f.get("user_id"),
-                f.get("category_id"),
-                f.get("installments"),
-                f.get("notes"),
-                _search_text(f["description"], counterparty, f.get("notes")),
-                f.get("thread_id"),
-                f.get("attachment_id"),
-                f.get("created_by"),
-            )
+            columns = {
+                "kind": f["kind"],
+                "currency": f["currency"],
+                "input_at": input_at,
+                "description": f["description"],
+                "counterparty_id": counterparty_id,
+                "method": f["method"],
+                "user_id": f.get("user_id"),
+                "category_id": f.get("category_id"),
+                "notes": f.get("notes"),
+                "search": _search_text(f["description"], counterparty, f.get("notes")),
+                "thread_id": f.get("thread_id"),
+                "attachment_id": f.get("attachment_id"),
+                "created_by": f.get("created_by"),
+            }
+            if divided is None:
+                tx_id = self._add_row(
+                    columns
+                    | {
+                        "amount_cents": _cents(f["amount"]),
+                        "occurred_at": occurred_at,
+                        "occurred_on": occurred_at[:10],
+                    }
+                )
+            else:
+                purchase = self._lacking(divided, f["kind"], counterparty_id) or self.db.value(
+                    "INSERT INTO purchases (parcelas, month, day_of_month) VALUES (?1, ?2, ?3)"
+                    " RETURNING id",
+                    divided.count,
+                    divided.month,
+                    divided.day_of_month,
+                )
+                columns["purchase_id"] = purchase
+                tx_id, *others = [
+                    self._add_row(
+                        columns
+                        | {
+                            "parcela": one.number,
+                            "amount_cents": one.cents,
+                            "occurred_at": f"{one.day}{occurred_at[10:]}",
+                            "occurred_on": one.day,
+                        }
+                    )
+                    for one in divided.parcelas
+                ]
+            whole = divided is not None and bool(others)
             if f.get("document_lines"):
                 self._settle_lines(f["attachment_id"], f["document_lines"], "recorded", tx_id)
             if f.get("pending"):
                 self._settle_pending(
                     f["pending"], "recorded", f.get("settled_by"), f.get("settled_from"), tx_id
                 )
-            self.keep_change(tx_id, "registrado", f.get("created_by"), f.get("thread_id"))
-        return self._tx(self.db.row(_TX_SELECT + " WHERE t.id = ?1", tx_id))
+                self.db.run(
+                    "UPDATE messages SET whole = ?2 WHERE transaction_id = ?1", tx_id, whole
+                )
+            self.keep_change(
+                tx_id, "registrado", f.get("created_by"), f.get("thread_id"), whole=whole
+            )
+            if divided is not None:
+                self.entries_changed("id = ?1", tx_id)  # a purchase it joined is shown somewhere
+            saved = self._transaction(tx_id, whole=whole)
+        assert saved is not None  # noqa: S101 - it was added above
+        return saved
 
-    async def get_transaction(self, tx_id: int) -> dict | None:
-        return self._transaction(tx_id)
+    def _add_row(self, columns: dict[str, Any]) -> int:
+        places = ", ".join(f"?{i}" for i in range(1, len(columns) + 1))
+        return self.db.value(
+            f"INSERT INTO transactions ({', '.join(columns)}) VALUES ({places}) RETURNING id",
+            *columns.values(),
+        )
 
-    def _transaction(self, tx_id: int) -> dict | None:
+    def _lacking(self, divided: Plan, kind: str, counterparty_id: int) -> int | None:
+        """The purchase these parcelas belong to: with the same counterparty, in as many parcelas of
+        the same amount, begun in the same month (or the one next to it: a fatura may have a day
+        of its own), and without any of them. The oldest, when two are alike."""
+        first = divided.parcelas[0]
+        for row in self.db.rows(
+            "SELECT DISTINCT q.id, q.month, q.day_of_month FROM purchases q"
+            " JOIN transactions t ON t.purchase_id = q.id"
+            " WHERE q.parcelas = ?1 AND t.status = 'confirmed' AND t.kind = ?2"
+            " AND t.counterparty_id = ?3 AND abs(t.amount_cents - ?4) < q.parcelas"
+            f" AND NOT EXISTS (SELECT 1 FROM transactions e WHERE e.purchase_id = q.id AND e.parcela {_IN_LIST.format(n=5)})"
+            " ORDER BY q.id",
+            divided.count,
+            kind,
+            counterparty_id,
+            divided.parcelas[-1].cents,
+            [one.number for one in divided.parcelas],
+        ):
+            expected = day_of(row["month"], row["day_of_month"], first.number)
+            if abs((expected - first.day).days) <= _MONTH:
+                return row["id"]
+        return None
+
+    async def get_transaction(self, tx_id: int, *, whole: bool = False) -> dict | None:
+        """`whole`: of a purchase in parcelas, all of it."""
+        return self._transaction(tx_id, whole=whole)
+
+    async def as_recorded(self, tx_id: int) -> dict | None:
+        """The whole purchase, when the entry stands for what was recorded with it."""
+        return self._transaction(tx_id, whole=self.stands_for_all(tx_id))
+
+    def stands_for_all(self, tx_id: int) -> bool:
+        """Is it the first of several parcelas that were recorded together?"""
+        return bool(
+            self.db.value(
+                "SELECT 1 FROM transactions t JOIN transactions e ON e.purchase_id = t.purchase_id"
+                f" WHERE t.id = ?1 AND e.id <> t.id AND e.thread_id IS t.thread_id AND {_FIRST}",
+                tx_id,
+            )
+        )
+
+    def _told(self, rows: Iterable[sqlite3.Row]) -> list[dict]:
+        """Rows of _TX_SELECT, each as what was recorded with it."""
+        return [
+            self._whole(row["purchase"])
+            if row["purchase"] is not None and self.stands_for_all(row["id"])
+            else self._tx(row)
+            for row in rows
+        ]
+
+    def _transaction(self, tx_id: int, *, whole: bool = False) -> dict | None:
         row = self.db.row(_TX_SELECT + " WHERE t.id = ?1", tx_id)
-        return self._tx(row) if row is not None else None
+        if row is None:
+            return None
+        return self._whole(row["purchase"]) if whole and row["purchase"] else self._tx(row)
+
+    def _whole(self, purchase: int) -> dict:
+        """A purchase as one entry, with the number of its first parcela. The excluded ones are in
+        none of its values, unless all of them are."""
+        rows = self.db.rows(
+            _TX_SELECT + " WHERE t.purchase_id = ?1 ORDER BY t.parcela, t.id", purchase
+        )
+        if len(rows) == 1:
+            return self._tx(rows[0])
+        live = [row for row in rows if row["status"] == "confirmed"] or rows
+        amounts = [row["amount"] for row in live]
+        each = each_of(amounts)
+        return self._tx(live[0]) | {
+            "id": rows[0]["id"],
+            "amount": _reais(sum(amounts)),
+            "installment": None,
+            "each": _reais(each) if each is not None else None,
+            "recorded": [row["installment"] for row in live],
+            "whole": True,
+        }
+
+    async def parcelas(self, tx_id: int) -> list[dict]:
+        """Every parcela there is of the purchase of an entry, in order; none, when it is not in
+        parcelas."""
+        rows = self.db.rows(
+            _TX_SELECT + " WHERE q.parcelas > 1 AND t.purchase_id ="
+            " (SELECT purchase_id FROM transactions WHERE id = ?1) ORDER BY t.parcela",
+            tx_id,
+        )
+        return [self._tx(row) for row in rows]
 
     def entries(self, ids: Collection[int]) -> list[dict]:
         """These entries, the latest day first, and of one day the last recorded."""
@@ -686,6 +845,7 @@ class Store:
         by: int | None = None,
         thread_id: int | None = None,
         revision: int | None = None,
+        whole: bool = False,
     ) -> dict | None:
         """Change an entry; a deleted one is refused (see refuse_deleted). Every correction, by
         nheww or in the app, is made here. `by` is who made it, or asked nheww for it in
@@ -695,87 +855,266 @@ class Store:
         `day` and `time` (local) move when it happened; the one not given is kept, so "foi
         ontem" keeps the hour and "foi às 20h" keeps the day.
         `counterparty` and `category` among the changes are names (looked up or created, the
-        category with `category_description`); they can be changed but not taken away."""
+        category with `category_description`); they can be changed but not taken away.
+
+        `whole`: of a purchase in parcelas, every one is corrected, also those of months that are
+        over (months_over says which), but for the excluded ones. The `amount` is then the one of
+        the whole purchase, which is divided again (or `each`, that of every parcela), and `day`
+        the one of the first parcela, which the others follow. `installments` divides it into
+        another number of them: also an entry that was not in parcelas."""
         changes = dict(changes)
+        each = changes.pop("each", None)
         category = changes.pop("category", None)
         category_description = changes.pop("category_description", None)
         renamed = "counterparty" in changes
         new_counterparty = changes.pop("counterparty", None)
+        count = changes.pop("installments", 0)  # 0: as it is
         unknown = set(changes) - set(_TX_COLUMNS)
         if unknown:
             raise ValueError(f"unknown transaction columns: {sorted(unknown)}")
-        if "amount" in changes:
-            changes["amount_cents"] = _cents(changes.pop("amount"))
+        amount = changes.pop("amount", None)
         with self.db.transaction():
             if revision is not None:
                 self.refuse_outdated(tx_id, revision)
-            self.refuse_deleted(tx_id)
             before = self._transaction(tx_id)
-            current = self.db.row(
-                "SELECT t.description, p.name AS counterparty, t.notes, t.occurred_at"
-                " FROM transactions t LEFT JOIN counterparties p ON p.id = t.counterparty_id"
-                " WHERE t.id = ?1",
-                tx_id,
-            )
-            if current is None:
+            if before is None:
                 return None
+            again = count != 0 and (count or 1) != (before["installments"] or 1)
+            whole = whole or again
+            before = self._transaction(tx_id, whole=whole)
+            assert before is not None  # noqa: S101 - as just above
+            if before["status"] == "void":
+                self.refuse_deleted(tx_id)
             if category is not None:
                 changes["category_id"] = self._category(category, category_description)[0]
-            counterparty = current["counterparty"]
             if renamed:
-                changes["counterparty_id"], counterparty = self._counterparty(new_counterparty)
-                if counterparty is None:
+                changes["counterparty_id"], _ = self._counterparty(new_counterparty)
+                if changes["counterparty_id"] is None:
                     raise StoreError(
                         "An entry cannot be left without a counterparty. Give the new one."
                     )
-            if day is not None or time is not None:
-                was = datetime.fromisoformat(current["occurred_at"])
-                when = datetime.combine(day or was.date(), time or was.time())
-                changes = {
-                    **changes,
-                    "occurred_at": f"{when:%Y-%m-%d %H:%M:%S}",
-                    "occurred_on": when.date(),
-                }
-            search = _search_text(
-                changes.get("description", current["description"]),
-                counterparty,
-                changes.get("notes", current["notes"]),
-            )
-            columns = list(changes)
-            assignments = [f"{col} = ?{i}" for i, col in enumerate(columns, start=3)]
-            self.db.run(
-                "UPDATE transactions SET search = ?2, updated_at = now()"
-                + "".join(f", {a}" for a in assignments)
-                + " WHERE id = ?1",
-                tx_id,
-                search,
-                *(changes[c] for c in columns),
-            )
-            after = self._transaction(tx_id)
+            rows = self._corrected(tx_id, whole)
+            if again:
+                if before["purchase"] is None:  # one from before purchases, counted whole
+                    self.db.run("UPDATE transactions SET installments = NULL WHERE id = ?1", tx_id)
+                rows = self._redivide(tx_id, rows, count or 1)
+            amounts = [row["amount_cents"] for row in rows]
+            total = _cents(before["amount"] if amount is None else amount)
+            if each is not None:
+                amounts = [_cents(each)] * len(rows)
+            elif again or total != sum(amounts):
+                amounts = self._split(total, len(rows))
+            days = self._days(rows, day, again=again)
+            for row, amount, on in zip(rows, amounts, days, strict=True):
+                self._correct_row(row, changes | {"amount_cents": amount}, on, time)
+            after = self._transaction(tx_id, whole=whole)
+            assert after is not None  # noqa: S101 - nothing takes away the first one
             fields = [
                 {"field": name, "before": before[name], "after": after[name]}
                 for name in _TOLD
                 if before[name] != after[name]
             ]
-            if fields:
-                self.keep_change(tx_id, "atualizado", by, thread_id, fields)
+            # A parcela that had a value of its own may change when the purchase as a whole does not.
+            now = {row["id"]: _said(row) for row in self._corrected(tx_id, whole)}
+            if fields or any(now[row["id"]] != _said(row) for row in rows):
+                self.keep_change(
+                    tx_id, "atualizado", by, thread_id, fields, whole=whole and len(rows) > 1
+                )
                 self.entries_changed("id = ?1", tx_id)
         return after
 
+    @staticmethod
+    def _split(cents: int, count: int) -> list[int]:
+        try:
+            return split(cents, count)
+        except ValueError as exc:
+            raise TooSmall(f"Nothing was changed: {exc}.") from exc
+
+    _ROW_SELECT = "SELECT t.* FROM transactions t"
+
+    def _corrected(self, tx_id: int, whole: bool) -> list[sqlite3.Row]:
+        """What a correction of an entry corrects, in the order of the parcelas."""
+        rows = self.db.rows(
+            self._ROW_SELECT + " WHERE t.status = 'confirmed' AND t.purchase_id ="
+            " (SELECT purchase_id FROM transactions WHERE id = ?1) ORDER BY t.parcela",
+            tx_id,
+        )
+        return (
+            rows if whole and rows else self.db.rows(self._ROW_SELECT + " WHERE t.id = ?1", tx_id)
+        )
+
+    def divisible(self, tx_id: int) -> bool:
+        """Can the number of its parcelas be corrected? Of a purchase that is not all there (some were
+        paid before it was told, or are excluded) nobody knows what there is to divide."""
+        row = self.db.row(
+            "SELECT q.parcelas, (SELECT count(*) FROM transactions WHERE purchase_id = q.id"
+            " AND status = 'confirmed') AS there FROM purchases q"
+            " JOIN transactions t ON t.purchase_id = q.id WHERE t.id = ?1",
+            tx_id,
+        )
+        return row is None or row["parcelas"] == row["there"]
+
+    def excluded_together(self, tx_id: int, *, whole: bool = False) -> int:
+        """How many lançamentos restore_transaction would bring back."""
+        return self.db.value(
+            "SELECT count(*) FROM transactions WHERE status = 'void' AND (id = ?1 OR excluded_in ="
+            " (SELECT excluded_in FROM transactions WHERE status = 'void' AND (id = ?1 OR (?2 AND"
+            " purchase_id = (SELECT purchase_id FROM transactions WHERE id = ?1)))"
+            " ORDER BY excluded_at DESC, excluded_in DESC LIMIT 1))",
+            tx_id,
+            whole,
+        )
+
+    def _redivide(self, tx_id: int, rows: list[sqlite3.Row], count: int) -> list[sqlite3.Row]:
+        """Give a purchase another number of parcelas. New ones are like the first, and what pointed
+        at one that is gone points at the first from now on."""
+        if not self.divisible(tx_id):
+            raise NotDivisible(
+                "The number of installments of this purchase cannot be changed, because not all of "
+                "them are in the ledger. Nothing was changed. A person can exclude the purchase in "
+                "the app, and then it is recorded again."
+            )
+        if count > 1 and rows[0]["kind"] != "expense":
+            raise NotDivisible("Only an expense is divided into installments. Nothing was changed.")
+        first = dict(rows[0])
+        purchase = first["purchase_id"]
+        if purchase is None:
+            purchase = self.db.value(
+                "INSERT INTO purchases (parcelas, month, day_of_month) VALUES (1, ?1, ?2)"
+                " RETURNING id",
+                *begun(first["occurred_on"], 1),
+            )
+            self.db.run(
+                "UPDATE transactions SET purchase_id = ?2, parcela = 1 WHERE id = ?1",
+                first["id"],
+                purchase,
+            )
+        if len(rows) == 1:  # what was done to it until now was done to all there was
+            self.db.run(
+                "UPDATE entry_changes SET transaction_id = NULL, purchase_id = ?2"
+                " WHERE transaction_id = ?1",
+                first["id"],
+                purchase,
+            )
+        for row in rows[count:]:
+            self._take_away(row, first["id"])
+        self.db.run("UPDATE purchases SET parcelas = ?2 WHERE id = ?1", purchase, count)
+        for number in range(len(rows) + 1, count + 1):
+            self._add_row({**first, "id": None, "purchase_id": purchase, "parcela": number})
+        return self._corrected(first["id"], True)
+
+    def _take_away(self, row: sqlite3.Row, instead: int) -> None:
+        for table in ("messages", "questions", "pending_entries", "document_lines"):
+            self.db.run(
+                f"UPDATE {table} SET transaction_id = ?2 WHERE transaction_id = ?1",
+                row["id"],
+                instead,
+            )
+        self.db.run(
+            "UPDATE entry_changes SET transaction_id = NULL, purchase_id = ?2, parcela = ?3"
+            " WHERE transaction_id = ?1",
+            row["id"],
+            row["purchase_id"],
+            row["parcela"],
+        )
+        self.remember_former(row["purchase_id"], row["id"])
+        self.db.run("DELETE FROM transactions WHERE id = ?1", row["id"])
+
+    def remember_former(self, purchase: int, tx_id: int) -> None:
+        self.db.run(
+            "UPDATE purchases SET former = json_insert(former, '$[#]', ?2) WHERE id = ?1",
+            purchase,
+            tx_id,
+        )
+
+    def _days(self, rows: list[sqlite3.Row], day: date | None, *, again: bool) -> list[date]:
+        """When each of the rows happens, once the first of them does on `day`."""
+        was = [row["occurred_on"] for row in rows]
+        purchase = self.db.row("SELECT * FROM purchases WHERE id = ?1", rows[0]["purchase_id"])
+        if purchase is None:
+            return [day or was[0]]
+        month, day_of_month = purchase["month"], purchase["day_of_month"]
+        # One parcela that is moved by itself leaves the purchase when it was.
+        if day is not None and day != was[0] and (len(rows) > 1 or purchase["parcelas"] == 1):
+            month, day_of_month = begun(day, rows[0]["parcela"])
+            self.db.run(
+                "UPDATE purchases SET month = ?2, day_of_month = ?3 WHERE id = ?1",
+                purchase["id"],
+                month,
+                day_of_month,
+            )
+            again = True
+        if not again or len(rows) == 1:
+            return [day or was[0], *was[1:]]
+        return [day_of(month, day_of_month, row["parcela"]) for row in rows]
+
+    def _correct_row(
+        self, row: sqlite3.Row, changes: dict[str, Any], day: date, time: dt_time | None
+    ) -> None:
+        moment = datetime.combine(day, time or datetime.fromisoformat(row["occurred_at"]).time())
+        now = {**dict(row), **changes}
+        counterparty = self.db.value(
+            "SELECT name FROM counterparties WHERE id = ?1", now["counterparty_id"]
+        )
+        columns = changes | {
+            "occurred_at": f"{moment:%Y-%m-%d %H:%M:%S}",
+            "occurred_on": day,
+            "search": _search_text(now["description"], counterparty, now["notes"]),
+        }
+        assignments = ", ".join(f"{column} = ?{i}" for i, column in enumerate(columns, start=2))
+        self.db.run(
+            f"UPDATE transactions SET updated_at = now(), {assignments} WHERE id = ?1",
+            row["id"],
+            *columns.values(),
+        )
+
+    async def months_over(
+        self, tx_id: int, *, day: date | None = None, installments: int | None = 0
+    ) -> list[str]:
+        """The months before this one ("2026-08") whose figures a correction of a whole purchase
+        changes: where its parcelas are, and where these two would put them."""
+        rows = self._corrected(tx_id, True)
+        days = {row["occurred_on"] for row in rows}
+        count = (installments or 1) if installments != 0 else len(rows)
+        if rows and (day is not None or count != len(rows)):
+            number = rows[0]["parcela"] or 1
+            month, day_of_month = begun(day or rows[0]["occurred_on"], number)
+            days |= {day_of(month, day_of_month, number + n) for n in range(count)}
+        this_month = f"{self.db.today():%Y-%m}"
+        return sorted({f"{one:%Y-%m}" for one in days if f"{one:%Y-%m}" < this_month})
+
     async def restore_transaction(
-        self, tx_id: int, by: int | None = None, thread_id: int | None = None
+        self,
+        tx_id: int,
+        by: int | None = None,
+        thread_id: int | None = None,
+        *,
+        whole: bool = False,
     ) -> dict | None:
-        """Bring an excluded entry back, as it was. One that is not excluded stays as it is.
+        """Bring an excluded entry back, as it was, with the parcelas that were excluded together
+        with it; `whole`: with those that were excluded last of its purchase. One that is not
+        excluded stays as it is.
         (There is no opposite here: only a person excludes, and exclusion.py is how.)"""
         with self.db.transaction():
-            if self.db.run(
-                "UPDATE transactions SET status = 'confirmed', excluded_at = NULL,"
-                " updated_at = now() WHERE id = ?1 AND status = 'void'",
+            row = self.db.row(
+                "SELECT t.id, t.excluded_in FROM transactions t WHERE t.status = 'void' AND (t.id = ?1"
+                " OR (?2 AND t.purchase_id = (SELECT purchase_id FROM transactions WHERE id = ?1)))"
+                " ORDER BY t.excluded_at DESC, t.excluded_in DESC LIMIT 1",
                 tx_id,
-            ):
-                self.keep_change(tx_id, "restaurado", by, thread_id)
+                whole,
+            )
+            if row is not None:
+                back = self.db.run(
+                    "UPDATE transactions SET status = 'confirmed', excluded_at = NULL,"
+                    " excluded_in = NULL, updated_at = now()"
+                    " WHERE status = 'void' AND (id = ?1 OR excluded_in = ?2)",
+                    row["id"],
+                    row["excluded_in"],
+                )
+                self.keep_change(row["id"], "restaurado", by, thread_id, whole=back > 1)
                 self.entries_changed("id = ?1", tx_id)
-        return await self.get_transaction(tx_id)
+                whole = whole or back > 1
+        return self._transaction(tx_id, whole=whole)
 
     # --- what happened to each entry -------------------------------------------------------------
 
@@ -786,54 +1125,113 @@ class Store:
         by: int | None,
         thread_id: int | None = None,
         fields: Sequence[dict[str, Any]] = (),
-    ) -> None:
-        self.db.run(
-            "INSERT INTO entry_changes (transaction_id, done, user_id, thread_id, fields, at)"
-            " VALUES (?1, ?2, ?3, ?4, ?5, now())",
+        *,
+        whole: bool = False,
+    ) -> int:
+        """-> its number. `whole`: it was done to the purchase the entry is a parcela of."""
+        return self.db.value(
+            "INSERT INTO entry_changes"
+            " (transaction_id, purchase_id, done, user_id, thread_id, fields, at)"
+            " SELECT CASE WHEN ?6 THEN NULL ELSE id END, CASE WHEN ?6 THEN purchase_id END,"
+            " ?2, ?3, ?4, ?5, now() FROM transactions WHERE id = ?1 RETURNING id",
             tx_id,
             done,
             by,
             thread_id,
             list(fields),
+            whole,
         )
 
+    # The changes of the entries `t`, those of their purchases included.
+    _CHANGES = """(h.transaction_id = t.id OR h.purchase_id = t.purchase_id
+                   OR h.transaction_id IN (SELECT id FROM transactions WHERE purchase_id = t.purchase_id))"""
+
     def refuse_outdated(self, tx_id: int, revision: int) -> None:
-        latest = "SELECT max(id) FROM entry_changes WHERE transaction_id = ?1"
-        if self.db.value(latest, tx_id) not in (None, revision):
+        if self._marks([tx_id])[tx_id]["revision"] not in (None, revision):
             raise Outdated
 
-    async def history(self, tx_id: int) -> list[dict]:
+    async def history(self, tx_id: int, *, whole: bool = False) -> list[dict]:
         """Everything done to an entry, oldest first: `id`, what was `done`, the `person`, whether
         nheww did it for them (`by_nheww`), `at`, and for a correction its `fields`, each with
-        what it was `before` and `after` (as in get_transaction)."""
+        what it was `before` and `after` (as in get_transaction). What was done to all of its
+        purchase is part of it. `whole`: also what was done to each `parcela`."""
         return [
             dict(r) | {"by_nheww": bool(r["by_nheww"])}
             for r in self.db.rows(
                 "SELECT h.id, h.done, u.name AS person, h.thread_id IS NOT NULL AS by_nheww,"
-                " h.fields, h.at FROM entry_changes h LEFT JOIN users u ON u.id = h.user_id"
-                " WHERE h.transaction_id = ?1 ORDER BY h.id",
+                " h.fields, h.at, CASE WHEN q.parcelas > 1 THEN COALESCE(h.parcela, own.parcela) END"
+                " AS parcela FROM transactions t"
+                f" JOIN entry_changes h ON {self._CHANGES}"
+                " LEFT JOIN transactions own ON own.id = h.transaction_id"
+                " LEFT JOIN purchases q ON q.id = t.purchase_id"
+                " LEFT JOIN users u ON u.id = h.user_id"
+                " WHERE t.id = ?1 AND (?2 OR h.transaction_id = t.id"
+                " OR (h.transaction_id IS NULL AND h.parcela IS NULL)) ORDER BY h.id",
                 tx_id,
+                whole,
             )
         ]
 
-    async def marks(self, tx_ids: Collection[int]) -> dict[int, dict]:
+    async def marks(self, tx_ids: Collection[int], *, whole: bool = False) -> dict[int, dict]:
         """What the app shows of entries besides what they are, by number. `revision`: the number
-        of the latest change, which changes with every other one. `edited`: a person corrected it
-        in the app, which has no item of its own in the conversa. `excluded_at`."""
-        return {
+        of the latest change, which changes with every other one, and with any to another parcela of
+        its purchase. `edited`: a person corrected it in the app, which has no item of its own in the
+        conversa. `excluded_at`. `parcelas`: how many of its purchase count. `coming`: it counts in a
+        month that did not begin. `whole`: of the purchases they are parcelas of."""
+        return self._marks(tx_ids, whole=whole)
+
+    def _marks(self, tx_ids: Collection[int], *, whole: bool = False) -> dict[int, dict]:
+        ids, end = json.dumps(list(tx_ids)), self.db.month_end()
+        edited = "max(COALESCE(h.done = 'atualizado' AND h.thread_id IS NULL, 0))"
+        found = {
             r["id"]: {
                 "revision": r["revision"],
                 "edited": bool(r["edited"]),
                 "excluded_at": r["excluded_at"],
+                "purchase": r["purchase_id"],
+                "parcelas": 0,
+                "coming": r["occurred_on"] > end,
             }
             for r in self.db.rows(
-                "SELECT t.id, t.excluded_at, max(h.id) AS revision,"
-                " max(h.done = 'atualizado' AND h.thread_id IS NULL) AS edited"
-                " FROM transactions t JOIN entry_changes h ON h.transaction_id = t.id"
+                f"SELECT t.id, t.excluded_at, t.purchase_id, t.occurred_on, max(h.id) AS revision,"
+                f" {edited} AS edited FROM transactions t"
+                " LEFT JOIN entry_changes h ON h.transaction_id = t.id"
                 f" WHERE t.id {_IN_LIST.format(n=1)} GROUP BY t.id",
-                json.dumps(list(tx_ids)),
+                ids,
             )
         }
+        purchases = json.dumps(sorted({one["purchase"] for one in found.values()} - {None}))
+        if purchases == "[]":
+            return found
+        of = {
+            r["id"]: r
+            for r in self.db.rows(
+                "SELECT q.id, q.parcelas, max(h.id) AS revision,"
+                " max(h.done = 'atualizado' AND h.thread_id IS NULL) AS any_edited,"
+                " max(h.done = 'atualizado' AND h.thread_id IS NULL AND h.purchase_id IS NOT NULL"
+                " AND h.parcela IS NULL) AS edited,"
+                " (SELECT count(*) FROM transactions WHERE purchase_id = q.id AND status = 'confirmed')"
+                " AS there,"
+                " (SELECT CAST(max(excluded_at) AS TEXT) FROM transactions WHERE purchase_id = q.id)"
+                " AS excluded_at"
+                " FROM purchases q JOIN entry_changes h ON h.purchase_id = q.id OR h.transaction_id IN"
+                " (SELECT id FROM transactions WHERE purchase_id = q.id)"
+                f" WHERE q.id {_IN_LIST.format(n=1)} GROUP BY q.id",
+                purchases,
+            )
+        }
+        for one in found.values():
+            row = of.get(one["purchase"])
+            if row is None:
+                continue
+            one["revision"] = row["revision"]
+            one["edited"] = one["edited"] or bool(row["any_edited"] if whole else row["edited"])
+            if row["parcelas"] > 1:
+                one["parcelas"] = row["there"]
+            if whole:
+                gone = row["excluded_at"] if not row["there"] else None
+                one["excluded_at"] = parse_utc(gone) if gone else None
+        return found
 
     async def counterparties(self) -> list[str]:
         """The ones that have entries, the most used first."""
@@ -842,29 +1240,74 @@ class Store:
             for r in self.db.rows(
                 "SELECT p.name FROM counterparties p JOIN transactions t"
                 " ON t.counterparty_id = p.id AND t.status = 'confirmed'"
-                " GROUP BY p.id ORDER BY count(*) DESC, p.name"
+                f" GROUP BY p.id ORDER BY {_USES} DESC, p.name"
             )
         ]
 
     async def find_duplicates(
-        self, kind: str, amount: Decimal, occurred_on: date, document: int | None = None
+        self,
+        kind: str,
+        amount: Decimal,
+        occurred_on: date,
+        document: int | None = None,
+        divided: Plan | None = None,
     ) -> list[dict]:
         """Entries of the same kind and amount, a day around `occurred_on`. For an entry read
         from a `document`, the ones that other lines of it already account for are not
-        candidates: a statement lists each purchase once, and two equal lines are two."""
-        rows = self.db.rows(
-            _TX_SELECT + " WHERE t.status = 'confirmed' AND t.kind = ?1 AND t.amount_cents = ?2"
-            " AND t.occurred_on BETWEEN ?3 AND ?4"
+        candidates: a statement lists each purchase once, and two equal lines are two.
+
+        A purchase in parcelas is compared by its whole amount as well: one of the two may have
+        been told without saying that it was in parcelas. And of one that is `divided`, the ledger may
+        have the same parcela (3 of 10, of that amount) on another day of about that month: a fatura
+        has the day of the purchase, or its own."""
+        cents, near = _cents(amount), timedelta(days=1)
+        not_there = (
             " AND NOT EXISTS (SELECT 1 FROM document_lines l"
-            "                 WHERE l.attachment_id = ?5 AND l.transaction_id = t.id)"
-            " ORDER BY t.id DESC LIMIT 5",
-            kind,
-            _cents(amount),
-            occurred_on - timedelta(days=1),
-            occurred_on + timedelta(days=1),
-            document,
+            "                 WHERE l.attachment_id = ?1 AND l.transaction_id = t.id)"
         )
-        return [self._tx(r) for r in rows]
+        found = {
+            r["id"]: self._tx(r)
+            for r in self.db.rows(
+                _TX_SELECT + " WHERE t.status = 'confirmed' AND t.kind = ?2 AND t.amount_cents = ?3"
+                " AND t.occurred_on BETWEEN ?4 AND ?5" + not_there + " ORDER BY t.id DESC LIMIT 5",
+                document,
+                kind,
+                cents,
+                occurred_on - near,
+                occurred_on + near,
+            )
+        }
+        for r in self.db.rows(
+            "SELECT t.id, t.purchase_id FROM transactions t WHERE t.purchase_id IS NOT NULL"
+            " AND t.status = 'confirmed' AND t.kind = ?2 AND t.occurred_on BETWEEN ?4 AND ?5"
+            " AND ?3 = (SELECT sum(e.amount_cents) FROM transactions e"
+            "           WHERE e.purchase_id = t.purchase_id AND e.status = 'confirmed')"
+            + not_there
+            + f" AND {_FIRST} ORDER BY t.id DESC LIMIT 5",
+            document,
+            kind,
+            cents,
+            occurred_on - near,
+            occurred_on + near,
+        ):
+            found[r["id"]] = self._whole(r["purchase_id"])
+        for one in divided.parcelas if divided is not None and not found else ():
+            for r in self.db.rows(
+                _TX_SELECT + " WHERE t.status = 'confirmed' AND t.kind = ?2 AND t.parcela = ?3"
+                " AND q.parcelas = ?4 AND abs(t.amount_cents - ?5) < q.parcelas"
+                " AND t.occurred_on BETWEEN ?6 AND ?7" + not_there + " ORDER BY t.id DESC LIMIT 5",
+                document,
+                kind,
+                one.number,
+                divided.count,
+                one.cents,
+                one.day - timedelta(days=_MONTH),
+                one.day + timedelta(days=_MONTH),
+            ):
+                found[r["id"]] = self._tx(r)
+            if found:
+                break
+        return list(found.values())[:5]
 
     async def find_transactions(
         self,
@@ -879,6 +1322,8 @@ class Store:
         include_void: bool = False,
         limit: int = 20,
     ) -> list[dict]:
+        """The latest first. Of a purchase in parcelas only one that fits: the latest that counts by
+        now, or else the next one."""
         where: list[str] = []
         args: list[Any] = []
 
@@ -905,11 +1350,15 @@ class Store:
             add("t.kind = ?{n}", kind)
         if method:
             add("t.method = ?{n}", method)
-        args.append(limit)
+        args += [limit, self.db.month_end()]
+        coming = f"t.occurred_on > ?{len(args)}"
         rows = self.db.rows(
-            _TX_SELECT
+            "WITH found AS (SELECT t.id, row_number() OVER (PARTITION BY COALESCE(-t.purchase_id, t.id)"
+            f" ORDER BY {coming}, CASE WHEN {coming} THEN t.parcela ELSE -t.parcela END) AS place"
+            " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
             + (" WHERE " + " AND ".join(where) if where else "")
-            + f" ORDER BY t.occurred_at DESC, t.id DESC LIMIT ?{len(args)}",
+            + f") {_TX_SELECT} WHERE t.id IN (SELECT id FROM found WHERE place = 1)"
+            f" ORDER BY t.occurred_at DESC, t.id DESC LIMIT ?{len(args) - 1}",
             *args,
         )
         return [self._tx(r) for r in rows]
@@ -918,19 +1367,22 @@ class Store:
         """The entries reported most recently, newest first. They stand in for the memory of
         closed threads: "foi 54, não 45" sent a minute later still finds its entry."""
         rows = self.db.rows(
-            _TX_SELECT + " WHERE t.status = 'confirmed' ORDER BY t.id DESC LIMIT ?1", limit
+            _TX_SELECT + f" WHERE t.status = 'confirmed' AND {_FIRST} ORDER BY t.id DESC LIMIT ?1",
+            limit,
         )
-        return [self._tx(r) for r in rows]
+        return self._told(rows)
 
     async def thread_transactions(self, thread_id: int) -> list[dict]:
-        rows = self.db.rows(_TX_SELECT + " WHERE t.thread_id = ?1 ORDER BY t.id", thread_id)
-        return [self._tx(r) for r in rows]
+        rows = self.db.rows(
+            _TX_SELECT + f" WHERE t.thread_id = ?1 AND {_FIRST} ORDER BY t.id", thread_id
+        )
+        return self._told(rows)
 
     async def unshown_entries(self, thread_id: int) -> list[dict]:
         """The entries recorded in a thread that the conversa does not show: the program stopped
         between recording them and saying so. (Those of a long PDF are told of in its report.)"""
         rows = self.db.rows(
-            _TX_SELECT + " WHERE t.thread_id = ?1 AND t.status = 'confirmed'"
+            _TX_SELECT + f" WHERE t.thread_id = ?1 AND t.status = 'confirmed' AND {_FIRST}"
             " AND NOT EXISTS (SELECT 1 FROM messages m"
             "                 WHERE m.transaction_id = t.id AND m.kind = 'entry')"
             " AND NOT EXISTS (SELECT 1 FROM document_lines l WHERE l.transaction_id = t.id)"
@@ -938,7 +1390,7 @@ class Store:
             " ORDER BY t.id",
             thread_id,
         )
-        return [self._tx(r) for r in rows]
+        return self._told(rows)
 
     async def entries_settled_from(self, message_id: int | None) -> list[dict]:
         """The pending entries that a message settled and that are recorded now."""
@@ -947,7 +1399,7 @@ class Store:
             " (SELECT transaction_id FROM pending_entries WHERE settled_from = ?1) ORDER BY t.id",
             message_id,
         )
-        return [self._tx(r) for r in rows]
+        return self._told(rows)
 
     async def was_pending(self, tx_id: int) -> bool:
         """Is the entry shown where it was pending?"""
@@ -958,14 +1410,14 @@ class Store:
         """The entries a thread was about, as they are now: the ones recorded in it and the
         ones it changed, restored or offered to exclude (the audit log knows which)."""
         rows = self.db.rows(
-            _TX_SELECT + " WHERE t.thread_id = ?1 OR t.id IN ("
+            _TX_SELECT + f" WHERE (t.thread_id = ?1 AND {_FIRST}) OR t.id IN ("
             "SELECT json_extract(args, '$.transaction_id') FROM audit_log"
             " WHERE thread_id = ?1 AND ok = 1 AND tool IN"
             " ('update_transaction', 'restore_transaction', 'offer_exclusion'))"
             " ORDER BY t.id",
             thread_id,
         )
-        return [self._tx(r) for r in rows]
+        return self._told(rows)
 
     # --- the queue -------------------------------------------------------------------------------
 
@@ -1210,7 +1662,7 @@ class Store:
         that is shown with it. (Pending entries: see waiting_pending.)"""
         rows = self.db.rows(
             """
-            SELECT t.id, q.text AS question, q.options, asked.transaction_id AS entry,
+            SELECT t.id, q.text AS question, q.options, asked.transaction_id AS entry, asked.whole,
                    u.name AS person, q.asked_at, """
             + self._SUBJECT
             + """ AS subject
@@ -1226,7 +1678,8 @@ class Store:
         )
         waiting = []
         for r in rows:
-            parts = [entry_card(await self.get_transaction(r["entry"]))] if r["entry"] else []
+            entry = self._transaction(r["entry"], whole=bool(r["whole"])) if r["entry"] else None
+            parts = [entry_card(entry)] if entry else []
             question = to_plain("\n\n".join([*parts, r["question"]])) if r["question"] else None
             waiting.append(dict(r) | {"question": question})
         return waiting
@@ -1355,10 +1808,12 @@ class Store:
 
     def entries_changed(self, which: str, value: Any) -> None:
         """Entries were changed (`which`: a condition on transactions): so was every item of
-        the conversa that shows one of them."""
+        the conversa that shows one of them, or the purchase it is a parcela of."""
         for row in self.db.rows(
-            "SELECT id FROM messages WHERE transaction_id IN"
-            f" (SELECT id FROM transactions WHERE {which}) ORDER BY id",
+            f"WITH these AS (SELECT id, purchase_id FROM transactions WHERE {which})"
+            " SELECT id FROM messages WHERE transaction_id IN (SELECT id FROM these UNION"
+            " SELECT id FROM transactions WHERE purchase_id IN (SELECT purchase_id FROM these))"
+            " ORDER BY id",
             value,
         ):
             self._changed(row["id"])
@@ -1383,10 +1838,12 @@ class Store:
         text: str | None = None,
         reply_to: int | None = None,
         transaction_id: int | None = None,
+        whole: bool = True,
         done: str | None = None,
         attachment_id: int | None = None,
     ) -> int:
-        """Put an item at the end of the conversa. -> its place."""
+        """Put an item at the end of the conversa. -> its place. `whole`: it shows all of the purchase
+        that `transaction_id` is a parcela of."""
         with self.db.transaction():
             return self._add_message(
                 kind=kind,
@@ -1396,6 +1853,7 @@ class Store:
                 text=text,
                 reply_to=reply_to,
                 transaction_id=transaction_id,
+                whole=whole,
                 done=done,
                 attachment_id=attachment_id,
             )
@@ -1486,7 +1944,7 @@ class Store:
         rows = self.db.rows(
             f"""
             SELECT m.id, m.changed, m.direction, m.user_id AS person_id, u.name AS person, m.kind,
-                   m.text, m.reply_to, m.transaction_id, m.done, m.attachment_id,
+                   m.text, m.reply_to, m.transaction_id, m.whole, m.done, m.attachment_id,
                    m.device_key AS key, m.created_at,
                    EXISTS (
                        SELECT 1 FROM messages b WHERE b.id > m.reply_to AND b.id < m.id
@@ -1514,7 +1972,13 @@ class Store:
             """,
             *args,
         )
-        marks = await self.marks({row["transaction_id"] for row in rows} - {None})
+        marks = {
+            whole: await self.marks(
+                {row["transaction_id"] for row in rows if row["whole"] == whole} - {None},
+                whole=bool(whole),
+            )
+            for whole in (0, 1)
+        }
         items = []
         for row in rows:
             item = {
@@ -1523,7 +1987,7 @@ class Store:
                             "reply_to", "interrupted", "done", "key", "created_at")
             }  # fmt: skip
             item["entry"] = (
-                await self.get_transaction(row["transaction_id"])
+                self._transaction(row["transaction_id"], whole=bool(row["whole"]))
                 if row["transaction_id"] is not None
                 else None
             )
@@ -1544,7 +2008,7 @@ class Store:
             )
             item["merge"] = (row["source_id"], row["target_id"]) if row["source_id"] else None
             item["again"] = row["asked_about"] is not None and not is_line
-            item["marks"] = marks.get(row["transaction_id"])
+            item["marks"] = marks[row["whole"]].get(row["transaction_id"])
             item["question"] = (
                 {
                     "id": row["question_id"],
@@ -1865,11 +2329,11 @@ class Store:
         was (or could not be read then). A receipt that was erased with its entry is known by the
         name of its file, and by its `original`, and has none."""
         rows = self.db.rows(
-            """
+            f"""
             SELECT t.id
             FROM attachments a
             JOIN messages m ON m.id = a.message_id
-            LEFT JOIN transactions t ON t.thread_id = m.thread_id AND t.status = 'confirmed'
+            LEFT JOIN transactions t ON t.thread_id = m.thread_id AND t.status = 'confirmed' AND {_FIRST}
             WHERE (a.file = ?1 OR a.original = ?3) AND a.message_id < ?2
               AND (a.extracted IS NOT NULL OR a.erased_at IS NOT NULL)
             """,
@@ -1941,7 +2405,7 @@ class Store:
     async def _quote(self, message_id: int | None) -> str | None:
         """What an item of the conversa says, in plain text."""
         row = self.db.row(
-            "SELECT m.direction, m.text, m.transaction_id, p.status, p.draft FROM messages m"
+            "SELECT m.direction, m.text, m.transaction_id, m.whole, p.status, p.draft FROM messages m"
             " LEFT JOIN pending_entries p ON p.message_id = m.id WHERE m.id = ?1",
             message_id,
         )
@@ -1952,7 +2416,7 @@ class Store:
             said = "" if row["status"] == "recorded" else to_plain(entry_card(row["draft"]))
         parts = [said, *(a["extracted"] for a in await self.attachments(message_id))]
         if row["transaction_id"] is not None:
-            entry = await self.get_transaction(row["transaction_id"])
+            entry = self._transaction(row["transaction_id"], whole=bool(row["whole"]))
             parts.append(to_plain(entry_card(entry)))
         return "\n".join(part for part in parts if part) or None
 
@@ -2063,6 +2527,7 @@ class Store:
                 text=text,
                 reply_to=reply_to,
                 transaction_id=about if show and draft is None and pending is None else None,
+                whole=self.stands_for_all(about) if about is not None else True,
             )
             if draft is not None and pending is None:
                 pending = self.db.value(

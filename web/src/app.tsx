@@ -5,6 +5,7 @@ import type { Person } from "./api-types";
 import { Chat } from "./chat";
 import { Conversa } from "./conversa";
 import { EditEntry } from "./edit";
+import type { Editable } from "./entry";
 import { isInstalled } from "./install";
 import { forget, Kept, whenForgotten } from "./kept";
 import { Login } from "./login";
@@ -79,7 +80,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const chat = useMemo(() => new Chat(person, kept), []);
   const panel = useMemo(() => new Panel(chat, kept), []);
   const wide = useWide();
-  const [editing, setEditing] = useState<number>(); // the number of a lançamento
+  const [editing, setEditing] = useState<Editable>(); // a lançamento
   const open = parts(place).painel;
   if (open) panel.go(place);
   useEffect(() => chat.start(), [chat]);
@@ -103,7 +104,8 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
         {(open || wide) && <PainelPage key={panel.of} panel={panel} wide={wide} onEdit={setEditing} />}
         {editing !== undefined && (
           <Editing
-            number={editing}
+            number={editing.number}
+            whole={editing.whole}
             chat={chat}
             panel={panel}
             onClose={() => setEditing(undefined)}
@@ -117,8 +119,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   return <Account unsent={unsent} kept={kept} />;
 }
 
-interface EditingProps {
-  number: number;
+interface EditingProps extends Editable {
   chat: Chat;
   panel: Panel;
   onClose: () => void;
@@ -126,7 +127,7 @@ interface EditingProps {
 
 /** The form to correct a lançamento of either page. It is in neither, so that it stays, with what was
  * typed, when a tablet is turned and one of them goes. */
-function Editing({ number, chat, panel, onClose }: EditingProps) {
+function Editing({ number, whole, chat, panel, onClose }: EditingProps) {
   const [, render] = useState(0);
   useEffect(() => chat.watch(() => render((n) => n + 1)), [chat]);
   useFigures(panel);
@@ -138,5 +139,5 @@ function Editing({ number, chat, panel, onClose }: EditingProps) {
       document.querySelector<HTMLElement>(".painel h1")?.focus({ preventScroll: true });
     }
   };
-  return <EditEntry number={number} revision={heard || undefined} onClose={close} />;
+  return <EditEntry number={number} whole={whole} revision={heard || undefined} onClose={close} />;
 }

@@ -484,6 +484,13 @@ and `received`. #35 (estornos) changes it there.
   crossed out and not counted, until the person leaves the list, so that it can be undone at once
   (`Panel.lines`); one corrected into another category or period goes. The form belongs to neither page
   (`app.tsx`), so turning a tablet does not lose what was typed.
+- **A parcela counts in its month**, from the first day of it, whichever day it falls on. The same
+  holds for anything recorded with a day of this month that did not come yet. A month that did not
+  begin shows what is recorded for it: outlined, "já comprometidos", never as spent. A period that began and
+  goes on into later months (a year, a week, two dates) counts up to the end of this month, and
+  says apart what is still to come ("Próximos meses", `Figures.coming`), with a list of its own: so the
+  spending of a year is never more than was spent. In the model's `ledger` the same rule is the
+  column `coming`: `spent` and `received` are 0 after this month.
 - **A month that is not over** says "Até hoje" and "Sobra até agora", and is compared with nothing.
   For a comparison in words, nheww is told to take the same days of the other month.
 
@@ -948,6 +955,56 @@ exclusion that went through hours later would take away something the person no 
 
 Forgetting a memory note cannot be done yet, and the prompt has the model say so.
 
+### Parcelas
+
+"Geladeira 3.000 em 10x" is ten entries of 300, one a month, so that every figure, list and query that
+goes by day is right without knowing of parcelas. A row of `purchases` links them.
+
+**The program divides** (`parcelas.py`). The model passes what was said: the amount, whether it is the
+whole purchase, one parcela or what is left (`amount_is`), how many there are, which one it is
+(`installment`, of a line of a fatura) or how many are left (`installments_left`). The first parcela takes
+the extra cents. `parcelas.py` divides one purchase, `money.py` adds up periods, both in whole cents.
+The purchase keeps the day of the month it was made on, so 31 January gives 28 February and then 31 March.
+
+**One thing in the conversa.** What was recorded together is one item, one line of the context, one
+candidate for a repeat and one in the counts of categories and counterparties (merging a category moves
+all of its parcelas, and says one); `Store._whole` is that
+view of it, with the number of its first parcela and the sum of those that are not excluded. An item says
+whether it shows the whole purchase or one parcela (`messages.whole`). A search finds a purchase once, by
+the parcela of now.
+
+**Faturas.** A line "3/10" is recorded as the third parcela and its amount, alone. If the ledger has
+a purchase of the same counterparty, in as many parcelas of the same amount (but for the cents of the
+first), begun within 31 days of what this line implies, and without this parcela, the line joins it: that is how
+the next fatura's line becomes the next parcela. If the purchase has that parcela already, the line is a
+probable repeat, also when the shop is written differently. A purchase told whole, with or without its
+parcelas, is compared by its total too.
+
+**One or all.** Correcting and excluding are of one parcela or of the whole purchase. In a parcela's
+line the app asks which; the line of a purchase is the whole, and lists its parcelas, each a way to its
+own line in the Painel. nheww has to say which (`whole`) or ask.
+
+- A correction of the whole says what was always true, so **it changes the months that are over too**.
+  The form names those months before anything is saved, and `update_transaction` refuses until the person
+  has agreed (`months_over`). A new amount is divided again among the parcelas that are there, a new
+  day moves them all, and what was corrected in one alone is overwritten by the same field of the whole.
+- **The number of parcelas** can be corrected when all of them are in the ledger and none is excluded;
+  otherwise nobody knows what there is to divide, and the purchase is excluded and told again. Parcelas too many
+  are removed, and what pointed at them points at the first. An entry that was not in parcelas is divided
+  the same way, and one that was can become a single entry.
+- Paying another way does not change the number: a purchase can be in parcelas on boletos.
+- The `revision` is the purchase's: a change to one parcela makes what somebody has open of any other
+  outdated. A change to the whole is one row of the history, seen from every parcela.
+- **What was excluded together comes back together**, and is erased together
+  (`transactions.excluded_in`). When one parcela is erased and others stay, the receipt and what shows the
+  whole purchase stay; with the last one goes everything that named any of them (`purchases.former`).
+
+**One notification.** What is done to a whole purchase is one row of `entry_changes`, so the others are told
+once, with its total ("Registrou Loja Azul, R$ 3.000,00").
+
+**All or nothing.** The parcelas are inserted in one transaction, with the lines of the document and the
+pending entry they settle. A run that starts again after a stop finds the purchase by its total and day.
+
 ### How an entry is shown
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
@@ -978,7 +1035,7 @@ income, "Transferido para" for a transfer), so it also tells the kind of entry, 
 has no line of its own. The date is the day the entry happened (`occurred_on`), always with
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
 message, which is the day the entry will get. The method is named as people name it, with
-the installments ("Crédito em 3x").
+the parcelas ("Crédito em 10x de R$ 300,00", or "Crédito, parcela 2 de 10" for one of them).
 
 | Case | What is shown |
 |---|---|
@@ -1006,11 +1063,11 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 
 | Tool | Does |
 |---|---|
-| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description and counterparty are required, and for an expense the category, which is one of the list. Refuses a probable duplicate until told otherwise. |
-| `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it); bringing an excluded entry back. |
+| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description and counterparty are required, and for an expense the category, which is one of the list. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
+| `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it; of a parcela it has to say whether the whole purchase is meant); bringing an excluded entry back. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
-| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several. |
+| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. |
 | `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
@@ -1180,8 +1237,9 @@ that repeated a known counterparty did not.
 | `former_categories` | What a category was called before a rename or a merge, and which one that is now. |
 | `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
-| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
-| `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. |
+| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
+| `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
+| `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
@@ -2198,7 +2256,13 @@ Not verified:
 - The first step can be wrong about the thread, too. A message taken for a continuation is handled inside that thread; a
   message taken for a new subject leaves its question unanswered.
 - During a credit hold the database is polled every minute.
-- Installments are stored as a count on one entry; a 10x purchase is not spread over ten months.
+- Entries recorded with a number of installments before there were parcelas (#25) stay as they
+  were: one entry, counted whole in its first month and shown as "Crédito em 10x". The migration does not
+  divide them, because that would change months people have already seen. Correcting the number does.
+- Two equal purchases in parcelas of the same shop, amount and month, read from faturas, are told apart only
+  by the parcela: a line joins the older one that lacks it.
+- A parcela that the shop charges with other cents than the program's division joins its purchase all the
+  same; the amount of the line is the one kept.
 - Scanned pages of a PDF are not read: nheww names them (send a photo instead).
 - The text of a PDF comes in the order the file stores it. A statement laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.

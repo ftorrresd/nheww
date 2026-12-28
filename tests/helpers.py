@@ -35,14 +35,14 @@ def wall_clock(text: str, tz: tzinfo) -> datetime:
     return datetime.fromisoformat(text).replace(tzinfo=tz)
 
 
-async def excluded(store: Store, number: int, by: User = ANA) -> dict:
+async def excluded(store: Store, number: int, by: User = ANA, *, whole: bool = False) -> dict:
     """An entry that a person excluded, from a device they are logged in with."""
     if await store.person(by.id) is None:
         await let_in(store, by)
     revision = (await store.marks([number]))[number]["revision"]
     now = datetime.now(UTC)
-    exclusion.exclude(store, number, Device(1, by, "Chrome no Android", now, now), revision)
-    entry = await store.get_transaction(number)
+    exclusion.exclude(store, number, Device(1, by, "Chrome no Android", now, now), revision, whole=whole)
+    entry = await store.get_transaction(number, whole=whole)
     assert entry is not None
     return entry
 
@@ -265,7 +265,7 @@ class RecordingConversa(StoredConversa):
 
     async def show_entry(self, entry_id, done, **where) -> int:
         item_id = await super().show_entry(entry_id, done, **where)
-        entry = await self.store.get_transaction(entry_id)
+        entry = await self.store.get_transaction(entry_id, whole=where.pop("whole", True))
         await self._record(item_id, kind="entry", text="", entry=entry_id, done=done, **where)
         self._card(entry)
         return item_id
@@ -276,7 +276,7 @@ class RecordingConversa(StoredConversa):
         )
         await self._record(item_id, kind="question", text=text, **where | {"options": options})
         if about is not None and show:
-            self._card(await self.store.get_transaction(about))
+            self._card(await self.store.as_recorded(about))
         elif draft is not None and pending is None:
             self._card(draft)
         return item_id
