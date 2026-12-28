@@ -1,0 +1,481 @@
+"""The whole round: a casa's data goes to a stand-in for Google Drive, the server is lost, and another
+one gets everything back. And what must not change anything."""
+
+from __future__ import annotations
+
+import io
+import shutil
+import sqlite3
+import sys
+import tarfile
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from nheww import backup_commands, cli, nightly, restore
+from nheww.config import Settings
+from nheww.conversa import StoredConversa
+from nheww.copies import CannotOpen, RecoveryKey, Sealer, records_name, taken
+from nheww.db import Database, InUse
+from nheww.drive import Approval, Drive, Google
+from nheww.nightly import Backup, Nightly
+from nheww.restore import InDrive, InFolder, NotRestored, prepare, records, swap
+from tests.google import CLIENT_ID, CLIENT_SECRET, FakeGoogle
+from tests.phones import PASSWORD, Casa, write
+from tests.pictures import receipt
+
+ZONE = "America/Sao_Paulo"
+NIGHT = "2026-12-02 03:00"
+
+
+def settings_of(folder: Path) -> Settings:
+    return Settings(_env_file=None, database=folder / "nheww.db", timezone=ZONE, google_client_id=CLIENT_ID, google_client_secret=CLIENT_SECRET)
+
+
+@pytest.fixture
+def key() -> RecoveryKey:
+    return RecoveryKey.new()
+
+
+@pytest.fixture
+def google(monkeypatch) -> FakeGoogle:
+    """The only Google there is, also for the commands."""
+    google = FakeGoogle()
+
+    async def at_once(_seconds: float) -> None:
+        pass
+
+    def drive_of(settings, *, moved=lambda: None) -> Drive:
+        app = Google(settings.google_client_id, settings.google_client_secret)
+        return Drive(app, Approval(settings.google_approval), moved=moved, wait=at_once, transport=google.transport)
+
+    monkeypatch.setattr(nightly, "drive_of", drive_of)
+    monkeypatch.setattr(backup_commands, "drive_of", drive_of)
+    return google
+
+
+async def record(casa: Casa, amount: str, shop: str) -> None:
+    await casa.store.insert_transaction(
+        kind="expense", amount=Decimal(amount), currency="BRL", occurred_at=casa.now, description=shop, counterparty=shop,
+        method="pix", user_id=1, category_id=(await casa.store.resolve_category("Restaurantes"))[0], created_by=1,
+    )
+
+
+async def with_receipt(phone, picture: bytes, number: str) -> None:
+    file = (await phone.post("/api/files", content=picture, headers={"content-type": "application/octet-stream"})).json()["file"]
+    sent = await phone.post("/api/conversa", json={"key": f"message-{number}", "text": "o recibo", "files": [{"file": file}]})
+    assert sent.status_code == 201, sent.text
+
+
+async def as_seen(casa: Casa) -> dict:
+    """What a person of the casa finds in the app: the figures, the conversa and the files."""
+    phone = await casa.logged_in()
+    conversa = (await phone.get("/api/conversa")).json()
+    items = [{**item, "changed": 0} for item in conversa["items"] if item["author"]]
+    files = [(await phone.get(f"/api/files/{file['id']}")).content for item in items for file in item["files"] if file["kept"]]
+    figures = (await phone.get("/api/painel", params={"period": "2026-12"})).json()
+    del figures["ledger"]
+    return {"figures": figures, "items": items, "files": files}
+
+
+@pytest.fixture
+async def casa(tmp_path):
+    casa = Casa(tmp_path / "first" / "nheww.db")
+    await casa.start()
+    await casa.identity.set_login("Ana", PASSWORD)
+    ana = await casa.logged_in()
+    await write(ana, "paguei o almoço", "a")
+    await record(casa, "45.90", "Sabor Mineiro")
+    await record(casa, "1200", "Mercado Bom Cesto")
+    await with_receipt(ana, receipt("JPEG"), "b")
+    await with_receipt(ana, receipt("JPEG", lines=["OUTRO", "TOTAL R$ 9,90"]), "c")
+    yield casa
+    await casa.stop()
+
+
+async def copied(casa: Casa, key: RecoveryKey, google: FakeGoogle, when: str = NIGHT) -> Settings:
+    """A night passes. -> the settings of that server."""
+    settings = settings_of(casa.path.parent)
+    key.save(settings.backup_key)
+    Approval(settings.google_approval).save(google.refresh_token)
+    backup = Backup(settings, casa.store, casa.files)
+    await Nightly(backup, StoredConversa(casa.store)).tick(datetime.fromisoformat(when).replace(tzinfo=settings.tz))
+    assert await casa.store.job_key("drive") == when[:10]
+    return settings
+
+
+async def started(path: Path) -> Casa:
+    casa = Casa(path)
+    await casa.start()
+    return casa
+
+
+def everything(folder: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file() and not p.name.endswith((".lock", "-shm", "-wal"))}
+
+
+class Terminal:
+    """Runs commands as the owner does, with what they type."""
+
+    def __init__(self, monkeypatch, capsys) -> None:
+        self.monkeypatch, self.capsys = monkeypatch, capsys
+
+    def __call__(self, settings: Settings, *arguments: str, typed: str = "", taking: bytes | None = None) -> tuple[int | str | None, str]:
+        self.monkeypatch.setattr(cli, "Settings", lambda: settings)
+        self.monkeypatch.setattr(sys, "argv", ["nheww", *arguments])
+        self.monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(typed.encode() if taking is None else taking)))
+        code: int | str | None = 0
+        try:
+            cli.main()
+        except SystemExit as stopped:
+            code = stopped.code
+        out = self.capsys.readouterr()
+        return code, out.out + out.err
+
+
+@pytest.fixture
+def nheww(monkeypatch, capsys) -> Terminal:
+    return Terminal(monkeypatch, capsys)
+
+
+# --- the whole round -------------------------------------------------------------------------------
+
+
+async def test_an_empty_server_gets_back_the_same_figures_and_the_same_receipts(casa, key, google, tmp_path):
+    before = await as_seen(casa)
+    assert before["figures"]["spending"] == "1.245,90" and len(before["files"]) == 2
+    await copied(casa, key, google)
+    shutil.rmtree(tmp_path / "first" / "files")  # the server is lost
+
+    new = settings_of(tmp_path / "second")
+    empty = await started(new.database)
+    await empty.stop()
+    Approval(new.google_approval).save(google.refresh_token)
+    async with nightly.drive_of(new) as drive:
+        source = InDrive(drive, key)
+        [name] = records(await source.names())
+        ready = await prepare(new, source, key, name)
+        assert (ready.held.entries, ready.receipts, ready.missing) == (2, 2, 0)
+        aside = await swap(new, casa.now)
+    assert aside is not None and not new.restoring.exists()
+
+    back = await started(new.database)
+    try:
+        assert await as_seen(back) == before
+        said = (await (await back.logged_in()).get("/api/conversa")).json()["items"][-1]
+        assert said["text"] == "Os registros e a conversa foram restaurados da cópia de 02/12/2026 às 03:00. O que veio depois não está aqui."
+        # The next nights go on with the same key, and say nothing about the days in between.
+        await copied(back, key, google, "2030-01-10 03:00")
+        assert key.public in new.backup_key.read_text()
+    finally:
+        await back.stop()
+
+
+async def test_over_a_server_in_use_what_was_there_goes_aside_whole(casa, key, google):
+    settings = await copied(casa, key, google)
+    at_the_copy = await as_seen(casa)
+    ana = await casa.logged_in()
+    await record(casa, "999", "Depois da Cópia")
+    await with_receipt(ana, receipt("JPEG", lines=["DEPOIS", "TOTAL R$ 999,00"]), "d")
+    later = await as_seen(casa)
+    google.requests.clear()
+    async with nightly.drive_of(settings) as drive:
+        source = InDrive(drive, key)
+        [name] = records(await source.names())
+        await prepare(settings, source, key, name)  # nheww may be running
+    assert sum(path.startswith("/drive/v3/files/") for _, path in google.requests) == 1  # its receipts are here already
+    assert await as_seen(casa) == later
+    await casa.stop()
+    smalls = {p.name for p in settings.files.glob("*.small.jpg")}
+    aside = await swap(settings, casa.now)
+
+    await casa.start()
+    assert await as_seen(casa) == at_the_copy
+    assert len(list(settings.files.iterdir())) == 4 and {p.name for p in settings.files.glob("*.small.jpg")} < smalls
+    old = await started(aside / "nheww.db")
+    assert await as_seen(old) == later
+    await old.stop()
+
+
+async def test_a_swap_that_was_stopped_anywhere_is_finished_by_the_next(casa, key, google, tmp_path, monkeypatch):
+    settings = await copied(casa, key, google)
+    at_the_copy = await as_seen(casa)
+    await record(casa, "999", "Depois da Cópia")
+    later = await as_seen(casa)
+    await casa.stop()
+    async with nightly.drive_of(settings) as drive:
+        source = InDrive(drive, key)
+        await prepare(settings, source, key, records(await source.names())[0])
+
+    class PowerCut(BaseException):
+        pass
+
+    ways = {name: getattr(restore.os, name) for name in ("link", "replace", "sync")}
+    seen, steps = [], 0
+    for stop_at in range(1, 100):
+        folder = tmp_path / f"try-{stop_at}"
+        shutil.copytree(settings.database.parent, folder)
+        here, steps = settings_of(folder), 0
+
+        def counted(way, stop_at=stop_at):
+            def call(*args):
+                nonlocal steps
+                steps += 1
+                if steps == stop_at:
+                    raise PowerCut
+                return way(*args)
+            return call
+
+        with monkeypatch.context() as patch:
+            for name, way in ways.items():
+                patch.setattr(restore.os, name, counted(way))
+            try:
+                await swap(here, casa.now)
+                break
+            except PowerCut:
+                pass
+        half = await started(here.database)
+        seen.append(await as_seen(half) == later)
+        assert seen[-1] or await as_seen(half) == at_the_copy
+        await half.stop()
+        aside = await swap(here, casa.now)
+        assert aside.is_dir() and len(list(folder.glob("before-restore-*"))) == 1
+        done = await started(here.database)
+        assert await as_seen(done) == at_the_copy
+        await done.stop()
+    assert stop_at > 8 and set(seen) == {True, False}
+    await casa.start()
+
+
+# --- what changes nothing -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("trouble", ["another key", "damaged", "cut", "no database", "newer nheww"])
+async def test_a_copy_that_cannot_be_used_changes_nothing(casa, key, google, tmp_path, trouble):
+    settings = await copied(casa, key, google)
+    await casa.stop()
+    copies = tmp_path / "copies"
+    copies.mkdir()
+    name = records_name(casa.now)
+    closed = copies / name
+    shutil.copy(next(settings.backups.glob("*.age")), closed)
+    if trouble == "damaged":
+        good = closed.read_bytes()
+        closed.write_bytes(good[:-40] + b"0" + good[-39:])
+    elif trouble == "cut":
+        closed.write_bytes(closed.read_bytes()[:-100])
+    elif trouble == "no database":
+        (tmp_path / "text").write_text("isto não é um banco de dados " * 100)
+        Sealer(key.public).seal_records(tmp_path / "text", closed)
+    elif trouble == "newer nheww":
+        newer = tmp_path / "newer.db"
+        key.open_records(closed, newer)
+        conn = sqlite3.connect(newer)
+        conn.execute("PRAGMA user_version = 999")
+        conn.close()
+        Sealer(key.public).seal_records(newer, closed)
+    before = everything(settings.database.parent)
+    with pytest.raises(NotRestored if trouble in ("no database", "newer nheww") else CannotOpen):
+        await prepare(settings, InFolder(copies), RecoveryKey.new() if trouble == "another key" else key, name)
+    assert everything(settings.database.parent) == before and not settings.restoring.exists()
+    with pytest.raises(NotRestored, match="Nothing is ready"):
+        await swap(settings, casa.now)
+    await casa.start()
+
+
+async def test_nothing_is_put_in_place_while_nheww_runs(casa, key, google):
+    settings = await copied(casa, key, google)
+    async with nightly.drive_of(settings) as drive:
+        source = InDrive(drive, key)
+        await prepare(settings, source, key, records(await source.names())[0])
+    casa.db.claim()
+    before = settings.database.read_bytes()
+    with pytest.raises(InUse):
+        await swap(settings, casa.now)
+    assert settings.database.read_bytes() == before
+
+
+async def test_a_receipt_that_is_gone_or_damaged_does_not_keep_the_rest_from_coming_back(casa, key, google, tmp_path):
+    await copied(casa, key, google)
+    [first, second] = [f for f in google.files.values() if f["name"].startswith("receipt-")]
+    first["content"] = first["content"][:-3] + b"abc"
+    google._delete(second["id"])
+    new = settings_of(tmp_path / "second")
+    Approval(new.google_approval).save(google.refresh_token)
+    async with nightly.drive_of(new) as drive:
+        source = InDrive(drive, key)
+        ready = await prepare(new, source, key, records(await source.names())[0])
+    assert (ready.receipts, ready.missing) == (0, 2)
+    assert await swap(new, casa.now) is None
+    back = await started(new.database)
+    seen = await as_seen(back)
+    assert seen["figures"]["spending"] == "1.245,90" and seen["files"] == []
+    assert [file["kept"] for item in seen["items"] for file in item["files"]] == [False, False]
+    text = (await (await back.logged_in()).get("/api/conversa")).json()["items"][-1]["text"]
+    assert text.endswith("Não foi possível recuperar 2 arquivos.")
+    await back.stop()
+
+
+# --- the commands ------------------------------------------------------------------------------------
+
+
+def test_setting_up_asks_for_a_piece_of_the_key_and_for_the_approval(nheww, google, tmp_path, monkeypatch):
+    settings = settings_of(tmp_path)
+    google.refresh_token = None
+    assert nheww(settings, "init")[0] == 0
+    shown: list[str] = []
+    owner: dict = {}
+
+    def answer(question: str) -> str:
+        so_far = "".join(shown)
+        if "group" in question:
+            line = next(part for part in so_far.split() if part.startswith("AGE-SECRET-KEY-1") and len(part) > 20)
+            owner["key"] = RecoveryKey.read(line)
+            number = int(question.rpartition("group ")[2].rstrip(": "))
+            return owner["key"].groups[number - 1].lower() if owner.get("careful") else "XXXX"
+        [address] = [part for part in so_far.split() if "/auth?" in part]
+        return google.approve(address)
+
+    def printed(*what, end="\n", **_more) -> None:
+        shown.append(" ".join(map(str, what)) + end)
+
+    monkeypatch.setattr("builtins.input", answer)
+    monkeypatch.setattr(backup_commands, "print", printed, raising=False)
+
+    # Somebody who did not write it down gets no further, and nothing was set.
+    code, _ = nheww(settings, "backup-setup")
+    assert "Nothing was changed" in str(code) and not settings.backup_key.exists() and google.requests == []
+
+    shown.clear()
+    owner["careful"] = True
+    code, _ = nheww(settings, "backup-setup")
+    assert code == 0, code
+    said, key = "".join(shown), owner["key"]
+    assert "every copy is worthless" in said and said.count(key.text) == 1 and key.groups[-1] in said
+    assert settings.backup_key.read_text().strip() == key.public
+    # The first copy went at once.
+    assert len(google.names()) == 1 and "every night at 03:00" in said
+    # The recovery key is nowhere on the server.
+    for path in tmp_path.rglob("*"):
+        if path.is_file():
+            assert key.text.encode() not in path.read_bytes() and "".join(key.groups[:3]).encode() not in path.read_bytes()
+
+    # Again, after the approval was withdrawn: the key stays and is not shown.
+    google.refresh_token = None
+    shown.clear()
+    assert nheww(settings, "backup-setup")[0] == 0
+    assert "AGE-SECRET" not in "".join(shown) and settings.backup_key.read_text().strip() == key.public
+
+
+def test_without_the_google_client_it_says_where_it_comes_from(nheww, tmp_path, key):
+    settings = settings_of(tmp_path)
+    settings.google_client_id = ""
+    key.save(settings.backup_key)
+    code, _ = nheww(settings, "backup-setup")
+    assert "NHEWW_GOOGLE_CLIENT_ID" in str(code) and "docs/SERVER.md" in str(code)
+
+
+@pytest.fixture
+async def left(casa, key, google) -> Settings:
+    """A server that made its copy, and that is stopped."""
+    settings = await copied(casa, key, google)
+    await casa.stop()
+    yield settings
+    await casa.start()
+
+
+@pytest.fixture
+def in_thread(nheww):
+    """The commands have an event loop of their own."""
+    import asyncio
+
+    async def run(*args, **more):
+        return await asyncio.to_thread(nheww, *args, **more)
+
+    return run
+
+
+async def test_restoring_by_command_asks_first(left, key, in_thread, monkeypatch):
+    monkeypatch.setattr(backup_commands.signal, "signal", lambda *_: None)  # only for the main thread
+    before = everything(left.database.parent)
+    code, said = await in_thread(left, "restore", typed=f"{RecoveryKey.new().text}\n")
+    assert "no copy there that was made for the recovery key" in str(code)
+    code, said = await in_thread(left, "restore", typed="girassol\n")
+    assert "not a recovery key" in str(code)
+    code, said = await in_thread(left, "restore", typed=f"{key.text}\n\nno\n")
+    assert code == "Nothing was changed." and "2026-12-02 03:00" in said and "2 lançamentos" in said and "put aside" in said
+    code, said = await in_thread(left, "restore", typed=f"{key.text}\n\n")  # nobody answers
+    assert "Nothing was changed." in str(code)
+    assert everything(left.database.parent) == before and not left.restoring.exists()
+
+    # nheww runs: it is got ready, and put in place once it has stopped.
+    running = Database(left.database)
+    running.claim()
+    code, said = await in_thread(left, "restore", typed=f"{' '.join(key.groups)}\n1\nrestore\n")
+    assert code == 0 and "restore --swap" in said and left.restoring.exists()
+    code, said = await in_thread(left, "restore", "--swap")
+    assert "already running" in str(code)
+    await running.close()
+    code, said = await in_thread(left, "restore", "--swap")
+    assert code == 0 and "Restored." in said and "before-restore-" in said
+    assert (await in_thread(left, "restore", "--swap"))[1] == "Nothing waits to be restored.\n"
+
+
+async def test_a_copy_on_the_owners_computer_has_everything_and_can_go_back(left, key, in_thread, tmp_path, monkeypatch):
+    monkeypatch.setattr(backup_commands.signal, "signal", lambda *_: None)
+    pulled = tmp_path / "pulled"
+    pulled.mkdir()
+
+    async def pull(settings) -> list[str]:
+        out = io.BytesIO()
+        await backup_commands.send(settings, [p.name for p in pulled.iterdir()], out)
+        with tarfile.open(fileobj=io.BytesIO(out.getvalue())) as tar:
+            names = tar.getnames()
+            tar.extractall(pulled, filter="data")
+        return names
+
+    names = await pull(left)
+    assert len(names) == 3 and taken(names[0])
+    assert not list(left.database.parent.glob("send-*"))
+    assert len(await pull(left)) == 1  # the receipts are there already
+    assert all(path.read_bytes().startswith(b"age-encryption.org/v1") for path in pulled.iterdir())
+
+    new = settings_of(tmp_path / "second")
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w") as tar:
+        for path in pulled.iterdir():
+            tar.add(path, f"./{path.name}")
+        for hostile in ("../../nheww.db", "notes.txt"):
+            tar.add(next(pulled.iterdir()), hostile)
+    code, said = await in_thread(new, "restore", "--receive", taking=packed.getvalue())
+    assert code == 0 and "arrived: " in said
+    assert {p.name for p in (tmp_path / "second" / "incoming").iterdir()} == {p.name for p in pulled.iterdir()}
+    # An empty server has nothing to ask about.
+    code, said = await in_thread(new, "restore", "--received", typed=f"{key.text}\n\n")
+    assert code == 0 and "Restored." in said, (code, said)
+    assert not (tmp_path / "second" / "incoming").exists()
+    back = await started(new.database)
+    seen = await as_seen(back)
+    assert seen["figures"]["spending"] == "1.245,90" and len(seen["files"]) == 2
+    await back.stop()
+
+    code, said = await in_thread(new, "restore", "--receive", taking=packed.getvalue()[:5000])
+    assert code != 0 and not (tmp_path / "second" / "incoming").exists()
+
+
+async def test_a_new_server_asks_for_the_approval_before_it_restores(left, key, google, in_thread, tmp_path, monkeypatch):
+    monkeypatch.setattr(backup_commands.signal, "signal", lambda *_: None)
+    new = settings_of(tmp_path / "second")
+    said: list[str] = []
+    monkeypatch.setattr(backup_commands, "print", lambda *what, **_: said.append(" ".join(map(str, what))), raising=False)
+
+    def answer(question: str) -> str:
+        if question.startswith("3."):
+            return google.approve(next(part for part in "\n".join(said).split() if "/auth?" in part))
+        return ""
+
+    monkeypatch.setattr("builtins.input", answer)
+    code, _ = await in_thread(new, "restore", typed=f"{key.text}\n")
+    assert code == 0 and "Restored." in said and new.google_approval.exists()

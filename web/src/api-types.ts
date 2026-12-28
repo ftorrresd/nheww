@@ -173,6 +173,7 @@ export interface News {
   items: Array<Item>;
   quoted: Array<Item>;
   at: number;
+  restored: string;
   working: boolean;
   doing: Array<PersonDoing>;
   reached: Array<PersonReach>;
@@ -192,6 +193,7 @@ export interface Opening {
   people: Array<Person>;
   reached: Array<PersonReach>;
   at: number;
+  restored: string;
 }
 
 export interface Outdated {

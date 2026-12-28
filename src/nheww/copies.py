@@ -201,6 +201,7 @@ def matches(path: Path, file: str) -> bool:
 
 def write_private(path: Path, text: str) -> None:
     """A small file that only nheww's own user can read, whole or not at all."""
+    path.parent.mkdir(parents=True, exist_ok=True)
 
     def write(part: Path) -> None:
         with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:

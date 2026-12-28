@@ -110,6 +110,7 @@ class Feeds:
             after = found[-1]["changed"] if found else after
             now = News(
                 at=after,
+                restored=await self._store.job_key("restored") or "",
                 working=bool(news.at_work),
                 doing=[
                     PersonDoing(person=person, what=what)
@@ -155,6 +156,7 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
                 people=[Person(id=p.id, name=p.name) for p in await store.people()],
                 reached=reached,
                 at=at,
+                restored=await store.job_key("restored") or "",
             )
         )
 
