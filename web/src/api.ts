@@ -5,6 +5,7 @@ import type {
   Choices,
   Devices,
   Discard,
+  Doing,
   EntryCorrection,
   EntryDetail,
   Item,
@@ -19,9 +20,11 @@ import type {
   Painel,
   Person,
   Problem,
+  Reach,
   Tap,
   Seen,
   Unfit,
+  Uploaded,
 } from "./api-types";
 
 /** Something that did not work, in words for the person. */
@@ -58,16 +61,20 @@ async function ask(
     throw new Refused(NO_CONNECTION, 0);
   }
   if (answer.ok) return answer;
-  if (answer.status === 401) dispatchEvent(new Event(LOGGED_OUT));
+  throw refused(answer.status, await answer.text().catch(() => ""));
+}
+
+function refused(status: number, answer: string): Refused {
+  if (status === 401) dispatchEvent(new Event(LOGGED_OUT));
   let said: Problem & Partial<Outdated & Unfit> = {
     error: "O nheww teve um problema. Tente de novo em alguns instantes.",
   };
   try {
-    said = await answer.json();
+    said = JSON.parse(answer);
   } catch {
     // Not from the program itself: the proxy in front, or a failure without words.
   }
-  throw new Refused(said.error, answer.status, said);
+  return new Refused(said.error, status, said);
 }
 
 async function read<T>(asked: Promise<Response>): Promise<T> {
@@ -104,10 +111,46 @@ export const around = (place: number) =>
 export const write = (sent: NewMessage) =>
   read<Item>(ask("POST", "/api/conversa", sent, soon()));
 
+const STALLED = 45_000; // without a byte going out, or an answer once all of them are there
+
+/** Send a file. `onProgress` is told how many of its bytes are gone: fetch cannot tell. */
+export function upload(file: Blob, onProgress: (sent: number) => void): Promise<Uploaded> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    let timer: ReturnType<typeof setTimeout>;
+    const alive = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => request.abort(), STALLED);
+    };
+    request.upload.onprogress = ({ loaded }) => {
+      alive();
+      onProgress(loaded);
+    };
+    request.onload = () => {
+      const { status, responseText } = request;
+      try {
+        if (status !== 200) throw refused(status, responseText);
+        resolve(JSON.parse(responseText) as Uploaded);
+      } catch (problem) {
+        reject(problem instanceof Refused ? problem : new Refused(NO_CONNECTION, 0));
+      }
+    };
+    request.onerror = request.onabort = () => reject(new Refused(NO_CONNECTION, 0));
+    request.onloadend = () => clearTimeout(timer);
+    request.open("POST", "/api/files");
+    request.setRequestHeader("content-type", "application/octet-stream");
+    alive();
+    request.send(file);
+  });
+}
+
 export const tap = (sent: Tap) =>
   read<Item>(ask("POST", "/api/conversa/answer", sent, soon()));
 export const discard = (sent: Discard) =>
   read<Item>(ask("POST", "/api/conversa/discard", sent, soon()));
+/** How far this device has the conversa, and has shown it. */
+export const reach = (sent: Reach) => ask("POST", "/api/conversa/reached", sent, soon());
+export const doing = (sent: Doing) => ask("POST", "/api/conversa/doing", sent, soon());
 
 /** The figures of a period (Period in money.py has how one is written); "" is this month. */
 export const painel = (period: string) =>

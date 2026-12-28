@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 from nheww.config import Settings
 from nheww.engine import MSG_CREDITS_BACK, MSG_NO_CREDITS
+from nheww.files import KeptFiles
 from nheww.llm import OutOfCredits
 from nheww.models import Inbound
 from nheww.scheduler import Scheduler
@@ -30,7 +31,7 @@ def test_the_household_lives_on_the_manaus_clock_unless_another_is_set():
 
 
 async def test_a_waiting_thread_is_forgotten_when_its_time_ends(settings, store, engine, llm, conversa, db, ana):
-    scheduler = Scheduler(settings, store, engine)
+    scheduler = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     now = datetime.now(settings.tz)
     assert await scheduler.tick(now) > timedelta(days=29).total_seconds()  # nothing waits
 
@@ -63,7 +64,7 @@ async def test_a_waiting_thread_is_forgotten_when_its_time_ends(settings, store,
 
 
 async def test_a_thread_kept_for_a_queued_message_is_looked_at_again_soon(settings, store, engine, llm, db, ana):
-    scheduler = Scheduler(settings, store, engine)
+    scheduler = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     llm.queue(use(("ask_question", {"question": "Quanto foi o mercado?"})))
     await engine.handle(text(10, "fui no mercado"))
     await store.receive(text(11, "250"))
@@ -74,7 +75,7 @@ async def test_a_thread_kept_for_a_queued_message_is_looked_at_again_soon(settin
 
 
 async def test_scheduler_does_not_touch_the_database_while_nothing_is_due(settings, store, engine, monkeypatch):
-    scheduler = Scheduler(settings, store, engine)
+    scheduler = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     await scheduler.tick(at(settings, "2026-12-02 11:00"))  # first look: nothing waits, no hold
 
     def boom(*_args, **_kwargs):
@@ -89,7 +90,7 @@ async def test_scheduler_does_not_touch_the_database_while_nothing_is_due(settin
 
 
 async def test_a_held_queue_is_tried_again_until_the_model_answers(settings, store, engine, llm, conversa, db, ana):
-    scheduler = Scheduler(settings, store, engine)
+    scheduler = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     now = at(settings, "2026-12-02 11:00")
     llm.queue(OutOfCredits("insufficient balance"))
     await engine.handle(text(10, "paguei 45 no almoço"))
@@ -117,7 +118,7 @@ async def test_a_held_queue_is_tried_again_until_the_model_answers(settings, sto
 
 
 async def test_nheww_writes_to_nobody_on_its_own_at_any_hour(settings, store, engine, llm, conversa, ana, bruno):
-    scheduler = Scheduler(settings, store, engine)
+    scheduler = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     # From a Sunday to a Tuesday through a Monday the 1st, hour by hour: a day, a week and a
     # month begin, and there is nothing to send and nothing to ask the model.
     start = at(settings, "2027-01-31 00:00")
@@ -127,7 +128,7 @@ async def test_nheww_writes_to_nobody_on_its_own_at_any_hour(settings, store, en
 
 
 async def test_a_hold_with_nothing_queued_ends_when_the_model_answers_again(settings, store, engine, llm, conversa, ana):
-    scheduler = Scheduler(settings, store, engine)
+    scheduler = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     now = at(settings, "2026-12-07 16:00")
     # The credits end after the entry was saved: the message is finished, so the queue is held
     # with nothing in it.
@@ -151,7 +152,7 @@ async def test_a_hold_with_nothing_queued_ends_when_the_model_answers_again(sett
 async def test_the_database_is_copied_once_a_day_at_three(settings, store, engine, tmp_path, monkeypatch):
     settings.backup, settings.backup_dir = True, tmp_path / "copies"
     folder = settings.backup_dir
-    scheduler = Scheduler(settings, store, engine)
+    scheduler = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     # Before 03:00 nothing is copied, and the scheduler sleeps until then.
     assert await scheduler.tick(at(settings, "2026-12-02 02:00")) == 3600
     assert not folder.exists()
@@ -159,7 +160,7 @@ async def test_the_database_is_copied_once_a_day_at_three(settings, store, engin
     assert await scheduler.tick(at(settings, "2026-12-02 03:00")) == 24 * 3600
     assert [p.name for p in folder.iterdir()] == ["nheww-2026-12-02_0300.db"]
     # Later the same day, even after a restart, there is no second copy.
-    again = Scheduler(settings, store, engine)
+    again = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     await again.tick(at(settings, "2026-12-02 15:00"))
     assert len(list(folder.iterdir())) == 1 and await store.job_key("backup") == "2026-12-02"
 

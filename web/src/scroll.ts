@@ -36,7 +36,9 @@ export function useScroll(chat: Chat) {
     };
     setAway(!end);
 
-    for (const one of rows.reverse()) {
+    // The form over the page (a dialog) hides the messages.
+    const covered = document.querySelector("dialog:modal") !== null;
+    for (const one of covered ? [] : rows.reverse()) {
       const place = Number(one.dataset.place);
       if (!place || one.offsetTop + one.offsetHeight > bottom + 8) continue;
       chat.seen(place);
@@ -73,7 +75,9 @@ export function useScroll(chat: Chat) {
   }, [chat, bottom]);
 
   const stay = useCallback(() => {
-    if (!list.current || chat.hidden) return;
+    // The person just came back: the next render goes to what they missed. Following it to the end
+    // first would take all of it for read.
+    if (!list.current || chat.hidden || opening.current !== chat.openings) return;
     const { end, row, top } = at.current;
     if (end) bottom();
     else if (row?.isConnected) go(row.offsetTop - top);
@@ -85,9 +89,9 @@ export function useScroll(chat: Chat) {
   const look = useCallback(() => {
     const box = list.current;
     const same = box?.clientHeight === at.current.room && box.scrollHeight === at.current.height;
-    if (same) note();
+    if (same && opening.current === chat.openings) note();
     else stay();
-  }, [note, stay]);
+  }, [chat, note, stay]);
 
   // After every render, before it is painted.
   useLayoutEffect(() => {

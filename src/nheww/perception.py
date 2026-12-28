@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
-import io
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from pypdf import PdfReader
-
-from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES
+from .apart import apart
+from .documents import MAX_LINES, MAX_PAGES
+from .files import Files
 from .llm import LLM, MAX_VOICE_SECONDS, OutOfCredits
 from .models import Attachment
-from .prompts import VISION_INSTRUCTIONS
+from .prompts import VISION_INSTRUCTIONS, VISION_PIECES
 
 log = logging.getLogger(__name__)
 
@@ -40,36 +38,7 @@ class Reading:
     pdf: PdfPages | None = None
 
 
-def _pdf_pages(data: bytes) -> PdfPages:
-    """Read the pages in order, whole, until one would pass a limit: from that page on none is
-    read, so that what was read is always the beginning of the document without a gap."""
-    reader = PdfReader(io.BytesIO(data))
-    read = PdfPages(total=len(reader.pages))
-    lines = chars = 0
-    for number in range(1, read.total + 1):
-        if number > MAX_PAGES:
-            read.beyond = list(range(number, read.total + 1))
-            break
-        try:
-            text = reader.pages[number - 1].extract_text() or ""
-        except Exception:
-            log.exception("could not read page %s of a pdf", number)
-            text = ""
-        kept = [line.rstrip() for line in text.splitlines()]
-        filled = [line for line in kept if line]
-        if not filled:
-            read.blank.append(number)
-            continue
-        lines += len(filled)
-        chars += sum(len(line) for line in filled)
-        if lines > MAX_LINES or chars > MAX_CHARS:
-            read.beyond = list(range(number, read.total + 1))
-            break
-        read.texts[number] = "\n".join(kept)
-    return read
-
-
-async def perceive(llm: LLM, data: bytes, attachment: Attachment, names: Sequence[str]) -> Reading:
+async def perceive(llm: LLM, files: Files, attachment: Attachment, names: Sequence[str]) -> Reading:
     """Return the receipt reading or transcript for one attachment.
 
     `names` are the people of the household, so the reader can recognise them on a receipt.
@@ -82,7 +51,7 @@ async def perceive(llm: LLM, data: bytes, attachment: Attachment, names: Sequenc
                 "Envie um áudio mais curto ou escreva a mensagem."
             )
         try:
-            text = await llm.transcribe(data)
+            text = await llm.transcribe(await files.read(attachment.file))
         except OutOfCredits:
             raise
         except Exception as exc:
@@ -96,7 +65,9 @@ async def perceive(llm: LLM, data: bytes, attachment: Attachment, names: Sequenc
             )
     elif attachment.kind == "pdf":
         try:
-            pages = await asyncio.to_thread(_pdf_pages, data)
+            found = await apart("pdf_pages", await files.read(attachment.file))
+            found["texts"] = {int(page): text for page, text in found["texts"].items()}
+            pages = PdfPages(**found)
         except Exception as exc:
             log.exception("could not read pdf")
             raise PerceptionError(
@@ -117,7 +88,11 @@ async def perceive(llm: LLM, data: bytes, attachment: Attachment, names: Sequenc
     else:
         people = ", ".join(names) or "not given"
         try:
-            text = await llm.read_image(data, VISION_INSTRUCTIONS.format(members=people))
+            pieces = await files.pieces(attachment.file)
+            instructions = VISION_INSTRUCTIONS.format(members=people)
+            if len(pieces) > 1:
+                instructions += VISION_PIECES.format(count=len(pieces))
+            text = await llm.read_image(pieces, instructions)
         except OutOfCredits:
             raise
         except Exception as exc:

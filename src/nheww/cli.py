@@ -127,7 +127,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     command alone, and `settings` are then those of dev.dev_settings."""
     from .conversa import StoredConversa
     from .engine import Engine
-    from .files import NoFiles
+    from .files import KeptFiles
     from .llm import DeepSeek
     from .scheduler import Scheduler
     from .web.app import create_app
@@ -150,8 +150,10 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     if dev_mode:
         await dev.let_in(identity)
         told = DevMode(logins=list(dev.PEOPLE), password=dev.PASSWORD, assistant=llm is not None)
-    engine = Engine(settings, store, llm, StoredConversa(store), NoFiles())
-    scheduler = Scheduler(settings, store, engine)
+    files = KeptFiles(settings.files, store)
+    await files.start()
+    engine = Engine(settings, store, llm, StoredConversa(store), files)
+    scheduler = Scheduler(settings, store, engine, files)
 
     async def scheduler_stopped() -> bool:
         return scheduler.stopped()
@@ -164,7 +166,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     ]
     queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop
     app = create_app(
-        identity, store, engine.receive, trusted_proxies=settings.trusted_proxies, dev=told
+        identity, store, engine.receive, files, trusted_proxies=settings.trusted_proxies, dev=told
     )
     web = WebServer(app)
     serving = asyncio.create_task(web.serve(listening))

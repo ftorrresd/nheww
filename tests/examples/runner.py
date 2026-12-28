@@ -66,8 +66,8 @@ class Metered:
     async def classify(self, instructions: str, content: str) -> Turn:
         return await self._ask(lambda: self.llm.classify(instructions, content))
 
-    async def read_image(self, image: bytes, instructions: str) -> str:
-        return image.decode()
+    async def read_image(self, pieces: list[bytes], instructions: str) -> str:
+        return b"".join(pieces).decode()
 
     async def transcribe(self, audio: bytes) -> str:
         return audio.decode()

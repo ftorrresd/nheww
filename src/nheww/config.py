@@ -85,6 +85,11 @@ class Settings(BaseSettings):
         return ZoneInfo(self.timezone)
 
     @property
+    def files(self) -> Path:
+        """Where the files people sent are kept (files.py)."""
+        return self.database.parent / "files"
+
+    @property
     def backups(self) -> Path:
         """Where the daily copies of the database go."""
         return self.backup_dir or self.database.parent / "backups"

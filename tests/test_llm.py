@@ -119,7 +119,7 @@ async def test_payment_required_means_out_of_credits_on_every_kind_of_call(setti
     with pytest.raises(OutOfCredits):
         await deepseek.classify("Answer with a JSON object.", "ping")
     with pytest.raises(OutOfCredits):
-        await deepseek.read_image(b"\x89PNG\r\n\x1a\nfake", "leia")
+        await deepseek.read_image([b"\x89PNG\r\n\x1a\nfake"], "leia")
     with pytest.raises(OutOfCredits):
         await deepseek.transcribe(b"OggS-voice-bytes")
     await deepseek.close()
@@ -138,7 +138,7 @@ async def test_other_refusals_are_not_mistaken_for_missing_credits(settings):
 
 async def test_receipt_photo_goes_to_the_vision_model_as_a_data_url(client, wire):
     wire.replies.append(chat_reply({"role": "assistant", "content": " TIPO: cupom fiscal \n"}))
-    reading = await client.read_image(b"\x89PNG\r\n\x1a\nfake", "leia o comprovante")
+    reading = await client.read_image([b"\x89PNG\r\n\x1a\nfake"], "leia o comprovante")
 
     assert reading == "TIPO: cupom fiscal"
     text, image = wire.body["messages"][0]["content"]

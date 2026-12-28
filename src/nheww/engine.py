@@ -131,6 +131,10 @@ def thread_expired(until: str, recorded: bool = True) -> str:
     )
 
 
+# An answer without words, as people are told of it: "Ana respondeu: com uma foto".
+_AS_ANSWER = {"image": "com uma foto", "pdf": "com um documento"}
+
+
 def answered_before(person: str, pending: Mapping[str, Any]) -> str:
     """For whoever answered a question that was settled by the time nheww got to the answer."""
     first = pending["settled_by"]
@@ -617,16 +621,25 @@ class Engine:
         if any(kept["extracted"] is None for kept in attachments):
             names = [user.name for user in await self.store.people()]
             readings: list[tuple[int, str, dict | None]] = []
-            for kept, attachment in zip(attachments, ev.attachments, strict=True):
-                data = await self.files.read(attachment.file)
-                reading = await perceive(self.llm, data, attachment, names)
+            for number, (kept, attachment) in enumerate(
+                zip(attachments, ev.attachments, strict=True), start=1
+            ):
+                try:
+                    reading = await perceive(self.llm, self.files, attachment, names)
+                except PerceptionError as exc:
+                    if len(attachments) == 1:
+                        raise
+                    which = f"(Arquivo {number} de {len(attachments)}; não registrei nenhum deles.)"
+                    raise PerceptionError(f"{exc} {which}") from exc
                 readings.append((kept["id"], reading.text, _pdf(reading)))
             await self.store.keep_readings(readings)
             attachments = await self.store.attachments(message_id)
 
         hints: list[str] = []
         for kept in attachments:
-            made = await self.store.transactions_for_file(kept["file"], message_id)
+            made = await self.store.transactions_for_file(
+                kept["file"], message_id, kept["original"]
+            )
             if made is None:
                 continue
             more = f" and {len(made) - 30} more" if len(made) > 30 else ""
@@ -641,7 +654,12 @@ class Engine:
         target = None
         if job["route"] == "continuation":
             # A new message in a thread answers (or supersedes) the question open in it.
-            answer = ev.text.strip() or " ".join(kept["extracted"][:500] for kept in attachments)
+            # What was read of a receipt is the model's, and is never shown as somebody's answer.
+            answer = ev.text.strip() or " ".join(
+                dict.fromkeys(
+                    _AS_ANSWER.get(kept["kind"]) or kept["extracted"][:500] for kept in attachments
+                )
+            )
             target = await self.store.answer_in_words(message_id, answer)
         return hints, target
 

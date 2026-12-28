@@ -41,7 +41,7 @@ async def opened(phone, **asked) -> dict:
 
 def event(casa: Casa, **told) -> dict:
     """One piece of news, with what most of them say unless `told` otherwise."""
-    return {"items": [], "quoted": [], "working": False, "ledger": casa.db.ledger, "today": "2026-12-01", **told}
+    return {"items": [], "quoted": [], "working": False, "doing": [], "reached": [], "ledger": casa.db.ledger, "today": "2026-12-01", **told}
 
 
 def texts(answer: dict) -> list[str]:
@@ -231,7 +231,7 @@ async def test_a_lancamento_appears_as_a_line_for_both(served):
     assert (line["author"], line["text"], line["quote"]) == (None, "", None)
     assert line["entry"] == {
         "number": 1, "kind": "expense", "amount": "1.045,00", "counterparty": "Sabor Mineiro", "category": "Restaurantes",
-        "method": "Crédito em 3x", "date": "2026-12-01", "person": "Ana", "excluded": False, "edited": False, "revision": 1, "done": "registrado",
+        "method": "Crédito em 3x", "date": "2026-12-01", "person": "Ana", "excluded": False, "edited": False, "revision": 1, "done": "registrado", "receipt": None,
     }
     assert (await opened(ana))["items"] == items
 

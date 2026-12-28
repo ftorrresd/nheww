@@ -1,5 +1,6 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
+import { Attach, Tray } from "./attach";
 import type { Chat } from "./chat";
 import { brief } from "./quote";
 
@@ -20,7 +21,9 @@ export function Writing({ chat, field, onWrite }: Props) {
   const [text, setText] = useState(chat.kept.draft);
   const [error, setError] = useState("");
   const quoted = chat.reply === null ? null : brief(chat, chat.reply);
-  const ready = text.trim() !== "";
+  const { chosen, inPreparation } = chat;
+  const something = text.trim() !== "" || chosen.length > 0 || inPreparation > 0;
+  const ready = something && !inPreparation;
 
   function put(next: string) {
     setText(next);
@@ -89,21 +92,35 @@ export function Writing({ chat, field, onWrite }: Props) {
             </button>
           </div>
         )}
-        <textarea
-          ref={field}
-          rows={1}
-          aria-label="Mensagem"
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "writing-error" : quoted ? "replying" : undefined}
-          placeholder="Mensagem"
-          value={text}
-          onInput={(event) => put(event.currentTarget.value)}
-          onKeyDown={key}
-        />
+        <Tray chat={chat} onEmpty={() => field.current!.focus()} />
+        <div class="line-of-text">
+          <textarea
+            ref={field}
+            rows={1}
+            aria-label="Mensagem"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "writing-error" : quoted ? "replying" : undefined}
+            placeholder={chosen.length ? "Legenda" : "Mensagem"}
+            value={text}
+            onInput={(event) => {
+              put(event.currentTarget.value);
+              if (event.currentTarget.value.trim() && chat.connected) {
+                chat.mineDoing.tells("writing");
+              }
+            }}
+            onKeyDown={key}
+          />
+          <Attach chat={chat} camera={!text} onProblem={setError} />
+        </div>
       </div>
-      {ready && (
+      {something && (
         // Pressing it leaves the focus, and so the keyboard, where they are.
-        <button type="submit" aria-label="Enviar" onMouseDown={(event) => event.preventDefault()}>
+        <button
+          type="submit"
+          aria-label="Enviar"
+          aria-disabled={!ready}
+          onMouseDown={(event) => event.preventDefault()}
+        >
           <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22">
             <path d="M3.5 20.5L21.5 12 3.5 3.5v6.6L15 12 3.5 13.9z" />
           </svg>

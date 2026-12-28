@@ -1,0 +1,246 @@
+"""Opening files that people sent, in a process of its own.
+
+Whoever made a file may have made it to break what opens it, and an honest one can be heavy: a
+picture of 48 million points takes 350 MB to open. So nheww never opens one itself. A process that
+is started for one file does, one at a time. It gets the file's bytes and answers with JSON; it has
+a limit of memory and of time, writes nothing, is given no secret, and is the first to go when the
+memory of the server ends. nheww and its live feeds go on meanwhile, whatever happens to it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import io
+import json
+import logging
+import math
+import os
+import resource
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES
+
+log = logging.getLogger(__name__)
+
+SECONDS = 60
+MEMORY = 640 * 1024 * 1024  # of addresses; the largest picture there may be uses 350 MB for real
+
+LARGEST_PICTURE = 50_500_000  # points: the 48 and 50 million of today's phones
+KEPT_POINTS = (
+    5_000_000  # what a picture is reduced to; the web app has the same (web/src/picture.ts)
+)
+LONGEST_SIDE = 8000
+FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "HEIF")  # of the dozens Pillow knows
+SMALL = (520, 780)  # what the conversa shows: twice as wide as on the screen, and only the top
+
+# DeepSeek scales a picture down to about the points of one of 1300 x 1300, whatever its shape
+# (https://api-docs.deepseek.com/guides/vision.md). A long receipt would not be readable then.
+PIECE_POINTS = 1300 * 1300
+OVERLAP = 100  # points of height two pieces share, so that no line is cut in both
+
+
+class NotOpened(Exception):
+    """`why`: "broken", "large" (too many points), "password", or "stopped" (time or memory)."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(why)
+        self.why = why
+
+
+# --- in nheww ------------------------------------------------------------------------------------
+
+_one_at_a_time = asyncio.Semaphore(1)
+
+
+async def apart(work: str, data: bytes | Path) -> dict[str, Any]:
+    """Do one of WORKS on a file, given as its bytes or as where it is. Raises NotOpened."""
+    async with _one_at_a_time:
+        with contextlib.ExitStack() as opened:
+            source: Any = asyncio.subprocess.PIPE
+            if isinstance(data, Path):
+                source = opened.enter_context(data.open("rb"))
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-I", "-m", __name__, work,
+                stdin=source,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,  # it may repeat what is in the file
+                env={},
+            )  # fmt: skip
+            try:
+                async with asyncio.timeout(SECONDS):
+                    said, _ = await process.communicate(None if isinstance(data, Path) else data)
+            except TimeoutError:
+                log.warning("%s of a file took too long", work)
+                raise NotOpened("stopped") from None
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+    if process.returncode != 0:
+        log.warning("%s of a file ended with %s", work, process.returncode)
+        raise NotOpened("stopped")
+    answer = json.loads(said)
+    if why := answer.get("why"):
+        raise NotOpened(why)
+    return answer
+
+
+# --- in the other process --------------------------------------------------------------------------
+
+
+def _open_picture(data: bytes) -> Any:
+    import pi_heif
+    from PIL import (  # noqa: F401 - each format is known once its module is there
+        GifImagePlugin,
+        Image,
+        JpegImagePlugin,
+        PngImagePlugin,
+        WebPImagePlugin,
+    )
+
+    pi_heif.register_heif_opener()
+    try:
+        image = Image.open(io.BytesIO(data), formats=FORMATS)
+    except Image.DecompressionBombError:
+        raise NotOpened("large") from None
+    if image.width * image.height > LARGEST_PICTURE:
+        raise NotOpened("large")
+    return image
+
+
+def _jpeg(image: Any, quality: int) -> bytes:
+    """Only the points: whatever else the file said (where, when, with what) is not carried over."""
+    from PIL import Image
+
+    clean = Image.new("RGB", image.size, "white")
+    clean.paste(image, mask=image.getchannel("A") if image.mode == "RGBA" else None)
+    out = io.BytesIO()
+    clean.save(out, "JPEG", quality=quality, optimize=True)
+    return out.getvalue()
+
+
+def picture(data: bytes) -> dict[str, Any]:
+    """The picture as it is kept, upright and without anything but its points, and a small one."""
+    from PIL import Image, ImageOps
+
+    image = _open_picture(data)
+    width, height = image.size
+    scale = min(1.0, math.sqrt(KEPT_POINTS / (width * height)), LONGEST_SIDE / max(width, height))
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    image.draft("RGB", size)  # a JPEG is opened at about that size, which takes far less memory
+    image.load()
+    if image.mode not in ("RGB", "RGBA"):
+        image = image.convert("RGBA" if image.has_transparency_data else "RGB")
+    if image.size != size:
+        exif = image.getexif()
+        image = image.resize(size, Image.Resampling.LANCZOS)
+        image.info["exif"] = exif.tobytes()
+    image = ImageOps.exif_transpose(image)
+    kept = _jpeg(image, 85)
+    ratio = min(1.0, SMALL[0] / image.width)
+    small = image.crop((0, 0, image.width, min(image.height, math.ceil(SMALL[1] / ratio))))
+    small.thumbnail(SMALL, Image.Resampling.LANCZOS)
+    return {
+        "width": image.width,
+        "height": image.height,
+        "kept": base64.b64encode(kept).decode(),
+        "small": base64.b64encode(_jpeg(small, 70)).decode(),
+    }
+
+
+def pieces(data: bytes) -> dict[str, Any]:
+    """The picture from the top to the bottom, in pieces the model sees without losing detail."""
+    image = _open_picture(data)
+    width, height = image.size
+    if width * height <= PIECE_POINTS:
+        return {"pieces": [base64.b64encode(data).decode()]}
+    tall = PIECE_POINTS // width
+    count = math.ceil((height - OVERLAP) / (tall - OVERLAP))
+    tops = [round(n * (height - tall) / max(1, count - 1)) for n in range(count)]
+    cut = [image.crop((0, top, width, min(height, top + tall))) for top in tops]
+    return {"pieces": [base64.b64encode(_jpeg(piece, 90)).decode() for piece in cut]}
+
+
+def _open_pdf(data: bytes) -> Any:
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(data))
+    # Many are locked only against changes, and open with an empty password.
+    if reader.is_encrypted and not reader.decrypt(""):
+        raise NotOpened("password")
+    return reader
+
+
+def pdf(data: bytes) -> dict[str, Any]:
+    """Can it be opened at all? Asked when it arrives, before anyone waits for it to be read."""
+    if not len(_open_pdf(data).pages):
+        raise NotOpened("broken")
+    return {}
+
+
+def pdf_pages(data: bytes) -> dict[str, Any]:
+    """Read the pages in order, whole, until one would pass a limit: from that page on none is
+    read, so that what was read is always the beginning of the document without a gap.
+    -> the fields of perception.PdfPages."""
+    reader = _open_pdf(data)
+    total = len(reader.pages)
+    texts: dict[int, str] = {}
+    blank: list[int] = []
+    beyond: list[int] = []
+    lines = chars = 0
+    for number in range(1, total + 1):
+        if number > MAX_PAGES:
+            beyond = list(range(number, total + 1))
+            break
+        try:
+            text = reader.pages[number - 1].extract_text() or ""
+        except Exception:  # one page that cannot be read is told as one without text
+            text = ""
+        kept = [line.rstrip() for line in text.splitlines()]
+        filled = [line for line in kept if line]
+        if not filled:
+            blank.append(number)
+            continue
+        lines += len(filled)
+        chars += sum(len(line) for line in filled)
+        if lines > MAX_LINES or chars > MAX_CHARS:
+            beyond = list(range(number, total + 1))
+            break
+        texts[number] = "\n".join(kept)
+    return {"total": total, "texts": texts, "blank": blank, "beyond": beyond}
+
+
+WORKS: dict[str, Callable[[bytes], dict[str, Any]]] = {
+    "picture": picture,
+    "pieces": pieces,
+    "pdf": pdf,
+    "pdf_pages": pdf_pages,
+}
+
+
+def main() -> None:
+    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+    resource.setrlimit(resource.RLIMIT_CPU, (SECONDS, SECONDS))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    with contextlib.suppress(OSError):  # not Linux
+        fd = os.open("/proc/self/oom_score_adj", os.O_WRONLY)
+        os.write(fd, b"1000")
+        os.close(fd)
+    try:
+        answer = WORKS[sys.argv[1]](sys.stdin.buffer.read())
+    except NotOpened as exc:
+        answer = {"why": exc.why}
+    except MemoryError:
+        answer = {"why": "stopped"}
+    except Exception:
+        answer = {"why": "broken"}
+    sys.stdout.write(json.dumps(answer))
+
+
+if __name__ == "__main__":
+    main()

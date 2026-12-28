@@ -18,6 +18,25 @@ export interface Behind {
   entries: Array<Entry>;
 }
 
+export interface Categories {
+  ledger: number;
+  today: string;
+  categories: Array<Category>;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  description: string;
+  entries: number;
+  others: number;
+}
+
+export interface CategoryGiven {
+  name: string;
+  description: string;
+}
+
 export interface Changed {
   what: string;
   before: string | null;
@@ -52,6 +71,10 @@ export interface Discard {
   place: number;
 }
 
+export interface Doing {
+  what: "writing";
+}
+
 export interface Entry {
   number: number;
   kind: "expense" | "income" | "transfer";
@@ -65,6 +88,7 @@ export interface Entry {
   edited: boolean;
   revision: number;
   done: "registrado" | "atualizado" | "restaurado" | "a excluir" | "excluído" | null;
+  receipt: File | null;
 }
 
 export interface EntryCorrection {
@@ -90,6 +114,17 @@ export interface EntryDetail {
   history: Array<Happened>;
 }
 
+export interface File {
+  id: number;
+  kind: "image" | "pdf";
+  name: string | null;
+  size: number | null;
+  width: number | null;
+  height: number | null;
+  kept: boolean;
+  erased: boolean;
+}
+
 export interface Fresh {
   ledger: number;
   today: string;
@@ -113,6 +148,8 @@ export interface Item {
   entry: Entry | null;
   pending: Pending | null;
   question: Question | null;
+  merge: MergeOffer | null;
+  files: Array<File>;
   quote: number | null;
   sent_at: string;
 }
@@ -120,6 +157,16 @@ export interface Item {
 export interface LogIn {
   login: string;
   password: string;
+}
+
+export interface MergeOffer {
+  source: number;
+  into: number;
+}
+
+export interface Merging {
+  into: number;
+  seen: number;
 }
 
 export interface MethodName {
@@ -138,6 +185,7 @@ export interface NewMessage {
   key: string;
   text: string;
   reply_to?: number | null;
+  files?: Array<SentFile>;
 }
 
 export interface NewPassword {
@@ -156,6 +204,8 @@ export interface News {
   quoted: Array<Item>;
   at: number;
   working: boolean;
+  doing: Array<PersonDoing>;
+  reached: Array<PersonReach>;
   ledger: number;
   today: string;
 }
@@ -165,6 +215,7 @@ export interface Opening {
   quoted: Array<Item>;
   before: number | null;
   people: Array<Person>;
+  reached: Array<PersonReach>;
   at: number;
 }
 
@@ -224,6 +275,17 @@ export interface Person {
   name: string;
 }
 
+export interface PersonDoing {
+  what: "writing";
+  person: number;
+}
+
+export interface PersonReach {
+  delivered: number;
+  read: number;
+  person: number;
+}
+
 export interface Piece {
   items: Array<Item>;
   quoted: Array<Item>;
@@ -241,8 +303,19 @@ export interface Question {
   by: string | null;
 }
 
+export interface Reach {
+  delivered: number;
+  read: number;
+}
+
 export interface Seen {
   revision: number;
+}
+
+export interface SentFile {
+  file: string;
+  name?: string | null;
+  original?: string | null;
 }
 
 export interface Share {
@@ -260,5 +333,9 @@ export interface Tap {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category";
+  field: "amount" | "description" | "counterparty" | "category" | "name";
+}
+
+export interface Uploaded {
+  file: string;
 }

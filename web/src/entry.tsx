@@ -8,6 +8,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { entryDetail, exclude, now, Refused, restore, words } from "./api";
 import type { Entry, EntryDetail, Happened } from "./api-types";
+import { Receipt } from "./attachments";
 
 const day = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" });
 const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
@@ -70,6 +71,7 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
           </div>
         ))}
       </dl>
+      {entry.receipt && <Receipt file={entry.receipt} />}
       {detail && (
         <ol class="history" aria-label="Histórico">
           {detail.history.map((one) => (

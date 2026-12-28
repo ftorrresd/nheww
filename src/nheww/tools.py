@@ -681,6 +681,8 @@ class Toolbox:
         threads = {self.run.thread_id, pending["thread_id"] if pending else None}
         if attachment is None or attachment["thread_id"] not in threads:
             raise StoreError(f"Attachment #{attachment_id} does not belong to this conversation.")
+        if attachment["erased_at"]:
+            raise StoreError(f"Attachment #{attachment_id} was erased with its entry.")
         return attachment_id
 
     def _when(
@@ -813,6 +815,9 @@ class Toolbox:
                 "is in the document is recorded now."
             )
         receipt = self.run.document or await self._receipt(a.receipt, pending)
+        if receipt is None and pending is not None:
+            # The model does not see the files of another conversation, where it may have waited.
+            receipt = await self.store.receipt_of_pending(pending["id"])
         if a.lines and receipt is None:
             raise StoreError("Pass in `receipt` the attachment those lines belong to.")
         chosen = a.category or draft.get("category")

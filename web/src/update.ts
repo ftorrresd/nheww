@@ -9,9 +9,18 @@ import { written } from "./kept";
 let old = false; // a newer version took over from the one this page is of
 let used = false; // someone touched this page, or pressed a key
 
-/** Is there something here that would be lost, or a person in the middle of it? A page that records
- * audio (#13), or waits for a picture being chosen (#12), has to say so here. */
+const middle = new Set<string>();
+
+/** Something is going on that a reload would lose, and no field shows it: files chosen and not
+ * sent, a picture being taken. A page that records audio (#13) says so here too. */
+export function inTheMiddle(of: string, on: boolean) {
+  if (on) middle.add(of);
+  else middle.delete(of);
+}
+
+/** Is there something here that would be lost, or a person in the middle of it? */
 function writing(): boolean {
+  if (middle.size) return true;
   const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
     "textarea, input:not([type=checkbox], .dates input)", // those say which period is shown
   );
