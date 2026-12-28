@@ -1557,6 +1557,11 @@ section button.main {
   flex: 1 1 0;
   color: var(--quiet);
 }
+button.month-line {
+  width: 100%;
+  font-weight: 400;
+  text-align: left;
+}
 .month-line b {
   font-weight: 700;
 }
@@ -1593,6 +1598,27 @@ section button.main {
 .painel ul {
   list-style: none;
 }
+/* In sight however far down one is, and what is beside it goes around it. */
+.painel > .close {
+  position: sticky;
+  z-index: 1;
+  top: -6px;
+  float: right;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  margin: -6px -12px 0 8px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--ground);
+}
+.painel > .close svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
 .dev-mode > div {
   position: relative;
 }
@@ -1606,10 +1632,10 @@ section button.main {
   .casa {
     --beside: clamp(400px, 34vw, 480px);
   }
-  .casa .conversa {
+  .beside .conversa {
     right: var(--beside);
   }
-  .dev-mode .casa .conversa {
+  .dev-mode .beside .conversa {
     right: auto;
     width: calc(100% - var(--beside));
   }

@@ -81,10 +81,30 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const chat = useMemo(() => new Chat(person, kept), []);
   const panel = useMemo(() => new Panel(chat, kept), []);
   const wide = useWide();
+  const [closed, setClosed] = useState(kept.painelClosed !== null); // of the Painel, on a wide screen
+  const again = useRef({ place, opened: false }); // the line at the top opened it, at this address
+  if (again.current.place !== place) again.current = { place, opened: false };
   const [editing, setEditing] = useState<Editable>(); // a lançamento
   const [adding, setAdding] = useState(false);
   const open = parts(place).painel;
   if (open) panel.go(place);
+  // What is beside the conversa on a wide screen. Whatever else takes this place for a while leaves
+  // `closed` as it is, and the Painel comes back as it was, or stays closed.
+  const beside = wide && (open || !closed);
+  const close = (shut: boolean) => {
+    kept.painelClosed = shut ? panel.place : null;
+    setClosed(shut);
+  };
+  useEffect(() => {
+    if (wide && open && closed) close(false); // a link into it
+  }, [wide, open, closed]);
+  const toggle = () => {
+    // Before the button that has the focus goes with it. Safari gives buttons none by itself.
+    document.querySelector<HTMLElement>(".month-line")?.focus();
+    if (beside && open) swap("#"); // a narrow window shows the conversa then
+    again.current.opened = !beside;
+    close(beside);
+  };
   useEffect(() => chat.start(), [chat]);
   useEffect(() => panel.start(), [panel]);
   useEffect(() => void resumeNotifications(kept), [kept]);
@@ -109,13 +129,21 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   }, []);
   if (place !== "#conta") {
     return (
-      <div class="casa">
-        <Conversa chat={chat} panel={panel} covered={open && !wide} onEdit={setEditing} />
-        {(open || wide) && (
+      <div class={beside ? "casa beside" : "casa"}>
+        <Conversa
+          chat={chat}
+          panel={panel}
+          covered={open && !wide}
+          beside={wide ? { shown: beside, toggle } : undefined}
+          onEdit={setEditing}
+        />
+        {(open || beside) && (
           <PainelPage
             key={panel.of}
             panel={panel}
             wide={wide}
+            quiet={again.current.opened}
+            onClose={wide ? toggle : undefined}
             onEdit={setEditing}
             onAdd={() => setAdding(true)}
           />

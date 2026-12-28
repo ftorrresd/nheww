@@ -9,7 +9,7 @@ import { openMenu } from "./menu";
 import { Messages } from "./messages";
 import { NotifyHint, useOnScreen } from "./notifications";
 import type { Panel } from "./painel";
-import { MonthLine } from "./painel-line";
+import { type Beside, MonthLine } from "./painel-line";
 import { announce } from "./quote";
 import { useVisibleScreen } from "./screen";
 import { useScroll } from "./scroll";
@@ -20,6 +20,7 @@ interface ConversaProps {
   chat: Chat;
   panel: Panel;
   covered: boolean;
+  beside?: Beside; // on a wide screen
   onEdit: (what: Editable) => void; // of a lançamento
 }
 
@@ -27,7 +28,7 @@ const names = new Intl.ListFormat("pt-BR");
 
 /** The page of the conversa: the bar at the top, the month, the messages, the text bar. While it is
  * `covered` it stays as it is, with its place and what is being written. */
-export function Conversa({ chat, panel, covered, onEdit }: ConversaProps) {
+export function Conversa({ chat, panel, covered, beside, onEdit }: ConversaProps) {
   useState(() => chat.resume()); // before the first render: what was read is known
   const [, render] = useState(0);
   const page = useRef<HTMLDivElement>(null);
@@ -81,7 +82,7 @@ export function Conversa({ chat, panel, covered, onEdit }: ConversaProps) {
           {chat.person.name}
         </a>
       </header>
-      <MonthLine panel={panel} />
+      <MonthLine {...{ panel, beside }} />
       <main>
         <InstallHint kept={chat.kept}>
           <NotifyHint chat={chat} />

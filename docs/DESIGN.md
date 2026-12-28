@@ -577,6 +577,15 @@ many were seen; opening a list is a step, and "back" returns to the figure that 
 1000 pixels on, the Painel is beside the conversa; below that it covers it. The conversa stays as it
 was, out of reach, and what arrives meanwhile counts as unread.
 
+**Closing it.** On a wide screen the Painel is there until somebody closes it, with its own button or with the line of
+the month, which opens it again; the arrow on that line points where the Painel goes. The device keeps the choice for the person who is
+logged in, with the address it was closed at (`painelClosed` in `kept.ts`), so it opens at the same period and
+list, and without a reload in between at the same height. An address of the Painel always shows it: a link opens
+a closed one, and closing takes the address back to the conversa's, which is what a window made narrow then shows. A
+narrow screen neither uses nor changes the choice. Closing gives the focus to the line of the month, and opening leaves it there.
+`Casa` in `app.tsx` decides what is beside the conversa: something else that needs the place for a while is shown
+instead of `PainelPage` and leaves `closed` alone.
+
 **The charts** are plain HTML. Columns are filled for months that began and outlined for those to
 come, so the difference is not one of colour, and the month shown has its name in bold. Each column is a
 button whose name says month and amount; the arrow keys go along them, and the Tab key stops once.

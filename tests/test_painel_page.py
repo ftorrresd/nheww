@@ -48,7 +48,8 @@ async def december(casa, bruno):
 
 
 def top(page: Page) -> Locator:
-    return page.get_by_role("link", name="Gastos em")
+    """The line of the month: a link on a phone, a button on a computer."""
+    return page.locator(".month-line")
 
 
 def heading(page: Page, name: str) -> Locator:
