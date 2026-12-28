@@ -24,6 +24,15 @@
   --edge: #12946a;
   --found: #ffe9a8;
   --read: #1d6fb8;
+  /* A lançamento in the conversa: the slate of the mark's disc, which no message has, and what is
+     written, drawn and pressed on it. test_browser_colours.py measures how far apart they are. */
+  --entry: #aebdd3;
+  --entry-quiet: #3a434d;
+  --entry-danger: #742308;
+  --entry-done: #064a36;
+  --entry-line: #8c9bb2;
+  --entry-inner: #d7e0ec;
+  --entry-edge: #0b6e4f;
   /* A month of the Painel that is not the one open */
   --column: #c5ccd3;
 }
@@ -48,6 +57,13 @@
     --edge: #35d49a;
     --found: #54450f;
     --read: #8fbef5;
+    --entry: #4d6180;
+    --entry-quiet: #d8dfe6;
+    --entry-danger: #ffd0bf;
+    --entry-done: #8df0c9;
+    --entry-line: #6d83a3;
+    --entry-inner: #34435a;
+    --entry-edge: #35d49a;
     --column: #4f5b68;
   }
 }
@@ -480,6 +496,18 @@ section button.main {
 .message.found :is(.bubble, .line) {
   background: var(--found);
 }
+/* Wherever a lançamento is seen among messages: its line, a quote of it, and the menu that opens on
+   it. In the lists of the Painel there is nothing to tell it from. */
+:is(.conversa .line, .is-entry) {
+  --quiet: var(--entry-quiet);
+  --soft: var(--entry-quiet);
+  --danger: var(--entry-danger);
+  --done: var(--entry-done);
+  --line: var(--entry-line);
+  --wall: var(--entry-inner);
+  --field: var(--entry-inner);
+  --edge: var(--entry-edge);
+}
 [data-sliding] :is(.bubble, .line) {
   transform: translateX(calc(var(--slid) * 1px));
   transition: none;
@@ -538,7 +566,7 @@ section button.main {
   flex: 1 1 0;
   min-width: 0;
   padding: 4px 16px;
-  background: var(--paper);
+  background: var(--entry);
   transition:
     transform 0.18s ease,
     background-color 0.3s ease;
@@ -899,6 +927,9 @@ section button.main {
   font-weight: 400;
   line-height: 1.35;
   text-align: left;
+}
+:is(.quote, .replying, .menu .bubble).is-entry {
+  background: var(--entry);
 }
 .quote b {
   display: block;
@@ -1873,6 +1904,9 @@ form.dates :is(button, .error) {
   cursor: default;
 }
 @media (forced-colors: active) {
+  .conversa .line {
+    border-block: 1px solid CanvasText; /* its colour is gone */
+  }
   :is(.bar, .column > span) {
     border: 2px solid CanvasText;
   }
@@ -1924,6 +1958,12 @@ form.dates :is(button, .error) {
 }
 .mine .options svg {
   background: var(--mine);
+}
+.entry :is(.options, .reply) svg {
+  background: none;
+}
+[data-sliding].entry .reply svg {
+  background: var(--paper); /* there it is behind the line, on the conversa */
 }
 .message :is(.bubble, .line) > .options:focus-visible {
   opacity: 1;

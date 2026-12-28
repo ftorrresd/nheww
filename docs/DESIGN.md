@@ -1206,6 +1206,16 @@ its year; for an entry not recorded yet it is the day the model passed, or the d
 message, which is the day the entry will get. The method is named as people name it, with
 the parcelas ("Crédito em 10x de R$ 300,00", or "Crédito, parcela 2 de 10" for one of them).
 
+**Its colour.** In the conversa a lançamento has a background no message has, the slate of the disc in nheww's
+mark (`--entry` in `style.css`): its line in every state, a quote of it, and the menu that opens on it. Green is
+one's own messages, white (dark grey in dark mode) those of the others, and yellow is a mark or a warning. Both a lighter and a
+darker slate were tried, and lilac: the lighter one had to be looked for, the mark's own dark disc was heavy
+with many lines in a row, and lilac belongs to nothing nheww has. It differs from the bubbles and from the conversa behind them in lightness as well as
+in hue, so it does not depend on telling red from green; `test_browser_colours.py` measures that for three
+kinds of eyes. The small print, links, buttons and rules on it have tones of their own (`--entry-quiet`
+and the others), because the usual ones are too faint there. Where the system takes the colours away (forced colours) the
+line has a border above and below. The lists of the Painel have no bubbles beside them, and no such colour.
+
 | Case | What is shown |
 |---|---|
 | The run recorded, changed or restored entries | The model's reply, then each entry once, with what was first done to it. With no reply at all, a fixed line comes first ("✅ Registrei o lançamento.") |
