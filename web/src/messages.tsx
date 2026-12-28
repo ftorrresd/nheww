@@ -1,5 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
+import type { Entry } from "./api-types";
 import type { Chat } from "./chat";
+import { EntryDetails, Exclusion } from "./entry";
 import { withLinks } from "./links";
 import { type Brief, brief, shorten } from "./quote";
 
@@ -32,14 +34,21 @@ interface Message {
   mine: boolean;
   name: string;
   text: string;
+  entry: Entry | null; // the line of a lançamento, which has no text
   at: Date;
   quote: (Brief & { place: number }) | null;
   found: boolean; // the person just went to it
 }
 
+interface MessagesProps {
+  chat: Chat;
+  onReply: (place: number) => void;
+  onEdit: (number: number) => void; // of a lançamento
+}
+
 /** Everything in the conversa, one <li> each: the days, the mark of what is unread, and the items.
- * Another kind of item gets a component of its own next to Bubble. */
-export function Messages({ chat, onReply }: { chat: Chat; onReply: (place: number) => void }) {
+ * Another kind of item gets a component of its own next to Bubble and Line. */
+export function Messages({ chat, onReply, onEdit }: MessagesProps) {
   const today = useToday();
   const me = chat.person;
   const quote = (place: number | null | undefined) =>
@@ -53,6 +62,7 @@ export function Messages({ chat, onReply }: { chat: Chat; onReply: (place: numbe
       mine: chat.mine(item),
       name: item.author?.name ?? "nheww",
       text: item.text,
+      entry: item.entry,
       at: new Date(item.sent_at),
       quote: quote(item.quote),
       found: chat.goal?.place === item.id,
@@ -62,6 +72,7 @@ export function Messages({ chat, onReply }: { chat: Chat; onReply: (place: numbe
       mine: true,
       name: me.name,
       text: message.text,
+      entry: null,
       at: new Date(message.at),
       quote: quote(message.reply_to),
       found: false,
@@ -88,13 +99,19 @@ export function Messages({ chat, onReply }: { chat: Chat; onReply: (place: numbe
         </li>,
       );
     }
+    const last = message.place === chat.items.at(-1)?.id;
+    if (message.entry) {
+      before = undefined;
+      rows.push(<Line key={message.key} {...{ message, last, onReply, onEdit }} entry={message.entry} />);
+      continue;
+    }
     const first = before?.name !== message.name;
     rows.push(
       <Bubble
         key={message.key}
         message={message}
         first={first}
-        last={message.place === chat.items.at(-1)?.id}
+        last={last}
         onQuote={(place) => void chat.show(place)}
         onReply={onReply}
       />,
@@ -153,19 +170,78 @@ function Bubble({ message, first, last, onQuote, onReply }: BubbleProps) {
         </span>
       </div>
       {place !== undefined && (
-        // Also the mark that shows behind the message while a finger slides it (gestures.ts).
-        <button
-          type="button"
-          class="reply"
-          tabIndex={last ? 0 : -1}
-          aria-label={`Responder a ${mine ? "você" : name}: ${shorten(text, 60)}`}
-          onClick={() => onReply(place)}
-        >
-          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
-            <path d="M8 4L3 9l5 5M3 9h8a6 6 0 0 1 6 6v1" />
-          </svg>
-        </button>
+        <Reply
+          to={`a ${mine ? "você" : name}: ${shorten(text, 60)}`}
+          last={last}
+          onReply={() => onReply(place)}
+        />
       )}
     </li>
+  );
+}
+
+interface LineProps {
+  message: Message;
+  entry: Entry;
+  last: boolean;
+  onReply: (place: number) => void;
+  onEdit: (number: number) => void;
+}
+
+/** A lançamento: one line, which opens to show the rest of it. */
+function Line({ message: { place, found }, entry, last, onReply, onEdit }: LineProps) {
+  const [open, setOpen] = useState(false);
+  const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
+  const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
+  const meta = [
+    kind === "transfer" && "Transferência",
+    category,
+    method,
+    excluded ? "excluído" : told,
+  ];
+  const state = `message entry${excluded ? " excluded" : ""}${found ? " found" : ""}`;
+  return (
+    <li class={state} data-place={place} tabIndex={-1}>
+      <div class="line">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <span class="coin" role="img" aria-label={excluded ? "Excluído" : "Registrado"} />
+          <span>
+            <b>{counterparty}</b> <span class="meta">{meta.filter(Boolean).join(", ")}</span>
+          </span>
+          <span class="amount">
+            <span class="hidden">{kind === "income" ? "recebido, R$ " : "R$ "}</span>
+            {kind === "income" && <span aria-hidden="true">+</span>}
+            {amount}
+          </span>
+        </button>
+        {open ? (
+          <EntryDetails entry={entry} onEdit={() => onEdit(entry.number)} />
+        ) : (
+          done === "a excluir" && <Exclusion entry={entry} />
+        )}
+      </div>
+      <Reply
+        to={`ao lançamento ${shorten(counterparty, 60)}, R$ ${amount}`}
+        last={last}
+        onReply={() => onReply(place!)}
+      />
+    </li>
+  );
+}
+
+/** Also the mark that shows behind the message while a finger slides it (gestures.ts). */
+function Reply({ to, last, onReply }: { to: string; last: boolean; onReply: () => void }) {
+  return (
+    <button
+      type="button"
+      class="reply"
+      tabIndex={last ? 0 : -1}
+      aria-label={`Responder ${to}`}
+      onClick={onReply}
+    >
+      <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
+        <path d="M8 4L3 9l5 5M3 9h8a6 6 0 0 1 6 6v1" />
+      </svg>
+    </button>
   );
 }

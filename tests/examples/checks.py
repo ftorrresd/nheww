@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
-from nheww.engine import MSG_EMPTY, MSG_ERROR
+from nheww.engine import MSG_EMPTY, MSG_ERROR, MSG_UNREAD
 from nheww.text import METHOD_NAMES, normalize, parse_amount
 from tests.examples.casa import Seen
 from tests.examples.example import (
@@ -18,6 +18,7 @@ from tests.examples.example import (
     Entry,
     Expected,
     Nothing,
+    Offered,
     Recorded,
     Remembered,
     Renamed,
@@ -92,16 +93,20 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
         return [one for one in expected if isinstance(one, kind)]
 
     for reply in seen.replies:
-        if reply.startswith((MSG_ERROR, MSG_EMPTY)):
+        if reply.startswith((MSG_ERROR, MSG_EMPTY, MSG_UNREAD)):
             return [f"nheww gave up: {reply}"]
     found = _recorded([entry for one in of(Recorded) for entry in one.entries], seen)
     found += _changed(of(Changed), of(Renamed), seen)
     found += _asked(of(Asked), seen)
     found += _others(of(Remembered), of(Renamed), of(SentReceipt), seen)
+    found += _offered({number for one in of(Offered) for number in one.entries}, set(seen.offered))
     if of(Nothing):
         said = [*seen.replies, *([seen.question["text"]] if seen.question else [])]
         return found + [f"nothing should be said, but nheww wrote: {text}" for text in said]
-    if not seen.replies and (of(Replied) or not (seen.question or seen.receipts)):
+    # The line of a new entry is its confirmation. `replied(without=...)` by itself only says what
+    # a reply, if there is one, must not have in it.
+    awaited = [one for one in of(Replied) if one.figures or one.mentions or not one.without]
+    if not seen.replies and (awaited or not (seen.question or seen.receipts or seen.new)):
         found.append("there was no reply")
     for one in of(Replied):
         found += _replied(one, "\n".join(seen.replies))
@@ -215,6 +220,13 @@ def _others(notes: list[Remembered], names: list[Renamed], receipts: list[SentRe
     return found
 
 
+def _offered(wanted: set[int], offered: set[int]) -> list[str]:
+    return [
+        *(f"#{number} was not offered for exclusion" for number in sorted(wanted - offered)),
+        *(f"#{number} was offered for exclusion without being expected" for number in sorted(offered - wanted)),
+    ]
+
+
 def _mentioned(word: Any, text: str) -> bool:
     words = word if isinstance(word, tuple) else (word,)
     return any(normalize(one) in normalize(text) for one in words)
@@ -270,6 +282,9 @@ def tone_of(text: str, *, question: bool = False) -> list[str]:
     return found
 
 
+_HABIT = re.compile(r"\b(?:mantive|vezes|vez|outras?|outros?|costum\w+|sempre)\b", re.I)
+
+
 def _repeats(reply: str, seen: Seen) -> list[str]:
     """What the reply says of the entries shown under it that their list already says. What a
     correction changed may be said, and so may the name of a category that was just created, and
@@ -287,7 +302,8 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
         number = next(group for group in match.groups() if group).rstrip(".")
         if figures_in(number) & amounts:
             found.append(f"repeats the amount: {match[0]}")
-    first = reply.split("\n\n")[0]  # a remark, in the second paragraph, may name the category
+    # A remark, in the second paragraph or about a habit, may name the category.
+    first = "" if _HABIT.search(reply) else reply.split("\n\n")[0]
     for entry in shown:
         year, month, day = str(entry["date"]).split("-")
         if not news(entry, "date") and re.search(rf"\b{day}/{month}\b", reply):
@@ -313,8 +329,14 @@ def tone(seen: Seen) -> list[str]:
         found += tone_of("\n".join([seen.question["text"], *(seen.question["options"] or [])]), question=True)
     if reply:
         saved = seen.before != seen.after or seen.notes or seen.categories[0] != seen.categories[1]
-        if saved and "✅" not in reply:
+        kept = {number: entry for number, entry in seen.after.items() if number in seen.before}
+        # A remark may be all there is to say of an entry that was only recorded.
+        only_recorded = seen.new and kept == seen.before
+        claims = re.search(r"\b(?:registrei|anotei)\b", reply, re.I)
+        if saved and (claims or not only_recorded) and "✅" not in reply:
             found.append("something was saved, and no line of the reply begins with ✅")
+        if claims and only_recorded and not seen.waits:
+            found.append("says that it recorded what the line shows, and nobody had called it")
         if not saved and not seen.receipts and "✅" in reply:
             found.append("✅ although nothing was saved")
         found += _repeats(reply, seen)
@@ -360,6 +382,8 @@ def describe_expected(expected: Sequence[Expected], seen: Seen) -> list[str]:
                 out.append(f"category {old} renamed to {new}")
             case SentReceipt(number):
                 out.append(f"the receipt of #{number} shown")
+            case Offered(entries):
+                out.append("offered for exclusion: " + ", ".join(f"#{number}" for number in entries))
             case Nothing():
                 out.append("nothing at all")
             case Either(outcomes):
@@ -376,6 +400,8 @@ def describe_seen(seen: Seen) -> list[str]:
     out += [f"remembered: {note}" for note in seen.notes]
     if seen.receipts:
         out.append("a receipt was shown")
+    if seen.offered:
+        out.append("offered for exclusion: " + ", ".join(f"#{number}" for number in seen.offered))
     if question := seen.question:
         about = f" (about #{question['about']})" if question["about"] else ""
         options = f" [{' | '.join(question['options'])}]" if question["options"] else ""

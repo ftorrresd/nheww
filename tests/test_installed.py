@@ -112,7 +112,7 @@ async def test_what_is_written_without_internet_survives_closing_the_app_and_is_
 
 async def test_without_internet_a_reply_still_shows_what_it_quotes(casa, bruno, new_page):
     await said(casa, 2, "bem antes", *many(1, 60))
-    await casa.store.write(Inbound(2, text="veja", reply_to=1))
+    await casa.store.receive(Inbound(2, text="veja", reply_to=1))
     page = await new_page()
     await enter(page)
     quoted = page.locator(".message .quote")

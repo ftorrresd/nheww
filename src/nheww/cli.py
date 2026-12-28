@@ -163,7 +163,10 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         asyncio.create_task(scheduler.run()),
     ]
     queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop
-    web = WebServer(create_app(identity, store, trusted_proxies=settings.trusted_proxies, dev=told))
+    app = create_app(
+        identity, store, engine.receive, trusted_proxies=settings.trusted_proxies, dev=told
+    )
+    web = WebServer(app)
     serving = asyncio.create_task(web.serve(listening))
     serving.add_done_callback(lambda _: stop.set())  # without it nobody can reach nheww
     if dev_mode:
@@ -174,7 +177,10 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         await stop.wait()
         log.info("stopping")
         web.stop()
-        await asyncio.wait({queue, serving}, timeout=STOP_GRACE)
+        # What nheww is at may end within the same time; the rest waits in the queue.
+        await asyncio.gather(
+            asyncio.wait({queue, serving}, timeout=STOP_GRACE), engine.stop(STOP_GRACE)
+        )
         if serving.done():
             serving.result()  # raises what made it stop by itself, if anything did
     finally:

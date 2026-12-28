@@ -24,7 +24,7 @@ from nheww.models import Inbound, OutQuestion
 from nheww.router import Router
 from nheww.text import entry_card, to_plain
 from nheww.tools import RunState, Toolbox
-from tests.helpers import ANA, BRUNO, TEST_TZ, card, say, use, waiting
+from tests.helpers import ANA, BRUNO, TEST_TZ, card, excluded, say, use
 
 LUNCH = {
     "kind": "expense", "amount": 45, "date": "2026-12-01", "description": "Almoço",
@@ -145,9 +145,9 @@ async def test_the_card_is_there_whatever_the_model_writes(engine, llm, conversa
     # (Nothing was said about when: the card has the day of the message.)
     assert last_turn(conversa) == ("Aguardo o valor do mercado.", [card("Empresa X", "R$ 3.200,00", "Salário", "TED", 2, label="Recebido de", date=TODAY)])
 
-    # It writes nothing at all: a fixed line stands above the card.
+    # It writes nothing at all: the entry is enough, and a fixed line comes first when they called.
     llm.queue(use(("record_transaction", LUNCH | {"amount": 20, "counterparty": "Padaria Pão Quente", "category": "Padaria"})), say(""))
-    await engine.handle(text(12, "20 na padaria pão quente, pix"))
+    await engine.handle(text(12, "@nheww 20 na padaria pão quente, pix"))
     assert last_turn(conversa) == ("✅ Registrei o lançamento.", [card("Padaria Pão Quente", "R$ 20,00", "Padaria", "Pix", 3, date=D1)])
 
 
@@ -181,7 +181,7 @@ async def test_a_changed_or_restored_entry_is_shown_as_it_is_now(engine, llm, co
     await engine.handle(text(14, "foi dia 30/11"))
     assert last_turn(conversa) == ("✅ Corrigi a data.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date="30/11/2026")])
 
-    await store.set_transaction_status(1, "void")
+    await excluded(store, 1)
     llm.queue(use(("restore_transaction", {"transaction_id": 1})), say(""))
     await engine.handle(text(12, "restaura o 1"))
     assert last_turn(conversa) == ("✅ Restaurei o lançamento.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date="30/11/2026")])
@@ -189,7 +189,7 @@ async def test_a_changed_or_restored_entry_is_shown_as_it_is_now(engine, llm, co
     # Recorded and corrected in the same run: one card, with the entry as it ended up, and to
     # the person it was recorded.
     llm.queue(use(("record_transaction", SALARY), ("update_transaction", {"transaction_id": 2, "method": "pix"})), say(""))
-    await engine.handle(text(13, "recebi 3200 da empresa x, por pix"))
+    await engine.handle(text(13, "@nheww recebi 3200 da empresa x, por pix"))
     assert last_turn(conversa) == ("✅ Registrei o lançamento.", [card("Empresa X", "R$ 3.200,00", "Salário", "Pix", 2, label="Recebido de")])
 
 
@@ -223,7 +223,7 @@ async def test_everyone_is_shown_every_entry_that_changes_and_who_changed_it(eng
     assert cards(conversa)[1:] == [changed]
 
     # Restored.
-    await store.set_transaction_status(1, "void")
+    await excluded(store, 1)
     llm.queue(use(("restore_transaction", {"transaction_id": 1})), say("✅ Restaurei o lançamento."))
     await engine.handle(text(11, "restaura o 1"))
     assert cards(conversa)[2:] == [changed]
@@ -233,7 +233,7 @@ async def test_everyone_is_shown_every_entry_that_changes_and_who_changed_it(eng
 async def test_correcting_an_excluded_entry_offers_to_restore_it(engine, llm, conversa, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana."))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
-    await store.set_transaction_status(1, "void")
+    await excluded(store, 1)
     shown = len(conversa.done)
 
     correction = ("update_transaction", {"transaction_id": 1, "amount": 54})
@@ -249,7 +249,7 @@ async def test_correcting_an_excluded_entry_offers_to_restore_it(engine, llm, co
     assert len(conversa.done) == shown
     assert (await store.get_transaction(1))["amount"] == "45.00"
 
-    llm.route('{"thread": 2}')
+    llm.route('{"kind": "answer", "thread": 2}')
     llm.queue(use(("restore_transaction", {"transaction_id": 1})), use(correction), say("✅ Restaurei e corrigi o lançamento."))
     await engine.handle(text(12, "pode restaurar"))
     entry = await store.get_transaction(1)
@@ -306,13 +306,12 @@ async def test_an_entry_recorded_without_its_payment_method_shows_it_as_not_give
     assert answer["text"] == "✅ Registrei o almoço, Ana." and entry["kind"] == "entry"
     # The question comes right under the entry, so it does not show it again.
     assert cards(conversa) == [card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date=D1)]
-    assert question["text"] == "Qual foi a forma de pagamento?" and waiting(1).match(question["standing"])
+    assert question["text"] == "Qual foi a forma de pagamento?"
 
     # The tap completes the entry, and the answer shows it complete.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "pix"})), say("✅ Atualizei o lançamento."))
     await engine.handle(tap(1, 0))
     assert last_turn(conversa) == ("✅ Atualizei o lançamento.", [LUNCH_CARD])
-    assert conversa.sent[-1]["standing"] == "Assunto 1 resolvido."
 
 
 async def test_an_entry_that_cannot_be_recorded_yet_is_shown_with_the_question(engine, llm, conversa, store, db, ana, bruno):
@@ -332,7 +331,7 @@ async def test_an_entry_that_cannot_be_recorded_yet_is_shown_with_the_question(e
         f"• Pago a: <i>a informar</i>\n• Valor: <b>R$ 45,00</b>\n• Data: <b>{TODAY}</b>\n• Categoria: <b>Restaurantes</b>\n"
         "• Forma de pagamento: <b>Pix</b>\n• Lançamento: <i>ainda não registrado</i>"
     )
-    assert question["text"] == "Onde foi o almoço, Ana?" and waiting(1).match(question["standing"])
+    assert question["text"] == "Onde foi o almoço, Ana?"
     assert question["options"] == ["Sabor Mineiro", "iFood"]
     assert await store.find_transactions() == [] and conversa.done == []
     assert len(llm.requests) == 1  # the run ended at the question
@@ -348,7 +347,6 @@ async def test_an_entry_that_cannot_be_recorded_yet_is_shown_with_the_question(e
     assert "• " not in llm.last_context and "a informar" not in llm.last_context
     # And now the entry exists, with its number.
     assert last_turn(conversa) == ("✅ Registrei o almoço, Ana.", [LUNCH_CARD])
-    assert conversa.sent[-1]["standing"] == "Assunto 1 resolvido."
 
 
 async def test_a_typed_answer_to_such_a_question_is_routed_with_the_card_in_plain_words(engine, llm, conversa, store, ana):
@@ -359,10 +357,10 @@ async def test_a_typed_answer_to_such_a_question_is_routed_with_the_card_in_plai
 
     # A second subject is waiting too, so the router's model is asked: it reads the pending
     # question with its card as plain text, without markup.
-    llm.route('{"thread": 1}')
+    llm.route('{"kind": "answer", "thread": 1}')
     llm.queue(use(("record_transaction", {"kind": "expense", "amount": 150, "description": "Diarista", "category": "Diarista", "method": "pix", "counterparty": "Ronalda"})), say("✅ Registrei o pagamento à Ronalda."))
     await engine.handle(text(11, "ela é a diarista"))
-    assert len(llm.routed) == 1 and "• Pago a: Ronalda" in llm.routed[0] and "<b>" not in llm.routed[0]
+    assert "• Pago a: Ronalda" in llm.routed[-1] and "<b>" not in llm.routed[-1]
     assert last_turn(conversa) == ("✅ Registrei o pagamento à Ronalda.", [card("Ronalda", "R$ 150,00", "Diarista", "Pix", 1)])
 
 
@@ -375,14 +373,14 @@ async def test_a_question_about_an_entry_recorded_earlier_shows_that_entry(engin
 
     # She answers something that does not settle it, and the model asks again about entry #1,
     # which this run did not touch: the question, the only message, carries the entry's card.
-    llm.route('{"thread": 1}')
+    llm.route('{"kind": "answer", "thread": 1}')
     llm.queue(use(("ask_question", {"question": "E o almoço, foi no Pix ou no cartão?", "transaction_id": 1})))
     await engine.handle(text(11, "não lembro agora"))
     question = conversa.items[-1]
     assert len(conversa.items) == 4 and llm.script == []
     assert conversa.cards[-1]["in"] is question
     assert cards(conversa)[-1] == card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date=D1)
-    assert question["text"] == "E o almoço, foi no Pix ou no cartão?" and waiting(1).match(question["standing"])
+    assert question["text"] == "E o almoço, foi no Pix ou no cartão?"
 
 
 async def test_a_reply_to_an_entry_tells_the_model_which_entry_is_meant(engine, llm, conversa, ana):
@@ -428,12 +426,16 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     assert refused["ok"] is False and toolbox.run.outbox == []
 
 
+async def said_now(store, person) -> int:
+    return await store.add_message(kind="text", direction="in", user_id=person.id, text="no sabor mineiro")
+
+
 async def test_the_router_reads_a_pending_question_without_markup(store, llm, ana):
     thread = await store.create_thread(ana.id)
     await store.add_message(thread_id=thread, direction="in", kind="text", user_id=ana.id, text="paguei 45 no almoço")
     draft = {"kind": "expense", "amount": 45, "category": "Restaurantes", "method": "pix"}
     await store.add_question(thread, "Onde foi <b>o almoço</b>?", [], user_id=ana.id, draft=draft)
     await store.wait_on_thread(thread, dt.datetime.now(dt.UTC) + dt.timedelta(minutes=10))
-    llm.route('{"thread": 1}')
-    await Router(store, llm).route(ana, text(11, "no sabor mineiro"), dt.datetime.now(dt.UTC))
+    llm.route('{"kind": "answer", "thread": 1}')
+    await Router(store, llm).route(ana, text(11, "no sabor mineiro"), await said_now(store, ana), dt.datetime.now(dt.UTC))
     assert "• Valor: R$ 45,00" in llm.routed[0] and "Onde foi o almoço?" in llm.routed[0] and "<" not in llm.routed[0]

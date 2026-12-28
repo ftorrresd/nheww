@@ -19,7 +19,7 @@ from nheww.models import Attachment, Inbound, User
 from nheww.prompts import build_context, said_by_people
 from nheww.store import StoreError
 from nheww.tools import RunState, Toolbox
-from tests.helpers import ANA, say, use, waiting
+from tests.helpers import ANA, excluded, say, use
 
 HEADING = "# Known counterparties (name | entries so far | what they were: kind in category, with how many)"
 
@@ -122,15 +122,15 @@ async def test_deleted_entries_are_not_part_of_the_history(store):
     kept = await entry(store, "iFood", "Restaurantes")
     wrong = await entry(store, "iFood", "Mercado", day=2)
     only = await entry(store, "Ronalda", "Diarista", day=3)
-    await store.set_transaction_status(wrong["id"], "void")
-    await store.set_transaction_status(only["id"], "void")
+    await excluded(store, wrong["id"])
+    await excluded(store, only["id"])
     # iFood is what its remaining entry was; Ronalda, with no entry left, is not listed at all,
     # not even when the message names her.
     assert await store.counterparty_habits("paguei a Ronalda") == [
         {"name": "iFood", "entries": 1, "uses": [{"kind": "expense", "category": "Restaurantes", "entries": 1}]},
     ]
     # A restored entry counts again, and so does a correction of the category.
-    await store.set_transaction_status(only["id"], "confirmed")
+    await store.restore_transaction(only["id"])
     category = (await store.resolve_category("Delivery", None))[0]
     await store.update_transaction(kept["id"], {"category_id": category})
     assert [(h["name"], h["uses"][0]["category"]) for h in await store.counterparty_habits()] == [("Ronalda", "Diarista"), ("iFood", "Delivery")]
@@ -238,8 +238,8 @@ async def test_who_was_paid_is_asked_before_the_entry_is_recorded(engine, llm, c
     where = {"question": "Onde foi o almoço de R$ 45,00, Ana?", "options": ["Sabor Mineiro", "iFood"]}
     llm.queue(use(("ask_question", where)))
     await engine.handle(text(10, "paguei 45 no almoço, no pix"))
-    question, line = conversa.all_to(ANA)
-    assert question == "Onde foi o almoço de R$ 45,00, Ana?" and waiting(1).match(line)
+    [question] = conversa.to(ANA)
+    assert question == "Onde foi o almoço de R$ 45,00, Ana?"
     assert await store.find_transactions() == [] and conversa.done == []
     # The run ended at the question: the model was not asked for anything to go with it.
     assert len(llm.requests) == 1 and llm.script == []
@@ -252,9 +252,7 @@ async def test_who_was_paid_is_asked_before_the_entry_is_recorded(engine, llm, c
     assert "[Ana]\n| paguei 45 no almoço, no pix" in llm.last_context and "Sabor Mineiro" in llm.last_context
     [tx] = await store.find_transactions()
     assert (tx["counterparty"], tx["category"], tx["amount"]) == ("Sabor Mineiro", "Restaurantes", "45.00")
-    assert conversa.all_to(ANA)[-2:] == [
-        "✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00 no Pix, em Restaurantes (#1).", "Assunto 1 resolvido.",
-    ]
+    assert conversa.to(ANA)[-1] == "✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00 no Pix, em Restaurantes (#1)."
     assert conversa.done == [(ana.id, "registrado", 1)]
 
 

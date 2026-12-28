@@ -34,7 +34,7 @@ def own_messages(conversa, person: User) -> list[str]:
     """What a person got about their own messages, in order: the answers and the lines about
     their subjects, with the subject numbers and times taken out (which person gets which number
     depends on who was quicker)."""
-    mine = [m["text"] for m in conversa.everything if m["person"] == person.id]
+    mine = [m["text"] for m in conversa.sent if m["person"] == person.id]
     return [re.sub(r"Assunto \d+", "Assunto N", re.sub(r"\d{1,2}:\d{2}\.\Z", "HH:MM.", text)) for text in mine]
 
 
@@ -75,15 +75,15 @@ async def test_one_person_is_answered_while_another_is_still_waiting(engine, llm
 
     # Ana's run is in the air. Bruno writes now, and is served from beginning to end.
     await asyncio.wait_for(engine.handle(text(20, "quanto gastamos hoje?", sender=BRUNO)), PATIENCE)
-    assert conversa.all_to(BRUNO) == ["Resposta para Bruno."]  # settled at once: no line about it
+    assert conversa.to(BRUNO) == ["Resposta para Bruno."]
     assert len(conversa.items) == 1
-    assert conversa.all_to(ANA) == [] and not slow.done()
+    assert conversa.to(ANA) == [] and not slow.done()
     assert [r["status"] for r in await db.fetch("SELECT status FROM threads ORDER BY id")] == ["open", "cleared"]
     assert [r["status"] for r in await db.fetch("SELECT status FROM inbox ORDER BY id")] == ["queued", "done"]
 
     ana_may_be_answered.set()
     await asyncio.wait_for(slow, PATIENCE)
-    assert conversa.all_to(ANA) == ["Resposta para Ana."]
+    assert conversa.to(ANA) == ["Resposta para Ana."]
     assert await db.fetchval("SELECT count(*) FROM inbox WHERE status = 'done'") == 2
 
 
@@ -249,7 +249,7 @@ async def test_credits_ending_for_two_people_at_once_are_announced_once(engine, 
     assert await db.fetchval("SELECT count(*) FROM runs") == 0
 
     # What arrives meanwhile is kept behind them; the model is not called for it.
-    await engine.handle(text(11, "e 12 de café"))
+    await engine.handle(text(11, "@nheww e 12 de café"))
     assert conversa.to(ANA)[-1] == MSG_HELD and len(llm.requests) == 2
 
     # An attempt while there are still no credits tries one event, the oldest, and no more.
@@ -278,13 +278,13 @@ async def test_credits_ending_for_two_people_at_once_are_announced_once(engine, 
     await asyncio.wait_for(engine.retry(), 2 * PATIENCE)
     assert not await engine.held() and await store.queued_count() == 0
     assert conversa.to(ANA) == [
-        MSG_NO_CREDITS, MSG_HELD, MSG_CREDITS_BACK, "Resposta a [Ana] paguei 45 no almoço", "Resposta a [Ana] e 12 de café",
+        MSG_NO_CREDITS, MSG_HELD, MSG_CREDITS_BACK, "Resposta a [Ana] paguei 45 no almoço", "Resposta a [Ana] @nheww e 12 de café",
     ]
     assert conversa.to(BRUNO) == [MSG_NO_CREDITS, MSG_CREDITS_BACK, "Resposta a [Bruno] gastei 30 de uber"]
     assert watch.order[0] == "[Ana] paguei 45 no almoço" and watch.most == {"Ana": 1, "Bruno": 1}
     # Each event was answered once, however many times it was tried, and no subject waited.
     assert Counter(own_messages(conversa, ana)) == Counter(
-        [MSG_HELD, "Resposta a [Ana] paguei 45 no almoço", "Resposta a [Ana] e 12 de café"]
+        [MSG_HELD, "Resposta a [Ana] paguei 45 no almoço", "Resposta a [Ana] @nheww e 12 de café"]
     )
     assert own_messages(conversa, bruno) == ["Resposta a [Bruno] gastei 30 de uber"]
 

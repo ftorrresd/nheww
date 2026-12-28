@@ -87,7 +87,7 @@ h1:focus,
 h2:focus {
   outline: none; /* put there by the program, to be read; it cannot be reached with Tab */
 }
-:is(a, button, input, textarea):focus-visible {
+:is(a, button, input, select, textarea):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -251,7 +251,7 @@ section button.main {
   border-radius: 12px;
   background: var(--field);
 }
-.leaving h3 {
+.leaving :is(h3, strong) {
   margin: 0 0 4px;
   font-size: 17px;
 }
@@ -346,6 +346,9 @@ section button.main {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.conversa header .working {
+  color: var(--done);
+}
 .conversa header a {
   display: inline-flex;
   align-items: center;
@@ -431,7 +434,7 @@ section button.main {
 .message:focus {
   outline: none;
 }
-.message:focus-visible .bubble {
+.message:focus-visible :is(.bubble, .line) {
   outline: 2px solid var(--focus);
 }
 .message.first {
@@ -459,10 +462,10 @@ section button.main {
 .mine.first .bubble {
   border-radius: 14px 4px 14px 14px;
 }
-.message.found .bubble {
+.message.found :is(.bubble, .line) {
   background: var(--found);
 }
-[data-sliding] .bubble {
+[data-sliding] :is(.bubble, .line) {
   transform: translateX(calc(var(--slid) * 1px));
   transition: none;
 }
@@ -509,6 +512,201 @@ section button.main {
   position: absolute;
   left: 0;
   opacity: calc(var(--slid) / 56);
+}
+
+/* A lançamento, from one side to the other */
+.message.entry {
+  margin: 0 -12px;
+  padding-top: 8px;
+}
+.line {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 16px;
+  background: var(--paper);
+  transition:
+    transform 0.18s ease,
+    background-color 0.3s ease;
+}
+.line > button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: baseline;
+  width: 100%;
+  padding: 8px 0;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+}
+.line .coin {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+  background: var(--coin);
+}
+.line b {
+  font-weight: 600;
+}
+.line .meta {
+  font-size: 15px;
+  color: var(--quiet);
+}
+.line .amount {
+  padding-left: 12px;
+  font-weight: 700;
+}
+.excluded .line .coin {
+  border-color: var(--quiet);
+  background: none;
+}
+.excluded .line :is(b, .amount) {
+  font-weight: 400;
+  text-decoration: line-through;
+}
+/* What opens from a lançamento, here and elsewhere (entry.tsx) */
+.details dl {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  font-size: 15px;
+}
+.line > :is(.details, .actions, .leaving) {
+  margin-left: 24px;
+}
+.details dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 0;
+}
+.details dt {
+  color: var(--quiet);
+}
+.details dd {
+  margin: 0;
+  text-align: right;
+}
+.details .history {
+  margin: 8px 0 0;
+  border-top: 1px solid var(--line);
+  padding: 6px 0 0;
+  list-style: none;
+  font-size: 14px;
+}
+.history li {
+  padding: 3px 0;
+}
+.history :is(time, span) {
+  color: var(--quiet);
+}
+.history span {
+  display: block;
+  padding-left: 12px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 28px;
+}
+.actions button {
+  min-width: 44px;
+  padding: 0;
+}
+.actions .error {
+  width: 100%;
+  padding-bottom: 8px;
+}
+
+/* Correcting a lançamento (edit.tsx): the whole screen of a phone, and a box on a computer */
+.edit {
+  width: min(480px, 100%);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 auto;
+  border: 0;
+  padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+  background: var(--ground);
+  color: var(--ink);
+}
+.edit::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+@media (min-width: 600px) {
+  .edit {
+    height: fit-content;
+    max-height: calc(100dvh - 48px);
+    margin: auto;
+    border-radius: 16px;
+    padding: 24px;
+  }
+}
+.edit form {
+  margin-top: 16px;
+}
+.field select {
+  width: 100%;
+  height: 48px;
+  border: 0;
+  border-right: 12px solid transparent; /* room beside the arrow */
+  border-radius: 12px;
+  padding: 0 4px 0 16px;
+  background: var(--field);
+  font: inherit;
+  color: inherit;
+}
+.buttons {
+  display: flex;
+  gap: 24px;
+  margin-top: 8px;
+}
+.meanwhile {
+  border-radius: 12px;
+  padding: 12px 16px;
+  background: var(--found);
+  font-size: 15px;
+}
+.theirs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 20px;
+  border-left: 3px solid var(--edge);
+  padding-left: 12px;
+  font-size: 15px;
+}
+.theirs p {
+  width: 100%;
+}
+.theirs button,
+.meanwhile button {
+  min-width: 44px;
+  padding: 0;
+  color: var(--done);
+}
+.meanwhile button {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* It would lie on the amount: a computer has room for it beside the line, and elsewhere it only
+   appears for whoever moves with a keyboard. */
+.entry .reply {
+  position: absolute;
+  right: 4px;
+}
+[data-sliding].entry .reply {
+  right: auto;
+  left: 12px;
+}
+@media (hover: hover) {
+  .entry .line {
+    padding-right: 52px;
+  }
 }
 
 .quote {

@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
+import { EditEntry } from "./edit";
 import { useGestures } from "./gestures";
 import { InstallHint } from "./install";
 import { Mark } from "./logo";
 import { Messages } from "./messages";
+import { announce } from "./quote";
 import { useVisibleScreen } from "./screen";
 import { useScroll } from "./scroll";
 import { Title } from "./title";
@@ -18,6 +20,7 @@ export function Conversa({ chat }: { chat: Chat }) {
   const page = useRef<HTMLDivElement>(null);
   const { list, away, look, toEnd } = useScroll(chat);
   const field = useRef<HTMLTextAreaElement>(null);
+  const [editing, setEditing] = useState<number>(); // the number of a lançamento
   const reply = (place: number) => {
     chat.answer(place);
     field.current?.focus();
@@ -41,7 +44,9 @@ export function Conversa({ chat }: { chat: Chat }) {
         <Mark />
         <div>
           <Title>Casa</Title>
-          <p role="status">{status(chat)}</p>
+          <p role="status" class={chat.working ? "working" : ""}>
+            {status(chat)}
+          </p>
         </div>
         <a href="#conta" aria-label={`${chat.person.name}, sua conta`}>
           {chat.person.name}
@@ -58,11 +63,11 @@ export function Conversa({ chat }: { chat: Chat }) {
           aria-label="Conversa"
           onScroll={look}
         >
-          <Messages chat={chat} onReply={reply} />
+          <Messages chat={chat} onReply={reply} onEdit={setEditing} />
           {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
         </div>
         <p class="hidden" role="log">
-          {chat.arrived && `${chat.arrived.author?.name ?? "nheww"}: ${chat.arrived.text}`}
+          {chat.arrived.map(announce).join("\n")}
         </p>
         <div class="bottom">
           {away && (
@@ -81,13 +86,20 @@ export function Conversa({ chat }: { chat: Chat }) {
           <Writing chat={chat} field={field} onWrite={toEnd} />
         </div>
       </main>
+      {editing !== undefined && (
+        <EditEntry
+          number={editing}
+          revision={chat.revisionOf(editing)}
+          onClose={() => setEditing(undefined)}
+        />
+      )}
     </div>
   );
 }
 
-function status({ connected, offline, people }: Chat): string {
-  if (connected) return names.format(people.map((person) => person.name));
-  return offline ? "Sem conexão" : "Conectando…";
+function status({ connected, offline, people, working }: Chat): string {
+  if (!connected) return offline ? "Sem conexão" : "Conectando…";
+  return working ? "nheww está digitando…" : names.format(people.map((person) => person.name));
 }
 
 function newest(unread: number): string {

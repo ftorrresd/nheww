@@ -1,9 +1,10 @@
 """Things nheww does on its own clock: forgetting threads nobody came back to, trying the queue
-again while the model has no credits, and the daily backup of the database.
+again while the model has no credits, erasing what was excluded 30 days ago, and the daily backup
+of the database.
 
 The loop sleeps until the next moment something is due instead of polling. It looks at the
 database only when a thread starts waiting, when a waiting time ends, while the queue is held,
-or when a backup is due.
+when an exclusion becomes final, or when a backup is due.
 
 The backup is taken every day at 03:00 (BACKUP_HOUR in config.py) on the household's clock
 (NHEWW_TIMEZONE, by default America/Manaus).
@@ -15,6 +16,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
+from . import exclusion
 from .config import BACKUP_HOUR, Settings
 from .db import backup_now
 from .engine import STOPPED_AFTER, Engine
@@ -34,6 +36,7 @@ class Scheduler:
         self.engine = engine
         self._wake = asyncio.Event()
         self._sweep_at: datetime | None = None  # None = look now
+        self._erase_at: datetime | None = None  # None = look now
         self._retry_at: datetime | None = None  # next attempt at a held queue
         self._tick_began: float | None = None  # on the engine's clock; None = asleep
         self._wakes_by = float("inf")
@@ -79,7 +82,9 @@ class Scheduler:
         """Do what is due and return how many seconds until the next thing is."""
         if self._sweep_at is None or now >= self._sweep_at:
             self._sweep_at = await self._sweep(now)
-        due = [self._sweep_at]
+        if self._erase_at is None or now >= self._erase_at:
+            self._erase_at = self._erase(now)
+        due = [self._sweep_at, self._erase_at]
 
         retry = await self._credits(now)
         if retry is not None:
@@ -106,6 +111,18 @@ class Scheduler:
             await self.store.set_job_key("backup", key)
             log.info("backup written: %s", copy)
         return today + timedelta(days=1)
+
+    def _erase(self, now: datetime) -> datetime:
+        """Erase for good what was excluded too long ago to be brought back; return when to look
+        again. What is excluded after this look is not due before the next one: that comes
+        within as many days as an exclusion can be undone for."""
+        try:
+            due = exclusion.erase_final(self.store, now)
+        except Exception:
+            log.exception("erasing an excluded entry failed; trying again in an hour")
+            return now + timedelta(hours=1)
+        look = now + timedelta(days=exclusion.DAYS)
+        return min(due, look) if due else look
 
     async def _sweep(self, now: datetime) -> datetime:
         """Forget the threads whose waiting time is over; return when the next one ends."""

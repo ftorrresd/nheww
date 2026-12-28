@@ -7,6 +7,19 @@ export interface Around {
   before: number | null;
 }
 
+export interface Changed {
+  what: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface Choices {
+  categories: Array<string>;
+  counterparties: Array<string>;
+  methods: Array<MethodName>;
+  people: Array<Person>;
+}
+
 export interface DevMode {
   logins: Array<string>;
   password: string;
@@ -24,12 +37,60 @@ export interface Devices {
   devices: Array<DeviceInfo>;
 }
 
+export interface Entry {
+  number: number;
+  kind: "expense" | "income" | "transfer";
+  amount: string;
+  counterparty: string;
+  category: string | null;
+  method: string | null;
+  date: string;
+  person: string | null;
+  excluded: boolean;
+  edited: boolean;
+  revision: number;
+  done: "registrado" | "atualizado" | "restaurado" | "a excluir" | "excluído" | null;
+}
+
+export interface EntryCorrection {
+  revision: number;
+  amount?: string;
+  date?: string;
+  description?: string;
+  counterparty?: string;
+  category?: string;
+  method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
+  installments?: number | null;
+  person?: number;
+}
+
+export interface EntryDetail {
+  entry: Entry;
+  description: string;
+  notes: string | null;
+  method_code: string;
+  installments: number | null;
+  person_id: number | null;
+  restorable_until: string | null;
+  history: Array<Happened>;
+}
+
+export interface Happened {
+  revision: number;
+  done: "registrado" | "atualizado" | "excluído" | "restaurado";
+  person: string | null;
+  by_nheww: boolean;
+  at: string;
+  changes: Array<Changed>;
+}
+
 export interface Item {
   id: number;
   changed: number;
   author: Person | null;
   key: string | null;
   text: string;
+  entry: Entry | null;
   quote: number | null;
   sent_at: string;
 }
@@ -37,6 +98,11 @@ export interface Item {
 export interface LogIn {
   login: string;
   password: string;
+}
+
+export interface MethodName {
+  code: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
+  name: string;
 }
 
 export interface NewMessage {
@@ -60,6 +126,7 @@ export interface News {
   items: Array<Item>;
   quoted: Array<Item>;
   at: number;
+  working: boolean;
 }
 
 export interface Opening {
@@ -68,6 +135,11 @@ export interface Opening {
   before: number | null;
   people: Array<Person>;
   at: number;
+}
+
+export interface Outdated {
+  error: string;
+  now: EntryDetail;
 }
 
 export interface Page {
@@ -88,4 +160,13 @@ export interface Piece {
 
 export interface Problem {
   error: string;
+}
+
+export interface Seen {
+  revision: number;
+}
+
+export interface Unfit {
+  error: string;
+  field: "amount" | "description" | "counterparty" | "category";
 }

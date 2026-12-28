@@ -6,13 +6,17 @@ two differ.
 
 from __future__ import annotations
 
+from datetime import date as Day
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+
+from ..models import MAX_CATEGORY, MAX_COUNTERPARTY, MAX_DESCRIPTION
+from ..tools import Method
 
 
 class Wire(BaseModel):
@@ -62,15 +66,123 @@ class NewMessage(Wire):
     reply_to: Annotated[int, Field(strict=True, ge=1, le=10**15)] | None = None
 
 
+class Entry(Wire):
+    """A lançamento, as the ledger has it now. Its line shows it; every word is for the person."""
+
+    number: int
+    kind: Literal["expense", "income", "transfer"]
+    amount: str  # "1.234,56", in reais
+    counterparty: str
+    category: str | None
+    method: str | None  # "Crédito em 3x"; None: nobody said
+    date: str  # "2026-12-01", the household's
+    person: str | None  # who paid or received
+    excluded: bool
+    edited: bool  # somebody corrected it in the app
+    revision: int  # another one after every change; a change to it is asked for with this
+    # What this item of the conversa tells of it. "a excluir": nheww was asked to exclude it, and
+    # leaves that to a person; "excluído": somebody then did. None: outside the conversa.
+    done: Literal["registrado", "atualizado", "restaurado", "a excluir", "excluído"] | None
+
+
+class Changed(Wire):
+    what: str  # "Valor"
+    before: str | None  # "R$ 45,00"
+    after: str | None
+
+
+class Happened(Wire):
+    revision: int  # the one the lançamento had from then on
+    done: Literal["registrado", "atualizado", "excluído", "restaurado"]
+    person: str | None  # None: it is not known any more
+    by_nheww: bool  # because that person asked it to
+    at: datetime
+    changes: list[Changed]
+
+
+class EntryDetail(Wire):
+    """All there is about a lançamento, and what the form to correct it begins with."""
+
+    entry: Entry
+    description: str
+    notes: str | None
+    method_code: str
+    installments: int | None
+    person_id: int | None
+    restorable_until: str | None  # of an excluded one, the last day: "2026-12-31"
+    history: list[Happened]
+
+
+Revision = Annotated[int, Field(strict=True, ge=1, le=10**15)]
+
+
+class EntryCorrection(Wire):
+    """What the person changed, and nothing else. `revision` is the one they last saw."""
+
+    revision: Revision
+    # The defaults are never read: what was not sent stays as it is.
+    amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)] = (
+        ""  # as it was typed: "1.234,56"
+    )
+    date: Day = Field(default=None)
+    description: Annotated[
+        str, StringConstraints(max_length=MAX_DESCRIPTION, strip_whitespace=True)
+    ] = ""
+    counterparty: Annotated[
+        str, StringConstraints(max_length=MAX_COUNTERPARTY, strip_whitespace=True)
+    ] = ""
+    category: Annotated[str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)] = (
+        ""  # the name of one, or of a new one
+    )
+    method: Method = "unknown"
+    installments: Annotated[int, Field(strict=True, ge=1, le=120)] | None = None
+    person: Annotated[int, Field(strict=True, ge=1, le=10**15)] = 0
+
+
+class Seen(Wire):
+    """What the person had before them when they decided to exclude it."""
+
+    revision: Revision
+
+
+class MethodName(Wire):
+    code: Method
+    name: str
+
+
+class Choices(Wire):
+    """What a form for a lançamento can offer."""
+
+    categories: list[str]  # the most used first, like the next one
+    counterparties: list[str]
+    methods: list[MethodName]
+    people: list[Person]
+
+
+class Unfit(Wire):
+    """A form that cannot be saved as it is."""
+
+    error: str
+    field: Literal["amount", "description", "counterparty", "category"]
+
+
+class Outdated(Wire):
+    """Somebody changed the lançamento meanwhile, and nothing was done. `now` is how it is."""
+
+    error: str
+    now: EntryDetail
+
+
 class Item(Wire):
     """One item of the conversa. `id` is its place, and `changed` the number of its latest
-    change, from the same count."""
+    change, from the same count. The line of a lançamento has its `entry`, and no `text`."""
 
     id: int
     changed: int
     author: Person | None  # None is nheww
     key: str | None  # the one its author's device gave it
     text: str
+    entry: Entry | None
     quote: int | None  # the place of the item shown above it, which it replies to
     sent_at: datetime
 
@@ -106,6 +218,7 @@ class News(Piece):
     copy of the database was restored): it has to be opened again."""
 
     at: int
+    working: bool  # nheww is working on somebody's message at this moment
 
 
 class DevMode(Wire):

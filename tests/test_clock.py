@@ -33,7 +33,6 @@ async def test_a_conversa_happens_at_the_time_of_its_clock(db_path, settings):
         llm.queue(QUESTION)
         await engine.handle(Inbound(ANA.id, key="2", text="paguei 45 no almoço"))
         assert "an earlier conversation, begun 2026-03-31 23:50" in llm.last_context
-        assert (await store.conversa())[-1]["standing"].endswith("até 00:09.")
 
         # The question is given up when the clock says so, and not before.
         now += timedelta(minutes=9)

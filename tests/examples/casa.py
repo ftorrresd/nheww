@@ -18,10 +18,11 @@ from nheww.db import Database
 from nheww.engine import Engine
 from nheww.llm import LLM
 from nheww.models import Attachment, Inbound
+from nheww.router import names_nheww
 from nheww.store import Store
 from nheww.text import normalize, to_plain
 from tests.examples.example import Entry, Example, Message
-from tests.helpers import ANA, BRUNO, FakeFiles, let_in
+from tests.helpers import ANA, BRUNO, FakeFiles, excluded, let_in
 
 TIMEZONE = "America/Sao_Paulo"
 
@@ -32,11 +33,13 @@ class Seen:
 
     sender: str
     said: str  # what they typed
+    waits: bool  # for an answer from nheww
     day: str  # the message's, "2026-03-18"
     before: dict[int, dict[str, Any]]  # the ledger, by number, the excluded entries too
     after: dict[int, dict[str, Any]]
     replies: list[str] = field(default_factory=list)  # plain text, without the program's notices
     shown: list[dict[str, Any]] = field(default_factory=list)  # entries shown under the reply
+    offered: list[int] = field(default_factory=list)  # entries shown with the button that excludes them
     receipts: list[str] = field(default_factory=list)  # files shown again, by name
     question: dict[str, Any] | None = None  # text, options, about (an entry's number), draft
     notes: list[str] = field(default_factory=list)  # new in the memory
@@ -109,7 +112,7 @@ class Casa:
             kind="entry", transaction_id=saved["id"], done="registrado", user_id=person
         )
         if entry.deleted:
-            await self.store.set_transaction_status(saved["id"], "void")
+            await excluded(self.store, saved["id"])
 
     async def send(self, message: Message) -> Seen:
         """One message, `later` than the one before it, and what came of it."""
@@ -120,11 +123,14 @@ class Casa:
         self._sent += 1
         await self.engine.sweep()
         before, notes, categories, last = await self._state()
+        awaited = bool(await self.store.open_questions())
         await self.engine.handle(await self._inbound(message))
         after, all_notes, all_categories, _ = await self._state()
         seen = Seen(
             sender=message.sender.name,
             said=message.text or "",
+            # Whoever answered nheww, called it or sent it a file waits for a word from it.
+            waits=awaited or bool(message.files or message.reply_to or names_nheww(message.text or "")),
             day=f"{self._clock[0]:%Y-%m-%d}",
             before=before,
             after=after,
@@ -144,6 +150,8 @@ class Casa:
             seen.replies.append(to_plain(item["text"]))
         elif item["kind"] == "entry":
             seen.shown.append(item["entry"])
+            if item["done"] == "a excluir":
+                seen.offered.append(item["entry"]["id"])
             self._places[item["entry"]["id"]] = item["id"]
         elif item["kind"] == "file":
             seen.receipts += [file["file"] for file in item["files"]]

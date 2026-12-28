@@ -53,7 +53,7 @@ class LLM(Protocol):
     async def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Turn: ...
 
     async def classify(self, instructions: str, content: str) -> Turn:
-        """A short, cheap answer in JSON (no tools, no reasoning). Used by the router."""
+        """A short, cheap answer in JSON (no tools, no reasoning). Used by the first step."""
         ...
 
     async def read_image(self, image: bytes, instructions: str) -> str: ...
@@ -176,6 +176,7 @@ class DeepSeek:
                     {"role": "user", "content": content},
                 ],
                 max_tokens=200,
+                timeout=15,  # somebody's message waits for it; when it takes longer, a run decides
                 response_format={"type": "json_object"},
                 extra_body={"thinking": {"type": "disabled"}},
             )

@@ -25,18 +25,17 @@ class Conversa(Protocol):
         person: int | None = None,
         thread_id: int | None = None,
         reply_to: int | None = None,
-        standing: str | None = None,
         notice: bool = False,
     ) -> int:
-        """Something nheww says. `text` is light HTML (text.to_html). `standing` is how its
-        subject stands, shown under it. A `notice` comes from the program, not from the
-        assistant: it is no part of what the model reads as said."""
+        """Something nheww says. `text` is light HTML (text.to_html). A `notice` comes from the
+        program, not from the assistant: it is no part of what the model reads as said."""
         ...
 
     async def show_entry(
         self, entry_id: int, done: str, *, person: int, thread_id: int | None = None
     ) -> int:
-        """An entry of the ledger and what `person` did to it ("registrado"). It is a
+        """An entry of the ledger and what `person` did to it ("registrado"), or asked nheww to
+        do and only a person can ("a excluir"). It is a
         reference: people always see the entry as it is now."""
         ...
 
@@ -51,7 +50,6 @@ class Conversa(Protocol):
         show: bool = True,
         draft: dict[str, Any] | None = None,
         reply_to: int | None = None,
-        standing: str | None = None,
     ) -> int:
         """A question, with the options that can be tapped. It may be `about` an entry, which
         is shown with it unless `show` is False (the item before already does), or hold up one
@@ -65,13 +63,13 @@ class Conversa(Protocol):
         *,
         person: int,
         thread_id: int,
-        standing: str | None = None,
     ) -> int:
         """A file that was sent before, again. `caption` is light HTML."""
         ...
 
     async def working(self, person: int, on: bool) -> None:
-        """nheww started (or stopped) working on what `person` sent."""
+        """nheww started (or stopped) working on what `person` sent. It is no item of the
+        conversa and is kept nowhere: when the program ends, so does this."""
         ...
 
 
@@ -88,7 +86,6 @@ class StoredConversa:
         person: int | None = None,
         thread_id: int | None = None,
         reply_to: int | None = None,
-        standing: str | None = None,
         notice: bool = False,
     ) -> int:
         return await self.store.add_message(
@@ -97,7 +94,6 @@ class StoredConversa:
             user_id=person,
             thread_id=thread_id,
             reply_to=reply_to,
-            standing=standing,
         )
 
     async def show_entry(
@@ -118,7 +114,6 @@ class StoredConversa:
         show: bool = True,
         draft: dict[str, Any] | None = None,
         reply_to: int | None = None,
-        standing: str | None = None,
     ) -> int:
         return await self.store.add_question(
             thread_id,
@@ -129,7 +124,6 @@ class StoredConversa:
             show=show,
             draft=draft,
             reply_to=reply_to,
-            standing=standing,
         )
 
     async def show_file(
@@ -139,7 +133,6 @@ class StoredConversa:
         *,
         person: int,
         thread_id: int,
-        standing: str | None = None,
     ) -> int:
         return await self.store.add_message(
             kind="file",
@@ -147,8 +140,7 @@ class StoredConversa:
             text=caption,
             user_id=person,
             thread_id=thread_id,
-            standing=standing,
         )
 
     async def working(self, person: int, on: bool) -> None:
-        """Not shown yet: "digitando…" comes with nheww in the conversa (#9)."""
+        self.store.news.working(person, on)

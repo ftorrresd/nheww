@@ -12,7 +12,7 @@ that hears nothing for longer knows that it lost it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from starlette.exceptions import HTTPException
@@ -24,6 +24,7 @@ from ..identity import Identity
 from ..models import Device, Inbound
 from ..store import Store
 from ..text import to_plain
+from .entries import entry_shown
 from .wire import (
     Around,
     Item,
@@ -87,14 +88,23 @@ class Feeds:
         while wanted() and await self._identity.connected(device):
             found = await self._store.conversa(after)
             after = found[-1]["changed"] if found else after
-            news = News(at=after, **await _shown(self._store, found))
+            working = bool(self._store.news.at_work)
+            news = News(at=after, working=working, **await _shown(self._store, found))
             yield f"data: {news.model_dump_json()}\n\n"
             # Sending took time: only what is still up to date waits.
-            if wanted() and await self._store.conversa_end() == after:
+            if (
+                wanted()
+                and await self._store.conversa_end() == after
+                and bool(self._store.news.at_work) == working
+            ):
                 await self._store.news.wait(self._beat)
 
 
-def routes(store: Store, feeds: Feeds) -> list[Route]:
+# Takes in a message (Engine.receive): -> its place, and False if it was already there.
+Receive = Callable[[Inbound], Awaitable[tuple[int, bool]]]
+
+
+def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
     async def open_it(request: Request) -> Response:
         since = _number(request, "read", None)
         at = await store.conversa_end()
@@ -134,13 +144,12 @@ def routes(store: Store, feeds: Feeds) -> list[Route]:
         )
 
     async def write(request: Request) -> Response:
-        """nheww is not in the conversa yet, so the message goes into no queue: one that did
-        would be worked on at the next start, and paid for. #9 has it `receive`d instead."""
+        """The answer does not wait for nheww, which begins to look at the message after it."""
         sent = await read(request, NewMessage)
         message = Inbound(
             request.state.device.person.id, key=sent.key, text=sent.text, reply_to=sent.reply_to
         )
-        place, new = await store.write(message)
+        place, new = await receive(message)
         shown = await _shown(store, [await store.conversa_item(place)])
         return answer(shown["items"][0], 201 if new else 200)
 
@@ -193,9 +202,9 @@ async def _shown(store: Store, items: list[dict[str, Any]]) -> dict[str, list[It
 
 
 def _visible(item: dict[str, Any]) -> bool:
-    """What has words. Lançamentos, questions with their answers and files are shown by the
-    tickets that bring them (#9, #10, #12)."""
-    return bool(item["text"])
+    """What has words, and lançamentos. The answers to a question and files are shown by the
+    tickets that bring them (#10, #12)."""
+    return bool(item["text"] or item["entry"])
 
 
 def _quotes(item: dict[str, Any]) -> bool:
@@ -211,7 +220,11 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         changed=item["changed"],
         author=Person(id=item["person_id"], name=item["person"]) if person else None,
         key=item["key"],
-        text=item["text"] if person else to_plain(item["text"]),
+        text=(item["text"] if person else to_plain(item["text"] or "")) or "",
+        # A question about a lançamento is words: only its own items are lines.
+        entry=entry_shown(item["entry"], item["marks"], item["done"])
+        if item["kind"] == "entry"
+        else None,
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
         sent_at=item["created_at"],
     )

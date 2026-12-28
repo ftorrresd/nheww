@@ -212,6 +212,8 @@ def summary(document: Document) -> list[str]:
             ]
             if len(pending) > QUOTED_LINES:
                 out.append(f"and {len(pending) - QUOTED_LINES} more")
+        if erased := document.having("erased"):
+            out.append(f"Lines whose entry a person excluded, erased for good: {len(erased)}.")
         if failed := document.having("failed") + document.open:
             out.append(f"Lines that could not be handled: {len(failed)}.")
     if document.beyond:

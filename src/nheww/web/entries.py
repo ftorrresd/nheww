@@ -1,0 +1,246 @@
+"""A lançamento over HTTP: all there is about it, and what a person on a logged-in device does to
+it: correct it, exclude it and bring it back.
+
+What a lançamento may be is the store's to say (Store.update_transaction), for nheww's corrections
+and for these. Here is only what is particular to a form: amounts as people type them, and words
+for what is missing.
+
+Who changes something sends the `revision` of the lançamento they were looking at. If somebody
+changed it meanwhile nothing is done, and the answer (409, `Outdated`) is how it is now: the person
+decides again, knowing.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from decimal import Decimal
+from typing import Any
+
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.routing import Route
+
+from .. import exclusion
+from ..store import Outdated as ChangedMeanwhile
+from ..store import Store
+from ..text import METHOD_NAMES, fmt_day, fmt_money, method_shown, normalize, parse_amount
+from .wire import (
+    Changed,
+    Choices,
+    Entry,
+    EntryCorrection,
+    EntryDetail,
+    Happened,
+    MethodName,
+    Outdated,
+    Person,
+    Seen,
+    Unfit,
+    answer,
+    read,
+)
+
+GONE = "Este lançamento não existe mais."
+EXCLUDED = "Este lançamento está excluído. Para alterá-lo, desfaça antes a exclusão."
+CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
+
+# "1.234,56", "1234,5", "1.234", "R$ 45" and "45.90". What a tool may be sent is wider, because
+# the model writes numbers; of what a person typed nothing is guessed.
+_AMOUNT = re.compile(r"(R\$\s*)?(\d{1,3}(\.\d{3}){1,3}(,\d{1,2})?|\d{1,10}([.,]\d{1,2})?)", re.I)
+_MISSING = {
+    "description": "Escreva o que foi.",
+    "counterparty": "Escreva quem recebeu ou pagou.",
+    "category": "Escolha uma categoria.",
+}
+_LABELS = {
+    "kind": "Tipo",
+    "amount": "Valor",
+    "date": "Data",
+    "time": "Hora",
+    "description": "Descrição",
+    "category": "Categoria",
+    "notes": "Observações",
+}
+_KINDS = {"expense": "Gasto", "income": "Receita", "transfer": "Transferência"}
+
+
+def entry_shown(entry: Mapping[str, Any], marks: Mapping[str, Any], done: str | None) -> Entry:
+    """An entry of the store as the app gets it. `marks`: Store.marks. `done`: what the item of
+    the conversa tells of it; None outside the conversa."""
+    return Entry(
+        number=entry["id"],
+        kind=entry["kind"],
+        amount=fmt_money(entry["amount"]).removeprefix("R$ "),
+        counterparty=entry["counterparty"],
+        category=entry["category"],
+        method=method_shown(entry),
+        date=entry["date"],
+        person=entry["person"],
+        excluded=entry["status"] == "void",
+        edited=marks["edited"],
+        revision=marks["revision"],
+        done=done,
+    )
+
+
+def routes(store: Store) -> list[Route]:
+    async def detail(number: int) -> EntryDetail:
+        entry = await store.get_transaction(number) if number <= 10**15 else None
+        if entry is None:
+            raise HTTPException(404, GONE)
+        marks = (await store.marks([number]))[number]
+        people = {person.name: person.id for person in await store.people()}
+        excluded = marks["excluded_at"]
+        return EntryDetail(
+            entry=entry_shown(entry, marks, None),
+            description=entry["description"],
+            notes=entry["notes"],
+            method_code=entry["method"],
+            installments=entry["installments"],
+            person_id=people.get(entry["person"]),
+            restorable_until=exclusion.last_day(excluded, store.tz).isoformat()
+            if excluded
+            else None,
+            history=[
+                Happened(
+                    revision=one["id"],
+                    done=one["done"],
+                    person=one["person"],
+                    by_nheww=one["by_nheww"],
+                    at=one["at"],
+                    changes=_changes(one["fields"], entry),
+                )
+                for one in await store.history(number)
+            ],
+        )
+
+    async def outdated(number: int) -> Response:
+        return answer(Outdated(error=CHANGED, now=await detail(number)), 409)
+
+    async def look(request: Request) -> Response:
+        return answer(await detail(request.path_params["number"]))
+
+    async def correct(request: Request) -> Response:
+        number = request.path_params["number"]
+        before = await detail(number)
+        sent = await read(request, EntryCorrection)
+        fields = {name: getattr(sent, name) for name in sent.model_fields_set - {"revision"}}
+        if wrong := _wrong(fields):
+            return answer(wrong, 422)
+        if "amount" in fields:
+            fields["amount"] = parse_amount(fields["amount"])
+        if "person" in fields:
+            fields["user_id"] = fields.pop("person")
+            if await store.person(fields["user_id"]) is None:
+                raise HTTPException(422, "Pedido inválido.")
+        day = fields.pop("date", None)
+        if before.entry.excluded and sent.revision == before.entry.revision:
+            raise HTTPException(409, EXCLUDED)
+        try:
+            await store.update_transaction(
+                number,
+                fields,
+                day=day,
+                by=request.state.device.person.id,
+                revision=sent.revision,
+            )
+        except ChangedMeanwhile:
+            return await outdated(number)
+        return answer(await detail(number))
+
+    async def exclude(request: Request) -> Response:
+        number = request.path_params["number"]
+        await detail(number)
+        sent = await read(request, Seen)
+        try:
+            exclusion.exclude(store, number, request.state.device, sent.revision)
+        except ChangedMeanwhile:
+            return await outdated(number)
+        return answer(await detail(number))
+
+    async def restore(request: Request) -> Response:
+        """Nothing is lost by it, so it needs no revision."""
+        number = request.path_params["number"]
+        await detail(number)
+        await store.restore_transaction(number, by=request.state.device.person.id)
+        return answer(await detail(number))
+
+    async def choices(request: Request) -> Response:
+        return answer(
+            Choices(
+                categories=[category["name"] for category in await store.list_categories()],
+                counterparties=await store.counterparties(),
+                methods=[
+                    *(
+                        MethodName(code=code, name=name[0].upper() + name[1:])
+                        for code, name in METHOD_NAMES.items()
+                    ),
+                    MethodName(code="unknown", name="Não informado"),
+                ],
+                people=[Person(id=p.id, name=p.name) for p in await store.people()],
+            )
+        )
+
+    return [
+        Route("/api/choices", choices, methods=["GET"]),
+        Route("/api/entries/{number:int}", look, methods=["GET"]),
+        Route("/api/entries/{number:int}", correct, methods=["PATCH"]),
+        Route("/api/entries/{number:int}/exclude", exclude, methods=["POST"]),
+        Route("/api/entries/{number:int}/restore", restore, methods=["POST"]),
+    ]
+
+
+def _wrong(fields: Mapping[str, Any]) -> Unfit | None:
+    if "amount" in fields:
+        typed = fields["amount"]
+        if not _AMOUNT.fullmatch(typed):
+            return Unfit(field="amount", error="Escreva o valor assim: 1.234,56.")
+        if Decimal(re.sub(r"\D", "", typed)) == 0:
+            return Unfit(field="amount", error="O valor precisa ser maior que zero.")
+    for name, error in _MISSING.items():
+        if name in fields and not normalize(fields[name]):
+            return Unfit(field=name, error=error)  # type: ignore[arg-type]
+    return None
+
+
+def _changes(fields: list[dict[str, Any]], entry: Mapping[str, Any]) -> list[Changed]:
+    """What a correction changed, as people read it. How it was paid is one thing, also when the
+    method and the number of parcelas changed together."""
+    by_name = {one["field"]: one for one in fields}
+    out = []
+    for name, one in by_name.items():
+        before, after = one["before"], one["after"]
+        if name == "installments" and "method" in by_name:
+            continue
+        if name in ("method", "installments"):
+            what = "Pagamento"
+            before, after = (_paid(by_name, entry, side) for side in ("before", "after"))
+        elif name == "receipt":
+            what = "Comprovante"
+            before, after = (f"arquivo {number}" if number else None for number in (before, after))
+        elif name in ("counterparty", "person"):
+            # The casa is on one side of it, and the counterparty on the other.
+            paid = (name == "person") != (entry["kind"] == "income")
+            what = "Quem pagou" if paid else "Quem recebeu"
+        else:
+            what = _LABELS[name]
+        if name == "amount":
+            before, after = fmt_money(before), fmt_money(after)
+        elif name == "date":
+            before, after = fmt_day(before), fmt_day(after)
+        elif name == "kind":
+            before, after = _KINDS[before], _KINDS[after]
+        out.append(Changed(what=what, before=before, after=after))
+    return out
+
+
+def _paid(changed: Mapping[str, Any], entry: Mapping[str, Any], side: str) -> str | None:
+    """How it was paid on one `side` of a correction. When only the parcelas changed, the method
+    is the entry's: near enough for a line that says what was done."""
+    parts = {
+        name: changed[name][side] if name in changed else entry[name]
+        for name in ("method", "installments")
+    }
+    return method_shown(parts)

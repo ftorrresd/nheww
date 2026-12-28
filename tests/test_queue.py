@@ -93,7 +93,7 @@ async def test_without_credits_the_queue_is_held_and_everyone_is_told(engine, ll
     assert await db.fetchval("SELECT count(*) FROM runs") == 0  # failed attempts do not count as runs
 
     # What arrives meanwhile is queued and acknowledged; the model is not called for it.
-    await engine.handle(text(20, "gastei 30 de uber no crédito", sender=BRUNO))
+    await engine.handle(text(20, "@nheww gastei 30 de uber no crédito", sender=BRUNO))
     assert (conversa.sent[-1]["person"], conversa.sent[-1]["text"], conversa.sent[-1]["answers"]) == (bruno.id, MSG_HELD, 20)
     assert await store.queued_count() == 2 and len(llm.requests) == 1
 
@@ -144,7 +144,7 @@ async def test_an_event_held_by_credits_continues_from_the_stage_it_reached(engi
     # and nothing was read of the message yet.
     llm.perception_error = OutOfCredits("vision")
     await engine.handle(photo)
-    assert await engine.held() and conversa.all_to(ANA) == [MSG_NO_CREDITS]
+    assert await engine.held() and conversa.to(ANA) == [MSG_NO_CREDITS]
     assert await db.fetchval("SELECT extracted FROM attachments") is None
     assert tuple(await db.fetchrow("SELECT status, thread_id FROM inbox")) == ("queued", 1)
 
@@ -180,7 +180,7 @@ async def test_the_router_running_out_of_credits_holds_the_queue_too(engine, llm
     await db.execute("UPDATE threads SET waiting_until = ?1", ago(hours=1))
     await db.execute("UPDATE inbox SET received_at = ?1 WHERE id = 2", ago(hours=2))
     await engine.sweep()
-    llm.route('{"thread": 1}')
+    llm.route('{"kind": "answer", "thread": 1}')
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "pix"})), say("✅ Lançamento #1 atualizado."))
     await engine.drain()
     assert (await store.get_transaction(1))["method"] == "pix"
