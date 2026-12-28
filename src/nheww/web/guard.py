@@ -12,11 +12,11 @@ from dataclasses import dataclass
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import HTTPConnection
-from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..identity import DEVICE_DAYS, Identity
-from .wire import problem
+from .strangers import Refused, Strangers
+from .wire import busy, problem
 
 # --- the cookie ----------------------------------------------------------------------------------
 # The one place that decides how the device's token travels. Page scripts cannot read it
@@ -66,7 +66,8 @@ SECURITY = {
 
 class Guard:
     """`open_to_all` is the only (method, path) pairs that need no device. The device of any
-    other request is in `request.state.device`."""
+    other request is in `request.state.device`. What comes without one has a limit
+    (strangers.py)."""
 
     def __init__(
         self,
@@ -77,6 +78,7 @@ class Guard:
     ) -> None:
         self.app, self.identity, self.open_to_all = app, identity, open_to_all
         self.cookie = cookie
+        self.strangers = Strangers(identity.store.db.clock)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -95,18 +97,29 @@ class Guard:
                     headers.append("set-cookie", renewed)
             await send(message)
 
-        refusal: Response | None = None
-        if scope["method"] not in ("GET", "HEAD") and not _from_own_page(scope):
-            refusal = problem(403, "Este pedido não veio do app.")
-        elif (scope["method"], scope["path"]) not in self.open_to_all:
-            token = self.cookie.token(HTTPConnection(scope))
-            seen = await self.identity.seen(token) if token else None
-            if seen is None:
-                refusal = problem(401, "Entre para continuar.")
-            else:
-                scope.setdefault("state", {})["device"] = seen.device
-                renewed = self.cookie.holding(token) if token and seen.renewed else None
-        await (refusal or self.app)(scope, receive, guarded)
+        connection = HTTPConnection(scope)
+        token = self.cookie.token(connection)
+        seen = await self.identity.seen(token) if token else None
+        own_page = scope["method"] in ("GET", "HEAD") or _from_own_page(scope)
+        if seen is not None:
+            scope.setdefault("state", {})["device"] = seen.device
+            renewed = self.cookie.holding(token) if token and seen.renewed else None
+            await (self.app if own_page else _NOT_FROM_THE_APP)(scope, receive, guarded)
+            return
+        try:
+            with self.strangers.let_in(connection.client.host if connection.client else ""):
+                app: ASGIApp = self.app
+                if not own_page:
+                    app = _NOT_FROM_THE_APP
+                elif (scope["method"], scope["path"]) not in self.open_to_all:
+                    app = _NO_DEVICE
+                await app(scope, receive, guarded)
+        except Refused as refused:
+            await busy(5, refused.status)(scope, receive, guarded)
+
+
+_NOT_FROM_THE_APP = problem(403, "Este pedido não veio do app.")
+_NO_DEVICE = problem(401, "Entre para continuar.")
 
 
 def _from_own_page(scope: Scope) -> bool:

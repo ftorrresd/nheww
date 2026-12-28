@@ -12,7 +12,7 @@ from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, HTMLResponse, Response
 from starlette.routing import Route
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
@@ -27,7 +27,10 @@ from .wire import DevMode, problem
 
 STATIC = Path(__file__).parent / "static"
 DEV_HOSTS = ["localhost", "127.0.0.1"]
-LARGEST_BODY = 64 * 1024  # of JSON, the longest of which is a message; files.py has its own limit
+# A larger request is refused before it is read. This is for JSON, the longest of which is a
+# message. The address that takes files has no limit here, because files.py counts and says why; the
+# proxy lets up to 64 MB through (Caddyfile), and gives a slow phone the time it needs.
+LARGEST_BODY = 64 * 1024
 
 
 def create_app(
@@ -69,7 +72,7 @@ def create_app(
             Middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies),
             Middleware(Guard, identity=identity, open_to_all=open_to_all, cookie=cookie),
         ],
-        exception_handlers={HTTPException: _refused},
+        exception_handlers={HTTPException: _refused, ClientDisconnect: _gone},
         max_body_size=LARGEST_BODY,
     )
     app.state.feeds = feeds  # server.py ends them when nheww stops
@@ -82,6 +85,11 @@ async def _refused(request: Request, exc: Exception) -> Response:
     if error == HTTPStatus(exc.status_code).phrase:  # raised by Starlette, in English
         error = "Não encontrado." if exc.status_code == 404 else "Pedido inválido."
     return problem(exc.status_code, error, dict(exc.headers or {}))
+
+
+async def _gone(request: Request, exc: Exception) -> Response:
+    """Whoever was sending it left in the middle: not an error of nheww's to write down."""
+    return Response(status_code=400)
 
 
 def _files(static: Path, dev: DevMode | None) -> list[Route]:

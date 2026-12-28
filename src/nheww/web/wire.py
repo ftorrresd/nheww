@@ -339,3 +339,9 @@ def answer(body: Wire, status: int = 200) -> Response:
 
 def problem(status: int, error: str, headers: dict[str, str] | None = None) -> Response:
     return JSONResponse({"error": error}, status, headers)
+
+
+def busy(seconds: float, status: int = 503) -> Response:
+    """There is no room for this request now, and nothing wrong with it."""
+    error = "Muitos pedidos ao mesmo tempo. Tente de novo em alguns segundos."
+    return problem(status, error, {"retry-after": f"{seconds:.0f}"})

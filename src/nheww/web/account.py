@@ -11,7 +11,9 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from ..identity import (
+    AGAIN_AFTER,
     PASSWORD_LENGTH,
+    Busy,
     Identity,
     TooManyAttempts,
     UnusablePassword,
@@ -19,7 +21,7 @@ from ..identity import (
 )
 from ..models import Device
 from .guard import Cookie
-from .wire import DeviceInfo, Devices, LogIn, NewPassword, Person, answer, problem, read
+from .wire import DeviceInfo, Devices, LogIn, NewPassword, Person, answer, busy, problem, read
 
 _SYSTEMS = (
     ("iPhone", "no iPhone"),
@@ -74,6 +76,8 @@ def routes(identity: Identity, cookie: Cookie) -> list[Route]:
             return problem(401, "Login ou senha incorretos.")
         except TooManyAttempts as exc:
             return _too_many(exc)
+        except Busy:
+            return busy(AGAIN_AFTER.total_seconds())
         response = answer(Person(id=device.person.id, name=device.person.name))
         response.headers["set-cookie"] = cookie.holding(token)
         return response
@@ -121,7 +125,8 @@ def routes(identity: Identity, cookie: Cookie) -> list[Route]:
         return response
 
     return [
-        Route("/api/login", log_in, methods=["POST"]),
+        # The only thing a stranger can send: a login and a password, of 200 characters each.
+        Route("/api/login", log_in, methods=["POST"], max_body_size=4 * 1024),
         Route("/api/me", me),
         Route("/api/password", change_password, methods=["PUT"]),
         Route("/api/devices", devices),

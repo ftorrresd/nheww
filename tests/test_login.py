@@ -162,7 +162,9 @@ async def test_wrong_passwords_are_slowed_down_then_refused_for_a_while(casa):
 
 async def test_guesses_sent_at_the_same_moment_are_counted_one_by_one(casa):
     phone = casa.phone()
-    answers = await asyncio.gather(*(log_in(phone, password=f"palpite {n}") for n in range(25)))
+    answers = []
+    for _ in range(5):  # five at a time: more than that find no room (test_flood.py)
+        answers += await asyncio.gather(*(log_in(phone, password=f"palpite {n}") for n in range(5)))
     assert sorted(a.status_code for a in answers) == [401] * 10 + [429] * 15
 
 
@@ -257,7 +259,7 @@ async def test_only_json_is_taken_and_not_much_of_it(casa):
     phone = casa.phone()
     form = await phone.post("/api/login", data={"login": "Ana", "password": PASSWORD})
     broken = await phone.post("/api/login", content="{", headers={"content-type": "application/json"})
-    huge = await phone.post("/api/login", json={"login": "Ana", "password": "a" * 100_000})
+    huge = await phone.post("/api/login", json={"login": "Ana", "password": "a" * 5_000})
     assert [a.status_code for a in (form, broken, huge)] == [415, 422, 413]
     assert form.json() == broken.json() == {"error": "Pedido inválido."}
 

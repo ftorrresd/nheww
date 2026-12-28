@@ -2,21 +2,94 @@
 #
 # Caddy gets the certificate for that address by itself, renews it, and sends whoever comes over
 # HTTP to HTTPS. (An address that ends in .internal gets one of Caddy's own, for trying this out.)
+#
+# It also keeps nheww from waiting for slow or endless requests. The limits on connections are in
+# server/nftables.conf, and nheww's own in src/nheww/web/strangers.py.
 {
 	admin off
 	persist_config off
 	servers {
-		protocols h1 h2 # HTTP/3 would need one more open port
+		# Not h2: one connection of it carries up to 250 requests at once, which the firewall cannot
+		# see and Caddy has no setting for. A single computer used up Caddy's memory that way in
+		# seconds. With h1 a connection is one request at a time, so limiting connections is enough.
+		# (h3 would need one more open port.) A browser opens up to 6 of them.
+		protocols h1
+
+		# A cookie and what a browser says of itself take 1 or 2 KB; the usual limit is 1 MB.
+		max_header_size 16KB
+
+		timeouts {
+			# To agree on the encryption, and again for the first lines of a request.
+			read_header 5s
+			# What is sent has 15 s, and one more for every KB that arrived: a file of any size gets
+			# through on the slowest phone, and what trickles in or stops is cut.
+			read_body_idle 15s 1024
+			# An answer nobody reads. A live feed is not cut: it is read whenever it says something.
+			write_idle 20s
+			# Between two requests. After that, writing opens another connection.
+			idle 20s
+		}
 	}
 	grace_period 5s # a live feed never ends by itself
+
+	# Only the first lines a minute of each kind: strangers can cause as many as they like.
+	log {
+		sampling {
+			interval 1m
+			first 20
+			thereafter 0
+		}
+	}
+}
+
+# Written out, or Caddy adds it by itself without the limits above.
+http://{$NHEWW_ADDRESS} {
+	redir https://{host}{uri} permanent
 }
 
 {$NHEWW_ADDRESS} {
 	header Strict-Transport-Security "max-age=31536000"
 
-	# tcp4: nheww trusts the word of this network's IPv4 addresses for who the client is. Caddy
-	# drops what a client says of itself in X-Forwarded-For.
-	reverse_proxy tcp4/nheww:8000 {
-		flush_interval -1 # what the live feed sends goes out at once
+	# Whoever was refused has to connect again, and the firewall counts connections.
+	header {
+		Connection close
+		match status 401 403 408 413 429 503
+	}
+
+	# A request without the cookie of a device. It is let through only while few of them are in
+	# there, and what comes and goes waits here and not in nheww, however slow the other side is.
+	@stranger not header Cookie *__Host-nheww=*
+	handle @stranger {
+		request_body {
+			max_size 4KB # a login
+		}
+		# The same nheww, by another name: Caddy counts the requests of each name.
+		reverse_proxy tcp4/strangers:8000 {
+			unhealthy_request_count 100 # nheww itself keeps 64 (ROOM), and says so better
+			request_buffers 4KB
+			response_buffers 1MB # more than the largest file of the app
+		}
+	}
+
+	# With the cookie. Whether it is worth anything only nheww knows.
+	handle {
+		# The largest thing the app sends. nheww has a limit of its own for each address
+		# (LARGEST_BODY in web/app.py), far below this; this one is for files (#12, #13).
+		request_body {
+			max_size 64MB
+		}
+		# tcp4: nheww trusts the word of this network's IPv4 addresses for who the client is. Caddy
+		# drops what a client says of itself in X-Forwarded-For.
+		reverse_proxy tcp4/nheww:8000 {
+			flush_interval -1 # what the live feed sends goes out at once
+			request_buffers 64KB # a message is complete when it reaches nheww
+		}
+	}
+
+	handle_errors 503 {
+		header Content-Type application/json
+		header Retry-After 5
+		header Connection close
+		respond `{"error":"Muitos pedidos ao mesmo tempo. Tente de novo em alguns segundos."}`
 	}
 }

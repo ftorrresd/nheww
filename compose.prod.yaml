@@ -51,6 +51,10 @@ services:
     healthcheck:                  # when it fails; the rest is in the Dockerfile
       test: ["CMD", "python", "-m", "nheww.health", "--restart"]
     mem_limit: 512m
+    cpu_shares: 2048              # when both want the processor, twice as much as the proxy
+    networks:
+      default:
+        aliases: [strangers]      # the same nheww, for the requests without a login (Caddyfile)
     stop_grace_period: 20s
     volumes:
       - data:/data                # the only place the container writes to disk
@@ -63,7 +67,8 @@ services:
     image: nheww-proxy:prod
     environment:
       NHEWW_ADDRESS: ${NHEWW_ADDRESS:?put the address of the app in .env.prod}
-    mem_limit: 256m
+    mem_limit: 512m               # full of the connections that server/nftables.conf lets in
+    cpu_shares: 1024
     ports:                        # the only ones open to the internet
       - "80:80"
       - "443:443"
