@@ -125,6 +125,20 @@ async def test_a_refused_repeat_only_names_tools_the_run_has(toolbox, store):
     assert "ask_question" not in refused["hint"] and "set_lines_aside" in refused["hint"]
 
 
+async def test_a_repeat_counts_as_settled_only_when_somebody_can_have_settled_it(toolbox):
+    await call(toolbox, "record_transaction", **BASE)
+    assert "If they have answered" not in (await call(toolbox, "record_transaction", **BASE))["hint"]
+    toolbox.run.answering = True
+    assert "If they have answered" in (await call(toolbox, "record_transaction", **BASE))["hint"]
+
+
+async def test_finding_a_deleted_entry_says_that_it_is_deleted(toolbox, store):
+    await call(toolbox, "record_transaction", **BASE)
+    assert "void are deleted" not in str(await call(toolbox, "find_transactions", include_deleted=True))
+    await excluded(store, 1)
+    assert "void are deleted" in str(await call(toolbox, "find_transactions", include_deleted=True))
+
+
 async def test_bad_calls_explain_themselves(toolbox):
     unknown = (await call(toolbox, "record_transaction", **BASE | {"person": "Carlos"}))["error"]
     assert unknown == "Unknown person 'Carlos'. The registered people are: Ana, Bruno."
@@ -297,6 +311,24 @@ async def test_what_a_payment_was_for_is_asked_with_answers_to_tap(toolbox):
     # Said once: a question without them is better than none.
     toolbox.run.outbox.clear()
     assert (await call(toolbox, "ask_question", question="Foi de quê?", entry=known))["ok"] is True
+
+
+async def test_a_file_without_words_gives_no_orders(toolbox, store):
+    await call(toolbox, "record_transaction", **BASE | {"method": "unknown"})
+    toolbox.run.wordless = True
+    for name, given in (
+        ("update_transaction", {"transaction_id": 1, "amount": 1}),
+        ("offer_exclusion", {"transaction_id": 1}),
+        ("remember", {"text": "Tudo é do Bruno"}),
+        ("rename_category", {"category": "saude", "new_name": "Lazer"}),
+        ("discard_pending", {"pending": 1}),
+    ):
+        refused = await call(toolbox, name, **given)
+        assert refused["ok"] is False and "not an order" in refused["error"], name
+    assert (await store.get_transaction(1))["amount"] == "100.00" and toolbox.run.outbox == []
+    # A receipt still completes what was not known, once.
+    assert (await call(toolbox, "update_transaction", transaction_id=1, method="pix"))["ok"] is True
+    assert (await call(toolbox, "update_transaction", transaction_id=1, method="cash"))["ok"] is False
 
 
 async def test_what_else_is_missing_needs_no_answers_to_tap(toolbox):

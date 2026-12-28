@@ -992,6 +992,7 @@ class Engine:
             awaited=not tapped and (called or job["route"] == "continuation"),
             answering=tapped or job["route"] == "continuation",
             message_id=job["message_id"], target=target,
+            wordless=bool(ev.attachments) and not ev.text.strip() and not tapped and job["route"] != "continuation",
         )  # fmt: skip
         toolbox = Toolbox(self.store, self.settings, run, users)
         transcript = await self.store.thread_transcript(thread_id)

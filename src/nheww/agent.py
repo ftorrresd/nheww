@@ -27,6 +27,12 @@ NOTHING = re.compile(r"\s*[-–—]\s*(?:\n|$)")
 # if it insists nobody is told what is not true. "✅" says that something was done; "confirme abaixo",
 # that there is a button to press.
 DONE = "✅"
+# Seen with the real model: instead of a reply, what it thought about its instructions, in English.
+ENGLISH = re.compile(r"\b(the|reply|entry|was|should|you|your|nothing|and)\b", re.IGNORECASE)
+ALOUD = (
+    "[From the system, not from the people] That was you thinking about your reply, and they would "
+    'read it. Write only the reply itself, in Portuguese, or "-" when nothing is left to say.'
+)
 NOT_DONE = (
     "[From the system, not from the people] Nothing was saved in this turn, and your reply says "
     "that something was. If it should be, call the tool now. If not, write the reply again "
@@ -41,7 +47,9 @@ NO_BUTTON = (
 
 
 def _untrue(text: str, toolbox: Toolbox, saved: bool) -> str | None:
-    """What the model is told of a reply that says what did not happen."""
+    """What the model is told of a reply that says what did not happen, or that is none."""
+    if len({word.lower() for word in ENGLISH.findall(text)}) > 2:
+        return ALOUD
     if DONE in text and not (saved or toolbox.saved):
         return NOT_DONE
     if BUTTON.search(text) and not toolbox.offers:

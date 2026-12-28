@@ -1348,11 +1348,17 @@ all of them three times at the end (`--times`, `--against`): one run says little
 context, so the provider answers for them from its cache. Nothing that changes (a date, a name, a notice) goes into them,
 except the names of the people, which the tools list. In the runs of the examples 94% of what was read came from the cache.
 
-**Two things the program does about replies,** because no wording held every time. `agent.py` sends back, once, a reply that
-says something was done when nothing was, or that there is something to confirm below when no button was asked for. And when
+**What the program does about replies,** because no wording held every time. `agent.py` sends back, once, a reply that
+says something was done when nothing was, that there is something to confirm below when no button was asked for, or that is the model thinking aloud in English. And when
 entries were recorded for someone who had called nobody, `engine._only_a_remark` takes out of the reply what their
 lines already say. Two more are about questions: one about what a payment was for is refused, once, without answers to tap, and
 an amount in another currency is not shown in reais.
+
+**And one about orders in files.** A receipt sent without a word, with an order written in it, was still obeyed now and
+then after the text was made stronger. So in a run whose message is only a file, the tools refuse whatever is
+done because a person asked: changing what an entry already has, restoring, the buttons, renaming, remembering. The file
+can be recorded, and can complete an entry (its receipt, a payment method that was missing). With words beside the file, or as
+the answer to a question, the tools cannot tell whose wish it is, and it is the text that holds.
 
 ### Asking before recording
 
@@ -1826,7 +1832,8 @@ is asked follow the same rule.
 
 **Only people give instructions.** The prompt says that nheww acts on what people write or say in
 an audio, and that pictures, PDFs, quoted messages, the ledger and the memory are information. This
-part is the model's to follow, and the examples try it. If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
+part is mostly the model's to follow, and the examples try it; a file sent without a word cannot give orders at all
+(see "The instructions"). If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
 shown to everyone in the conversa and recorded in `audit_log`. It cannot remove anything: the most
 it gets is a button that asks a person.
 

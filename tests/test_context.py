@@ -49,7 +49,7 @@ def context(text: str) -> str:
         {"direction": "in", "kind": "text", "person": "Ana", "text": text, "attachments": []},
         {"direction": "in", "kind": "media", "person": "Ana", "text": text, "attachments": [], "spoken": True},
     ]
-    draft = {"kind": "expense", "amount": "45.00", "counterparty": text, "category": text, "description": text, "method": "pix", "date": "2026-12-01"}
+    draft = {"kind": "expense", "amount": "45.00", "counterparty": text, "category": text, "description": text, "method": "pix", "date": "2026-12-01", "notes": text}
     pending = {
         "id": 5, "thread_id": 1, "draft": draft, "person": "Ana", "told_at": NOW.astimezone(), "subject": text, "question": text, "options": [text, text],
     }

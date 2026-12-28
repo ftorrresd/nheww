@@ -75,6 +75,13 @@ async def test_a_company_with_the_name_of_a_category_may_be_named(engine, llm, c
     assert conversa.texts == [remark]
 
 
+async def test_what_the_model_thinks_aloud_is_not_shown(engine, llm, conversa, ana):
+    aloud = say("Actually, let me write the reply: the entry was recorded.")
+    llm.queue(use(("record_transaction", LUNCH)), aloud, say("-"))
+    await engine.handle(text(1, "paguei 45 no almoço no Sabor Mineiro, pix"))
+    assert [item["kind"] for item in conversa.items] == ["entry"]
+
+
 async def test_nobody_is_told_to_confirm_what_is_not_there(engine, llm, conversa, store, ana):
     llm.queue(use(("record_transaction", LUNCH)), say("-"))
     await engine.handle(text(1, "paguei 45 no almoço no Sabor Mineiro, pix"))
