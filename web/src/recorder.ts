@@ -39,6 +39,7 @@ interface Owner {
   readonly connected: boolean;
   readonly mineDoing: { tells(what: "recording"): void; over(): void };
   sendAudio(audio: Chosen): void;
+  keepAudio(audio: Chosen | null): void;
 }
 
 export class Recorder {
@@ -52,6 +53,7 @@ export class Recorder {
   hint = "";
 
   private wav: Wav | null = null;
+  private ready: Chosen | null = null; // recorded and stopped, perhaps on a page that is gone
   private release = () => {}; // the microphone
   private attempt = 0;
   private second = -1;
@@ -73,7 +75,7 @@ export class Recorder {
 
   /** Whole seconds, as they are shown: the ones that passed, and in the end what its message says. */
   get seconds(): number {
-    const { seconds = 0 } = this.wav ?? {};
+    const { seconds = 0 } = this.wav ?? this.ready ?? {};
     return this.phase === "stopped" ? Math.ceil(seconds) : Math.floor(seconds);
   }
 
@@ -202,8 +204,21 @@ export class Recorder {
     else this.pause(STOPPED);
   }
 
+  /** One that was stopped and neither sent nor thrown away when its page went: another app sharing
+   * something opens a new one. */
+  resume(audio: Chosen) {
+    this.ready = audio;
+    this.set({ phase: "stopped", hint: STOPPED });
+  }
+
+  private made(wav: Wav): Chosen {
+    const seconds = Math.ceil(wav.seconds);
+    return { kind: "voice", name: null, blob: wav.file(), original: "", width: null, height: null, seconds };
+  }
+
   private pause(hint: string) {
     this.release();
+    if (this.wav!.peak >= SILENT) this.owner.keepAudio((this.ready = this.made(this.wav!)));
     this.set({ phase: "stopped", hint });
   }
 
@@ -214,22 +229,26 @@ export class Recorder {
   private drop(said: { problem?: string; hint?: string }) {
     this.attempt++;
     this.release();
-    this.wav = null;
+    this.wav = this.ready = null;
+    this.owner.keepAudio(null);
     this.owner.mineDoing.over();
     this.set({ phase: "idle", held: false, problem: "", hint: "", ...said });
   }
 
   send(): boolean {
-    const { wav } = this;
+    const { wav, ready } = this;
+    if (ready) {
+      this.owner.sendAudio(ready); // kept as one that waits before it is thrown away here
+      this.drop({});
+      return true;
+    }
     if (!wav || (this.phase !== "recording" && this.phase !== "stopped")) return false;
     this.release();
     if (wav.seconds < SHORTEST) this.drop({ hint: TOO_SHORT });
     else if (wav.peak < SILENT) this.drop({ problem: NOTHING_HEARD });
     else {
-      const blob = wav.file();
-      const seconds = Math.ceil(wav.seconds);
+      this.owner.sendAudio(this.made(wav));
       this.drop({});
-      this.owner.sendAudio({ kind: "voice", name: null, blob, original: "", width: null, height: null, seconds });
       return true;
     }
     return false;

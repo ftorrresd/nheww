@@ -46,10 +46,17 @@ The shop, company or person on the other side of a lançamento: who was paid, or
 lançamento has one.
 _Avoid_: merchant, payee
 
+**Estorno**:
+A lançamento for money that a shop or a company gave back for something bought from it. It lowers the
+spending of its categoria, person and payment method in the month the money came back, and is not
+income. What somebody else pays back, such as a friend's share or an employer, is income.
+"Refund" is its English rendering.
+_Avoid_: reembolso (also what an employer pays), devolução (also what a person does with the thing)
+
 **Categoria**:
-What a lançamento was for: one of the list that the casa keeps. A gasto always has exactly one; what
-came in, or was moved between accounts, may have none.
-_Avoid_: kind (that is expense, income or transfer)
+What a lançamento was for: one of the list that the casa keeps. A gasto or an estorno always has
+exactly one; what came in, or was moved between accounts, may have none.
+_Avoid_: kind (that is expense, income, transfer or refund)
 
 **Painel**:
 What came in, what went out and what is left in a period, with the spending by month, categoria,

@@ -82,6 +82,10 @@ def transfer(amount: Any, counterparty: Any, category: Any = None, method: Any =
     return Entry("transfer", amount, counterparty, category, method, **more)
 
 
+def refund(amount: Any, counterparty: Any, category: Any = None, method: Any = "unknown", **more: Any) -> Entry:
+    return Entry("refund", amount, counterparty, category, method, **more)
+
+
 # ---- what is expected of a message ---------------------------------------------------------------
 
 

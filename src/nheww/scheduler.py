@@ -54,11 +54,17 @@ class Scheduler:
         self._wakes_by = float("inf")
         self._ended = False
         engine.on_wait = self.notify
+        engine.on_withdrawn = self.erase
 
     def notify(self) -> None:
         """A thread started waiting, an event waits for another try, or the queue was held:
         recompute what is due next."""
         self._sweep_at = self._again_at = None
+        self._wake.set()
+
+    def erase(self) -> None:
+        """A message was deleted: its files are to go from the disk now."""
+        self._erase_at = None
         self._wake.set()
 
     async def run(self) -> None:

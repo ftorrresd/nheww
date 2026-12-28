@@ -6,8 +6,11 @@
 // when this file is the one that is broken, is in docs/DESIGN.md, "The app on a device".
 //
 // It also shows the notifications, at the end. What they say comes from src/nheww/notifications.py.
+//
+// And it takes what other apps share with nheww, which no page can.
+import { keepShared } from "../src/kept";
+
 declare const self: ServiceWorkerGlobalScope;
-export {};
 
 // Written by build.mjs, except what is between the % signs of "served", which the program writes
 // (web/app.py): the headers of the page are kept with it, so other headers are another version.
@@ -63,11 +66,39 @@ self.addEventListener("activate", (event) => event.waitUntil(KEEPS ? activate() 
 self.addEventListener("fetch", (event) => {
   if (!KEEPS) return;
   const { origin, pathname } = new URL(event.request.url);
+  if (event.request.method === "POST" && origin === self.location.origin && pathname === SHARE) {
+    // Only a page of its own: inside another site's page the app does not open.
+    if (event.request.destination === "document") event.respondWith(shared(event.request));
+    return;
+  }
   if (event.request.method !== "GET" || origin !== self.location.origin) return;
   if (pathname === "/" || pathname.startsWith("/assets/")) {
     event.respondWith(kept(event.request, pathname));
   }
 });
+
+// --- sharing from another app -----------------------------------------------------------------------
+
+const SHARE = "/compartilhar"; // as in manifest.json
+
+/** What Android's Share menu sends: a form. It stays on the device, and the app shows it, waiting
+ * for the person to send it. Any site can make a browser send the same form, and nothing here tells
+ * the two apart, so nothing more than that may ever happen with it.
+ *
+ * When it cannot be kept the app finds nothing, and says so. */
+async function shared(request: Request): Promise<Response> {
+  try {
+    const form = await request.formData();
+    const texts = (name: string) =>
+      form.getAll(name).filter((value) => typeof value === "string" && value.trim() !== "") as string[];
+    const files = form.getAll("files").filter((value) => value instanceof File && value.size > 0);
+    const text = [...texts("text"), ...texts("url")].join("\n") || (files.length ? "" : texts("title").join("\n"));
+    if (text || files.length) await keepShared(text.replaceAll("\r\n", "\n").trim(), files as File[]);
+  } catch {
+    // Cut in the middle, or there is no room.
+  }
+  return Response.redirect("/#/compartilhado", 303); // SHARED in src/place.ts
+}
 
 // --- notifications ----------------------------------------------------------------------------------
 
@@ -76,20 +107,21 @@ interface Notice {
   body: string;
   place: number | null; // in the conversa
   tag: string | null; // one takes the place of another with the same
+  quiet: boolean; // it only takes the words of that one away
 }
 
 function received(event: PushEvent): Notice {
   try {
     return event.data!.json() as Notice;
   } catch {
-    return { title: "nheww", body: "Há novidades na conversa.", place: null, tag: null };
+    return { title: "nheww", body: "Há novidades na conversa.", place: null, tag: null, quiet: false };
   }
 }
 
 /** Always one, whatever arrived: an iPhone takes the permission away from an app that is sent
  * something and shows nothing, and Chrome shows words of its own. */
-async function show({ title, body, place, tag }: Notice) {
-  const more = tag ? { tag, renotify: true } : {}; // it sounds again: it is news
+async function show({ title, body, place, tag, quiet }: Notice) {
+  const more = tag ? { tag, renotify: !quiet, silent: quiet } : {}; // it sounds again: it is news
   await self.registration.showNotification(title, {
     body,
     icon: ICON,

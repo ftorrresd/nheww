@@ -133,8 +133,8 @@ class Entry(Wire):
     """A lançamento, as the ledger has it now. Its line shows it; every word is for the person."""
 
     number: int
-    kind: Literal["expense", "income", "transfer"]
-    amount: str  # "1.234,56", in reais
+    kind: Literal["expense", "income", "transfer", "refund"]
+    amount: str  # "1.234,56", in reais, whichever way it went
     counterparty: str
     category: str | None
     method: str | None  # "Crédito em 3x"; None: nobody said
@@ -275,7 +275,7 @@ class Question(Wire):
 class Pending(Wire):
     """What is known of a lançamento that cannot be recorded yet, because a detail is missing."""
 
-    kind: Literal["expense", "income", "transfer"] | None
+    kind: Literal["expense", "income", "transfer", "refund"] | None
     amount: str | None  # as in Entry, like the rest
     counterparty: str | None
     description: str | None
@@ -284,6 +284,11 @@ class Pending(Wire):
     date: str
     person: str | None
     discarded_by: str | None  # who gave it up; None: it waits
+
+
+class Reaction(Wire):
+    person: Person
+    emoji: str
 
 
 class MergeOffer(Wire):
@@ -312,6 +317,8 @@ class Item(Wire):
     files: list[File]
     audio: Audio | None
     quote: int | None  # the place of the item shown above it, which it replies to
+    deleted: bool  # by its author, for everyone: nothing is left but who wrote it and when
+    reactions: list[Reaction]  # one for each person at most, in the order they first reacted
     sent_at: datetime
 
 
@@ -326,6 +333,29 @@ class Discard(Wire):
     """A person gives up a pending entry."""
 
     place: Annotated[int, Field(strict=True, ge=1, le=10**15)]  # of its line
+
+
+Place = Annotated[int, Field(strict=True, ge=1, le=10**15)]  # of an item
+
+
+class React(Wire):
+    """The person's only reaction to an item from now on. None: they take it back."""
+
+    place: Place
+    emoji: Annotated[str, StringConstraints(max_length=80)] | None
+
+
+class Delete(Wire):
+    """Whoever wrote a message deletes it for everyone, for good."""
+
+    place: Place
+
+
+class Came(Wire):
+    """What stays when a message is deleted."""
+
+    entries: int  # lançamentos recorded from it
+    pending: int  # entries it began, which still wait for a detail
 
 
 class Piece(Wire):
@@ -415,7 +445,7 @@ class PeriodShown(Wire):
 
 class MonthShown(Wire):
     month: str  # "2026-12"
-    spending: str  # "1.234,56"
+    spending: str  # "1.234,56"; "-50,00" when more came back in estornos than was spent
     size: int  # 1000 is the month with the most
     state: State
 
@@ -425,8 +455,8 @@ class Share(Wire):
 
     of: str  # what its lançamentos are asked for with
     name: str
-    amount: str
-    size: int  # 1000 is the largest of its list
+    amount: str  # "-50,00" when more came back in estornos than was spent
+    size: int  # 1000 is the largest of its list; 0 for nothing and for less
     entries: int
 
 
@@ -442,7 +472,7 @@ class Painel(Fresh):
     months: list[MonthShown]
     period: PeriodShown
     income: str
-    spending: str
+    spending: str  # less than nothing when more came back in estornos
     left: str  # "-500,05" when more went out than came in
     coming: str | None  # already recorded for the months after this one, and in none of the others
     entries: int

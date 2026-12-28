@@ -1069,11 +1069,25 @@ class Store:
         )
 
     async def months_over(
-        self, tx_id: int, *, day: date | None = None, installments: int | None = 0
+        self,
+        tx_id: int,
+        *,
+        day: date | None = None,
+        installments: int | None = 0,
+        each: Decimal | None = None,
     ) -> list[str]:
         """The months before this one ("2026-08") whose figures a correction of a whole purchase
-        changes: where its parcelas are, and where these two would put them."""
+        changes: where its parcelas are, and where the day and the number of them would put them. When
+        the last ones are taken off and the others go on costing what they did (`each`), only where those
+        were: a shop that took a purchase back does not charge the rest of it."""
         rows = self._corrected(tx_id, True)
+        stay = rows[: installments or 0]
+        if (
+            0 < len(stay) < len(rows)
+            and day is None
+            and all(row["amount_cents"] == _cents(each or 0) for row in stay)
+        ):
+            rows, installments = rows[len(stay) :], 0
         days = {row["occurred_on"] for row in rows}
         count = (installments or 1) if installments != 0 else len(rows)
         if rows and (day is not None or count != len(rows)):
@@ -1564,11 +1578,7 @@ class Store:
             if row["route"] == "new":
                 await self.clear_thread(thread_id)
                 return
-            for question in self.db.rows(
-                "SELECT id FROM questions WHERE answered_in = ?1 AND status = 'answered'",
-                row["message_id"],
-            ):
-                self._reopen(question["id"])
+            await self.reopen_answered_in(row["message_id"])
             await self.rest_thread(thread_id, until)
 
     def _take_tap(self, ev: Inbound) -> Queued | None:
@@ -1945,7 +1955,7 @@ class Store:
             f"""
             SELECT m.id, m.changed, m.direction, m.user_id AS person_id, u.name AS person, m.kind,
                    m.text, m.reply_to, m.transaction_id, m.whole, m.done, m.attachment_id,
-                   m.device_key AS key, m.created_at,
+                   m.device_key AS key, m.created_at, m.deleted_at IS NOT NULL AS deleted,
                    EXISTS (
                        SELECT 1 FROM messages b WHERE b.id > m.reply_to AND b.id < m.id
                        AND NOT (b.direction = 'out' AND b.thread_id IS NOT NULL
@@ -1984,7 +1994,7 @@ class Store:
             item = {
                 key: row[key]
                 for key in ("id", "changed", "direction", "person_id", "person", "kind", "text",
-                            "reply_to", "interrupted", "done", "key", "created_at")
+                            "reply_to", "interrupted", "done", "key", "created_at", "deleted")
             }  # fmt: skip
             item["entry"] = (
                 self._transaction(row["transaction_id"], whole=bool(row["whole"]))
@@ -2020,12 +2030,31 @@ class Store:
                 if row["question_id"] is not None
                 else None
             )
-            item["files"] = self._files(
+            # A receipt that a lançamento has is seen there alone once its message is deleted.
+            item["files"] = [] if row["deleted"] else self._files(
                 "a.message_id = ?1 OR a.id = ?2 ORDER BY a.id", row["id"], row["attachment_id"]
-            )
+            )  # fmt: skip
             item["receipt"] = await self.receipt(item["entry"]) if item["entry"] else None
+            item["reactions"] = [
+                dict(reaction)
+                for reaction in self.db.rows(
+                    "SELECT r.user_id AS person_id, u.name AS person, r.emoji FROM reactions r"
+                    " JOIN users u ON u.id = r.user_id"
+                    " WHERE r.message_id = ?1 AND r.emoji IS NOT NULL ORDER BY r.id",
+                    row["id"],
+                )
+            ]
             items.append(item)
         return items
+
+    async def reopen_answered_in(self, message_id: int) -> None:
+        """A message came to nothing: the questions it was taken for the answer of wait again."""
+        with self.db.transaction():
+            for question in self.db.rows(
+                "SELECT id FROM questions WHERE answered_in = ?1 AND status = 'answered'",
+                message_id,
+            ):
+                self._reopen(question["id"])
 
     async def talk(self, message_id: int, limit: int, without: Collection[int] = ()) -> list[dict]:
         """What was written in the conversa in the TALK_HOURS before a message, by people and by
@@ -2042,6 +2071,7 @@ class Store:
                 LEFT JOIN users u ON u.id = m.user_id
                 LEFT JOIN inbox i ON i.message_id = m.id
                 WHERE m.kind IN ('text', 'media', 'question') AND m.id <> ?1
+                  AND m.deleted_at IS NULL
                   AND m.created_at >= ?4
                   AND (m.id < ?1 OR (m.direction = 'out' AND EXISTS (
                       SELECT 1 FROM messages b
@@ -2069,12 +2099,12 @@ class Store:
 
     async def quote(self, message_id: int) -> dict | None:
         """An item of the conversa as a reply to it quotes it: whether nheww wrote it (`out`), its
-        `kind`, the `person` and what it says now."""
+        `kind`, the `person` and what it says now. None: it was deleted."""
         row = self.db.row(
             "SELECT m.direction, u.name AS person,"
             " CASE p.status WHEN 'recorded' THEN 'entry' ELSE m.kind END AS kind FROM messages m"
             " LEFT JOIN pending_entries p ON p.message_id = m.id"
-            " LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?1",
+            " LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?1 AND m.deleted_at IS NULL",
             message_id,
         )
         if row is None:
@@ -2335,7 +2365,7 @@ class Store:
             JOIN messages m ON m.id = a.message_id
             LEFT JOIN transactions t ON t.thread_id = m.thread_id AND t.status = 'confirmed' AND {_FIRST}
             WHERE (a.file = ?1 OR a.original = ?3) AND a.message_id < ?2
-              AND (a.extracted IS NOT NULL OR a.erased_at IS NOT NULL)
+              AND (a.extracted IS NOT NULL OR a.erased_at IS NOT NULL OR m.deleted_at IS NOT NULL)
             """,
             file,
             message_id,
@@ -2367,6 +2397,7 @@ class Store:
                 LEFT JOIN messages other
                        ON other.id = msg.reply_to AND other.thread_id IS NOT msg.thread_id
                 WHERE msg.thread_id = ?1 AND msg.kind NOT IN ('notice', 'entry')
+                  AND msg.deleted_at IS NULL
                 ORDER BY msg.turn DESC, msg.id DESC
                 LIMIT ?2
             ) recent ORDER BY turn, id
@@ -2406,7 +2437,8 @@ class Store:
         """What an item of the conversa says, in plain text."""
         row = self.db.row(
             "SELECT m.direction, m.text, m.transaction_id, m.whole, p.status, p.draft FROM messages m"
-            " LEFT JOIN pending_entries p ON p.message_id = m.id WHERE m.id = ?1",
+            " LEFT JOIN pending_entries p ON p.message_id = m.id"
+            " WHERE m.id = ?1 AND m.deleted_at IS NULL",
             message_id,
         )
         if row is None:
@@ -2639,6 +2671,10 @@ class Store:
         ):
             self._question_changed(question_id)
 
+    def questions_changed(self, question_ids: Iterable[int]) -> None:
+        for question_id in question_ids:
+            self._question_changed(question_id)
+
     def _question_changed(self, question_id: int) -> None:
         """So did every item that shows it."""
         for row in self.db.rows(
@@ -2651,7 +2687,9 @@ class Store:
     # --- pending entries (what may settle one is in pending.py) ------------------------------------
 
     # How a thread started.
-    _SUBJECT = """(SELECT m.text FROM messages m WHERE m.thread_id = t.id AND m.direction = 'in'
+    _SUBJECT = """(SELECT CASE WHEN m.deleted_at IS NULL THEN m.text
+                               ELSE 'a message that was deleted' END
+                    FROM messages m WHERE m.thread_id = t.id AND m.direction = 'in'
                     ORDER BY m.turn, m.id LIMIT 1)"""
 
     _PENDING_SELECT = (

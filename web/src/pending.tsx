@@ -1,8 +1,10 @@
 // What nheww asks: the line of a lançamento that cannot be recorded yet, which waits for an answer
 // for as long as it takes, and the ready answers under any question.
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { Item, Pending, Question } from "./api-types";
 import type { Chat } from "./chat";
+import { roles } from "./entry";
 import { shorten, titleOf } from "./quote";
 
 const longDate = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" });
@@ -14,7 +16,7 @@ export function useFocusOnItem() {
   useLayoutEffect(() => {
     if (!item || document.activeElement !== document.body) return;
     const now = document.querySelector(`[data-place="${item.dataset.place}"]`);
-    const button = now?.querySelector<HTMLElement>("button:not(.reply)") ?? now;
+    const button = now?.querySelector<HTMLElement>("button:not(.reply, .options, .reactions)") ?? now;
     (button as HTMLElement | null)?.focus({ preventScroll: true });
   });
 }
@@ -75,20 +77,23 @@ interface PendingLineProps {
   item: Item;
   pending: Pending;
   onReply: () => void;
+  children: ComponentChildren; // what every item has: its reactions, its options
 }
 
 /** The line of a pending lançamento: it is no entry of the ledger, and says so. */
-export function PendingLine({ chat, item, pending, onReply }: PendingLineProps) {
+export function PendingLine({ chat, item, pending, onReply, children }: PendingLineProps) {
   const [open, setOpen] = useState(false);
   const { kind, amount, category, description, method, person, discarded_by: by } = pending;
   const { question } = item;
   const waits = question?.waits && !chat.taps.some((tap) => tap.place === item.id);
+  const came = kind === "income" || kind === "refund";
+  const state = by ? `Descartado por ${by}` : "Ainda não registrado";
   const details = [
     ["Descrição", description],
     ["Data", longDate.format(new Date(`${pending.date}T12:00`))],
     ["Categoria", category ?? "Falta informar"],
     ["Pagamento", method ?? "Não informado"],
-    [kind === "income" ? "Quem recebeu" : "Quem pagou", person ?? "Não informado"],
+    [roles(kind).person, person ?? "Não informado"],
   ].filter(([, value]) => value);
   return (
     <div class="line">
@@ -96,12 +101,14 @@ export function PendingLine({ chat, item, pending, onReply }: PendingLineProps) 
         <span class="coin" role="img" aria-label={by ? "Descartado" : "Falta uma informação"} />
         <span>
           <b>{titleOf(pending)}</b>{" "}
-          <span class="meta">{by ? `Descartado por ${by}` : "Ainda não registrado"}</span>
+          <span class="meta">
+            {kind === "refund" ? `Estorno, ${state[0]!.toLowerCase()}${state.slice(1)}` : state}
+          </span>
         </span>
         {amount && (
           <span class="amount">
-            <span class="hidden">{kind === "income" ? "a receber, R$ " : "R$ "}</span>
-            {kind === "income" && <span aria-hidden="true">+</span>}
+            <span class="hidden">{came ? "a receber, R$ " : "R$ "}</span>
+            {came && <span aria-hidden="true">+</span>}
             {amount}
           </span>
         )}
@@ -131,6 +138,7 @@ export function PendingLine({ chat, item, pending, onReply }: PendingLineProps) 
           </button>
         </div>
       )}
+      {children}
     </div>
   );
 }

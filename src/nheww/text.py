@@ -118,6 +118,13 @@ def fmt_money(amount: Decimal | int | float | str, currency: str = "BRL") -> str
     return f"{sign}{symbol} {whole.replace(',', '.')},{cents}"
 
 
+def amount_shown(entry: Mapping[str, Any]) -> str:
+    """The amount of an entry, or of what is known of one, with the word that an estorno needs to be
+    told from a purchase: "R$ 200,00 de estorno"."""
+    amount = fmt_money(entry["amount"], entry.get("currency") or "BRL")
+    return f"{amount} de estorno" if entry.get("kind") == "refund" else amount
+
+
 def fmt_cents(cents: int) -> str:
     """-123456 -> "-1.234,56", from whole cents."""
     whole = f"{abs(cents) // 100:,}".replace(",", ".")
@@ -193,12 +200,25 @@ def to_plain(text: str) -> str:
     return html.unescape(strip_tags(text))
 
 
+# The kinds of an entry, where one has to be named.
+KINDS = {
+    "expense": "Gasto",
+    "income": "Receita",
+    "transfer": "Transferência",
+    "refund": "Estorno",
+}
+
 # --- the card of an entry ------------------------------------------------------------------------
 
 # An entry as its person reads it whenever it is recorded, changed or asked about: always these
 # six lines, in this order. The first label says which way the money went, so the card also
 # tells an expense from an income.
-PARTY_LABELS = {"expense": "Pago a", "income": "Recebido de", "transfer": "Transferido para"}
+PARTY_LABELS = {
+    "expense": "Pago a",
+    "income": "Recebido de",
+    "transfer": "Transferido para",
+    "refund": "Devolvido por",
+}
 PARTY_LABEL = "Contraparte"  # while the kind itself is not known
 AMOUNT_LABEL = "Valor"
 DATE_LABEL = "Data"

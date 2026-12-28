@@ -2,7 +2,7 @@
 
 Nothing is open unless it is listed as open: an address added later, or one that does not exist,
 refuses whoever has no valid device. A request that changes something must also come from the
-app's own pages.
+app's own pages. The one exception is an address that changes nothing (share.py).
 """
 
 from __future__ import annotations
@@ -66,7 +66,8 @@ SECURITY = {
 
 class Guard:
     """`open_to_all` is the only (method, path) pairs that need no device. The device of any
-    other request is in `request.state.device`. What comes without one has a limit
+    other request is in `request.state.device`. `from_anywhere` is those that may be asked by
+    something else than the app's own pages, although they are no GET. What comes without one has a limit
     (strangers.py)."""
 
     def __init__(
@@ -74,10 +75,11 @@ class Guard:
         app: ASGIApp,
         identity: Identity,
         open_to_all: Collection[tuple[str, str]],
+        from_anywhere: Collection[tuple[str, str]],
         cookie: Cookie,
     ) -> None:
         self.app, self.identity, self.open_to_all = app, identity, open_to_all
-        self.cookie = cookie
+        self.from_anywhere, self.cookie = from_anywhere, cookie
         self.strangers = Strangers(identity.store.db.clock)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -100,7 +102,10 @@ class Guard:
         connection = HTTPConnection(scope)
         token = self.cookie.token(connection)
         seen = await self.identity.seen(token) if token else None
-        own_page = scope["method"] in ("GET", "HEAD") or _from_own_page(scope)
+        asked = (scope["method"], scope["path"])
+        own_page = (
+            asked[0] in ("GET", "HEAD") or asked in self.from_anywhere or _from_own_page(scope)
+        )
         if seen is not None:
             scope.setdefault("state", {})["device"] = seen.device
             renewed = self.cookie.holding(token) if token and seen.renewed else None
@@ -111,7 +116,7 @@ class Guard:
                 app: ASGIApp = self.app
                 if not own_page:
                     app = _NOT_FROM_THE_APP
-                elif (scope["method"], scope["path"]) not in self.open_to_all:
+                elif asked not in self.open_to_all:
                     app = _NO_DEVICE
                 await app(scope, receive, guarded)
         except Refused as refused:

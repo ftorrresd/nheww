@@ -56,6 +56,8 @@ async def test_a_talk_between_two_people_gets_no_reply_and_records_nothing(engin
     ("✅ Registrei o almoço. Ficou como gasto do Bruno.", "Ficou como gasto do Bruno."),
     ("Mantive em Restaurantes, como das outras vezes.", None),
     ("Anotei como lançamento 1, no Pix.", None),
+    ("O almoço deu R$ 45,00.", None),
+    ("O outro, de R$ 45,00, já estava registrado.", "O outro, de R$ 45,00, já estava registrado."),
     ("Considerei o Sabor Mineiro, o único restaurante que conheço.", "Considerei o Sabor Mineiro, o único restaurante que conheço."),
 ])
 async def test_what_the_line_says_is_not_said_again_to_people_who_called_nobody(engine, llm, conversa, ana, written, left):

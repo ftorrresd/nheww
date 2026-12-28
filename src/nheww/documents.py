@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .text import fmt_day, fmt_money, parcelas_shown, quoted
+from .text import KINDS, fmt_day, fmt_money, parcelas_shown, quoted
 
 # The most that is read of one file. A page that would pass a limit is left out whole, with the
 # ones after it, and the person is told which pages those are.
@@ -102,7 +102,7 @@ this run there is nobody to talk to: nothing you write is shown, and the person 
 the last part.
 
 Account for every line under "Lines to handle now", exactly once, with all the calls in one turn:
-- A purchase, a payment or income: record_transaction, with its line in `lines`. When it is written \
+- A purchase, a payment, a refund ("ESTORNO") or income: record_transaction, with its line in `lines`. When it is written \
 over several lines, give them all in one call.
 - Any other line (a heading, a total, a balance): set_lines_aside, one call for all the lines with \
 the same reason. The same with needs_person when one of the four things is missing; the note says \
@@ -272,7 +272,7 @@ def entry_line(entry: Mapping[str, Any]) -> str:
     if parcelas := parcelas_shown(entry):
         parts.append(parcelas)
     if entry["kind"] != "expense":
-        parts.append({"income": "receita", "transfer": "transferência"}[entry["kind"]])
+        parts.append(KINDS[entry["kind"]].lower())
     return "• " + " · ".join(parts)
 
 

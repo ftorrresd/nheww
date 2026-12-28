@@ -7,8 +7,9 @@ import { Files, type Shown, waiting as notSent } from "./attachments";
 import { type Editable, EntryDetails, Exclusion } from "./entry";
 import type { Waiting } from "./kept";
 import { withLinks } from "./links";
+import { Reactions } from "./menu";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
-import { type Brief, brief, shorten, titleOf, withFiles } from "./quote";
+import { amountOf, type Brief, brief, DELETED, shorten, titleOf, withFiles } from "./quote";
 import { Ticks } from "./ticks";
 
 const clock = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -36,6 +37,7 @@ function dayName(day: Date, today: Date): string {
 
 interface Message {
   key: string;
+  sending?: string; // the key of one that waits to be sent
   place?: number; // in the conversa; not yet, while it waits to be sent
   mine: boolean;
   name: string;
@@ -54,11 +56,12 @@ interface MessagesProps {
   chat: Chat;
   onReply: (place: number) => void;
   onEdit: (what: Editable) => void; // of a lançamento
+  onOptions: (row: HTMLElement) => void; // of the item in this <li>
 }
 
 /** Everything in the conversa, one <li> each: the days, the mark of what is unread, and the items.
  * Another kind of item gets a component of its own next to Bubble and Line. */
-export function Messages({ chat, onReply, onEdit }: MessagesProps) {
+export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
   const today = useToday();
   useFocusOnItem();
   const me = chat.person;
@@ -83,6 +86,7 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
     })),
     ...waiting.map((message) => ({
       key: `${me.id} ${message.key}`,
+      sending: message.key,
       mine: true,
       name: me.name,
       text: message.text,
@@ -121,13 +125,13 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
       before = undefined;
       const filled = chat.filled.has(message.place!);
       rows.push(
-        <Line key={message.key} {...{ message, last, onReply, onEdit, filled }} entry={message.entry} />,
+        <Line key={message.key} {...{ chat, message, last, onReply, onEdit, onOptions, filled }} entry={message.entry} />,
       );
       continue;
     }
     if (message.item?.pending) {
       before = undefined;
-      rows.push(<Asked key={message.key} {...{ chat, last, onReply }} item={message.item} />);
+      rows.push(<Asked key={message.key} {...{ chat, last, onReply, onOptions }} item={message.item} />);
       continue;
     }
     const first = before?.name !== message.name;
@@ -140,6 +144,7 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
         last={last}
         onQuote={(place) => void chat.show(place)}
         onReply={onReply}
+        onOptions={onOptions}
       />,
     );
     before = message;
@@ -153,7 +158,7 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
   );
 }
 
-function audioOf({ files }: Waiting): Spoken | null {
+export function audioOf({ files }: Waiting): Spoken | null {
   const seconds = files?.find(({ kind }) => kind === "voice")?.seconds;
   return seconds === undefined ? null : { seconds, state: "unsent" };
 }
@@ -165,13 +170,22 @@ function filesOf(chat: Chat, item: Item): Shown[] {
   return item.files.map((file, n) => ({ ...file, blob: own[n] }));
 }
 
-/** Only the reply button of the last message is a stop of the Tab key, or there would be one for
- * every message before the text field. The arrows go from one to the next. */
+/** Only the buttons to reply to the last message, and for its options, are stops of the Tab key, or
+ * there would be two for every message before the text field. The arrows go from one message to the
+ * next, and sideways from one button to the other. */
 function alongReplies(event: KeyboardEvent) {
-  const button = (event.target as Element).closest(".reply");
+  const button = (event.target as Element).closest(".reply, .options");
+  if (!button) return;
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    const other = button.matches(".reply") ? ".options" : ".reply";
+    button.closest(".message")!.querySelector<HTMLElement>(other)?.focus();
+    event.preventDefault();
+    return;
+  }
   const way = { ArrowUp: -1, ArrowDown: 1 }[event.key];
-  if (!button || !way) return;
-  const all = [...document.querySelectorAll<HTMLElement>(".message .reply")];
+  if (!way) return;
+  const which = button.matches(".reply") ? ".reply" : ".options";
+  const all = [...document.querySelectorAll<HTMLElement>(`.message ${which}`)];
   event.preventDefault();
   all[all.indexOf(button as HTMLElement) + way]?.focus();
 }
@@ -181,25 +195,26 @@ interface AskedProps {
   item: Item;
   last: boolean;
   onReply: (place: number) => void;
+  onOptions: (row: HTMLElement) => void;
 }
 
 /** A lançamento that waits for a detail, or that was given up. */
-function Asked({ chat, item, last, onReply }: AskedProps) {
+function Asked({ chat, item, last, onReply, onOptions }: AskedProps) {
   const pending = item.pending!;
   const gone = pending.discarded_by ? " excluded" : "";
   const reply = () => onReply(item.id);
+  const title = shorten(titleOf(pending), 60);
   return (
     <li
-      class={`message entry pending${gone}${chat.goal?.place === item.id ? " found" : ""}`}
+      class={`message entry pending${gone}${reacted(item)}${chat.goal?.place === item.id ? " found" : ""}`}
       data-place={item.id}
       tabIndex={-1}
     >
-      <PendingLine {...{ chat, item, pending }} onReply={reply} />
-      <Reply
-        to={`ao lançamento pendente ${shorten(titleOf(pending), 60)}`}
-        last={last}
-        onReply={reply}
-      />
+      <PendingLine {...{ chat, item, pending }} onReply={reply}>
+        <Reactions chat={chat} item={item} />
+        <Options of={`do lançamento pendente ${title}`} {...{ last, onOptions }} />
+      </PendingLine>
+      <Reply to={`ao lançamento pendente ${title}`} last={last} onReply={reply} />
     </li>
   );
 }
@@ -211,13 +226,31 @@ interface BubbleProps {
   last: boolean;
   onQuote: (place: number) => void;
   onReply: (place: number) => void;
+  onOptions: (row: HTMLElement) => void;
 }
 
-function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
+/** The pill of the reactions needs room under the item. */
+const reacted = (item?: Item) => (item?.reactions.length ? " reacted" : "");
+
+function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: BubbleProps) {
   const { place, item, mine, name, text, at, quote, found, files, audio, progress } = message;
-  const kind = `message${mine ? " mine" : ""}${first ? " first" : ""}${found ? " found" : ""}`;
+  const kind = `message${mine ? " mine" : ""}${first ? " first" : ""}${reacted(item)}${found ? " found" : ""}`;
+  const said = shorten(audio && !text ? saysAudio(audio) : withFiles(text, files), 60);
+  if (item?.deleted) {
+    return (
+      <li class={`${kind} deleted`} data-place={place} tabIndex={-1}>
+        <div class="bubble">
+          {first && <strong class={mine ? "hidden" : ""}>{name}</strong>}
+          <span class="text">{DELETED}</span>
+          <span class="time">
+            <time dateTime={at.toISOString()}>{clock.format(at)}</time>
+          </span>
+        </div>
+      </li>
+    );
+  }
   return (
-    <li class={kind} data-place={place} tabIndex={-1}>
+    <li class={kind} data-place={place} data-sending={message.sending} tabIndex={-1}>
       <div class="bubble">
         {first && <strong class={mine ? "hidden" : name === "nheww" ? "nheww" : ""}>{name}</strong>}
         {quote && (
@@ -240,40 +273,46 @@ function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
         </span>
         {item?.question && <Answers {...{ chat, item }} question={item.question} />}
         {item?.merge && <Merge offer={item.merge} />}
+        {item && <Reactions chat={chat} item={item} />}
+        <Options
+          of={`${mine ? "da sua mensagem" : `da mensagem de ${name}`}: ${said}`}
+          {...{ last, onOptions }}
+        />
       </div>
       {place !== undefined && (
-        <Reply
-          to={`a ${mine ? "você" : name}: ${shorten(audio && !text ? saysAudio(audio) : withFiles(text, files), 60)}`}
-          last={last}
-          onReply={() => onReply(place)}
-        />
+        <Reply to={`a ${mine ? "você" : name}: ${said}`} last={last} onReply={() => onReply(place)} />
       )}
     </li>
   );
 }
 
 interface LineProps {
-  message?: Pick<Message, "place" | "found">; // where it is in the conversa; the Painel has none
+  chat?: Chat;
+  message?: Pick<Message, "place" | "found" | "item">; // where it is in the conversa; the Painel has none
   entry: Entry;
   filled?: boolean; // it was pending until this moment
   last?: boolean;
   onReply?: (place: number) => void;
   onEdit: (what: Editable) => void;
+  onOptions?: (row: HTMLElement) => void;
   onOpen?: (number: number) => void;
 }
 
 /** A lançamento: one line, which opens to show the rest of it. */
 export function Line(props: LineProps) {
   const { message, entry, filled = false, last = false, onReply, onEdit, onOpen } = props;
-  const { place, found } = message ?? {};
+  const { chat, onOptions } = props;
+  const { place, found, item } = message ?? {};
   const [open, setOpen] = useState(false);
   const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
   // In the conversa a hollow coin is one that waits for a detail.
   const coming = !message && entry.coming && !excluded;
-  const later = kind === "income" ? "a receber" : "a vencer";
+  const came = kind === "income" || kind === "refund";
+  const later = came ? "a receber" : "a vencer";
   const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
   const meta = [
     kind === "transfer" && "Transferência",
+    kind === "refund" && "Estorno",
     category,
     method,
     coming && later,
@@ -283,7 +322,7 @@ export function Line(props: LineProps) {
     if (!open) onOpen?.(entry.number);
     setOpen(!open);
   };
-  const state = `message entry${excluded ? " excluded" : ""}${coming ? " ahead" : ""}${found ? " found" : ""}${filled ? " filled" : ""}`;
+  const state = `message entry${excluded ? " excluded" : ""}${coming ? " ahead" : ""}${reacted(item)}${found ? " found" : ""}${filled ? " filled" : ""}`;
   return (
     <li class={state} data-place={place} tabIndex={-1}>
       <div class="line">
@@ -293,8 +332,10 @@ export function Line(props: LineProps) {
             <b>{counterparty}</b> <span class="meta">{meta.filter(Boolean).join(", ")}</span>
           </span>
           <span class="amount">
-            <span class="hidden">{kind === "income" ? "recebido, R$ " : "R$ "}</span>
-            {kind === "income" && <span aria-hidden="true">+</span>}
+            <span class="hidden">
+              {kind === "income" ? "recebido, R$ " : kind === "refund" ? "devolvido, R$ " : "R$ "}
+            </span>
+            {came && <span aria-hidden="true">+</span>}
             {amount}
           </span>
         </button>
@@ -303,15 +344,37 @@ export function Line(props: LineProps) {
         ) : (
           done === "a excluir" && <Exclusion entry={entry} />
         )}
+        {chat && item && <Reactions chat={chat} item={item} />}
+        {onOptions && (
+          <Options of={`do lançamento ${shorten(counterparty, 60)}, ${amountOf(entry)}`} {...{ last, onOptions }} />
+        )}
       </div>
       {onReply && (
         <Reply
-          to={`ao lançamento ${shorten(counterparty, 60)}, R$ ${amount}`}
+          to={`ao lançamento ${shorten(counterparty, 60)}, ${amountOf(entry)}`}
           last={last}
           onReply={() => onReply(place!)}
         />
       )}
     </li>
+  );
+}
+
+/** For the mouse, the keyboard and a screen reader. A finger holds the message instead. */
+function Options({ of, last, onOptions }: { of: string; last: boolean; onOptions: (row: HTMLElement) => void }) {
+  return (
+    <button
+      type="button"
+      class="options"
+      tabIndex={last ? 0 : -1}
+      aria-label={`Opções ${of}`}
+      aria-haspopup="dialog"
+      onClick={(event) => onOptions(event.currentTarget.closest<HTMLElement>(".message")!)}
+    >
+      <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
+        <path d="M5 8l5 5 5-5" />
+      </svg>
+    </button>
   );
 }
 

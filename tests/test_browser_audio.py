@@ -46,7 +46,7 @@ QUIET = '{"kind": "talk"}'
 # permission is `mic.answer`, and `mic.track` is what the browser gives.
 MICROPHONE = """
 window.mic = { asked: 0, open: 0, answer: async () => {} };
-navigator.mediaDevices.getUserMedia = async () => {
+(navigator.mediaDevices ?? {}).getUserMedia = async () => {
     mic.asked++;
     await mic.answer();
     const { stream } = new AudioContext().createMediaStreamDestination();

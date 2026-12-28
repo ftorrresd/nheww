@@ -4,19 +4,22 @@ import type { Person } from "./api-types";
 import { DevLogins } from "./dev";
 import { Field } from "./field";
 import { Logo } from "./logo";
-import { messageAt } from "./place";
+import { sharedWaits } from "./kept";
+import { messageAt, SHARED } from "./place";
 
 export function Login({ onDone }: { onDone: (person: Person) => void }) {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [shared, setShared] = useState(false);
   const loginField = useRef<HTMLInputElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     document.title = "Entrar · nheww";
     loginField.current?.focus();
+    if (location.hash === SHARED) void sharedWaits().then(setShared);
   }, []);
 
   async function send(event: Event) {
@@ -26,8 +29,10 @@ export function Login({ onDone }: { onDone: (person: Person) => void }) {
     setError("");
     try {
       const person = await logIn({ login, password });
-      // The conversa, wherever one was logged out; at the message, if a notification led here.
-      if (location.hash && messageAt(location.hash) === null) location.hash = "";
+      // The conversa, wherever one was logged out; at the message, if a notification led here, or
+      // with what was shared.
+      const { hash } = location;
+      if (hash && hash !== SHARED && messageAt(hash) === null) location.hash = "";
       onDone(person);
     } catch (problem) {
       setError(words(problem));
@@ -41,6 +46,7 @@ export function Login({ onDone }: { onDone: (person: Person) => void }) {
       <h1 aria-label="Entrar no nheww">
         <Logo />
       </h1>
+      {shared && <p class="shared">Entre para enviar o que você compartilhou.</p>}
       {/* "post", so that a password can never end up in an address */}
       <form method="post" onSubmit={send}>
         <Field

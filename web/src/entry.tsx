@@ -28,7 +28,8 @@ export function whyNot(problem: unknown): string {
 }
 
 /** Who had each role: the casa's side of the lançamento, and the other one. */
-export function roles(kind: Entry["kind"]) {
+export function roles(kind: Entry["kind"] | null) {
+  if (kind === "refund") return { person: "Quem recebeu", counterparty: "Quem devolveu" };
   return kind === "income"
     ? { person: "Quem recebeu", counterparty: "Quem pagou" }
     : { person: "Quem pagou", counterparty: "Quem recebeu" };

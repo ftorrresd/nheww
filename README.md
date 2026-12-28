@@ -59,15 +59,28 @@ it. With the keyboard, Shift+Tab from the text field reaches the arrow of the la
 up and down keys the others. The message you reply to is quoted above yours; tap a quote to go to
 the original.
 
+**React, copy, delete.** Hold a message, or click it with the right mouse button, or use the button with the
+arrow on it. Choose an emoji, or type any other in the "+"; the same one again takes it back. Tap the
+reactions under a message to see who reacted. nheww takes no notice of reactions. "Copiar" copies the whole
+text; to copy a part of it, hold the words again in the menu. "Apagar para todos" deletes what you wrote,
+with its pictures and documents, for everyone and for good. nheww does not read it again, and does
+nothing about it if it had not begun. A lançamento made from it stays, with its receipt: exclude it by itself.
+A message that waits with the small clock can be taken back with "Cancelar envio".
+
 **Pictures and documents.** The clip chooses pictures and PDFs from the device, several at once if you
 like; the camera takes a picture. What you chose is shown above the text field, where each one can be
 taken out, and what you write goes with it as one message (up to 10 files of 25 MB). A picture is
 made smaller before it leaves the device, without where it was taken. If the connection drops, what
 you sent waits with a small clock and goes when it is back, also if you closed the app: open it again.
-What you chose and did not send is forgotten when the app closes. Tap a picture to see it large; a
+What you chose and did not send is still there when you open the app again. Tap a picture to see it large; a
 PDF is saved or opened by the device. The receipt of an entry is among its details: tap its line.
 Long paper receipt? Fill the picture with it from side to side, and take two if it does not fit. A
 PDF with a password is refused: save a copy without it.
+
+On an Android phone with the app installed, nheww is also in the Share menu of the other apps, such as
+the bank's. What you share waits above the text field, with what you were writing, until you send it.
+An iPhone does not offer this to web apps: there you save the receipt and attach it.
+[docs/INSTALAR.md](docs/INSTALAR.md) has the steps for both.
 
 **Audio.** Hold the microphone, speak, and let go to send. Slide to the side to cancel, or up to go on
 without holding. A tap works too: tap to start, and tap again to send; on a keyboard, Enter and Esc. The
@@ -81,7 +94,9 @@ Painel: what came in, what went out and what is left, the spending of each month
 category, person and payment method. Tap a month to see it, or choose a week, a year or two dates. Tap
 any figure to see the entries behind it, which add up to it, and tap one of those to correct or
 exclude it. Transfers, such as paying the card
-bill or saving, are neither spending nor income; an entry that still
+bill or saving, are neither spending nor income. An estorno, money that a shop gave back, lowers what was
+spent in its category in the month it came back, and is no income; when more came back than was spent, the
+Painel says so in words ("voltou 120,00"). An entry that still
 waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone. It
 changes by itself when an entry does, on every device, and nheww's answers give the same figures.
 On a computer the conversa and the Painel are side by side; on a phone "back" returns to the conversa
@@ -94,6 +109,8 @@ where you left it. Without internet it shows the last figures seen and when they
 | Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or scanned) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
 | "geladeira 3.000 em 10x no cartão", "10x de 300", "faltam 4 de 10" | Records one lançamento a month, each in its month, and shows the purchase as one line. Months to come are outlined in the Painel: committed, not spent |
+| "a loja devolveu 200 do casaco", or an estorno on a statement | Records an estorno, in the category of the purchase when it finds it, and asks when it cannot tell. Money that somebody else pays back (a friend, your employer) is income |
+| "devolvi a geladeira que foi em 10x" | Asks what the shop did: a credit is one estorno and the parcelas go on; parcelas that were cancelled leave the purchase |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | Say any of this in a voice note | The same as in writing |
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
@@ -234,7 +251,8 @@ Categories can also be renamed by asking. Audios can be up to 2 minutes.
 ## Install the app
 
 **[docs/INSTALAR.md](docs/INSTALAR.md) is for the people of the casa**, in Portuguese: from an address and a
-login to the app installed on an Android phone or an iPhone, with notifications that arrive. It also
+login to the app installed on an Android phone or an iPhone, with notifications that arrive, and how to
+send a receipt from the bank's app. It also
 says what to do when the app was removed, the phone was changed or lost, or the address changed. Send
 them that page, with nheww's address, their login and their password.
 
@@ -251,7 +269,7 @@ removed when it next connects. If some messages were not sent yet, logging out s
 
 Each device can tell you what the others did while the conversa is not on its screen: what they write,
 and the lançamentos they record, edit, exclude or restore. You are never told of what you did
-yourself. Everyone is told when the model's credits are running low and when they run out. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
+yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
 morning.
 
 - **Turn them on** with "Ativar", above the conversa, or later under your name, in "Notificações". Say
@@ -410,9 +428,9 @@ server or gets into the Drive cannot read them. The key is shown once, during `m
 replacing anything, and keeps what was there aside for 30 days. [docs/SERVER.md](docs/SERVER.md)
 sets all of this up, step by step, and says how to open a copy without nheww.
 
-An entry that was excluded and erased for good is still in the copies made before that, until the last
+A deleted message, or an entry that was excluded and erased for good, is still in the copies made before that, until the last
 of them goes: 30 days, or until you delete them for those on your computer. Its receipt leaves Google
-Drive at the same time. Restoring one of them brings the entry back as it was in that copy.
+Drive at the same time. Restoring one of them brings it back as it was in that copy.
 
 A copy from an earlier version of nheww is upgraded when it is restored. One from a newer version is
 refused. Dev mode makes no copies and never contacts Google.
@@ -547,15 +565,18 @@ src/nheww/
   restore.py     putting a copy back         backup_commands.py  the commands about copies
   health.py      what Docker asks to know whether nheww works
   exclusion.py   what a person excludes, and what is erased 30 days later
+  deletion.py    a message its writer deletes for everyone     reactions.py  reactions to messages
   credits.py     the warning before the model's credits run out
   scheduler.py   expiry, credit          migrations/  the database schema, step by step
                  retries, reminders
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
 Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
-  worker/        the service worker: opens the app without internet, shows notifications
+  worker/        the service worker: opens the app without internet, shows notifications, takes
+                 what other apps share
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
   src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
+  src/menu.tsx   what holding a message opens  src/gestures.ts  telling a hold, a slide and a scroll apart
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`

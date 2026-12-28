@@ -61,6 +61,7 @@ that must always hold are code, and the model is only told that they exist:
 | Rule | Where it is enforced |
 |---|---|
 | Only a person excludes an entry | `exclusion.py` does it, for a logged-in device; `web/entries.py` is what calls it, and nothing that runs the model imports it. The model's `offer_exclusion` puts a button in the conversa and no more |
+| Only whoever wrote a message deletes it | `deletion.py` does it, for the device that person is logged in with, through `Engine.withdraw`. No tool of the model reaches it |
 | Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
 | No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
@@ -244,6 +245,8 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
   excluded, a category renamed, a question answered or expired give every item that shows them
   the next numbers. `Store.conversa(after)` returns what is new or different since a number,
   which is what the live feed is made of (below).
+- **Reactions and deleted messages** are changes of an item too (below), so every phone learns of them
+  as of any other, also one that was offline.
 - **Nobody is told apart.** Before, each change was announced in the chat of every other person.
   In one conversa the item is the announcement: it says who did what. A change that is not about
   an entry is one line each in one notice ("✅ Categoria Lanches renomeada para Padaria", "✅ Nota
@@ -346,10 +349,58 @@ place of the original (`reply_to`) and nothing of its text.
   browser (`touch-action`), which takes the touch away when it scrolls. A touch is a slide only if it
   goes clearly sideways in its first 8 pixels, begins more than 30 pixels from the side of the
   screen (there the phone's "back" begins), did not rest first and no text is selected. At 56 pixels
-  it replies. Tried with simulated touches in Chromium, not on a phone.
+  it replies. One that stays where it is for 450 ms holds, and opens the menu (below). Tried with simulated touches in Chromium, not on a phone.
 - **With the keyboard**, only the last message's reply button is a stop of the Tab key, or there
   would be fifty before the text field. The up and down arrows go from one message's to the next.
 - A message can be replied to once the program has it: until then it has no place.
+
+**Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. The right
+mouse button does the same, and so does a button on the message that appears under the mouse and that the
+keyboard reaches from the reply button with the left and right arrows.
+
+| On | There is |
+|---|---|
+| A message, anyone's or nheww's | "Responder", "Copiar" if it has words, and "Apagar para todos" on one's own |
+| A lançamento | "Responder", and "Editar" unless it is excluded (of a purchase in parcelas, all of it). Excluding stays in its details |
+| A pending lançamento | "Responder" |
+| A message not sent yet | "Copiar", and "Cancelar envio", which puts its words and pictures back in the text field; an audio is dropped. If it had arrived after all, it is deleted as soon as the phone learns of it |
+| A deleted message | Nothing |
+
+- iOS says nothing to a page when a finger holds, so the app times it. It would also select words and show
+  a magnifier, which only `user-select: none` turns off, and a menu of its own for links and pictures
+  (`-webkit-touch-callout`). Both are off on the messages, for fingers only. The menu shows the message
+  again, and there its words can be selected and its links held as anywhere.
+- The finger that held is still on the screen, over something else by then. Until 300 ms after it
+  is lifted, nothing it presses counts.
+- The field with the "+" takes any emoji from the phone's keyboard.
+
+**Reactions** (`reactions.py`). One for each person and item; the same emoji again takes it back. The
+server checks that it is a single emoji, however many code points it has, and nothing else. A reaction is
+not an event of the queue: nothing that runs the model sees it, and it answers no question.
+
+**Deleting a message** (`deletion.py`) is for everyone and for good. Its row stays, with who wrote it,
+when, and its place, because how far people have read is counted in places; so does the key its
+device gave it, so that it cannot be sent again. Everything it said goes in one transaction:
+
+- its text, its reply, its reactions, its files, and what nheww read of them; the words of an audio;
+- the event as it was received, and the answer to a question where it was copied to;
+- in its subject, what the audit log has of arguments and results (which entry was changed stays), and
+  what errors quote.
+
+The conversa and the quotes say "Mensagem apagada". A phone that was offline gets the deleted item in the
+place of its copy. The model no longer has the message in any context, and what replied to it says
+that it answers a message that was deleted. nheww's own answers, its notes and the ledger stay as they are.
+
+| When | Then |
+|---|---|
+| It became a lançamento, or a pending one | That stays, and the confirmation says so. A purchase in parcelas is one. A receipt a lançamento uses stays with it, seen only there, and is erased with it |
+| nheww had not begun with it, or an audio waits for another try | It is never read |
+| nheww is working on it | The work stops there. What was already recorded stays and is shown; otherwise it is as if nothing had been written |
+| nheww asked something about it, and everything people wrote in that subject is deleted | The question closes, unless a pending lançamento waits for its answer |
+| Its files | They go from the disk at once, unless another message has them |
+
+What a new feature copies from a message has to be erased there too. Copies made before still have it
+(section 5).
 
 **The keyboard** of an Android phone makes the page smaller (`interactive-widget`). An iPhone lays it
 over the page, so the conversa takes the size of what is left (`web/src/screen.ts`). That was tried
@@ -393,8 +444,8 @@ everything else go before them.
 - `KeptFiles.names` lists them, for the copies (section 5), and `KeptFiles.tidy` is the one place that erases
   them: a file goes when no attachment has it, or only ones that were erased with their entry, and a day
   has passed since it last arrived (its message may be on the way). The database says which those are, so
-  nothing has to be remembered: `tidy` runs at every start, when the scheduler erases an entry, and on
-  the first upload of a day.
+  nothing has to be remembered: `tidy` runs at every start, when the scheduler erases an entry, when a
+  message is deleted (its files do not wait for the day), and on the first upload of a day.
 - Next to each picture is one of 520 points across, some 30 KB, which is what the conversa shows.
 - **The same receipt** is recognised by its content, or by the hash of the file the device made it from:
   two browsers reduce the same picture to different bytes. A second photo of the same paper is
@@ -469,8 +520,8 @@ and payment method.
 period, the `months` in it, and the entries `behind` a figure. What counts as spending and as income is
 written once, next to the ledger in `db.py` (`COUNTS`, `SPENT`, `RECEIVED`): only confirmed
 entries, so pending ones are in no figure until they are recorded, on the day they were told; and
-transfers are neither. The model's own queries get the same rule as two columns, `spent`
-and `received`. #35 (estornos) changes it there.
+transfers are neither. An estorno is spending taken back (see "Estornos"). The model's own queries get the
+same rule as two columns, `spent` and `received`.
 
 - **Periods** (`Period`) are days of the casa, never moments, whatever the device's time zone: a month,
   a week (Sunday to Saturday), a year, or from one day to another. A device only names the days it is
@@ -510,7 +561,10 @@ was, out of reach, and what arrives meanwhile counts as unread.
 **The charts** are plain HTML. Columns are filled for months that began and outlined for those to
 come, so the difference is not one of colour, and the month shown has its name in bold. Each column is a
 button whose name says month and amount; the arrow keys go along them, and the Tab key stops once.
-Amounts are written beside every bar. Dates are in words, and less than nothing is "Faltou", not a sign.
+Amounts are written beside every bar. Dates are in words, and less than nothing is "Faltou", not a sign. A spending below zero, with
+more back in estornos than was spent, is "Voltou 120,00": a categoria, a person or a method like that has no bar,
+and a month has no column but a small mark below the line, which is not to scale. The API gives such an amount
+with its sign ("-120,00"), and the app puts the word (`cameBack`, `positive`).
 
 ### The app on a device
 
@@ -520,7 +574,8 @@ The app installs on the Home Screen (`web/manifest.json`; the icons come from `a
 **The service worker** (`web/worker/sw.ts`, served as `/sw.js`) keeps the files the app is made of:
 the page and what it asks for, all of one version. It answers for `/` and `/assets/` and leaves every
 other request alone, so no answer of `/api/` is kept by it or comes from it. Those also carry
-`no-store`.
+`no-store`. The one other thing it takes is what another app shares ("Sharing from another app",
+below).
 
 **How one version replaces another.** The files' names carry their content's hash, and `/sw.js`
 carries a hash of them all and of the headers the program sends with the page (`web/app.py`), so
@@ -555,12 +610,11 @@ storage that a newer one changed, as long as changes to it only add (`VERSION` i
   deployed again.
 
 **What is stored** (`web/src/kept.ts`) is in one database of the browser (IndexedDB): the last 50
-messages, those not sent and the answers tapped meanwhile, the one being written, how far the person
+messages, those not sent and the answers tapped meanwhile, the one being written with its files, how far the person
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
 from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
 before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
-wait, and audio, go with their message in `Waiting`, and the copies of the records (#18) in a store of
-their own. The installed app asks the browser not to throw it away when the device is full.
+wait, and audio, go with their message in `Waiting`. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
   end in the same place, the first 401 or the button "Sair": `forget` empties every store, also those
@@ -591,6 +645,49 @@ a test compares the steps for the iPhone.
 
 **In dev mode** there is no service worker, so a reload shows what `make web` just built. Turning
 notifications on asks for one that does nothing else (`/sw.js?dev`): it keeps no file.
+
+### Sharing from another app
+
+On Android the installed app is in the Share menu of the others (`share_target` in
+`web/manifest.json`), for pictures, PDFs and text. An iPhone does not offer this to web apps
+([WebKit bug 194593](https://bugs.webkit.org/show_bug.cgi?id=194593)), so there a receipt is saved
+and attached.
+
+**The way in.** Chrome opens the app with a form, `POST /compartilhar`. The service worker takes it
+(`web/worker/sw.ts`), keeps it in the store `shared` of `kept.ts` and leads to `#/compartilhado`. The
+app moves it to the message being written: files go the way of attached ones, with the same limits and
+questions, and text goes after what is written. "Veio de outro app. Confira antes de enviar." says so.
+**Nothing is sent until the person sends it.**
+
+- **Sharing adds, and never replaces.** Chrome opens the app anew, over the page that was there. So
+  what is being written is all on the device: the text, the reply, the files (`chosen`), and those
+  still being made ready (`raw`), and an audio that stopped and was not sent. What was shared first is part of that, and somebody who shares two
+  receipts wants both; one too many is taken out with a tap. The same file twice is one.
+- **Whose it is.** Shared while somebody was logged in, it is only for them, also if they find out at
+  that moment that the device was disconnected. Shared while nobody was, it is for who logs in on the
+  page the sharing opened, within an hour. Anything else is erased unseen. "Sair" erases it too.
+- **Another site can send the same form**, and a service worker is told nothing that tells the two
+  apart. So the way in can do nothing but put something in front of the person, marked as
+  coming from outside. It opens no page inside another site's.
+- **When it reaches the server** (`web/share.py`), because the phone has no service worker yet or
+  one from before this, the program reads it, keeps and logs nothing, and leads to the same page. That
+  finds nothing and asks the person to share again, which then works. It has to read it all: Chrome
+  shows a redirect only after everything was sent. This is the only address that takes a POST from
+  outside the app, and it changes nothing. Without a device's cookie the proxy stops at 4 KB and says
+  the same in plain words, since Chrome does show a refusal that comes early.
+
+**What Chrome does**, read in its source and documentation in December 2026
+([documentation](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target),
+[`WebApkShareTargetUtil.java`](https://github.com/chromium/chromium/blob/main/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebApkShareTargetUtil.java)):
+
+- Files need `POST` and `multipart/form-data`. A file whose type is not in `accept` is left out in
+  silence, so a form can arrive empty. That is why the message says what can be shared.
+- `url` is always empty on Android: a link comes in `text`. The title is used only when there is
+  nothing else, because apps put there what the text or the file says already.
+- No limit on size was found there. The app has its own.
+- **An app that is installed already learns of a new manifest late**: Chrome looks at most once a day,
+  when the app is opened, and changes the installed app when it is closed and the phone is charging on
+  an unmetered network ([web.dev](https://web.dev/articles/manifest-updates)). Installing it again does it at once.
 
 ### Notifications
 
@@ -640,7 +737,12 @@ visible one, and on a phone the Painel and the account are not the conversa. A d
 conversa on its screen when the thing happened, or since, is not told, but the person's other
 devices are. It is only in memory.
 
-**Another kind of notification** (the credits; later reactions, cotas, previstos) has one way in:
+**Reactions** are told only to whoever wrote the message, 8 seconds after, so that one taken back or
+changed at once is told as it ended or not at all; and once for each person and message, whatever they
+change later. **A deleted message** that was not told yet is not told. If a notification with its words
+may still be on a screen, a silent one, "Mensagem apagada", takes its place: a push cannot take one away.
+
+**Another kind of notification** (the credits; later cotas, previstos) has one way in:
 `Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. It returns at once and never
 raises. If telling it again after a restart would be wrong, the caller marks that it was told, first.
 
@@ -1005,6 +1107,32 @@ once, with its total ("Registrou Loja Azul, R$ 3.000,00").
 **All or nothing.** The parcelas are inserted in one transaction, with the lines of the document and the
 pending entry they settle. A run that starts again after a stop finds the purchase by its total and day.
 
+### Estornos
+
+Money that a shop or a company gives back for a purchase lowers what was spent, and is no income (#35).
+
+**A kind of its own** (`refund`), with a positive amount like the others. `SPENT` takes it off, and that is all
+the figures need: whatever adds up `spent` (a cota, a fatura) gets it right by adding it up. It is not an
+expense below zero, because everything that shows, compares or divides an amount counts on it being
+positive; nor a mark on an expense, because whatever forgot to look at the mark would add what it should
+take off. What forgets a kind of its own leaves it out, and that shows.
+
+- **When and whose.** It counts on the day the money came back; the month of the purchase stays as people
+  saw it. nheww takes the category, the method and the person from the purchase, so it lowers what the purchase had
+  added to. Like an expense, it is not recorded without a category.
+- **No link to the purchase.** Nothing in a figure needs one, and each of the two is corrected, excluded and
+  erased by itself, leaving nothing of itself in the other. The price: a purchase moved to another category
+  leaves its estorno where it was. Merging two categories moves both.
+- **Only from who was paid.** What a friend, an employer or a health plan pays back, cashback, a sale and a loan
+  paid back are income, as before. When nobody said who gave the money, nheww asks.
+- **A purchase in parcelas.** On a real fatura the parcelas usually go on and a credit comes: that is one estorno, of
+  what came back, and the parcelas stay. If the shop cancelled the ones to come, no money came back: the
+  purchase is corrected to the number that was charged. That changes no month that is over when each goes on
+  costing the same, so `months_over` does not ask. "Devolvi a geladeira" says neither, and nheww asks which.
+- **The word** is "Estorno" on the line and "R$ 200,00 de estorno" in a sentence (notifications, quotes,
+  what a screen reader is told: `text.amount_shown`, `amountOf`). "Dinheiro de volta" would also
+  be what a friend pays back.
+
 ### How an entry is shown
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
@@ -1031,7 +1159,7 @@ when someone replies to an entry, and in what the router reads of a question abo
 ```
 
 The first line says which way the money went ("Pago a" for an expense, "Recebido de" for an
-income, "Transferido para" for a transfer), so it also tells the kind of entry, which
+income, "Transferido para" for a transfer, "Devolvido por" for an estorno), so it also tells the kind of entry, which
 has no line of its own. The date is the day the entry happened (`occurred_on`), always with
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
 message, which is the day the entry will get. The method is named as people name it, with
@@ -1063,7 +1191,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 
 | Tool | Does |
 |---|---|
-| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description and counterparty are required, and for an expense the category, which is one of the list. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
+| `record_transaction` | Adds an expense, income, transfer or refund. Kind, amount, description and counterparty are required, and for an expense or a refund the category, which is one of the list. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it; of a parcela it has to say whether the whole purchase is meant); bringing an excluded entry back. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
@@ -1201,12 +1329,12 @@ in five places, each read when it matters:
 **Where a new rule goes.** First ask whether the program can guarantee it: then it is code, and
 the model needs at most to be told of a refusal. Otherwise the most specific place that is still read in time:
 
-- how a field is filled in, or when a tool is used: the tool. (Money that comes back, say, is a question of `kind` and of a field, so it is there.)
+- how a field is filled in, or when a tool is used: the tool. (That money given back is a "refund" is said in `kind`.)
 - what follows from something a tool found out: its result. `your_reply` is where a run learns whether anyone
   waits for a word, because only the program knows for certain;
 - what an entry needs before it can be recorded: "What an entry needs", which the runs on long documents read too;
 - what makes a message nheww's business: "Is the new message for you?", and the first step, which decides before it;
-- what nheww does with a kind of request: a heading of its own under "Act";
+- what nheww does with a kind of request: a heading of its own under "Act", as "Money given back" has;
 - how it sounds: "Write". Its example sentences teach the voice more than the rules do, so they are ones a
   Brazilian would say at home. They are also copied: an amount in one of them came back in the replies.
 
@@ -1281,7 +1409,8 @@ that repeated a known counterparty did not.
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
 | `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
-| `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
+| `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to, the entry it shows and when it was deleted. See "The conversa" in section 2. |
+| `reactions` | The reaction of each person to an item, and whether its writer was told. It stays without its emoji once it is taken back. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
 | `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay); of an audio, its seconds and what became of it. Not the file. |
@@ -1504,7 +1633,7 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
   over HTTPS. The only exception is dev mode (below), and `Cookie` in `guard.py` is the one place
   that says so. The browser is told to keep it for 90 days, again at most once an
   hour while it is used.
-- **Other sites.** A request that changes something must have the `Origin` of the app itself, scheme
+- **Other sites.** (One address is an exception, and changes nothing: "Sharing from another app".) A request that changes something must have the `Origin` of the app itself, scheme
   included, and carry JSON. Behind a proxy the scheme is the one the proxy reports, so the proxy has
   to be named in `NHEWW_TRUSTED_PROXIES`, or nobody can log in.
 - **Passwords** are kept as scrypt hashes (32 MB and about 0.2 s each), calculated one at a time so
@@ -1788,7 +1917,9 @@ It has a task of its own, apart from the scheduler: the first night can take hou
   same receipt always has the same name, so what is on Drive already is known from the list alone.
 - Everything goes from file to file in pieces: closing and opening 400 MB peaked at 35 MiB of memory for the whole
   process, the same as before it began.
-- The newest closed copy also stays in `/data/backups`, for the phones (#18).
+- The newest closed copy also stays in `/data/backups`.
+- Phones keep no copies. The household decided that the server and Google Drive are enough; `make
+  backup-pull` puts an encrypted one on a computer.
 
 **On Drive** (`drive.py`, `nightly.py`).
 
@@ -1956,6 +2087,11 @@ Verified here, with the automated tests and manual runs:
   one version after another with the app open, closed and in the middle of writing, one that does not
   install, one that does not start, going back, and the way out of a broken service worker. **Not
   verified:** any of it on a real iPhone or Android phone, and Safari's own service worker.
+- Sharing from another app (`test_share.py` over HTTP, `test_browser_shared.py` in Chromium with a form like
+  Chrome's): pictures, PDFs and text, once and twice, next to a message, a reply, a file and an audio that
+  were waiting; logged out, disconnected, another person logging in; without internet; before there is
+  a service worker. The refusal for a phone without a cookie was tried by hand with the real Caddy.
+  **Not verified:** any of it from a real Android phone, whose Share menu nothing here can imitate.
 - The Painel, over HTTP: figures of every kind of period against sums done by hand, what is behind each
   adding up to it, transfers and excluded entries nowhere, months ending at the casa's midnight, the
   feed telling every kind of change, and `get_figures` giving the same as the Painel. In
@@ -1966,6 +2102,12 @@ Verified here, with the automated tests and manual runs:
 - Replying, over HTTP and in Chromium: the slide with simulated touches, and that scrolling, selecting
   text and the edge of the screen come before it; the mouse and the keyboard; the quote read from the
   original as it is now, also through a reload and when the original is thousands of messages back.
+- **Holding, reacting and deleting:** over HTTP: one reaction for each person, families, flags and skin
+  tones taken and anything else refused; only the writer deletes; a database dump and the disk with nothing
+  left of a deleted message; one deleted before nheww began, in the middle of a run, during a credit
+  hold and while its audio waits; the notification replaced. In Chromium: simulated fingers, the mouse,
+  the keyboard, light and dark (axe-core). **Not verified:** any of it on a real phone, above all that
+  iOS shows neither its magnifier nor its menu.
 - The read-only query guard against writes (directly, inside a `WITH`, after a first statement),
   `ATTACH`, `PRAGMA` in both forms, loading an extension, and a runaway recursive query, which is
   stopped at its time limit while the rest of nheww keeps running; against reading anything but
@@ -2253,6 +2395,10 @@ Not verified:
 - A picture sent twice stays while either message has it: when the entry read from the first is
   erased, the one that was only questioned keeps its picture and what was read of it.
 - No memory note can be forgotten.
+- Deleting a message leaves what nheww wrote about it: its answers in the conversa and its notes. The copies
+  made before have the message until they go.
+- A lançamento is counted as coming from a message if it was recorded while nheww worked on it. Two
+  messages of one subject worked on together would both say so when they are deleted.
 - A merge of two categories cannot be undone. Only the daily copy still has them apart.
 - A payment that the first step takes for talk is missed, and nothing shows it. Saying it again
   with "@nheww" always works.
@@ -2309,6 +2455,8 @@ Not verified:
   give its dates, shops and amounts far apart, and then the model has to match them.
 - One line of a long PDF makes one entry. A second purchase printed on the same line is refused.
 - While a long PDF is worked through, the same person's next messages wait.
+- An estorno does not follow its purchase: when that one gets another category, the estorno has to be
+  corrected too. Estornos told before there were any (#35) are income until somebody says what they were.
 - One currency per household. Told an amount in another, nheww asks for it in reais and keeps the
   original in the notes.
 - Conversation history with nheww is kept indefinitely; there is no retention setting yet.
