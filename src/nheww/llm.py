@@ -22,8 +22,8 @@ from .config import Settings
 
 log = logging.getLogger(__name__)
 
-MAX_VOICE_SECONDS = 120  # DeepSeek ASR limit per request
 PAYMENT_REQUIRED = 402  # what DeepSeek answers when the balance is used up
+NOT_THIS_AUDIO = (400, 413, 415, 422)  # another try with the same one ends the same way
 TOP_UP = "https://platform.deepseek.com/top_up"  # where its error page sends whoever has none left
 BALANCE_SECONDS = 20  # the longest that reading the balance may take
 
@@ -34,6 +34,10 @@ class OutOfCredits(Exception):
     Retrying changes nothing until someone adds credits, so the engine holds its queue
     instead of treating this as an ordinary failure.
     """
+
+
+class Unacceptable(Exception):
+    """The provider does not take this audio, however often it is sent."""
 
 
 class UnexpectedAnswer(Exception):
@@ -84,7 +88,9 @@ class LLM(Protocol):
         """`pieces`: one picture, whole or cut from top to bottom."""
         ...
 
-    async def transcribe(self, audio: bytes) -> str: ...
+    async def transcribe(self, audio: bytes) -> str:
+        """The words said in an audio (audio.py), "" when there are none. Raises Unacceptable."""
+        ...
 
 
 async def _paid[T](call: Callable[[], Awaitable[T]]) -> T:
@@ -262,11 +268,18 @@ class DeepSeek:
         return (response.choices[0].message.content or "").strip()
 
     async def transcribe(self, audio: bytes) -> str:
-        """Speech to text for a voice note (Ogg Opus)."""
+        try:
+            return await self._transcribe(audio)
+        except (APIStatusError, httpx.HTTPStatusError) as exc:
+            if exc.response.status_code in NOT_THIS_AUDIO:
+                raise Unacceptable(str(exc)) from exc
+            raise
+
+    async def _transcribe(self, audio: bytes) -> str:
         if (stt := self._stt) is not None:
             result = await _paid(
                 lambda: stt.audio.transcriptions.create(
-                    file=("voice.ogg", audio, "audio/ogg"), model=self._s.stt_model, language="pt"
+                    file=("audio.wav", audio, "audio/wav"), model=self._s.stt_model, language="pt"
                 )
             )
             return result.text.strip()
@@ -275,7 +288,7 @@ class DeepSeek:
             response = await self._asr_http.post(
                 f"{self._s.llm_base_url.rstrip('/')}/v1/tools/asr",
                 headers={"Authorization": f"Bearer {self._s.deepseek_api_key}"},
-                files={"file": ("voice.ogg", audio, "audio/ogg")},
+                files={"file": ("audio.wav", audio, "audio/wav")},
             )
             response.raise_for_status()
             return response

@@ -492,7 +492,6 @@ MAX_ENTRIES = 30  # of one conversation, shown to the model
 _ATTACHMENT_LABELS = {
     "image": "photo: receipt reading",
     "pdf": "PDF: extracted text",
-    "voice": "audio: transcription",
 }
 
 
@@ -564,7 +563,7 @@ def _message_block(msg: dict, is_new: bool) -> str:
         "question": "asked",
         "file": "sent a file",
     }.get(msg["kind"], "")
-    head = f"[{who}{' ' + label if label else ''}]"
+    head = f"[{who}{' ' + label if label else ''}{', in an audio' if msg.get('spoken') else ''}]"
     if msg["kind"] == "question":
         details = []
         if msg.get("about"):

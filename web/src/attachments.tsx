@@ -14,7 +14,7 @@ export interface Shown extends Omit<Sent, "id"> {
 }
 
 export const waiting = (file: Chosen): Shown => ({
-  kind: file.kind,
+  kind: file.kind as Sent["kind"], // an audio is shown by audio.tsx
   name: file.name,
   size: file.blob.size,
   width: file.width,

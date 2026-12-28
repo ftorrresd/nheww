@@ -2,6 +2,7 @@
 // field, inside the bubble of a reply, and in the name of the reply button. It is always read from
 // the item as it is now.
 import type { Entry, File, Item, Pending } from "./api-types";
+import { saysAudio } from "./audio";
 import type { Chat } from "./chat";
 
 const list = new Intl.ListFormat("pt-BR");
@@ -25,6 +26,7 @@ export function brief(chat: Chat, place: number): Brief {
 function says(item: Item): string {
   if (item.entry) return amountAndCategory(item.entry);
   if (item.pending) return amountAndState(item.pending);
+  if (item.audio && !item.text) return saysAudio(item.audio);
   return shorten(withFiles(item.text, item.files));
 }
 
@@ -56,9 +58,11 @@ function amountAndState({ amount, discarded_by }: Pending): string {
   return [amount && `R$ ${amount}`, state].filter(Boolean).join(", ");
 }
 
-/** What a screen reader says of an item that arrives, and of a pending lançamento that is settled. */
-export function announce({ author, entry, pending, text, files }: Item): string {
+/** What a screen reader says of an item that arrives, of a pending lançamento that is settled, and
+ * of an audio that has its words. */
+export function announce({ author, entry, pending, text, files, audio }: Item): string {
   if (pending) return `${titleOf(pending)}, ${amountAndState(pending)}. ${text}`.trim();
+  if (audio) return `${author?.name ?? "nheww"}: ${text || saysAudio(audio)}`;
   if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(text, files)}`;
   const done = entry.done === "a excluir" ? "para excluir" : entry.done;
   return `Lançamento ${done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;

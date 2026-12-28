@@ -4,19 +4,20 @@
 // keep anything; then it lasts as long as the page.
 //
 // It takes files as they are (a Blob), so:
-// - Pictures and documents that wait to be sent are in `Waiting`, with their message. So is audio (#13).
+// - Pictures and documents that wait to be sent are in `Waiting`, with their message. So is audio.
 // - The copies of the casa's records (#18) get a store of their own in STORES, with VERSION one higher.
 // Nothing else is needed for them to go when the person logs out: `forget` empties every store.
 import type { Painel, Person, PersonReach, Piece } from "./api-types";
 
-/** A picture or a document that is ready to be sent (picture.ts). */
+/** A picture or a document (picture.ts) or an audio (recorder.ts) that is ready to be sent. */
 export interface Chosen {
-  kind: "image" | "pdf";
+  kind: "image" | "pdf" | "voice"; // an audio is alone in its message, which has no text
   name: string | null; // of a document
   blob: Blob;
-  original: string; // the hash of what was chosen, by which the same one is recognised
+  original: string; // the hash of what was chosen, by which the same one is recognised; "" of an audio
   width: number | null; // null: this browser cannot open it
   height: number | null;
+  seconds?: number; // of an audio
   sent?: string; // the program has it, under this name
 }
 

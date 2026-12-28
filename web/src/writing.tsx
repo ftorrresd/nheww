@@ -1,6 +1,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 import { Attach, Tray } from "./attach";
+import { RecordingBar, RecordingSaid, Talk, useRecorder } from "./audio";
 import type { Chat } from "./chat";
 import { brief } from "./quote";
 
@@ -24,10 +25,13 @@ export function Writing({ chat, field, onWrite }: Props) {
   const { chosen, inPreparation } = chat;
   const something = text.trim() !== "" || chosen.length > 0 || inPreparation > 0;
   const ready = something && !inPreparation;
+  const recorder = useRecorder(chat);
+  const recording = recorder.phase !== "idle";
 
   function put(next: string) {
     setText(next);
     setError("");
+    recorder.forgetWhatWasSaid();
     chat.kept.draft = next;
   }
 
@@ -79,6 +83,17 @@ export function Writing({ chat, field, onWrite }: Props) {
           {error}
         </p>
       )}
+      {recorder.problem && (
+        <p class="error" role="alert">
+          {recorder.problem}
+        </p>
+      )}
+      {recorder.hint && (
+        <p class="hint" role="alert">
+          {recorder.hint}
+        </p>
+      )}
+      <RecordingSaid recorder={recorder} />
       <div class="box">
         {quoted && (
           <div class="replying" role="group" aria-label="Respondendo a">
@@ -93,7 +108,8 @@ export function Writing({ chat, field, onWrite }: Props) {
           </div>
         )}
         <Tray chat={chat} onEmpty={() => field.current!.focus()} />
-        <div class="line-of-text">
+        {recording && <RecordingBar recorder={recorder} />}
+        <div class="line-of-text" hidden={recording}>
           <textarea
             ref={field}
             rows={1}
@@ -113,7 +129,9 @@ export function Writing({ chat, field, onWrite }: Props) {
           <Attach chat={chat} camera={!text} onProblem={setError} />
         </div>
       </div>
-      {something && (
+      {!something || recording ? (
+        <Talk recorder={recorder} onSent={onWrite} />
+      ) : (
         // Pressing it leaves the focus, and so the keyboard, where they are.
         <button
           type="submit"

@@ -7,9 +7,8 @@ from datetime import datetime
 from typing import Any, Literal
 
 AttachmentKind = Literal["image", "voice", "pdf"]
-# What a person can be seen doing in the conversa. Recording an audio (#13) is another one; its
-# words go in web/src/doing.ts.
-Activity = Literal["writing"]
+# What a person can be seen doing in the conversa. The words for it are in web/src/doing.ts.
+Activity = Literal["writing", "recording"]
 
 
 @dataclass(frozen=True)
