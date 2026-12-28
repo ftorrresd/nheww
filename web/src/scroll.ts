@@ -38,7 +38,9 @@ export function useScroll(chat: Chat) {
       chat.seen(place);
       break;
     }
-    if (chat.open && box.scrollTop < box.clientHeight * 1.5) void chat.older();
+    // Before the first messages are drawn the list is empty, which is not being at the top of it.
+    const drawn = rows.some((one) => one.dataset.place);
+    if (chat.open && drawn && box.scrollTop < box.clientHeight * 1.5) void chat.older();
   }, [chat]);
 
   const go = useCallback(

@@ -501,9 +501,11 @@ async def test_days_are_told_apart_and_change_at_midnight(casa, new_page):
 async def test_older_messages_load_on_the_way_back_to_the_first(casa, new_page):
     await said(casa, 1, *many(1, 200))
     page = await new_page()
+    asked = []
+    page.on("request", lambda request: "/older" in request.url and asked.append(request.url))
     await enter(page)
     await expect(bubbles(page).last).to_be_in_viewport()
-    await expect(bubbles(page)).to_have_count(50)  # what has to be read, and no more
+    assert asked == [] and await bubbles(page).count() == 50  # what has to be read, and no more
     first = page.get_by_text("mensagem 1", exact=True)
     async with asyncio.timeout(5):
         while not await first.count():
