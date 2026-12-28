@@ -246,6 +246,7 @@ class Database:
         conn.execute("PRAGMA synchronous = NORMAL")  # durable at every checkpoint, safe on crash
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+        conn.execute("PRAGMA secure_delete = ON")  # what is erased for good is overwritten
         conn.execute("PRAGMA temp_store = MEMORY")  # the container's /tmp is small
         conn.create_function("now", 0, lambda: utc_text(self.clock()))
         self._conn = conn

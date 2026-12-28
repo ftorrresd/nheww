@@ -17,7 +17,7 @@ export function MonthLine({ panel }: { panel: Panel }) {
   const month = panel.figures.seen?.this_month;
   return (
     <nav aria-label="Painel">
-      <a class="month-line" href="#painel">
+      <a class="month-line" href="#/painel">
         {month ? (
           <>
             <span>Gastos em {monthName(month.month)}</span>{" "}

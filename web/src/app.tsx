@@ -4,12 +4,14 @@ import { LOGGED_OUT, me, Refused, words } from "./api";
 import type { Person } from "./api-types";
 import { Chat } from "./chat";
 import { Conversa } from "./conversa";
+import { EditEntry } from "./edit";
 import { isInstalled } from "./install";
 import { forget, Kept, whenForgotten } from "./kept";
 import { Login } from "./login";
 import { Panel } from "./painel";
+import { useFigures } from "./painel-line";
 import { PainelPage } from "./painel-page";
-import { usePlace } from "./place";
+import { parts, usePlace } from "./place";
 import { useWide } from "./screen";
 
 type Who = { person: Person; kept: Kept } | "asking" | "nobody" | { problem: string };
@@ -76,7 +78,8 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const chat = useMemo(() => new Chat(person, kept), []);
   const panel = useMemo(() => new Panel(chat, kept), []);
   const wide = useWide();
-  const open = place.startsWith("#painel");
+  const [editing, setEditing] = useState<number>(); // the number of a lançamento
+  const open = parts(place).painel;
   if (open) panel.go(place);
   useEffect(() => chat.start(), [chat]);
   useEffect(() => panel.start(), [panel]);
@@ -88,11 +91,43 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   if (place !== "#conta") {
     return (
       <div class="casa">
-        <Conversa chat={chat} panel={panel} covered={open && !wide} />
-        {(open || wide) && <PainelPage key={panel.of} panel={panel} wide={wide} />}
+        <Conversa chat={chat} panel={panel} covered={open && !wide} onEdit={setEditing} />
+        {(open || wide) && <PainelPage key={panel.of} panel={panel} wide={wide} onEdit={setEditing} />}
+        {editing !== undefined && (
+          <Editing
+            number={editing}
+            chat={chat}
+            panel={panel}
+            onClose={() => setEditing(undefined)}
+          />
+        )}
       </div>
     );
   }
   const unsent = async () => Math.max(chat.waiting.length, await kept.countWaiting());
   return <Account unsent={unsent} />;
+}
+
+interface EditingProps {
+  number: number;
+  chat: Chat;
+  panel: Panel;
+  onClose: () => void;
+}
+
+/** The form to correct a lançamento of either page. It is in neither, so that it stays, with what was
+ * typed, when a tablet is turned and one of them goes. */
+function Editing({ number, chat, panel, onClose }: EditingProps) {
+  const [, render] = useState(0);
+  useEffect(() => chat.watch(() => render((n) => n + 1)), [chat]);
+  useFigures(panel);
+  const heard = Math.max(chat.revisionOf(number) ?? 0, panel.revisionOf(number) ?? 0);
+  const close = () => {
+    onClose();
+    // The line it was opened from is not in the list any more.
+    if (document.activeElement === document.body) {
+      document.querySelector<HTMLElement>(".painel h1")?.focus({ preventScroll: true });
+    }
+  };
+  return <EditEntry number={number} revision={heard || undefined} onClose={close} />;
 }

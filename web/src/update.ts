@@ -13,7 +13,7 @@ let used = false; // someone touched this page, or pressed a key
  * audio (#13), or waits for a picture being chosen (#12), has to say so here. */
 function writing(): boolean {
   const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-    "textarea, input:not([type=checkbox])",
+    "textarea, input:not([type=checkbox], .dates input)", // those say which period is shown
   );
   return [...fields].some((field) => field.value !== "");
 }

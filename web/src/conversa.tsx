@@ -16,13 +16,14 @@ interface ConversaProps {
   chat: Chat;
   panel: Panel;
   covered: boolean;
+  onEdit: (number: number) => void; // of a lançamento
 }
 
 const names = new Intl.ListFormat("pt-BR");
 
 /** The page of the conversa: the bar at the top, the month, the messages, the text bar. While it is
  * `covered` it stays as it is, with its place and what is being written. */
-export function Conversa({ chat, panel, covered }: ConversaProps) {
+export function Conversa({ chat, panel, covered, onEdit }: ConversaProps) {
   useState(() => chat.resume()); // before the first render: what was read is known
   const [, render] = useState(0);
   const page = useRef<HTMLDivElement>(null);
@@ -76,7 +77,7 @@ export function Conversa({ chat, panel, covered }: ConversaProps) {
           aria-label="Conversa"
           onScroll={look}
         >
-          <Messages chat={chat} onReply={reply} />
+          <Messages chat={chat} onReply={reply} onEdit={onEdit} />
           {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
         </div>
         <p class="hidden" role="log">

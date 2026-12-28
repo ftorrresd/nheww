@@ -1,10 +1,17 @@
 // Where the person is in the app. The page is in the address after "#", so "back" works and the
 // program serves one page only:
-//   ""                         the conversa
-//   "#conta"                   the account
-//   "#painel/2026-03"          the Painel of a period; without one, of this month
-//   "#painel/2026-03/spending" the lançamentos behind a figure of it
+//   ""                          the conversa
+//   "#conta"                    the account
+//   "#/painel/2026-03"          the Painel of a period; without one, of this month
+//   "#/painel/2026-03/spending" the lançamentos behind a figure of it
 import { useEffect, useState } from "preact/hooks";
+
+/** What an address of the Painel says. It begins with "#/" so that nothing that reads the page takes
+ * it for a link to a place further down in it. */
+export function parts(place: string): { painel: boolean; period: string; of?: string } {
+  const [, name, period = "", of] = place.split("/");
+  return { painel: name === "painel", period, of };
+}
 
 const watchers = new Set<(place: string) => void>();
 let shown = location.hash;
@@ -42,8 +49,8 @@ export function swap(place: string) {
 }
 
 const page = (place: string) => {
-  const [name = "", , figure] = place.split("/");
-  return `${name === "#" ? "" : name}${figure ? "/" : ""}`;
+  const { painel, of } = parts(place);
+  return painel ? `painel${of ? " list" : ""}` : place.replace(/^#$/, "");
 };
 
 /** A link to the page one came from is the same as "back", or the history would grow with every

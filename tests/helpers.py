@@ -9,9 +9,10 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
+from nheww import exclusion
 from nheww.conversa import StoredConversa
 from nheww.llm import ToolCall, Turn
-from nheww.models import User
+from nheww.models import Device, User
 from nheww.store import Store
 from nheww.text import entry_card
 
@@ -31,6 +32,18 @@ def ago(**delta: float) -> datetime:
 def wall_clock(text: str, tz: tzinfo) -> datetime:
     """An entry's occurred_at or input_at, household time as stored, as an aware datetime."""
     return datetime.fromisoformat(text).replace(tzinfo=tz)
+
+
+async def excluded(store: Store, number: int, by: User = ANA) -> dict:
+    """An entry that a person excluded, from a device they are logged in with."""
+    if await store.person(by.id) is None:
+        await let_in(store, by)
+    revision = (await store.marks([number]))[number]["revision"]
+    now = datetime.now(UTC)
+    exclusion.exclude(store, number, Device(1, by, "Chrome no Android", now, now), revision)
+    entry = await store.get_transaction(number)
+    assert entry is not None
+    return entry
 
 
 async def let_in(store: Store, person: User) -> User:

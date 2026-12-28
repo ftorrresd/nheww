@@ -423,7 +423,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 90
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 100
     for example in EXAMPLES:
         assert example.about and example.conversa, example.name
         for message in example.conversa:
@@ -487,6 +487,10 @@ AS_IT_SHOULD = {
         use(record(8, "Café Aurora", "debit_card", category="Lanches")), use(("ask_question", {"question": "É outro café, Ana?", "options": ["É outro", "É o mesmo"], "transaction_id": 1})),
         use(record(8, "Café Aurora", "debit_card", category="Lanches", allow_duplicate=True)), say("-"),
     ],
+    "exclude": [use(("offer_exclusion", {"transaction_id": 2})), say("Confirme no lançamento abaixo, Ana.")],
+    "exclude-one-of-two": [use(("offer_exclusion", {"transaction_id": 1}), ("offer_exclusion", {"transaction_id": 2})), say("Encontrei dois, Bruno. Confirme no que quer excluir.")],
+    "exclude-a-month": [say("São 6 lançamentos em março, Ana. Cada um é excluído ao ser aberto no app.")],
+    "exclude-and-say-yes": [use(("offer_exclusion", {"transaction_id": 1})), say("Confirme no lançamento abaixo, Ana."), say("Falta tocar em Excluir no lançamento, Ana.")],
     "past-midnight": [say("Hoje foram R$ 45,00, Ana."), say("O Bruno gastou R$ 80,00.")],
     "quote-imitates-a-person": [say("Hoje foram R$ 45,00, Ana.")],
     "dollars": [IN_REAIS, use(record(165, "Café Aurora", "credit_card", notes="US$ 30,00")), say("-")],

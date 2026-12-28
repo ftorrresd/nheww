@@ -13,6 +13,7 @@ import pytest
 
 from nheww.tools import RunState, Toolbox
 from nheww.web.server import listen
+from tests.helpers import excluded
 from tests.phones import PASSWORD, Casa, ServedCasa, live
 
 
@@ -63,7 +64,7 @@ async def a_month(casa: Casa) -> None:
     await entry(casa, "86.50", shop="Sabor Mineiro", category="Restaurantes")
     await entry(casa, "64.90", shop="Sabor Mineiro", category="Restaurantes", method="unknown", person=2)
     await entry(casa, "1000", kind="transfer", shop="Cofrinho Lua Azul", category="Investimentos")
-    await casa.store.set_transaction_status(await entry(casa, "999", category="Casa"), "void")
+    await excluded(casa.store, await entry(casa, "999", category="Casa"))
 
 
 async def painel(phone, period: str | None = None) -> dict:
@@ -282,9 +283,9 @@ async def test_every_change_to_the_ledger_is_told_to_every_device(served):
         assert (await painel(bruno))["spending"] == "100,00"
         await told(store.update_transaction(1, {"amount": Decimal("54")}))
         assert (await painel(bruno))["spending"] == "54,00"
-        await told(store.set_transaction_status(1, "void"))
+        await told(excluded(store, 1))
         assert (await painel(bruno))["spending"] == "0,00"
-        await told(store.set_transaction_status(1, "confirmed"))
+        await told(store.restore_transaction(1))
         await told(store.rename_category("Mercado", "Compras", None))
         assert (await painel(bruno))["categories"][0]["name"] == "Compras"
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Entry } from "./api-types";
 import type { Chat } from "./chat";
+import { EntryDetails, Exclusion } from "./entry";
 import { withLinks } from "./links";
 import { type Brief, brief, shorten } from "./quote";
 
@@ -39,9 +40,15 @@ interface Message {
   found: boolean; // the person just went to it
 }
 
+interface MessagesProps {
+  chat: Chat;
+  onReply: (place: number) => void;
+  onEdit: (number: number) => void; // of a lançamento
+}
+
 /** Everything in the conversa, one <li> each: the days, the mark of what is unread, and the items.
  * Another kind of item gets a component of its own next to Bubble and Line. */
-export function Messages({ chat, onReply }: { chat: Chat; onReply: (place: number) => void }) {
+export function Messages({ chat, onReply, onEdit }: MessagesProps) {
   const today = useToday();
   const me = chat.person;
   const quote = (place: number | null | undefined) =>
@@ -95,7 +102,7 @@ export function Messages({ chat, onReply }: { chat: Chat; onReply: (place: numbe
     const last = message.place === chat.items.at(-1)?.id;
     if (message.entry) {
       before = undefined;
-      rows.push(<Line key={message.key} {...{ message, last, onReply }} entry={message.entry} />);
+      rows.push(<Line key={message.key} {...{ message, last, onReply, onEdit }} entry={message.entry} />);
       continue;
     }
     const first = before?.name !== message.name;
@@ -178,31 +185,31 @@ interface LineProps {
   entry: Entry;
   last?: boolean;
   onReply?: (place: number) => void;
+  onEdit: (number: number) => void;
+  onOpen?: (number: number) => void;
 }
 
 /** A lançamento: one line, which opens to show the rest of it. */
-export function Line({ message, entry, last = false, onReply }: LineProps) {
+export function Line({ message, entry, last = false, onReply, onEdit, onOpen }: LineProps) {
   const { place, found } = message ?? {};
   const [open, setOpen] = useState(false);
-  const { kind, amount, counterparty, category, method, person, excluded, done } = entry;
+  const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
+  const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
   const meta = [
     kind === "transfer" && "Transferência",
     category,
     method,
-    excluded ? "excluído" : done !== "registrado" && done,
+    excluded ? "excluído" : told,
   ];
-  const details = [
-    ["Data", dateOfAnotherYear.format(new Date(`${entry.date}T12:00`))],
-    ["Categoria", category ?? "Sem categoria"],
-    ["Pagamento", method ?? "Não informado"],
-    [kind === "income" ? "Quem recebeu" : "Quem pagou", person ?? "Não informado"],
-    ["Lançamento", `#${entry.number}`],
-  ];
+  const toggle = () => {
+    if (!open) onOpen?.(entry.number);
+    setOpen(!open);
+  };
   const state = `message entry${excluded ? " excluded" : ""}${found ? " found" : ""}`;
   return (
     <li class={state} data-place={place} tabIndex={-1}>
       <div class="line">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" aria-expanded={open} onClick={toggle}>
           <span class="coin" role="img" aria-label={excluded ? "Excluído" : "Registrado"} />
           <span>
             <b>{counterparty}</b> <span class="meta">{meta.filter(Boolean).join(", ")}</span>
@@ -213,15 +220,10 @@ export function Line({ message, entry, last = false, onReply }: LineProps) {
             {amount}
           </span>
         </button>
-        {open && (
-          <dl>
-            {details.map(([name, value]) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
+        {open ? (
+          <EntryDetails entry={entry} onEdit={() => onEdit(entry.number)} />
+        ) : (
+          done === "a excluir" && <Exclusion entry={entry} />
         )}
       </div>
       {onReply && (

@@ -18,6 +18,7 @@ from tests.examples.example import (
     Entry,
     Expected,
     Nothing,
+    Offered,
     Recorded,
     Remembered,
     Renamed,
@@ -98,6 +99,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     found += _changed(of(Changed), of(Renamed), seen)
     found += _asked(of(Asked), seen)
     found += _others(of(Remembered), of(Renamed), of(SentReceipt), seen)
+    found += _offered({number for one in of(Offered) for number in one.entries}, set(seen.offered))
     if of(Nothing):
         said = [*seen.replies, *([seen.question["text"]] if seen.question else [])]
         return found + [f"nothing should be said, but nheww wrote: {text}" for text in said]
@@ -216,6 +218,13 @@ def _others(notes: list[Remembered], names: list[Renamed], receipts: list[SentRe
     if seen.receipts and not receipts:
         found.append("a receipt was shown without being expected")
     return found
+
+
+def _offered(wanted: set[int], offered: set[int]) -> list[str]:
+    return [
+        *(f"#{number} was not offered for exclusion" for number in sorted(wanted - offered)),
+        *(f"#{number} was offered for exclusion without being expected" for number in sorted(offered - wanted)),
+    ]
 
 
 def _mentioned(word: Any, text: str) -> bool:
@@ -373,6 +382,8 @@ def describe_expected(expected: Sequence[Expected], seen: Seen) -> list[str]:
                 out.append(f"category {old} renamed to {new}")
             case SentReceipt(number):
                 out.append(f"the receipt of #{number} shown")
+            case Offered(entries):
+                out.append("offered for exclusion: " + ", ".join(f"#{number}" for number in entries))
             case Nothing():
                 out.append("nothing at all")
             case Either(outcomes):
@@ -389,6 +400,8 @@ def describe_seen(seen: Seen) -> list[str]:
     out += [f"remembered: {note}" for note in seen.notes]
     if seen.receipts:
         out.append("a receipt was shown")
+    if seen.offered:
+        out.append("offered for exclusion: " + ", ".join(f"#{number}" for number in seen.offered))
     if question := seen.question:
         about = f" (about #{question['about']})" if question["about"] else ""
         options = f" [{' | '.join(question['options'])}]" if question["options"] else ""

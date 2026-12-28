@@ -1,10 +1,11 @@
 // The figures of the Painel as this device has them. The program works all of them out (money.py);
 // here they are asked for again when the live feed says that the ledger changed or the day did.
 // It lives as long as the conversa, so that both know the same, whichever is on the screen.
-import { behind, painel, Refused } from "./api";
-import type { Behind, Fresh, Painel } from "./api-types";
+import { behind, entryDetail, painel, Refused } from "./api";
+import type { Behind, Entry, Fresh, Painel } from "./api-types";
 import type { Chat } from "./chat";
 import type { Kept } from "./kept";
+import { parts } from "./place";
 
 const FIRST = 100; // lançamentos of a list; each "show more" is MORE times as many
 const MORE = 4;
@@ -80,7 +81,7 @@ class Current<T extends Fresh> {
 
 export class Panel {
   /** The Painel's own address, also while only the conversa is on the screen. */
-  place = "#painel";
+  place = "#/painel";
   readonly figures: Current<Painel>;
   readonly list: Current<Behind>;
   /** When what is shown was up to date, by this device's clock. */
@@ -91,6 +92,12 @@ export class Panel {
   readonly scrolls = new Map<string, number>();
   /** The figure whose list was open last. */
   opened: string | null = null;
+  /** The lançamentos somebody opened in the list they are at. */
+  private readonly held = new Set<number>();
+  /** The ones of them that were excluded since: they stay where they were until the person leaves
+   * the list, so that it can be undone there. */
+  private excluded: Entry[] = [];
+  private order: number[] = []; // of the lines, as they were last shown
   private readonly sizes = new Map<string, number>();
   private readonly watchers = new Set<() => void>();
 
@@ -110,9 +117,13 @@ export class Panel {
     this.figures = new Current(chat, load, changed);
     this.list = new Current(
       chat,
-      (wanted) => {
+      async (wanted) => {
         const [period, of, size] = wanted.split("/");
-        return behind(period!, of!, Number(size));
+        const answer = await behind(period!, of!, Number(size));
+        const { of: here } = this;
+        const excluded = await this.excludedOf(answer.entries);
+        if (this.of === here) this.excluded = excluded;
+        return answer;
       },
       changed,
     );
@@ -148,8 +159,13 @@ export class Panel {
   /** Have what an address of the Painel shows. */
   go(place: string) {
     this.place = place;
-    const [, period = "", of] = place.split("/");
-    this.of = of ? place : "";
+    const { period, of } = parts(place);
+    const here = of ? place : "";
+    if (here !== this.of) {
+      this.held.clear();
+      this.excluded = this.order = [];
+    }
+    this.of = here;
     if (of) this.opened = of;
     // The figures of the list are most often there, asked for as "this month".
     if (!of || this.figures.seen?.period.text !== period) this.figures.want(period);
@@ -161,9 +177,51 @@ export class Panel {
     this.go(this.place);
   }
 
+  /** A lançamento was opened in the list. */
+  hold(number: number) {
+    this.held.add(number);
+  }
+
+  /** Of the ones that were opened and are not in the list any more, those that were excluded. */
+  private async excludedOf(entries: Entry[]): Promise<Entry[]> {
+    const there = new Set(entries.map(({ number }) => number));
+    const gone = [...this.held].filter((number) => !there.has(number));
+    const now = await Promise.all(
+      gone.map((number) =>
+        entryDetail(number).catch((problem: unknown) => {
+          if (problem instanceof Refused && problem.status === 404) return null; // for good
+          throw problem;
+        }),
+      ),
+    );
+    return now.flatMap((detail) => (detail?.entry.excluded ? [detail.entry] : []));
+  }
+
+  /** The lines of the list: what makes up the figure, and what was just excluded, in its place. */
+  lines({ entries }: Behind): Entry[] {
+    const lines = [...entries];
+    const there = new Set(entries.map(({ number }) => number));
+    for (const entry of this.excluded) {
+      if (there.has(entry.number)) continue;
+      const above = this.order.slice(0, this.order.indexOf(entry.number)).reverse();
+      const after = lines.findIndex(({ number }) =>
+        number === above.find((one) => lines.some((line) => line.number === one)),
+      );
+      lines.splice(after + 1, 0, entry);
+    }
+    this.order = lines.map(({ number }) => number);
+    return lines;
+  }
+
+  /** The latest change to a lançamento that the list has heard of. */
+  revisionOf(number: number): number | undefined {
+    const all = [...(this.listed?.entries ?? []), ...this.excluded];
+    return all.find((entry) => entry.number === number)?.revision;
+  }
+
   /** The list of the address one is at, once there is one. */
   get listed(): Behind | null {
-    const [, period, of] = this.place.split("/");
+    const { period, of } = parts(this.place);
     const { seen, answers } = this.list;
     return seen && answers?.startsWith(`${period}/${of}/`) ? seen : null;
   }

@@ -10,6 +10,7 @@ import re
 import pytest
 from playwright.async_api import Locator, Page, expect
 
+from tests.helpers import excluded
 from tests.test_browser import (  # noqa: F401
     COMPUTER,
     PHONE,
@@ -220,8 +221,116 @@ async def test_every_device_follows_the_ledger_by_itself(december, new_page):
         if change:
             await december.store.update_transaction(number, change)
         else:
-            await december.store.set_transaction_status(number, "void")
+            await excluded(december.store, number)
     await expect(top(computer)).to_contain_text("760,50")
+
+
+def entry_line(page: Page, name: str) -> Locator:
+    return page.get_by_role("list", name="Lançamentos").locator(".entry").filter(has_text=name)
+
+
+async def open_entry(page: Page, name: str) -> Locator:
+    item = entry_line(page, name)
+    await item.get_by_role("button", expanded=False).click()
+    await expect(item.get_by_role("list", name="Histórico")).to_be_visible()
+    return item
+
+
+async def exclude(item: Locator) -> None:
+    await item.get_by_role("button", name="Excluir").click()
+    await item.get_by_role("alertdialog").get_by_role("button", name="Excluir").click()
+
+
+async def corrected(page: Page, item: Locator, field: str, value: str) -> None:
+    await item.get_by_role("button", name="Editar").click()
+    form = page.get_by_role("dialog", name="Editar lançamento")
+    box = form.get_by_label(field)
+    await (box.select_option(value) if field == "Categoria" else box.fill(value))
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form).to_have_count(0)
+
+
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_one_excluded_in_a_list_stays_there_to_be_undone(december, new_page, screen):
+    page = await new_page(**screen)
+    await enter(page)
+    if screen is PHONE:
+        await top(page).click()
+    await figure(page, "Saiu").click()
+    await expect(amounts(page)).to_have_count(4)
+    before = await page.locator(".entries b").all_text_contents()
+    item = await open_entry(page, "Energia do Vale")
+    await exclude(item)
+    await expect(item.get_by_text("Excluído. Dá para desfazer até 17 de janeiro de 2027.")).to_be_visible()
+    await expect(item.get_by_role("button", name="Desfazer a exclusão")).to_be_focused()
+    await expect(page.locator(".total")).to_have_text("R$ 550,10")
+    await expect(page.get_by_text("3 lançamentos")).to_be_visible()
+    assert await page.locator(".entries b").all_text_contents() == before  # in its place
+    # It stays through what others do meanwhile, and closed.
+    await item.get_by_role("button", expanded=True).click()
+    await entry(december, "10", "2026-12-18")
+    await expect(page.locator(".total")).to_have_text("R$ 560,10")
+    await expect(item.get_by_role("img", name="Excluído")).to_be_visible()
+    await item.get_by_role("button", expanded=False).click()
+    await item.get_by_role("button", name="Desfazer a exclusão").click()
+    await expect(page.locator(".total")).to_have_text("R$ 770,50")
+    await expect(item).to_have_count(1)
+    await expect(item.get_by_role("button", name="Excluir")).to_be_focused()
+
+    # Who leaves the list finds it without the one that is excluded.
+    await exclude(item)
+    await expect(page.locator(".total")).to_have_text("R$ 560,10")
+    await page.locator(".painel").get_by_role("link", name="Painel", exact=True).click()
+    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 560,10")
+    await figure(page, "Saiu").click()
+    await expect(amounts(page)).to_have_count(4)
+    await expect(entry_line(page, "Energia do Vale")).to_have_count(0)
+
+
+async def test_the_last_of_a_figure_can_be_excluded_and_brought_back(december, new_page):
+    page = await new_page(**PHONE)
+    await opened(page)
+    await figure(page, "Energia").click()
+    item = await open_entry(page, "Energia do Vale")
+    await exclude(item)
+    await expect(page.locator(".total")).to_have_text("R$ 0,00")
+    await expect(page.get_by_text("nenhum gasto")).to_be_visible()
+    await item.get_by_role("button", name="Desfazer a exclusão").click()
+    await expect(page.locator(".total")).to_have_text("R$ 210,40")
+
+
+async def test_one_corrected_in_a_list_changes_the_figure_or_leaves_it(december, new_page):
+    page = await new_page(**PHONE)
+    await opened(page)
+    await figure(page, "Restaurantes").click()
+    item = await open_entry(page, "86,50")
+    await corrected(page, item, "Valor em reais", "90")
+    await expect(page.locator(".total")).to_have_text("R$ 154,90")
+    item = entry_line(page, "90,00")
+    await expect(item.locator(".meta")).to_contain_text("atualizado")
+    await expect(item.get_by_role("button", name="Editar")).to_be_focused()  # still open
+    # Of another categoria it is not in this list any more, and the focus is not lost with it.
+    await corrected(page, item, "Categoria", "Mercado")
+    await expect(page.locator(".total")).to_have_text("R$ 64,90")
+    await expect(amounts(page)).to_have_count(1)
+    await expect(heading(page, "Restaurantes")).to_be_focused()
+    await page.go_back()
+    await expect(figure(page, "Mercado")).to_have_accessible_name("Mercado R$ 488,70")
+
+
+async def test_what_is_being_corrected_is_not_lost_when_the_tablet_is_turned(december, new_page):
+    page = await new_page(**COMPUTER)
+    await enter(page)
+    await figure(page, "Energia").click()
+    await (await open_entry(page, "Energia do Vale")).get_by_role("button", name="Editar").click()
+    form = page.get_by_role("dialog", name="Editar lançamento")
+    await form.get_by_label("Valor em reais").fill("300")
+    await page.set_viewport_size(PHONE["viewport"])
+    await expect(page.locator(".painel[role=main]")).to_have_count(1)  # over the conversa now
+    await expect(form.get_by_label("Valor em reais")).to_have_value("300")
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(page.locator(".total")).to_have_text("R$ 300,00")
+    await expect(entry_line(page, "Energia do Vale").get_by_role("button", name="Editar")).to_be_focused()
 
 
 async def test_the_month_is_the_casas_whatever_the_time_zone_of_the_device(casa, bruno, new_page):
@@ -319,7 +428,10 @@ async def test_the_painel_is_accessible(december, new_page, screen, scheme):
         await page.get_by_role("link", name="Painel", exact=True).click()
     await check("Dezembro")
     await figure(page, "Uma categoria de nome").click()
-    await page.get_by_role("button", name="Um lugar de nome comprido").click()
+    await open_entry(page, "Um lugar de nome comprido")
+    await check("Uma categoria de nome")
+    await exclude(entry_line(page, "Um lugar de nome comprido"))
+    await expect(page.locator(".total")).to_have_text("R$ 0,00")
     await check("Uma categoria de nome")
     await page.go_back()
     await month(page, "Janeiro de 2027").click()

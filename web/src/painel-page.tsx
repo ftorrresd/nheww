@@ -4,13 +4,19 @@ import { Line } from "./messages";
 import type { Panel } from "./painel";
 import { useFigures } from "./painel-line";
 import { dayName, fullMonth, periodName, shortMonth } from "./periods";
-import { backTo, swap } from "./place";
+import { backTo, parts, swap } from "./place";
 
 const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
+interface PainelPageProps {
+  panel: Panel;
+  wide: boolean;
+  onEdit: (number: number) => void; // of a lançamento
+}
+
 /** The Painel, or the lançamentos behind one of its figures: the page of one address. On a computer
  * (`wide`) it is beside the conversa, which keeps the focus and the title of the page. */
-export function PainelPage({ panel, wide }: { panel: Panel; wide: boolean }) {
+export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
   useFigures(panel);
   const { of: here } = panel;
   const page = useRef<HTMLDivElement>(null);
@@ -32,16 +38,26 @@ export function PainelPage({ panel, wide }: { panel: Panel; wide: boolean }) {
     else if (!wide || listing) page.current!.querySelector("h1")?.focus({ preventScroll: true });
   }, []);
 
-  const back = listing ? here.split("/").slice(0, 2).join("/") : "#";
-  const Page = (wide ? "div" : "main") as "div"; // the page has one <main>
+  // What had the focus may go with a change, such as a lançamento that is now of another category.
+  const inside = page.current?.contains(document.activeElement);
+  useLayoutEffect(() => {
+    if (inside && !page.current!.contains(document.activeElement)) {
+      page.current!.querySelector("h1")?.focus({ preventScroll: true });
+    }
+  });
+
+  const back = listing ? `#/painel/${parts(here).period}` : "#";
   return (
-    <Page
+    <div
       class="painel"
       ref={page}
-      role={wide ? "region" : undefined}
+      role={wide ? "region" : "main"} // the same element, so that turning a tablet loses nothing
       aria-label={wide ? "Painel" : undefined}
       tabIndex={-1}
-      onScroll={() => void panel.scrolls.set(here, page.current!.scrollTop)}
+      onScroll={() => {
+        // One can still come when the page is gone: it says nothing of where the person was.
+        if (page.current) panel.scrolls.set(here, page.current.scrollTop);
+      }}
     >
       {(listing || !wide) && (
         <a class="back" href={back} onClick={(event) => backTo(event, back)}>
@@ -51,11 +67,11 @@ export function PainelPage({ panel, wide }: { panel: Panel; wide: boolean }) {
           {listing ? "Painel" : "Conversa"}
         </a>
       )}
-      {listing ? <List panel={panel} /> : <Figures panel={panel} />}
+      {listing ? <List panel={panel} onEdit={onEdit} /> : <Figures panel={panel} />}
       {!chat.connected && chat.offline && there && (
         <p class="note offline">Sem conexão. Valores de {moment.format(panel.at)}.</p>
       )}
-    </Page>
+    </div>
   );
 }
 
@@ -111,8 +127,8 @@ function Figures({ panel }: { panel: Panel }) {
   );
 }
 
-const goTo = (period: string) => swap(`#painel/${period}`);
-const listOf = (period: PeriodShown, of: string) => `#painel/${period.text}/${of}`;
+const goTo = (period: string) => swap(`#/painel/${period}`);
+const listOf = (period: PeriodShown, of: string) => `#/painel/${period.text}/${of}`;
 
 /** Which period: a month, a week, a year or two dates. */
 function Choice({ period }: { period: PeriodShown }) {
@@ -345,7 +361,7 @@ function Shares({ title, parts, period }: SharesProps) {
 
 // --- the lançamentos behind one ----------------------------------------------------------------------
 
-function List({ panel }: { panel: Panel }) {
+function List({ panel, onEdit }: Omit<PainelPageProps, "wide">) {
   const seen = panel.listed;
   const { list } = panel;
   if (!seen) {
@@ -358,7 +374,8 @@ function List({ panel }: { panel: Panel }) {
   }
   const { entries, count, amount, period, today } = seen;
   const { name, note } = figureName(seen);
-  const days = [...new Set(entries.map((entry) => entry.date))];
+  const lines = panel.lines(seen);
+  const days = [...new Set(lines.map((entry) => entry.date))].sort().reverse();
   return (
     <>
       <h1 tabIndex={-1}>{name}</h1>
@@ -370,14 +387,22 @@ function List({ panel }: { panel: Panel }) {
         {periodName(period, today)}, {howMany(count, seen.name === null ? "lançamento" : "gasto")}
         {note && `. ${note}`}
       </p>
+      {panel.chat.connected && <Problem of={list} />}
       <ul class="entries" aria-label="Lançamentos">
         {days.flatMap((day) => [
           <li key={day} class="day">
             <span>{dayName(day, today)}</span>
           </li>,
-          ...entries
+          ...lines
             .filter((entry) => entry.date === day)
-            .map((entry) => <Line key={entry.number} entry={entry} />),
+            .map((entry) => (
+              <Line
+                key={entry.number}
+                entry={entry}
+                onEdit={onEdit}
+                onOpen={(number) => panel.hold(number)}
+              />
+            )),
         ])}
       </ul>
       {entries.length < count && (

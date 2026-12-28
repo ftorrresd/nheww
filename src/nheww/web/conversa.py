@@ -23,10 +23,10 @@ from starlette.routing import Route
 from ..identity import Identity
 from ..models import Device, Inbound
 from ..store import Store
-from ..text import fmt_money, method_shown, to_plain
+from ..text import to_plain
+from .entries import entry_shown
 from .wire import (
     Around,
-    Entry,
     Item,
     Newer,
     NewMessage,
@@ -201,22 +201,10 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         author=Person(id=item["person_id"], name=item["person"]) if person else None,
         key=item["key"],
         text=(item["text"] if person else to_plain(item["text"] or "")) or "",
-        entry=shown_entry(item["entry"], item["done"]) if item["entry"] else None,
+        # A question about a lançamento is words: only its own items are lines.
+        entry=entry_shown(item["entry"], item["marks"], item["done"])
+        if item["kind"] == "entry"
+        else None,
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
         sent_at=item["created_at"],
-    )
-
-
-def shown_entry(entry: dict[str, Any], done: str = "registrado") -> Entry:
-    return Entry(
-        number=entry["id"],
-        kind=entry["kind"],
-        amount=fmt_money(entry["amount"]).removeprefix("R$ "),
-        counterparty=entry["counterparty"],
-        category=entry["category"],
-        method=method_shown(entry),
-        date=entry["date"],
-        person=entry["person"],
-        excluded=entry["status"] == "void",
-        done=done,
     )

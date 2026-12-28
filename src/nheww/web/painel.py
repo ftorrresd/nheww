@@ -15,7 +15,7 @@ from starlette.routing import Route
 from ..money import Money, Month, NoSuchFigure, Part, Period
 from ..store import Store
 from ..text import fmt_cents
-from .conversa import shown_entry
+from .entries import entry_shown
 from .wire import Behind, MonthShown, Painel, PeriodShown, Share, answer
 
 LONGEST_LIST = 10_000  # lançamentos
@@ -71,6 +71,7 @@ def routes(store: Store) -> list[Route]:
         except NoSuchFigure as exc:
             raise HTTPException(404, "Isso não está mais no painel.") from exc
         by, part, _ = of.partition(":")
+        marks = await store.marks([entry["id"] for entry in found.entries])
         return answer(
             Behind(
                 ledger=db.ledger,
@@ -80,7 +81,7 @@ def routes(store: Store) -> list[Route]:
                 name=_name(by, found.name) if part else None,
                 amount=fmt_cents(found.amount),
                 count=found.count,
-                entries=[shown_entry(entry) for entry in found.entries],
+                entries=[entry_shown(entry, marks[entry["id"]], None) for entry in found.entries],
             )
         )
 

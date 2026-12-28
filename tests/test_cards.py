@@ -24,7 +24,7 @@ from nheww.models import Inbound, OutQuestion
 from nheww.router import Router
 from nheww.text import entry_card, to_plain
 from nheww.tools import RunState, Toolbox
-from tests.helpers import ANA, BRUNO, TEST_TZ, card, say, use
+from tests.helpers import ANA, BRUNO, TEST_TZ, card, excluded, say, use
 
 LUNCH = {
     "kind": "expense", "amount": 45, "date": "2026-12-01", "description": "Almoço",
@@ -181,7 +181,7 @@ async def test_a_changed_or_restored_entry_is_shown_as_it_is_now(engine, llm, co
     await engine.handle(text(14, "foi dia 30/11"))
     assert last_turn(conversa) == ("✅ Corrigi a data.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date="30/11/2026")])
 
-    await store.set_transaction_status(1, "void")
+    await excluded(store, 1)
     llm.queue(use(("restore_transaction", {"transaction_id": 1})), say(""))
     await engine.handle(text(12, "restaura o 1"))
     assert last_turn(conversa) == ("✅ Restaurei o lançamento.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date="30/11/2026")])
@@ -223,7 +223,7 @@ async def test_everyone_is_shown_every_entry_that_changes_and_who_changed_it(eng
     assert cards(conversa)[1:] == [changed]
 
     # Restored.
-    await store.set_transaction_status(1, "void")
+    await excluded(store, 1)
     llm.queue(use(("restore_transaction", {"transaction_id": 1})), say("✅ Restaurei o lançamento."))
     await engine.handle(text(11, "restaura o 1"))
     assert cards(conversa)[2:] == [changed]
@@ -233,7 +233,7 @@ async def test_everyone_is_shown_every_entry_that_changes_and_who_changed_it(eng
 async def test_correcting_an_excluded_entry_offers_to_restore_it(engine, llm, conversa, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana."))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
-    await store.set_transaction_status(1, "void")
+    await excluded(store, 1)
     shown = len(conversa.done)
 
     correction = ("update_transaction", {"transaction_id": 1, "amount": 54})
