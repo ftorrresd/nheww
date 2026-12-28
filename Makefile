@@ -10,7 +10,7 @@ REMOTE = DOCKER_HOST=ssh://$(SERVER) $(PROD)
 SQL = run --rm --no-deps --entrypoint python nheww -m sqlite3
 
 .DEFAULT_GOAL := help
-.PHONY: help up down wipe logs test test-docker lint fmt sql \
+.PHONY: help up down wipe logs test test-docker examples lint fmt sql \
         deploy prod-status prod-logs prod-stop prod-sql backup backup-pull need-server
 
 help: ## Show this list
@@ -38,6 +38,9 @@ test: ## Run the tests on this machine (needs uv; each test makes its own databa
 
 test-docker: ## Run lint + tests entirely inside Docker
 	docker compose --profile test run --rm --build tests
+
+examples: ## Try the examples on the real model (spends DeepSeek credits; needs .env)
+	uv run python -m tests.examples $(ARGS)
 
 lint: ## Check code style and common mistakes
 	uv run ruff check src tests

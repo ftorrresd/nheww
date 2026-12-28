@@ -40,7 +40,7 @@ import logging
 import re
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -183,12 +183,19 @@ class InUse(RuntimeError):
 
 class Database:
     """One SQLite file. `timezone` is the household's: what the today() function of the
-    model's queries means."""
+    model's queries means. `clock` says what time it is, to everything that works on this
+    database; it is replaced where the time has to be fixed."""
 
-    def __init__(self, path: str | Path, timezone: str = "UTC") -> None:
+    def __init__(
+        self,
+        path: str | Path,
+        timezone: str = "UTC",
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self.path = Path(path)
         self.timezone = timezone
         self.tz = ZoneInfo(timezone)
+        self.clock = clock
         self._conn: sqlite3.Connection | None = None
         self._depth = 0  # transactions in progress, outermost first
         self._owner: asyncio.Task | None = None  # the task whose transaction is open
@@ -228,7 +235,7 @@ class Database:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
         conn.execute("PRAGMA temp_store = MEMORY")  # the container's /tmp is small
-        conn.create_function("now", 0, lambda: utc_text(datetime.now(UTC)))
+        conn.create_function("now", 0, lambda: utc_text(self.clock()))
         self._conn = conn
 
     async def close(self) -> None:
@@ -430,7 +437,8 @@ class Database:
         household = f"file:{quote(str(self.path.resolve()))}?mode=ro"
         conn = sqlite3.connect(":memory:", uri=True)
         try:
-            conn.create_function("today", 0, lambda: datetime.now(self.tz).date().isoformat())
+            today = self.clock().astimezone(self.tz).date().isoformat()
+            conn.create_function("today", 0, lambda: today)
             deadline = time.monotonic() + timeout_ms / 1000
             conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
             try:

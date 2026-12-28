@@ -16,7 +16,7 @@ from decimal import Decimal
 import pytest
 
 from nheww.models import Attachment, Inbound, User
-from nheww.prompts import SYSTEM_PROMPT, build_context, said_by_people
+from nheww.prompts import build_context, said_by_people
 from nheww.store import StoreError
 from nheww.tools import RunState, Toolbox
 from tests.helpers import ANA, say, use, waiting
@@ -198,37 +198,6 @@ def test_the_context_lists_the_known_counterparties_with_what_they_were():
     assert context(habits).index("# Existing categories") < context(habits).index(HEADING) < context(habits).index("# Memory")
 
 
-def test_the_model_is_told_how_to_use_a_counterparty_and_its_history():
-    assert "### What a counterparty usually is" in SYSTEM_PROMPT
-    # Every entry has one. It takes the known name as it is listed, and is never invented.
-    assert "- counterparty: required." in SYSTEM_PROMPT and "Without a counterparty there is no entry" in SYSTEM_PROMPT
-    assert "pass its name exactly as listed" in SYSTEM_PROMPT and "Never invent a shop or a person" in SYSTEM_PROMPT
-    # Nobody configures what a counterparty is: the model reads it off the ledger. A consistent
-    # history files the next entry without a question; the message wins over it.
-    assert "Nobody configures what each counterparty is: you find it out from the ledger." in SYSTEM_PROMPT
-    assert "file the new one the same way without asking" in SYSTEM_PROMPT
-    assert "What the message or the receipt says wins over the history" in SYSTEM_PROMPT
-
-
-def test_the_model_is_told_to_ask_before_recording_when_who_or_what_cannot_be_inferred():
-    # The four things an entry cannot exist without, and what to do when one is missing.
-    assert "An entry cannot exist without four things: its kind, its amount, its counterparty and its category." in SYSTEM_PROMPT
-    assert "do not record yet and do not guess: ask for it with ask_question, and call nothing else" in SYSTEM_PROMPT
-    assert "Record when the answer arrives" in SYSTEM_PROMPT
-    assert "Never fill a missing one with a name or a category taken from the examples in these instructions" in SYSTEM_PROMPT
-    # Who it was: named, or the only one the history points at, or asked.
-    assert "3. Otherwise ask before recording" in SYSTEM_PROMPT
-    # What it was: said, or what that counterparty has been, or asked. The old rule is gone.
-    assert "If neither tells you" in SYSTEM_PROMPT and "do not guess and do not record: ask" in SYSTEM_PROMPT
-    assert "Do not ask people for the category" not in SYSTEM_PROMPT
-    # Everything else is still recorded first and asked after.
-    assert "For everything else, record first and ask after" in SYSTEM_PROMPT
-    # A question asked before recording is the whole message: nothing is said next to it.
-    assert "your turn ends the moment you call ask_question: no reply is sent and the question is the whole message" in SYSTEM_PROMPT
-    # Where nobody has a name (parking in the street, a street vendor), a plain one is used.
-    assert "Where there is usually no name to give" in SYSTEM_PROMPT and '"Não identificado"' in SYSTEM_PROMPT
-
-
 @pytest.fixture
 async def toolbox(store, settings, ana):
     thread = await store.create_thread(ana.id)
@@ -261,8 +230,6 @@ async def test_the_tools_take_a_name_and_give_back_the_one_that_is_kept(toolbox,
 
     schema = {t["function"]["name"]: t["function"]["parameters"] for t in toolbox.schemas}
     assert "counterparty" in schema["record_transaction"]["required"]
-    assert "its name exactly as listed" in schema["record_transaction"]["properties"]["counterparty"]["description"]
-    assert "never removed" in schema["update_transaction"]["properties"]["counterparty"]["description"]
 
 
 async def test_who_was_paid_is_asked_before_the_entry_is_recorded(engine, llm, conversa, store, ana, bruno):

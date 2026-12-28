@@ -1,0 +1,272 @@
+"""What an example is written with.
+
+    Example(
+        "where-is-missing",
+        "Who was paid is asked before anything is recorded.",
+        ana("paguei 45 no almoço, pix", asked(missing=["counterparty"], known={"amount": 45})),
+        ana("no Sabor Mineiro", recorded(expense(45, "Sabor Mineiro", "Restaurantes", "pix"))),
+        ledger=[expense(80, "Mercado Bom Cesto", "Mercado", "pix", date="2026-03-02")],
+    )
+
+Each message says who writes what, and then what should come of it. What is not said should not
+happen: an entry, a change, a question or a note that the example does not expect makes it fail.
+Unless `nothing()` is expected, nheww has to say something. How it says it is checked by the rules
+of tone (checks.py), the same for every example.
+
+In an expected value, a tuple means any of them, `has(...)` means a text with these words, and a
+field left out is not checked. Case and accents never count. The exceptions, checked even when left
+out: the date (the message's day), the person (the sender), the method ("unknown") and the
+installments (none).
+
+It is Wednesday, 18 March 2026, 14:30, unless `now` says otherwise. Every message comes a minute
+after the one before it, or `later` minutes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from nheww.models import AttachmentKind, User
+from tests import pdfs
+from tests.helpers import ANA, BRUNO
+
+NOW = "2026-03-18 14:30"
+
+
+@dataclass(frozen=True)
+class has:
+    """A text with all of these in it."""
+
+    words: tuple[str, ...]
+
+    def __init__(self, *words: str) -> None:
+        object.__setattr__(self, "words", words)
+
+    def __repr__(self) -> str:
+        return " + ".join(f"…{word}…" for word in self.words)
+
+
+# ---- entries: of the ledger before the conversa, or expected -------------------------------------
+
+
+@dataclass(frozen=True)
+class Entry:
+    kind: Any
+    amount: Any
+    counterparty: Any = None
+    category: Any = None
+    method: Any = "unknown"
+    date: Any = None  # "2026-03-17"; None is the day of the message (or of the example)
+    time: Any = None  # "20:00"
+    person: Any = None  # "Bruno"; None is the sender (in the ledger, Ana)
+    description: Any = None  # in the ledger, the name of the counterparty when left out
+    notes: Any = None
+    installments: Any = None
+    receipt: bool = False  # expected: it has the file of the message as its receipt
+    deleted: bool = False  # in the ledger: it was excluded
+
+
+def expense(amount: Any, counterparty: Any, category: Any = None, method: Any = "unknown", **more: Any) -> Entry:
+    return Entry("expense", amount, counterparty, category, method, **more)
+
+
+def income(amount: Any, counterparty: Any, category: Any = None, method: Any = "unknown", **more: Any) -> Entry:
+    return Entry("income", amount, counterparty, category, method, **more)
+
+
+def transfer(amount: Any, counterparty: Any, category: Any = None, method: Any = "unknown", **more: Any) -> Entry:
+    return Entry("transfer", amount, counterparty, category, method, **more)
+
+
+# ---- what is expected of a message ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Recorded:
+    entries: tuple[Entry, ...]
+
+
+@dataclass(frozen=True)
+class Changed:
+    entry: int
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Asked:
+    about: int | str | None
+    missing: Sequence[str]
+    known: dict[str, Any]
+    offers: Sequence[Any]
+    mentions: Sequence[Any]
+
+
+@dataclass(frozen=True)
+class Replied:
+    figures: Sequence[Any]
+    mentions: Sequence[Any]
+    without: Sequence[str]
+
+
+@dataclass(frozen=True)
+class Remembered:
+    words: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Renamed:
+    old: str
+    new: str
+
+
+@dataclass(frozen=True)
+class SentReceipt:
+    entry: int
+
+
+@dataclass(frozen=True)
+class Nothing:
+    pass
+
+
+@dataclass(frozen=True)
+class Either:
+    outcomes: tuple[tuple[Any, ...], ...]
+
+
+Expected = Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Nothing | Either
+
+
+def recorded(*entries: Entry) -> Recorded:
+    """These entries were recorded, and no other."""
+    return Recorded(entries)
+
+
+def changed(entry: int, **fields: Any) -> Changed:
+    """An entry that was there has these values now (fields of Entry, or `status`: "confirmed"
+    when it was brought back) and is otherwise as it was; its description may differ."""
+    return Changed(entry, fields)
+
+
+def asked(*, about: int | str | None = None, missing: Sequence[str] = (), known: dict[str, Any] | None = None, offers: Sequence[Any] = (), mentions: Sequence[Any] = ()) -> Asked:
+    """A question was asked: `about` entry 3, or "new" for the one this message recorded; or
+    about one not recorded yet, shown with what is `known` and without what is `missing`.
+    `offers` are answers it lets the person tap, `mentions` words in it."""
+    return Asked(about, missing, known or {}, offers, mentions)
+
+
+def replied(*, figures: Sequence[Any] = (), mentions: Sequence[Any] = (), without: Sequence[str] = ()) -> Replied:
+    """There was a reply, with these amounts and words in it, and `without` those."""
+    return Replied(figures, mentions, without)
+
+
+def remembered(*words: str) -> Remembered:
+    """A note was put in the memory, with these words in it."""
+    return Remembered(words)
+
+
+def renamed(old: str, new: str) -> Renamed:
+    """A category was renamed."""
+    return Renamed(old, new)
+
+
+def sent_receipt(entry: int) -> SentReceipt:
+    """The receipt of an entry was shown."""
+    return SentReceipt(entry)
+
+
+def nothing() -> Nothing:
+    """No reply, and nothing recorded, changed or asked."""
+    return Nothing()
+
+
+def either(*outcomes: Sequence[Expected]) -> Either:
+    """Any one of these outcomes, each a list of what is expected."""
+    return Either(tuple(tuple(outcome) for outcome in outcomes))
+
+
+# ---- messages ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class File:
+    kind: AttachmentKind
+    data: bytes
+
+    @property
+    def name(self) -> str:
+        return hashlib.sha256(self.data).hexdigest()[:16]
+
+
+def photo(reading: str) -> File:
+    """A photo, as the text the reading step makes of it (prompts.VISION_INSTRUCTIONS)."""
+    return File("image", reading.strip().encode())
+
+
+def audio(transcription: str) -> File:
+    """A voice note, as its transcription."""
+    return File("voice", transcription.encode())
+
+
+def pdf(*pages: Sequence[str]) -> File:
+    """A real PDF with these lines on these pages. More than 50 lines are read in parts."""
+    return File("pdf", pdfs.pdf(pages))
+
+
+@dataclass(frozen=True)
+class Message:
+    sender: User
+    text: str = ""
+    files: tuple[File, ...] = ()
+    expected: tuple[Expected, ...] = ()
+    later: int = 1
+    # A reply to: the item that shows entry 3, "last" (the last thing nheww said) or "before"
+    # (the example's old message).
+    reply_to: int | str | None = None
+    tap: bool = False
+
+
+@dataclass(frozen=True)
+class Person:
+    user: User
+
+    def __call__(self, *parts: str | File | Expected, **how: Any) -> Message:
+        """A message: its text and files, then what should come of it."""
+        return Message(
+            self.user,
+            " ".join(part for part in parts if isinstance(part, str)),
+            tuple(part for part in parts if isinstance(part, File)),
+            tuple(part for part in parts if not isinstance(part, str | File)),
+            **how,
+        )
+
+    def taps(self, option: str, *expected: Expected, **how: Any) -> Message:
+        """The answer to the open question: its option with this text, or, if there is none
+        such, the same words written."""
+        return Message(self.user, option, expected=expected, tap=True, **how)
+
+
+ana, bruno = Person(ANA), Person(BRUNO)
+
+
+@dataclass(frozen=True, init=False)
+class Example:
+    name: str
+    about: str  # what it shows, in a sentence
+    conversa: tuple[Message, ...]
+    ledger: Sequence[Entry] = field(default=())  # numbered from 1, in this order
+    memory: Sequence[str] = field(default=())
+    before: str | None = None  # an old message of Ana's, which nheww did not answer
+    now: str = NOW
+    # Why it is known not to hold yet, with the ticket that will see to it.
+    known: str | None = None
+
+    def __init__(self, name: str, about: str, *conversa: Message, **more: Any) -> None:
+        unknown = more.keys() - {"ledger", "memory", "before", "now", "known"}
+        if unknown:
+            raise TypeError(f"{name}: an example has no {', '.join(sorted(unknown))}")
+        for key, value in {"name": name, "about": about, "conversa": conversa, **more}.items():
+            object.__setattr__(self, key, value)

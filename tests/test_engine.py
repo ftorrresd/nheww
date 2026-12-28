@@ -489,11 +489,8 @@ async def test_asked_for_a_chart_nheww_answers_with_the_figures_in_text(engine, 
     assert llm.tool_results()[0] == {"ok": False, "error": "Unknown tool: send_chart."}
     assert [m["text"] for m in conversa.items[before:]] == ["Este mês, por categoria:\n<pre>Restaurantes  R$ 45,00</pre>"]
 
-    # And it is told beforehand: no tool speaks of charts, and the instructions say what to do.
+    # No tool speaks of charts.
     assert "chart" not in json.dumps(llm.tools).lower()
-    instructions = llm.requests[-1][0]["content"]
-    assert "You cannot send charts or images." in instructions
-    assert "answer with the figures in text" in instructions and "never promise an image" in instructions
 
 
 async def test_everyone_sees_every_entry_and_change_and_who_made_it(engine, llm, conversa, store, ana, bruno):
@@ -582,10 +579,6 @@ async def test_asked_to_exclude_nheww_says_it_cannot_yet_and_changes_nothing(eng
     assert [r["error"] for r in llm.tool_results()] == ["Unknown tool: delete_transaction.", "Unknown tool: merge_categories.", "Unknown tool: forget."]
     assert await store.get_transaction(1) == before and len(await store.list_notes()) == 1
     assert [i["text"] for i in conversa.items[written:]] == ["❌ Ainda não consigo excluir lançamentos, Ana."]
-    # The instructions have it say so, and no "sim" or key changes that.
-    instructions = llm.requests[-1][0]["content"]
-    assert "You cannot delete (exclude) an entry, merge two categories or forget a memory note" in instructions
-    assert "Ainda não consigo excluir lançamentos" in instructions
     llm.queue(say("Não há nada a confirmar, Ana."))
     await engine.handle(text(12, "sim"))
     assert await store.get_transaction(1) == before

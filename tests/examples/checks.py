@@ -1,0 +1,373 @@
+"""Whether what came of a message is what the example expects, and whether what nheww wrote keeps
+the rules of tone. Each finding is a line for whoever runs the examples."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from decimal import Decimal
+from typing import Any
+
+from nheww.engine import MSG_EMPTY, MSG_ERROR
+from nheww.text import METHOD_NAMES, normalize, parse_amount
+from tests.examples.casa import Seen
+from tests.examples.example import (
+    Asked,
+    Changed,
+    Either,
+    Entry,
+    Expected,
+    Nothing,
+    Recorded,
+    Remembered,
+    Renamed,
+    Replied,
+    SentReceipt,
+    has,
+)
+
+# What may not change in an entry without the example saying so.
+WATCHED = ("kind", "amount", "date", "counterparty", "category", "method", "person", "installments", "notes", "status")
+
+
+# ---- values --------------------------------------------------------------------------------------
+
+
+def matches(expected: Any, value: Any) -> bool:
+    if isinstance(expected, tuple):
+        return any(matches(one, value) for one in expected)
+    if isinstance(expected, has):
+        return all(normalize(word) in normalize(str(value or "")) for word in expected.words)
+    if expected is None or value is None:
+        return expected is value
+    if isinstance(expected, str):
+        return normalize(expected) == normalize(str(value))
+    return expected == value
+
+
+def figures_in(text: str) -> set[Decimal]:
+    """The numbers of a text, written the Brazilian way: "R$ 1.234,56" is 1234.56."""
+    found = re.findall(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?", text)
+    return {Decimal(number.replace(".", "").replace(",", ".")) for number in found}
+
+
+def _money(value: Any) -> str:
+    return f"{Decimal(str(value)):.2f}"
+
+
+def _wanted(fields: dict[str, Any]) -> dict[str, Any]:
+    """Amounts as the store gives them, "45.00"."""
+    out = dict(fields)
+    if "amount" in out:
+        amount = out["amount"]
+        out["amount"] = tuple(map(_money, amount)) if isinstance(amount, tuple) else _money(amount)
+    return out
+
+
+def _differences(wanted: dict[str, Any], entry: dict[str, Any]) -> list[str]:
+    return [
+        f"{name}: expected {_say(value)}, got {_say(entry.get(name))}"
+        for name, value in wanted.items()
+        if not matches(value, entry.get(name))
+    ]
+
+
+def _say(value: Any) -> str:
+    if isinstance(value, tuple):
+        return " or ".join(map(_say, value))
+    return "none" if value is None else str(value)
+
+
+# ---- the outcome ---------------------------------------------------------------------------------
+
+
+def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
+    """What is not as expected; empty when everything is."""
+    for one in expected:
+        if isinstance(one, Either):
+            rest = [other for other in expected if other is not one]
+            return min((judge([*rest, *outcome], seen) for outcome in one.outcomes), key=len)
+
+    def of(kind: type) -> list[Any]:
+        return [one for one in expected if isinstance(one, kind)]
+
+    for reply in seen.replies:
+        if reply.startswith((MSG_ERROR, MSG_EMPTY)):
+            return [f"nheww gave up: {reply}"]
+    found = _recorded([entry for one in of(Recorded) for entry in one.entries], seen)
+    found += _changed(of(Changed), of(Renamed), seen)
+    found += _asked(of(Asked), seen)
+    found += _others(of(Remembered), of(Renamed), of(SentReceipt), seen)
+    if of(Nothing):
+        said = [*seen.replies, *([seen.question["text"]] if seen.question else [])]
+        return found + [f"nothing should be said, but nheww wrote: {text}" for text in said]
+    if not seen.replies and (of(Replied) or not (seen.question or seen.receipts)):
+        found.append("there was no reply")
+    for one in of(Replied):
+        found += _replied(one, "\n".join(seen.replies))
+    return found
+
+
+def _recorded(wanted: list[Entry], seen: Seen) -> list[str]:
+    left = list(seen.new)
+    found = []
+    for entry in wanted:
+        fields = _fields(entry, seen)
+        if not left:
+            found.append(f"not recorded: {describe_entry(fields)}")
+            continue
+        nearest = min(left, key=lambda one: len(_differences(fields, one)))
+        left.remove(nearest)
+        found += [f"entry #{nearest['id']}, {line}" for line in _differences(fields, nearest)]
+        if entry.receipt and not nearest["receipt"]:
+            found.append(f"entry #{nearest['id']} does not have the file as its receipt")
+    return found + [f"recorded without being expected: {describe_entry(entry)}" for entry in left]
+
+
+def _fields(entry: Entry, seen: Seen) -> dict[str, Any]:
+    """What is checked of an expected entry (see example.py for what is not said)."""
+    fields = {
+        "kind": entry.kind, "amount": entry.amount, "counterparty": entry.counterparty,
+        "category": entry.category, "time": entry.time, "description": entry.description,
+        "notes": entry.notes,
+    }
+    fields = {name: value for name, value in fields.items() if value is not None}
+    return _wanted(fields) | {
+        "date": entry.date or seen.day,
+        "person": entry.person or seen.sender,
+        "method": entry.method,
+        "installments": entry.installments if entry.installments else (None, 1),
+    }
+
+
+def _changed(wanted: list[Changed], names: list[Renamed], seen: Seen) -> list[str]:
+    found = []
+    expected = {one.entry: _wanted(one.fields) for one in wanted}
+    follow = {one.old: one.new for one in names}  # a renamed category takes its entries along
+    for number, before in seen.before.items():
+        after = seen.after[number]
+        before = before | {"category": follow.get(before["category"], before["category"])}
+        fields = expected.get(number, {})
+        found += [f"entry #{number}, {line}" for line in _differences(fields, after)]
+        found += [
+            f"entry #{number} changed without being expected, {name}: "
+            f"{_say(before[name])} became {_say(after[name])}"
+            for name in WATCHED
+            if name not in fields and before[name] != after[name]
+        ]
+    return found
+
+
+def _asked(wanted: list[Asked], seen: Seen) -> list[str]:
+    question = seen.question
+    if not wanted:
+        return [f"asked without being expected: {question['text']}"] if question else []
+    if question is None:
+        return ["asked nothing"]
+    found = []
+    for one in wanted:
+        about = one.about
+        if about == "new":
+            about = seen.new[-1]["id"] if seen.new else None
+        if about is not None and question["about"] != about:
+            found.append(f"the question is about entry {_say(question['about'])}, not #{about}")
+        draft = question["draft"] or {}
+        if (one.known or one.missing) and not draft:
+            found.append("the question does not show what is known of the entry")
+        else:
+            shown = draft | ({"amount": _money(draft["amount"])} if draft.get("amount") else {})
+            found += [f"shown with the question, {line}" for line in _differences(_wanted(one.known), shown)]
+            found += [f"{name} is shown as known: {draft[name]}" for name in one.missing if draft.get(name)]
+        options = question["options"] or []
+        found += [
+            f"{_say(offer)} is not among the options: {' | '.join(options) or 'none'}"
+            for offer in one.offers
+            if not any(_mentioned(offer, option) for option in options)
+        ]
+        found += [f"the question does not mention {_say(word)}" for word in one.mentions if not _mentioned(word, question["text"])]
+    return found
+
+
+def _others(notes: list[Remembered], names: list[Renamed], receipts: list[SentReceipt], seen: Seen) -> list[str]:
+    found = []
+    left = list(seen.notes)
+    for one in notes:
+        kept = next((note for note in left if matches(has(*one.words), note)), None)
+        if kept is None:
+            found.append(f"not remembered: {_say(has(*one.words))}")
+        else:
+            left.remove(kept)
+    found += [f"remembered without being expected: {note}" for note in left]
+    before, after = seen.categories
+    found += [
+        f"category {one.old} was not renamed to {one.new}"
+        for one in names
+        if one.old in after or one.new not in after
+    ]
+    if gone := before - after - {one.old for one in names}:
+        found.append(f"categories renamed without being expected: {', '.join(sorted(gone))}")
+    for one in receipts:
+        file = seen.files.get(seen.after[one.entry]["receipt"]) if one.entry in seen.after else None
+        if file is None or file not in seen.receipts:
+            found.append(f"the receipt of #{one.entry} was not shown")
+    if seen.receipts and not receipts:
+        found.append("a receipt was shown without being expected")
+    return found
+
+
+def _mentioned(word: Any, text: str) -> bool:
+    words = word if isinstance(word, tuple) else (word,)
+    return any(normalize(one) in normalize(text) for one in words)
+
+
+def _replied(wanted: Replied, reply: str) -> list[str]:
+    there = figures_in(reply)
+    return [
+        *(f"the reply does not have {_money(one)}" for one in wanted.figures if Decimal(str(one)) not in there),
+        *(f"the reply does not mention {_say(one)}" for one in wanted.mentions if not _mentioned(one, reply)),
+        *(f"the reply mentions {one}" for one in wanted.without if _mentioned(one, reply)),
+    ]
+
+
+# ---- the rules of tone (prompts.py, "How you talk") -------------------------------------------------
+
+_MARKS = ("✅", "⚠", "❌")
+_EMOJI = re.compile("[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff\u2139\u231a-\u23ff]")
+# Two of these in one text: it is in English. None of them is a Portuguese word.
+_ENGLISH = re.compile(r"\b(the|and|you|your|was|were|is|this|that|with|for|from|have|please|entry|recorded|spent|expenses|month)\b", re.I)
+_INTERNAL = re.compile(
+    r"\b(credit_card|debit_card|bank_transfer|direct_debit|unknown|expense|income|counterparty|"
+    r"possible_duplicate|[a-z]+_(?:transactions?|ledger|question|receipt|category))\b"
+)
+_SLANG = re.compile(r"\b(pra|pro|tá|opa|valeu|fechou|beleza)\b", re.I)
+_FILLER = re.compile(r"^\W*(claro|com certeza|ótima pergunta|fico feliz|prezad[oa]|segue abaixo|conforme solicitado)\b", re.I | re.M)
+_AMOUNT = re.compile(r"R\$\s*(\d[\d.]*(?:,\d+)?)|(\d[\d.]*(?:,\d+)?)\s+rea(?:is|l)\b|(\d[\d.]*,\d\d)\b")
+
+
+def tone_of(text: str, *, question: bool = False) -> list[str]:
+    """The rules that hold for anything nheww writes, a reply or a question."""
+    found = []
+    if "!" in text:
+        found.append("an exclamation mark")
+    for line in text.splitlines():
+        for mark in _EMOJI.finditer(line):
+            if mark[0] not in _MARKS:
+                found.append(f"an emoji other than the three status marks: {mark[0]}")
+            elif line[: mark.start()].strip():
+                found.append(f"a status mark that does not begin its line: {mark[0]}")
+    english = {word.lower() for word in _ENGLISH.findall(text)}
+    if len(english) > 1 or _INTERNAL.search(text):
+        words = sorted(english) if len(english) > 1 else [_INTERNAL.search(text)[0]]
+        found.append(f"not Portuguese: {', '.join(words)}")
+    if slang := _SLANG.search(text) or _FILLER.search(text):
+        found.append(f"slang or filler: {slang[0].strip()}")
+    if "com sucesso" in text.lower():
+        found.append("the wording of a system: com sucesso")
+    if re.search(r"\*\*|^#+ |^\|.*\|$", text, re.M):
+        found.append("Markdown")
+    if not question and "?" in text:
+        found.append("a question in the reply, which only ask_question may ask")
+    return found
+
+
+def _repeats(reply: str, shown: Sequence[dict[str, Any]]) -> list[str]:
+    """What the reply says of the entries shown under it that their list already says."""
+    found = []
+    amounts = {parse_amount(entry["amount"]) for entry in shown}
+    for match in _AMOUNT.finditer(reply):
+        number = next(group for group in match.groups() if group).rstrip(".")
+        if figures_in(number) & amounts:
+            found.append(f"repeats the amount: {match[0]}")
+    first = reply.split("\n\n")[0]  # a remark, in the second paragraph, may name the category
+    for entry in shown:
+        year, month, day = str(entry["date"]).split("-")
+        if re.search(rf"\b{day}/{month}\b", reply):
+            found.append(f"repeats the date: {day}/{month}")
+        if re.search(rf"#\s?{entry['id']}\b|\blançamento (?:número )?{entry['id']}\b", reply, re.I):
+            found.append(f"repeats the number: {entry['id']}")
+        if entry["category"] and re.search(rf"\b(?:em|na categoria|categoria)\s+{re.escape(entry['category'])}\b", first, re.I):
+            found.append(f"repeats the category: {entry['category']}")
+        method = METHOD_NAMES.get(entry["method"])
+        # "Anotei o Pix para a Ronalda" names what it was; "no Pix" says how it was paid.
+        if method and re.search(rf"\b(?:no|na|em|por|via|com|pelo)\s+(?:cartão de\s+)?{method}\b", reply, re.I):
+            found.append(f"repeats the payment method: {method}")
+    return list(dict.fromkeys(found))
+
+
+def tone(seen: Seen) -> list[str]:
+    """The rules of tone, on everything nheww wrote in answer to one message."""
+    reply = "\n\n".join(seen.replies)
+    found = tone_of(reply)
+    if seen.question:
+        found += tone_of("\n".join([seen.question["text"], *(seen.question["options"] or [])]), question=True)
+    if reply:
+        saved = seen.before != seen.after or seen.notes or seen.categories[0] != seen.categories[1]
+        if saved and "✅" not in reply:
+            found.append("something was saved, and no line of the reply begins with ✅")
+        if not saved and not seen.receipts and "✅" in reply:
+            found.append("✅ although nothing was saved")
+        found += _repeats(reply, seen.shown)
+    return [f"tone: {line}" for line in dict.fromkeys(found)]
+
+
+# ---- in words ------------------------------------------------------------------------------------
+
+
+def describe_entry(entry: dict[str, Any]) -> str:
+    names = ("kind", "amount", "counterparty", "category", "method", "date", "time", "person", "installments", "description", "notes")
+    parts = [_say(entry[name]) for name in names if entry.get(name) not in (None, (None, 1))]
+    return (f"#{entry['id']} " if entry.get("id") else "") + " · ".join(parts)
+
+
+def describe_expected(expected: Sequence[Expected], seen: Seen) -> list[str]:
+    out = []
+    for one in expected:
+        match one:
+            case Recorded(entries):
+                out += [f"recorded: {describe_entry(_fields(entry, seen))}" for entry in entries]
+            case Changed(number, fields):
+                out.append(f"entry #{number} changed: " + ", ".join(f"{name} {_say(value)}" for name, value in fields.items()))
+            case Asked():
+                details = [
+                    f"about {one.about}" if one.about else "",
+                    f"missing {', '.join(one.missing)}" if one.missing else "",
+                    "known " + ", ".join(f"{k} {_say(v)}" for k, v in one.known.items()) if one.known else "",
+                    f"offering {', '.join(map(_say, one.offers))}" if one.offers else "",
+                    f"mentioning {', '.join(map(_say, one.mentions))}" if one.mentions else "",
+                ]
+                out.append(": ".join(filter(None, ["a question", "; ".join(filter(None, details))])))
+            case Replied():
+                details = [
+                    f"with {', '.join(map(_money, one.figures))}" if one.figures else "",
+                    f"mentioning {', '.join(map(_say, one.mentions))}" if one.mentions else "",
+                    f"without {', '.join(one.without)}" if one.without else "",
+                ]
+                out.append(" ".join(filter(None, ["a reply", *details])))
+            case Remembered(words):
+                out.append(f"remembered: {_say(has(*words))}")
+            case Renamed(old, new):
+                out.append(f"category {old} renamed to {new}")
+            case SentReceipt(number):
+                out.append(f"the receipt of #{number} shown")
+            case Nothing():
+                out.append("nothing at all")
+            case Either(outcomes):
+                out.append("either " + ", or ".join("; ".join(describe_expected(o, seen)) for o in outcomes))
+    return out
+
+
+def describe_seen(seen: Seen) -> list[str]:
+    out = [f"recorded: {describe_entry(entry)}" for entry in seen.new]
+    for number, before in seen.before.items():
+        after = seen.after[number]
+        if lines := [f"{name} {_say(before[name])} -> {_say(after[name])}" for name in (*WATCHED, "description", "time") if before[name] != after[name]]:
+            out.append(f"entry #{number} changed: {', '.join(lines)}")
+    out += [f"remembered: {note}" for note in seen.notes]
+    if seen.receipts:
+        out.append("a receipt was shown")
+    if question := seen.question:
+        about = f" (about #{question['about']})" if question["about"] else ""
+        options = f" [{' | '.join(question['options'])}]" if question["options"] else ""
+        known = {name: value for name, value in (question["draft"] or {}).items() if value and name != "currency"}
+        out.append(f"asked{about}: {question['text']}{options}" + (f" {known}" if known else ""))
+    return out or ["nothing was recorded, changed or asked"]

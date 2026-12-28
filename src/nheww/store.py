@@ -314,7 +314,7 @@ class Store:
         entry has one. `document_lines` are the lines of the document `attachment_id` it was
         made from: they are marked as recorded in the same transaction."""
         occurred_at = self._local(f["occurred_at"])
-        input_at = self._local(f.get("input_at") or datetime.now(self.tz))
+        input_at = self._local(f.get("input_at") or self.db.clock())
         with self.db.transaction():
             counterparty_id, counterparty = self._counterparty(f.get("counterparty"))
             if counterparty_id is None:
@@ -566,7 +566,8 @@ class Store:
                         attachment.file,
                     )
             inbox_id = self.db.value(
-                "INSERT INTO inbox (user_id, message_id, payload) VALUES (?1, ?2, ?3) RETURNING id",
+                "INSERT INTO inbox (user_id, message_id, payload, received_at)"
+                " VALUES (?1, ?2, ?3, now()) RETURNING id",
                 ev.user_id,
                 message_id,
                 ev.payload(),
@@ -652,7 +653,9 @@ class Store:
     # --- threads ---------------------------------------------------------------------------------
 
     async def create_thread(self, user_id: int) -> int:
-        return self.db.value("INSERT INTO threads (user_id) VALUES (?1) RETURNING id", user_id)
+        return self.db.value(
+            "INSERT INTO threads (user_id, created_at) VALUES (?1, now()) RETURNING id", user_id
+        )
 
     # A thread a message can continue: nheww asked something in it and the waiting time was not
     # over at `at` (when the message arrived, however long it then sat in the queue).
@@ -791,7 +794,8 @@ class Store:
 
     def _add_message(self, **columns: Any) -> int:
         number = self._next_number()
-        columns = {"id": number, "changed": number, "turn": number, **columns}
+        at = self.db.clock()
+        columns = {"id": number, "changed": number, "turn": number, "created_at": at, **columns}
         places = ", ".join(f"?{i}" for i in range(1, len(columns) + 1))
         self.db.run(
             f"INSERT INTO messages ({', '.join(columns)}) VALUES ({places})", *columns.values()
@@ -1262,8 +1266,8 @@ class Store:
         error: str | None,
     ) -> None:
         self.db.run(
-            "INSERT INTO runs (thread_id, steps, tool_calls, prompt_tokens, completion_tokens, error)"
-            " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO runs (thread_id, steps, tool_calls, prompt_tokens, completion_tokens, error,"
+            " started_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, now())",
             thread_id,
             steps,
             tool_calls,

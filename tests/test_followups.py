@@ -18,7 +18,7 @@ import datetime as dt
 from decimal import Decimal
 
 from nheww.models import Inbound
-from nheww.prompts import EARLIER_HEADING, EARLIER_NOTE, SYSTEM_PROMPT
+from nheww.prompts import EARLIER_HEADING, EARLIER_NOTE
 from tests.helpers import ANA, BRUNO, ago, say, use
 
 LUNCH = {
@@ -233,16 +233,6 @@ async def test_a_counterparty_named_in_the_earlier_question_is_listed_for_the_fo
     llm.queue(say("Em 2025, nada."))
     await engine.handle(text(11, "e no ano passado?"))
     assert "- Cinépolis | 1 | expense in Lazer (1)" in llm.last_context
-
-
-def test_the_model_is_told_what_the_background_is_for():
-    assert 'under "Earlier conversations", as background' in SYSTEM_PROMPT
-    assert "is a follow-up: answer it about the same thing as the earlier question" in SYSTEM_PROMPT
-    assert "Never answer the earlier conversation again" in SYSTEM_PROMPT
-    assert "is about the entry of the earlier conversation it follows" in SYSTEM_PROMPT
-    assert "When the new message is that late answer, carry on from there" in SYSTEM_PROMPT
-    assert "may have nothing to do with them" in EARLIER_NOTE and "Do not answer them again" in EARLIER_NOTE
-    assert "counts from when each began, not from now" in EARLIER_NOTE
 
 
 async def test_a_reply_brings_what_another_person_had_been_told(engine, llm, conversa, ana, bruno):

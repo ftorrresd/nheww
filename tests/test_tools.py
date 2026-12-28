@@ -5,7 +5,6 @@ from decimal import Decimal
 import pytest
 
 from nheww.models import Attachment, Inbound, OutQuestion
-from nheww.prompts import SYSTEM_PROMPT, VISION_INSTRUCTIONS
 from nheww.tools import RunState, Toolbox
 
 
@@ -30,8 +29,6 @@ def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     record = tools["record_transaction"]["parameters"]
     # The four things an entry cannot exist without, and what it is called.
     assert record["required"] == ["kind", "amount", "description", "counterparty", "category"]
-    assert "ask the person first" in record["properties"]["counterparty"]["description"]
-    assert "ask the person first" in record["properties"]["category"]["description"]
     assert "counterparty" not in tools["update_transaction"]["parameters"]["required"]
     assert record["additionalProperties"] is False
     assert record["properties"]["amount"]["type"] == "number"
@@ -48,21 +45,13 @@ def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     assert "$ref" not in dumped and "anyOf" not in dumped and '"title":' not in dumped.replace('"title": {', "")
 
 
-def test_the_model_is_instructed_in_english_and_answers_in_portuguese(toolbox):
+def test_the_tools_are_described_in_english(toolbox):
     # Tool descriptions are English; an accented character would mean Portuguese crept back in.
     assert json.dumps(toolbox.schemas, ensure_ascii=False).isascii()
     assert all(t["function"]["description"] for t in toolbox.schemas)
-    # The standing instructions are English and say which language people read.
-    assert SYSTEM_PROMPT.startswith("You are nheww")
-    assert "Everything they read is written in natural Brazilian Portuguese" in SYSTEM_PROMPT
-    # The receipt reader is told to copy the receipt, not to translate it.
-    assert "do not translate them" in VISION_INSTRUCTIONS
 
 
-def test_the_model_is_told_what_it_cannot_do(toolbox):
-    assert "# What you cannot do yet" in SYSTEM_PROMPT
-    assert "You cannot delete (exclude) an entry, merge two categories or forget a memory note" in SYSTEM_PROMPT
-    # What it reads about its tools promises none of that either.
+def test_the_tools_offered_destroy_nothing(toolbox):
     names = {t["function"]["name"] for t in toolbox.schemas}
     assert "restore_transaction" in names and not names & {"delete_transaction", "merge_categories", "forget"}
 
@@ -255,13 +244,8 @@ async def test_a_question_is_the_whole_message_only_when_nothing_else_was_done(t
     # After an entry, the run goes on: the model still has the confirmation to write.
     assert not toolbox.only_asked
     await call(toolbox, "record_transaction", **BASE)
-    asked = await call(toolbox, "ask_question", question="Pix ou cartão?", options=["Pix", "Cartão"], transaction_id=1)
+    await call(toolbox, "ask_question", question="Pix ou cartão?", options=["Pix", "Cartão"], transaction_id=1)
     assert not toolbox.only_asked
-    assert "the reply confirms what you recorded or changed" in asked["status"]
-    assert "Record nothing about what you asked until the answer arrives" in asked["status"]
-    # The model is told beforehand what a question on its own does.
-    ask = next(t["function"] for t in toolbox.schemas if t["function"]["name"] == "ask_question")
-    assert "calling it ends the turn at once and the question is the only message the person gets" in ask["description"]
     # The question came after the entry and is about it: more can be recorded in the same run.
     assert (await call(toolbox, "record_transaction", **BASE | {"amount": 7}))["ok"] is True
 
