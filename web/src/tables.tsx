@@ -23,7 +23,8 @@ type Part = { text: string } | { block: string } | { table: Table };
 const FIGURE = String.raw`[+\-−]?(?:R\$|US\$|€)\s?[+\-−]?\d[\d.]*(?:,\d+)?|[+\-−]?\d[\d.]*,\d+|[+\-−]?\d[\d.,]*\s?%`;
 // What is one only where a wide gap comes before it: "12", "3x", or a dash for nothing.
 const LOOSE = String.raw`[+\-−]?\d[\d.]*x?|[-−–—]`;
-const LAST = new RegExp(String.raw`^(?:(.*?)\s+)?((?:${FIGURE})|\((?:${FIGURE})\))$`);
+// "R$ 300,00 de R$ 500,00", as of a cota, is one: what was used means nothing apart from its limit.
+const LAST = new RegExp(String.raw`^(?:(.*?)\s+)?((?:(?:${FIGURE})\s+de\s+)?(?:${FIGURE})|\((?:${FIGURE})\))$`);
 const LAST_LOOSE = new RegExp(String.raw`^(.*?)(?:\s{2,}|\t)(${LOOSE})$`);
 const RULE = /^[\s\-−–—=_.·+|]{3,}$/;
 const GAP = /\s{2,}|\t/;
@@ -164,6 +165,18 @@ export function Words({ item }: { item: Pick<Item, "text" | "blocks" | "author">
 const widthOf = (figure: string) =>
   [...figure].reduce((sum, one) => sum + (/[.,\s]/.test(one) ? 4.7 : one === "%" ? 15 : 10.6), 2);
 
+/** "R$ 300,00 de R$ 500,00" may break after its "de", where a narrow phone has no room for it, and
+ * nowhere else. */
+function inTwo(value: string): ComponentChildren {
+  const [, used, limit] = /^(\S.*\sde)\s+(.+)$/.exec(value) ?? [];
+  if (!used) return value;
+  return (
+    <span class="of">
+      <span>{used}</span> <span>{limit}</span>
+    </span>
+  );
+}
+
 const GAP_BETWEEN = 12; // pixels, as in the style sheet
 const NAME = 110; // pixels a long name should have beside the figures
 
@@ -188,7 +201,7 @@ function Figures({ table: { head, rows, columns } }: { table: Table }) {
       const Cell = role === "cell" ? "td" : "th";
       return (
         <Cell key={n} role={role} style={{ "--width": `${longest[n]}px` }}>
-          {value}
+          {inTwo(value)}
         </Cell>
       );
     });

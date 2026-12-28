@@ -385,6 +385,8 @@ spaces come before them, and shows a real table: a screen reader reads each name
   text, never markup.
 - Names wrap and figures do not. Where a row has no room for both, the figures go under the name, still
   in columns. The width is estimated from the characters, so that nothing is measured on the page.
+- "R$ 300,00 de R$ 500,00", what was used of a cota, is one figure. It breaks after its "de", and only on a phone
+  too narrow for it.
 - Copying gives the text as nheww wrote it. A quote, a reminder and what a screen reader says of a new
   message have it on one line, with the rows set apart ("Mercado R$ 45,00; Casa R$ 20,00").
 

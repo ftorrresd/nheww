@@ -1006,17 +1006,20 @@ section button.main {
   .on-narrow {
     --row: flex;
     --before: 0;
+    --breaks: normal;
   }
 }
 @media (max-width: 759px) {
   .on-phones {
     --row: flex;
     --before: 0;
+    --breaks: normal;
   }
 }
 .always {
   --row: flex;
   --before: 0;
+  --breaks: normal;
 }
 .figures tr {
   display: var(--row, table-row);
@@ -1025,7 +1028,7 @@ section button.main {
   column-gap: 12px;
 }
 .figures tr > * {
-  min-width: var(--width);
+  min-width: min(var(--width), 100%);
   padding: 3px 0 3px var(--before, 12px);
   font-weight: 400;
   text-align: right;
@@ -1034,6 +1037,12 @@ section button.main {
 }
 .figures td {
   font-weight: 600;
+}
+.figures .of {
+  white-space: var(--breaks, nowrap);
+}
+.figures .of > span {
+  white-space: nowrap;
 }
 .figures tr > :first-child {
   flex: 1 0 100%;

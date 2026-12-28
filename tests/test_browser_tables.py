@@ -117,6 +117,22 @@ async def test_without_a_block_wide_gaps_are_a_table_too(casa, new_page):
     assert await page.locator(".bubble .text").last.inner_text() == "pão    3,00\nleite  12,00"
 
 
+async def test_what_was_used_of_a_cota_is_one_figure(casa, new_page):
+    await says(casa, "<pre>Mercado   R$ 300,00 de R$ 500,00   60%\nRestaurantes e bares R$ 1.250,00 de R$ 1.000,00 125%\nTotal  R$ 1.550,00</pre>")
+    page = await new_page(**PHONE)
+    await enter(page)
+    assert await cells(page) == [
+        ["Mercado", "R$ 300,00 de R$ 500,00", "60%"],
+        ["Restaurantes e bares", "R$ 1.250,00 de R$ 1.000,00", "125%"], ["Total", "R$ 1.550,00", ""],
+    ]  # fmt: skip
+    for width in (320, 390):
+        await page.set_viewport_size({"width": width, "height": 700})
+        if SHOTS:
+            await page.screenshot(path=f"{SHOTS}/tables-cotas-{width}.png")
+        out = "() => [...document.querySelectorAll('.messages, .bubble, .bubble td')].filter(e => e.scrollWidth > e.clientWidth + 1).length"
+        assert await page.evaluate(out) == 0
+
+
 async def test_a_block_that_is_no_table_and_markup_are_shown_as_text(casa, new_page):
     await says(casa, "O texto da nota:\n<pre>CNPJ 00.000\n  Rua   das Flores, sem número &lt;img src=x&gt;</pre>")
     await says(casa, '<pre><img src=x onerror="alert(1)">  R$ 1,00\n<b>Casa</b>  R$ 2,00</pre>')
