@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Locator, Page, async_playwright, expect
 
+from nheww.conversa import StoredConversa
 from nheww.models import Inbound
 from nheww.web.app import STATIC
 from nheww.web.wire import DevMode
@@ -295,7 +296,7 @@ async def stored(page: Page) -> None:
 
 async def said(casa, person: int, *texts: str) -> None:
     for text in texts:
-        await casa.store.write(Inbound(person, text=text))
+        await casa.store.receive(Inbound(person, text=text))
 
 
 def many(first: int, last: int) -> list[str]:
@@ -386,6 +387,7 @@ async def test_a_restored_copy_of_the_database_is_opened_again(casa, new_page):
     await expect(bubbles(page)).to_have_count(3)
     await casa.stop()
     await casa.start()
+    casa.db.run("DELETE FROM inbox")
     casa.db.run("DELETE FROM messages WHERE id > 1")
     await expect(bubbles(page)).to_have_text(["mensagem 1"])
 
@@ -848,7 +850,7 @@ async def test_a_quote_is_short_and_never_cuts_an_emoji(casa, bruno, new_page):
 
 async def test_a_quote_shows_the_original_as_it_is_now(casa, bruno, new_page):
     await said(casa, 2, "antes", *many(1, 60))
-    await casa.store.write(Inbound(2, text="resposta", reply_to=1))
+    await casa.store.receive(Inbound(2, text="resposta", reply_to=1))
     page = await new_page()
     await enter(page)
     await expect(bubble(page, "antes")).to_have_count(0)  # on a page that is not loaded
@@ -864,7 +866,7 @@ async def test_a_reply_that_was_not_sent_keeps_its_quote_through_a_reload(casa, 
     await said(casa, 2, "bem antes", *many(1, 200))
     page = await new_page()
     await enter(page)
-    await casa.store.write(Inbound(2, text="veja", reply_to=1))
+    await casa.store.receive(Inbound(2, text="veja", reply_to=1))
     await quote(page, "veja").click()
     await page.get_by_role("button", name="Responder a Bruno: bem antes").focus()
     await page.keyboard.press("Enter")
@@ -901,7 +903,7 @@ async def test_a_reply_that_is_not_accepted_comes_back_with_its_quote(casa, brun
 
 async def test_a_quote_goes_to_the_original_and_marks_it(casa, bruno, new_page):
     await said(casa, 2, *many(1, 40))
-    await casa.store.write(Inbound(2, text="resposta", reply_to=5))
+    await casa.store.receive(Inbound(2, text="resposta", reply_to=5))
     page = await new_page()
     await enter(page)
     await quote(page, "resposta").click()
@@ -916,7 +918,7 @@ async def test_an_original_thousands_of_messages_back(casa, bruno, new_page):
     with casa.db.transaction():
         for text in many(1, 3000):
             casa.store._write(Inbound(2, text=text))
-    await casa.store.write(Inbound(2, text="resposta", reply_to=500))
+    await casa.store.receive(Inbound(2, text="resposta", reply_to=500))
     page = await new_page()
     asked = []
     page.on("request", lambda request: "/api/conversa/" in request.url and "live" not in request.url and asked.append(request.url))
@@ -961,7 +963,7 @@ async def test_an_original_thousands_of_messages_back(casa, bruno, new_page):
 
 async def test_the_old_messages_and_the_newest_become_one_again(casa, bruno, new_page):
     await said(casa, 2, *many(1, 260))
-    await casa.store.write(Inbound(2, text="resposta", reply_to=60))
+    await casa.store.receive(Inbound(2, text="resposta", reply_to=60))
     page = await new_page()
     await enter(page)
     await quote(page, "resposta").click()
@@ -979,7 +981,7 @@ async def test_the_old_messages_and_the_newest_become_one_again(casa, bruno, new
 
 async def test_an_original_that_cannot_be_loaded_says_why(casa, bruno, new_page):
     await said(casa, 2, *many(1, 200))
-    await casa.store.write(Inbound(2, text="resposta", reply_to=5))
+    await casa.store.receive(Inbound(2, text="resposta", reply_to=5))
     page = await new_page()
     await enter(page)
     await page.route("**/api/conversa/around*", lambda route: route.abort())
@@ -1029,6 +1031,104 @@ async def test_the_keyboard_covers_neither_the_text_bar_nor_the_last_message(cas
     await expect(page.locator(".conversa")).to_have_css("height", "844px")
 
 
+# --- lançamentos, and nheww at work ---------------------------------------------------------------
+
+
+async def recorded(casa, person: int = 1, done: str = "registrado", **fields) -> int:
+    """A lançamento that nheww shows in the conversa. -> its number."""
+    of = {"kind": "expense", "amount": 45, "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "installments": None} | fields
+    category, _, _ = await casa.store.resolve_category(of.pop("category"), None)
+    entry = await casa.store.insert_transaction(
+        **of, currency="BRL", occurred_at=casa.now, input_at=casa.now, description="Almoço", user_id=person,
+        category_id=category, notes=None, created_by=person,
+    )
+    await StoredConversa(casa.store).show_entry(entry["id"], done, person=person)
+    return entry["id"]
+
+
+def line(page: Page, name: str) -> Locator:
+    return page.locator(".entry").filter(has_text=name)
+
+
+async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro, pix")
+    number = await recorded(casa)
+    button = line(page, "Sabor Mineiro").get_by_role("button", name="Registrado Sabor Mineiro Restaurantes, Pix R$ 45,00")
+    await expect(button).to_have_attribute("aria-expanded", "false")
+    await expect(page.locator("dl")).to_have_count(0)
+    await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Sabor Mineiro, R$ 45,00, Restaurantes")
+    await button.click()
+    await expect(page.locator("dl div")).to_have_text([
+        "Data1 de dezembro de 2026", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}",
+    ])
+    # It follows the entry, and stays open.
+    await casa.store.update_transaction(number, {"amount": 54, "method": "credit_card", "installments": 3})
+    await expect(line(page, "Sabor Mineiro").locator(".amount")).to_contain_text("54,00")
+    await expect(page.locator("dl")).to_contain_text("Crédito em 3x")
+    await casa.store.set_transaction_status(number, "void")
+    await expect(page.get_by_role("img", name="Excluído")).to_be_visible()
+    await line(page, "Sabor Mineiro").get_by_role("button", expanded=True).click()
+    await expect(page.locator("dl")).to_have_count(0)
+
+
+async def test_a_lancamento_is_replied_to_by_sliding_it_and_quoted(casa, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    await recorded(casa)
+    paper = line(page, "Sabor Mineiro").locator(".line")
+    await expect(paper).to_be_visible()
+    await Finger(page).slide(paper, 70, x=100)
+    await expect(replying(page)).to_contain_text("Sabor Mineiro")
+    await expect(replying(page)).to_contain_text("R$ 45,00, Restaurantes")
+    await expect(page.locator("dl")).to_have_count(0)  # letting go did not open it
+    await field(page).fill("que caro")
+    await page.get_by_role("button", name="Enviar").click()
+    await expect(quote(page, "que caro")).to_contain_text("R$ 45,00, Restaurantes")
+
+
+async def test_nheww_at_work_is_seen_at_the_top_and_ends_with_it(casa, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    status = page.locator("header").get_by_role("status")
+    await expect(status).to_have_text("Ana")
+    casa.store.news.working(1, True)
+    await expect(status).to_have_text("nheww está digitando…")
+    casa.store.news.working(1, False)
+    await expect(status).to_have_text("Ana")
+    # When the program stops, nothing of it is left.
+    casa.store.news.working(1, True)
+    await expect(status).to_have_text("nheww está digitando…")
+    await casa.stop()
+    await expect(status).to_have_text(re.compile("Conectando…|Sem conexão"))
+    await casa.start()
+    await expect(status).to_have_text("Ana", timeout=10_000)
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_lancamentos_are_accessible(casa, bruno, new_page, screen, scheme):
+    await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro, pix")
+    await recorded(casa)
+    await StoredConversa(casa.store).say("✅ Registrei o almoço, Ana.")
+    await said(casa, 2, "caiu o salário", "🍕")
+    await recorded(casa, 2, kind="income", amount=5200, counterparty="Horizonte Azul", category="Salário", method="ted")
+    await recorded(casa, 2, kind="transfer", amount="1890.35", counterparty="Fatura do cartão Lua Azul com um nome comprido", category="Cartão", method="direct_debit")
+    gone = await recorded(casa, counterparty="Café Aurora", amount=8, category="Lanches", done="alterado")
+    await casa.store.set_transaction_status(gone, "void")
+    page = await new_page(**screen, color_scheme=scheme)
+    await enter(page)
+    await line(page, "Sabor Mineiro").get_by_role("button", expanded=False).click()
+    casa.store.news.working(1, True)
+    await expect(page.get_by_text("nheww está digitando…")).to_be_visible()
+    await page.evaluate(AXE.read_text(encoding="utf-8"))
+    found = await page.evaluate("axe.run()")
+    assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == []
+    await page.set_viewport_size({"width": 320, "height": 568})
+    assert await page.evaluate("Math.max(document.documentElement.scrollWidth, document.querySelector('.messages').scrollWidth)") == 320
+
+
 # --- how it looks ---------------------------------------------------------------------------------
 
 
@@ -1040,7 +1140,7 @@ async def test_the_conversa_is_accessible(casa, bruno, new_page, screen, scheme)
     await said(casa, 2, "busco sim, 17h 👍🏽", "olha isto:\nhttps://example.com/um/endereco/que/nao/acaba/mais/de/tao/comprido/que/ficou")
     casa.now = datetime.fromisoformat("2026-12-01T15:00:00Z")
     await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro 🍲")
-    await casa.store.write(Inbound(2, text="que delícia, também quero ir lá um dia desses", reply_to=4))
+    await casa.store.receive(Inbound(2, text="que delícia, também quero ir lá um dia desses", reply_to=4))
     page = await new_page(**screen, color_scheme=scheme)
     await enter(page)
     await quote(page, "que delícia, também quero ir lá um dia desses").click()

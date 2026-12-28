@@ -24,12 +24,26 @@ export interface Devices {
   devices: Array<DeviceInfo>;
 }
 
+export interface Entry {
+  number: number;
+  kind: "expense" | "income" | "transfer";
+  amount: string;
+  counterparty: string;
+  category: string | null;
+  method: string | null;
+  date: string;
+  person: string | null;
+  excluded: boolean;
+  done: "registrado" | "alterado" | "restaurado";
+}
+
 export interface Item {
   id: number;
   changed: number;
   author: Person | null;
   key: string | null;
   text: string;
+  entry: Entry | null;
   quote: number | null;
   sent_at: string;
 }
@@ -60,6 +74,7 @@ export interface News {
   items: Array<Item>;
   quoted: Array<Item>;
   at: number;
+  working: boolean;
 }
 
 export interface Opening {

@@ -100,6 +100,7 @@ LUNCH = {
 
 
 async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, ana, deepseek, tmp_path):
+    deepseek.say('{"kind": "money"}')
     deepseek.tool_call("record_transaction", LUNCH)
     deepseek.say("✅ Registrei o almoço, Ana.")
     # The settings file of an earlier version still has settings that are gone: they are not
@@ -107,7 +108,7 @@ async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, an
     (tmp_path / ".env").write_text(
         "NHEWW_ACCESS_KEY=antiga-9f3\nNHEWW_DAILY_SUMMARY=true\nNHEWW_WEEKLY_SUMMARY=às segundas\n", encoding="utf-8",
     )
-    # There is no way in yet: the message was queued before the program started.
+    # The message was queued when the program stopped the last time.
     await store.receive(Inbound(ana.id, key="10", text="paguei 45 no almoço, pix"))
     env = environment(deepseek, db.path, NHEWW_DAILY_SUMMARY="às 10h", TMPDIR=str(tmp_path))
     process = await asyncio.create_subprocess_exec(
@@ -128,19 +129,20 @@ async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, an
     log = stderr.decode()
 
     assert process.returncode == 0, log
-    # The message, the answer and the entry, settled at once, with nothing about the subject.
+    # The message, the answer and the entry, settled at once.
     said, answer, entry = await store.conversa()
-    assert (said["text"], answer["text"], answer["standing"]) == ("paguei 45 no almoço, pix", "✅ Registrei o almoço, Ana.", None)
+    assert (said["text"], answer["text"]) == ("paguei 45 no almoço, pix", "✅ Registrei o almoço, Ana.")
     assert (entry["kind"], entry["done"], entry["entry"]["amount"]) == ("entry", "registrado", "45.00")
     assert await store.queued_count() == 0
     [tx] = await store.find_transactions()
     assert (tx["amount"], tx["method"], tx["person"], tx["category"]) == ("45.00", "pix", "Ana", "Restaurantes")
 
-    # What actually went to "DeepSeek": the key, thinking settings, the tools, and on the second
-    # request the first answer's reasoning sent back together with the tool result.
-    first, second = deepseek.requests
+    # What actually went to "DeepSeek": the first step, short and without thinking; then the run,
+    # with the key, thinking settings, the tools, and on its second request the first answer's reasoning sent back together with the tool result.
+    step, first, second = deepseek.requests
+    assert step["thinking"] == {"type": "disabled"} and "tools" not in step
     assert first["authorization"] == "Bearer sk-smoke" and first["model"] == "deepseek-flash"
-    assert first["thinking"] == {"type": "enabled"} and len(first["tools"]) == 9
+    assert first["thinking"] == {"type": "enabled"} and len(first["tools"]) == 10
     assert "paguei 45 no almoço, pix" in first["messages"][1]["content"]
     assert second["messages"][2]["reasoning_content"] == "hmm"
     assert json.loads(second["messages"][3]["content"])["transaction"]["id"] == 1
@@ -152,7 +154,7 @@ async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, an
 
 
 async def test_the_process_runs_with_nothing_to_do_gives_up_old_questions_and_stops(db, store, ana, deepseek, tmp_path):
-    """With no way in yet, it still starts, runs the scheduler and stops when told to."""
+    """It starts, runs the scheduler and stops when told to."""
     thread = await store.create_thread(ana.id)
     asked = await StoredConversa(store).ask("Pix ou cartão?", [], person=ana.id, thread_id=thread)
     await store.wait_on_thread(thread, datetime.now(UTC) - timedelta(minutes=1))

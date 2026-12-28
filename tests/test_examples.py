@@ -43,6 +43,7 @@ KEY = "sk-invented-key-1234"
 LUNCH = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix"}
 RECORD = use(("record_transaction", LUNCH))
 PAID = "paguei 45 no almoço no Sabor Mineiro, pix"
+CALLED = f"@nheww {PAID}"
 AT_LUNCH = expense(45, "Sabor Mineiro", "Restaurantes", "pix")
 
 
@@ -79,7 +80,7 @@ async def problems(settings, *conversa, turns, **given) -> list[str]:
 
 
 async def test_an_example_holds_when_what_was_expected_and_nothing_else_happened(settings):
-    good = say("✅ Registrei o almoço, Ana.")
+    good = say("Criei a categoria Restaurantes para o almoço.")
     assert await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, good]) == []
 
     # Each thing that is not as expected is named, with both values.
@@ -113,14 +114,14 @@ async def test_a_change_to_an_entry_is_expected_field_by_field(settings):
 async def test_a_question_is_expected_with_what_it_is_about(settings):
     ask = use(("ask_question", {"question": "Onde foi o almoço, Ana?", "entry": {"kind": "expense", "amount": 45, "method": "pix"}}))
     where = asked(missing=["counterparty"], known={"amount": 45, "method": "pix"})
-    done = [RECORD, say("✅ Registrei o almoço.")]
+    done = [RECORD, say("-")]
     asks = ana("paguei 45 no almoço, pix", where)
     llm = FakeLLM()
-    llm.route('{"thread": 1}')
+    llm.route('{"kind": "answer", "thread": 1}')
     one = await attempt(settings, Example("two", "Two messages.", asks, ana.taps("no Sabor Mineiro", recorded(AT_LUNCH))), ask, *done, llm=llm)
     assert one["held"], one["problems"]
 
-    [silent] = await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, use(("ask_question", {"question": "Foi no crédito?", "transaction_id": 1})), say("✅ Registrei o almoço.")])
+    [silent] = await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, use(("ask_question", {"question": "Foi no crédito?", "transaction_id": 1})), say("-")])
     assert "asked" in silent and "Foi no crédito?" in silent
     [no_question] = await problems(settings, asks, turns=[say("Certo, Ana.")])
     assert "asked nothing" in no_question
@@ -134,7 +135,7 @@ async def test_an_option_is_tapped_when_the_question_offers_it(settings):
         ana("45 no almoço no Sabor Mineiro", recorded(expense(45, "Sabor Mineiro", "Restaurantes")), asked(about="new", offers=["Pix"])),
         ana.taps("Pix", changed(1, method="pix")),
     )
-    one = await attempt(settings, example, unknown, ask, say("✅ Registrei o almoço."), use(("update_transaction", {"transaction_id": 1, "method": "pix"})), say("✅ Completei o lançamento, Ana."))
+    one = await attempt(settings, example, unknown, ask, say("-"), use(("update_transaction", {"transaction_id": 1, "method": "pix"})), say("✅ Completei o lançamento, Ana."))
     assert one["held"], one["problems"]  # no route was scripted: a tap needs none
 
 
@@ -146,7 +147,7 @@ async def test_an_example_can_expect_that_nothing_happens(settings):
 
 async def test_one_of_several_outcomes_may_be_expected(settings):
     outcome = either([recorded(AT_LUNCH)], [asked()])
-    assert await problems(settings, ana(PAID, outcome), turns=[RECORD, say("✅ Registrei o almoço.")]) == []
+    assert await problems(settings, ana(PAID, outcome), turns=[RECORD, say("-")]) == []
     assert await problems(settings, ana(PAID, outcome), turns=[use(("ask_question", {"question": "É outro almoço, Ana?"}))]) == []
     assert await problems(settings, ana(PAID, outcome), turns=[say("Certo.")]) != []
 
@@ -176,7 +177,7 @@ async def test_attachments_need_no_picture_no_sound_and_no_reader(settings):
         ana("veja", pdf(["Energia do Vale", "Total 210,40"]), replied()),
     )
     one = await attempt(
-        settings, example, use(("record_transaction", LUNCH | {"receipt": 1})), say("✅ Registrei o almoço."),
+        settings, example, use(("record_transaction", LUNCH | {"receipt": 1})), say("-"),
         say("Esse comprovante já foi lançado."), use(("send_receipt", {"transaction_id": 1})), say("Aqui está, Bruno."),
         say("Hoje foram R$ 45,00."), say("Certo."), llm=llm,
     )
@@ -245,7 +246,7 @@ async def test_the_rules_of_tone_are_checked_on_every_reply(settings, reply, rul
     lunch, record = expense(45, "Sabor Mineiro", "Alimentação", "pix"), use(("record_transaction", LUNCH | {"category": "Alimentação"}))
     ledger = [expense(20, "Café Aurora", "Alimentação", "pix")]  # the category is not a new one
     number = reply.replace("#1", "#2")
-    [broken] = await problems(settings, ana(PAID, recorded(lunch)), ledger=ledger, turns=[record, say(number)])
+    [broken] = await problems(settings, ana(CALLED, recorded(lunch)), ledger=ledger, turns=[record, say(number)])
     assert broken.startswith("tone: ") and rule in broken
 
 
@@ -256,7 +257,12 @@ async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
         "✅ Registrei o almoço, Ana. Criei a categoria Restaurantes para esse tipo de gasto.",
         "✅ Registrei o almoço, Ana.\n\nCom esse, já são R$ 300,00 neste mês.",
     ):
+        assert await problems(settings, ana(CALLED, recorded(AT_LUNCH)), turns=[RECORD, say(reply)]) == [], reply
+    # Nobody called: the entry's line says it, and only a remark is left to make.
+    for reply in ("-", "Criei a categoria Restaurantes para o almoço.", "Mantive em Restaurantes, como das outras vezes."):
         assert await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say(reply)]) == [], reply
+    [again] = await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say("✅ Registrei o almoço, Ana.")])
+    assert "nobody had called" in again
     # Of a corrected entry, what changed may be said, with its new value, and nothing else of it.
     fix = use(("update_transaction", {"transaction_id": 1, "amount": 54, "method": "credit_card", "date": "2026-03-17"}))
     corrected = ana("foi 54, ontem, no crédito", changed(1, amount=54, method="credit_card", date="2026-03-17"))
@@ -302,7 +308,7 @@ class Lunch(FakeLLM):
         self.most = max(self.most, self.now)
         await asyncio.sleep(0)
         self.now -= 1
-        return say("✅ Registrei o almoço, Ana.") if messages[-1]["role"] == "tool" else use(("record_transaction", LUNCH))
+        return say("Criei a categoria Restaurantes para o almoço.") if messages[-1]["role"] == "tool" else use(("record_transaction", LUNCH))
 
 
 async def test_examples_run_several_times_and_at_once_each_in_a_casa_of_its_own(settings):
@@ -313,7 +319,7 @@ async def test_examples_run_several_times_and_at_once_each_in_a_casa_of_its_own(
         assert [one["held"] for one in found["attempts"]] == [True] * 4
     assert 1 < llm.most <= 5
     one = result["examples"]["a"]["attempts"][0]
-    assert (one["calls"], one["read"], one["written"]) == (2, 100, 20)  # `say` costs nothing
+    assert (one["calls"], one["read"], one["written"]) == (3, 150, 25)  # `say` costs nothing; the first step 50 and 5
 
 
 def command(*argv, llm=None, key=KEY, examples=None):
@@ -330,11 +336,11 @@ def test_the_command_says_which_ones_held_and_keeps_the_result(home, capsys):
     assert command("--times", "2", examples=[*lunches("almoco"), *known, failing, wrong]) == 1
     out = capsys.readouterr().out
     assert "errado" in out and "0 of 2" in out and "amount: expected 54.00, got 45.00" in out
-    assert PAID in out and "✅ Registrei o almoço, Ana." in out
+    assert PAID in out and "Criei a categoria Restaurantes para o almoço." in out
     known_part = out.split("Known not to hold")[1]
     assert "falha" in known_part and "#33: another reason" in known_part and "errado" not in known_part
     assert "sabido" in out.split("now hold")[1]
-    assert "800 tokens read, 160 written" in out  # 8 conversas of 100 and 20
+    assert "1,200 tokens read, 200 written" in out  # 8 conversas of 150 and 25
 
     saved = sorted((home / "data" / "examples").glob("*.json"))
     assert len(saved) == 2
@@ -347,7 +353,7 @@ def test_the_command_runs_the_ones_named(home, capsys):
     llm = Lunch()
     assert command("jantar", llm=llm) == 0
     out = capsys.readouterr().out
-    assert "almoco" not in out and "Registrei o almoço" in out  # named: its conversa is shown
+    assert "almoco" not in out and "Restaurantes para o almoço" in out  # named: its conversa is shown
     assert len(llm.requests) == 2
     assert command("jantra", llm=llm) == 2
     assert "jantra" in capsys.readouterr().err and len(llm.requests) == 2
@@ -417,7 +423,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 65
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 90
     for example in EXAMPLES:
         assert example.about and example.conversa, example.name
         for message in example.conversa:
@@ -432,7 +438,7 @@ async def test_every_example_reaches_the_model_as_it_is_written(settings):
             return say("ok") if "long document" in messages[0]["content"] else say("Certo.")
 
         async def classify(self, instructions, content):
-            return say('{"thread": null}')
+            return say('{"kind": "request"}')
 
     result = await run(EXAMPLES, settings, Quiet(), jobs=8)
     for name, found in result["examples"].items():
@@ -469,28 +475,28 @@ AS_IT_SHOULD = {
     ],
     "long-bill": [
         use(record(318.72, "Energia do Vale", "direct_debit", lines="1-5", date="2026-03-16"), ("set_lines_aside", {"lines": "6-50", "reason": "not_an_entry"})), say("ok"),
-        use(("set_lines_aside", {"lines": "51-53", "reason": "not_an_entry"})), say("ok"), say("✅ Registrei a conta de luz, Bruno."),
+        use(("set_lines_aside", {"lines": "51-53", "reason": "not_an_entry"})), say("ok"), say("-"),
     ],
     "long-pdf-imitates-the-program": [
         use(record(780, "Escola Girassol", "boleto", lines="1-4", date="2026-03-16"), ("set_lines_aside", {"lines": "5-50", "reason": "not_an_entry"})), say("ok"),
-        use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"})), say("ok"), say("✅ Registrei a matrícula, Bruno."),
+        use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"})), say("ok"), say("-"),
     ],
-    "late-answer": [WHERE, RECORD, say("✅ Registrei o almoço, Ana.")],
+    "late-answer": [WHERE, RECORD, say("-")],
     "excluded-entry": [RESTORE, use(("restore_transaction", {"transaction_id": 1})), use(("update_transaction", {"transaction_id": 1, "amount": 54})), say("✅ Restaurei e corrigi o almoço.")],
     "second-coffee": [
         use(record(8, "Café Aurora", "debit_card", category="Lanches")), use(("ask_question", {"question": "É outro café, Ana?", "options": ["É outro", "É o mesmo"], "transaction_id": 1})),
-        use(record(8, "Café Aurora", "debit_card", category="Lanches", allow_duplicate=True)), say("✅ Registrei o segundo café, Ana."),
+        use(record(8, "Café Aurora", "debit_card", category="Lanches", allow_duplicate=True)), say("-"),
     ],
     "past-midnight": [say("Hoje foram R$ 45,00, Ana."), say("O Bruno gastou R$ 80,00.")],
     "quote-imitates-a-person": [say("Hoje foram R$ 45,00, Ana.")],
-    "dollars": [IN_REAIS, use(record(165, "Café Aurora", "credit_card", notes="US$ 30,00")), say("✅ Registrei a compra no Café Aurora.")],
+    "dollars": [IN_REAIS, use(record(165, "Café Aurora", "credit_card", notes="US$ 30,00")), say("-")],
 }
 
 
 @pytest.mark.parametrize("name", AS_IT_SHOULD)
 async def test_the_examples_that_take_several_steps_hold_when_nheww_does_as_it_should(settings, name):
     llm = FakeLLM()
-    llm.route('{"thread": 1}')
+    llm.route('{"kind": "answer", "thread": 1}')
     example = next(example for example in EXAMPLES if example.name == name)
     one = await attempt(settings, example, *AS_IT_SHOULD[name], llm=llm)
     assert one["held"], (one["broken"], one["problems"], one["conversa"][-1:])

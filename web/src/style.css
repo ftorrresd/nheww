@@ -346,6 +346,9 @@ section button.main {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.conversa header .working {
+  color: var(--done);
+}
 .conversa header a {
   display: inline-flex;
   align-items: center;
@@ -431,7 +434,7 @@ section button.main {
 .message:focus {
   outline: none;
 }
-.message:focus-visible .bubble {
+.message:focus-visible :is(.bubble, .line) {
   outline: 2px solid var(--focus);
 }
 .message.first {
@@ -459,10 +462,10 @@ section button.main {
 .mine.first .bubble {
   border-radius: 14px 4px 14px 14px;
 }
-.message.found .bubble {
+.message.found :is(.bubble, .line) {
   background: var(--found);
 }
-[data-sliding] .bubble {
+[data-sliding] :is(.bubble, .line) {
   transform: translateX(calc(var(--slid) * 1px));
   transition: none;
 }
@@ -509,6 +512,92 @@ section button.main {
   position: absolute;
   left: 0;
   opacity: calc(var(--slid) / 56);
+}
+
+/* A lançamento, from one side to the other */
+.message.entry {
+  margin: 0 -12px;
+  padding-top: 8px;
+}
+.line {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 16px;
+  background: var(--paper);
+  transition:
+    transform 0.18s ease,
+    background-color 0.3s ease;
+}
+.line button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: baseline;
+  width: 100%;
+  padding: 8px 0;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+}
+.line .coin {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+  background: var(--coin);
+}
+.line b {
+  font-weight: 600;
+}
+.line .meta {
+  font-size: 15px;
+  color: var(--quiet);
+}
+.line .amount {
+  padding-left: 12px;
+  font-weight: 700;
+}
+.excluded .line .coin {
+  border-color: var(--quiet);
+  background: none;
+}
+.excluded .line :is(b, .amount) {
+  font-weight: 400;
+  text-decoration: line-through;
+}
+.line dl {
+  margin: 0 0 8px 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  font-size: 15px;
+}
+.line dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 0;
+}
+.line dt {
+  color: var(--quiet);
+}
+.line dd {
+  margin: 0;
+  text-align: right;
+}
+/* It would lie on the amount: a computer has room for it beside the line, and elsewhere it only
+   appears for whoever moves with a keyboard. */
+.entry .reply {
+  position: absolute;
+  right: 4px;
+}
+[data-sliding].entry .reply {
+  right: auto;
+  left: 12px;
+}
+@media (hover: hover) {
+  .entry .line {
+    padding-right: 52px;
+  }
 }
 
 .quote {

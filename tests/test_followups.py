@@ -4,8 +4,8 @@ A subject is over when it is settled, and the model's context is one subject. So
 follow-up is understood all the same, the context of a new subject also shows, as background
 and apart from the conversation being answered:
 
-- the same person's subjects settled in the last few minutes (NHEWW_THREAD_MINUTES), the three
-  most recent of them;
+- the subjects settled in the last few minutes (NHEWW_THREAD_MINUTES), whoever they were with, the
+  three most recent of them;
 - the subject of the message the person replied to with a reply, however old and
   however it ended.
 
@@ -65,7 +65,7 @@ async def test_a_follow_up_sent_soon_after_sees_the_question_and_its_answer(engi
         f"[nheww]\n| {ANSWER}\n"
         "--- end of the earlier conversations\n\n"
     )
-    assert this == "[Ana]\n| e em outubro?\n  ↑ NEW MESSAGE: this is the one you are answering now."
+    assert this == "[Ana]\n| e em outubro?\n  ↑ NEW MESSAGE: this is the one you are answering now.\n\nThe new message does not call you."
     # Nothing about it is told to the person: one answer, like any other.
     assert conversa.to(ANA)[-1] == "Em outubro foram R$ 1.241,65 no iFood." and conversa.notices == []
 
@@ -86,7 +86,7 @@ async def test_a_chain_of_follow_ups_keeps_the_last_three_subjects_oldest_first(
 
 async def test_after_a_few_minutes_a_subject_is_no_longer_background(engine, llm, db, settings, ana):
     await asked_and_answered(engine, llm)
-    # Nine minutes: still there. Eleven: gone, and the new message stands alone.
+    # Nine minutes: still there. Eleven: it is only something said before.
     await db.execute("UPDATE threads SET closed_at = ?1", ago(minutes=settings.thread_minutes - 1))
     llm.queue(say("Em outubro foram R$ 1.241,65 no iFood."))
     await engine.handle(text(11, "e em outubro?"))
@@ -95,7 +95,7 @@ async def test_after_a_few_minutes_a_subject_is_no_longer_background(engine, llm
     await db.execute("UPDATE threads SET closed_at = ?1", ago(minutes=settings.thread_minutes + 1))
     llm.queue(say("Outubro de quê, Ana?"))
     await engine.handle(text(12, "e em outubro?"))
-    assert background(llm.last_context) == "" and "novembro" not in llm.last_context
+    assert background(llm.last_context) == ""
 
 
 async def test_the_minutes_count_from_when_the_message_arrived_not_from_when_it_was_worked_on(engine, llm, store, db, settings, ana):
@@ -109,13 +109,13 @@ async def test_the_minutes_count_from_when_the_message_arrived_not_from_when_it_
     assert "novembro?" in background(llm.last_context)
 
 
-async def test_only_ones_own_settled_subjects_are_background(engine, llm, db, ana, bruno):
-    # Bruno's question, a moment ago, is none of Ana's context.
+async def test_the_settled_subjects_of_everyone_are_background(engine, llm, db, ana, bruno):
+    # Bruno's question, a moment ago, was read by Ana too, who may go on from it.
     llm.queue(say("Você gastou R$ 300,00 com Uber, Bruno."))
     await engine.handle(text(20, "quanto gastei com uber?", sender=BRUNO))
-    llm.queue(say("Sobre o quê, Ana?"))
+    llm.queue(say("Em outubro foram R$ 200,00, Ana."))
     await engine.handle(text(10, "e em outubro?"))
-    assert background(llm.last_context) == "" and "uber" not in llm.last_context.lower()
+    assert "[Bruno]\n| quanto gastei com uber?\n[nheww]\n| Você gastou R$ 300,00 com Uber, Bruno." in background(llm.last_context)
 
     # A subject of hers that is still waiting for an answer is not background either (it is a
     # conversation she can continue), nor is one that was forgotten for lack of an answer,
@@ -147,13 +147,13 @@ async def test_a_correction_sent_soon_after_sees_the_entry_the_subject_was_about
         "entries it recorded or changed, as they are now:\n"
         '  #1 · expense · 45.00 BRL · 2026-12-01 12:30 · "Almoço" · method: pix · category: "Restaurantes" · person: Ana · counterparty: "Sabor Mineiro"\n'
     ) in shown
-    assert "Posto Shell" not in shown  # Bruno's subject is not hers
+    assert "Posto Shell" in shown.split("--- an earlier conversation")[2]  # another subject, on its own
 
     # The subject that changed it is about that entry too, now with what it was changed to.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "debit_card"})), say("✅ Corrigi a forma de pagamento."))
     await engine.handle(text(12, "e foi no débito"))
     shown = background(llm.last_context)
-    assert shown.count("#1 · expense · 54.00 BRL") == 2 and "#2 ·" not in shown
+    assert shown.count("#1 · expense · 54.00 BRL") == 2
     assert (await store.get_transaction(1))["method"] == "debit_card"
 
 

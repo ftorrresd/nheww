@@ -91,7 +91,7 @@ class FakeLLM:
         self.respond: Callable[[list[dict]], Awaitable[Turn]] | None = None
         self.requests: list[list[dict]] = []
         self.tools: list[dict] = []
-        # The router: scripted answers, and what it was asked each time.
+        # The first step: scripted answers, and what it was asked each time.
         self.routes: list[str | Exception] = []
         self.routed: list[str] = []
         self.images: list[bytes] = []
@@ -125,9 +125,8 @@ class FakeLLM:
 
     async def classify(self, instructions: str, content: str) -> Turn:
         self.routed.append(content)
-        if not self.routes:
-            raise AssertionError("FakeLLM has no scripted route left")
-        answer = self.routes.pop(0)
+        # Unless a test says otherwise, what reaches the first step's model is for nheww.
+        answer = self.routes.pop(0) if self.routes else '{"kind": "money"}'
         if isinstance(answer, Exception):
             raise answer
         message = {"role": "assistant", "content": answer}
@@ -155,7 +154,7 @@ class FakeLLM:
         return [json.loads(m["content"]) for m in self.requests[request] if m["role"] == "tool"]
 
 
-THREAD_NOTICE = re.compile(r"^⚠️ Assunto \d+: ")
+THREAD_NOTICE = re.compile(r"^⚠️ Não recebi resposta até ")
 TEST_TZ = ZoneInfo("America/Sao_Paulo")  # the household's clock in the tests (conftest.py)
 
 
@@ -176,11 +175,6 @@ def card(party: str, amount: str, category: str, method: str, number: int | None
     ])
 
 
-def waiting(thread_id: int) -> re.Pattern:
-    """The line that says nheww waits on this subject, whatever the time it gives."""
-    return re.compile(rf"\AAssunto {thread_id}: aguardo sua resposta até \d{{1,2}}:\d{{2}}\.\Z")
-
-
 class FakeFiles:
     """The files people sent, by name."""
 
@@ -197,21 +191,17 @@ class FakeFiles:
 class RecordingConversa(StoredConversa):
     """The real conversa, with a record of everything the engine wrote in it, in order.
 
-    - `items` is every item, as it was written: its `id`, `kind`, `person`, `text`, `standing`
-      (the line about its subject), and `answers`, the key of the message it replies to;
+    - `items` is every item, as it was written: its `id`, `kind`, `person`, `text`, and `answers`, the key of the message it replies to;
     - `sent` is what was said: all of them but the entries shown and the notice that a subject
       was forgotten;
     - `cards` is the entries shown, on their own or with a question, each as its card
       ("text") at that moment, with the item it is in ("in");
-    - `notices` is the lines about subjects, each with the item it is under ("in"), and the
-      notices that a subject was forgotten;
-    - `everything` is `sent` and `notices` as read from top to bottom.
+    - `notices` is the notices that a subject was forgotten.
     """
 
     def __init__(self, store: Store) -> None:
         super().__init__(store)
         self.items: list[dict] = []
-        self.everything: list[dict] = []
         self.sent: list[dict] = []
         self.cards: list[dict] = []
         self.notices: list[dict] = []
@@ -222,17 +212,12 @@ class RecordingConversa(StoredConversa):
     async def _record(self, item_id: int, **item) -> int:
         replied = item.get("reply_to")
         key = await self.store.db.fetchval("SELECT device_key FROM messages WHERE id = ?1", replied) if replied else None
-        item = {"id": item_id, "standing": None, "reply_to": None, "answers": int(key) if key else None, "options": None, **item}
+        item = {"id": item_id, "reply_to": None, "answers": int(key) if key else None, "options": None, **item}
         self.items.append(item)
         if item["kind"] == "entry":
             return item_id
         alone = THREAD_NOTICE.match(item["text"])
         (self.notices if alone else self.sent).append(item)
-        self.everything.append(item)
-        if item["standing"]:
-            line = {"person": item["person"], "text": item["standing"], "id": item_id, "in": item}
-            self.notices.append(line)
-            self.everything.append(line)
         return item_id
 
     def _card(self, entry: dict) -> None:
@@ -264,6 +249,7 @@ class RecordingConversa(StoredConversa):
         return await self._record(item_id, kind="file", text=caption, attachment=attachment_id, **where)
 
     async def working(self, person, on) -> None:
+        await super().working(person, on)
         self.worked.append((person, on, len(self.items)))
 
     @property
@@ -276,9 +262,5 @@ class RecordingConversa(StoredConversa):
         return [(m["person"], m["done"], m["entry"]) for m in self.items if m["kind"] == "entry"]
 
     def to(self, person: User) -> list[str]:
-        """What was said to one person, or to everyone, without the lines about subjects."""
+        """What was said to one person, or to everyone."""
         return [m["text"] for m in self.sent if m["person"] in (person.id, None)]
-
-    def all_to(self, person: User) -> list[str]:
-        """The same with the lines about subjects, each as an item of its own."""
-        return [m["text"] for m in self.everything if m["person"] in (person.id, None)]

@@ -31,13 +31,14 @@ LARGEST_BODY = 64 * 1024  # everything sent so far is JSON; the longest is a mes
 def create_app(
     identity: Identity,
     store: Store,
+    receive: conversa.Receive,
     *,
     trusted_proxies: str = "",
     beat: float = conversa.BEAT,
     static: Path = STATIC,
     dev: DevMode | None = None,
 ) -> Starlette:
-    """`trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
+    """`receive` is given what people write (Engine.receive). `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
     who the client is (X-Forwarded-For) and whether it came over HTTPS (X-Forwarded-Proto). From
     anyone else those headers mean nothing. `beat`: see conversa.py; the tests shorten it.
 
@@ -53,7 +54,7 @@ def create_app(
     open_to_all = {("POST", "/api/login")}
     open_to_all |= {(method, route.path) for route in files for method in ("GET", "HEAD")}
     app = Starlette(
-        routes=[*account.routes(identity, cookie), *conversa.routes(store, feeds), *files],
+        routes=[*account.routes(identity, cookie), *conversa.routes(store, receive, feeds), *files],
         middleware=[
             *own_name,
             Middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies),

@@ -29,6 +29,15 @@ METHOD_NAMES = {
 }
 
 
+def method_shown(entry: Mapping[str, Any]) -> str | None:
+    """ "Crédito em 3x"; None when nobody said how it was paid."""
+    method = METHOD_NAMES.get(entry.get("method") or "")
+    if method is None:
+        return None
+    times = entry.get("installments") or 0
+    return method[0].upper() + method[1:] + (f" em {times}x" if times > 1 else "")
+
+
 def normalize(text: str) -> str:
     """Lowercase, accent-free, single-spaced: the form used for search and category slugs."""
     decomposed = unicodedata.normalize("NFKD", text)
@@ -175,11 +184,7 @@ def entry_card(entry: Mapping[str, Any]) -> str:
 
     recorded = entry.get("id") is not None
     amount = entry.get("amount")
-    method = METHOD_NAMES.get(entry.get("method") or "")
-    if method:
-        method = method[0].upper() + method[1:]
-        if (entry.get("installments") or 0) > 1:
-            method += f" em {entry['installments']}x"
+    method = method_shown(entry)
     lines = (
         (PARTY_LABELS.get(entry.get("kind") or "", PARTY_LABEL), shown(entry.get("counterparty"))),
         (

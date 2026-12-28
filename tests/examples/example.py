@@ -10,7 +10,7 @@
 
 Each message says who writes what, and then what should come of it. What is not said should not
 happen: an entry, a change, a question or a note that the example does not expect makes it fail.
-Unless `nothing()` is expected, nheww has to say something. How it says it is checked by the rules
+Unless `nothing()` is expected, nheww has to say something, or show an entry it recorded. How it says it is checked by the rules
 of tone (checks.py), the same for every example.
 
 In an expected value, a tuple means any of them, `has(...)` means a text with these words, and a
@@ -159,7 +159,8 @@ def asked(*, about: int | str | None = None, missing: Sequence[str] = (), known:
 
 
 def replied(*, figures: Sequence[Any] = (), mentions: Sequence[Any] = (), without: Sequence[str] = ()) -> Replied:
-    """There was a reply, with these amounts and words in it, and `without` those."""
+    """There was a reply, with these amounts and words in it, and `without` those. With `without`
+    alone, an entry that was recorded and no reply is fine too."""
     return Replied(figures, mentions, without)
 
 

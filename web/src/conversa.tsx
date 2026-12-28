@@ -4,6 +4,7 @@ import { useGestures } from "./gestures";
 import { InstallHint } from "./install";
 import { Mark } from "./logo";
 import { Messages } from "./messages";
+import { announce } from "./quote";
 import { useVisibleScreen } from "./screen";
 import { useScroll } from "./scroll";
 import { Title } from "./title";
@@ -41,7 +42,9 @@ export function Conversa({ chat }: { chat: Chat }) {
         <Mark />
         <div>
           <Title>Casa</Title>
-          <p role="status">{status(chat)}</p>
+          <p role="status" class={chat.working ? "working" : ""}>
+            {status(chat)}
+          </p>
         </div>
         <a href="#conta" aria-label={`${chat.person.name}, sua conta`}>
           {chat.person.name}
@@ -62,7 +65,7 @@ export function Conversa({ chat }: { chat: Chat }) {
           {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
         </div>
         <p class="hidden" role="log">
-          {chat.arrived && `${chat.arrived.author?.name ?? "nheww"}: ${chat.arrived.text}`}
+          {chat.arrived.map(announce).join("\n")}
         </p>
         <div class="bottom">
           {away && (
@@ -85,9 +88,9 @@ export function Conversa({ chat }: { chat: Chat }) {
   );
 }
 
-function status({ connected, offline, people }: Chat): string {
-  if (connected) return names.format(people.map((person) => person.name));
-  return offline ? "Sem conexão" : "Conectando…";
+function status({ connected, offline, people, working }: Chat): string {
+  if (!connected) return offline ? "Sem conexão" : "Conectando…";
+  return working ? "nheww está digitando…" : names.format(people.map((person) => person.name));
 }
 
 function newest(unread: number): string {

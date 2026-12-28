@@ -8,7 +8,7 @@ import pytest
 
 from nheww.conversa import StoredConversa
 from nheww.models import Inbound
-from tests.helpers import FakeFiles, FakeLLM, RecordingConversa
+from tests.helpers import FakeLLM, say, use
 from tests.phones import PASSWORD, Casa, ServedCasa, live, write
 
 
@@ -89,7 +89,7 @@ async def test_the_longest_message_fits_whatever_it_is_made_of(casa):
 async def test_older_messages_come_a_page_at_a_time(casa):
     ana = await casa.logged_in()
     for n in range(1, 121):
-        await casa.store.write(Inbound(1, key=str(n), text=str(n)))
+        await casa.store.receive(Inbound(1, key=str(n), text=str(n)))
     page = await opened(ana)
     read = texts(page)
     assert read == [str(n) for n in range(71, 121)]
@@ -103,7 +103,7 @@ async def test_older_messages_come_a_page_at_a_time(casa):
 async def test_it_opens_with_everything_since_what_was_read(casa):
     ana = await casa.logged_in()
     for n in range(1, 121):
-        await casa.store.write(Inbound(1, key=str(n), text=str(n)))
+        await casa.store.receive(Inbound(1, key=str(n), text=str(n)))
     assert texts(await opened(ana, read=10))[0] == "10"
     assert texts(await opened(ana, read=119))[0] == "71"  # a page, at least
 
@@ -136,7 +136,7 @@ async def test_a_reply_says_what_it_quotes_and_brings_an_original_from_another_p
     assert (quotes(page), page["quoted"]) == ([None, original["id"]], [])  # it is on the page
 
     for n in range(60):
-        await casa.store.write(Inbound(1, text=str(n)))
+        await casa.store.receive(Inbound(1, text=str(n)))
     await reply(ana, "já busquei", "c", original["id"])
     page = await opened(bruno)
     assert texts(page)[0] == "11" and page["quoted"] == [original]
@@ -177,7 +177,7 @@ async def test_an_answer_from_nheww_quotes_only_when_something_else_came_in_betw
 async def test_the_messages_around_an_old_one_and_the_ones_after_them(casa):
     ana = await casa.logged_in()
     for n in range(1, 301):
-        await casa.store.write(Inbound(1, text=str(n)))
+        await casa.store.receive(Inbound(1, text=str(n)))
     around = (await ana.get("/api/conversa/around", params={"place": 100})).json()
     assert texts(around) == [str(n) for n in range(51, 151)]
     assert (around["before"], around["after"]) == (51, 150)
@@ -195,16 +195,62 @@ async def test_the_messages_around_an_old_one_and_the_ones_after_them(casa):
 # --- nheww is not in it yet -----------------------------------------------------------------------
 
 
-async def test_nothing_people_write_waits_for_nheww(casa, settings):
-    from nheww.engine import Engine
+LUNCH = {"kind": "expense", "amount": 1045, "date": "2026-12-01", "description": "Almoço", "category": "Restaurantes", "method": "credit_card", "installments": 3, "counterparty": "Sabor Mineiro"}
 
+
+async def test_a_lancamento_appears_as_a_line_for_both(served):
+    served.llm = llm = FakeLLM()
+    await served.restart()
+    ana, bruno = await served.logged_in(), await served.logged_in("Bruno")
+    seen, turns = asyncio.Event(), [use(("record_transaction", LUNCH)), say("")]
+
+    async def once_seen(_messages):
+        await seen.wait()
+        return turns.pop(0)
+
+    llm.respond = once_seen
+    async with live(bruno, 0) as news:
+        assert (await anext(news))["working"] is False
+        sent = await write(ana, "paguei 1045 no almoço no Sabor Mineiro, em 3x no crédito", "a")
+        assert sent.status_code == 201 and sent.json()["entry"] is None
+        items, working = [], []
+        while len(items) < 2:
+            told = await anext(news)
+            items += told["items"]
+            working.append(told["working"])
+            if told["working"]:
+                seen.set()
+    # nheww was seen at work, and no longer when the line was there.
+    assert True in working and working[-1] is False
+    line = items[1]
+    assert (line["author"], line["text"], line["quote"]) == (None, "", None)
+    assert line["entry"] == {
+        "number": 1, "kind": "expense", "amount": "1.045,00", "counterparty": "Sabor Mineiro", "category": "Restaurantes",
+        "method": "Crédito em 3x", "date": "2026-12-01", "person": "Ana", "excluded": False, "done": "registrado",
+    }
+    assert (await opened(ana))["items"] == items
+
+    # It follows the ledger, and a reply to it quotes it.
+    await served.store.update_transaction(1, {"method": "unknown", "installments": None})
+    await served.store.set_transaction_status(1, "void")
+    turns.append(say("Certo."))
+    await reply(bruno, "que caro", "b", line["id"])
+    await served.engine.idle()
+    now = await opened(bruno)
+    [line] = [i for i in now["items"] if i["entry"]]
+    assert (line["entry"]["method"], line["entry"]["excluded"]) == (None, True)
+    assert [i["quote"] for i in now["items"] if i["text"] == "que caro"] == [line["id"]]
+
+
+async def test_a_message_sent_twice_is_worked_on_once(casa):
+    casa.llm = llm = FakeLLM()
+    await casa.restart()
     ana = await casa.logged_in()
-    await write(ana, "paguei 45 no almoço no Sabor Mineiro, pix", "a")
-    llm = FakeLLM()  # fails when it is asked anything
-    await Engine(settings, casa.store, llm, RecordingConversa(casa.store), FakeFiles()).start()
-    assert (llm.requests, llm.routed) == ([], [])
-    assert await casa.store.queued_count() == 0
-    assert texts(await opened(ana)) == ["paguei 45 no almoço no Sabor Mineiro, pix"]
+    llm.queue(say("Bom dia, Ana."))
+    first, again = await write(ana, "@nheww bom dia", "a"), await write(ana, "@nheww bom dia", "a")
+    assert (first.status_code, again.status_code, first.json()) == (201, 200, again.json())
+    await casa.engine.idle()
+    assert texts(await opened(ana)) == ["@nheww bom dia", "Bom dia, Ana."]
 
 
 # --- the live feed --------------------------------------------------------------------------------
@@ -216,7 +262,7 @@ async def test_a_message_appears_on_the_other_devices_by_itself(served):
     async with live(bruno, at) as news:
         assert (await anext(news))["items"] == []  # connected
         sent = (await write(ana, "oi\nBruno", "a")).json()
-        assert await anext(news) == {"at": sent["changed"], "items": [sent], "quoted": []}
+        assert await anext(news) == {"at": sent["changed"], "items": [sent], "quoted": [], "working": False}
 
 
 async def test_a_reply_that_arrives_brings_its_original(served):
@@ -225,7 +271,7 @@ async def test_a_reply_that_arrives_brings_its_original(served):
     async with live(bruno, original["changed"]) as news:
         assert (await anext(news))["quoted"] == []
         sent = await reply(ana, "oi?", "b", original["id"])
-        assert await anext(news) == {"at": sent["changed"], "items": [sent], "quoted": [original]}
+        assert await anext(news) == {"at": sent["changed"], "items": [sent], "quoted": [original], "working": False}
 
 
 async def test_a_device_catches_up_from_the_last_thing_it_had(served):
@@ -235,7 +281,7 @@ async def test_a_device_catches_up_from_the_last_thing_it_had(served):
         await write(ana, "um", "1")
         had = await anext(news)
     for n in range(2, 260):
-        await served.store.write(Inbound(1, key=str(n), text=str(n)))
+        await served.store.receive(Inbound(1, key=str(n), text=str(n)))
     async with live(bruno, had["at"]) as news:
         missed = []
         while len(missed) < 258:
@@ -265,7 +311,7 @@ async def test_a_quiet_feed_gives_a_sign_of_life(served):
     await served.restart()
     ana = await served.logged_in()
     async with live(ana, 0) as news:
-        assert [await anext(news) for _ in range(3)] == [{"at": 0, "items": [], "quoted": []}] * 3
+        assert [await anext(news) for _ in range(3)] == [{"at": 0, "items": [], "quoted": [], "working": False}] * 3
 
 
 async def test_a_feed_ends_when_its_device_is_disconnected(served):
@@ -301,7 +347,7 @@ async def test_a_device_ahead_of_the_conversa_is_told_where_it_is(served):
     ana = await served.logged_in()
     await write(ana, "oi", "a")
     async with live(ana, 50) as news:
-        assert await anext(news) == {"at": 1, "items": [], "quoted": []}
+        assert await anext(news) == {"at": 1, "items": [], "quoted": [], "working": False}
 
 
 async def test_nheww_stops_at_once_with_feeds_open(served):

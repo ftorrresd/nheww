@@ -90,8 +90,10 @@ export class Chat {
   goal: { place: number } | null = null;
   /** Why going to a message did not work, for a moment. */
   lost: string | null = null;
-  /** The last message that arrived from someone else, for a screen reader. */
-  arrived: Item | null = null;
+  /** What arrived last from someone else, for a screen reader. */
+  arrived: Item[] = [];
+  /** nheww is working on somebody's message. Known only while connected. */
+  working = false;
 
   private readonly known = new Map<number, Item>();
   private latest: Item[] = []; // the newest messages, also while `items` are older ones
@@ -204,6 +206,7 @@ export class Chat {
       if (this.stopped) return;
       this.offline = !this.connected || !navigator.onLine;
       this.connected = false;
+      this.working = false;
       this.changed();
       await this.listening.wait();
     }
@@ -235,12 +238,18 @@ export class Chat {
 
   private take(news: News, missed: boolean) {
     this.at = news.at;
-    if (!news.items.length) return;
+    const seen = this.working;
+    this.working = news.working;
+    if (!news.items.length) {
+      if (seen !== this.working) this.changed();
+      return;
+    }
     const had = this.latest.at(-1)?.id ?? 0;
     this.merge(news);
     this.keep();
     const fresh = news.items.filter((item) => item.id > had && !this.mine(item));
-    this.arrived = fresh.at(-1) ?? this.arrived;
+    // Of a long absence only the last one: nobody listens to all of them.
+    if (fresh.length) this.arrived = missed ? fresh.slice(-1) : fresh;
     if (missed && fresh.length) this.opened();
     else this.changed();
   }
