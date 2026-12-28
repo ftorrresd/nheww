@@ -611,8 +611,7 @@ messages, those not sent and the answers tapped meanwhile, the one being written
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
 from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
 before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
-wait, and audio, go with their message in `Waiting`, and the copies of the records (#18) in a store of
-their own. The installed app asks the browser not to throw it away when the device is full.
+wait, and audio, go with their message in `Waiting`. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
   end in the same place, the first 401 or the button "Sair": `forget` empties every store, also those
@@ -1848,7 +1847,9 @@ It has a task of its own, apart from the scheduler: the first night can take hou
   same receipt always has the same name, so what is on Drive already is known from the list alone.
 - Everything goes from file to file in pieces: closing and opening 400 MB peaked at 35 MiB of memory for the whole
   process, the same as before it began.
-- The newest closed copy also stays in `/data/backups`, for the phones (#18).
+- The newest closed copy also stays in `/data/backups`.
+- Phones keep no copies. The household decided that the server and Google Drive are enough; `make
+  backup-pull` puts an encrypted one on a computer.
 
 **On Drive** (`drive.py`, `nightly.py`).
 

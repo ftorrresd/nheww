@@ -5,10 +5,10 @@
 //
 // It takes files as they are (a Blob), so:
 // - Pictures and documents that wait to be sent are in `Waiting`, with their message. So is audio.
-// - The copies of the casa's records (#18) get a store of their own in STORES, with VERSION one higher.
+// - What is new gets a store of its own in STORES, with VERSION one higher. Nothing else is needed for
+//   it to go when the person logs out: `forget` empties every store.
 // - What another app shared is in `shared`, put there by the service worker (worker/sw.ts), perhaps
-//   while nobody is logged in: see `takeShared`.
-// Nothing else is needed for them to go when the person logs out: `forget` empties every store.
+//   while nobody is logged in: it has rules of its own, in `forget` and `takeShared`.
 import type { Item, Painel, Person, PersonReach, Piece } from "./api-types";
 
 /** A picture or a document (picture.ts) or an audio (recorder.ts) that is ready to be sent. */

@@ -957,7 +957,7 @@ async def test_an_original_thousands_of_messages_back(casa, bruno, new_page):
     await casa.store.receive(Inbound(2, text="resposta", reply_to=500))
     page = await new_page()
     asked = []
-    page.on("request", lambda request: "/api/conversa/" in request.url and "live" not in request.url and asked.append(request.url))
+    page.on("request", lambda request: "/api/conversa/" in request.url and not request.url.endswith("/reached") and "live" not in request.url and asked.append(request.url))
     await enter(page)
     await expect(quote(page, "resposta")).to_be_in_viewport()
     asked.clear()
