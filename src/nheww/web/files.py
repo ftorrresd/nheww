@@ -11,6 +11,8 @@ device only, like everything the guard does not list as open, and never as somet
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Mapping
+from typing import Any
 
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect, Request
@@ -19,7 +21,7 @@ from starlette.routing import Route
 
 from ..files import LARGEST_FILE, TOO_LARGE, KeptFiles, Refused
 from ..store import Store
-from .wire import Uploaded, answer
+from .wire import File, Uploaded, answer
 
 UNLIMITED = 2**50  # files.py counts while it reads, and says why it stops
 
@@ -46,6 +48,8 @@ def routes(store: Store, files: KeptFiles) -> list[Route]:
         if found is None or (small and found["kind"] != "image"):
             raise HTTPException(404)
         try:
+            if found["erased_at"]:  # the file may be there: another message can have it
+                raise FileNotFoundError(found["file"])
             path = files.path(found["file"], small=small)
         except FileNotFoundError as exc:
             raise HTTPException(404, "Este arquivo não está mais guardado.") from exc
@@ -60,6 +64,11 @@ def routes(store: Store, files: KeptFiles) -> list[Route]:
         Route("/api/files/{number:int}", open_it),
         Route("/api/files/{number:int}/small", open_it),
     ]
+
+
+def file_shown(file: Mapping[str, Any]) -> File:
+    """A file of the store (Store.receipt, or one of an item's) as the app gets it."""
+    return File(**{name: file[name] for name in File.model_fields})
 
 
 def harmless(name: str | None, kind: str) -> str | None:

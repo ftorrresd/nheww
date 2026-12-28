@@ -72,7 +72,8 @@ PDF with a password is refused: save a copy without it.
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | Say any of this in a voice note | The same as in writing |
-| "apaga o #42" | Says that it cannot exclude yet (see below) |
+| Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
+| "apaga o almoço de ontem" | Shows it with an "Excluir" button. nheww excludes nothing itself: a person taps and confirms |
 | Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |
 | "anota no #41 que foi presente da mãe" | Adds a note to the entry; notes are searchable later |
@@ -155,12 +156,16 @@ message you replied to, with the conversation that message was part of in mind.
 not make anyone else wait. Your own messages are worked one after the other, in the order you
 sent them.
 
-**Excluding is not possible yet.** nheww has no way to exclude an entry, merge two categories or
-forget something it was asked to remember, and says so when asked. Excluding comes back as a
-button that a person confirms ([#11](https://github.com/ftorrresd/nheww/issues/11)). An entry
-that was excluded before is left out of every answer and total, not erased: "restaura o #2"
-brings it back. It cannot be corrected while excluded: nheww changes nothing, says so and offers
-to restore it first.
+**Editing and excluding.** Tap an entry to see all of it: who recorded, edited or excluded it, when,
+and what changed. "Editar" opens a form. If someone else changes the same entry while you type,
+the form shows what they changed, keeps what you wrote and lets you choose. "Excluir" asks once
+more and leaves the entry out of every answer and total. For 30 days anyone can bring it back as
+it was, with "Desfazer a exclusão" or by asking nheww ("restaura o #2"). It cannot be corrected
+while excluded. After that the entry, its history and its receipt are erased for good; what you
+wrote about it in the conversa stays, and so do the copies in the backups (see "Backups"). Both
+need a connection.
+
+nheww cannot merge two categories or forget something it was asked to remember, and says so.
 
 **At the daily limit** (`NHEWW_DAILY_RUN_LIMIT`) people also go on writing, and a message that needed
 nheww is answered with a notice to send it again the next day.
@@ -319,6 +324,10 @@ database, `nheww-YYYY-MM-DD_HHMM.db`. The copies live on the same disk as the da
 lost server loses them too: run `make backup-pull` now and then so they also live on your
 laptop. They are not encrypted.
 
+An entry that was excluded and erased is still in the copies made before that, for as long as they
+exist: 30 days on the server, and until you delete them on your laptop. Restoring one brings the
+entry back as it was in that copy.
+
 To restore one, stop nheww, put the copy in the place of the database, and start it again:
 
 ```sh
@@ -443,6 +452,7 @@ src/nheww/
                                                      model's queries (the ledger, read-only,
                                                      and nothing else), backups
   health.py      what Docker asks to know whether nheww works
+  exclusion.py   what a person excludes, and what is erased 30 days later
   scheduler.py   expiry, credit          migrations/  the database schema, step by step
                  retries, backup
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates

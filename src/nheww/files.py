@@ -10,7 +10,8 @@ else the file had in it. A PDF is kept as it came, and given only as a file to b
 
 Every file has its row in the table `files`, from before it has its name on the disk until after
 it is gone. So a stop at any moment leaves at most a `.part`, which goes at the next start, or a
-file that no message has. Those are erased after a day, in which the device may still send the message.
+file that nobody has. `tidy` finds those in the database and erases them, a day after they arrived:
+until then the device may still send the message.
 """
 
 from __future__ import annotations
@@ -104,13 +105,14 @@ class KeptFiles:
         self.folder.mkdir(parents=True, exist_ok=True)
         for part in self.folder.glob("*.part"):
             part.unlink()
-        await self._tidy()
+        await self.tidy()
 
     # --- taking one in ---------------------------------------------------------------------------
 
     async def receive(self, content: AsyncIterable[bytes]) -> Kept:
         """Take in one file, as it arrives. Raises Refused."""
-        await self._tidy()
+        if self._tidied is None or self._store.db.clock() - self._tidied >= UNSENT:
+            await self.tidy()
         part = self.folder / f"{uuid.uuid4().hex}.part"
         try:
             kind, size, digest = await self._write_down(content, part)
@@ -208,28 +210,30 @@ class KeptFiles:
         The small pictures are not among them: without one, the picture itself is shown."""
         return await self._store.files()
 
-    async def erase(self, file: str) -> None:
-        """Remove a file for good (#11). Every message and lançamento that has it goes on having
-        it, by name only: `kept` is False in the app. Erasing one that is gone does nothing."""
-        async with self._changing:
-            self._unlink(file)
-            await self._store.forget_file(file)
+    async def tidy(self, now: datetime | None = None) -> datetime | None:
+        """Erase for good the files nobody has any more: the receipts that were erased with their
+        lançamento (exclusion.py), and what was sent for a message that never came. One that
+        arrived in the last day stays, because its message may be on the way. -> when the next
+        one is due.
 
-    def _unlink(self, file: str) -> None:
-        if _NAME.fullmatch(file):
+        The database says which they are, so a stop in the middle, or a file that would not go,
+        only leaves it for the next time: at the start, with the next erased lançamento, or when
+        a file arrives on another day."""
+        now = now or self._store.db.clock()
+        self._tidied = now
+        for file, arrived in (await self._store.unwanted_files()).items():
+            if arrived + UNSENT < now:
+                await self._erase(file, now)
+        left = (await self._store.unwanted_files()).values()
+        return min((arrived + UNSENT for arrived in left), default=None)
+
+    async def _erase(self, file: str, now: datetime) -> None:
+        async with self._changing:
+            # It may have been sent, or have arrived again, since it was found.
+            arrived = (await self._store.unwanted_files()).get(file)
+            if arrived is None or arrived + UNSENT >= now or not _NAME.fullmatch(file):
+                return
             path = self.folder / file
             path.with_suffix(".small.jpg").unlink(missing_ok=True)
             path.unlink(missing_ok=True)
-
-    async def _tidy(self) -> None:
-        """Once a day at most, erase what was sent for a message that never came."""
-        now = self._store.db.clock()
-        if self._tidied is not None and now - self._tidied < UNSENT:
-            return
-        self._tidied = now
-        for file in await self._store.unsent_files(now - UNSENT):
-            async with self._changing:
-                # It may have been sent, or have arrived again, since it was found.
-                if file in await self._store.unsent_files(now - UNSENT):
-                    self._unlink(file)
-                    await self._store.forget_file(file)
+            await self._store.forget_file(file)

@@ -28,6 +28,10 @@ class Device:
     last_used_at: datetime  # to within an hour
 
 
+# The longest texts of an entry, whoever writes them.
+MAX_DESCRIPTION, MAX_COUNTERPARTY, MAX_CATEGORY = 200, 80, 60
+
+
 @dataclass(frozen=True)
 class Attachment:
     kind: AttachmentKind
@@ -55,11 +59,12 @@ class Inbound:
     sent_at: datetime | None = None  # when it was sent, timezone-aware; None means just now
 
     def payload(self) -> dict[str, Any]:
-        """What the queue keeps of the event (who sent it is kept as the row's user)."""
+        """What the queue keeps of the event (who sent it is kept as the row's user). What a file
+        was called is only with the attachment: it goes from there when the receipt is erased."""
         return {
             "key": self.key,
             "text": self.text,
-            "attachments": [asdict(a) for a in self.attachments],
+            "attachments": [asdict(a) | {"name": None} for a in self.attachments],
             "reply_to": self.reply_to,
             "button": list(self.button) if self.button else None,
             "sent_at": self.sent_at.isoformat() if self.sent_at else None,
@@ -99,7 +104,14 @@ class OutFile:
     caption: str
 
 
-OutItem = OutQuestion | OutFile
+@dataclass
+class OutExclusion:
+    """The entry with the button that excludes it, for a person to press and confirm."""
+
+    transaction_id: int
+
+
+OutItem = OutQuestion | OutFile | OutExclusion
 
 
 # --- what was saved, as people are told of it ---------------------------------------------------

@@ -3,8 +3,9 @@
 The model's arguments are validated here, never trusted: a bad call comes back to the model as
 an error message it can correct, and every call (good or bad) is written to the audit log.
 
-Nothing here destroys anything: excluding an entry, merging categories and forgetting a note are
-for a person to confirm, and that does not exist yet (#11). The prompt has the model say so.
+Nothing here destroys anything. An entry is excluded by a person, in the app (exclusion.py, which
+nothing here imports): offer_exclusion only puts the entry in the conversa with the button.
+Merging categories and forgetting a note cannot be done yet, and the prompt has the model say so.
 
 Descriptions, errors and statuses are read by the model, so they are in English. The texts
 kept in `RunState.changes` and the receipt caption are read by people, so they are in pt-BR.
@@ -26,7 +27,17 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 from .config import Settings
 from .db import QueryRejected
 from .documents import MAX_LINES
-from .models import Change, OutFile, OutItem, OutQuestion, User
+from .models import (
+    MAX_CATEGORY,
+    MAX_COUNTERPARTY,
+    MAX_DESCRIPTION,
+    Change,
+    OutExclusion,
+    OutFile,
+    OutItem,
+    OutQuestion,
+    User,
+)
 from .prompts import LEDGER_SCHEMA
 from .store import Store, StoreError
 from .text import METHOD_NAMES, fmt_money, normalize, parse_amount
@@ -98,18 +109,20 @@ exists."""
         "message says. Empty = the time the message was sent. Never guess it.",
     )
     description: str = Field(
-        min_length=1, max_length=200, description="Short and recognizable, in Portuguese."
+        min_length=1,
+        max_length=MAX_DESCRIPTION,
+        description="Short and recognizable, in Portuguese.",
     )
     counterparty: str = Field(
         min_length=1,
-        max_length=80,
+        max_length=MAX_COUNTERPARTY,
         description="The shop, company or person that was paid, or that paid: its short "
         "everyday name. For a known counterparty, its name exactly as listed. If it is not "
         "known and cannot be inferred, do not call this tool: ask the person first.",
     )
     category: str = Field(
         min_length=1,
-        max_length=60,
+        max_length=MAX_CATEGORY,
         description="An existing category, or the name of a new one. If it cannot be inferred, "
         "do not call this tool: ask the person first.",
     )
@@ -150,15 +163,15 @@ class UpdateTransaction(_Args):
     amount: Amount | None = None
     date: dt.date | None = Field(None, description="New day, YYYY-MM-DD. The time of day is kept.")
     time: dt.time | None = Field(None, description="New time of day, HH:MM. The day is kept.")
-    description: str | None = Field(None, min_length=1, max_length=200)
-    category: str | None = Field(None, min_length=1, max_length=60)
+    description: str | None = Field(None, min_length=1, max_length=MAX_DESCRIPTION)
+    category: str | None = Field(None, min_length=1, max_length=MAX_CATEGORY)
     category_description: str | None = None
     method: Method | None = None
     person: str | None = Field(None, description="Who paid or received.")
     counterparty: str | None = Field(
         None,
         min_length=1,
-        max_length=80,
+        max_length=MAX_COUNTERPARTY,
         description="Who was paid, or who paid. It can be changed, never removed.",
     )
     installments: int | None = Field(None, ge=1, le=120)
@@ -170,6 +183,14 @@ class UpdateTransaction(_Args):
 
 class RestoreTransaction(_Args):
     """Restores a deleted entry."""
+
+    transaction_id: int
+
+
+class OfferExclusion(_Args):
+    """Shows an entry in the chat with an "Excluir" button, when the person asked to delete it. \
+It deletes nothing: only a person can, by pressing the button and confirming. One call for each \
+entry."""
 
     transaction_id: int
 
@@ -209,8 +230,10 @@ known."""
     date: dt.date | None = Field(
         None, description="The day it happened, YYYY-MM-DD, only when it is not the message's."
     )
-    counterparty: str | None = Field(None, max_length=80, description="Who was paid, or who paid.")
-    category: str | None = Field(None, max_length=60)
+    counterparty: str | None = Field(
+        None, max_length=MAX_COUNTERPARTY, description="Who was paid, or who paid."
+    )
+    category: str | None = Field(None, max_length=MAX_CATEGORY)
     method: Method | None = None
 
 
@@ -270,7 +293,7 @@ class RenameCategory(_Args):
     """Renames a category; all its entries follow."""
 
     category: str
-    new_name: str = Field(min_length=1, max_length=60)
+    new_name: str = Field(min_length=1, max_length=MAX_CATEGORY)
     description: str | None = None
 
 
@@ -355,6 +378,7 @@ _TOOLS: dict[str, type[_Args]] = {
     "record_transaction": RecordTransaction,
     "update_transaction": UpdateTransaction,
     "restore_transaction": RestoreTransaction,
+    "offer_exclusion": OfferExclusion,
     "find_transactions": FindTransactions,
     "query_ledger": QueryLedger,
     "ask_question": AskQuestion,
@@ -368,6 +392,9 @@ _TOOLS: dict[str, type[_Args]] = {
 # What a run on a part of a document can do. It answers nobody and asks nobody: that is for the
 # ordinary run that follows the last part, which has every tool but set_lines_aside.
 _DOCUMENT_TOOLS = ("record_transaction", "set_lines_aside", "find_transactions", "query_ledger")
+
+# More than these are not offered for exclusion at once: a wall of buttons is pressed unread.
+MAX_OFFERS = 5
 
 # Said to the model with every entry it saves, at the moment it is about to write its reply.
 SHOWN = (
@@ -517,6 +544,8 @@ class Toolbox:
         attachment = await self.store.get_attachment(attachment_id)
         if attachment is None or attachment["thread_id"] != self.run.thread_id:
             raise StoreError(f"Attachment #{attachment_id} does not belong to this conversation.")
+        if attachment["erased_at"]:
+            raise StoreError(f"Attachment #{attachment_id} was erased with its entry.")
         return attachment_id
 
     def _when(self, day: dt.date | None, time: dt.time | None) -> dt.datetime:
@@ -619,17 +648,13 @@ class Toolbox:
         }
 
     async def _update_transaction(self, a: UpdateTransaction) -> dict:
-        # Before anything else: a refused correction must not leave a new category behind.
-        self.store.refuse_deleted(a.transaction_id)
+        self.store.refuse_deleted(a.transaction_id)  # whatever else is wrong with the call
         given = {k: getattr(a, k) for k in a.model_fields_set if getattr(a, k) is not None}
         given.pop("transaction_id", None)
-        description = given.pop("category_description", None)
         day, time = given.pop("date", None), given.pop("time", None)
         changes: dict[str, Any] = {}
         for key, value in given.items():
-            if key == "category":
-                changes["category_id"] = (await self.store.resolve_category(value, description))[0]
-            elif key == "person":
+            if key == "person":
                 changes["user_id"] = self._person(value).id
             elif key == "receipt":
                 changes["attachment_id"] = await self._receipt(value)
@@ -637,13 +662,15 @@ class Toolbox:
                 changes[key] = value or None  # an empty string removes them
             else:
                 changes[key] = value
-        if not changes and day is None and time is None:
+        if not changes.keys() - {"category_description"} and day is None and time is None:
             raise StoreError("No field to change was given.")
         tx = await self.store.update_transaction(
             a.transaction_id,
             changes,
             day=day,
             time=time.replace(tzinfo=None) if time is not None else None,
+            by=self.run.user.id,
+            thread_id=self.run.thread_id,
         )
         if tx is None:
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
@@ -651,11 +678,35 @@ class Toolbox:
         return {"ok": True, "transaction": tx, "shown": CORRECTED}
 
     async def _restore_transaction(self, a: RestoreTransaction) -> dict:
-        tx = await self.store.set_transaction_status(a.transaction_id, "confirmed")
+        tx = await self.store.restore_transaction(
+            a.transaction_id, by=self.run.user.id, thread_id=self.run.thread_id
+        )
         if tx is None:
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
         self._log_change("restaurado", tx)
         return {"ok": True, "transaction": tx, "shown": SHOWN}
+
+    async def _offer_exclusion(self, a: OfferExclusion) -> dict:
+        tx = await self.store.get_transaction(a.transaction_id)
+        if tx is None:
+            raise StoreError(f"Entry #{a.transaction_id} does not exist.")
+        if tx["status"] == "void":
+            raise StoreError(f"Entry #{a.transaction_id} is already excluded: say so.")
+        offer = OutExclusion(a.transaction_id)
+        offers = [item for item in self.run.outbox if isinstance(item, OutExclusion)]
+        if offer not in offers:
+            if len(offers) == MAX_OFFERS:
+                raise StoreError(
+                    f"At most {MAX_OFFERS} entries are offered at once. Say that the others were "
+                    "left out."
+                )
+            self.run.outbox.append(offer)
+        return {
+            "ok": True,
+            "status": "Nothing was deleted. The entry will be shown under your reply with the "
+            "button. Say in one short sentence that they can confirm there, without repeating "
+            "what the entry has.",
+        }
 
     async def _find_transactions(self, a: FindTransactions) -> dict:
         person = self._person(a.person) if a.person else None

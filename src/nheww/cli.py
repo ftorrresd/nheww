@@ -153,7 +153,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
     files = KeptFiles(settings.files, store)
     await files.start()
     engine = Engine(settings, store, llm, StoredConversa(store), files)
-    scheduler = Scheduler(settings, store, engine)
+    scheduler = Scheduler(settings, store, engine, files)
 
     async def scheduler_stopped() -> bool:
         return scheduler.stopped()

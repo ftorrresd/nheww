@@ -14,6 +14,7 @@ const KEPT = 50; // messages that stay on the device, to be there without a conn
 const MARKED = 1500; // how long the message one went to stands out
 const COMPLAINT = 5000; // how long it is said that one could not go
 const NEVER_ACCEPTED = [413, 415, 422];
+const OWN = 10; // pictures of some 1 MB each, and as many as one message can have
 const GONE = 409; // the program no longer has a file that was sent
 
 /** The pause before trying again, longer every time. It can be cut short. */
@@ -99,8 +100,9 @@ export class Chat {
   inPreparation = 0;
   /** How much of the files of a message has gone, from 0 to 1, while they are being sent. */
   readonly progress = new Map<string, number>();
-  /** The files this page sent, by the key of their message: they are not fetched back. */
-  readonly own = new Map<string, Chosen[]>();
+  /** The pictures this page sent, by the key of their message and in the place each has in it: they
+   * are not fetched back. Only the latest: the app stays open for days, and this is its memory. */
+  readonly own = new Map<string, (Blob | undefined)[]>();
   /** nheww is working on somebody's message. Known only while connected. */
   working = false;
 
@@ -356,6 +358,12 @@ export class Chat {
     return this.known.get(place);
   }
 
+  /** The latest change to a lançamento that this device has heard of. */
+  revisionOf(number: number): number | undefined {
+    const heard = [...this.known.values()].filter(({ entry }) => entry?.number === number);
+    return heard.length ? Math.max(...heard.map(({ entry }) => entry!.revision)) : undefined;
+  }
+
   /** Go to a message. One that is far from what is loaded comes with the ones around it, and
    * what lies in between only when the person scrolls there. */
   async show(place: number) {
@@ -546,7 +554,7 @@ export class Chat {
             original,
           }));
           const item = await write({ key, text, reply_to, files });
-          if (message.files) this.own.set(key, message.files);
+          if (message.files) this.keepOwn(key, message.files);
           this.merge({ items: [item], quoted: [] });
           this.keep();
           this.sending.worked();
@@ -568,6 +576,16 @@ export class Chat {
       }
     } finally {
       this.delivering = false;
+    }
+  }
+
+  private keepOwn(key: string, files: Chosen[]) {
+    // One that this browser cannot open has no width, and is shown as the program made it.
+    this.own.set(key, files.map(({ blob, width }) => (width ? blob : undefined)));
+    const pictures = () => [...this.own.values()].flat().filter(Boolean).length;
+    for (const oldest of this.own.keys()) {
+      if (pictures() <= OWN) break;
+      this.own.delete(oldest);
     }
   }
 

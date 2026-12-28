@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
 
+from nheww import exclusion
 from nheww.files import LARGEST_FILE
+from nheww.scheduler import Scheduler
 from tests.helpers import FakeLLM, say, use
 from tests.pdfs import pdf
 from tests.phones import PASSWORD, Casa, write
@@ -56,7 +60,7 @@ async def test_pictures_of_every_format_phones_make_can_be_sent_and_opened(casa,
     casa.llm.queue(say("ok"))
     item = (await send(ana, receipt(kind))).json()
     [file] = item["files"]
-    assert file == {"id": file["id"], "kind": "image", "name": None, "size": file["size"], "width": 600, "height": 800, "kept": True}
+    assert file == {"id": file["id"], "kind": "image", "name": None, "size": file["size"], "width": 600, "height": 800, "kept": True, "erased": False}
     answer = await ana.get(f"/api/files/{file['id']}")
     assert answer.headers["content-type"] == "image/jpeg" and len(answer.content) == file["size"]
     assert opened(answer.content).size == (600, 800) and upright(opened(answer.content))
@@ -285,15 +289,123 @@ async def test_what_a_stop_left_behind_goes_and_what_was_sent_stays(casa, ana):
     assert (await ana.get(f"/api/files/{file['id']}")).status_code == 200
 
 
-async def test_an_erased_file_is_gone_and_its_message_says_so(casa, ana):
-    casa.llm.queue(say("ok"))
-    [file] = (await send(ana, receipt())).json()["files"]
-    [name] = await casa.files.names()
-    await casa.files.erase(name)
+# --- a receipt goes with its lançamento (#11) -----------------------------------------------------
+
+LUNCH = {"kind": "expense", "amount": "70.50", "description": "Almoço", "category": "Restaurantes", "counterparty": "Sabor Mineiro", "method": "pix"}
+FINAL = datetime(2027, 2, 1, tzinfo=UTC)  # long after 30 days
+
+
+async def recorded(casa, phone, *files: bytes, **more) -> dict:
+    """A lançamento read from the first of these files. -> the message they came in."""
+    message = (await send(phone, *files, **more)).json()
+    casa.llm.queue(use(("record_transaction", LUNCH | {"receipt": message["files"][0]["id"]})), say("ok"))
+    await casa.engine.idle()
+    return message
+
+
+async def entry(phone, number: int = 1) -> dict:
+    answer = await phone.get(f"/api/entries/{number}")
+    assert answer.status_code == 200, answer.text
+    return answer.json()["entry"]
+
+
+async def exclude(phone, number: int = 1) -> None:
+    assert (await phone.post(f"/api/entries/{number}/exclude", json={"revision": (await entry(phone, number))["revision"]})).status_code == 200
+
+
+def scheduler(casa) -> Scheduler:
+    return Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files)
+
+
+async def item(phone, place: int) -> dict:
+    return next(item for item in (await phone.get("/api/conversa")).json()["items"] if item["id"] == place)
+
+
+async def test_an_excluded_lancamento_keeps_its_receipt_until_it_is_erased(casa, ana):
+    message = await recorded(casa, ana, receipt())
+    receipt_of = (await entry(ana))["receipt"]
+    assert receipt_of == message["files"][0] and receipt_of["kept"]
+    await exclude(ana)
+    await scheduler(casa).tick(casa.now + timedelta(days=29))
+    assert (await entry(ana))["receipt"] == receipt_of
+    assert (await ana.get(f"/api/files/{receipt_of['id']}")).status_code == 200
+    await ana.post("/api/entries/1/restore")
+    await scheduler(casa).tick(FINAL)
+    back = await entry(ana)
+    assert not back["excluded"] and back["receipt"] == receipt_of
+    assert (await ana.get(f"/api/files/{receipt_of['id']}")).status_code == 200
+
+
+async def test_a_receipt_that_is_erased_goes_from_the_disk_and_its_message_says_so(casa, ana):
+    message = await recorded(casa, ana, pdf([["TOTAL 70,50"]]), receipt(), name="Almoço no Sabor Mineiro.pdf")
+    await exclude(ana)
+    end = await casa.store.conversa_end()
+    await scheduler(casa).tick(FINAL)
+    gone, stays = (await item(ana, message["id"]))["files"]
+    assert (gone["erased"], gone["kept"], gone["name"], gone["size"]) == (True, False, None, None)
+    assert stays == message["files"][1]
+    assert (await ana.get(f"/api/files/{gone['id']}")).status_code == 404
+    assert (await ana.get(f"/api/files/{stays['id']}")).status_code == 200
+    assert [name for name in on_disk(casa) if name.endswith(".pdf")] == [] and len(await casa.files.names()) == 1
+    assert "Almoço no Sabor" not in "\n".join(casa.db.conn.iterdump())
+    assert message["id"] in [changed["id"] for changed in await casa.store.conversa(end)]  # devices are told
+
+
+async def test_a_file_that_another_message_has_stays_for_that_one(casa, ana):
+    first = await recorded(casa, ana, receipt())
+    casa.llm.queue(say("Já registrei este."))
+    second = (await send(ana, receipt(), key="2")).json()
+    await casa.engine.idle()
+    await exclude(ana)
+    await scheduler(casa).tick(FINAL)
+    assert len(await casa.files.names()) == 1
+    assert (await item(ana, first["id"]))["files"][0]["erased"] and not (await item(ana, second["id"]))["files"][0]["erased"]
+    assert (await ana.get(f"/api/files/{first['files'][0]['id']}")).status_code == 404
+    assert (await ana.get(f"/api/files/{second['files'][0]['id']}")).status_code == 200
+
+
+async def test_a_stop_before_the_file_goes_only_delays_it(casa, ana):
+    await recorded(casa, ana, receipt())
+    await exclude(ana)
+    casa.pass_time(days=60)
+    exclusion.erase_final(casa.store, casa.now)  # and here it stops
+    assert len(on_disk(casa)) == 2
+    await casa.restart()
     assert on_disk(casa) == [] and await casa.files.names() == []
-    assert (await ana.get(f"/api/files/{file['id']}")).status_code == 404
-    [item] = [item for item in (await ana.get("/api/conversa")).json()["items"] if item["files"]]
-    assert item["files"][0]["kept"] is False
+
+
+async def test_a_file_that_would_not_go_is_tried_again(casa, ana, monkeypatch):
+    await recorded(casa, ana, receipt())
+    await exclude(ana)
+    clock = scheduler(casa)
+    with monkeypatch.context() as broken:
+        broken.setattr(Path, "unlink", lambda *_, **__: (_ for _ in ()).throw(OSError("read-only")))
+        assert await clock.tick(FINAL) == 3600
+    assert (await ana.get("/api/entries/1")).status_code == 404  # the lançamento is gone all the same
+    await clock.tick(FINAL + timedelta(hours=1))
+    assert on_disk(casa) == []
+
+
+async def test_a_lancamento_whose_erasing_fails_keeps_its_file(casa, ana, monkeypatch):
+    message = await recorded(casa, ana, receipt())
+    await exclude(ana)
+    monkeypatch.setattr(casa.store, "items_changed", None)  # in the middle of the transaction
+    await scheduler(casa).tick(FINAL)
+    assert (await entry(ana))["receipt"]["kept"]
+    assert (await ana.get(f"/api/files/{message['files'][0]['id']}")).status_code == 200
+
+
+async def test_an_erased_receipt_that_is_arriving_again_is_not_taken_from_its_message(casa, ana):
+    await recorded(casa, ana, receipt())
+    await exclude(ana)
+    casa.pass_time(days=60)
+    file = (await upload(ana, receipt())).json()["file"]
+    due = await scheduler(casa).tick(casa.now)  # between the file and its message
+    assert due == timedelta(days=1).total_seconds()
+    casa.llm.queue(say("ok"))
+    sent = await ana.post("/api/conversa", json={"key": "message-again", "text": "", "files": [{"file": file}]})
+    await casa.engine.idle()
+    assert (await ana.get(f"/api/files/{sent.json()['files'][0]['id']}")).status_code == 200
 
 
 async def test_the_conversa_goes_on_while_a_file_is_being_read(casa, ana):

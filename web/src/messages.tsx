@@ -1,7 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Entry, Item } from "./api-types";
 import type { Chat } from "./chat";
-import { Files, Receipt, type Shown, waiting as notSent } from "./attachments";
+import { Files, type Shown, waiting as notSent } from "./attachments";
+import { EntryDetails, Exclusion } from "./entry";
 import { withLinks } from "./links";
 import { type Brief, brief, shorten, withFiles } from "./quote";
 
@@ -42,9 +43,15 @@ interface Message {
   found: boolean; // the person just went to it
 }
 
+interface MessagesProps {
+  chat: Chat;
+  onReply: (place: number) => void;
+  onEdit: (number: number) => void; // of a lançamento
+}
+
 /** Everything in the conversa, one <li> each: the days, the mark of what is unread, and the items.
  * Another kind of item gets a component of its own next to Bubble and Line. */
-export function Messages({ chat, onReply }: { chat: Chat; onReply: (place: number) => void }) {
+export function Messages({ chat, onReply, onEdit }: MessagesProps) {
   const today = useToday();
   const me = chat.person;
   const quote = (place: number | null | undefined) =>
@@ -101,7 +108,7 @@ export function Messages({ chat, onReply }: { chat: Chat; onReply: (place: numbe
     const last = message.place === chat.items.at(-1)?.id;
     if (message.entry) {
       before = undefined;
-      rows.push(<Line key={message.key} {...{ message, last, onReply }} entry={message.entry} />);
+      rows.push(<Line key={message.key} {...{ message, last, onReply, onEdit }} entry={message.entry} />);
       continue;
     }
     const first = before?.name !== message.name;
@@ -126,13 +133,11 @@ export function Messages({ chat, onReply }: { chat: Chat; onReply: (place: numbe
   );
 }
 
-/** The ones this page sent are here already, and need not be fetched. */
+/** The pictures this page sent a moment ago are here already, and need not be fetched. */
 function filesOf(chat: Chat, item: Item): Shown[] {
   const own = item.key && chat.mine(item) ? chat.own.get(item.key) : undefined;
-  return item.files.map((file, n) => {
-    const same = own?.length === item.files.length ? own[n] : undefined;
-    return same ? { ...file, blob: same.blob, width: same.width } : file;
-  });
+  if (own?.length !== item.files.length) return item.files;
+  return item.files.map((file, n) => ({ ...file, blob: own[n] }));
 }
 
 /** Only the reply button of the last message is a stop of the Tab key, or there would be one for
@@ -197,24 +202,19 @@ interface LineProps {
   entry: Entry;
   last: boolean;
   onReply: (place: number) => void;
+  onEdit: (number: number) => void;
 }
 
 /** A lançamento: one line, which opens to show the rest of it. */
-function Line({ message: { place, found }, entry, last, onReply }: LineProps) {
+function Line({ message: { place, found }, entry, last, onReply, onEdit }: LineProps) {
   const [open, setOpen] = useState(false);
-  const { kind, amount, counterparty, category, method, person, excluded, done } = entry;
+  const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
+  const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
   const meta = [
     kind === "transfer" && "Transferência",
     category,
     method,
-    excluded ? "excluído" : done !== "registrado" && done,
-  ];
-  const details = [
-    ["Data", dateOfAnotherYear.format(new Date(`${entry.date}T12:00`))],
-    ["Categoria", category ?? "Sem categoria"],
-    ["Pagamento", method ?? "Não informado"],
-    [kind === "income" ? "Quem recebeu" : "Quem pagou", person ?? "Não informado"],
-    ["Lançamento", `#${entry.number}`],
+    excluded ? "excluído" : told,
   ];
   const state = `message entry${excluded ? " excluded" : ""}${found ? " found" : ""}`;
   return (
@@ -231,17 +231,11 @@ function Line({ message: { place, found }, entry, last, onReply }: LineProps) {
             {amount}
           </span>
         </button>
-        {open && (
-          <dl>
-            {details.map(([name, value]) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
+        {open ? (
+          <EntryDetails entry={entry} onEdit={() => onEdit(entry.number)} />
+        ) : (
+          done === "a excluir" && <Exclusion entry={entry} />
         )}
-        {open && entry.receipt && <Receipt file={entry.receipt} />}
       </div>
       <Reply
         to={`ao lançamento ${shorten(counterparty, 60)}, R$ ${amount}`}

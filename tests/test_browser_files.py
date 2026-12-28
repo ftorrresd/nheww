@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from playwright.async_api import Locator, Page, expect
 
+from nheww.scheduler import Scheduler
 from tests.helpers import FakeLLM, say, use
 from tests.pdfs import pdf
 from tests.pictures import opened, receipt, upright
@@ -217,8 +219,9 @@ async def test_a_file_the_program_no_longer_has_is_sent_again_with_its_message(c
         if route.request.method == "POST":
             tries += 1
             if tries == 1:  # as after a day in which the message did not get through
-                [name] = await casa.files.names()
-                await casa.files.erase(name)
+                casa.pass_time(days=2)
+                await casa.files.tidy()
+                assert on_disk(casa) == []
         await route.continue_()
 
     await page.route("**/api/conversa", erase_it_first)
@@ -251,6 +254,50 @@ async def test_the_receipt_opens_from_its_lancamento_and_large(casa, bruno, new_
     await page.keyboard.press("Escape")
     await expect(page.get_by_role("dialog")).to_have_count(0)
     await expect(picture).to_be_focused()
+
+
+async def test_a_receipt_that_was_erased_says_so_where_it_was_and_in_its_quote(casa, new_page):
+    casa.llm = FakeLLM()
+    await casa.restart()
+    page = await new_page()
+    await enter(page)
+    casa.llm.queue(use(("record_transaction", LUNCH)), say("-"))
+    await choose(page, file("a.jpg", receipt()))
+    await expect(tray(page)).to_have_count(1)
+    await field(page).fill("almoço")
+    await send(page)
+    await page.get_by_role("button", name="Registrado Sabor Mineiro").click()
+    await expect(page.get_by_role("button", name="Comprovante, abrir")).to_be_visible()
+    [message, *_] = await casa.store.conversa()
+    ana = await casa.logged_in()
+    await ana.post("/api/conversa", json={"key": "message-q", "text": "guardou?", "reply_to": message["id"]})
+    quote = page.get_by_role("button", name="Em resposta a Você")
+    await expect(quote).to_contain_text("Foto: almoço")
+
+    await page.get_by_role("button", name="Excluir").click()
+    await page.get_by_role("alertdialog").get_by_role("button", name="Excluir").click()
+    await expect(page.get_by_role("button", name="Desfazer a exclusão")).to_be_visible()
+    await expect(page.get_by_role("button", name="Comprovante, abrir")).to_be_visible()  # until it is final
+    await Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files).tick(datetime(2027, 2, 1, tzinfo=UTC))
+    # The page that sent it has the picture itself, and does not show it either.
+    await expect(page.get_by_text("Comprovante apagado com o lançamento")).to_be_visible()
+    await expect(page.get_by_role("button", name=re.compile("Foto sua|Comprovante, abrir"))).to_have_count(0)
+    await expect(quote).to_contain_text("Comprovante apagado: almoço")
+
+
+async def test_only_the_latest_pictures_that_were_sent_stay_in_memory(casa, new_page):
+    page = await new_page()
+    await enter(page)
+    for n in range(3):
+        await choose(page, *(file(f"{n}{m}.jpg", receipt(width=300 + 10 * n + m)) for m in range(4)))
+        await expect(tray(page)).to_have_count(4)
+        await send(page)
+        await expect(page.locator(".message .picture")).to_have_count(4 * (n + 1))
+        await expect(page.locator("progress, .time svg")).to_have_count(0, timeout=10_000)
+    pictures = page.locator(".message .picture img")
+    await expect(pictures.first).to_have_attribute("src", re.compile("^/api/files/"))
+    from_here = await pictures.evaluate_all("all => all.map(e => e.src.startsWith('blob:'))")
+    assert from_here == [False] * 4 + [True] * 8
 
 
 async def test_a_pdf_is_saved_by_the_browser(casa, bruno, new_page):
@@ -357,4 +404,11 @@ async def test_the_files_are_accessible(casa, bruno, new_page, screen, scheme):
     await look()
     await page.get_by_role("button", name="Foto de Bruno, abrir").click()
     await expect(page.get_by_role("dialog").get_by_role("img")).to_be_visible()
+    await look()
+    await page.keyboard.press("Escape")
+    await page.get_by_role("button", name="Excluir").click()
+    await page.get_by_role("alertdialog").get_by_role("button", name="Excluir").click()
+    await expect(page.get_by_role("button", name="Desfazer a exclusão")).to_be_visible()
+    await Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files).tick(datetime(2027, 2, 1, tzinfo=UTC))
+    await expect(page.get_by_text("Comprovante apagado com o lançamento")).to_be_visible()
     await look()

@@ -20,7 +20,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from ..files import KeptFiles
 from ..identity import Identity
 from ..store import Store
-from . import account, conversa
+from . import account, conversa, entries
 from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
@@ -61,6 +61,7 @@ def create_app(
             *account.routes(identity, cookie),
             *conversa.routes(store, receive, feeds),
             *sent_files.routes(store, kept),
+            *entries.routes(store),
             *files,
         ],
         middleware=[

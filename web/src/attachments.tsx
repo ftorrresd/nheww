@@ -20,6 +20,7 @@ export const waiting = (file: Chosen): Shown => ({
   width: file.width,
   height: file.height,
   kept: true,
+  erased: false,
   blob: file.blob,
 });
 
@@ -68,6 +69,16 @@ function useAddress(blob: Blob | undefined): string | undefined {
   return address;
 }
 
+/** In the place of a file that cannot be opened any more, on any device. */
+function Gone({ file }: { file: Shown }) {
+  const what = file.kind === "image" ? "Esta foto" : "Este documento";
+  return (
+    <span class="gone">
+      {file.erased ? "Comprovante apagado com o lançamento" : `${what} não está mais no nheww`}
+    </span>
+  );
+}
+
 export function Thumbnail({ file }: { file: Chosen }) {
   const address = useAddress(file.kind === "image" ? file.blob : undefined);
   const [failed, setFailed] = useState(false);
@@ -89,7 +100,7 @@ function Picture({ file, label }: { file: Shown; label: string }) {
     addEventListener("online", again);
     return () => removeEventListener("online", again);
   }, [small]);
-  if (!kept) return <span class="gone">Foto apagada</span>;
+  if (!kept) return <Gone file={file} />;
   const measures = width && height ? { width, height } : {};
   if (failed && id === undefined) return <span class="picture failed">Foto</span>;
   if (failed) {
@@ -152,11 +163,12 @@ function Document({ file }: { file: Shown }) {
       <span>
         <span class="hidden">Documento </span>
         <b>{name}</b>
-        <span class="meta">{kept ? `PDF${file.size ? `, ${size(file.size)}` : ""}` : "Apagado"}</span>
+        <span class="meta">{`PDF${file.size ? `, ${size(file.size)}` : ""}`}</span>
       </span>
     </>
   );
-  if (id === undefined || !kept) return <div class="document">{inside}</div>;
+  if (!kept) return <Gone file={file} />;
+  if (id === undefined) return <div class="document">{inside}</div>;
   if (!(isApple && isInstalled)) {
     return (
       <a class="document" href={`/api/files/${id}`} download={name}>

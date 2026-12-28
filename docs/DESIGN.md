@@ -57,7 +57,9 @@ that must always hold are code, and the model is only told that they exist:
 
 | Rule | Where it is enforced |
 |---|---|
-| Nothing is excluded, no two categories are merged and no memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet. Exclusion returns as a button that a person confirms (#11) |
+| Only a person excludes an entry | `exclusion.py` does it, for a logged-in device; `web/entries.py` is what calls it, and nothing that runs the model imports it. The model's `offer_exclusion` puts a button in the conversa and no more |
+| No two categories are merged and no memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
+| Nobody overwrites what they did not see | `web/entries.py`: a change names the revision it was made on, and an older one is refused with the entry as it is now |
 | nheww always answers whoever calls it, by its name or by replying to it | `router.py` (no model decides whether it was called) and `tools.py` (`stay_quiet` is refused) |
 | A message is handled exactly once, whatever happens to the program | `engine.py`: what an event came to is written, and the event finished, in one transaction; what an interrupted run recorded is known to the next |
 | Every message nheww acts on is assigned to one thread before the run; the model answers that thread and nothing else | `router.py`, `engine.py` |
@@ -197,7 +199,7 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
 | Kind | What it is |
 |---|---|
 | `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows |
-| `entry` | A lançamento, with what was done to it ("registrado", "atualizado", "restaurado") and by whom |
+| `entry` | A lançamento, with what was done to it ("registrado", "atualizado", "restaurado") and by whom; or with the button that excludes it ("a excluir", and "excluído" once somebody did) |
 | `question` | A question of nheww's, with its options and, later, its answer |
 | `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long PDF, a category renamed, a note remembered |
 | `button` | A tapped option, kept for the thread's transcript. The question shows the answer, so it is not an item of its own |
@@ -313,9 +315,13 @@ closed. The same bytes have the same name, so repeating adds nothing.
 - A file is in the folder `files` next to the database, called by the SHA-256 of its content. It is
   written under another name and gets its own once it is complete and on the disk. Its row in `files`
   comes first, so a stop in the middle leaves a `.part`, removed at the next start, or a file no
-  message has, erased after a day. A file on the disk that the database does not know is never
+  message has. A file on the disk that the database does not know is never
   touched: the database may be an older copy that was put back.
-- `KeptFiles.names` lists them, for the backup (#17), and `KeptFiles.erase` removes one for good (#11).
+- `KeptFiles.names` lists them, for the backup (#17), and `KeptFiles.tidy` is the one place that erases
+  them: a file goes when no attachment has it, or only ones that were erased with their entry, and a day
+  has passed since it last arrived (its message may be on the way). The database says which those are, so
+  nothing has to be remembered: `tidy` runs at every start, when the scheduler erases an entry, and on
+  the first upload of a day.
 - Next to each picture is one of 520 points across, some 30 KB, which is what the conversa shows.
 - **The same receipt** is recognised by its content, or by the hash of the file the device made it from:
   two browsers reduce the same picture to different bytes. A second photo of the same paper is
@@ -476,7 +482,7 @@ it may be a follow-up of:
 `store.earlier_threads` picks them and `engine.py` loads each one: when it began, its last
 eight messages, and the entries it recorded or
 changed as they are now (`store.thread_entries`: the entries created in the thread, plus the
-ones the audit log shows it updated, excluded or restored). In the context it looks like this:
+ones the audit log shows it updated, restored or offered to exclude). In the context it looks like this:
 
 ```
 # Earlier conversations (closed; background only)
@@ -572,73 +578,58 @@ does not hand control back to the event loop, so the callbacks never ran. It is 
 fault only repetition finds; `test_waiting_for_restarted_lines_that_have_already_finished_ends`
 pins it.
 
-### Excluding
+### Correcting and excluding in the app
 
-nheww cannot exclude an entry, merge two categories or forget a memory note at present. These
-used to take a shared key and a typed "sim", which are gone with the private chats; exclusion
-returns as a button that a person confirms (#11). Until then the model has no tool for any of
-them, so nothing it does can remove something, and the prompt tells it to say so ("❌ Ainda não
-consigo excluir lançamentos, Ana."). An entry excluded earlier stays out of every answer and
-total, and can still be restored. Updating and restoring an entry, and renaming a category,
-lose nothing and are done at once.
+A person opens the line of an entry and corrects it, excludes it or brings it back
+(`web/entries.py`, `web/src/entry.tsx`, `web/src/edit.tsx`).
 
-### When the model has no credits
+**One place for the rules.** The form and the model's `update_transaction` end in
+`Store.update_transaction`: the counterparty and the category are names, looked up or created in
+the same transaction, and neither can be left empty. The form is stricter about amounts, because it
+reads what a person typed: "1.234,56", "1234,5" and "45.90", and nothing it would have to guess. A
+new category is made with the correction that uses it, so one that is refused leaves none behind.
 
-DeepSeek answers HTTP 402 when the balance is gone. Any of the four kinds of call can meet it
-(router, receipt reading, speech to text, agent), and all raise `OutOfCredits`:
+**The history.** `entry_changes` has a row for each thing done to an entry: recorded, corrected,
+excluded, restored; by whom, when, whether nheww did it for them, and for a correction what each
+field was before and after. The number of the latest one is the entry's `revision`. For what
+happened before it existed, the migration took what the audit log knows: who and when, not what.
 
-- Every line stops where it is: no person's next event is started. The event that met the
-  missing credits stays `queued` with the stage it reached, so a receipt already read is not
-  read again and its thread is the same one: it is opened, in the person's eyes, by the
-  answer when it finally comes.
-- The conversa says so once, to everyone, however many runs met the missing credits at the
-  same moment. The hold is a row in `jobs`, so a restart does not forget it and does not announce
-  it again.
-- Messages that arrive meanwhile are queued; the model is not called for them. Only one that
-  calls nheww is acknowledged.
-- The scheduler tries again every `NHEWW_CREDIT_RETRY_SECONDS` (60): with events queued it works
-  one, the oldest; with none (the credits ended in a run that had already saved something, so its
-  event is finished) it asks the model something tiny. When that attempt succeeds the hold ends,
-  the conversa says so, and every line is worked again, each in its order.
-- Only a run that began during the hold can end it. A run that was already in the air when
-  the credits ended may still deliver its answer; that proves nothing about the balance, so
-  the hold stays until an attempt made after it succeeds.
-- If the credits end after a run had already saved something, running the event again would
-  save it twice. That event is finished instead: the person is told what was completed and that
-  the request was cut short, and what was saved is shown as usual.
-- Failed attempts write no row to `runs`, so retries do not eat the daily limit.
+**Two people at once.** A correction and an exclusion name the revision the person was looking at.
+If it is not the latest, nothing is done, and the answer (409) is the entry as it is now. The form
+keeps what was typed apart from the entry: when a change arrives, by the live feed or by that
+answer, the fields nobody touched follow, and the others stay as typed, beside what the field
+became. The person chooses for each before it is saved.
 
-### Two languages
+**What everybody sees.** The line changes wherever it appears, with the word "atualizado" or
+"excluído", and the details have the history. What is done in the app adds no item to the conversa.
 
-| Read by | Language | What |
-|---|---|---|
-| The model | English | System prompt, tool descriptions, router and receipt-reading instructions, the per-run context, tool results and errors |
-| People | Brazilian Portuguese | nheww's replies, questions and their options, the engine's fixed messages, notices |
-| Both | Brazilian Portuguese | What is stored and shown back: descriptions, category names, notes |
+**Excluding** takes a tap and a confirmation, with no password. The entry leaves every answer and
+total and can be brought back, by anyone, until the end of the 30th day after, on the household's
+clock. nheww has no part in it: `exclusion.exclude` wants a logged-in device, and what runs the
+model does not import the module (a test looks, and another has a scripted model try every tool in
+any order). Asked to exclude, the model finds the entry and calls `offer_exclusion`, at most five
+in one answer, and the entry appears with the button. A "sim" in the conversa does nothing. A
+receipt that asks for it gets, at worst, a button nobody presses.
 
-The system prompt states that people read Portuguese and keeps Portuguese examples of the
-tone to aim for and of what people typically say ("foi no crédito", "mês passado"). Receipt
-readings use English field labels but copy names, amounts and dates exactly as printed. Amounts
-reach the model with a decimal point (`45.00 BRL`) and the prompt tells it to write `R$ 45,00`
-to people. A test fails if an accented character appears in a tool description, and another if
-a fixed message contains slang, an exclamation mark, an emoji other than the three status
-marks, or the wording of a system reporting on itself.
+**After the 30 days** the scheduler erases the entry, its history and its receipt
+(`exclusion.erase_final`). What pointed at them stays and says so: the items that showed it are a
+notice, with their place and the quotes of them; its line in a report says that it was erased; the
+lines of a long PDF have the outcome `erased`, without their text. The audit log keeps that a tool
+was called and loses what the entry was. A receipt goes with the last entry it documents, and the
+hashes of its file stay, so that the same file is recognised if it is sent again. From that
+transaction on nobody can open it, and its message, the quotes of it and every device say that it was
+erased. The file goes from the disk once the transaction has ended (`KeptFiles.tidy`), unless another
+attachment that was not erased has it; after a stop between the two it goes at the next start, and one
+that will not go is tried again in an hour. What people and
+nheww wrote in the conversa stays as written. Copies of the database made before still have the
+entry, for as long as they are kept (section 5).
 
-### The voice
+**Without a connection** the app says that editing and excluding need one, and what was typed stays
+in the form. They do not wait to be sent as messages do: they rest on what the entry is now, and an
+exclusion that went through hours later would take away something the person no longer sees.
 
-nheww is meant to read as an assistant, not as a notification system, and to stay serious.
-The "How you talk" section of the prompt asks for: the first person ("Registrei", "Não
-consegui ler o comprovante"); the person's name now and then; one short sentence that says
-what was done and what it was ("✅ Registrei o almoço, Ana."); varied openings; at most one
-short remark, and only one the context or a tool result supports ("Mantive em Diarista, como
-das outras vezes."); a greeting returned in kind and only when the person greeted; "De nada."
-for thanks. Serious is spelled out as no slang, no jokes, no exclamation marks, no flattery
-and no filler, and it is distinguished from bureaucratic. The fixed messages of the engine
-(errors, the expiry of a thread, the hold for credits) are written in the same voice, by hand.
-
-Two things keep this from costing accuracy. The facts of an entry are not the model's to
-write: the program shows the entry itself. And the notices are not written by the model at all:
-they are the record of what the tools did.
+Merging two categories and forgetting a memory note cannot be done yet, and the prompt has the model
+say so.
 
 ### How an entry is shown
 
@@ -646,7 +637,8 @@ Whenever an entry is recorded, changed or restored, and whenever nheww asks abou
 are shown the entry, by the program; the model takes no part. In the conversa it is a reference
 (see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
 struck through once excluded, with the word), who was paid, category and method, and the amount
-at the right. Tapped, it opens and shows the date, the payment, the person and the number. It is
+at the right. Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
+history, with the buttons to edit and exclude it. It is
 replied to and slid like a message, and changes when the entry does. Where an entry has to be text, it is
 always the same six lines, in the same order (`text.entry_card`): in the quote the model reads
 when someone replies to an entry, and in what the router reads of a question about one.
@@ -695,6 +687,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 |---|---|
 | `record_transaction` | Adds an expense, income or transfer. Kind, amount, description, counterparty and category are required. Refuses a probable duplicate until told otherwise. |
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it); bringing an excluded entry back. |
+| `offer_exclusion` | Shows an entry with the button that excludes it, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
 | `query_ledger` | Runs one read-only SQL query, for every figure in an answer. |
 | `ask_question` | One question, optionally with options to tap, to the person being talked to. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which is shown with the question. |
@@ -828,11 +821,12 @@ that repeated a known counterparty did not.
 | `categories` | Name, accent-free slug (unique), optional description. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
+| `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
 | `threads` | One subject with one person: where it stands and until when it waits. |
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), and the tokens of the first step. |
-| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it. Not the file. |
-| `files` | One row for each file that is on the disk: its name, kind, size and measures. An attachment without one shows as erased. |
+| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay). Not the file. |
+| `files` | One row for each file that is on the disk: its name, kind, size and measures. An attachment without one shows that there is nothing to open. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
 | `questions` | The question a thread is waiting on, its options, what is known of the entry it is about, the answer. |
@@ -1147,9 +1141,11 @@ is asked follow the same rule.
 **Only people give instructions.** The prompt says that nheww acts on what people write or say in
 an audio, and that pictures, PDFs, quoted messages, the ledger and the memory are information. This
 part is the model's to follow, and the examples try it. If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
-shown to everyone in the conversa and recorded in `audit_log`. It cannot remove anything.
+shown to everyone in the conversa and recorded in `audit_log`. It cannot remove anything: the most
+it gets is a button that asks a person.
 
-**Mistakes are reversible.** An entry can be corrected, and an excluded one restored. Every tool
+**Mistakes are reversible.** An entry can be corrected, and an excluded one restored for 30
+days. Every tool
 call is in `audit_log`. A probable duplicate (same kind and amount within a day) is not saved
 until confirmed, and the same file sent twice is flagged.
 
@@ -1219,8 +1215,11 @@ check are DeepSeek-specific).
   as it is, without upgrading it. A copy is a
   complete database, opened like any other: restoring is putting it in place of
   `nheww.db` with nheww stopped. The copies sit on the same disk as the database and are not
-  encrypted, and do not have the pictures and PDFs (#17); `make backup-pull` copies them to your laptop, and that is the only copy off the
-  server. The earlier design had a sidecar running `pg_dump`, encrypted with `age`; that went
+  encrypted, and do not have the pictures and PDFs (#17); `make backup-pull` copies them to your
+  laptop, and that is the only copy off the server. A copy has what the database had: an entry that
+  was excluded and erased is still in the copies made before, on the server for
+  `NHEWW_BACKUP_KEEP_DAYS` and on your laptop until you delete them. Its receipt's file is in none. The
+  earlier design had a sidecar running `pg_dump`, encrypted with `age`; that went
   with Postgres.
 
 ### Where a message's time goes
@@ -1347,8 +1346,12 @@ Verified here, with the automated tests and manual runs:
   the ledger wherever it is shown; a correction, a renamed category or an answered question
   moving the items that show it to the end of the changes and not of the conversa; a message
   sent twice taken once.
-- **Excluding:** asked for it, nheww says it cannot yet; a model that calls the tools that are
-  gone (exclude, merge, forget) is told they do not exist, and nothing changes.
+- **Correcting and excluding:** over HTTP with two people: every field, what is refused, a new
+  category, the second of two told what the first changed; excluding and restoring, only from a
+  logged-in device; the last of the 30 days on the household's clock; a database dump with nothing
+  left of an erased entry or its receipt; the same file sent again after that. A scripted model
+  trying every tool in random order excludes nothing. In Chromium: the form, a change arriving
+  while it is open, an exclusion meanwhile, no connection, the keyboard, light and dark.
 - **The first step:** called by its name in several ways and not by its name in a sentence or an
   address; a reply to nheww, to a lançamento and to a person; a lone emoji; only `talk` left alone;
   every unusable answer and a provider that fails leading to a run; what it is shown of the talk;
@@ -1536,7 +1539,7 @@ Verified here, with the automated tests and manual runs:
 Not verified:
 
 - **The one conversa with the real model.** The prompt now says that everyone shares one chat, that
-  a reply can bring another person's subject, and that nheww cannot exclude yet. There are examples
+  a reply can bring another person's subject, and that nheww only offers to exclude. There are examples
   for each, which have not been run on the real model yet.
 - **How many questions real use produces.** Asking before recording was checked on an empty
   ledger, where it is at its worst: four of the first eight entries needed a question. How
@@ -1587,7 +1590,9 @@ Not verified:
 - If one of several files in a message cannot be read, nothing of that message is recorded, and the
   answer says which one it was.
 - A message with files holds the ones written after it on the same device until it has gone.
-- Nothing can be excluded, merged or forgotten until #11 and what follows it.
+- A picture sent twice stays while either message has it: when the entry read from the first is
+  erased, the one that was only questioned keeps its picture and what was read of it.
+- No two categories can be merged, and no memory note forgotten.
 - A question belongs to the person it was asked, and is given up after ten minutes. #10 makes it
   last until either person answers.
 - The options of a question are not in the app until #10: it is answered in words.

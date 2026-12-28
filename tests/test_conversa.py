@@ -8,7 +8,7 @@ import pytest
 
 from nheww.conversa import StoredConversa
 from nheww.models import Inbound
-from tests.helpers import FakeLLM, say, use
+from tests.helpers import FakeLLM, excluded, say, use
 from tests.phones import PASSWORD, Casa, ServedCasa, live, write
 
 
@@ -226,13 +226,13 @@ async def test_a_lancamento_appears_as_a_line_for_both(served):
     assert (line["author"], line["text"], line["quote"]) == (None, "", None)
     assert line["entry"] == {
         "number": 1, "kind": "expense", "amount": "1.045,00", "counterparty": "Sabor Mineiro", "category": "Restaurantes",
-        "method": "Crédito em 3x", "date": "2026-12-01", "person": "Ana", "excluded": False, "done": "registrado", "receipt": None,
+        "method": "Crédito em 3x", "date": "2026-12-01", "person": "Ana", "excluded": False, "edited": False, "revision": 1, "done": "registrado", "receipt": None,
     }
     assert (await opened(ana))["items"] == items
 
     # It follows the ledger, and a reply to it quotes it.
     await served.store.update_transaction(1, {"method": "unknown", "installments": None})
-    await served.store.set_transaction_status(1, "void")
+    await excluded(served.store, 1)
     turns.append(say("Certo."))
     await reply(bruno, "que caro", "b", line["id"])
     await served.engine.idle()

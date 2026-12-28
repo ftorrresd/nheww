@@ -26,11 +26,17 @@ function says(item: Item): string {
   return shorten(withFiles(item.text, item.files));
 }
 
-/** "Foto: almoço de ontem", "2 fotos e fatura.pdf" */
-export function withFiles(text: string, files: Pick<File, "kind" | "name">[]): string {
-  const pictures = files.filter(({ kind }) => kind === "image").length;
-  const documents = files.filter(({ kind }) => kind === "pdf").map(({ name }) => name ?? "Documento");
-  const what = [pictures === 1 ? "Foto" : pictures ? `${pictures} fotos` : "", ...documents];
+/** "Foto: almoço de ontem", "2 fotos e fatura.pdf", "Comprovante apagado" */
+export function withFiles(text: string, files: Pick<File, "kind" | "name" | "erased">[]): string {
+  const there = files.filter(({ erased }) => !erased);
+  const erased = files.length - there.length;
+  const pictures = there.filter(({ kind }) => kind === "image").length;
+  const documents = there.filter(({ kind }) => kind === "pdf").map(({ name }) => name ?? "Documento");
+  const what = [
+    pictures === 1 ? "Foto" : pictures ? `${pictures} fotos` : "",
+    ...documents,
+    erased === 1 ? "Comprovante apagado" : erased ? `${erased} comprovantes apagados` : "",
+  ];
   return [list.format(what.filter(Boolean)), text].filter(Boolean).join(": ");
 }
 
@@ -41,7 +47,8 @@ function amountAndCategory({ amount, category, excluded }: Entry): string {
 /** What a screen reader says of an item that arrives. */
 export function announce({ author, entry, text, files }: Item): string {
   if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(text, files)}`;
-  return `Lançamento ${entry.done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
+  const done = entry.done === "a excluir" ? "para excluir" : entry.done;
+  return `Lançamento ${done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
 }
 
 /** On one line, and cut between characters as people see them: an emoji can be many. */
