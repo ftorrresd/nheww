@@ -3,7 +3,6 @@ import datetime as dt
 import sqlite3
 import time
 from decimal import Decimal
-from importlib import resources
 
 import pytest
 
@@ -11,23 +10,20 @@ from nheww.db import (
     Database,
     InUse,
     QueryRejected,
-    SchemaMismatch,
     backup_now,
-    schema_fingerprint,
     utc_text,
 )
 
 
-async def test_the_schema_is_one_file_created_once(db):
+async def test_a_new_database_has_the_schema_the_program_needs(db):
     # The test database was initialized when the test began: a second call changes nothing.
-    assert await db.initialize() is False
-    schema = resources.files("nheww").joinpath("schema.sql").read_text()
-    assert await db.fetchval("SELECT fingerprint FROM schema_info") == schema_fingerprint(schema)
-    assert await db.fetchval("SELECT count(*) FROM schema_info") == 1
-    tables = {r["name"] for r in await db.fetch("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert {"users", "threads", "inbox", "authorizations", "transactions", "counterparties", "schema_info"} <= tables
-    assert "schema_migrations" not in tables  # there are no migrations, and no record of any
-    assert not [f.name for f in resources.files("nheww").iterdir() if f.name == "migrations"]
+    assert await db.initialize() == []
+    tables = {r["name"] for r in await db.fetch("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
+    assert tables == {
+        "users", "categories", "counterparties", "threads", "messages", "inbox", "attachments", "transactions",
+        "questions", "authorizations", "notes", "audit_log", "runs", "jobs",
+    }
+    assert await db.fetchval("SELECT count(*) FROM users") == await db.fetchval("SELECT count(*) FROM ledger") == 0
     # The settings every connection gets.
     assert await db.fetchval("PRAGMA journal_mode") == "wal"
     assert await db.fetchval("PRAGMA foreign_keys") == 1
@@ -57,63 +53,6 @@ async def test_the_schema_is_one_file_created_once(db):
     assert await db.fetchval("SELECT \"notnull\" FROM pragma_table_info('transactions') WHERE name = 'counterparty_id'") == 1
     with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
         await db.execute(entry.format("NULL"))
-
-
-def test_the_fingerprint_of_a_schema_is_of_its_statements_not_of_its_comments():
-    schema = "-- People.\nCREATE TABLE users (\n    id INTEGER PRIMARY KEY,   -- small on purpose\n    name TEXT\n);\n"
-    reworded = "-- Who may use it.\n\nCREATE TABLE users (\n  id INTEGER PRIMARY KEY,\n\n  name TEXT  -- as given\n);"
-    changed = schema.replace("name TEXT", "name TEXT NOT NULL")
-    assert schema_fingerprint(schema) == schema_fingerprint(reworded) != schema_fingerprint(changed)
-    assert len(schema_fingerprint(schema)) == 16
-
-
-async def test_a_database_is_initialized_when_empty_and_never_altered_otherwise(tmp_path):
-    """The life of a database file: missing, created, found again, found with something else in
-    it, erased, created again."""
-    path = tmp_path / "data" / "nheww.db"
-    fresh = Database(path, "America/Sao_Paulo")
-    await fresh.connect()  # the folder and the file are created as needed
-
-    async def tables() -> int:
-        return await fresh.fetchval("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-
-    try:
-        # Empty: the schema is created, with nobody and nothing in it.
-        assert await tables() == 0
-        assert await fresh.initialize() is True
-        created = await tables()
-        assert created == 15 and await fresh.fetchval("SELECT count(*) FROM users") == 0
-        assert await fresh.fetchval("SELECT count(*) FROM ledger") == 0
-        # Found again, at every later start: nothing is done, and what is in it stays.
-        await fresh.execute("INSERT INTO users (telegram_id, chat_id) VALUES (111, 111)")
-        assert await fresh.initialize() is False
-        assert await fresh.fetchval("SELECT count(*) FROM users") == 1
-
-        # A database made from another version of the schema is refused, and not touched.
-        current = await fresh.fetchval("SELECT fingerprint FROM schema_info")
-        await fresh.execute("UPDATE schema_info SET fingerprint = 'an-older-schema'")
-        with pytest.raises(SchemaMismatch, match="another version of the schema .an-older-schema there.*erase the database"):
-            await fresh.initialize()
-        assert await tables() == created and await fresh.fetchval("SELECT count(*) FROM users") == 1
-        await fresh.execute("UPDATE schema_info SET fingerprint = ?1", current)
-
-        # So is one that holds tables nheww knows nothing about: somebody else's data.
-        await fresh.execute("DROP TABLE schema_info")
-        await fresh.execute("CREATE TABLE schema_migrations (version TEXT)")
-        with pytest.raises(SchemaMismatch, match="not empty and was not created by this version.*erase the database"):
-            await fresh.initialize()
-        assert await tables() == created and await fresh.fetchval("SELECT count(*) FROM users") == 1
-    finally:
-        await fresh.close()
-
-    # Starting from scratch is the operator's act: the file is removed, and the database is new.
-    for leftover in path.parent.glob("nheww.db*"):
-        leftover.unlink()
-    fresh = Database(path, "America/Sao_Paulo")
-    await fresh.connect()
-    assert await fresh.initialize() is True
-    assert await tables() == created and await fresh.fetchval("SELECT count(*) FROM users") == 0
-    await fresh.close()
 
 
 async def test_the_database_itself_refuses_what_the_gate_must_never_allow(db):
@@ -401,7 +340,7 @@ async def test_a_backup_is_a_complete_database_and_old_ones_are_removed(db, stor
     assert sorted(p.name for p in folder.iterdir()) == ["nheww-2026-11-03_0300.db", "nheww-2026-12-02_0300.db", "notes.txt"]
     restored = Database(copy, "America/Sao_Paulo")
     await restored.connect()
-    assert await restored.initialize() is False  # the same schema
+    assert await restored.initialize() == []  # the same version
     assert await restored.fetchval("SELECT count(*) FROM ledger") == 3
     await restored.close()
 

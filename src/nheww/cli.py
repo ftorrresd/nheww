@@ -1,5 +1,5 @@
 """Command line: `nheww run` (the Telegram bot), `nheww console` (terminal chat), `nheww init`
-(create the database), `nheww backup` (copy it now)."""
+(create or upgrade the database), `nheww backup` (copy it now)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .config import Settings
-from .db import Database, InUse, SchemaMismatch, backup_now
+from .db import Database, InUse, MigrationFailed, SchemaMismatch, backup_now
 from .store import Store
 
 log = logging.getLogger("nheww")
@@ -48,37 +48,32 @@ async def _stop(tasks: list[asyncio.Task]) -> None:
 
 
 async def _init(settings: Settings) -> None:
-    db = Database(settings.database, settings.timezone)
-    await db.connect()
-    try:
-        created = await db.initialize()
-        print("database initialized" if created else "database already initialized")
-    finally:
-        await db.close()
+    db, applied = await _database(settings)
+    await db.close()
+    print(f"database ready: ran {', '.join(applied)}" if applied else "database already up to date")
 
 
 async def _backup(settings: Settings) -> None:
-    db = await _database(settings)
-    try:
-        now = datetime.now(settings.tz)
-        print(await backup_now(db, settings.backups, settings.backup_keep_days, now))
-    finally:
-        await db.close()
+    """Copy the database as it is: a copy never needs an upgrade first, and a bot may be running."""
+    if not settings.database.exists():
+        sys.exit(f"There is no database at {settings.database}.")
+    db = Database(settings.database, settings.timezone)
+    now = datetime.now(settings.tz)
+    print(await backup_now(db, settings.backups, settings.backup_keep_days, now))
 
 
-async def _database(settings: Settings, *, claim: bool = False) -> Database:
-    """The database, connected and holding the schema: created now if it was empty. With
-    `claim`, this process becomes the one bot on it (another one running makes it exit)."""
+async def _database(settings: Settings) -> tuple[Database, list[str]]:
+    """The database, connected and at the schema of this version, with the names of the
+    migrations that ran now. This process becomes the one nheww on it (another one running
+    makes it exit): nobody else is using a database while it is upgraded."""
     db = Database(settings.database, settings.timezone)
     try:
-        if claim:
-            db.claim()
+        db.claim()
         await db.connect()
-        await db.initialize()
+        return db, await db.initialize(copies=settings.backups)
     except BaseException:
         await db.close()
         raise
-    return db
 
 
 async def _run(settings: Settings) -> None:
@@ -88,7 +83,7 @@ async def _run(settings: Settings) -> None:
     from .telegram import TelegramAdapter, TelegramTransport, make_bot
 
     _require(settings, "telegram_bot_token", "deepseek_api_key")
-    db = await _database(settings, claim=True)
+    db, _ = await _database(settings)
     store, llm = Store(db), DeepSeek(settings)
     bot = make_bot(settings.telegram_bot_token, settings.telegram_api_url)
     engine = Engine(settings, store, llm, TelegramTransport(bot))
@@ -113,7 +108,7 @@ async def _console(settings: Settings, people: int, out_dir: Path) -> None:
     from .scheduler import Scheduler
 
     _require(settings, "deepseek_api_key")
-    db = await _database(settings, claim=True)
+    db, _ = await _database(settings)
     store, llm, transport = Store(db), DeepSeek(settings), ConsoleTransport(out_dir)
     engine = Engine(settings, store, llm, transport)
     background = [asyncio.create_task(Scheduler(settings, store, engine).run())]
@@ -132,7 +127,7 @@ def main() -> None:
     )
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("run", help="run the Telegram bot (default)")
-    commands.add_parser("init", help="create the schema in an empty database and exit")
+    commands.add_parser("init", help="create the database, or upgrade it, and exit")
     commands.add_parser("backup", help="copy the database into the backup folder now and exit")
     console = commands.add_parser("console", help="chat with nheww in the terminal (local testing)")
     console.add_argument("--people", type=int, default=2, help="how many pretend people can talk")
@@ -162,7 +157,7 @@ def main() -> None:
             asyncio.run(_console(settings, max(1, args.people), Path(args.out)))
         else:
             asyncio.run(_run(settings))
-    except (SchemaMismatch, InUse) as exc:
+    except (SchemaMismatch, MigrationFailed, InUse) as exc:
         # Nothing was changed. The operator decides what happens to the database.
         sys.exit(f"Cannot start: {exc}")
 
