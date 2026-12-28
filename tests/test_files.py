@@ -511,11 +511,11 @@ async def test_the_conversa_goes_on_while_a_file_is_being_read(casa, ana):
     large = asyncio.create_task(upload(ana, saved(drawn(6000, 8000))))
     longest = 0.0
     loop = asyncio.get_running_loop()
-    start = loop.time()
+    start = before = loop.time()
     while not large.done():
-        began = loop.time()
-        assert (await write(ana, "oi", str(began).replace(".", "-"))).status_code == 201
-        longest = max(longest, loop.time() - began)
+        assert (await write(ana, "oi", str(before).replace(".", "-"))).status_code == 201
         await asyncio.sleep(0)
+        now = loop.time()
+        longest, before = max(longest, now - before), now  # with what is between two messages
     # Against the time the file took, and not in seconds: this computer may be busy with other things.
     assert large.result().status_code == 200 and longest < (loop.time() - start) / 2
