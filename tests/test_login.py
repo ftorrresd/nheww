@@ -166,6 +166,14 @@ async def test_guesses_sent_at_the_same_moment_are_counted_one_by_one(casa):
     assert sorted(a.status_code for a in answers) == [401] * 10 + [429] * 15
 
 
+async def test_a_login_typed_in_another_way_is_the_same_login_to_guess_at(casa):
+    """"É" can be sent as one character or as two; that gives nobody ten more guesses."""
+    await casa.identity.set_login("Érica", PASSWORD)
+    ways = ["\u00c9rica", "E\u0301rica", " \u00e9RICA ", "e\u0301rica"]
+    answers = [await log_in(casa.phone(), ways[n % 4], "um palpite") for n in range(11)]
+    assert [a.status_code for a in answers] == [401] * 10 + [429]
+
+
 async def test_a_device_already_logged_in_is_not_affected_by_guesses(casa):
     phone = await casa.logged_in()
     for _ in range(11):

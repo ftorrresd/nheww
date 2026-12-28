@@ -84,6 +84,11 @@ def _name(text: str) -> str:
     return unicodedata.normalize("NFC", " ".join(text.split()))
 
 
+def name_key(text: str) -> str:
+    """The same for every way of typing one name: "ÁGATA" and "Ágata" are one person."""
+    return _name(text).casefold()
+
+
 def _cents(amount: Decimal | int | float | str) -> int:
     """R$ 45,90 -> 4590. Amounts are kept in whole cents."""
     return int((Decimal(str(amount)) * 100).to_integral_value(rounding=ROUND_HALF_UP))
@@ -144,12 +149,11 @@ class Store:
         name = _name(name)
         if not any(char.isalpha() for char in name) or len(name) > 40:
             raise StoreError("A name has letters, and at most 40 characters.")
-        # "ÁGATA" and "Ágata" are one name.
         person = self.db.value(
             "INSERT INTO users (name, name_key) VALUES (?1, ?2)"
             " ON CONFLICT (name_key) DO NOTHING RETURNING id",
             name,
-            name.casefold(),
+            name_key(name),
         )
         if person is None:
             raise StoreError(f"There is already a person called {name}.")
@@ -166,8 +170,8 @@ class Store:
 
     async def login(self, name: str) -> tuple[User, str | None] | None:
         """The person of that name, and their password's hash if they were given one."""
-        key = _name(name).casefold()
-        row = self.db.row("SELECT id, name, password FROM users WHERE name_key = ?1", key)
+        sql = "SELECT id, name, password FROM users WHERE name_key = ?1"
+        row = self.db.row(sql, name_key(name))
         return (User(row["id"], row["name"]), row["password"]) if row is not None else None
 
     async def set_password(self, user_id: int, password: str, *, log_out: bool = False) -> int:

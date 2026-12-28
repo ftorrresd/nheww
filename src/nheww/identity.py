@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from typing import NamedTuple
 
 from .models import Device, User
-from .store import Store
+from .store import Store, name_key
 
 DEVICE_DAYS = 90
 PASSWORD_LENGTH = (10, 200)
@@ -196,7 +196,7 @@ class Identity:
     ) -> tuple[Device, str]:
         """-> the new device and its token, which is not kept anywhere else. `replacing` is the
         token the browser had until now. Raises WrongPassword and TooManyAttempts."""
-        own = f"login {' '.join(name.split()).casefold()}"
+        own = f"login {name_key(name)}"
         network = f"address {_network(address)}"
         await self._wait_turn({own: PER_LOGIN, network: PER_ADDRESS})
         person, stored = await self.store.login(name) or (None, None)
