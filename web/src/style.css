@@ -26,6 +26,13 @@
   --read: #1d6fb8;
   /* A month of the Painel that is not the one open */
   --column: #c5ccd3;
+  /* A cota: its bar and what the bar lies on, by how much of it is used */
+  --track: #ddf1e8;
+  --near: #7a5200;
+  --near-bar: #c98a00;
+  --near-track: #f6e9c8;
+  --over-bar: #c2441a;
+  --over-track: #f8ddd3;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -49,6 +56,12 @@
     --found: #54450f;
     --read: #8fbef5;
     --column: #4f5b68;
+    --track: #1d3b33;
+    --near: #f0c35a;
+    --near-bar: #dfa32c;
+    --near-track: #40361b;
+    --over-bar: #f0744f;
+    --over-track: #4a2a20;
   }
 }
 
@@ -1946,6 +1959,159 @@ form.dates :is(button, .error) {
   background: none;
 }
 
+/* The cotas (cotas.tsx) */
+.meter {
+  position: relative;
+  display: block;
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+}
+.meter .used {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--edge);
+  transition: width 0.3s ease;
+}
+.meter .today {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 12px;
+  margin-left: -2px; /* on the last day it is still inside */
+  background: var(--ink);
+}
+.near .meter {
+  background: var(--near-track);
+}
+.near .used {
+  background: var(--near-bar);
+}
+.over .meter {
+  background: var(--over-track);
+}
+.over .used {
+  background: var(--over-bar);
+}
+.cotas .head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 22px;
+}
+.cotas .head h2 {
+  margin: 0;
+}
+.cota,
+.outside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+  width: 100%;
+  padding: 8px 0 12px;
+  text-align: left;
+  text-decoration: none;
+}
+.cota .name,
+.outside > span:first-child {
+  font-weight: 600;
+}
+.cotas li {
+  display: block;
+}
+.cota .note {
+  justify-self: end;
+}
+.cota .meter {
+  margin: 7px 0 6px;
+}
+.cota .says {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--quiet);
+}
+.cota .note {
+  font-weight: 400;
+}
+.near .says {
+  font-weight: 600;
+  color: var(--near);
+}
+.over .says {
+  font-weight: 600;
+  color: var(--danger);
+}
+.cotas .actions {
+  justify-content: flex-start;
+  gap: 24px;
+  margin-bottom: 8px;
+}
+.cotas .actions :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  font-weight: 600;
+  color: var(--done);
+  text-underline-offset: 3px;
+}
+.outside .note {
+  grid-column: 1 / -1;
+}
+@media (hover: hover) {
+  .cota:hover .name,
+  .outside:hover > span:first-child {
+    text-decoration: underline;
+  }
+}
+.month-line.cotas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding-top: 8px;
+  padding-bottom: 11px;
+  row-gap: 7px;
+}
+.month-line.cotas > span:nth-child(2) {
+  color: var(--quiet);
+}
+.month-line.cotas b {
+  color: var(--ink);
+}
+.month-line.cotas svg {
+  grid-area: 1 / 3;
+}
+.month-line .meter {
+  grid-row: 2;
+  height: 4px;
+}
+.month-line .today {
+  height: 10px;
+}
+.month-line.near > span:first-child {
+  font-weight: 600;
+  color: var(--near);
+}
+.month-line.over > span:first-child {
+  font-weight: 600;
+  color: var(--danger);
+}
+.month-line .how {
+  display: inline-block; /* it goes to the next line whole */
+}
+.edit .taken {
+  padding: 5px 0;
+  color: var(--quiet);
+}
+.scope label .note {
+  display: block;
+}
+.scope .theirs {
+  margin: 8px 0;
+}
+
 /* The list of categorias (categories.tsx) */
 .manage {
   display: flex;
@@ -2015,6 +2181,13 @@ form.dates :is(button, .error) {
 @media (forced-colors: active) {
   :is(.bar, .column > span) {
     border: 2px solid CanvasText;
+  }
+  .meter {
+    border: 1px solid CanvasText;
+  }
+  .meter > span {
+    background: CanvasText;
+    forced-color-adjust: none;
   }
   .below .column::after {
     background: CanvasText;

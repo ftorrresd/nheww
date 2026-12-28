@@ -54,6 +54,7 @@ export interface Category {
   description: string;
   entries: number;
   others: number;
+  cota: CotaOf | null;
   fixos: number;
 }
 
@@ -81,6 +82,77 @@ export interface Confirmed {
   month: string;
   seen: string;
   amount?: string | null;
+}
+
+export interface CotaCategory {
+  id: number;
+  name: string;
+}
+
+export interface CotaChange {
+  revision: number;
+  limit?: string | null;
+  categories?: Array<number> | null;
+}
+
+export interface CotaGiven {
+  limit: string;
+  categories: Array<number>;
+}
+
+export interface CotaOf {
+  id: number;
+  name: string;
+  alone: boolean;
+}
+
+export interface CotaOutdated {
+  error: string;
+  cota: CotaTerms;
+}
+
+export interface CotaSeen {
+  revision: number;
+}
+
+export interface CotaShown {
+  spent: string;
+  limit: string;
+  left: string;
+  size: number;
+  state: "under" | "near" | "over";
+  id: number;
+  of: string;
+  name: string;
+}
+
+export interface CotaTerms {
+  id: number;
+  revision: number;
+  name: string;
+  limit: string;
+  categories: Array<number>;
+  changed_by: string | null;
+}
+
+export interface CotaUse {
+  spent: string;
+  limit: string;
+  left: string;
+  size: number;
+  state: "under" | "near" | "over";
+}
+
+export interface Cotas {
+  ledger: number;
+  today: string;
+  cotas: Array<CotaTerms>;
+  categories: Array<CotaCategory>;
+}
+
+export interface CotasShown {
+  each: Array<CotaShown>;
+  outside: Share | null;
 }
 
 export interface Delete {
@@ -373,6 +445,9 @@ export interface Painel {
   ledger: number;
   today: string;
   this_month: MonthShown;
+  cotas_now: CotaUse | null;
+  cotas: CotasShown | null;
+  month_gone: number;
   months: Array<MonthShown>;
   period: PeriodShown;
   income: string;
@@ -538,7 +613,7 @@ export interface Totals {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name" | "date" | "day";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "day";
 }
 
 export interface Uploaded {

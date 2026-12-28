@@ -51,7 +51,7 @@ async def test_text_expense_is_recorded_confirmed_and_its_thread_cleared(engine,
         use(("record_transaction", LUNCH | {"method": "pix"})),
         say("✅ Gasto registrado com sucesso.\nAlmoço no Sabor Mineiro — **R$ 45,00**, Pix, Restaurantes (#1)"),
     )
-    await engine.handle(text(10, "paguei 45 no almoço no Sabor Mineiro, pix"))
+    await engine.handle(text(10, "@nheww paguei 45 no almoço no Sabor Mineiro, pix"))
 
     [tx] = await store.find_transactions()
     assert (tx["amount"], tx["method"], tx["person"], tx["category"]) == ("45.00", "pix", "Ana", "Restaurantes")
@@ -79,7 +79,7 @@ async def test_text_expense_is_recorded_confirmed_and_its_thread_cleared(engine,
     # It went through the queue, was flagged as a new thread, and the
     # thread was cleared: nothing of it will be read again.
     queued = await db.fetchrow("SELECT status, route, routed_by FROM inbox")
-    assert tuple(queued) == ("done", "new", "model") and len(llm.routed) == 1
+    assert tuple(queued) == ("done", "new", "called") and llm.routed == []
     assert await db.fetchval("SELECT status FROM threads") == "cleared"
 
 
@@ -121,7 +121,7 @@ async def test_showing_that_nheww_works_never_breaks_a_run(engine, llm, conversa
 
     monkeypatch.setattr(conversa, "working", refused)
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço (#1)."))
-    await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro"))
+    await engine.handle(text(10, "@nheww paguei 45 no almoço no sabor mineiro"))
     assert conversa.to(ANA) == ["✅ Registrei o almoço (#1)."] and len(await store.find_transactions()) == 1
 
 
@@ -137,7 +137,7 @@ async def test_a_saved_entry_the_reply_does_not_mention_is_shown_anyway(engine, 
 
 async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_always_be_corrected(engine, llm, conversa, store, db, ana):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Gasto registrado com sucesso (#1)."))
-    await engine.handle(text(10, "paguei 45 no almoço"))
+    await engine.handle(text(10, "@nheww paguei 45 no almoço"))
 
     llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54})), say("✅ Lançamento #1 atualizado."))
     await engine.handle(text(11, "foi 54, não 45"))
@@ -148,7 +148,7 @@ async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_alw
     assert await db.fetchval("SELECT count(*) FROM threads") == 2
     context = llm.last_context
     background, conversation = context.split("# This conversation (oldest first)\n")
-    assert EARLIER_HEADING in background and "[Ana]\n| paguei 45 no almoço\n[nheww]\n| ✅ Gasto registrado com sucesso (#1)." in background
+    assert EARLIER_HEADING in background and "[Ana]\n| @nheww paguei 45 no almoço\n[nheww]\n| ✅ Gasto registrado com sucesso (#1)." in background
     assert conversation == "[Ana]\n| foi 54, não 45\n  ↑ NEW MESSAGE: this is the one you are answering now.\n\nThe new message does not call you."
     assert "# Entries made in this conversation\n(none)" in context
     # ...and the tail of the ledger tells it which entry "foi 54" is about.
@@ -322,13 +322,13 @@ async def test_an_answer_sent_in_time_counts_even_if_it_waited_in_the_queue(engi
 
 async def test_a_reply_to_something_outside_an_open_thread_brings_its_text_along(engine, llm, conversa, store, db, ana):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Gasto registrado com sucesso (#1)."))
-    await engine.handle(text(10, "paguei 45 no almoço"))
+    await engine.handle(text(10, "@nheww paguei 45 no almoço"))
     confirmation = conversa.sent[0]
 
     # The thread is cleared. Replying to its confirmation starts a new thread that quotes it.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "credit_card"})), say("✅ Lançamento #1 atualizado."))
     await engine.handle(text(11, "isso foi no crédito", reply_to=confirmation["id"]))
-    assert await db.fetchval("SELECT count(*) FROM threads") == 2 and len(llm.routed) == 1
+    assert await db.fetchval("SELECT count(*) FROM threads") == 2 and llm.routed == []
     assert '[Ana]\n| isso foi no crédito\n  in reply to this quoted message:\n  | ✅ Gasto registrado com sucesso (#1).' in llm.last_context
     assert (await store.get_transaction(1))["method"] == "credit_card"
 
@@ -357,11 +357,11 @@ async def test_entries_carry_when_they_happened_and_when_they_were_reported(engi
 
 async def test_a_message_sent_twice_is_processed_once(engine, llm, conversa, store, ana):
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Gasto registrado com sucesso (#1)."))
-    await engine.handle(text(10, "paguei 45 no almoço"))
-    await engine.handle(text(10, "paguei 45 no almoço"))
+    await engine.handle(text(10, "@nheww paguei 45 no almoço"))
+    await engine.handle(text(10, "@nheww paguei 45 no almoço"))
     assert len(await store.find_transactions()) == 1
     assert len(conversa.sent) == 1
-    assert [i["text"] for i in await store.conversa() if i["direction"] == "in"] == ["paguei 45 no almoço"]
+    assert [i["text"] for i in await store.conversa() if i["direction"] == "in"] == ["@nheww paguei 45 no almoço"]
 
 
 async def test_receipt_photo_is_read_stored_and_recognised_if_sent_again(engine, llm, conversa, store, db, ana, bruno, files):
@@ -377,7 +377,7 @@ async def test_receipt_photo_is_read_stored_and_recognised_if_sent_again(engine,
     await engine.handle(text(10, "", attachments=[photo]))
 
     assert llm.images == [b"\xff\xd8jpeg-bytes"]
-    assert "attachment #1 (photo: receipt reading):" in llm.last_context
+    assert "attachment #1 (photo: receipt reading, which nobody said to you):" in llm.last_context
     assert "PAID TO: Padaria Pão Quente" in llm.last_context
     tx = await store.get_transaction(1)
     assert (tx["amount"], tx["receipt"]) == ("89.90", 1)
@@ -505,7 +505,7 @@ async def test_asked_for_a_chart_nheww_answers_with_the_figures_in_text(engine, 
 
 async def test_everyone_sees_every_entry_and_change_and_who_made_it(engine, llm, conversa, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Gasto registrado com sucesso (#1)."))
-    await engine.handle(text(10, "paguei 45 no almoço, pix"))
+    await engine.handle(text(10, "@nheww paguei 45 no almoço, pix"))
     # One reply and one entry, for both to read: nobody is told apart.
     assert conversa.done == [(ana.id, "registrado", 1)] and len(conversa.items) == 2
     assert conversa.cards[-1]["text"] == card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Pix", 1, date="01/12/2026")

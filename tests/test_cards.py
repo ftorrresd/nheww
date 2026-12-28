@@ -129,7 +129,7 @@ def test_names_cannot_break_the_markup():
 
 async def test_a_recorded_entry_is_shown_under_what_the_model_said(engine, llm, conversa, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço, Ana.\n\nCriei a categoria Restaurantes."))
-    await engine.handle(text(10, "em 01/12 paguei 45 no almoço no sabor mineiro, pix"))
+    await engine.handle(text(10, "@nheww em 01/12 paguei 45 no almoço no sabor mineiro, pix"))
 
     # The reply as the model wrote it, then the entry, as Ana's. The card has the day the lunch
     # happened, not the day it was reported.
@@ -146,7 +146,7 @@ async def test_a_recorded_entry_is_shown_under_what_the_model_said(engine, llm, 
 async def test_the_card_is_there_whatever_the_model_writes(engine, llm, conversa, ana):
     # It repeats everything and writes the number: the card is added all the same.
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço no Sabor Mineiro: R$ 45,00 no Pix, em Restaurantes (#1)."))
-    await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
+    await engine.handle(text(10, "@nheww paguei 45 no almoço no sabor mineiro, pix"))
     assert last_turn(conversa) == ("✅ Registrei o almoço no Sabor Mineiro: R$ 45,00 no Pix, em Restaurantes (#1).", [LUNCH_CARD])
 
     # It talks about something else: the entry is shown, nothing is saved in silence.
@@ -164,7 +164,7 @@ async def test_the_card_is_there_whatever_the_model_writes(engine, llm, conversa
 async def test_several_entries_get_one_card_each_in_the_order_they_were_saved(engine, llm, conversa, ana):
     uber = {"kind": "expense", "amount": 18.5, "description": "Uber", "category": "Transporte", "method": "credit_card", "counterparty": "Uber"}
     llm.queue(use(("record_transaction", LUNCH), ("record_transaction", uber), ("record_transaction", SALARY)), say("✅ Registrei os três lançamentos, Ana."))
-    await engine.handle(text(10, "almoço 45 pix no sabor mineiro, uber 18,50 no crédito, e recebi 3200 da empresa x por TED"))
+    await engine.handle(text(10, "@nheww almoço 45 pix no sabor mineiro, uber 18,50 no crédito, e recebi 3200 da empresa x por TED"))
     assert last_turn(conversa) == ("✅ Registrei os três lançamentos, Ana.", [
         LUNCH_CARD,
         card("Uber", "R$ 18,50", "Transporte", "Crédito", 2),
@@ -363,7 +363,7 @@ async def test_an_entry_that_cannot_be_recorded_yet_is_shown_with_the_question(e
 
 async def test_a_typed_answer_to_such_a_question_is_routed_with_the_card_in_plain_words(engine, llm, conversa, store, ana):
     # The model knows the day (the message says it was the day before yesterday) and passes it.
-    llm.queue(use(("ask_question", {"question": "Esse Pix de R$ 150,00 foi referente a quê?", "entry": {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix", "date": "2026-11-30"}})))
+    llm.queue(use(("ask_question", {"question": "Esse Pix de R$ 150,00 foi de quê?", "options": ["Casa", "Contas"], "entry": {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix", "date": "2026-11-30"}})))
     await engine.handle(text(10, "em 30/11 fiz um pix de 150 pra ronalda"))
     assert cards(conversa) == [card("Ronalda", "R$ 150,00", "", "Pix", date="30/11/2026")]
 
@@ -417,7 +417,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     thread = await store.create_thread(ana.id)
     toolbox = Toolbox(store, settings, RunState(thread, ana, dt.datetime.now(settings.tz)), [ana])
     schema = next(t["function"]["parameters"] for t in toolbox.schemas if t["function"]["name"] == "ask_question")
-    assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "description", "date", "time", "person", "counterparty", "category", "method", "installments", "amount_is", "installment", "installments_left", "purchase_date"}
+    assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "description", "date", "time", "person", "counterparty", "category", "method", "notes", "installments", "amount_is", "installment", "installments_left", "purchase_date"}
     assert schema["required"] == ["question"] and "required" not in schema["properties"]["entry"]
 
     asked = json.loads(await toolbox.call("ask_question", json.dumps({"question": "Onde foi?", "entry": {"kind": "expense", "amount": "45,90"}})))
@@ -427,7 +427,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     # With no day given, the entry is shown with the day of the message it came in.
     assert question.entry == {
         "kind": "expense", "amount": Decimal("45.90"), "date": toolbox.run.input_at.date(),
-        "counterparty": None, "category": None, "method": None, "currency": "BRL", "description": None, "time": None, "person": None,
+        "counterparty": None, "category": None, "method": None, "currency": "BRL", "description": None, "time": None, "person": None, "notes": None,
         "installments": None, "amount_is": None, "installment": None, "installments_left": None, "purchase_date": None,
     }
     assert toolbox.only_asked  # still a run that only asked

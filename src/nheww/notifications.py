@@ -18,7 +18,9 @@ A person is told what the others did and nothing they did themselves:
   nheww that was off that morning tells it on the day itself, and not later: the conversa and the
   Painel show what is late. That one is for everyone too.
 
-That the model's credits are running low or ran out is told to everyone too (credits.py). Of nheww's
+That the model's credits are running low or ran out is told to everyone too (credits.py), and that a cota
+reached 80% or 100% of its limit, whoever spent it and also with the conversa on the screen, because
+nothing in the conversa says it (cotas.py). Of nheww's
 own words nothing else notifies: its answers, questions and notices follow from what a
 person did, of which the others are told already.
 
@@ -30,7 +32,7 @@ happens. It reads the database after the fact, where what people were not told o
 between loses the notification; none is ever sent twice. What was not marked yet is told after the
 next start.
 
-**Another kind of notification** (credits.py; later cotas) calls `send` with a
+**Another kind of notification** (credits.py) calls `send` with a
 `Notice`: it returns at once and never raises. Whoever calls it marks, before, in the database and
 outside any open transaction, that it was told, if telling it again after a restart would be wrong.
 
@@ -45,17 +47,18 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
 from .confirming import take_due
+from .cotas import Cota, Cotas
 from .identity import DEVICE_DAYS
 from .models import Device
 from .previstos import Previsto, amount_said
 from .push import ServerKey, Unreachable, check, encrypt, new_key, reader
 from .showing import Showing
 from .store import Store
-from .text import amount_shown, in_one_line, shortened
+from .text import amount_shown, fmt_cents, in_one_line, shortened
 
 log = logging.getLogger(__name__)
 
@@ -90,7 +93,8 @@ _FILES = {"image": "Enviou uma foto", "pdf": "Enviou um PDF", "voice": "Enviou u
 class Notice:
     """What a device shows. `place` is the item of the conversa a tap on it opens. One with the
     same `tag` as another takes its place on the screen. A device that had the conversa on its
-    screen `at` that moment, or since, is not told. A `quiet` one makes no sound."""
+    screen `at` that moment, or since, is not told, unless `anyway`. A `quiet` one makes no
+    sound. `address`: what a tap opens when it is no item of the conversa."""
 
     title: str
     body: str
@@ -98,6 +102,8 @@ class Notice:
     place: int | None = None
     tag: str | None = None
     quiet: bool = False
+    address: str | None = None
+    anyway: bool = False
 
 
 class Post(Protocol):
@@ -134,6 +140,9 @@ class Notifications:
         self._lines: dict[int, asyncio.Lock] = {}
         self._in_line: dict[int, int] = {}
         self._ended = False
+        self._cotas = Cotas(store)
+        # The ledger and the day at the last look at the cotas: with the same two they are as they were.
+        self._weighed: tuple[int, date] | None = None
 
     # --- a device turns them on and off ----------------------------------------------------------
 
@@ -164,8 +173,9 @@ class Notifications:
         # The person sees at once that they arrive, also with the conversa on the screen.
         self._hand_over(
             device.id,
-            Notice("nheww", "As notificações estão ativas neste aparelho.", self._now()),
-            anyway=True,
+            Notice(
+                "nheww", "As notificações estão ativas neste aparelho.", self._now(), anyway=True
+            ),
         )
         return True
 
@@ -191,21 +201,21 @@ class Notifications:
         except Exception as exc:
             log.error("could not send a notification: %s", type(exc).__name__)
 
-    def _hand_over(self, device: int, notice: Notice, anyway: bool = False) -> None:
+    def _hand_over(self, device: int, notice: Notice) -> None:
         if self._in_line.get(device, 0) >= IN_LINE:
             log.warning("too many notifications wait for device %s: one was dropped", device)
             return
         self._in_line[device] = self._in_line.get(device, 0) + 1
-        task = asyncio.create_task(self._in_turn(device, notice, anyway))
+        task = asyncio.create_task(self._in_turn(device, notice))
         self._sending.add(task)
         task.add_done_callback(self._sending.discard)
 
-    async def _in_turn(self, device: int, notice: Notice, anyway: bool) -> None:
+    async def _in_turn(self, device: int, notice: Notice) -> None:
         """Never raises. What goes wrong is told without what the notification says or where it
         goes, and an error can carry either: its text is left out."""
         try:
             async with self._lines.setdefault(device, asyncio.Lock()):
-                await self._deliver(device, notice, anyway)
+                await self._deliver(device, notice)
         except Exception as exc:
             log.warning("a notification for device %s was lost: %s", device, type(exc).__name__)
         finally:
@@ -214,7 +224,7 @@ class Notifications:
                 del self._in_line[device]
                 self._lines.pop(device, None)
 
-    async def _deliver(self, device: int, notice: Notice, anyway: bool) -> None:
+    async def _deliver(self, device: int, notice: Notice) -> None:
         text = json.dumps(
             {
                 "title": notice.title,
@@ -222,6 +232,7 @@ class Notifications:
                 "place": notice.place,
                 "tag": notice.tag,
                 "quiet": notice.quiet,
+                "address": notice.address,
             },
             ensure_ascii=False,
         ).encode()
@@ -232,7 +243,7 @@ class Notifications:
             to = self._db.row(
                 "SELECT address, p256dh, auth FROM push_subscriptions WHERE device_id = ?1", device
             )
-            if to is None or (not anyway and self.showing.has_seen(device, notice.at)):
+            if to is None or (not notice.anyway and self.showing.has_seen(device, notice.at)):
                 return
             if not notice.quiet and self._deleted(notice.place):
                 return
@@ -305,6 +316,7 @@ class Notifications:
         """Tell what people were not told of yet. -> seconds until something that waits is due."""
         now, held = self._now(), await self._held()
         due = now + timedelta(hours=1)
+        weighed = (self._db.ledger, now.astimezone(self._db.tz).date())
         found: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
         with self._db.transaction():
             for row in self._db.rows(
@@ -348,6 +360,14 @@ class Notifications:
                     continue
                 self._db.run("UPDATE reactions SET notified = 1 WHERE id = ?1", row["id"])
                 reactions.append(row)
+            # What a month begins with, such as its parcelas, is not told in the night.
+            crossed, morning = [], _first_morning(now.astimezone(self._db.tz))
+            if now < morning:
+                due = min(due, morning)
+            elif weighed != self._weighed:
+                crossed = self._cotas.crossed()
+        if now >= morning:
+            self._weighed = weighed  # not before all of it is written
         for event, changes in found:
             at = event.get("at") or event["finished_at" if changes else "received_at"]
             notice = await (
@@ -363,6 +383,8 @@ class Notifications:
         for row in reactions:
             if now - row["at"] < KEPT:
                 self.send(await self._of_reaction(row), to=[row["writer"]])
+        for cota, at in crossed:
+            self.send(_of_cota(cota, at, now))
         return max(0.1, (due - now).total_seconds())
 
     def _take_changes(self, which: str, *args: Any) -> list[dict[str, Any]]:
@@ -474,6 +496,24 @@ class Notifications:
             for day in sorted({one.day for one in due}):
                 self.send(_due([one for one in due if one.day == day], now))
         return today + timedelta(days=1)
+
+
+def _first_morning(now: datetime) -> datetime:
+    """Of the month, on the casa's clock."""
+    return now.replace(day=1, hour=REMIND_AT, minute=0, second=0, microsecond=0)
+
+
+def _of_cota(cota: Cota, threshold: int, now: datetime) -> Notice:
+    name = f"A cota de {shortened(cota.terms.name, 100)}"
+    limit, used = f"R$ {fmt_cents(cota.limit)}", f"R$ {fmt_cents(cota.spent)}"
+    if threshold < 100:
+        body = f"{name} está perto do limite: restam R$ {fmt_cents(cota.left)} de {limit}."
+    elif cota.left:
+        body = f"{name} passou do limite: {used} de {limit}."
+    else:
+        body = f"{name} acabou: {used} de {limit}."
+    tag = f"cota-{cota.terms.id}"
+    return Notice("nheww", body, now, tag=tag, address="#/painel", anyway=True)
 
 
 def _tag_of(place: int) -> str:
