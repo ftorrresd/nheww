@@ -286,6 +286,11 @@ class Pending(Wire):
     discarded_by: str | None  # who gave it up; None: it waits
 
 
+class Reaction(Wire):
+    person: Person
+    emoji: str
+
+
 class MergeOffer(Wire):
     """nheww was asked to merge two categorias, and leaves it to a person: their ids."""
 
@@ -312,6 +317,8 @@ class Item(Wire):
     files: list[File]
     audio: Audio | None
     quote: int | None  # the place of the item shown above it, which it replies to
+    deleted: bool  # by its author, for everyone: nothing is left but who wrote it and when
+    reactions: list[Reaction]  # one for each person at most, in the order they first reacted
     sent_at: datetime
 
 
@@ -326,6 +333,29 @@ class Discard(Wire):
     """A person gives up a pending entry."""
 
     place: Annotated[int, Field(strict=True, ge=1, le=10**15)]  # of its line
+
+
+Place = Annotated[int, Field(strict=True, ge=1, le=10**15)]  # of an item
+
+
+class React(Wire):
+    """The person's only reaction to an item from now on. None: they take it back."""
+
+    place: Place
+    emoji: Annotated[str, StringConstraints(max_length=80)] | None
+
+
+class Delete(Wire):
+    """Whoever wrote a message deletes it for everyone, for good."""
+
+    place: Place
+
+
+class Came(Wire):
+    """What stays when a message is deleted."""
+
+    entries: int  # lançamentos recorded from it
+    pending: int  # entries it began, which still wait for a detail
 
 
 class Piece(Wire):

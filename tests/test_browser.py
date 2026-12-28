@@ -821,15 +821,9 @@ async def test_scrolling_selecting_and_going_back_come_before_sliding(casa, brun
         await finger.move(dx, dy)
         assert await moved(message) == 0
         await finger.up()
-    # With text selected, or a finger that rested on it to select.
-    assert await message.evaluate("e => getComputedStyle(e).userSelect") != "none"
+    # With text selected.
     await message.evaluate("e => getSelection().selectAllChildren(e.querySelector('.text'))")
     await finger.slide(message, 100)
-    await page.evaluate("getSelection().removeAllRanges()")
-    await finger.down(message)
-    await page.wait_for_timeout(450)  # the browser's own clock for a hold
-    await finger.move(100)
-    await finger.up()
     await expect(replying(page)).to_have_count(0)
 
 
@@ -963,7 +957,7 @@ async def test_an_original_thousands_of_messages_back(casa, bruno, new_page):
     await casa.store.receive(Inbound(2, text="resposta", reply_to=500))
     page = await new_page()
     asked = []
-    page.on("request", lambda request: "/api/conversa/" in request.url and "live" not in request.url and asked.append(request.url))
+    page.on("request", lambda request: "/api/conversa/" in request.url and not request.url.endswith("/reached") and "live" not in request.url and asked.append(request.url))
     await enter(page)
     await expect(quote(page, "resposta")).to_be_in_viewport()
     asked.clear()

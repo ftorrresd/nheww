@@ -76,20 +76,21 @@ interface Notice {
   body: string;
   place: number | null; // in the conversa
   tag: string | null; // one takes the place of another with the same
+  quiet: boolean; // it only takes the words of that one away
 }
 
 function received(event: PushEvent): Notice {
   try {
     return event.data!.json() as Notice;
   } catch {
-    return { title: "nheww", body: "Há novidades na conversa.", place: null, tag: null };
+    return { title: "nheww", body: "Há novidades na conversa.", place: null, tag: null, quiet: false };
   }
 }
 
 /** Always one, whatever arrived: an iPhone takes the permission away from an app that is sent
  * something and shows nothing, and Chrome shows words of its own. */
-async function show({ title, body, place, tag }: Notice) {
-  const more = tag ? { tag, renotify: true } : {}; // it sounds again: it is news
+async function show({ title, body, place, tag, quiet }: Notice) {
+  const more = tag ? { tag, renotify: !quiet, silent: quiet } : {}; // it sounds again: it is news
   await self.registration.showNotification(title, {
     body,
     icon: ICON,

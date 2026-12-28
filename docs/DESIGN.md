@@ -61,6 +61,7 @@ that must always hold are code, and the model is only told that they exist:
 | Rule | Where it is enforced |
 |---|---|
 | Only a person excludes an entry | `exclusion.py` does it, for a logged-in device; `web/entries.py` is what calls it, and nothing that runs the model imports it. The model's `offer_exclusion` puts a button in the conversa and no more |
+| Only whoever wrote a message deletes it | `deletion.py` does it, for the device that person is logged in with, through `Engine.withdraw`. No tool of the model reaches it |
 | Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
 | No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
@@ -244,6 +245,8 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
   excluded, a category renamed, a question answered or expired give every item that shows them
   the next numbers. `Store.conversa(after)` returns what is new or different since a number,
   which is what the live feed is made of (below).
+- **Reactions and deleted messages** are changes of an item too (below), so every phone learns of them
+  as of any other, also one that was offline.
 - **Nobody is told apart.** Before, each change was announced in the chat of every other person.
   In one conversa the item is the announcement: it says who did what. A change that is not about
   an entry is one line each in one notice ("✅ Categoria Lanches renomeada para Padaria", "✅ Nota
@@ -346,10 +349,58 @@ place of the original (`reply_to`) and nothing of its text.
   browser (`touch-action`), which takes the touch away when it scrolls. A touch is a slide only if it
   goes clearly sideways in its first 8 pixels, begins more than 30 pixels from the side of the
   screen (there the phone's "back" begins), did not rest first and no text is selected. At 56 pixels
-  it replies. Tried with simulated touches in Chromium, not on a phone.
+  it replies. One that stays where it is for 450 ms holds, and opens the menu (below). Tried with simulated touches in Chromium, not on a phone.
 - **With the keyboard**, only the last message's reply button is a stop of the Tab key, or there
   would be fifty before the text field. The up and down arrows go from one message's to the next.
 - A message can be replied to once the program has it: until then it has no place.
+
+**Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. The right
+mouse button does the same, and so does a button on the message that appears under the mouse and that the
+keyboard reaches from the reply button with the left and right arrows.
+
+| On | There is |
+|---|---|
+| A message, anyone's or nheww's | "Responder", "Copiar" if it has words, and "Apagar para todos" on one's own |
+| A lançamento | "Responder", and "Editar" unless it is excluded (of a purchase in parcelas, all of it). Excluding stays in its details |
+| A pending lançamento | "Responder" |
+| A message not sent yet | "Copiar", and "Cancelar envio", which puts its words and pictures back in the text field; an audio is dropped. If it had arrived after all, it is deleted as soon as the phone learns of it |
+| A deleted message | Nothing |
+
+- iOS says nothing to a page when a finger holds, so the app times it. It would also select words and show
+  a magnifier, which only `user-select: none` turns off, and a menu of its own for links and pictures
+  (`-webkit-touch-callout`). Both are off on the messages, for fingers only. The menu shows the message
+  again, and there its words can be selected and its links held as anywhere.
+- The finger that held is still on the screen, over something else by then. Until 300 ms after it
+  is lifted, nothing it presses counts.
+- The field with the "+" takes any emoji from the phone's keyboard.
+
+**Reactions** (`reactions.py`). One for each person and item; the same emoji again takes it back. The
+server checks that it is a single emoji, however many code points it has, and nothing else. A reaction is
+not an event of the queue: nothing that runs the model sees it, and it answers no question.
+
+**Deleting a message** (`deletion.py`) is for everyone and for good. Its row stays, with who wrote it,
+when, and its place, because how far people have read is counted in places; so does the key its
+device gave it, so that it cannot be sent again. Everything it said goes in one transaction:
+
+- its text, its reply, its reactions, its files, and what nheww read of them; the words of an audio;
+- the event as it was received, and the answer to a question where it was copied to;
+- in its subject, what the audit log has of arguments and results (which entry was changed stays), and
+  what errors quote.
+
+The conversa and the quotes say "Mensagem apagada". A phone that was offline gets the deleted item in the
+place of its copy. The model no longer has the message in any context, and what replied to it says
+that it answers a message that was deleted. nheww's own answers, its notes and the ledger stay as they are.
+
+| When | Then |
+|---|---|
+| It became a lançamento, or a pending one | That stays, and the confirmation says so. A purchase in parcelas is one. A receipt a lançamento uses stays with it, seen only there, and is erased with it |
+| nheww had not begun with it, or an audio waits for another try | It is never read |
+| nheww is working on it | The work stops there. What was already recorded stays and is shown; otherwise it is as if nothing had been written |
+| nheww asked something about it, and everything people wrote in that subject is deleted | The question closes, unless a pending lançamento waits for its answer |
+| Its files | They go from the disk at once, unless another message has them |
+
+What a new feature copies from a message has to be erased there too. Copies made before still have it
+(section 5).
 
 **The keyboard** of an Android phone makes the page smaller (`interactive-widget`). An iPhone lays it
 over the page, so the conversa takes the size of what is left (`web/src/screen.ts`). That was tried
@@ -393,8 +444,8 @@ everything else go before them.
 - `KeptFiles.names` lists them, for the copies (section 5), and `KeptFiles.tidy` is the one place that erases
   them: a file goes when no attachment has it, or only ones that were erased with their entry, and a day
   has passed since it last arrived (its message may be on the way). The database says which those are, so
-  nothing has to be remembered: `tidy` runs at every start, when the scheduler erases an entry, and on
-  the first upload of a day.
+  nothing has to be remembered: `tidy` runs at every start, when the scheduler erases an entry, when a
+  message is deleted (its files do not wait for the day), and on the first upload of a day.
 - Next to each picture is one of 520 points across, some 30 KB, which is what the conversa shows.
 - **The same receipt** is recognised by its content, or by the hash of the file the device made it from:
   two browsers reduce the same picture to different bytes. A second photo of the same paper is
@@ -562,8 +613,7 @@ messages, those not sent and the answers tapped meanwhile, the one being written
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
 from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
 before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
-wait, and audio, go with their message in `Waiting`, and the copies of the records (#18) in a store of
-their own. The installed app asks the browser not to throw it away when the device is full.
+wait, and audio, go with their message in `Waiting`. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
   end in the same place, the first 401 or the button "Sair": `forget` empties every store, also those
@@ -643,7 +693,12 @@ visible one, and on a phone the Painel and the account are not the conversa. A d
 conversa on its screen when the thing happened, or since, is not told, but the person's other
 devices are. It is only in memory.
 
-**Another kind of notification** (the credits; later reactions, cotas, previstos) has one way in:
+**Reactions** are told only to whoever wrote the message, 8 seconds after, so that one taken back or
+changed at once is told as it ended or not at all; and once for each person and message, whatever they
+change later. **A deleted message** that was not told yet is not told. If a notification with its words
+may still be on a screen, a silent one, "Mensagem apagada", takes its place: a push cannot take one away.
+
+**Another kind of notification** (the credits; later cotas, previstos) has one way in:
 `Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. It returns at once and never
 raises. If telling it again after a restart would be wrong, the caller marks that it was told, first.
 
@@ -1269,7 +1324,8 @@ that repeated a known counterparty did not.
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
 | `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
-| `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
+| `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to, the entry it shows and when it was deleted. See "The conversa" in section 2. |
+| `reactions` | The reaction of each person to an item, and whether its writer was told. It stays without its emoji once it is taken back. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
 | `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay); of an audio, its seconds and what became of it. Not the file. |
@@ -1776,7 +1832,9 @@ It has a task of its own, apart from the scheduler: the first night can take hou
   same receipt always has the same name, so what is on Drive already is known from the list alone.
 - Everything goes from file to file in pieces: closing and opening 400 MB peaked at 35 MiB of memory for the whole
   process, the same as before it began.
-- The newest closed copy also stays in `/data/backups`, for the phones (#18).
+- The newest closed copy also stays in `/data/backups`.
+- Phones keep no copies. The household decided that the server and Google Drive are enough; `make
+  backup-pull` puts an encrypted one on a computer.
 
 **On Drive** (`drive.py`, `nightly.py`).
 
@@ -1954,6 +2012,12 @@ Verified here, with the automated tests and manual runs:
 - Replying, over HTTP and in Chromium: the slide with simulated touches, and that scrolling, selecting
   text and the edge of the screen come before it; the mouse and the keyboard; the quote read from the
   original as it is now, also through a reload and when the original is thousands of messages back.
+- **Holding, reacting and deleting:** over HTTP: one reaction for each person, families, flags and skin
+  tones taken and anything else refused; only the writer deletes; a database dump and the disk with nothing
+  left of a deleted message; one deleted before nheww began, in the middle of a run, during a credit
+  hold and while its audio waits; the notification replaced. In Chromium: simulated fingers, the mouse,
+  the keyboard, light and dark (axe-core). **Not verified:** any of it on a real phone, above all that
+  iOS shows neither its magnifier nor its menu.
 - The read-only query guard against writes (directly, inside a `WITH`, after a first statement),
   `ATTACH`, `PRAGMA` in both forms, loading an extension, and a runaway recursive query, which is
   stopped at its time limit while the rest of nheww keeps running; against reading anything but
@@ -2241,6 +2305,10 @@ Not verified:
 - A picture sent twice stays while either message has it: when the entry read from the first is
   erased, the one that was only questioned keeps its picture and what was read of it.
 - No memory note can be forgotten.
+- Deleting a message leaves what nheww wrote about it: its answers in the conversa and its notes. The copies
+  made before have the message until they go.
+- A lançamento is counted as coming from a message if it was recorded while nheww worked on it. Two
+  messages of one subject worked on together would both say so when they are deleted.
 - A merge of two categories cannot be undone. Only the daily copy still has them apart.
 - A payment that the first step takes for talk is missed, and nothing shows it. Saying it again
   with "@nheww" always works.

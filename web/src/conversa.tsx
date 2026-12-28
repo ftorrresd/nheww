@@ -5,6 +5,7 @@ import { useGestures } from "./gestures";
 import { InstallHint } from "./install";
 import { Mark } from "./logo";
 import type { Editable } from "./entry";
+import { openMenu } from "./menu";
 import { Messages } from "./messages";
 import { NotifyHint, useOnScreen } from "./notifications";
 import type { Panel } from "./painel";
@@ -36,7 +37,16 @@ export function Conversa({ chat, panel, covered, onEdit }: ConversaProps) {
     chat.answer(place);
     field.current?.focus();
   };
-  useGestures(list, reply);
+  /** What can be done with the item in this row. -> false if there is nothing. */
+  const options = (row: HTMLElement, held = false): boolean => {
+    const { place, sending } = row.dataset;
+    const item = place ? chat.original(Number(place)) : undefined;
+    const message = chat.waiting.find(({ key }) => key === sending);
+    if (item ? item.deleted : !message) return false;
+    openMenu({ chat, item, message, row, onReply: reply, onEdit }, held);
+    return true;
+  };
+  useGestures(list, reply, options);
   useVisibleScreen(page);
   useOnScreen(covered);
   useLayoutEffect(
@@ -85,7 +95,7 @@ export function Conversa({ chat, panel, covered, onEdit }: ConversaProps) {
           aria-label="Conversa"
           onScroll={look}
         >
-          <Messages chat={chat} onReply={reply} onEdit={onEdit} />
+          <Messages chat={chat} onReply={reply} onEdit={onEdit} onOptions={options} />
           {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
         </div>
         <p class="hidden" role="log">

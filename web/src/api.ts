@@ -2,9 +2,11 @@
 import type {
   Around,
   Behind,
+  Came,
   Categories,
   CategoryGiven,
   Choices,
+  Delete,
   Devices,
   Discard,
   Doing,
@@ -27,6 +29,7 @@ import type {
   PushAddress,
   PushKey,
   Reach,
+  React,
   Tap,
   Seen,
   Unfit,
@@ -156,6 +159,13 @@ export const tap = (sent: Tap) =>
   read<Item>(ask("POST", "/api/conversa/answer", sent, soon()));
 export const discard = (sent: Discard) =>
   read<Item>(ask("POST", "/api/conversa/discard", sent, soon()));
+export const react = (sent: React) =>
+  read<Item>(ask("POST", "/api/conversa/react", sent, soon()));
+/** What stays when a message is deleted. */
+export const came = (place: number) =>
+  read<Came>(ask("GET", `/api/conversa/came?place=${place}`, undefined, soon()));
+export const erase = (sent: Delete) =>
+  read<Item>(ask("POST", "/api/conversa/delete", sent, soon()));
 /** How far this device has the conversa, and has shown it. */
 export const reach = (sent: Reach) => ask("POST", "/api/conversa/reached", sent, soon());
 export const doing = (sent: Doing) => ask("POST", "/api/conversa/doing", sent, soon());

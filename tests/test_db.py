@@ -24,6 +24,7 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
         "users", "categories", "counterparties", "threads", "messages", "inbox", "attachments", "transactions",
         "questions", "notes", "audit_log", "runs", "jobs", "documents", "document_lines", "entry_changes",
         "devices", "files", "pending_entries", "former_categories", "merge_offers", "push_key", "push_subscriptions", "purchases",
+        "reactions",
     }
     assert await db.fetchval("SELECT count(*) FROM users") == await db.fetchval("SELECT count(*) FROM ledger") == 0
     # The settings every connection gets.

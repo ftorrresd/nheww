@@ -47,6 +47,7 @@ async def test_the_line_says_in_words_that_it_is_an_estorno(casa, bruno, new_pag
     await expect(line(page, SHOP).locator(".meta")).to_have_text("Estorno, Roupas, Crédito")
     await expect(line(page, SHOP).get_by_role("button", expanded=False)).to_have_accessible_name("Registrado Loja Azul Estorno, Roupas, Crédito devolvido, R$ 200,00")
     await expect(line(page, SHOP).get_by_role("button", name="Responder ao lançamento Loja Azul, R$ 200,00 de estorno")).to_have_count(1)
+    await expect(line(page, SHOP).get_by_role("button", name="do lançamento Loja Azul, R$ 200,00 de estorno")).to_have_count(1)
     item = await open_line(page, SHOP)
     await expect(item.get_by_role("term").filter(has_text="Quem recebeu")).to_be_visible()
     await item.get_by_role("button", name="Editar").click()

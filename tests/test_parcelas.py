@@ -3,6 +3,7 @@ do with it, from the app and by asking."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from datetime import date
@@ -206,6 +207,27 @@ async def test_a_purchase_told_twice_is_a_repeat_with_parcelas_or_without(casa, 
 
 
 # --- the figures -----------------------------------------------------------------------------------
+
+
+async def test_one_parcela_recorded_before_nheww_stopped_is_shown_alone_when_it_can_do_no_more(casa):
+    ana = await casa.logged_in()
+    await recorded(casa, ana, amount=300, installment=2, date="2026-11-01")
+    at_it = asyncio.Event()
+
+    async def slow(messages):
+        if messages[-1]["role"] != "tool":
+            return use(("record_transaction", FRIDGE | {"amount": 300, "installment": 3}))
+        at_it.set()
+        await asyncio.Event().wait()
+
+    casa.llm.respond = slow
+    await write(ana, "@nheww e a terceira", "b")
+    await asyncio.wait_for(at_it.wait(), 5)
+    casa.llm = None  # it starts again without a model
+    await casa.restart()
+    await casa.engine.start()
+    await casa.engine.idle()
+    assert [(one["amount"], one["whole"]) for one in await lines(ana)][1:] == [("300,00", False)]
 
 
 async def test_a_coming_parcela_is_in_its_month_and_not_in_what_was_spent(casa):
