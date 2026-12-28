@@ -11,7 +11,7 @@ import pytest
 from nheww import categories
 from nheww.conversa import StoredConversa
 from nheww.models import Device
-from tests.helpers import ANA, FakeLLM, excluded, use
+from tests.helpers import ANA, FakeLLM, excluded, say, use
 from tests.phones import PASSWORD, Casa, write
 
 START = [
@@ -260,3 +260,133 @@ def test_nothing_that_runs_the_model_knows_how_to_merge():
     assert knows == {"web/categories.py", "web/app.py"}
     deletes = {file.stem for file in source.rglob("*.py") if "DELETE FROM categories" in file.read_text()}
     assert deletes == {"categories"}
+
+
+# --- what nheww may use -----------------------------------------------------------------------------
+
+KIBBLE = {"kind": "expense", "amount": 80, "counterparty": "Zebra Azul", "method": "pix"}
+ASK_WHERE_IT_GOES = ("ask_question", {
+    "question": "Em qual categoria fica a ração?", "options": ["Mercado", "Casa"], "new_category": "Animais", "entry": KIBBLE | {"description": "Ração"},
+})  # fmt: skip
+FOOD = KIBBLE | {"description": "Ração", "category": "Animais", "category_description": "Ração e veterinário"}
+
+
+async def tell(casa, phone, text: str, key: str, *turns, route: str | None = None) -> None:
+    if route:
+        casa.llm.route(route)
+    casa.llm.queue(*turns)
+    answer = await write(phone, text, key)
+    assert answer.status_code == 201, answer.text
+    await casa.engine.idle()
+
+
+async def test_what_fits_nowhere_waits_and_nheww_adds_nothing_by_itself(casa, ana):
+    await tell(casa, ana, "@nheww 80 de ração na Zebra Azul, pix", "a", use(("record_transaction", FOOD)), use(ASK_WHERE_IT_GOES))
+    [refused] = casa.llm.tool_results()
+    assert "not on the list" in refused["error"] and all(name in refused["error"] for name in START)
+    asked = (await items(ana))[-1]
+    assert asked["question"]["options"] == ["Mercado", "Casa", "Criar a categoria Animais"]
+    assert (asked["pending"]["counterparty"], asked["pending"]["category"]) == ("Zebra Azul", None)
+    assert await names(ana) == START and await casa.store.find_transactions() == []
+
+
+@pytest.mark.parametrize("who", ["Ana", "Bruno"])
+async def test_the_answer_with_the_new_one_creates_it_whoever_answers(casa, ana, bruno, who):
+    await tell(casa, ana, "@nheww 80 de ração na Zebra Azul, pix", "a", use(ASK_WHERE_IT_GOES))
+    asked = (await items(ana))[-1]
+    casa.llm.queue(use(("record_transaction", FOOD)), say("-"))
+    phone = ana if who == "Ana" else bruno
+    assert (await phone.post("/api/conversa/answer", json={"question": asked["question"]["id"], "option": 2})).status_code == 200
+    await casa.engine.idle()
+    [made] = [one for one in await listed(ana) if one["name"] == "Animais"]
+    assert (made["description"], made["entries"]) == ("Ração e veterinário", 1)
+    [_, line, told] = await items(ana)
+    assert line["id"] == asked["id"] and line["entry"]["category"] == "Animais"
+    assert told["text"] == "✅ Categoria Animais criada"  # the list is everyone's
+    # From then on it is one of the list.
+    await tell(casa, ana, "@nheww mais 30 de ração na Zebra Azul, pix", "b", use(("record_transaction", FOOD | {"amount": 30})), say("✅ Registrei a ração, Ana."))
+    assert [one["name"] for one in await listed(ana)].count("Animais") == 1
+
+
+async def test_answering_with_one_of_the_list_creates_nothing(casa, ana):
+    await tell(casa, ana, "@nheww 80 de ração na Zebra Azul, pix", "a", use(ASK_WHERE_IT_GOES))
+    asked = (await items(ana))[-1]
+    casa.llm.queue(use(("record_transaction", FOOD | {"category": "casa"})), say("-"))
+    await ana.post("/api/conversa/answer", json={"question": asked["question"]["id"], "option": 1})
+    await casa.engine.idle()
+    assert (await items(ana))[-1]["entry"]["category"] == "Casa" and sorted(await names(ana)) == sorted(START)
+
+
+@pytest.mark.parametrize(
+    ("text", "category", "created"),
+    [
+        ("@nheww 80 na Zebra Azul no pix, categoria bichos de casa", "Bichos de casa", True),
+        ("@nheww 80 de ração na Zebra Azul, pix", "Ração", False),  # said, and not as a categoria
+        ("@nheww 80 na Zebra Azul no pix, em qual categoria fica?", "Animais", False),
+    ],
+)
+async def test_a_person_may_name_a_new_one_themselves(casa, ana, text, category, created):
+    await tell(casa, ana, text, "a", use(("record_transaction", FOOD | {"category": category})), say("-"))
+    assert (category in await names(ana)) is created
+    assert len(await casa.store.find_transactions()) == created
+
+
+async def test_a_correction_is_held_to_the_list_too(casa, ana):
+    await entry(casa, "Casa")
+    to = lambda name: use(("update_transaction", {"transaction_id": 1, "category": name}))  # noqa: E731
+    await tell(casa, ana, "@nheww isso foi ração", "a", to("Animais"), say("Em qual fica?"))
+    assert casa.llm.tool_results()[0]["ok"] is False and await lines(ana) == [(1, "Casa")]
+    await tell(casa, ana, "@nheww põe o almoço na categoria animais", "b", to("Animais"), say("✅ Mudei a categoria, Ana."))
+    assert (await lines(ana))[-1] == (1, "Animais") and (await items(ana))[-1]["text"] == "✅ Categoria Animais criada"
+
+
+async def test_only_an_expense_needs_a_categoria(casa, ana):
+    income = {"kind": "income", "amount": 3200, "description": "Salário", "counterparty": "Horizonte Azul", "method": "ted"}
+    nowhere = {key: value for key, value in FOOD.items() if key != "category"}
+    await tell(casa, ana, "@nheww caiu o salário, e 80 de ração", "a", use(("record_transaction", income), ("record_transaction", nowhere)), say("✅ Registrei o salário, Ana."))
+    assert [result["ok"] for result in casa.llm.tool_results()] == [True, False]
+    assert await lines(ana) == [(1, None)]
+    # It is one no more once it is said to be an expense.
+    await tell(casa, ana, "@nheww isso foi um gasto", "b", use(("update_transaction", {"transaction_id": 1, "kind": "expense"})), say("Em qual categoria?"))
+    assert casa.llm.tool_results()[0]["ok"] is False
+
+
+# --- asked to merge ---------------------------------------------------------------------------------
+
+
+async def test_asked_to_merge_nheww_only_places_the_button(casa, ana, bruno):
+    await entry(casa, "Delivery")
+    offer = ("offer_merge", {"category": "delivery", "into": "Restaurantes"})
+    await tell(casa, ana, "@nheww junta delivery com restaurantes", "a", use(offer), say("Confirme abaixo, Ana."))
+    offered = (await items(bruno))[-1]
+    assert offered["text"] == "Juntar Delivery em Restaurantes?" and offered["author"] is None
+    assert offered["merge"] == {"source": await number(ana, "Delivery"), "into": await number(ana, "Restaurantes")}
+    # Saying yes to nheww is not the confirmation.
+    await tell(casa, ana, "@nheww sim, pode juntar", "b", use(offer), say("Confirme no botão, Ana."))
+    assert await lines(ana) == [(1, "Delivery")] and "Delivery" in await names(ana)
+    # A new name shows on the button that waits, and pressing one is answered on all of them.
+    await ana.patch(f"/api/categories/{offered['merge']['into']}", json={"name": "Comer fora", "description": ""})
+    assert (await items(bruno))[-1]["text"] == "Juntar Delivery em Comer fora?"
+    assert (await merge(bruno, "Delivery", "Comer fora")).status_code == 200
+    ended = [one for one in await items(ana) if one["text"] == "Bruno juntou Delivery em Comer fora."]
+    assert len(ended) == 2 and all(one["merge"] is None for one in ended)
+    assert await lines(ana) == [(1, "Comer fora")]
+
+
+async def test_a_button_for_one_that_is_gone_says_so(casa, ana):
+    await casa.store.offer_merge(await number(ana, "Delivery"), await number(ana, "Outros"), user_id=1)
+    await ana.delete(f"/api/categories/{await number(ana, 'Outros')}")
+    [offered] = await items(ana)
+    assert (offered["text"], offered["merge"]) == ("Ana removeu a categoria Outros.", None)
+
+
+async def test_what_cannot_be_merged_is_not_offered(casa, ana):
+    offers = [("offer_merge", {"category": one, "into": other}) for one, other in (("Lanches", "Casa"), ("Casa", "CASA"))]
+    await tell(casa, ana, "@nheww junta", "a", use(*offers), say("Não encontrei essas categorias, Ana."))
+    assert [result["ok"] for result in casa.llm.tool_results()] == [False, False]
+    assert all(one["merge"] is None for one in await items(ana))
+
+
+async def test_a_button_the_model_says_nothing_of_is_explained(casa, ana):
+    await tell(casa, ana, "@nheww junta casa com contas", "a", use(("offer_merge", {"category": "Casa", "into": "Contas"})), say(""))
+    assert [one["text"] for one in await items(ana)][1:] == ["Para juntar, toque em Juntar e confirme.", "Juntar Casa em Contas?"]

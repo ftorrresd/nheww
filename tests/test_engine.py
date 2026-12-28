@@ -7,6 +7,8 @@ import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from nheww.engine import MSG_EMPTY, MSG_ERROR, MSG_LIMIT
 from nheww.models import Attachment, Inbound
 from nheww.prompts import EARLIER_HEADING
@@ -29,6 +31,13 @@ def text(message_id: int, body: str, sender=ANA, **extra) -> Inbound:
 
 def tap(question_id: int, option: int, sender=ANA) -> Inbound:
     return Inbound(sender.id, button=(question_id, option))
+
+
+@pytest.fixture(autouse=True)
+async def added(store):
+    """The categorias this casa added to the ones it started with."""
+    for name in ("Salário", "Padaria"):
+        store.add_category(name)
 
 
 async def lunch_with_a_question(engine, llm) -> None:

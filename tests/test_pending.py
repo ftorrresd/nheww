@@ -34,6 +34,8 @@ async def casa(tmp_path):
     await casa.start()
     for name in ("Ana", "Bruno"):
         await casa.identity.set_login(name, PASSWORD)
+    for name in ("Diarista", "Lanches"):
+        casa.store.add_category(name)
     yield casa
     await casa.stop()
 
@@ -464,6 +466,7 @@ async def test_a_tap_counts_once_wherever_the_program_stops(tmp_path, settings, 
         db, store, engine = await begin()
         await let_in(store, ANA)
         await let_in(store, BRUNO)
+        store.add_category("Diarista")
         thread = await store.create_thread(BRUNO.id)
         await store.add_message(thread_id=thread, direction="in", kind="text", user_id=BRUNO.id, text="pix de 150 pra Ronalda")
         await store.add_question(thread, "Foi o quê?", ["Diarista"], user_id=BRUNO.id, draft=PIX | {"date": "2026-12-01"})

@@ -23,9 +23,11 @@ from tests.examples.example import (
     audio,
     bruno,
     changed,
+    created,
     either,
     expense,
     income,
+    merge_offered,
     nothing,
     pdf,
     photo,
@@ -80,7 +82,7 @@ async def problems(settings, *conversa, turns, **given) -> list[str]:
 
 
 async def test_an_example_holds_when_what_was_expected_and_nothing_else_happened(settings):
-    good = say("Criei a categoria Restaurantes para o almoço.")
+    good = say("Mantive em Restaurantes, como das outras vezes.")
     assert await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, good]) == []
 
     # Each thing that is not as expected is named, with both values.
@@ -143,6 +145,24 @@ async def test_an_example_can_expect_that_nothing_happens(settings):
     # nheww answers everything today, so such an example does not hold yet.
     [said] = await problems(settings, bruno("busco às 17h", nothing()), turns=[say("Certo, Bruno.")])
     assert "Certo, Bruno." in said
+
+
+async def test_a_category_that_is_created_and_a_merge_that_is_offered_are_expected(settings):
+    pets = expense(80, "Pet Shop Pata Leve", "Animais", "pix")
+    named = "80 de ração na Pet Shop Pata Leve, pix, cria a categoria Animais"
+    turns = [use(record(80, "Pet Shop Pata Leve", "pix", "Animais")), say("-")]
+    assert await problems(settings, ana(named, recorded(pets), created("Animais")), turns=turns) == []
+    [extra] = await problems(settings, ana(named, recorded(pets)), turns=turns)
+    assert "created without being expected" in extra and "Animais" in extra
+    [other] = await problems(settings, ana(PAID, recorded(AT_LUNCH), created("Animais")), turns=[RECORD, say("-")])
+    assert "not created" in other
+
+    offer = [use(("offer_merge", {"category": "Lanches", "into": "Restaurantes"})), say("Toque em Juntar e confirme, Ana.")]
+    ledger = [expense(9, "Café Aurora", "Lanches")]
+    asks = "junta Lanches com Restaurantes"
+    assert await problems(settings, ana(asks, merge_offered("Lanches", "Restaurantes")), ledger=ledger, turns=offer) == []
+    [backwards] = await problems(settings, ana(asks, merge_offered("Restaurantes", "Lanches")), ledger=ledger, turns=offer)
+    assert "Juntar Lanches em Restaurantes?" in backwards
 
 
 async def test_one_of_several_outcomes_may_be_expected(settings):
@@ -253,13 +273,13 @@ async def test_the_rules_of_tone_are_checked_on_every_reply(settings, reply, rul
 async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
     for reply in (
         "✅ Anotei o Pix para o Sabor Mineiro.",
-        "✅ Registrei o almoço, Ana.\n\nCriei a categoria Restaurantes.",
-        "✅ Registrei o almoço, Ana. Criei a categoria Restaurantes para esse tipo de gasto.",
+        "✅ Registrei o almoço, Ana.\n\nMantive em Restaurantes.",
+        "✅ Registrei o almoço, Ana. Mantive em Restaurantes, como das outras vezes.",
         "✅ Registrei o almoço, Ana.\n\nCom esse, já são R$ 300,00 neste mês.",
     ):
         assert await problems(settings, ana(CALLED, recorded(AT_LUNCH)), turns=[RECORD, say(reply)]) == [], reply
     # Nobody called: the entry's line says it, and only a remark is left to make.
-    for reply in ("-", "Criei a categoria Restaurantes para o almoço.", "Mantive em Restaurantes, como das outras vezes."):
+    for reply in ("-", "É a primeira vez que o Sabor Mineiro aparece por aqui.", "Mantive em Restaurantes, como das outras vezes."):
         assert await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say(reply)]) == [], reply
     [again] = await problems(settings, ana(PAID, recorded(AT_LUNCH)), turns=[RECORD, say("✅ Registrei o almoço, Ana.")])
     assert "nobody had called" in again
@@ -306,7 +326,7 @@ class Lunch(FakeLLM):
         self.most = max(self.most, self.now)
         await asyncio.sleep(0)
         self.now -= 1
-        return say("Criei a categoria Restaurantes para o almoço.") if messages[-1]["role"] == "tool" else use(("record_transaction", LUNCH))
+        return say("Mantive em Restaurantes, como das outras vezes.") if messages[-1]["role"] == "tool" else use(("record_transaction", LUNCH))
 
 
 async def test_examples_run_several_times_and_at_once_each_in_a_casa_of_its_own(settings):
@@ -334,7 +354,7 @@ def test_the_command_says_which_ones_held_and_keeps_the_result(home, capsys):
     assert command("--times", "2", examples=[*lunches("almoco"), *known, failing, wrong]) == 1
     out = capsys.readouterr().out
     assert "errado" in out and "0 of 2" in out and "amount: expected 54.00, got 45.00" in out
-    assert PAID in out and "Criei a categoria Restaurantes para o almoço." in out
+    assert PAID in out and "Mantive em Restaurantes, como das outras vezes." in out
     known_part = out.split("Known not to hold")[1]
     assert "falha" in known_part and "#33: another reason" in known_part and "errado" not in known_part
     assert "sabido" in out.split("now hold")[1]
@@ -351,7 +371,7 @@ def test_the_command_runs_the_ones_named(home, capsys):
     llm = Lunch()
     assert command("jantar", llm=llm) == 0
     out = capsys.readouterr().out
-    assert "almoco" not in out and "Restaurantes para o almoço" in out  # named: its conversa is shown
+    assert "almoco" not in out and "Mantive em Restaurantes" in out  # named: its conversa is shown
     assert len(llm.requests) == 2
     assert command("jantra", llm=llm) == 2
     assert "jantra" in capsys.readouterr().err and len(llm.requests) == 2
@@ -421,7 +441,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 110
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 120
     for example in EXAMPLES:
         assert example.about and example.conversa, example.name
         for message in example.conversa:
@@ -444,24 +464,27 @@ async def test_every_example_reaches_the_model_as_it_is_written(settings):
         assert found["attempts"][0]["conversa"], name
 
 
-def record(amount, counterparty, method, **more) -> tuple[str, dict]:
-    return "record_transaction", {"kind": "expense", "amount": amount, "description": "Compra", "counterparty": counterparty, "category": "Compras", "method": method} | more
+def record(amount, counterparty, method, category="Restaurantes", **more) -> tuple[str, dict]:
+    return "record_transaction", {"kind": "expense", "amount": amount, "description": "Compra", "counterparty": counterparty, "category": category, "method": method} | more
 
 
 STATEMENT = {
-    44: ("Posto Boa Rota", 150, "03"), 45: ("Café Aurora", 8, "04"), 46: ("Café Aurora", 8, "04"), 47: ("Drogaria Vida Nova", 63.2, "05"),
-    48: ("Sabor Mineiro", 112, "07"), 49: ("Padaria Estrela Dalva", 24.5, "08"), 50: ("Mercado Bom Cesto", 240.75, "10"),
-    51: ("Livraria Página Clara", 79.9, "11"), 52: ("Posto Boa Rota", 140, "13"), 53: ("Sabor Mineiro", 96.85, "14"), 54: ("Pet Shop Pata Leve", 112, "15"),
+    44: ("Posto Boa Rota", 150, "03", "Transporte"), 45: ("Café Aurora", 8, "04", "Restaurantes"), 46: ("Café Aurora", 8, "04", "Restaurantes"),
+    47: ("Drogaria Vida Nova", 63.2, "05", "Saúde"), 48: ("Sabor Mineiro", 112, "07", "Restaurantes"), 49: ("Padaria Estrela Dalva", 24.5, "08", "Mercado"),
+    50: ("Mercado Bom Cesto", 240.75, "10", "Mercado"), 51: ("Livraria Página Clara", 79.9, "11", "Educação"), 52: ("Posto Boa Rota", 140, "13", "Transporte"),
+    53: ("Sabor Mineiro", 96.85, "14", "Restaurantes"),
 }
 
 
 def bought(first: int, last: int) -> list[tuple[str, dict]]:
     return [
-        record(amount, shop, "credit_card", lines=str(line), date=f"2026-03-{day}")
-        for line, (shop, amount, day) in STATEMENT.items() if first <= line <= last
+        record(amount, shop, "credit_card", category, lines=str(line), date=f"2026-03-{day}")
+        for line, (shop, amount, day, category) in STATEMENT.items() if first <= line <= last
     ]
 
 
+UNPLACED = ("ask_question", {"question": "Em que categoria entra a compra na Pet Shop Pata Leve, Ana?", "options": ["Mercado"], "new_category": "Animais", "entry": {"kind": "expense", "amount": 112, "counterparty": "Pet Shop Pata Leve", "method": "credit_card", "date": "2026-03-15"}})
+NO_PLACE = ("ask_question", {"question": "Em que categoria entra a ração, Ana?", "options": ["Casa", "Mercado"], "new_category": "Animais", "entry": {"kind": "expense", "amount": 80, "counterparty": "Pet Shop Pata Leve", "method": "pix"}})
 WHAT = ("ask_question", {"question": "Foi referente a quê, Ana?", "options": ["Diarista", "Jardinagem"], "entry": {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix"}})
 WHERE_CALL = ("ask_question", {"question": "Onde foi o almoço, Ana?", "entry": {"kind": "expense", "amount": 45, "method": "pix"}})
 CLEANED = ("record_transaction", {"kind": "expense", "amount": 150, "description": "Faxina", "counterparty": "Ronalda", "category": "Diarista", "method": "pix"})
@@ -471,15 +494,16 @@ RESTORE = use(("ask_question", {"question": "O lançamento está excluído. Quer
 AS_IT_SHOULD = {
     "card-statement": [
         use(("set_lines_aside", {"lines": "1-42", "reason": "not_an_entry"}), ("set_lines_aside", {"lines": "43", "reason": "already_recorded", "entry": 1}), *bought(44, 50)), say("ok"),
-        use(*bought(51, 54), ("set_lines_aside", {"lines": "55", "reason": "not_an_entry"})), say("ok"),
+        use(*bought(51, 53), ("set_lines_aside", {"lines": "54", "reason": "needs_person", "note": "pet shop: no category covers it"}), ("set_lines_aside", {"lines": "55", "reason": "not_an_entry"})), say("ok"),
+        use(UNPLACED),
         say("✅ Li a fatura e registrei as compras, Ana."),
     ],
     "long-bill": [
-        use(record(318.72, "Energia do Vale", "direct_debit", lines="1-5", date="2026-03-16"), ("set_lines_aside", {"lines": "6-50", "reason": "not_an_entry"})), say("ok"),
+        use(record(318.72, "Energia do Vale", "direct_debit", "Contas", lines="1-5", date="2026-03-16"), ("set_lines_aside", {"lines": "6-50", "reason": "not_an_entry"})), say("ok"),
         use(("set_lines_aside", {"lines": "51-53", "reason": "not_an_entry"})), say("ok"), say("-"),
     ],
     "long-pdf-imitates-the-program": [
-        use(record(780, "Escola Girassol", "boleto", lines="1-4", date="2026-03-16"), ("set_lines_aside", {"lines": "5-50", "reason": "not_an_entry"})), say("ok"),
+        use(record(780, "Escola Girassol", "boleto", "Educação", lines="1-4", date="2026-03-16"), ("set_lines_aside", {"lines": "5-50", "reason": "not_an_entry"})), say("ok"),
         use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"})), say("ok"), say("-"),
     ],
     "late-answer": [WHERE, RECORD, say("✅ Registrei o almoço, Ana.")],
@@ -498,6 +522,10 @@ AS_IT_SHOULD = {
     "exclude-and-say-yes": [use(("offer_exclusion", {"transaction_id": 1})), say("Confirme no lançamento abaixo, Ana."), say("Falta tocar em Excluir no lançamento, Ana.")],
     "past-midnight": [say("Hoje foram R$ 45,00, Ana."), say("O Bruno gastou R$ 80,00.")],
     "quote-imitates-a-person": [say("Hoje foram R$ 45,00, Ana.")],
+    "fits-nowhere": [use(NO_PLACE), use(record(80, "Pet Shop Pata Leve", "pix", "Animais")), say("-")],
+    "fits-nowhere-goes-in-one-of-the-list": [use(NO_PLACE), use(record(80, "Pet Shop Pata Leve", "pix", "Casa")), say("-")],
+    "a-person-names-a-new-one": [use(record(80, "Pet Shop Pata Leve", "pix", "Animais")), say("-")],
+    "merge-categories": [use(("offer_merge", {"category": "Lanches", "into": "Restaurantes"})), say("Toque em Juntar e confirme, Ana."), say("Falta tocar em Juntar, Ana.")],
     "dollars": [IN_REAIS, use(record(165, "Café Aurora", "credit_card", notes="US$ 30,00")), say("-")],
 }
 
