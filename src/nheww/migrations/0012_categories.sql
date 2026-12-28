@@ -47,7 +47,7 @@ SELECT name, normalize(name), description FROM (
     UNION ALL SELECT 8, 'Educação', 'Escola, creche, cursos, livros e material escolar'
     UNION ALL SELECT 9, 'Diversão com a criança', 'Passeios, parques, brinquedos, festas e cinema com a criança'
     UNION ALL SELECT 10, 'Assinaturas', 'Streaming, música, aplicativos e outros serviços cobrados todo mês'
-    UNION ALL SELECT 11, 'Outros', 'O que a casa escolhe pôr aqui'
+    UNION ALL SELECT 11, 'Outros', 'Só o que vocês decidirem pôr aqui'
 )
 WHERE NOT EXISTS (SELECT 1 FROM categories) AND NOT EXISTS (SELECT 1 FROM transactions)
 ORDER BY place;

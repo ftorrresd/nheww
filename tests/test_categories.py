@@ -121,7 +121,7 @@ async def test_names_that_differ_in_accents_or_capitals_are_the_same_categoria(c
 
 @pytest.mark.parametrize("name", ["", "  ", "\u0301"])
 async def test_a_categoria_has_a_name(ana, name):
-    assert (await add(ana, name)).json() == {"field": "name", "error": "Escreva o nome da categoria."}
+    assert (await add(ana, name)).json() == {"field": "name", "error": "Dê um nome para a categoria."}
     assert await names(ana) == START
 
 
@@ -359,16 +359,16 @@ async def test_asked_to_merge_nheww_only_places_the_button(casa, ana, bruno):
     offer = ("offer_merge", {"category": "delivery", "into": "Restaurantes"})
     await tell(casa, ana, "@nheww junta delivery com restaurantes", "a", use(offer), say("Confirme abaixo, Ana."))
     offered = (await items(bruno))[-1]
-    assert offered["text"] == "Juntar Delivery em Restaurantes?" and offered["author"] is None
+    assert offered["text"] == "Juntar Delivery com Restaurantes? Fica tudo em Restaurantes." and offered["author"] is None
     assert offered["merge"] == {"source": await number(ana, "Delivery"), "into": await number(ana, "Restaurantes")}
     # Saying yes to nheww is not the confirmation.
     await tell(casa, ana, "@nheww sim, pode juntar", "b", use(offer), say("Confirme no botão, Ana."))
     assert await lines(ana) == [(1, "Delivery")] and "Delivery" in await names(ana)
     # A new name shows on the button that waits, and pressing one is answered on all of them.
     await ana.patch(f"/api/categories/{offered['merge']['into']}", json={"name": "Comer fora", "description": ""})
-    assert (await items(bruno))[-1]["text"] == "Juntar Delivery em Comer fora?"
+    assert (await items(bruno))[-1]["text"] == "Juntar Delivery com Comer fora? Fica tudo em Comer fora."
     assert (await merge(bruno, "Delivery", "Comer fora")).status_code == 200
-    ended = [one for one in await items(ana) if one["text"] == "Bruno juntou Delivery em Comer fora."]
+    ended = [one for one in await items(ana) if one["text"] == "Bruno juntou Delivery com Comer fora. Ficou tudo em Comer fora."]
     assert len(ended) == 2 and all(one["merge"] is None for one in ended)
     assert await lines(ana) == [(1, "Comer fora")]
 
@@ -389,4 +389,4 @@ async def test_what_cannot_be_merged_is_not_offered(casa, ana):
 
 async def test_a_button_the_model_says_nothing_of_is_explained(casa, ana):
     await tell(casa, ana, "@nheww junta casa com contas", "a", use(("offer_merge", {"category": "Casa", "into": "Contas"})), say(""))
-    assert [one["text"] for one in await items(ana)][1:] == ["Para juntar, toque em Juntar e confirme.", "Juntar Casa em Contas?"]
+    assert [one["text"] for one in await items(ana)][1:] == ["Para juntar, toque em Juntar e confirme.", "Juntar Casa com Contas? Fica tudo em Contas."]

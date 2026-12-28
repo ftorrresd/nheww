@@ -12,9 +12,9 @@ import {
   Refused,
   removeCategory,
   unfit,
+  words,
 } from "./api";
 import type { Categories, Category, MergeOffer } from "./api-types";
-import { whyNot } from "./entry";
 import { Field } from "./field";
 import type { Panel } from "./painel";
 
@@ -27,14 +27,20 @@ const lancamentos = (count: number) =>
 /** All that has it, also what counts nowhere: the excluded, which can come back, and the pending. */
 const all = ({ entries, others }: Category) => entries + others;
 
+/** Why it was not done. */
+const why = (problem: unknown) =>
+  problem instanceof Refused && problem.status === 0
+    ? "Sem conexão com o nheww. Tente de novo quando ela voltar."
+    : words(problem);
+
 /** What merging one into another does, for whoever is about to do it. */
 function whatMoves(source: Category, into: Category): string {
   const { others } = source;
   const count = all(source);
-  const what = count
-    ? `${lancamentos(count)} ${count === 1 ? "passa" : "passam"} para ${into.name}` +
-      (others ? `, contando ${others} pendente${others === 1 ? "" : "s"} ou excluído${others === 1 ? "" : "s"}` : "")
-    : `${source.name} não tem lançamentos`;
+  let what = `${source.name} não tem lançamentos`;
+  if (count) what = `${lancamentos(count)} ${count === 1 ? "vai" : "vão"} para ${into.name}`;
+  if (others === 1) what += count === 1 ? " (pendente ou excluído)" : " (1 está pendente ou excluído)";
+  if (others > 1) what += ` (${others} estão pendentes ou excluídos)`;
   return `${what}. ${source.name} sai da lista. Não dá para desfazer.`;
 }
 
@@ -60,7 +66,7 @@ export function CategoryList({ panel }: { panel: Panel }) {
       <h1 tabIndex={-1} ref={heading}>
         Categorias
       </h1>
-      <p class="note">O nheww só usa as que estão aqui. Quando nenhuma serve, ele pergunta.</p>
+      <p class="note">O nheww só usa estas categorias. Quando nenhuma serve, ele pergunta.</p>
       <p class="done" role="status">
         {done}
       </p>
@@ -74,7 +80,7 @@ export function CategoryList({ panel }: { panel: Panel }) {
               <li key={one.id}>
                 <button type="button" onClick={() => show(one.id)}>
                   <b>{one.name}</b>{" "}
-                  <span class="note">{one.entries ? lancamentos(one.entries) : "Sem uso"}</span>{" "}
+                  <span class="note">{one.entries ? lancamentos(one.entries) : "Nenhum lançamento"}</span>{" "}
                   {one.description && <span class="note">{one.description}</span>}
                 </button>
               </li>
@@ -121,7 +127,7 @@ function CategoryDialog({ one, list, onList, onClose }: DialogProps) {
   };
   const verb = step === "merge" ? "Juntar" : "Remover";
   let title = "Nova categoria";
-  if (one !== null) title = step === "edit" || !one ? "Editar categoria" : `${verb} ${one.name}`;
+  if (one !== null) title = step === "edit" || !one ? "Editar categoria" : `${verb} ${one.name}${step === "merge" ? " com outra" : ""}`;
   return (
     <dialog ref={dialog} class="edit" aria-labelledby={id} onClose={onClose}>
       <h2 id={id} ref={heading} tabIndex={-1}>
@@ -142,7 +148,7 @@ function CategoryDialog({ one, list, onList, onClose }: DialogProps) {
             <div class="actions">
               {list.length > 1 && (
                 <button type="button" onClick={() => setStep("merge")}>
-                  Juntar em outra
+                  Juntar com outra
                 </button>
               )}
               {(list.length > 1 || !all(one)) && (
@@ -186,7 +192,7 @@ function CategoryForm({ one, onDone, onCancel, children }: FormProps) {
       const given = { name, description };
       onDone(await (one ? changeCategory(one.id, given) : addCategory(given)));
     } catch (problem) {
-      setWrong({ field: unfit(problem), error: whyNot(problem) });
+      setWrong({ field: unfit(problem), error: why(problem) });
       if (unfit(problem)) input.current?.focus();
       setBusy(false);
     }
@@ -203,7 +209,7 @@ function CategoryForm({ one, onDone, onCancel, children }: FormProps) {
         autocomplete="off"
       />
       <div class="field">
-        <label for={id}>O que entra nela</label>
+        <label for={id}>O que entra nessa categoria</label>
         <textarea
           id={id}
           rows={3}
@@ -213,7 +219,7 @@ function CategoryForm({ one, onDone, onCancel, children }: FormProps) {
           onInput={(event) => setTyped({ ...typed, description: event.currentTarget.value })}
         />
         <p id={`${id}-note`} class="note">
-          Ajuda o nheww a escolher.
+          Ajuda o nheww a escolher a categoria certa.
         </p>
       </div>
       {wrong && !wrong.field && (
@@ -259,18 +265,18 @@ function Leave({ one, list, verb, onDone, onBack }: LeaveProps) {
       if (plain) onDone(await removeCategory(one.id), `${one.name} saiu da lista.`);
       else if (into) {
         const now = await mergeCategory(one.id, { into: into.id, seen: all(one) });
-        const where = all(one) ? `, e os lançamentos estão em ${into.name}` : "";
-        onDone(now, `${one.name} saiu da lista${where}.`);
+        const where = all(one) ? ` Os lançamentos foram para ${into.name}.` : "";
+        onDone(now, `${one.name} saiu da lista.${where}`);
       }
     } catch (problem) {
-      setError(whyNot(problem));
+      setError(why(problem));
       setBusy(false);
     }
   }
   return (
     <div class="leave">
       {plain ? (
-        <p>{one.name} não tem lançamentos. Ela só sai da lista.</p>
+        <p>{one.name} não tem lançamentos. Pode tirar da lista sem perder nada.</p>
       ) : (
         <>
           <div class="field">
@@ -339,7 +345,7 @@ export function Merge({ offer }: { offer: MergeOffer }) {
     try {
       await what();
     } catch (problem) {
-      setError(whyNot(problem));
+      setError(why(problem));
       if (problem instanceof Refused && problem.status === 409) await look().catch(() => setAsking(undefined));
     } finally {
       setBusy(false);
@@ -366,7 +372,7 @@ export function Merge({ offer }: { offer: MergeOffer }) {
     <div
       class="leaving"
       role="alertdialog"
-      aria-label={`Juntar ${source.name} em ${into.name}?`}
+      aria-label={`Juntar ${source.name} com ${into.name}?`}
       aria-describedby={id}
       onKeyDown={(event) => event.key === "Escape" && setAsking(undefined)}
     >

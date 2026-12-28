@@ -502,7 +502,8 @@ class Store:
             " WHERE ?1 IN (o.source_id, o.target_id)",
             category_id,
         ):
-            text = html.escape(f"Juntar {row['source']} em {row['target']}?", quote=False)
+            source, target = row["source"], row["target"]
+            text = html.escape(f"Juntar {source} com {target}? Fica tudo em {target}.", quote=False)
             self._say_instead(row["message_id"], text)
 
     def close_merge_offers(self, category_id: int, said: str) -> None:

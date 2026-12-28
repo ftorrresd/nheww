@@ -21,8 +21,8 @@ from ..store import CategoryTaken, Store, StoreError
 from ..text import normalize
 from .wire import Categories, Category, CategoryGiven, Merging, Unfit, answer, read
 
-GONE = "Esta categoria não existe mais. Veja como está a lista agora."
-CHANGED = "Os lançamentos desta categoria mudaram enquanto você olhava. Confira de novo."
+GONE = "Esta categoria não existe mais. Veja como ficou a lista."
+CHANGED = "A quantidade de lançamentos mudou enquanto você olhava. Confira de novo."
 
 
 def routes(store: Store) -> list[Route]:
@@ -64,7 +64,7 @@ def routes(store: Store) -> list[Route]:
         try:
             store.change_category(_id(request), sent.name, sent.description)
         except CategoryTaken as exc:
-            error = f"Já existe a categoria {exc.name}. Para ficar só com uma, junte as duas."
+            error = f"Já existe a categoria {exc.name}. Se são a mesma coisa, junte as duas."
             return answer(Unfit(field="name", error=error), 422)
         except StoreError as exc:
             raise HTTPException(404, GONE) from exc
@@ -99,7 +99,7 @@ def _id(request: Request) -> int:
     return number
 
 
-NAMELESS = Unfit(field="name", error="Escreva o nome da categoria.")
+NAMELESS = Unfit(field="name", error="Dê um nome para a categoria.")
 
 
 @contextmanager

@@ -162,7 +162,7 @@ async def test_a_category_that_is_created_and_a_merge_that_is_offered_are_expect
     asks = "junta Lanches com Restaurantes"
     assert await problems(settings, ana(asks, merge_offered("Lanches", "Restaurantes")), ledger=ledger, turns=offer) == []
     [backwards] = await problems(settings, ana(asks, merge_offered("Restaurantes", "Lanches")), ledger=ledger, turns=offer)
-    assert "Juntar Lanches em Restaurantes?" in backwards
+    assert "Juntar Lanches com Restaurantes?" in backwards
 
 
 async def test_one_of_several_outcomes_may_be_expected(settings):

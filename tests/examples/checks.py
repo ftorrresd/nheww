@@ -103,7 +103,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     found += _asked(of(Asked), seen)
     found += _others(of(Remembered), of(Renamed), of(SentReceipt), seen)
     found += _created(of(Created), of(Renamed), seen)
-    merges = [f"Juntar {one.category} em {one.into}?" for one in of(MergeOffered)]
+    merges = [f"Juntar {one.category} com {one.into}? Fica tudo em {one.into}." for one in of(MergeOffered)]
     if sorted(merges) != sorted(seen.merges):
         found.append(f"merges offered: {', '.join(seen.merges) or 'none'}, not {', '.join(merges) or 'none'}")
     if seen.discarded != len(of(Discarded)):

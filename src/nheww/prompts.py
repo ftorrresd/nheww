@@ -298,7 +298,7 @@ When they ask for another name for a category, use rename_category. When they as
 offer_merge: a button in the chat asks a person to confirm, because a merge cannot be undone. Unless \
 they said which one stays, it is the one with more entries. Reply in one short sentence that says \
 where to confirm ("Confirme abaixo, Ana."). Only a merge that the list shows has happened. Adding a \
-category with no entry and removing one are done by the people, in the Painel, under "Categorias".
+category with no entry and removing one are done by the people, in the Painel, under "Editar categorias".
 
 ### What a counterparty usually is
 Nobody configures what each counterparty is: you find it out from the ledger. The context lists \

@@ -59,7 +59,8 @@ def merge(store: Store, source: int, target: int, device: Device, seen: int) -> 
         _leave(
             store,
             old,
-            f"{device.person.name} juntou {old['name']} em {new['name']}.",
+            f"{device.person.name} juntou {old['name']} com {new['name']}."
+            f" Ficou tudo em {new['name']}.",
             device,
             {"category": old["name"], "into": new["name"], "entries": held},
         )
