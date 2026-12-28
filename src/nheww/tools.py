@@ -30,6 +30,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 from . import previstos
 from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
+from .cotas import Cotas
 from .db import QueryRejected
 from .documents import MAX_LINES
 from .models import (
@@ -343,7 +344,8 @@ def _period(value: Any) -> Any:
 
 class GetFigures(_Args):
     """What was spent, what came in and what is left in a period, with the spending by category, \
-by person and by payment method, and month by month when the period is of several whole months. \
+by person and by payment method, and month by month when the period is of several whole months. For \
+one month, `cotas` are the limits the household set for some categories, with what is left of each. \
 These are the figures the app itself shows, so an answer about any of them comes from here. Call \
 it once for each period to compare. Transfers and deleted entries are in none of them."""
 
@@ -788,7 +790,7 @@ class Toolbox:
         self.settings = settings
         self.run = run
         self.users = users
-        self.money = Money(store)
+        self.money, self.cotas = Money(store), Cotas(store)
         self.calls = 0
 
     @property
@@ -1327,6 +1329,22 @@ class Toolbox:
             "spending_by_person": shares(figures.people),
             "spending_by_method": shares(figures.methods),
         }
+        if kept := self.cotas.of(period):
+            told["cotas"] = [
+                {
+                    "categories": list(one.terms.names),
+                    "limit": _reais(one.limit),
+                    "spent": _reais(one.spent),
+                    **(
+                        {"left": _reais(one.left)}
+                        if one.left >= 0
+                        else {"over_by": _reais(-one.left)}
+                    ),
+                }
+                for one in kept.cotas
+                if "category" not in only or only["category"] in one.terms.categories
+            ]
+            self.run.found = self.run.found or bool(told["cotas"])
         if state == "running":
             told["note"] = (
                 f"This period is not over: today is {today}. Do not compare it with a whole one; "

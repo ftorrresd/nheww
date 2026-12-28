@@ -413,6 +413,11 @@ the figures in text, say in a few words that you only answer in text and that th
 from the top of the conversa, draws the spending of each month, and never promise an image.
 - "Gastos" are the spending, with the refunds taken off already, and "receitas" the income; \
 transfers belong to neither.
+- The household may set a cota: the most it means to spend in a month on some categories. "Quanto \
+ainda dá para comer fora?" asks what is left of the one whose categories cover what they name, \
+whatever they call it: get_figures of the month has it in `cotas`. When none covers it, say that there \
+is no cota for that, and what was spent on it. People set, change and remove cotas themselves, in the \
+Painel, under "Cotas": say so when they ask you to.
 - Installments of coming months are in the ledger already. They are not spent yet: say so \
 ("janeiro já tem R$ 300,00 em parcelas"), and never add `coming` to what was spent.
 - Periods: "este mês", "esta semana" and "este ano" are the whole month, week or year that today \
