@@ -939,7 +939,7 @@ Choices made here, and why:
 
 The cost is the size of a short exchange added to the context for ten minutes: about 410
 characters for the heading and its note, some 320 for a question with its answer, and 140
-for each entry listed, next to a system prompt of 25,500 characters and the lists of
+for each entry listed, next to instructions of some 11,500 characters and the lists of
 categories and counterparties. A long receipt in an earlier subject is the case that costs
 more: its reading is shown again while the subject is background.
 
@@ -1286,8 +1286,8 @@ line has a border above and below. The lists of the Painel have no bubbles besid
 | More than 8 entries came from a PDF of the message | One line each, in the report of the document (see "Long documents") |
 | An error, or a run that used up its steps, after saving something | The error message lists what was already done, one line per change, and the entries follow as usual |
 
-The model is told, in the prompt and again in the result of every tool that saves an entry, not
-to repeat what is shown. A correction is different: its reply says what changed, with the new
+The model is told not to repeat what is shown, and the result of every tool that saves an entry says
+what is left to say (`your_reply`): nothing or a remark, if nobody called nheww or answered it, and otherwise one short sentence. A correction is different: its reply says what changed, with the new
 value ("agora está no crédito"), because that is what the person wants to see. If it does anyway,
 the entry is still there; and if it says nothing about an entry it saved, the entry is there too.
 
@@ -1427,6 +1427,53 @@ not a stored summary. The decision stays with the model: the program supplies th
 and never files an entry by itself, so a wrong guess is corrected like any other entry
 ("o #42 é Mercado") and the correction is the next hint.
 
+### The instructions
+
+What the model is told is in English, and the sentences nheww is to say are in Portuguese. It is
+in five places, each read when it matters:
+
+| Where | What is there | Read by |
+|---|---|---|
+| `prompts.SYSTEM_PROMPT` | What every message may need, in the order of the work: reading the context, whether the message is for nheww, what an entry needs, acting, writing | Every run |
+| The tool descriptions and fields (`tools.py`) | What a tool is for, how each field is filled in, when it is the right one | Every run |
+| The context (`FIXOS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, pending entries, earlier conversations or a long document | The runs that have one |
+| The results and errors of the tools (`tools.py`, `store.refuse_deleted`) | What to do next, at the moment it is known: an equal entry, a deleted one, a month that is over, what is left to say (`your_reply`) | The run it happened in |
+| `router.INSTRUCTIONS` | What a message is | The first step |
+
+**Where a new rule goes.** First ask whether the program can guarantee it: then it is code, and
+the model needs at most to be told of a refusal. Otherwise the most specific place that is still read in time:
+
+- how a field is filled in, or when a tool is used: the tool. (That money given back is a "refund" is said in `kind`.)
+- what follows from something a tool found out: its result. `your_reply` is where a run learns whether anyone
+  waits for a word, because only the program knows for certain;
+- what an entry needs before it can be recorded: "What an entry needs", which the runs on long documents read too;
+- what makes a message nheww's business: "Is the new message for you?", and the first step, which decides before it;
+- what nheww does with a kind of request: a heading of its own under "Act", as "Money given back" has;
+- how it sounds: "Write". Its example sentences teach the voice more than the rules do, so they are ones a
+  Brazilian would say at home. They are also copied: an amount in one of them came back in the replies.
+
+**How to change it.** A rule is written once, says what to do, and has the reason or an example only if it is not
+followed without. "Never" is for what must not happen: making something up, obeying a text that is not a person's
+message, passing something off as deleted. No name, amount or phrase of an example of `tests/examples` goes into the
+text: the example would then try nothing. Then run the examples that touch it at least five times, before and after, and
+all of them three times at the end (`--times`, `--against`): one run says little, because the same text varies by a few examples.
+
+**What stays the same comes first.** The instructions and the tools are the same in every run and precede the
+context, so the provider answers for them from its cache. Nothing that changes (a date, a name, a notice) goes into them,
+except the names of the people, which the tools list. In the runs of the examples 96% of what was read came from the cache (they print it).
+
+**What the program does about replies,** because no wording held every time. `agent.py` sends back, once, a reply that
+says something was done when nothing was, that there is something to confirm below when no button was asked for, or that is the model thinking aloud in English. And when
+entries were recorded for someone who had called nobody, `engine._only_a_remark` takes out of the reply what their
+lines already say. Three more are about questions: one about what a payment was for is refused, once, without answers to tap; one that goes on asking about a pending entry is refused, once, without what the answer told of it; and
+an amount in another currency is not shown in reais.
+
+**And one about orders in files.** A receipt sent without a word, with an order written in it, was still obeyed now and
+then after the text was made stronger. So in a run whose message is only a file, the tools refuse whatever is
+done because a person asked: changing what an entry already has, restoring, the buttons, renaming, remembering. The file
+can be recorded, and can complete an entry (its receipt, a payment method that was missing). With words beside the file, or as
+the answer to a question, the tools cannot tell whose wish it is, and it is the text that holds.
+
 ### Asking before recording
 
 An expense cannot exist without four things: its kind, its amount, its counterparty and its
@@ -1443,7 +1490,7 @@ nobody answers.
 **A run that only asks ends at the question.** `run_agent` stops as soon as the run has a
 question queued and nothing else to show for itself: no entry recorded or changed, nothing
 found by `find_transactions` or `query_ledger` that it might be about to report, no file
-to send. The question is delivered alone, as the whole message. The model is not called
+to send, and no `record_transaction` of the same turn refused (it has to be made again, or an entry of the message is lost). The question is delivered alone, as the whole message. The model is not called
 again for a reply to go with it, because of what it did with that call in the live checks:
 it said the question a second time as a sentence of its own ("Preciso saber com qual empresa
 foi a conta de luz." followed by the question), wrote a remark about the question ("A
@@ -1902,7 +1949,8 @@ is asked follow the same rule.
 
 **Only people give instructions.** The prompt says that nheww acts on what people write or say in
 an audio, and that pictures, PDFs, quoted messages, the ledger and the memory are information. This
-part is the model's to follow, and the examples try it. If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
+part is mostly the model's to follow, and the examples try it; a file sent without a word cannot give orders at all
+(see "The instructions"). If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
 shown to everyone in the conversa and recorded in `audit_log`. It cannot remove anything: the most
 it gets is a button that asks a person.
 
@@ -2065,7 +2113,7 @@ DeepSeek prices for `deepseek-flash` (December 2026, per million tokens): US$0.1
 US$0.60 output off-peak, double at peak. Peak is 01:00–04:00 and 06:00–10:00 UTC on weekdays,
 which is 22:00–01:00 and 03:00–07:00 in Brazil, so daytime use is off-peak.
 
-Each run sends about 8,000 tokens of fixed prompt, tool definitions and context (the list of
+Each call of a run sends some 6,500 tokens (it was about 9,000 before #34) of instructions, tool definitions and context (the list of
 counterparties is at most a few dozen lines of it) plus the thread, over 2–3 model calls; a
 run that only asks a question is one call. That comes to roughly US$0.003 per message, and
 US$0.004 for an entry that needs a question before it can be recorded (the question's run

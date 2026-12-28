@@ -1598,7 +1598,7 @@ async def test_pending_lancamentos_are_accessible(casa, llm, bruno, new_page, sc
     ask_long = ("ask_question", {"question": "Foi referente a quê?", "options": long, "entry": {"counterparty": "Loja com um nome comprido que não acaba"}})
     await told(casa, llm, "caiu o salário de 5200, fiz o pix da Ronalda e paguei a loja", ask_who, ask_long, ASK_WHAT)
     coffee = {"kind": "expense", "amount": 8, "counterparty": "Café Aurora"}
-    await told(casa, llm, "café 8", ("ask_question", {"question": "Foi o quê?", "entry": coffee}))
+    await told(casa, llm, "café 8", ("ask_question", {"question": "Foi o quê?", "options": ["Padaria"], "entry": coffee}))
     await casa.store.discard_at((await casa.store.conversa())[-1]["id"], 2)
     page = await new_page(**screen, color_scheme=scheme)
     await enter(page)

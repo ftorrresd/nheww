@@ -73,6 +73,12 @@ class Turn:
     message: dict[str, Any]  # the assistant message exactly as it must be sent back
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cached_tokens: int = 0  # of the prompt, what the provider had already read (much cheaper)
+
+
+def _cached(usage: Any) -> int:
+    """DeepSeek tells it in a field of its own, which the SDK keeps although it does not know it."""
+    return int(getattr(usage, "prompt_cache_hit_tokens", None) or 0)
 
 
 class LLM(Protocol):
@@ -216,6 +222,7 @@ class DeepSeek:
             message=message,
             prompt_tokens=usage.prompt_tokens if usage else 0,
             completion_tokens=usage.completion_tokens if usage else 0,
+            cached_tokens=_cached(usage),
         )
 
     async def classify(self, instructions: str, content: str) -> Turn:
@@ -241,6 +248,7 @@ class DeepSeek:
             message={"role": "assistant", "content": text},
             prompt_tokens=usage.prompt_tokens if usage else 0,
             completion_tokens=usage.completion_tokens if usage else 0,
+            cached_tokens=_cached(usage),
         )
 
     async def read_image(self, pieces: Sequence[bytes], instructions: str) -> str:

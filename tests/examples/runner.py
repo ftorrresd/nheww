@@ -35,7 +35,7 @@ class Metered:
 
     def __init__(self, llm: LLM, stop: Stop) -> None:
         self.llm, self.stop = llm, stop
-        self.calls = self.read = self.written = 0
+        self.calls = self.read = self.cached = self.written = 0
         self.failure: str | None = None
         self.used: list[str] = []  # the tools called for the message at hand
 
@@ -56,6 +56,7 @@ class Metered:
             raise
         self.calls += 1
         self.read += turn.prompt_tokens
+        self.cached += turn.cached_tokens
         self.written += turn.completion_tokens
         self.used += [f"{call.name} {call.arguments}" for call in turn.tool_calls]
         return turn
@@ -158,6 +159,7 @@ async def _attempt(
         "conversa": conversa,
         "calls": model.calls,
         "read": model.read,
+        "cached": model.cached,
         "written": model.written,
         "seconds": round(time.monotonic() - clock, 1),
     }

@@ -126,6 +126,28 @@ async def test_either_of_them_can_answer_in_words(casa, ana, bruno, who):
     assert (await ledger(casa))[0]["person"] == "Bruno"
 
 
+async def test_what_was_said_of_it_before_the_answer_is_kept(casa, ana, bruno):
+    known = {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix", "notes": "O Bruno devolve metade"}
+    ask = use(("ask_question", {"question": "Foi de quê?", "options": ["Casa"], "entry": known}))
+    await tell(casa, ana, "pix de 150 pra Ronalda, o Bruno devolve metade", "asked", ask)
+    thread = (await casa.store.pending_entries())[0]["thread_id"]
+    turns = use(("record_transaction", CLEANING)), say("✅ Registrei a faxina.")
+    await tell(casa, ana, "foi a faxina", "answer", *turns, route=f'{{"kind": "answer", "thread": {thread}}}')
+    assert (await casa.store.get_transaction(1))["notes"] == "O Bruno devolve metade"
+
+
+async def test_what_an_answer_told_is_not_lost_in_the_next_question(casa, ana, bruno):
+    ask = ("ask_question", {"question": "Quem recebeu, e quanto foi?", "entry": {"kind": "expense", "method": "pix"}})
+    await tell(casa, ana, "fiz um pix", "asked", use(ask))
+    [waiting] = await casa.store.pending_entries()
+    again = {"question": "Quanto foi o Pix para a Ronalda?", "pending": waiting["id"]}
+    # The first try leaves out who received it: nothing is asked, and the model is told.
+    turns = use(("ask_question", again)), use(("ask_question", again | {"entry": {"counterparty": "Ronalda"}}))
+    await tell(casa, ana, "foi pra Ronalda", "answer", *turns, route=f'{{"kind": "answer", "thread": {waiting["thread_id"]}}}')
+    [waiting] = await casa.store.pending_entries()
+    assert (waiting["draft"]["counterparty"], waiting["question"]) == ("Ronalda", "Quanto foi o Pix para a Ronalda?")
+
+
 async def test_a_reply_to_its_line_answers_it_however_late_and_whatever_it_says(casa, ana, bruno):
     asked = await pending(casa, bruno)
     casa.pass_time(days=40)
