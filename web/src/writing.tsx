@@ -94,6 +94,9 @@ export function Writing({ chat, field, onWrite }: Props) {
         </p>
       )}
       <RecordingSaid recorder={recorder} />
+      <p class="outside" aria-live="polite">
+        {chat.fromOutside && something && "Veio de outro app. Confira antes de enviar."}
+      </p>
       <div class="box">
         {quoted && (
           <div class="replying" role="group" aria-label="Respondendo a">

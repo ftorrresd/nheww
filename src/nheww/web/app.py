@@ -21,7 +21,7 @@ from ..files import KeptFiles
 from ..identity import Identity
 from ..notifications import Notifications
 from ..store import Store
-from . import account, categories, conversa, entries, notifications, painel
+from . import account, categories, conversa, entries, notifications, painel, share
 from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
@@ -63,6 +63,7 @@ def create_app(
     feeds = conversa.Feeds(identity, store, beat, pace)
     files = _files(static, dev)
     open_to_all = {("POST", "/api/login")}
+    open_to_all |= share.FROM_ANYWHERE
     open_to_all |= {(method, route.path) for route in files for method in ("GET", "HEAD")}
     app = Starlette(
         routes=[
@@ -73,12 +74,19 @@ def create_app(
             *notifications.routes(notifying),
             *painel.routes(store),
             *categories.routes(store),
+            *share.routes(),
             *files,
         ],
         middleware=[
             *own_name,
             Middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies),
-            Middleware(Guard, identity=identity, open_to_all=open_to_all, cookie=cookie),
+            Middleware(
+                Guard,
+                identity=identity,
+                open_to_all=open_to_all,
+                from_anywhere=share.FROM_ANYWHERE,
+                cookie=cookie,
+            ),
         ],
         exception_handlers={HTTPException: _refused, ClientDisconnect: _gone},
         max_body_size=LARGEST_BODY,

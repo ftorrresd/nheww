@@ -4,6 +4,7 @@ import { hasCameraApp, takePicture, whyNoPicture } from "./camera";
 import type { Chat } from "./chat";
 import { size, Thumbnail } from "./attachments";
 import { isApple } from "./install";
+import type { Raw } from "./kept";
 import { prepare, Unusable } from "./picture";
 import { inTheMiddle } from "./update";
 
@@ -33,19 +34,27 @@ export function Attach({ chat, camera, onProblem }: Props) {
     };
   }, []);
 
-  async function add(chosen: File[]) {
+  const { raw } = chat;
+  useEffect(() => {
+    if (!raw.length) return;
+    chat.raw = [];
+    void add(raw);
+  }, [raw]);
+
+  async function add(chosen: Raw[]) {
     const problems: string[] = [];
     chat.preparing(chosen.length);
-    for (const file of chosen) {
+    for (const one of chosen) {
       try {
         // One at a time: a phone has little memory for pictures as large as it takes them.
-        const ready = await prepare(file);
+        const ready = await prepare(one.file);
         if (chat.chosen.length < MOST) chat.attach(ready);
         else problems[0] = `Envie até ${MOST} arquivos por mensagem.`;
       } catch (problem) {
         if (!(problem instanceof Unusable)) throw problem;
         problems.push(problem.message);
       } finally {
+        chat.kept.letGo(one);
         chat.preparing(-1);
       }
     }
@@ -65,7 +74,7 @@ export function Attach({ chat, camera, onProblem }: Props) {
     const field = event.currentTarget as HTMLInputElement;
     const found = [...(field.files ?? [])];
     field.value = ""; // so that the same one can be chosen again
-    void add(found).finally(() => inTheMiddle("choosing", false));
+    void add(chat.kept.hold(found)).finally(() => inTheMiddle("choosing", false));
   }
 
   async function nothing(event: Event) {
@@ -104,7 +113,7 @@ export function Attach({ chat, camera, onProblem }: Props) {
           onClick={() => {
             if (photo.current) return choose(photo.current);
             onProblem("");
-            takePicture((picture) => void add([picture]));
+            takePicture((picture) => void add(chat.kept.hold([picture])));
           }}
         >
           <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24">

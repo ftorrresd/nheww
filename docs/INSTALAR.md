@@ -66,6 +66,32 @@ abra o nheww de novo:
   marca para outra.
 - **iPhone:** abra **Ajustes**, **Notificações**, **nheww** e ligue **Permitir Notificações**.
 
+## Mandar um comprovante do app do banco
+
+### No Android
+
+1. No app do banco, abra o comprovante e toque em **Compartilhar**.
+2. Escolha **nheww** na lista. Se ele não aparecer, toque em **Mais** ou role a lista.
+3. O nheww abre com o comprovante acima do campo de mensagem. Se quiser, escreva algo junto, como
+   "almoço de domingo".
+4. Toque em **Enviar**. Antes disso, nada é enviado.
+
+Funciona também com fotos da galeria, PDFs e textos, um ou vários de uma vez.
+
+**O nheww não está na lista?** Ele só aparece se foi instalado como app, pelos passos de
+[Instalar](#instalar). Se você instalou o nheww antes de essa opção existir, o celular pode levar alguns dias
+para mostrá-la. Para não esperar, [remova o app e instale de novo](#removi-o-app).
+
+### No iPhone
+
+O iPhone não deixa compartilhar direto com o nheww. Salve o comprovante e anexe:
+
+1. No app do banco, toque em **Compartilhar** e depois em **Salvar Imagem** ou, se for PDF, em
+   **Salvar em Arquivos**. Se não houver essas opções, tire um print da tela.
+2. Abra o nheww e toque no clipe, ao lado do campo de mensagem.
+3. Escolha o comprovante na **Fototeca** ou em **Escolher Arquivos**.
+4. Se quiser, escreva algo junto. Toque em **Enviar**.
+
 ## Sem internet
 
 Pode escrever assim mesmo. A mensagem fica com um pequeno relógio e é enviada quando a internet voltar. Se

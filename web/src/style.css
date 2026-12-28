@@ -196,6 +196,9 @@ form {
   stroke-width: 19;
   stroke-miterlimit: 6;
 }
+.login .shared {
+  margin-bottom: 24px;
+}
 .login button.main {
   margin-top: 8px;
 }
@@ -957,8 +960,16 @@ section button.main {
 [data-keyboard] .writing {
   padding-bottom: 8px;
 }
-.writing .error {
+.writing .error,
+.outside:not(:empty) {
   width: 100%;
+}
+.outside {
+  font-size: 15px;
+  color: var(--soft);
+}
+.outside:empty {
+  position: absolute; /* it takes no room, and a screen reader still hears of it later */
 }
 .lost {
   padding: 8px var(--side) 0;
