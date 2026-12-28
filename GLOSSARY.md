@@ -1,7 +1,7 @@
 # nheww
 
-A household's shared money ledger, kept through each person's private chat with an assistant
-and fed by the household members' own banks.
+A household's shared money ledger, kept through one chat its members share with an assistant
+and fed by their own banks.
 
 ## Language
 
@@ -10,6 +10,10 @@ and fed by the household members' own banks.
 **Casa**:
 The group of people who share one ledger.
 _Avoid_: family, group
+
+**Conversa**:
+The one chat everyone in the casa shares with nheww. Everyone sees all of it.
+_Avoid_: private chat, group
 
 ### The ledger
 
@@ -22,6 +26,32 @@ _Avoid_: transaction (ambiguous between lançamento and movimento), record
 The shop, company or person on the other side of a lançamento: who was paid, or who paid. Every
 lançamento has one.
 _Avoid_: merchant, payee
+
+**Categoria**:
+What a lançamento was for. Every lançamento has exactly one.
+_Avoid_: kind (that is expense, income or transfer)
+
+### Planning
+
+**Cota**:
+The most the casa means to spend in a calendar month on one or more categorias. A categoria is in
+at most one cota. A cota warns and never blocks, and what is left over does not carry over.
+_Avoid_: budget, orçamento, limit
+
+**Fixo**:
+Something the casa pays or receives every month, such as rent, electricity or a salary, with its
+usual day. Each month it gives one previsto, whose amount may be an estimate.
+_Avoid_: recurring entry, subscription
+
+**Previsto**:
+One amount the casa expects on a day and that has not happened yet. It becomes a lançamento only
+when someone confirms it, with the amount that was really paid.
+_Avoid_: future lançamento, scheduled entry
+
+**Meta**:
+Something the casa is saving for: a name, an amount and perhaps a date. Money put into a meta is
+not spending, but it is no longer free to spend that month.
+_Avoid_: goal, cota (that one is a ceiling on spending)
 
 ### Banks
 
@@ -51,11 +81,18 @@ _Avoid_: matching, dedupe
 
 ### Cards
 
+**Cartão**:
+A credit card the casa registered by hand, with the day its fatura closes and the day it is due.
+It needs no connected bank.
+_Avoid_: conta (that one is connected to a bank)
+
 **Fatura**:
-One credit card bill: the card's movimentos that are paid together, with the day it is due.
+One credit card bill: what was charged to the card between two closing days and is paid together,
+with the day it is due.
 _Avoid_: invoice, bill
 
 **Parcela**:
-One installment of a card purchase: a lançamento of its own, for its own amount, on the fatura it
+One installment of a card purchase: a lançamento of its own, for its own amount. The first counts
+in the month of the purchase and the others in the months that follow, whichever fatura each one
 falls on.
 _Avoid_: installment count
