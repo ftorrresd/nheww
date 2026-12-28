@@ -17,16 +17,18 @@ from starlette.responses import FileResponse, HTMLResponse, Response
 from starlette.routing import Route
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from ..files import KeptFiles
 from ..identity import Identity
 from ..store import Store
 from . import account, conversa, entries, painel
+from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
 
 STATIC = Path(__file__).parent / "static"
 DEV_HOSTS = ["localhost", "127.0.0.1"]
-# A larger request is refused before it is read. Everything sent so far is JSON, and the longest is
-# a message. An address that takes files gives its own size, `Route(..., max_body_size=...)`; the
+# A larger request is refused before it is read. This is for JSON, the longest of which is a
+# message. The address that takes files has no limit here, because files.py counts and says why; the
 # proxy lets up to 64 MB through (Caddyfile), and gives a slow phone the time it needs.
 LARGEST_BODY = 64 * 1024
 
@@ -35,13 +37,14 @@ def create_app(
     identity: Identity,
     store: Store,
     receive: conversa.Receive,
+    kept: KeptFiles,
     *,
     trusted_proxies: str = "",
     beat: float = conversa.BEAT,
     static: Path = STATIC,
     dev: DevMode | None = None,
 ) -> Starlette:
-    """`receive` is given what people write (Engine.receive). `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
+    """`receive` is given what people write (Engine.receive); `kept` has the files they send. `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
     who the client is (X-Forwarded-For) and whether it came over HTTPS (X-Forwarded-Proto). From
     anyone else those headers mean nothing. `beat`: see conversa.py; the tests shorten it.
 
@@ -60,6 +63,7 @@ def create_app(
         routes=[
             *account.routes(identity, cookie),
             *conversa.routes(store, receive, feeds),
+            *sent_files.routes(store, kept),
             *entries.routes(store),
             *painel.routes(store),
             *files,

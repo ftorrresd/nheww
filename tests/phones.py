@@ -15,7 +15,7 @@ from nheww.config import Settings
 from nheww.conversa import StoredConversa
 from nheww.db import Database
 from nheww.engine import Engine
-from nheww.files import NoFiles
+from nheww.files import KeptFiles
 from nheww.identity import Identity
 from nheww.store import Store
 from nheww.web.app import create_app
@@ -51,8 +51,10 @@ class Casa:
         self.identity = Identity(self.store, wait=self._wait, work=self.work)
         more = {} if self.static is None else {"static": self.static}
         settings = Settings(_env_file=None, database=self.path, timezone="America/Sao_Paulo", backup=False)
-        self.engine = Engine(settings, self.store, self.llm, StoredConversa(self.store), NoFiles())
-        self.app = create_app(self.identity, self.store, self.engine.receive, trusted_proxies=self.proxies, beat=self.beat, dev=self.dev, **more)
+        self.files = KeptFiles(settings.files, self.store)
+        await self.files.start()
+        self.engine = Engine(settings, self.store, self.llm, StoredConversa(self.store), self.files)
+        self.app = create_app(self.identity, self.store, self.engine.receive, self.files, trusted_proxies=self.proxies, beat=self.beat, dev=self.dev, **more)
 
     async def restart(self) -> None:
         await self.engine.stop(0)

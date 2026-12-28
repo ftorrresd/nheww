@@ -20,6 +20,7 @@ from . import exclusion
 from .config import BACKUP_HOUR, Settings
 from .db import backup_now
 from .engine import STOPPED_AFTER, Engine
+from .files import KeptFiles
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -30,10 +31,11 @@ BLOCKED_SWEEP = 60  # seconds before looking again at a thread that could not be
 
 
 class Scheduler:
-    def __init__(self, settings: Settings, store: Store, engine: Engine) -> None:
+    def __init__(self, settings: Settings, store: Store, engine: Engine, files: KeptFiles) -> None:
         self.settings = settings
         self.store = store
         self.engine = engine
+        self.files = files
         self._wake = asyncio.Event()
         self._sweep_at: datetime | None = None  # None = look now
         self._erase_at: datetime | None = None  # None = look now
@@ -83,7 +85,7 @@ class Scheduler:
         if self._sweep_at is None or now >= self._sweep_at:
             self._sweep_at = await self._sweep(now)
         if self._erase_at is None or now >= self._erase_at:
-            self._erase_at = self._erase(now)
+            self._erase_at = await self._erase(now)
         due = [self._sweep_at, self._erase_at]
 
         retry = await self._credits(now)
@@ -112,17 +114,18 @@ class Scheduler:
             log.info("backup written: %s", copy)
         return today + timedelta(days=1)
 
-    def _erase(self, now: datetime) -> datetime:
-        """Erase for good what was excluded too long ago to be brought back; return when to look
-        again. What is excluded after this look is not due before the next one: that comes
+    async def _erase(self, now: datetime) -> datetime:
+        """Erase for good what was excluded too long ago to be brought back, and then the
+        files nobody has any more; return when to look again. What is excluded after this look is not due before the next one: that comes
         within as many days as an exclusion can be undone for."""
         try:
             due = exclusion.erase_final(self.store, now)
+            file_due = await self.files.tidy(now)
         except Exception:
-            log.exception("erasing an excluded entry failed; trying again in an hour")
+            log.exception("erasing an excluded entry or a file failed; trying again in an hour")
             return now + timedelta(hours=1)
         look = now + timedelta(days=exclusion.DAYS)
-        return min(due, look) if due else look
+        return min(at for at in (due, file_due, look) if at)
 
     async def _sweep(self, now: datetime) -> datetime:
         """Forget the threads whose waiting time is over; return when the next one ends."""

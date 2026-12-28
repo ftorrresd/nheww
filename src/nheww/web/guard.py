@@ -48,12 +48,13 @@ DEV_ONLY = Cookie("nheww-dev", "Path=/; HttpOnly; SameSite=Strict")
 
 # --- the guard -----------------------------------------------------------------------------------
 
-# Nothing is loaded from anywhere else, nothing inline runs, no other page can show this one, and
+# Nothing is loaded from anywhere else ("blob:" is a picture on the device itself, before it is
+# sent), nothing inline runs, no other page can show this one, and
 # no form is ever sent by the browser itself (the scripts send everything).
 SECURITY = {
     "content-security-policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
-        "img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; "
+        "img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; "
         "frame-ancestors 'none'"
     ),
     "cross-origin-opener-policy": "same-origin",
@@ -88,7 +89,9 @@ class Guard:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 for name, value in SECURITY.items():
-                    headers[name] = value
+                    # A file people sent has a policy of its own, which allows nothing (files.py).
+                    if not (name == "content-security-policy" and name in headers):
+                        headers[name] = value
                 headers.setdefault("cache-control", "no-store")
                 if renewed and "set-cookie" not in headers:
                     headers.append("set-cookie", renewed)

@@ -65,6 +65,7 @@ export interface Entry {
   edited: boolean;
   revision: number;
   done: "registrado" | "atualizado" | "restaurado" | "a excluir" | "excluído" | null;
+  receipt: File | null;
 }
 
 export interface EntryCorrection {
@@ -90,6 +91,17 @@ export interface EntryDetail {
   history: Array<Happened>;
 }
 
+export interface File {
+  id: number;
+  kind: "image" | "pdf";
+  name: string | null;
+  size: number | null;
+  width: number | null;
+  height: number | null;
+  kept: boolean;
+  erased: boolean;
+}
+
 export interface Fresh {
   ledger: number;
   today: string;
@@ -113,6 +125,7 @@ export interface Item {
   entry: Entry | null;
   pending: Pending | null;
   question: Question | null;
+  files: Array<File>;
   quote: number | null;
   sent_at: string;
 }
@@ -138,6 +151,7 @@ export interface NewMessage {
   key: string;
   text: string;
   reply_to?: number | null;
+  files?: Array<SentFile>;
 }
 
 export interface NewPassword {
@@ -245,6 +259,12 @@ export interface Seen {
   revision: number;
 }
 
+export interface SentFile {
+  file: string;
+  name?: string | null;
+  original?: string | null;
+}
+
 export interface Share {
   of: string;
   name: string;
@@ -261,4 +281,8 @@ export interface Tap {
 export interface Unfit {
   error: string;
   field: "amount" | "description" | "counterparty" | "category";
+}
+
+export interface Uploaded {
+  file: string;
 }

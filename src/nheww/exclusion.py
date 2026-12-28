@@ -116,8 +116,9 @@ def _erase(store: Store, number: int) -> None:
 
 
 def _erase_pending(store: Store, number: int) -> None:
-    """What was known of it while it was pending, and what nheww asked then. Its line keeps its
-    place, like the others."""
+    """What was known of it while it was pending, and what nheww asked then, wherever it asked. Its
+    line keeps its place, like the others, and so does a question asked again. One asked again on
+    the line only (web/conversa._visible) stays unseen: it has no words left."""
     db = store.db
     for row in db.rows(
         "SELECT id, message_id, thread_id FROM pending_entries WHERE transaction_id = ?1", number
@@ -127,10 +128,23 @@ def _erase_pending(store: Store, number: int) -> None:
             row["message_id"],
             ERASED,
         )
+        for asked in db.rows(
+            "UPDATE messages SET text = CASE WHEN reply_to IS NULL THEN NULL ELSE ?2 END"
+            " WHERE id IN (SELECT message_id FROM questions WHERE pending_id = ?1) AND id <> ?3"
+            " RETURNING id",
+            row["id"],
+            ERASED,
+            row["message_id"],
+        ):
+            store.items_changed([asked["id"]])
+        # Every time nheww asked about it, or tried to record it and was refused.
         db.run(
             "UPDATE audit_log SET args = '{}', result = NULL"
-            " WHERE tool = 'ask_question' AND thread_id = ?1",
+            " WHERE (thread_id = ?1"
+            " AND (tool = 'ask_question' OR (tool = 'record_transaction' AND ok = 0)))"
+            " OR CAST(ltrim(json_extract(args, '$.pending'), 'Pp ') AS INTEGER) = ?2",
             row["thread_id"],
+            row["id"],
         )
         db.run("DELETE FROM questions WHERE pending_id = ?1", row["id"])
         db.run("DELETE FROM pending_entries WHERE id = ?1", row["id"])
@@ -139,22 +153,29 @@ def _erase_pending(store: Store, number: int) -> None:
 
 def _erase_receipt(store: Store, attachment_id: int) -> None:
     """The one place where a receipt is erased: with the last lançamento it documents, an excluded
-    one that can still be brought back included. The message it came with stays, and so does the
-    name of the file, by which the same one sent again is recognised.
+    one that can still be brought back included. The message it came with stays, and so do the
+    hashes by which the same file sent again is recognised.
 
-    There are no files on the server until #12. Then the file goes from here too: only when no
-    other attachment that is not erased has the same `file` (a photo can be sent twice), and only
-    after the transaction this is in has ended, because a file does not come back with a rollback."""
+    From here on nobody can open it. The file itself goes after the transaction this is in has
+    ended, because it does not come back with a rollback, and only if no other attachment that is
+    not erased has it (a photo can be sent twice): files.KeptFiles.tidy, which the scheduler calls."""
     db = store.db
     if db.value("SELECT 1 FROM transactions WHERE attachment_id = ?1", attachment_id):
         return
     db.run("DELETE FROM documents WHERE attachment_id = ?1", attachment_id)  # its lines go with it
     message_id = db.value(
-        "UPDATE attachments SET extracted = NULL, erased_at = now() WHERE id = ?1"
+        "UPDATE attachments SET extracted = NULL, name = NULL, erased_at = now() WHERE id = ?1"
         " RETURNING message_id",
         attachment_id,
     )
-    store.items_changed([message_id])
+    # Entries it was given as the receipt of, and that were refused then.
+    db.run(
+        "UPDATE audit_log SET args = '{}', result = NULL"
+        " WHERE CAST(json_extract(args, '$.receipt') AS INTEGER) = ?1",
+        attachment_id,
+    )
+    shown_again = db.rows("SELECT id FROM messages WHERE attachment_id = ?1", attachment_id)
+    store.items_changed([message_id, *(row["id"] for row in shown_again)])
 
 
 def _erase_from_lists(store: Store, number: int) -> None:

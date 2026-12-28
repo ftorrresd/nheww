@@ -263,7 +263,7 @@ async def test_an_exclusion_is_final_when_its_last_day_is_over_in_the_casa(casa)
     casa.now = datetime(2026, 12, 2, 1, 0, tzinfo=UTC)  # still the 1st in São Paulo
     kept, gone = await lunch(casa), await lunch(casa, counterparty="Farmácia Central")
     await exclude(ana, (await lines(ana))[1])
-    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine)
+    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files)
     # The last day is the 31st, all of it, and it sleeps exactly until that is over.
     start = midnight("2026-12-30") + timedelta(hours=23)
     assert await scheduler.tick(start) == timedelta(hours=25).total_seconds()
@@ -283,7 +283,7 @@ async def test_an_exclusion_is_final_when_its_last_day_is_over_in_the_casa(casa)
 async def test_a_failure_to_erase_stops_nothing_else_and_is_tried_again(casa, monkeypatch):
     await lunch(casa)
     await excluded(casa.store, 1)
-    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine)
+    scheduler = Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files)
     monkeypatch.setattr(exclusion, "_erase_from_log", None)
     assert await scheduler.tick(midnight("2027-02-01")) == 3600
     assert (await casa.store.get_transaction(1))["description"] == "Almoço"
