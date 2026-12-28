@@ -1,7 +1,10 @@
 // Everything the web app asks of the program. The shapes come from it (api-types.ts).
 import type {
   Around,
+  Choices,
   Devices,
+  EntryCorrection,
+  EntryDetail,
   Item,
   LogIn,
   NewMessage,
@@ -9,9 +12,12 @@ import type {
   Newer,
   News,
   Opening,
+  Outdated,
   Page,
   Person,
   Problem,
+  Seen,
+  Unfit,
 } from "./api-types";
 
 /** Something that did not work, in words for the person. */
@@ -19,6 +25,7 @@ export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly answer?: Partial<Outdated & Unfit>, // what else the program said
   ) {
     super(message);
   }
@@ -48,13 +55,15 @@ async function ask(
   }
   if (answer.ok) return answer;
   if (answer.status === 401) dispatchEvent(new Event(LOGGED_OUT));
-  let error = "O nheww teve um problema. Tente de novo em alguns instantes.";
+  let said: Problem & Partial<Outdated & Unfit> = {
+    error: "O nheww teve um problema. Tente de novo em alguns instantes.",
+  };
   try {
-    error = ((await answer.json()) as Problem).error;
+    said = await answer.json();
   } catch {
     // Not from the program itself: the proxy in front, or a failure without words.
   }
-  throw new Refused(error, answer.status);
+  throw new Refused(said.error, answer.status, said);
 }
 
 async function read<T>(asked: Promise<Response>): Promise<T> {
@@ -90,6 +99,23 @@ export const around = (place: number) =>
   read<Around>(ask("GET", `/api/conversa/around?place=${place}`, undefined, soon()));
 export const write = (sent: NewMessage) =>
   read<Item>(ask("POST", "/api/conversa", sent, soon()));
+
+export const choices = () => read<Choices>(ask("GET", "/api/choices", undefined, soon()));
+export const entryDetail = (number: number) =>
+  read<EntryDetail>(ask("GET", `/api/entries/${number}`, undefined, soon()));
+export const correct = (number: number, sent: EntryCorrection) =>
+  read<EntryDetail>(ask("PATCH", `/api/entries/${number}`, sent, soon()));
+export const exclude = (number: number, sent: Seen) =>
+  read<EntryDetail>(ask("POST", `/api/entries/${number}/exclude`, sent, soon()));
+export const restore = (number: number) =>
+  read<EntryDetail>(ask("POST", `/api/entries/${number}/restore`, undefined, soon()));
+
+/** How the lançamento is, when somebody changed it meanwhile and so nothing was done to it. */
+export const now = (problem: unknown) =>
+  problem instanceof Refused ? problem.answer?.now : undefined;
+/** The field of a form that cannot be as it is. */
+export const unfit = (problem: unknown) =>
+  problem instanceof Refused ? problem.answer?.field : undefined;
 
 /** The live feed: what happens after a number of the conversa's sequence, until the connection
  * ends, however it ends. Throws only when it could not begin. */

@@ -105,7 +105,7 @@ async def test_a_correction_from_the_line_is_everywhere_it_appears_and_says_who_
     assert (changed["done"], changed["person"], changed["by_nheww"], changed["at"]) == ("atualizado", "Bruno", False, "2026-12-01T16:00:00Z")
     assert [(c["what"], c["before"], c["after"]) for c in changed["changes"]] == [
         ("Valor", "R$ 45,00", "R$ 1.054,30"), ("Data", "01/12/2026", "30/11/2026"), ("Descrição", "Almoço", "Jantar"),
-        ("Quem recebeu", "Sabor Mineiro", "Café Aurora"), ("Pagamento", "Pix", "Crédito em 3x"), ("De quem", "Ana", "Bruno"),
+        ("Quem recebeu", "Sabor Mineiro", "Café Aurora"), ("Pagamento", "Pix", "Crédito em 3x"), ("Quem pagou", "Ana", "Bruno"),
     ]
     # The hour it happened is kept, as when nheww is told of another day.
     assert (await casa.store.get_transaction(number))["time"] == "12:00"

@@ -32,7 +32,8 @@ function amountAndCategory({ amount, category, excluded }: Entry): string {
 /** What a screen reader says of an item that arrives. */
 export function announce({ author, entry, text }: Item): string {
   if (!entry) return `${author?.name ?? "nheww"}: ${text}`;
-  return `Lançamento ${entry.done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
+  const done = entry.done === "a excluir" ? "para excluir" : entry.done;
+  return `Lançamento ${done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
 }
 
 /** On one line, and cut between characters as people see them: an emoji can be many. */
