@@ -99,8 +99,23 @@ too, because the history is just the ledger counted again. When neither your mes
 history says what a payment was for ("pix de 150 pra Ronalda", the first time), nheww asks
 before recording: "Esse Pix de R$ 150,00 para a Ronalda foi referente a quê?".
 
-A question asked before recording is the whole message, and nothing is in the ledger until you
-answer. The other details are asked after recording (the payment method, usually), so those
+**Pending entries.** What nheww asks before recording is shown as a line with a hollow coin, the
+question and answers to tap:
+
+```
+Ana:    pix de 150 pra Ronalda
+        ○ Ronalda  Ainda não registrado                      150,00
+          Esse Pix foi referente a quê?
+          ( Diarista ) ( Jardinagem ) ( Outra resposta )
+```
+
+It is in no total until somebody answers. It waits as long as it takes, and several can wait at once.
+Either of you can answer, by tapping, by replying to the line, or in words that say which one it is
+("o pix da Ronalda foi a faxina"). Then the coin fills, in the same place, and the entry has the day
+it was told. If both answer, the first counts and nheww tells the other. "Deixa pra lá", or
+"Descartar" inside the line, gives it up.
+
+The other details are asked after recording (the payment method, usually), so those
 entries exist even if you never answer.
 
 **Subjects.** An expense and what follows from it, or a question and its answer, is a subject. Once
@@ -124,16 +139,11 @@ nheww:  ✅ Corrigi o valor do almoço no Sabor Mineiro, Ana. (...)
 
 nheww keeps the last three subjects in mind that way, and a message that has nothing to do with
 them is read by itself. After the 10 minutes, reply to the message you want to go on from,
-however old and whoever it was said to: its whole subject comes along. That also works for a
-question you did not answer in time: reply to it with the answer and the entry is recorded then.
+however old and whoever it was said to: its whole subject comes along.
 
-A subject stays open only while nheww is waiting for the answer to a question, 10 minutes
+A question about an entry that is already recorded, such as how it was paid, waits 10 minutes
 (`NHEWW_THREAD_MINUTES`). Then nheww gives it up and says so: "⚠️ Não recebi resposta até 21:40. O
-que já registrei permanece." An entry that was already saved stays, and "o #42 foi no pix" completes
-it later. When the question came before recording (who was paid, what it was for), there is
-no entry yet, and the message says so. An answer that comes after that is
-read as a new subject, which knows what you had said only if you send it as a reply to the
-question.
+que já registrei permanece." The entry stays, and "o #42 foi no pix" completes it later.
 
 You can have several subjects open at once (three receipts in a row, each with a question
 pending). nheww works out which one a message belongs to. A reply settles it for
@@ -398,7 +408,7 @@ explanations. The ones you may want to change:
 
 | Variable | Default | |
 |---|---|---|
-| `NHEWW_THREAD_MINUTES` | `10` | how long nheww waits for an answer before closing the thread, and how long a settled subject stays in mind for a follow-up |
+| `NHEWW_THREAD_MINUTES` | `10` | how long nheww waits for the answer to a question that holds up no entry (a pending entry waits as long as it takes), and how long a settled subject stays in mind for a follow-up |
 | `NHEWW_AGENT_MODEL` | `deepseek-flash` | currently DeepSeek V4.1 Flash; `deepseek-v4-pro` is stronger and about 4x the price |
 | `NHEWW_REASONING_EFFORT` | `high` | `low` or `off` is faster and cheaper |
 | `NHEWW_CREDIT_RETRY_SECONDS` | `60` | while the model has no credits, how often nheww tries again |
@@ -429,6 +439,7 @@ src/nheww/
                  agent run -> the reply, the entries, the question
   router.py      the first step: is a message for nheww, and which thread does it continue?
   perception.py  receipt photo / voice note / PDF -> text
+  pending.py     which pending entry a message may settle
   documents.py   a PDF too long for one run: its parts, and what is said of it
   agent.py       the model loop          llm.py      DeepSeek client
   tools.py       what the model may do   prompts.py  what the model is told (in English)

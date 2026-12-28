@@ -44,10 +44,15 @@ def context(text: str) -> str:
     transcript = [
         {"direction": "in", "kind": "file", "person": "Ana", "text": text, "quoted": text, "attachments": files},
         {"direction": "out", "kind": "question", "person": "Ana", "text": text, "attachments": [], "about": 7, "options": [text, text], "question_status": "open"},
-        {"direction": "in", "kind": "button", "person": "Ana", "text": text, "attachments": []},
+        {"direction": "out", "kind": "question", "person": "Ana", "text": text, "attachments": [], "pending": 4, "pending_status": "recorded", "recorded": 7, "options": [text]},
+        {"direction": "in", "kind": "button", "person": "Ana", "text": text, "attachments": [], "answers": 4},
         {"direction": "out", "kind": "text", "person": "Ana", "text": text, "attachments": []},
         {"direction": "in", "kind": "text", "person": "Ana", "text": text, "attachments": []},
     ]
+    draft = {"kind": "expense", "amount": "45.00", "counterparty": text, "category": text, "description": text, "method": "pix", "date": "2026-12-01"}
+    pending = {
+        "id": 5, "thread_id": 1, "draft": draft, "person": "Ana", "told_at": NOW.astimezone(), "subject": text, "question": text, "options": [text, text],
+    }
     return build_context(
         now=NOW, currency="BRL", user=User(1, "Ana"), users=[User(1, "Ana"), User(2, "Bruno")],
         categories=[{"name": text, "description": text, "uses": 1}], notes=[{"id": 1, "text": text}],
@@ -58,7 +63,7 @@ def context(text: str) -> str:
         talk=[
             {"person": "Bruno", "text": text, "at": NOW, "state": state} for state in (None, "waiting", "handled", "failed")
         ] + [{"person": None, "text": text, "at": NOW, "state": None}],
-        part=part_context(long, lines[2:]),
+        part=part_context(long, lines[2:]), pending=[pending, pending], pending_count=9, thread_id=1, answers=5,
     )
 
 
@@ -114,15 +119,19 @@ def test_what_the_program_writes_is_the_same_whatever_a_text_holds(seed):
     assert "\n".join(text.splitlines()) in blocks and text in strings
 
 
-async def test_nor_can_it_in_what_the_router_is_asked(store, llm, ana):
+@pytest.mark.parametrize("pending", [False, True])
+async def test_nor_can_it_in_what_the_router_is_asked(store, llm, ana, pending):
     async def asked(text: str) -> str:
         thread = await store.create_thread(ana.id)
         await store.add_message(kind="text", direction="in", user_id=ana.id, text=text, thread_id=thread)
-        await store.add_question(thread, text, [text, text], user_id=ana.id)
-        await store.wait_on_thread(thread, store.db.clock() + dt.timedelta(minutes=10))
+        draft = {"counterparty": text, "category": text, "date": "2026-12-01"} if pending else None
+        await store.add_question(thread, text, [text, text], user_id=ana.id, draft=draft)
+        await store.rest_thread(thread, store.db.clock() + dt.timedelta(minutes=10))
         llm.route('{"kind": "request"}')
         place = await store.add_message(kind="text", direction="in", user_id=ana.id, text=text)
         await Router(store, llm).route(ana, Inbound(ana.id, text=text), place, store.db.clock())
+        for one in await store.pending_entries():
+            await store.discard_pending(one["id"], ana.id)
         await store.clear_thread(thread)
         return re.sub(r"\[\d+\]", "[n]", STRING.sub('""', llm.routed[-1]))
 
