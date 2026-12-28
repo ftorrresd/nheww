@@ -1,8 +1,6 @@
 // What a person chose, made ready to be sent, here on the device: a picture is reduced, turned
 // upright and stripped of everything but its points (so also of where it was taken); a PDF goes
 // as it is. The program looks at all of it again, and decides (nheww/files.py).
-//
-// Audio (#13) is another function here that gives a `Chosen`; the rest of the way is the same.
 import type { Chosen } from "./kept";
 
 const LARGEST = 25 * 1024 * 1024; // LARGEST_FILE in files.py

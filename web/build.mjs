@@ -20,6 +20,7 @@ const { metafile } = await build({
   absWorkingDir: here,
   entryPoints: {
     app: "src/main.tsx",
+    samples: "src/samples.ts", // the browser loads it by itself (src/recorder.ts)
     icon: "../assets/logo/nheww-mark.svg",
     ...Object.fromEntries(ICONS.map((name) => [name, `icons/${name}.png`])),
   },

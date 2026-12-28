@@ -22,10 +22,8 @@ class PerceptionError(Exception):
     """The attachment could not be read; the message is shown to the user as is (pt-BR)."""
 
 
-NOT_HEARD = "⚠️ Não entendi nada neste áudio. Grave novamente ou escreva a mensagem, por favor."
-NOT_TRANSCRIBED = (
-    "❌ Não consegui transcrever este áudio. Grave novamente ou escreva a mensagem, por favor."
-)
+NOT_HEARD = "⚠️ Não entendi nada neste áudio. Grave de novo ou escreva, por favor."
+NOT_TRANSCRIBED = "❌ Não consegui transcrever este áudio. Grave de novo ou escreva, por favor."
 
 
 async def hear(llm: LLM, files: Files, file: str) -> str:

@@ -92,13 +92,13 @@ def kind_of(head: bytes) -> str | None:
 
 
 TOO_LARGE = f"O arquivo passa de {LARGEST_FILE // 1024**2} MB, o máximo que aceito."
-TOO_LONG = f"O áudio passa de {audio.LONGEST // 60} minutos, o máximo que aceito."
+TOO_LONG = f"O áudio passa de {audio.LONGEST // 60} minutos, que é o máximo. Grave um mais curto."
 _UNKNOWN = "Não consigo ler este tipo de arquivo. Envie uma imagem ou um PDF."
 _WHY = {
     ("image", "broken"): "Não consegui abrir esta imagem. Tire outra foto ou envie outro arquivo.",
     ("image", "large"): "Esta imagem é grande demais. Envie uma com menos resolução.",
     ("image", "stopped"): "Esta imagem é pesada demais para mim. Envie uma com menos resolução.",
-    ("voice", "broken"): "Não consegui abrir este áudio. Grave outra vez.",
+    ("voice", "broken"): "Não consegui abrir este áudio. Grave de novo.",
     ("pdf", "broken"): "Não consegui abrir este PDF. Envie outro arquivo ou uma foto.",
     ("pdf", "password"): "Este PDF tem senha. Envie uma cópia sem senha ou uma foto.",
     ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida-o ou envie uma foto.",

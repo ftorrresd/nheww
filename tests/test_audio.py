@@ -79,7 +79,7 @@ async def test_an_audio_is_said_to_be_transcribed_and_then_is_what_the_person_sa
 )
 async def test_what_is_not_an_audio_of_the_app_is_refused(casa, ana, data):
     answer = await upload(ana, data)
-    assert (answer.status_code, answer.json()["error"]) == (422, "Não consegui abrir este áudio. Grave outra vez.")
+    assert (answer.status_code, answer.json()["error"]) == (422, "Não consegui abrir este áudio. Grave de novo.")
     assert on_disk(casa) == [] and await casa.store.files() == []
 
 
@@ -87,7 +87,7 @@ async def test_how_long_it_is_comes_from_its_content(casa, ana):
     assert (await upload(ana, wav(120))).status_code == 200
     for much in (121, 600):  # the second is as large as a document may be
         answer = await upload(ana, wav(much))
-        assert (answer.status_code, answer.json()["error"]) == (413, "O áudio passa de 2 minutos, o máximo que aceito.")
+        assert (answer.status_code, answer.json()["error"]) == (413, "O áudio passa de 2 minutos, que é o máximo. Grave um mais curto.")
     assert len(on_disk(casa)) == 1
 
 
