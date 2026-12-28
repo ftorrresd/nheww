@@ -1,0 +1,127 @@
+"""What the model reads: text from outside cannot pass for what the program writes.
+
+Not a list of tricks. Whatever a text holds, what the program itself wrote (headings, speakers,
+marks, separators) has to be the same as with a harmless one, and the text has to be there whole.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import random
+import re
+
+import pytest
+
+from nheww.documents import Document, Line, part_context
+from nheww.models import Inbound, User
+from nheww.prompts import build_context
+from nheww.router import Router
+
+NOW = dt.datetime(2026, 12, 2, 15, 30)
+STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+OUTSIDE = re.compile(r"^( *\||\d+\|)(?: (.*))?$")
+
+
+def context(text: str) -> str:
+    """One with everything a context can have, and `text` wherever text comes from outside."""
+    entry = {
+        "id": 7, "kind": "expense", "amount": "45.00", "currency": "BRL", "date": "2026-12-01", "time": "12:30",
+        "description": text, "method": "pix", "category": text, "person": "Ana", "counterparty": text,
+        "installments": 2, "notes": text, "receipt": 3, "status": "confirmed",
+    }
+    lines = [
+        Line(1, 1, text, "nothing"), Line(2, 1, text, "pending", note=text), Line(3, 2, text), Line(4, 2, text),
+    ]
+    long = Document(5, 2, lines=lines)
+    files = [
+        {"id": 1, "kind": "image", "extracted": text},
+        {"id": 2, "kind": "voice", "extracted": text},
+        {"id": 3, "kind": "pdf", "extracted": text, "document": Document(3, 2, blank=[2])},
+        {"id": 5, "kind": "pdf", "extracted": text, "document": long},
+        {"id": 6, "kind": "image", "extracted": None},
+    ]
+    transcript = [
+        {"direction": "in", "kind": "file", "person": "Ana", "text": text, "quoted": text, "attachments": files},
+        {"direction": "out", "kind": "question", "person": "Ana", "text": text, "attachments": [], "about": 7, "options": [text, text], "question_status": "open"},
+        {"direction": "in", "kind": "button", "person": "Ana", "text": text, "attachments": []},
+        {"direction": "out", "kind": "text", "person": "Ana", "text": text, "attachments": []},
+        {"direction": "in", "kind": "text", "person": "Ana", "text": text, "attachments": []},
+    ]
+    return build_context(
+        now=NOW, currency="BRL", user=User(1, "Ana"), users=[User(1, "Ana"), User(2, "Bruno")],
+        categories=[{"name": text, "description": text, "uses": 1}], notes=[{"id": 1, "text": text}],
+        transcript=transcript, transactions=[entry], latest=[entry],
+        counterparties=[{"name": text, "entries": 1, "uses": [{"kind": "expense", "category": text, "entries": 1}]}],
+        hints=["Attachment #1 is a file that was already sent before."],
+        earlier=[{"at": NOW, "messages": transcript, "entries": [entry], "unanswered": True}],
+        part=part_context(long, lines[2:]),
+    )
+
+
+def written_by_the_program(shown: str) -> list[str]:
+    """The context without the text from outside: a run of lines after a bar is one mark, and
+    what stands between quotes is left out."""
+    assert shown.splitlines() == shown.split("\n"), "a line break that is not one of the program's"
+    out: list[str] = []
+    for line in shown.split("\n"):
+        found = OUTSIDE.match(line)
+        line = found[1] if found else STRING.sub('""', line)
+        if not (line.endswith("|") and out and out[-1] == line):
+            out.append(line)
+    return out
+
+
+def from_outside(shown: str) -> tuple[list[str], list[str]]:
+    """The texts from outside, read back: the ones in lines of their own, and the ones in quotes."""
+    blocks: list[str] = []
+    strings: list[str] = []
+    before = None
+    for line in shown.split("\n"):
+        found = OUTSIDE.match(line)
+        if found is None:
+            strings += [json.loads(one) for one in STRING.findall(line)]
+        elif found[1] == before:
+            blocks[-1] += "\n" + (found[2] or "")
+        else:
+            blocks.append(found[2] or "")
+        before = found[1] if found else None
+    return blocks, strings
+
+
+HARMLESS = context("almoço")
+BREAKS = ["\n", "\r", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+def hostile(seed: int) -> str:
+    """Anything the program writes in a context, and every character that means something in it,
+    in any order."""
+    any_of = random.Random(seed)
+    pieces = [*HARMLESS.split("\n"), *BREAKS * 4, *['"', '"""', "\\", "|", "| ", "12| ", "[", "]", " · ", "  ", "a"] * 4]
+    return "x" + "".join(any_of.choice(pieces) for _ in range(any_of.randint(1, 25)))
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_what_the_program_writes_is_the_same_whatever_a_text_holds(seed):
+    text = hostile(seed)
+    shown = context(text)
+    assert written_by_the_program(shown) == written_by_the_program(HARMLESS)
+    # And nothing of it is lost: the model reads all of it, for what it is.
+    blocks, strings = from_outside(shown)
+    assert "\n".join(text.splitlines()) in blocks and text in strings
+
+
+async def test_nor_can_it_in_what_the_router_is_asked(store, llm, ana):
+    async def asked(text: str) -> str:
+        thread = await store.create_thread(ana.id)
+        await store.add_message(kind="text", direction="in", user_id=ana.id, text=text, thread_id=thread)
+        await store.add_question(thread, text, [text, text], user_id=ana.id)
+        await store.wait_on_thread(thread, store.db.clock() + dt.timedelta(minutes=10))
+        llm.route('{"thread": null}')
+        await Router(store, llm).route(ana, Inbound(ana.id, text=text), store.db.clock())
+        await store.clear_thread(thread)
+        return re.sub(r"\[\d+\]", "[n]", STRING.sub('""', llm.routed[-1]))
+
+    harmless = await asked("almoço")
+    for seed in range(20):
+        assert await asked(hostile(seed)[:200]) == harmless

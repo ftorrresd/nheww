@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .text import fmt_day, fmt_money
+from .text import fmt_day, fmt_money, quoted
 
 # The most that is read of one file. A page that would pass a limit is left out whole, with the
 # ones after it, and the person is told which pages those are.
@@ -122,7 +122,8 @@ a heading: "Lines for reference" shows those. They are accounted for already.
 - What the person wrote with the document applies to its lines ("tudo no crédito da Ana"). If \
 they wrote that it is not to be recorded, set the lines aside as not_an_entry. Anything else \
 they asked for is dealt with in the later run.
-- If the kind, the counterparty or the category cannot be told or inferred, do not guess: \
+- If the kind, the amount in reais, the counterparty or the category cannot be told or \
+inferred, do not guess: \
 set_lines_aside with needs_person. A payment method that cannot be told is "unknown".
 - possible_duplicate means an entry that no other line of this document accounts for: if it \
 is the same purchase, set the line aside as already_recorded with that entry's number; if it \
@@ -171,7 +172,8 @@ def _numbered(lines: Iterable[Line]) -> list[str]:
         if line.page != page:
             page = line.page
             out.append(f"[page {page}]")
-        out.append(f"{line.number}| {line.text}")
+        # A line of its own, and one only, with its number where other texts have just a bar.
+        out.append(f"{line.number}| {' '.join(line.text.splitlines())}")
     return out
 
 
@@ -205,7 +207,7 @@ def summary(document: Document) -> list[str]:
                 f"number in `lines` and receipt {document.id}):"
             )
             out += [
-                f'line {line.number} (page {line.page}): "{line.text}": {line.note}'
+                f"line {line.number} (page {line.page}): {quoted(line.text)}: {quoted(line.note or '')}"
                 for line in pending[:QUOTED_LINES]
             ]
             if len(pending) > QUOTED_LINES:

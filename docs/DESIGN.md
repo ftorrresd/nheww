@@ -274,14 +274,17 @@ ones the audit log shows it updated, excluded or restored). In the context it lo
 # Earlier conversations (closed; background only)
 They ended a few minutes ago, or the new message was sent as a reply to one of them. ...
 --- an earlier conversation, begun 2026-12-02 21:30
-[Ana] paguei 45 no almoço no sabor mineiro, pix
-[nheww] ✅ Registrei o almoço, Ana.
+[Ana]
+| paguei 45 no almoço no sabor mineiro, pix
+[nheww]
+| ✅ Registrei o almoço, Ana.
 entries it recorded or changed, as they are now:
   #31 · expense · 45.00 BRL · 2026-12-02 21:30 · "Almoço" · method: pix · ...
 --- end of the earlier conversations
 
 # This conversation (oldest first)
-[Ana] foi 54, não 45
+[Ana]
+| foi 54, não 45
   ↑ NEW MESSAGE: this is the one you are answering now.
 ```
 
@@ -320,7 +323,7 @@ Choices made here, and why:
 
 The cost is the size of a short exchange added to the context for ten minutes: about 410
 characters for the heading and its note, some 320 for a question with its answer, and 140
-for each entry listed, next to a system prompt of 20,800 characters and the lists of
+for each entry listed, next to a system prompt of 22,800 characters and the lists of
 categories and counterparties. A long receipt in an earlier subject is the case that costs
 more: its reading is shown again while the subject is background.
 
@@ -465,7 +468,8 @@ the installments ("Crédito em 3x").
 | An error, or a run that used up its steps, after saving something | The error message lists what was already done, one line per change, and the entries follow as usual |
 
 The model is told, in the prompt and again in the result of every tool that saves an entry, not
-to repeat what is shown. If it does anyway, the entry is still there; and if it says nothing
+to repeat what is shown. A correction is different: its reply says what changed, with the new
+value ("agora está no crédito"), because that is what the person wants to see. If it does anyway, the entry is still there; and if it says nothing
 about an entry it saved, the entry is there too.
 
 What is stored of a message is what the model wrote. The model never reads cards in its own
@@ -833,9 +837,20 @@ and at most 200 rows are read. SQLite enforces this, not string filtering; the o
 check, that the query starts with `SELECT` or `WITH`, only gives the model a clearer error.
 The query runs in a thread, so a slow one does not stop nheww.
 
-**Receipts are data, not instructions.** Text read from an image or audio is passed to the model
-marked as attachment content, and the prompt says to treat it only as information. If someone
-did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
+**Text from outside cannot pass for the program's, or for a person's message.** With the text of a
+picture simply placed between quotes, a picture that closed them and imitated the next message
+changed an amount in the ledger, with the real model. So everything from outside (messages,
+readings, quotes, descriptions, notes, the names of counterparties and categories) enters the
+context in one of two ways (`text.py`): in lines of its own that begin with a bar, or as a JSON
+string in the middle of a line. No heading, speaker or mark begins with a bar, and nothing in a
+text can begin a line without one. `test_context.py` builds contexts from random mixtures of the
+program's own lines and checks that what the program wrote stays the same. People's names are the
+exception: one line, given by whoever runs nheww. The lines of long documents and what the router
+is asked follow the same rule.
+
+**Only people give instructions.** The prompt says that nheww acts on what people write or say in
+an audio, and that pictures, PDFs, quoted messages, the ledger and the memory are information. This
+part is the model's to follow, and the examples try it. If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
 shown to everyone in the conversa and recorded in `audit_log`. It cannot remove anything.
 
 **Mistakes are reversible.** An entry can be corrected, and an excluded one restored. Every tool
@@ -1288,7 +1303,8 @@ Not verified:
   give its dates, shops and amounts far apart, and then the model has to match them.
 - One line of a long PDF makes one entry. A second purchase printed on the same line is refused.
 - While a long PDF is worked through, the same person's next messages wait.
-- One currency per household.
+- One currency per household. Told an amount in another, nheww asks for it in reais and keeps the
+  original in the notes.
 - Conversation history with nheww is kept indefinitely; there is no retention setting yet.
 - When only the day of an entry is known, its time of day is the time it was reported, and
   nothing marks that time as assumed.

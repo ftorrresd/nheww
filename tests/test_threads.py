@@ -126,7 +126,7 @@ async def test_a_subject_that_waits_says_until_when_and_its_continuation_says_it
     last = conversa.sent[-1]
     assert (last["text"], last["standing"]) == ("✅ Lançamento #1 atualizado.", "Assunto 1 resolvido.")
     assert notices(conversa)[1:] == ["Assunto 1 resolvido."]
-    assert "[nheww] ✅ Gasto registrado com sucesso (#1)." in llm.last_context and "Assunto" not in llm.last_context
+    assert "[nheww]\n| ✅ Gasto registrado com sucesso (#1)." in llm.last_context and "Assunto" not in llm.last_context
 
 
 async def test_the_line_goes_under_whatever_is_said_last(engine, llm, conversa, db, ana, files):
@@ -202,7 +202,7 @@ async def test_a_reply_decides_between_the_waiting_subject_and_a_new_one(engine,
     elsewhere = await store.add_message(kind="notice", text="✅ Categoria Lanches renomeada para <b>Padaria</b>")
     await engine.handle(text(11, "de quem é esse?", reply_to=elsewhere))
     assert len(conversa.notices) == 1
-    assert 'in reply to this quoted message: """✅ Categoria Lanches renomeada para Padaria"""' in llm.last_context
+    assert 'in reply to this quoted message:\n  | ✅ Categoria Lanches renomeada para Padaria' in llm.last_context
     assert "Pix ou cartão?" not in llm.last_context
     assert await db.fetchval("SELECT status FROM threads WHERE id = 1") == "open"
 
@@ -220,7 +220,7 @@ async def test_a_reply_decides_between_the_waiting_subject_and_a_new_one(engine,
     closed = conversa.sent[-1]
     llm.queue(say("Certo."))
     await engine.handle(text(13, "obrigada", reply_to=closed["id"]))
-    assert '[Ana] obrigada\n  in reply to this quoted message: """✅ Lançamento #1 atualizado."""' in llm.last_context
+    assert '[Ana]\n| obrigada\n  in reply to this quoted message:\n  | ✅ Lançamento #1 atualizado.' in llm.last_context
     assert "Assunto" not in llm.last_context and len(conversa.notices) == 2
 
 

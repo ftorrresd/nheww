@@ -139,8 +139,8 @@ async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_alw
     assert await db.fetchval("SELECT count(*) FROM threads") == 2
     context = llm.last_context
     background, conversation = context.split("# This conversation (oldest first)\n")
-    assert EARLIER_HEADING in background and "[Ana] paguei 45 no almoço\n[nheww] ✅ Gasto registrado com sucesso (#1)." in background
-    assert conversation == "[Ana] foi 54, não 45\n  ↑ NEW MESSAGE: this is the one you are answering now."
+    assert EARLIER_HEADING in background and "[Ana]\n| paguei 45 no almoço\n[nheww]\n| ✅ Gasto registrado com sucesso (#1)." in background
+    assert conversation == "[Ana]\n| foi 54, não 45\n  ↑ NEW MESSAGE: this is the one you are answering now."
     assert "# Entries made in this conversation\n(none)" in context
     # ...and the tail of the ledger tells it which entry "foi 54" is about.
     assert (
@@ -194,8 +194,8 @@ async def test_question_with_buttons_then_tap_completes_the_transaction(engine, 
     # The second run was rebuilt from the database: transaction, question and the tap are there.
     context = llm.last_context
     assert '#1 · expense · 45.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: unknown' in context
-    assert "[nheww asked; about entry #1; options: Pix | Crédito] Qual foi a forma de pagamento?" in context
-    assert "[Ana tapped the button] Crédito" in context
+    assert '[nheww asked; about entry #1; options: "Pix" | "Crédito"]\n| Qual foi a forma de pagamento?' in context
+    assert "[Ana tapped the button]\n| Crédito" in context
     assert context.index("Qual foi a forma de pagamento?") < context.index("[Ana tapped the button]")
     assert tuple(await db.fetchrow("SELECT route, routed_by FROM inbox ORDER BY id DESC LIMIT 1")) == ("continuation", "button")
     # Answered, so the thread is cleared; a second tap on the same (now stale) button does nothing.
@@ -214,7 +214,7 @@ async def test_a_typed_answer_is_routed_to_the_thread_that_waits_for_it(engine, 
     await engine.handle(text(11, "pix"))
 
     [asked] = llm.routed
-    assert '[1] started with: "paguei 45 no almoço"; nheww is waiting for: "Pix ou cartão?" (options: Pix | Cartão)' in asked
+    assert '[1] started with: "paguei 45 no almoço"; nheww is waiting for: "Pix ou cartão?" (options: "Pix" | "Cartão")' in asked
     assert asked.endswith('New message: "pix"')
     assert tuple(await db.fetchrow("SELECT route, routed_by, thread_id FROM inbox WHERE id = 2")) == ("continuation", "model", 1)
     # The same thread went on, with everything that was said in it.
@@ -224,8 +224,8 @@ async def test_a_typed_answer_is_routed_to_the_thread_that_waits_for_it(engine, 
     answered = await store.get_question(1)
     assert (answered["message_id"], answered["status"], answered["answer"]) == (question["id"], "answered", "pix")
     context = llm.last_context
-    assert "[nheww asked; about entry #1; options: Pix | Cartão] Pix ou cartão?" in context
-    assert context.rstrip().endswith("[Ana] pix\n  ↑ NEW MESSAGE: this is the one you are answering now.")
+    assert '[nheww asked; about entry #1; options: "Pix" | "Cartão"]\n| Pix ou cartão?' in context
+    assert context.rstrip().endswith("[Ana]\n| pix\n  ↑ NEW MESSAGE: this is the one you are answering now.")
     assert conversa.sent[-1]["answers"] == 11
     # The router's tokens are counted with the run it led to.
     assert await db.fetchval("SELECT prompt_tokens FROM runs ORDER BY id DESC LIMIT 1") == 150
@@ -321,7 +321,7 @@ async def test_a_reply_to_something_outside_an_open_thread_brings_its_text_along
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "credit_card"})), say("✅ Lançamento #1 atualizado."))
     await engine.handle(text(11, "isso foi no crédito", reply_to=confirmation["id"]))
     assert await db.fetchval("SELECT count(*) FROM threads") == 2 and llm.routed == []
-    assert '[Ana] isso foi no crédito\n  in reply to this quoted message: """✅ Gasto registrado com sucesso (#1)."""' in llm.last_context
+    assert '[Ana]\n| isso foi no crédito\n  in reply to this quoted message:\n  | ✅ Gasto registrado com sucesso (#1).' in llm.last_context
     assert (await store.get_transaction(1))["method"] == "credit_card"
 
 
@@ -544,7 +544,7 @@ async def test_memory_notes_reach_later_runs_and_everyone_is_told(engine, llm, c
     assert told["text"] == "✅ Nota de memória registrada: Mercado é sempre no crédito do Bruno"
     llm.queue(say("Certo."))
     await engine.handle(text(20, "ok", sender=BRUNO))
-    assert "- [note 1] Mercado é sempre no crédito do Bruno" in llm.last_context
+    assert '- [note 1] "Mercado é sempre no crédito do Bruno"' in llm.last_context
 
 
 async def test_two_messages_in_a_row_the_second_being_the_answer_to_what_nheww_asks_about_the_first(engine, llm, store, ana):
@@ -558,7 +558,7 @@ async def test_two_messages_in_a_row_the_second_being_the_answer_to_what_nheww_a
     await engine.drain()
     assert (await store.get_transaction(1))["method"] == "pix"
     said = llm.last_context.split("# This conversation (oldest first)\n")[1]
-    assert said.index("paguei 45") < said.index("Pix ou cartão?") < said.index("[Ana] foi no pix\n  ↑ NEW MESSAGE")
+    assert said.index("paguei 45") < said.index("Pix ou cartão?") < said.index("[Ana]\n| foi no pix\n  ↑ NEW MESSAGE")
 
 
 async def test_asked_to_exclude_nheww_says_it_cannot_yet_and_changes_nothing(engine, llm, conversa, store, ana, bruno):
