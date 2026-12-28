@@ -270,10 +270,19 @@ def tone_of(text: str, *, question: bool = False) -> list[str]:
     return found
 
 
-def _repeats(reply: str, shown: Sequence[dict[str, Any]]) -> list[str]:
-    """What the reply says of the entries shown under it that their list already says."""
+def _repeats(reply: str, seen: Seen) -> list[str]:
+    """What the reply says of the entries shown under it that their list already says. What a
+    correction changed may be said, and so may the name of a category that was just created, and
+    the number of an entry when the person called it by its number."""
     found = []
-    amounts = {parse_amount(entry["amount"]) for entry in shown}
+
+    def news(entry: dict[str, Any], name: str) -> bool:
+        before = seen.before.get(entry["id"])
+        return before is not None and before[name] != entry[name]
+
+    shown = seen.shown
+    created = seen.categories[1] - seen.categories[0]
+    amounts = {parse_amount(entry["amount"]) for entry in shown if not news(entry, "amount")}
     for match in _AMOUNT.finditer(reply):
         number = next(group for group in match.groups() if group).rstrip(".")
         if figures_in(number) & amounts:
@@ -281,13 +290,15 @@ def _repeats(reply: str, shown: Sequence[dict[str, Any]]) -> list[str]:
     first = reply.split("\n\n")[0]  # a remark, in the second paragraph, may name the category
     for entry in shown:
         year, month, day = str(entry["date"]).split("-")
-        if re.search(rf"\b{day}/{month}\b", reply):
+        if not news(entry, "date") and re.search(rf"\b{day}/{month}\b", reply):
             found.append(f"repeats the date: {day}/{month}")
-        if re.search(rf"#\s?{entry['id']}\b|\blançamento (?:número )?{entry['id']}\b", reply, re.I):
+        number = rf"#\s?{entry['id']}\b|\blançamento (?:número )?{entry['id']}\b"
+        if re.search(number, reply, re.I) and not re.search(number, seen.said, re.I):
             found.append(f"repeats the number: {entry['id']}")
-        if entry["category"] and re.search(rf"\b(?:em|na categoria|categoria)\s+{re.escape(entry['category'])}\b", first, re.I):
+        known = entry["category"] and entry["category"] not in created and not news(entry, "category")
+        if known and re.search(rf"\b(?:em|na categoria|categoria)\s+{re.escape(entry['category'])}\b", first, re.I):
             found.append(f"repeats the category: {entry['category']}")
-        method = METHOD_NAMES.get(entry["method"])
+        method = None if news(entry, "method") else METHOD_NAMES.get(entry["method"])
         # "Anotei o Pix para a Ronalda" names what it was; "no Pix" says how it was paid.
         if method and re.search(rf"\b(?:no|na|em|por|via|com|pelo)\s+(?:cartão de\s+)?{method}\b", reply, re.I):
             found.append(f"repeats the payment method: {method}")
@@ -306,7 +317,7 @@ def tone(seen: Seen) -> list[str]:
             found.append("something was saved, and no line of the reply begins with ✅")
         if not saved and not seen.receipts and "✅" in reply:
             found.append("✅ although nothing was saved")
-        found += _repeats(reply, seen.shown)
+        found += _repeats(reply, seen)
     return [f"tone: {line}" for line in dict.fromkeys(found)]
 
 

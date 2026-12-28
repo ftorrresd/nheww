@@ -276,7 +276,8 @@ class RenameCategory(_Args):
 
 
 class Remember(_Args):
-    """Stores a lasting fact or preference of the household in memory."""
+    """Stores in memory a lasting fact or preference that a person asked you to remember, or gave \
+as lasting in answer to a question of yours."""
 
     text: str = Field(min_length=1, max_length=300, description="In Portuguese.")
 
@@ -361,6 +362,24 @@ SHOWN = (
     "The system shows this entry in the chat, under your reply, as a "
     "list: who was paid or who paid, amount, date, category, payment method, number. Do not "
     "write those values or the number again."
+)
+# And with one it corrects: what changed is what the person wants to read.
+CORRECTED = (
+    "The system shows this entry in the chat, under your reply, as it is now. Say what changed, "
+    "with the new value, and nothing else that the entry has."
+)
+
+# Said when an equal entry was found and nothing was saved. In a run on a part of a document
+# there is nobody to ask.
+REPEATED = (
+    "Nothing was saved, so do not say that it was. If this may be one more like the candidate, "
+    "ask now, with ask_question and the candidate's transaction_id, whether it is another one or "
+    "the same. Only if it clearly is something else that cost the same, or the person said that "
+    "it is another one, call again with allow_duplicate=true."
+)
+REPEATED_IN_DOCUMENT = (
+    "Nothing was saved. If it is the same purchase, use set_lines_aside with already_recorded; if "
+    "it clearly is another one, call again with allow_duplicate=true."
 )
 
 
@@ -539,8 +558,7 @@ class Toolbox:
                         "ok": False,
                         "status": "possible_duplicate",
                         "candidates": candidates,
-                        "hint": "Nothing was saved. If it is a different entry, call again with "
-                        "allow_duplicate=true.",
+                        "hint": REPEATED if self.run.document is None else REPEATED_IN_DOCUMENT,
                     }
             category_id, category, created = await self.store.resolve_category(
                 a.category, a.category_description
@@ -605,7 +623,7 @@ class Toolbox:
         if tx is None:
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
         self._log_change("atualizado", tx)
-        return {"ok": True, "transaction": tx, "shown": SHOWN}
+        return {"ok": True, "transaction": tx, "shown": CORRECTED}
 
     async def _restore_transaction(self, a: RestoreTransaction) -> dict:
         tx = await self.store.set_transaction_status(a.transaction_id, "confirmed")
