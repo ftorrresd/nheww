@@ -7,6 +7,9 @@ import type { Chat } from "./chat";
 const list = new Intl.ListFormat("pt-BR");
 const LONGEST = 200; // more than two lines on any screen
 
+/** In the place of a message its writer deleted, and in the quotes of it. */
+export const DELETED = "Mensagem apagada";
+
 export interface Brief {
   name: string;
   text: string;
@@ -25,6 +28,7 @@ export function brief(chat: Chat, place: number): Brief {
 function says(item: Item): string {
   if (item.entry) return amountAndCategory(item.entry);
   if (item.pending) return amountAndState(item.pending);
+  if (item.deleted) return DELETED;
   return shorten(withFiles(item.text, item.files));
 }
 
@@ -57,7 +61,8 @@ function amountAndState({ amount, discarded_by }: Pending): string {
 }
 
 /** What a screen reader says of an item that arrives, and of a pending lançamento that is settled. */
-export function announce({ author, entry, pending, text, files }: Item): string {
+export function announce({ author, entry, pending, text, files, deleted }: Item): string {
+  if (deleted) return `${author?.name}: ${DELETED}`;
   if (pending) return `${titleOf(pending)}, ${amountAndState(pending)}. ${text}`.trim();
   if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(text, files)}`;
   const done = entry.done === "a excluir" ? "para excluir" : entry.done;

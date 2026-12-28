@@ -1567,3 +1567,258 @@ form.dates :is(button, .error) {
     border: 2px solid CanvasText;
   }
 }
+
+/* What can be done with a message (menu.tsx). A finger that is held on one opens it, and what phones
+   have for a held text, link or picture stays out of the way: they are all in the menu itself, where
+   the text can be selected. With a mouse it is selected on the page, as anywhere. */
+@media (hover: none) {
+  .message {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+.bubble,
+.line {
+  position: relative;
+}
+.message :is(.bubble, .line) > .options {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: start end;
+  grid-template-columns: auto;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 4px;
+  background: none;
+  opacity: 0;
+  pointer-events: none;
+}
+.options svg {
+  box-sizing: content-box;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--paper);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mine .options svg {
+  background: var(--mine);
+}
+.message :is(.bubble, .line) > .options:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.message .line > .options {
+  top: 6px;
+  right: 48px;
+  place-items: center;
+}
+@media (hover: hover) {
+  .message:hover :is(.bubble, .line) > .options {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .message.entry:has(.options) .line {
+    padding-right: 96px;
+  }
+}
+
+.deleted .text {
+  font-style: italic;
+  color: var(--soft);
+}
+
+/* On the edge of the item. What can be pressed is taller than what is seen. */
+.message.reacted {
+  padding-bottom: 19px;
+}
+.message :is(.bubble, .line) > .reactions {
+  position: absolute;
+  z-index: 1;
+  right: 8px;
+  bottom: -37px;
+  display: grid;
+  align-items: start;
+  width: auto;
+  min-width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  grid-template-columns: auto;
+  align-content: start;
+  justify-items: end;
+}
+.message .line > .reactions {
+  right: 16px;
+}
+.reactions .pill {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 27px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1;
+}
+.pill b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+.menu {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: none;
+  color: var(--ink);
+}
+.menu::backdrop {
+  background: rgb(32 38 46 / 0.5);
+}
+@media (prefers-color-scheme: dark) {
+  .menu::backdrop {
+    background: rgb(0 0 0 / 0.65);
+  }
+}
+.message[data-open] {
+  opacity: 0;
+}
+.menu .shut {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: none;
+}
+.menu .choices {
+  position: fixed;
+  z-index: 1;
+  left: 12px; /* menu.tsx puts one of the two where the message is */
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none; /* pressing beside them closes the menu */
+}
+.menu.mine .choices {
+  align-items: flex-end;
+}
+.menu .choices > * {
+  pointer-events: auto;
+}
+.menu .bubble {
+  max-width: min(80%, 576px);
+  max-height: 34dvh;
+  overflow-y: auto;
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.faces {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  padding: 4px 6px;
+  border-radius: 28px;
+  background: var(--paper);
+}
+.faces :is(button, input) {
+  flex: 1 1 0;
+  width: 48px;
+  min-width: 36px;
+  max-width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: none;
+  font: 26px/1 Figtree, system-ui, sans-serif;
+  text-align: center;
+  color: inherit;
+}
+.faces button[aria-pressed="true"] {
+  background: var(--mine);
+}
+.faces input {
+  background: var(--field);
+}
+.faces input::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+.faces .error {
+  flex: 1 0 100%;
+  padding: 0 10px 6px;
+}
+.menu .actions {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  width: 220px;
+  border-radius: 14px;
+  padding: 4px 0;
+  background: var(--paper);
+}
+.menu .actions button {
+  min-height: 48px;
+  padding: 0 16px;
+  font-weight: 500;
+  text-align: left;
+}
+.menu .actions .error {
+  padding: 4px 16px 8px;
+}
+.menu .leaving,
+.menu.who .choices {
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--paper);
+}
+.menu .leaving {
+  max-width: 340px;
+}
+.menu.who .choices {
+  bottom: max(16px, env(safe-area-inset-bottom));
+  align-items: stretch;
+  max-width: 400px;
+  margin: 0 auto;
+  pointer-events: auto;
+}
+.who ul {
+  max-height: 50dvh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.who li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+}
+.who li span {
+  font-size: 24px;
+}
+.who li button {
+  margin-left: auto;
+}

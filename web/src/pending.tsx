@@ -1,5 +1,6 @@
 // What nheww asks: the line of a lançamento that cannot be recorded yet, which waits for an answer
 // for as long as it takes, and the ready answers under any question.
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { Item, Pending, Question } from "./api-types";
 import type { Chat } from "./chat";
@@ -14,7 +15,7 @@ export function useFocusOnItem() {
   useLayoutEffect(() => {
     if (!item || document.activeElement !== document.body) return;
     const now = document.querySelector(`[data-place="${item.dataset.place}"]`);
-    const button = now?.querySelector<HTMLElement>("button:not(.reply)") ?? now;
+    const button = now?.querySelector<HTMLElement>("button:not(.reply, .options, .reactions)") ?? now;
     (button as HTMLElement | null)?.focus({ preventScroll: true });
   });
 }
@@ -67,10 +68,11 @@ interface PendingLineProps {
   item: Item;
   pending: Pending;
   onReply: () => void;
+  children: ComponentChildren; // what every item has: its reactions, its options
 }
 
 /** The line of a pending lançamento: it is no entry of the ledger, and says so. */
-export function PendingLine({ chat, item, pending, onReply }: PendingLineProps) {
+export function PendingLine({ chat, item, pending, onReply, children }: PendingLineProps) {
   const [open, setOpen] = useState(false);
   const { kind, amount, category, description, method, person, discarded_by: by } = pending;
   const { question } = item;
@@ -123,6 +125,7 @@ export function PendingLine({ chat, item, pending, onReply }: PendingLineProps) 
           </button>
         </div>
       )}
+      {children}
     </div>
   );
 }
