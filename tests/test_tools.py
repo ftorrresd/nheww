@@ -345,7 +345,7 @@ async def test_a_question_next_to_a_receipt_does_not_end_the_run(toolbox, store)
     receipt = (await store.attachments(photo.message_id))[0]["id"]
     category, _, _ = await store.resolve_category("Saúde", None)
     entry = await store.insert_transaction(
-        kind="expense", amount=Decimal("100"), currency="BRL", occurred_at=toolbox.run.input_at,
+        kind="expense", amount=Decimal("100"), currency="BRL", occurred_at=toolbox.run.written_at,
         description="Farmácia", method="pix", category_id=category, counterparty="Drogasil", attachment_id=receipt,
     )
     assert (await call(toolbox, "send_receipt", transaction_id=entry["id"]))["ok"] is True

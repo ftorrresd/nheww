@@ -426,7 +426,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     assert isinstance(question, OutQuestion) and question.transaction_id is None
     # With no day given, the entry is shown with the day of the message it came in.
     assert question.entry == {
-        "kind": "expense", "amount": Decimal("45.90"), "date": toolbox.run.input_at.date(),
+        "kind": "expense", "amount": Decimal("45.90"), "date": toolbox.run.written_at.date(),
         "counterparty": None, "category": None, "method": None, "currency": "BRL", "description": None, "time": None, "person": None, "notes": None,
         "installments": None, "amount_is": None, "installment": None, "installments_left": None, "purchase_date": None,
     }

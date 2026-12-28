@@ -47,7 +47,8 @@ The conversa works like the chats you know: your messages on the right, everyone
 and new ones appear by themselves. On a computer Enter sends and Shift+Enter breaks the line; on a
 phone the button sends. Without a connection you can go on writing: a message with a small clock is
 waiting, and goes by itself when the connection is back, also if you closed the app meanwhile: open
-it again. Without internet the app opens with the last messages and says "Sem conexão". "Mensagens não lidas" marks where you stopped reading, on any of your devices.
+it again. It counts from when you wrote it: "hoje" in it is that day, and a purchase you wrote on the 31st is
+of that month, even if it only goes on the 1st. The clock of your phone may be wrong. Without internet the app opens with the last messages and says "Sem conexão". "Mensagens não lidas" marks where you stopped reading, on any of your devices.
 
 The marks on your own messages say what became of them: a clock while it waits, one tick when nheww
 has it, two when it reached the other person's phone or computer, and two in bold blue when it was on their
@@ -121,6 +122,7 @@ where you left it. Without internet it shows the last figures seen and when they
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
 | "apaga o almoço de ontem" | Shows it with an "Excluir" button. nheww excludes nothing itself: a person taps and confirms |
 | Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures and points to the Painel |
+| "o que lançamos ontem?" | Lists what was recorded yesterday, whatever day it happened. "O que gastamos ontem?" goes by when it happened, like every figure |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |
 | "anota no #41 que foi presente da mãe" | Adds a note to the entry; notes are searchable later |
 | Write to each other about anything else: "busco às 17h", "o encanador cobra 200", "te devo 50" | Nothing. It stays out of it |
@@ -245,7 +247,8 @@ not make anyone else wait. Your own messages are worked one after the other, in 
 sent them.
 
 **Editing and excluding.** Tap an entry to see all of it: who recorded, edited or excluded it, when,
-and what changed. "Editar" opens a form. If someone else changes the same entry while you type,
+and what changed. "Data" is the day it happened, which you can correct and which every figure goes by;
+"Registrado em" is when nheww put it in the ledger, which nobody can change. "Editar" opens a form. If someone else changes the same entry while you type,
 the form shows what they changed, keeps what you wrote and lets you choose. Of a purchase in
 parcelas you choose between one parcela and all of it, and the form says which months that are over
 would change too. "Excluir" asks once more and leaves the entry out of every answer and total. For
@@ -549,7 +552,7 @@ explanations. The ones you may want to change:
 | `NHEWW_CREDIT_RETRY_SECONDS` | `60` | while the model has no credits, how often nheww tries again |
 | `NHEWW_LOW_CREDITS` | `1.00` | everyone is warned when less than this is left of the model's credits, in the currency of the DeepSeek account; `0` = never |
 | `NHEWW_STT_PROVIDER` | `deepseek` | `openai` + the `NHEWW_STT_*` settings to use Whisper elsewhere |
-| `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hour of the backup |
+| `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means (counted from when the message was written), the day of each entry, the hour of the backup |
 | `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file (dev mode has its own) |
 | `NHEWW_HOST`, `NHEWW_PORT` | `127.0.0.1`, `8000` | where the app listens, for HTTP (Docker sets them) |
 | `NHEWW_ADDRESS` | none | the address of the app in production, such as `example.duckdns.org`; push services are given it as the contact of who sends |

@@ -154,3 +154,12 @@ async def test_the_painel_counts_by_when_things_happened(casa, ana):
     await sent(ana, date="2026-11-20", amount="10")
     spent = {month: (await painel(ana, month))["spending"] for month in ("2026-11", "2026-12")}
     assert spent == {"2026-11": "10,00", "2026-12": "0,00"}
+
+
+async def test_what_a_phone_delivers_late_happened_when_it_was_written_and_is_recorded_now(casa, ana):
+    casa.pass_time(days=1)
+    casa.llm.queue(use(("record_transaction", LUNCH)), say("-"))
+    made = {"nheww-made-at": str(round((casa.now.timestamp() - 86000) * 1000)), "nheww-clock": str(round(casa.now.timestamp() * 1000))}
+    await ana.post("/api/conversa", json={"key": "message-late", "text": "@nheww almoço 45 no Sabor Mineiro"}, headers=made)
+    await casa.engine.idle()
+    assert await recorded(ana) == ("2026-12-01", "2026-12-02T15:00:00Z")

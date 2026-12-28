@@ -40,7 +40,7 @@ class Seen:
     said: str  # what they typed
     waits: bool  # for an answer from nheww
     answered: bool  # a question was open, whose entry may be far above
-    day: str  # the message's, "2026-03-18"
+    day: str  # when the message was written, "2026-03-18"
     before: dict[int, dict[str, Any]]  # the ledger, by number, the excluded entries too
     after: dict[int, dict[str, Any]]
     replies: list[str] = field(default_factory=list)  # plain text, without the program's notices
@@ -120,6 +120,9 @@ class Casa:
         when = datetime.fromisoformat(f"{entry.date or now.date()} {entry.time or '12:00'}")
         category = (await self.store.resolve_category(entry.category))[0] if entry.category else None
         person = people[entry.person or ANA.name]
+        # When it was recorded is the clock's to say: as a rule, when it happened.
+        recorded = when if entry.recorded is None else datetime.fromisoformat(f"{entry.recorded} 12:00")
+        self._clock[0] = min(recorded.replace(tzinfo=self.tz), now)
         saved = await self.store.insert_transaction(
             kind=entry.kind, amount=entry.amount, currency="BRL",
             occurred_at=when.replace(tzinfo=self.tz),
@@ -129,6 +132,7 @@ class Casa:
             plan=plan(int(entry.amount * 100), entry.installments, which=entry.installment, day=when.date()) if entry.installment else None,
             notes=entry.notes, created_by=person,
         )
+        self._clock[0] = now
         self._places[saved["id"]] = await self.store.add_message(
             kind="entry", transaction_id=saved["id"], whole=not entry.installment, done="registrado", user_id=person
         )
@@ -142,11 +146,16 @@ class Casa:
         elif message.later != 1:
             raise ValueError("the first message comes at the time the example begins")
         self._sent += 1
+        written = self._clock[0]
+        if message.written is not None:
+            written = datetime.fromisoformat(message.written).replace(tzinfo=self.tz)
+            if written > self._clock[0]:
+                raise ValueError("a message is written before it comes")
         await self.engine.sweep()
         before, notes, categories, last = await self._state()
-        waited = self._waiting()
+        waited = self._waiting(written)
         awaited = bool(await self.store.open_questions())
-        await self.engine.handle(await self._inbound(message))
+        await self.engine.handle(await self._inbound(message, written))
         after, all_notes, all_categories, _ = await self._state()
         seen = Seen(
             sender=message.sender.name,
@@ -154,7 +163,7 @@ class Casa:
             # Whoever answered nheww, called it or sent it a file waits for a word from it.
             answered=awaited,
             waits=awaited or bool(message.files or message.reply_to or names_nheww(message.text or "")),
-            day=f"{self._clock[0]:%Y-%m-%d}",
+            day=f"{written:%Y-%m-%d}",
             before=before,
             after=after,
             notes=all_notes[len(notes) :],
@@ -204,8 +213,8 @@ class Casa:
         if item["kind"] in ("text", "question"):
             self._places["last"] = item["id"]
 
-    def _waiting(self) -> set[str]:
-        month = f"{self._clock[0]:%Y-%m}"
+    def _waiting(self, written: datetime) -> set[str]:
+        month = f"{written:%Y-%m}"
         return {one.name for one in previstos.of_month(self.store.db, month) if one.status == "waiting"}
 
     async def _state(self) -> tuple[dict[int, dict], list[str], set[str], int]:
@@ -220,8 +229,8 @@ class Casa:
             max((item["changed"] for item in conversa), default=0),
         )
 
-    async def _inbound(self, message: Message) -> Inbound:
-        sent = {"user_id": message.sender.id, "sent_at": self._clock[0]}
+    async def _inbound(self, message: Message, written: datetime) -> Inbound:
+        sent = {"user_id": message.sender.id, "sent_at": written}
         if message.tap:
             for question in await self.store.open_questions():
                 for number, option in enumerate(question["options"]):
