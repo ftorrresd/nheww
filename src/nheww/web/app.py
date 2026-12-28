@@ -19,7 +19,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from ..identity import Identity
 from ..store import Store
-from . import account, conversa, entries
+from . import account, conversa, entries, painel
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
 
@@ -61,6 +61,7 @@ def create_app(
             *account.routes(identity, cookie),
             *conversa.routes(store, receive, feeds),
             *entries.routes(store),
+            *painel.routes(store),
             *files,
         ],
         middleware=[

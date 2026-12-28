@@ -101,6 +101,11 @@ export class Chat {
   arrived: Item[] = [];
   /** nheww is working on somebody's message. Known only while connected. */
   working = false;
+  /** What the feed last said of the figures: they are up to date with these two (painel.ts). */
+  ledger = 0;
+  today = "";
+  /** On a phone the Painel lies over the conversa: what arrives is not being read. */
+  covered = false;
 
   private readonly known = new Map<number, Item>();
   private latest: Item[] = []; // the newest messages, also while `items` are older ones
@@ -253,10 +258,13 @@ export class Chat {
 
   private take(news: News, missed: boolean) {
     this.at = news.at;
-    const seen = this.working;
+    const { working, ledger, today } = this;
     this.working = news.working;
+    this.ledger = news.ledger;
+    this.today = news.today;
     if (!news.items.length) {
-      if (seen !== this.working) this.changed();
+      const same = working === news.working && ledger === news.ledger && today === news.today;
+      if (!same) this.changed();
       return;
     }
     const had = this.latest.at(-1)?.id ?? 0;
@@ -444,6 +452,11 @@ export class Chat {
   }
 
   // --- reading -------------------------------------------------------------------------------
+
+  /** Nobody is looking at the messages. */
+  get hidden(): boolean {
+    return document.hidden || this.covered;
+  }
 
   /** The messages of others that were not on the screen yet. */
   get unread(): number {

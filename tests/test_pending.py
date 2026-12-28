@@ -546,3 +546,42 @@ async def test_excluded_and_erased_it_leaves_nothing_of_when_it_was_pending(casa
     dump = [row for row in casa.db.conn.iterdump() if "'button'" not in row]
     assert [row for row in dump if any(word in row for word in ("Zebra", "Tinta", "87.13", "8713"))] == []
     assert (await tap(ana, asked)).status_code == 422
+
+
+async def test_it_counts_in_no_figure_until_it_is_completed_and_then_on_the_day_it_was_told(casa, ana, bruno):
+    async def spent(month: str) -> tuple[str, str]:
+        """In the month, as the Painel and as nheww have it."""
+        casa.llm.queue(use(("get_figures", {"period": month})), say("Aqui está."))
+        await write(ana, "@nheww quanto gastamos?", f"asks-{casa.now:%d}")
+        await casa.engine.idle()
+        return (await ana.get("/api/painel", params={"period": month})).json()["spending"], casa.llm.tool_results()[-1]["spending"]
+
+    async def top_bar() -> str:
+        return (await ana.get("/api/painel")).json()["this_month"]["spending"]
+
+    casa.pass_time(days=1)
+    waiting = await pending(casa, bruno)
+    behind = "/api/painel/entries?period=2026-12&of=spending"
+    assert await spent("2026-12") == ("0,00", "0.00") and await top_bar() == "0,00"
+    assert (await ana.get(behind)).json()["entries"] == []
+
+    casa.pass_time(days=5)
+    before = casa.db.ledger
+    casa.llm.queue(use(("record_transaction", CLEANING | {"pending": 1})), say("Registrei."))
+    assert (await tap(ana, waiting)).status_code == 200
+    await casa.engine.idle()
+    assert casa.db.ledger > before  # which the live feed tells every device
+    assert await spent("2026-12") == ("150,00", "150.00") and await top_bar() == "150,00"
+    [entry] = (await ana.get(behind)).json()["entries"]
+    assert (entry["date"], entry["person"], entry["amount"]) == ("2026-12-02", "Bruno", "150,00")
+
+
+async def test_one_completed_in_the_next_month_counts_in_the_one_it_was_told(casa, ana, bruno):
+    casa.pass_time(days=30)  # December 31st
+    waiting = await pending(casa, bruno)
+    casa.pass_time(days=2)
+    casa.llm.queue(use(("record_transaction", CLEANING | {"pending": 1})), say("Registrei."))
+    await tap(ana, waiting)
+    await casa.engine.idle()
+    seen = (await ana.get("/api/painel?period=2026-12")).json()
+    assert (seen["spending"], seen["this_month"]["month"], seen["this_month"]["spending"]) == ("150,00", "2027-01", "0,00")
