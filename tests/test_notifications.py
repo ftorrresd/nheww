@@ -124,7 +124,7 @@ async def test_without_credits_messages_do_not_wait_for_nheww(casa):
     casa.llm.route(OutOfCredits("out"))
     await write(ana, "oi", "a")
     await casa.notify()
-    assert his.told == [("Ana", "oi")]
+    assert his.told[1:] == [("Ana", "oi")]  # after the credits themselves (test_credits.py)
 
 
 async def test_several_lancamentos_of_one_message_are_one_notification_with_their_names(casa):

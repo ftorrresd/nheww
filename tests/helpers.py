@@ -7,11 +7,12 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, tzinfo
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from nheww import exclusion
 from nheww.conversa import StoredConversa
-from nheww.llm import ToolCall, Turn
+from nheww.llm import Balance, ToolCall, Turn
 from nheww.models import Device, User
 from nheww.store import Store
 from nheww.text import entry_card
@@ -75,6 +76,12 @@ def use(*calls: tuple[str, dict]) -> Turn:
     return Turn("", tool_calls, message, prompt_tokens=100, completion_tokens=20)
 
 
+def left(*amounts: str, available: bool = True) -> Balance:
+    """What is left in the account: left("0.80 USD", "3.00 CNY")."""
+    parts = [amount.split() for amount in amounts]
+    return Balance(available, {currency: Decimal(amount) for amount, currency in parts}, "https://provider.example/add")
+
+
 def talking_to(messages: list[dict]) -> str:
     """Whose run this is: the name in the context block."""
     found = re.search(r"^You are talking to: (.+)$", messages[1]["content"], re.MULTILINE)
@@ -112,6 +119,15 @@ class FakeLLM:
         self.reading = "TYPE: Pix receipt\nTOTAL AMOUNT: R$ 89,90\nPAID TO: Padaria Pão Quente"
         self.transcript = "gastei trinta reais de uber hoje"
         self.perception_error: Exception | None = None
+        # The account: what is left in it, or what goes wrong, and how often it was asked.
+        self.account: Balance | Exception = left("10.00 USD")
+        self.balance_reads = 0
+
+    async def balance(self) -> Balance:
+        self.balance_reads += 1
+        if isinstance(self.account, Exception):
+            raise self.account
+        return self.account
 
     def queue(self, *turns: Turn | Exception) -> None:
         self.script.extend(turns)

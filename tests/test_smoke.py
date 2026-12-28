@@ -26,11 +26,13 @@ from nheww.models import Inbound
 
 
 class FakeDeepSeek:
-    """Answers POST /chat/completions with queued assistant messages, OpenAI wire format."""
+    """Answers POST /chat/completions with queued assistant messages, OpenAI wire format, and
+    GET /user/balance with what is `left`."""
 
     def __init__(self) -> None:
         self.requests: list[dict] = []
         self.replies: list[dict] = []
+        self.left = "10.00"
         self.base = ""
         self._server: asyncio.Server | None = None
 
@@ -52,21 +54,28 @@ class FakeDeepSeek:
         """One request to a connection, which is closed after the answer."""
         head = (await reader.readuntil(b"\r\n\r\n")).decode().split("\r\n")
         headers = {name.lower(): value.strip() for name, _, value in (line.partition(":") for line in head[1:])}
-        body = json.loads(await reader.readexactly(int(headers["content-length"])))
-        assert head[0].startswith("POST /chat/completions ")
-        self.requests.append(body | {"authorization": headers["authorization"]})
-        message = self.replies.pop(0)
-        answer = json.dumps({
-            "id": "c", "object": "chat.completion", "created": int(time.time()), "model": "deepseek-flash",
-            "choices": [{"index": 0, "finish_reason": "tool_calls" if message.get("tool_calls") else "stop", "message": message}],
-            "usage": {"prompt_tokens": 1200, "completion_tokens": 80, "total_tokens": 1280},
-        }).encode()
+        if head[0].startswith("GET /user/balance "):
+            assert headers["authorization"] == "Bearer sk-smoke"
+            amounts = {"currency": "USD", "total_balance": self.left, "granted_balance": "0.00", "topped_up_balance": self.left}
+            answer = json.dumps({"is_available": True, "balance_infos": [amounts]}).encode()
+        else:
+            answer = self._completion(head[0], json.loads(await reader.readexactly(int(headers["content-length"]))), headers)
         writer.write(
             b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
             b"Content-Length: %d\r\n\r\n" % len(answer) + answer
         )
         await writer.drain()
         writer.close()
+
+    def _completion(self, request: str, body: dict, headers: dict[str, str]) -> bytes:
+        assert request.startswith("POST /chat/completions ")
+        self.requests.append(body | {"authorization": headers["authorization"]})
+        message = self.replies.pop(0)
+        return json.dumps({
+            "id": "c", "object": "chat.completion", "created": int(time.time()), "model": "deepseek-flash",
+            "choices": [{"index": 0, "finish_reason": "tool_calls" if message.get("tool_calls") else "stop", "message": message}],
+            "usage": {"prompt_tokens": 1200, "completion_tokens": 80, "total_tokens": 1280},
+        }).encode()
 
 
 @pytest.fixture
@@ -175,6 +184,28 @@ async def test_the_process_runs_with_nothing_to_do_gives_up_old_questions_and_st
     [notice] = [item for item in await store.conversa() if item["kind"] == "notice"]
     assert notice["reply_to"] == asked and await store.open_questions() == []
     assert deepseek.requests == [] and "Traceback" not in stderr.decode()
+
+
+async def test_the_process_warns_that_the_credits_are_running_low_and_logs_neither_them_nor_the_key(db, store, ana, deepseek, tmp_path):
+    deepseek.left = "0.37"
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "nheww", "run", env=environment(deepseek, db.path), cwd=tmp_path, stderr=asyncio.subprocess.PIPE,
+    )
+
+    async def told() -> bool:
+        return bool(await store.conversa())
+
+    try:
+        await until(told, process)
+    finally:
+        if process.returncode is None:
+            process.send_signal(signal.SIGTERM)
+        _, stderr = await asyncio.wait_for(process.communicate(), 30)
+    log = stderr.decode()
+    [warning] = await store.conversa()
+    assert "restam US$ 0,37." in warning["text"] and "https://platform.deepseek.com/top_up" in warning["text"]
+    assert process.returncode == 0 and "Traceback" not in log
+    assert not any(secret in log for secret in ("sk-smoke", "0.37", "0,37"))
 
 
 async def test_a_second_process_on_the_same_database_refuses_to_start(deepseek, tmp_path):
