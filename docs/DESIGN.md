@@ -514,6 +514,14 @@ the messages. An iPhone tells nothing, so in Safari, and only there and while it
 app explains the steps. "Agora não" puts it away, and it stays under the person's name. The installed
 app on an iPhone does not share Safari's storage: the person logs in again.
 
+The instructions for people are a page of their own, `docs/INSTALAR.md`, in Portuguese: who needs them has
+never seen a README. They and the app use the same names, those of the
+[iPhone's guide](https://support.apple.com/pt-br/guide/iphone/iphea86e5236/ios) and of
+[Chrome's help](https://support.google.com/chrome/answer/9658361?hl=pt-BR&co=GENIE.Platform%3DAndroid), as read in
+December 2026. Safari's layout decides where "Compartilhar" is: in the bar, or behind ••• in iOS 26 and
+behind "Menu da Página" in iOS 27. When a new version of either system renames something, both change;
+a test compares the steps for the iPhone.
+
 **In dev mode** there is no service worker, so a reload shows what `make web` just built. Turning
 notifications on asks for one that does nothing else (`/sw.js?dev`): it keeps no file.
 
