@@ -41,14 +41,14 @@ class Casa:
         self.phones: list[httpx.AsyncClient] = []
         self.llm = None  # without a model nheww stays out of everything that does not call it
         self.beat = 15.0  # seconds between two signs of life of a live feed
+        self.work = 2  # a cheap hash: the real one is slow on purpose
 
     async def start(self) -> None:
         self.db = Database(self.path, "America/Sao_Paulo", clock=lambda: self.now)
         await self.db.connect()
         await self.db.initialize()
-        # A cheap hash: the real one is slow on purpose.
         self.store = Store(self.db)
-        self.identity = Identity(self.store, wait=self._wait, work=2)
+        self.identity = Identity(self.store, wait=self._wait, work=self.work)
         more = {} if self.static is None else {"static": self.static}
         settings = Settings(_env_file=None, database=self.path, timezone="America/Sao_Paulo", backup=False)
         self.engine = Engine(settings, self.store, self.llm, StoredConversa(self.store), NoFiles())

@@ -625,24 +625,48 @@ async def test_what_was_missed_while_away_is_marked_and_not_scrolled_past(casa, 
     await expect(page.get_by_text("mensagem 80", exact=True)).not_to_be_in_viewport()
 
 
+async def show(page: Page, state: str) -> None:
+    await page.evaluate("""state => {
+        Object.defineProperty(document, 'hidden', { value: state === 'hidden', configurable: true });
+        Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+    }""", state)
+
+
+async def test_pages_nobody_looks_at_do_not_fight_for_the_feeds_of_the_device(casa, bruno, new_page):
+    """The fourth page takes the feed of the oldest. That one would take the next one's, and so on
+    for ever, if it came back before someone looks at it."""
+    oldest = await new_page()
+    await enter(oldest)
+    asked = []
+    oldest.on("request", lambda request: "/live" in request.url and asked.append(request.url))
+    await show(oldest, "hidden")
+    others = [await oldest.context.new_page() for _ in range(3)]
+    for page in others:
+        await page.goto("/")
+        await expect(field(page)).to_be_visible()
+        await expect(page.get_by_text("Conectando")).to_have_count(0)
+    await expect(oldest.get_by_text("Conectando").or_(oldest.get_by_text("Sem conexão"))).to_have_count(1)
+    await said(casa, 2, "oi")
+    for page in others:
+        await expect(bubbles(page)).to_have_text(["oi"])
+    await asyncio.sleep(1.5)  # it tries again after 1 s when someone is looking
+    assert asked == []
+    await show(oldest, "visible")
+    await expect(bubbles(oldest)).to_have_text(["oi"])
+
+
 async def test_what_arrives_while_the_app_is_not_on_the_screen_is_not_read(casa, bruno, new_page):
     await said(casa, 1, *many(1, 40))
     page = await new_page()
     await enter(page)
     await expect(bubbles(page).last).to_be_in_viewport()
 
-    async def show(state: str) -> None:
-        await page.evaluate("""state => {
-            Object.defineProperty(document, 'hidden', { value: state === 'hidden', configurable: true });
-            Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
-            document.dispatchEvent(new Event('visibilitychange'));
-        }""", state)
-
-    await show("hidden")
+    await show(page, "hidden")
     await said(casa, 2, *many(41, 80))
     await expect(bubbles(page)).to_have_count(80)
     await expect(page.get_by_text("mensagem 41", exact=True)).not_to_be_in_viewport()
-    await show("visible")
+    await show(page, "visible")
     await expect(page.locator(".unread")).to_be_in_viewport()
     await expect(page.get_by_text("mensagem 41", exact=True)).to_be_in_viewport()
 
