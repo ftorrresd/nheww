@@ -485,8 +485,8 @@ section button.main {
   transition: none;
 }
 
-/* It takes no height of its own, so that the bubbles stay close together. */
-.reply {
+/* The face and the reply. They take no height of their own, so that the bubbles stay close together. */
+.message > :is(.react, .reply) {
   flex: none;
   display: grid;
   place-items: center;
@@ -499,10 +499,13 @@ section button.main {
   opacity: 0;
   pointer-events: none;
 }
-.mine .reply {
+.mine > .react {
   order: -1;
 }
-.reply svg {
+.mine > .reply {
+  order: -2;
+}
+:is(.react, .reply) svg {
   box-sizing: content-box;
   padding: 7px;
   border-radius: 50%;
@@ -513,17 +516,31 @@ section button.main {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.react svg {
+  stroke-width: 1.7;
+}
 @media (hover: hover) {
-  .message:hover .reply {
+  .message:hover > :is(.react, .reply) {
     opacity: 1;
     pointer-events: auto;
   }
 }
-.reply:focus-visible {
+@media (hover: none) {
+  /* Only a keyboard or a screen reader gets there, and the bubble keeps its room. */
+  .message > .react {
+    position: absolute;
+    right: 44px;
+  }
+  .message.mine > .react {
+    right: auto;
+    left: 44px;
+  }
+}
+.message > :is(.react, .reply):focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
-[data-sliding] .reply {
+[data-sliding] > .reply {
   position: absolute;
   left: 0;
   opacity: calc(var(--slid) / 56);
@@ -545,7 +562,7 @@ section button.main {
 }
 .line > button {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto 0;
   align-content: center;
   align-items: baseline;
   width: 100%;
@@ -553,6 +570,37 @@ section button.main {
   font-weight: 400;
   line-height: 1.35;
   text-align: left;
+}
+/* The arrow is in the margin of the line, so that it takes nothing from the name nor from the amount. */
+.line .end {
+  grid-area: 1 / 4;
+  width: 0;
+  white-space: nowrap;
+}
+.line .opens {
+  width: 14px;
+  margin-left: 1px;
+  vertical-align: -3px;
+  fill: none;
+  stroke: var(--quiet);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.18s ease;
+}
+[aria-expanded="true"] .opens {
+  transform: rotate(180deg);
+}
+@media (hover: hover) {
+  .line .opens {
+    width: 16px;
+    margin-left: 4px;
+    opacity: 0;
+  }
+  .message:hover .opens,
+  .line > button:is(:focus-visible, [aria-expanded="true"]) .opens {
+    opacity: 1;
+  }
 }
 .line .coin {
   width: 12px;
@@ -779,19 +827,22 @@ section button.main {
   text-decoration: underline;
 }
 
-/* It would lie on the amount: a computer has room for it beside the line, and elsewhere it only
-   appears for whoever moves with a keyboard. */
-.entry .reply {
+/* They would lie on the amount: a computer has room for them beside it, also while they do not show, so
+   that the amounts stay in their column. Elsewhere they only appear for whoever moves with a keyboard. */
+.message.entry > :is(.react, .reply) {
   position: absolute;
   right: 4px;
 }
-[data-sliding].entry .reply {
+.message.entry > .react {
+  right: 48px;
+}
+[data-sliding].entry > .reply {
   right: auto;
   left: 12px;
 }
 @media (hover: hover) {
-  .entry .line {
-    padding-right: 52px;
+  .message.entry:has(> .reply) .line {
+    padding-right: 112px;
   }
 }
 
@@ -1899,18 +1950,10 @@ form.dates :is(button, .error) {
   opacity: 1;
   pointer-events: auto;
 }
-.message .line > .options {
-  top: 6px;
-  right: 48px;
-  place-items: center;
-}
 @media (hover: hover) {
   .message:hover :is(.bubble, .line) > .options {
     opacity: 1;
     pointer-events: auto;
-  }
-  .message.entry:has(.options) .line {
-    padding-right: 96px;
   }
 }
 
@@ -2016,6 +2059,17 @@ form.dates :is(button, .error) {
   -webkit-touch-callout: default;
   -webkit-user-select: text;
   user-select: text;
+}
+/* The reactions alone: the page stays as it is behind them */
+.menu.reacting::backdrop {
+  background: none;
+}
+.menu.reacting .choices {
+  right: auto;
+  width: min(348px, calc(100% - 16px));
+}
+.reacting .faces {
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.3);
 }
 .faces {
   display: flex;

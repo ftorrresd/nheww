@@ -350,13 +350,24 @@ place of the original (`reply_to`) and nothing of its text.
   goes clearly sideways in its first 8 pixels, begins more than 30 pixels from the side of the
   screen (there the phone's "back" begins), did not rest first and no text is selected. At 56 pixels
   it replies. One that stays where it is for 450 ms holds, and opens the menu (below). Tried with simulated touches in Chromium, not on a phone.
-- **With the keyboard**, only the last message's reply button is a stop of the Tab key, or there
-  would be fifty before the text field. The up and down arrows go from one message's to the next.
+- **With the keyboard**, only the last message's buttons (its menu, the face, the reply) are stops of
+  the Tab key, or there would be three for each before the text field. The up and down arrows go from
+  one message's to the next, and left and right from one button to the other. The line of a lançamento is
+  a button itself, and always a stop.
 - A message can be replied to once the program has it: until then it has no place.
 
-**Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. The right
-mouse button does the same, and so does a button on the message that appears under the mouse and that the
-keyboard reaches from the reply button with the left and right arrows.
+**Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. With a mouse
+or the keyboard reacting is apart, as in WhatsApp Web, and no arrow shows reactions:
+
+| Beside the item, under the mouse | On | Opens |
+|---|---|---|
+| An arrow | A message | The menu below, without the emojis. So does the right mouse button, also on a lançamento |
+| An arrow, which turns | A lançamento, a pending one, a line of the Painel | What is under the line. It is part of the button that the whole line is, so a screen reader meets one button, which says whether it is open. A lançamento has no button for the menu: it is replied to beside the line, and "Editar" is under it |
+| A smiling face | Both | The emojis alone |
+
+The room for them beside an amount is always kept where there is a mouse, so the amounts stay in their
+column. A touch screen shows only the arrow of a lançamento, in the margin of the line, where it takes nothing from
+the name and the amount.
 
 | On | There is |
 |---|---|
@@ -1140,7 +1151,7 @@ are shown the entry, by the program; the model takes no part. In the conversa it
 (see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
 struck through once excluded, with the word; hollow and followed by the question while it is
 pending), who was paid, category and method, and the amount
-at the right. Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
+at the right, with an arrow after it. Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
 history, with the buttons to edit and exclude it. It is
 replied to and slid like a message, and changes when the entry does. A pending one's coin fills
 when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none
