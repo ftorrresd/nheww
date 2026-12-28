@@ -194,8 +194,8 @@ def _erase_from_lists(store: Store, number: int) -> None:
 
 def _erase_from_log(store: Store, number: int) -> None:
     """The audit log keeps that a tool was called, and nothing of what this entry was. What a
-    query of the ledger found does not say of which entries it is: until this one was excluded, it
-    may have been one of them."""
+    query of the ledger found, or a figure, does not say of which entries it is: until this one was
+    excluded, it may have been one of them."""
     db = store.db
     db.run(
         "UPDATE audit_log SET args = '{}', result = NULL"
@@ -206,7 +206,7 @@ def _erase_from_log(store: Store, number: int) -> None:
         f'{{"ok": true, "entry": {number},%',
     )
     db.run(
-        "UPDATE audit_log SET result = NULL WHERE result LIKE ?1 OR (tool = 'query_ledger' AND"
+        "UPDATE audit_log SET result = NULL WHERE result LIKE ?1 OR (tool IN ('query_ledger', 'get_figures') AND"
         " created_at <= (SELECT excluded_at FROM transactions WHERE id = ?2))",
         f'%"id": {number},%',
         number,

@@ -22,7 +22,7 @@ export function inTheMiddle(of: string, on: boolean) {
 function writing(): boolean {
   if (middle.size) return true;
   const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-    "textarea, input:not([type=checkbox])",
+    "textarea, input:not([type=checkbox], .dates input)", // those say which period is shown
   );
   return [...fields].some((field) => field.value !== "");
 }

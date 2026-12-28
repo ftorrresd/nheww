@@ -445,6 +445,8 @@ async def test_a_receipt_is_with_its_lancamento_once_the_other_person_completes_
     done = await item(ana, line["id"])
     assert done["pending"] is None and done["entry"]["receipt"] == message["files"][0]
     assert (await entry(bruno))["receipt"] == message["files"][0]
+    behind = (await bruno.get("/api/painel/entries", params={"period": "2026-12", "of": "spending"})).json()  # and in the lists of the Painel
+    assert [one["receipt"] for one in behind["entries"]] == message["files"]
     assert (await bruno.get(f"/api/files/{message['files'][0]['id']}")).status_code == 200
 
 

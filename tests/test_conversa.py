@@ -39,6 +39,11 @@ async def opened(phone, **asked) -> dict:
     return answer.json()
 
 
+def event(casa: Casa, **told) -> dict:
+    """One piece of news, with what most of them say unless `told` otherwise."""
+    return {"items": [], "quoted": [], "working": False, "ledger": casa.db.ledger, "today": "2026-12-01", **told}
+
+
 def texts(answer: dict) -> list[str]:
     return [item["text"] for item in answer["items"]]
 
@@ -262,7 +267,7 @@ async def test_a_message_appears_on_the_other_devices_by_itself(served):
     async with live(bruno, at) as news:
         assert (await anext(news))["items"] == []  # connected
         sent = (await write(ana, "oi\nBruno", "a")).json()
-        assert await anext(news) == {"at": sent["changed"], "items": [sent], "quoted": [], "working": False}
+        assert await anext(news) == event(served, at=sent["changed"], items=[sent])
 
 
 async def test_a_reply_that_arrives_brings_its_original(served):
@@ -271,7 +276,7 @@ async def test_a_reply_that_arrives_brings_its_original(served):
     async with live(bruno, original["changed"]) as news:
         assert (await anext(news))["quoted"] == []
         sent = await reply(ana, "oi?", "b", original["id"])
-        assert await anext(news) == {"at": sent["changed"], "items": [sent], "quoted": [original], "working": False}
+        assert await anext(news) == event(served, at=sent["changed"], items=[sent], quoted=[original])
 
 
 async def test_a_device_catches_up_from_the_last_thing_it_had(served):
@@ -311,7 +316,7 @@ async def test_a_quiet_feed_gives_a_sign_of_life(served):
     await served.restart()
     ana = await served.logged_in()
     async with live(ana, 0) as news:
-        assert [await anext(news) for _ in range(3)] == [{"at": 0, "items": [], "quoted": [], "working": False}] * 3
+        assert [await anext(news) for _ in range(3)] == [event(served, at=0)] * 3
 
 
 async def test_a_feed_ends_when_its_device_is_disconnected(served):
@@ -372,7 +377,7 @@ async def test_a_device_ahead_of_the_conversa_is_told_where_it_is(served):
     ana = await served.logged_in()
     await write(ana, "oi", "a")
     async with live(ana, 50) as news:
-        assert await anext(news) == {"at": 1, "items": [], "quoted": [], "working": False}
+        assert await anext(news) == event(served, at=1)
 
 
 async def test_nheww_stops_at_once_with_feeds_open(served):

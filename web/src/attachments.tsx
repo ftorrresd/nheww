@@ -115,7 +115,14 @@ function Picture({ file, label }: { file: Shown; label: string }) {
   return (
     <button type="button" class="picture" aria-label={`${label}, abrir`} onClick={open}>
       {small && (
-        <img src={small} alt="" loading="lazy" {...measures} onError={() => setFailed(true)} />
+        <img
+          src={small}
+          alt=""
+          loading="lazy"
+          fetchPriority="low" // a browser has 6 connections, and writing goes first
+          {...measures}
+          onError={() => setFailed(true)}
+        />
       )}
     </button>
   );

@@ -33,6 +33,7 @@ from tests.test_browser import (  # noqa: F401
 )
 from tests.test_files import send as send_from
 from tests.test_installed import installed, opened_again, until
+from tests.test_painel_page import open_entry
 
 pytestmark = pytest.mark.browser
 
@@ -254,6 +255,26 @@ async def test_the_receipt_opens_from_its_lancamento_and_large(casa, bruno, new_
     await page.keyboard.press("Escape")
     await expect(page.get_by_role("dialog")).to_have_count(0)
     await expect(picture).to_be_focused()
+
+
+async def test_the_receipt_opens_from_the_lists_of_the_painel_too(casa, bruno, new_page):
+    casa.llm = FakeLLM()
+    await casa.restart()
+    bruno = await casa.logged_in("Bruno")
+    casa.llm.queue(use(("record_transaction", LUNCH)), say("-"))
+    await send_from(bruno, receipt())
+    await casa.engine.idle()
+    page = await new_page()
+    await enter(page)
+    await page.goto(f"{casa.site}/#/painel/2026-12/spending")
+    item = await open_entry(page, "Sabor Mineiro")
+    picture = item.get_by_role("button", name="Comprovante, abrir")
+    await loaded(picture)
+    await picture.click()
+    await expect(page.get_by_role("dialog", name="Comprovante").get_by_role("img", name="Comprovante")).to_be_visible()
+    await page.keyboard.press("Escape")
+    await expect(page.get_by_role("dialog")).to_have_count(0)
+    await expect(picture).to_be_focused()  # still in the list
 
 
 async def test_a_receipt_that_was_erased_says_so_where_it_was_and_in_its_quote(casa, new_page):

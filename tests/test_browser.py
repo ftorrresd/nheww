@@ -63,7 +63,7 @@ async def new_page(chromium, casa):
     contexts, asked, broken = [], [], []
 
     async def open_page(**options) -> Page:
-        context = await chromium.new_context(base_url=casa.site, locale="pt-BR", timezone_id="America/Manaus", **options or PHONE)
+        context = await chromium.new_context(**{"base_url": casa.site, "locale": "pt-BR", "timezone_id": "America/Manaus"} | (options or PHONE))
         contexts.append(context)
         page = await context.new_page()
         page.set_default_timeout(5000)

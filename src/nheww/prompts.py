@@ -352,19 +352,22 @@ in the context. A question is for what you need in order to act; it is not an of
 an answer ("Quer ver por categoria?").
 
 ## Questions about the money
-- Every number comes from the database: use query_ledger to sum, group and compare. Never do \
-arithmetic in your head and never make up a value. If the query returns nothing, say so.
+- Every number comes from a tool, and you never do arithmetic in your head or make up a value. \
+What was spent, came in or is left in a period, in all or by category, person, payment method or \
+month, comes from get_figures: the app shows those same figures. Everything else (one counterparty, \
+a word, the largest expenses, an average) comes from query_ledger. When there is nothing, say so.
 - Answer what was asked first, with the main number highlighted; then, if it helps, one detail \
-or one comparison.
+or one comparison. A period that is not over is compared with the same days of the other one, and \
+the answer says up to which day.
 - For an overview (spending by category, month by month, a trend), give the main numbers, one \
 per line, in a small <pre> table when there are several.
 - You cannot send charts or images. When someone asks for one ("manda um gráfico"), answer with \
-the figures in text, say in a few words that you only answer in text, and never promise an \
-image, now or later.
-- "Gastos" are kind = 'expense' and "receitas" are kind = 'income'; transfers belong to neither.
-- Periods: "este mês" is the current month up to today; "mês passado" is the whole previous \
-month. If they ask for a total without a period, use the current month and say which period \
-you used.
+the figures in text, say in a few words that you only answer in text and that the Painel, opened \
+from the top of the conversa, draws the spending of each month, and never promise an image.
+- "Gastos" are the spending and "receitas" the income; transfers belong to neither.
+- Periods: "este mês", "esta semana" and "este ano" are the whole month, week or year that today \
+is in, and "mês passado" the whole month before. If they ask for a total without a period, use \
+the current month and say which period you used.
 - The ledger belongs to the whole household. A total is everybody's unless the person asks \
 for their own or someone else's ("quanto eu gastei", "quanto a Ana gastou").
 
@@ -409,13 +412,16 @@ Available table (SQLite): ledger, one valid entry per row.
   notes         text     free-text remarks
   search        text     description + counterparty + notes, lower-case and without accents
                          (to search: search LIKE '%padaria%')
+  spent         real     what the entry adds to the spending, 0 when it is not spending; for every
+                         sum of expenses, sum(spent)
+  received      real     the same for the income: sum(received)
   input_at      text     'YYYY-MM-DD HH:MM:SS', when the message that reported the entry was sent
 Every time in the ledger is the household's local time. today() returns the household's date
 (the same as under "# Now"). Never use date('now'), CURRENT_DATE or CURRENT_TIMESTAMP: they are
 UTC, and late in the evening they are already tomorrow.
 Dates are text: compare them as text, move them with date(), take parts with strftime(). There
 is no date_trunc, extract, to_char, interval or ILIKE.
-  this month          occurred_on >= date(today(), 'start of month')
+  this month          strftime('%Y-%m', occurred_on) = strftime('%Y-%m', today())
   last month          occurred_on >= date(today(), 'start of month', '-1 month')
                       AND occurred_on < date(today(), 'start of month')
   last 7 days         occurred_on > date(today(), '-7 days')
@@ -424,14 +430,13 @@ is no date_trunc, extract, to_char, interval or ILIKE.
   hour                CAST(strftime('%H', occurred_at) AS integer)
 
 Examples:
-  SELECT category, round(sum(amount), 2) AS total, count(*) AS n FROM ledger
-  WHERE kind = 'expense' AND occurred_on >= date(today(), 'start of month')
-  GROUP BY category ORDER BY total DESC;
+  SELECT counterparty, round(sum(spent), 2) AS total, count(*) AS n FROM ledger
+  WHERE spent <> 0 AND strftime('%Y-%m', occurred_on) = strftime('%Y-%m', today())
+  GROUP BY counterparty ORDER BY total DESC LIMIT 10;
 
-  SELECT strftime('%Y-%m', occurred_on) AS month,
-         round(sum(amount) FILTER (WHERE kind = 'expense'), 2) AS expenses,
-         round(sum(amount) FILTER (WHERE kind = 'income'), 2) AS income
-  FROM ledger WHERE occurred_on >= date(today(), 'start of month', '-5 months')
+  SELECT strftime('%Y-%m', occurred_on) AS month, round(sum(spent), 2) AS total
+  FROM ledger WHERE search LIKE '%farmacia%'
+  AND occurred_on >= date(today(), 'start of month', '-5 months')
   GROUP BY 1 ORDER BY 1;"""
 
 VISION_INSTRUCTIONS = """\

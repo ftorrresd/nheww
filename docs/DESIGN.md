@@ -11,8 +11,9 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
   over HTTP, for devices        │      │                                         │
   that are logged in            │ router.py     for nheww? which thread?         │
                                 │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
-                                │ agent.py      model loop with 12 tools         │    (chat, vision,
-                                │ conversa.py   the one way nheww writes         │     speech-to-text)
+                                │ agent.py      model loop with 13 tools         │    (chat, vision,
+                                │ money.py      every figure: Painel and answers │     speech-to-text)
+                                │ conversa.py   the one way nheww writes         │
                                 │ scheduler.py  expiry, credits, backup          │
                                 │      │                                         │
                                 │ /data/nheww.db  SQLite: all state, the conversa│
@@ -25,7 +26,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 |---|---|---|
 | Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. People also use it to talk to each other, so nheww acts only on what is for it (section 2, "The first step"). nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone. |
 | HTTP | Starlette on uvicorn, inside `nheww run` | Two small packages (most of what they need was already here), on the same event loop as the queue and the scheduler, so a live feed is one more coroutine. uvicorn knows how to take a client's address from a proxy that is trusted. |
-| The web app | TypeScript and Preact, bundled by esbuild into static files | A page, a script, a style sheet, a font and a mark, some 70 KB in all, which a service worker keeps on the device (section 2, "The app on a device"), and the icons. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
+| The web app | TypeScript and Preact, bundled by esbuild into static files | A page, a script, a style sheet, a font and a mark, some 95 KB in all, which a service worker keeps on the device (section 2, "The app on a device"), and the icons. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
@@ -46,9 +47,9 @@ written, and files held in memory.
 nheww writes only in answer to someone, or to say that a subject expired or that the credits
 ended or returned. It used to send daily, weekly and monthly reports, and charts as images;
 both were removed, along with a terminal chat for trying it locally, because the shared-chat app
-(issue #1) will do their work: its Painel shows the figures, and it runs locally. Asked for a
-chart, nheww answers with the figures in text: it has no tool that sends an image, and the
-prompt says not to promise one.
+(issue #1) does their work: its Painel shows the figures, and it runs locally. Asked for a
+chart, nheww answers with the figures in text and points to the Painel: it has no tool that sends
+an image, and the prompt says not to promise one.
 
 ### What the program decides and what the model decides
 
@@ -321,6 +322,10 @@ the message is sent with the names, its caption and its key. So the message appe
 connection repeats one file at most, and one that arrived is not sent again, also after the app was
 closed. The same bytes have the same name, so repeating adds nothing.
 
+A browser has 6 connections for nheww, one of them the live feed's. So a page sends one file at a time,
+asks only for the pictures near what is on the screen, some 30 KB each, and asks the browser to let
+everything else go before them.
+
 **On the server** (`files.py`).
 
 - A file is in the folder `files` next to the database, called by the SHA-256 of its content. It is
@@ -342,6 +347,51 @@ closed. The same bytes have the same name, so repeating adds nothing.
 ([its guide](https://api-docs.deepseek.com/guides/vision.md)), which would leave a long receipt too
 small to read. So a picture with more is cut from top to bottom into pieces within that, each with
 the last 100 points of the one before, all in the same question (`apart.pieces`).
+
+### The Painel
+
+What came in, what went out and what is left in a period, and the spending by month, category, person
+and payment method.
+
+**One calculation** (`money.py`). The Painel, the line at the top of the conversa and nheww's answers
+(the tool `get_figures`) all ask `Money`, so they cannot differ. Its interface is small: `figures` of a
+period, the `months` in it, and the entries `behind` a figure. What counts as spending and as income is
+written once, next to the ledger in `db.py` (`COUNTS`, `SPENT`, `RECEIVED`): only confirmed
+entries, so pending ones are in no figure until they are recorded, on the day they were told; and
+transfers are neither. The model's own queries get the same rule as two columns, `spent`
+and `received`. #35 (estornos) changes it there.
+
+- **Periods** (`Period`) are days of the casa, never moments, whatever the device's time zone: a month,
+  a week (Sunday to Saturday), a year, or from one day to another. A device only names the days it is
+  told. "Today" comes from the program too.
+- **Money is whole cents** until it is written as text ("1.234,56"). The device adds nothing up, and
+  the lengths of bars and columns are the only numbers it gets.
+- **Behind a figure** are the entries that add up to it: total, count and list come from one request.
+  It lists the latest 100 and more on demand; the total is always of all of them.
+- **An entry in a list** opens as in the conversa, with the same line, details, form and exclusion. The list
+  and its total follow what is done. One that is excluded after it was opened there stays in its place,
+  crossed out and not counted, until the person leaves the list, so that it can be undone at once
+  (`Panel.lines`); one corrected into another category or period goes. The form belongs to neither page
+  (`app.tsx`), so turning a tablet does not lose what was typed.
+- **A month that is not over** says "Até hoje" and "Sobra até agora", and is compared with nothing.
+  For a comparison in words, nheww is told to take the same days of the other month.
+
+**Live.** The live feed says two more things: `ledger`, a number that grows with every change that can
+move a figure (triggers on the connection, `Database._watch_ledger`, so no way of writing is
+forgotten), and `today`. A device asks again for what it is showing when either has moved past what it
+has, one request at a time and at most once a second, so a long PDF being recorded does not become a
+request per line. What a device has is kept in `web/src/painel.ts`, which lives as long as the conversa.
+
+**Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`
+(`web/src/place.ts`). Choosing another period replaces the address, so "back" leaves the Painel however
+many were seen; opening a list is a step, and "back" returns to the figure that opened it. From
+1000 pixels on, the Painel is beside the conversa; below that it covers it. The conversa stays as it
+was, out of reach, and what arrives meanwhile counts as unread.
+
+**The charts** are plain HTML. Columns are filled for months that began and outlined for those to
+come, so the difference is not one of colour, and the month shown has its name in bold. Each column is a
+button whose name says month and amount; the arrow keys go along them, and the Tab key stops once.
+Amounts are written beside every bar. Dates are in words, and less than nothing is "Faltou", not a sign.
 
 ### The app on a device
 
@@ -386,10 +436,11 @@ storage that a newer one changed, as long as changes to it only add (`VERSION` i
   deployed again.
 
 **What is stored** (`web/src/kept.ts`) is in one database of the browser (IndexedDB): the last 50
-messages, those not sent and the answers tapped meanwhile, the one being written, and how far the
-person has read. localStorage, used before, holds only text and a few megabytes; this holds files as
-they are. Pictures and documents that wait, and audio (#13), go with their message in `Waiting`, and
-the copies of the records (#18) in a store of
+messages, those not sent and the answers tapped meanwhile, the one being written, how far the person
+has read, and the last Painel that was seen, which without a connection is shown with the time it is
+from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
+before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
+wait, and audio (#13), go with their message in `Waiting`, and the copies of the records (#18) in a store of
 their own. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
@@ -764,7 +815,8 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it); bringing an excluded entry back. |
 | `offer_exclusion` | Shows an entry with the button that excludes it, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
-| `query_ledger` | Runs one read-only SQL query, for every figure in an answer. |
+| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several. |
+| `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
 | `ask_question` | One question, optionally with options to tap, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
 | `send_receipt` | Re-sends the stored receipt of an entry. |
@@ -772,8 +824,8 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `remember` | Adds a long-lived household note ("mercado é sempre no crédito"). |
 
 **Money is never computed by the model.** Amounts are whole cents in the database (an integer
-column, `amount_cents`) and `Decimal` in Python; every total in an answer comes from SQL through
-`query_ledger`. The view the model queries shows `amount` in reais, a floating-point number in
+column, `amount_cents`) and `Decimal` in Python; every total in an answer comes from `get_figures`,
+which is the Painel's calculation in whole cents, or from SQL through `query_ledger`. The view the model queries shows `amount` in reais, a floating-point number in
 SQLite; results are rounded to six decimals on the way out, so a sum of thousands of entries
 reads 2154.0 and not 2153.9999999999995, and the model is told to round sums to two.
 
@@ -1046,7 +1098,7 @@ indexes are chosen.
 
 | Query | Index used | Time |
 |---|---|---|
-| One month by category, through `ledger` | `transactions_report_idx` | 0.1 ms |
+| One month by category, through `ledger` | `transactions_report_idx`, covering | 0.1 ms |
 | One year by month and kind | `transactions_report_idx` | 2.4 ms |
 | One category over a year | `transactions_category_idx` | 0.4 ms |
 | Text search (`search LIKE '%padaria%'`, 20 results) | none: a scan | 0.8 ms |
@@ -1056,10 +1108,10 @@ indexes are chosen.
 | Recording an entry (a transaction, counterparty looked up) | | 0.08 ms |
 | All time by category (full scan, by design) | none | 21 ms |
 
-- `transactions_report_idx (occurred_on, kind) WHERE status = 'confirmed'`: reports filter by
-  date range. The `WHERE` matches the `ledger` view's filter, which is what lets queries
-  through the view use it. (SQLite has no `INCLUDE`; the rows are read from the table, which
-  at this size is a few hundred lookups for a month.)
+- `transactions_report_idx (occurred_on, kind, amount_cents, category_id, user_id, method) WHERE
+  status = 'confirmed'`: the figures of any period, from the index alone. The `WHERE` matches the
+  `ledger` view's filter, which is what lets queries through the view use it. The last four columns
+  came with the Painel: they make the file 5% larger and long periods two to three times faster.
 - `transactions_category_idx (category_id, occurred_on)`: drilling into one category.
 - `transactions_dedupe_idx (amount_cents, occurred_on)`: "same amount within a day of this
   date".
@@ -1084,6 +1136,21 @@ indexes are chosen.
 **No partitioning, and none needed.** SQLite has no partitioning, and a household does not
 need it: the full 15-year scan above is 21 ms. A ledger of tens of millions of rows would be
 the point to reconsider the database, not the table layout.
+
+**The Painel**, with 40,000 entries over ten years (a 11.3 MB file), measured over HTTP on two cores of
+a Ryzen 5 5600GT in December 2026, medians:
+
+| Asked for | Time | Size |
+|---|---|---|
+| A month | 3 ms | 10 KB |
+| A month, right after an entry was recorded | 20 ms | 10 KB |
+| All ten years | 27 ms | 11 KB |
+| The entries behind a month's spending | 4 ms | 19 KB |
+| 10,000 entries in one list (nobody starts there: a list opens with 100) | 255 ms | 1.9 MB |
+
+After a change, the spending of every month is counted again (16 ms), once for all devices. From the change
+to the new figure on four open screens took some 50 ms. A hundred entries recorded in two
+seconds with four devices open cost 16 requests in all.
 
 The test `test_indexes_serve_the_queries_they_were_built_for` fails if a schema change stops the
 planner from using these indexes.
@@ -1174,9 +1241,18 @@ it does over IPv6 was not tried.
 - nheww never opens one in its own process. `apart.py` starts another for one file, one at a time,
   without the keys, without permission to write, with a limit of 640 MB of addresses and 60 seconds.
   A file that breaks it, or makes it use all the memory, costs that process and an answer to the
-  person. The largest picture that is accepted (50 million points, looked at before opening it)
-  was tried in the production image with its 512 MB and 2 cores: HEIC took 1.6 s, the container peaked
-  at 453 MB, and the event loop was never held for more than 12 ms.
+  person.
+- **Memory.** The container has 512 MB and nheww uses some 110 of them, so 400 are left for that
+  process, and because there is only ever one, however many files arrive or are read for the model,
+  that is all they take together. The others wait on the disk, but for a
+  PDF to be read for the model, which waits in nheww's memory (25 MB at most, one for each person). It needs up to 350 MB for the largest picture
+  that is accepted (50 million points, looked at before opening it). The limit of 640 MB is of
+  addresses, of which it uses about half, so a hostile file can still reach the end of the
+  container's memory. The kernel then ends that process and not nheww, because it has asked to be the first
+  (`oom_score_adj`). Tried in the production image on 28 December 2026, with 2 cores and nheww at 110 MB: four
+  HEIC pictures of 49 million points sent at the same moment took 7.7 s, the container peaked at 453 MB,
+  and the event loop was never held for more than 12 ms. With 300 MB for the container all four were
+  refused with a reason, and nheww went on.
 - A picture is drawn again there, so what is kept and given back is nheww's own JPEG, without anything
   else that was in the file. A PDF is kept as it came.
 - They are given by the number of the attachment, to logged-in devices only, with the type nheww
@@ -1241,7 +1317,7 @@ addresses and 50 IPv6 networks, on 28 December 2026:
   stranger who knows a login can also keep it refused, as said above.
 - **A stranger behind the casa's own address** shares its 64 connections.
 
-**What the model can do** is limited to the 12 tools. It cannot run code, fetch URLs or read
+**What the model can do** is limited to the 13 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
 touches the database, and no tool removes anything.
 
@@ -1466,6 +1542,13 @@ Verified here, with the automated tests and manual runs:
   one version after another with the app open, closed and in the middle of writing, one that does not
   install, one that does not start, going back, and the way out of a broken service worker. **Not
   verified:** any of it on a real iPhone or Android phone, and Safari's own service worker.
+- The Painel, over HTTP: figures of every kind of period against sums done by hand, what is behind each
+  adding up to it, transfers and excluded entries nowhere, months ending at the casa's midnight, the
+  feed telling every kind of change, and `get_figures` giving the same as the Painel. In
+  Chromium: over the conversa and beside it, neither losing its place; by keyboard; light and
+  dark (axe-core); a device in another time zone; two devices following a change; without internet, and
+  nothing left after logging out. **Not verified:** the Painel on a real phone, and how the
+  real model chooses between `get_figures` and `query_ledger`: there are examples, not run yet.
 - Replying, over HTTP and in Chromium: the slide with simulated touches, and that scrolling, selecting
   text and the edge of the screen come before it; the mouse and the keyboard; the quote read from the
   original as it is now, also through a reload and when the original is thousands of messages back.
