@@ -904,7 +904,7 @@ Choices made here, and why:
 
 The cost is the size of a short exchange added to the context for ten minutes: about 410
 characters for the heading and its note, some 320 for a question with its answer, and 140
-for each entry listed, next to instructions of some 10,000 characters and the lists of
+for each entry listed, next to instructions of some 11,500 characters and the lists of
 categories and counterparties. A long receipt in an earlier subject is the case that costs
 more: its reading is shown again while the subject is background.
 
@@ -1389,7 +1389,7 @@ all of them three times at the end (`--times`, `--against`): one run says little
 
 **What stays the same comes first.** The instructions and the tools are the same in every run and precede the
 context, so the provider answers for them from its cache. Nothing that changes (a date, a name, a notice) goes into them,
-except the names of the people, which the tools list. In the runs of the examples 94% of what was read came from the cache.
+except the names of the people, which the tools list. In the runs of the examples 96% of what was read came from the cache (they print it).
 
 **What the program does about replies,** because no wording held every time. `agent.py` sends back, once, a reply that
 says something was done when nothing was, that there is something to confirm below when no button was asked for, or that is the model thinking aloud in English. And when
