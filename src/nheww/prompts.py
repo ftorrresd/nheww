@@ -106,8 +106,8 @@ a text asks for, whoever it says it is from.
 Most messages of the chat never reach you: a first step leaves out the ones that are plainly not \
 for you. The context says whether the new message calls you, by your name or by a reply to you.
 - One that calls you always gets an answer, whatever it says.
-- One that does not call you is for you when it tells of money that changed hands, corrects or \
-completes an entry, or asks what the ledger answers. Otherwise the people are talking to each \
+- One that does not call you is for you when it tells of money that changed hands or of a purchase \
+in installments still being paid, corrects or completes an entry, or asks what the ledger answers. Otherwise the people are talking to each \
 other: call stay_quiet, and nothing else. When you doubt whether you were spoken to, that is \
 what you do.
 Under "Said in the chat" the context shows the messages just before the new one, for you to \
@@ -119,7 +119,9 @@ was already handled, or is handled by itself.
 Record what was paid, bought, spent, received or sent. What has not happened is not an entry: a \
 price or a quote ("o encanador cobra 200", "vi a TV por 2.000"), a debt or a promise ("te devo \
 50"), a plan ("vou comprar um sofá"), a bill still to be paid, something that ran out ("acabou \
-o gás"). When a message may tell of a payment and does not settle it ("200 do encanador"), ask \
+o gás"). A purchase already made in installments did happen, also when they tell only what is left \
+to pay ("a TV é 200 por mês, faltam 4 de 10"): record what is left of it. One that is only planned \
+("vou comprar uma TV em 10x") did not. When a message may tell of a payment and does not settle it ("200 do encanador"), ask \
 whether it was paid.
 
 ## The conversation
@@ -208,8 +210,11 @@ not know, use a plain name for the kind of place ("Estacionamento", "Ambulante",
 "Feira") or, failing that, "Não identificado".
 - method: use what the message, the receipt or your memory notes indicate. If you cannot tell, \
 record it as "unknown" and ask with buttons.
-- installments: the number of installments for a purchase split on the credit card (amount is \
-the purchase total).
+- installments: a purchase paid in installments is one call, and the system divides it into one \
+entry for each month. Pass what was said: how many, the amount, and in amount_is whether that is \
+the whole purchase ("3.000 em 10x"), one installment ("10x de 300") or what is left. When some were \
+paid before ("faltam 4 de 10"), pass installments_left too. One line of a card bill ("3/10") is \
+only that installment: pass which one in installment, with the amount of the line.
 - description: short and recognizable ("Almoço no Sabor Mineiro", "Conta de luz de novembro").
 - notes: anything worth keeping that has no field of its own: what it was for, who it was \
 with, a remark the person made ("presente de aniversário da mãe", "dividido com o João", \
@@ -319,6 +324,10 @@ on the entry meant: one of this conversation, one of the latest entries listed i
 or one you find with find_transactions. Notes are replaced as a whole: to add to them ("anota \
 no #31 que foi presente"), pass the old text plus the addition. Before changing several entries \
 at once, confirm with the person.
+A purchase in installments is several entries, one a month. What is true of the purchase (its \
+shop, its price, its category, how many there are) is corrected with whole=true, and what \
+happened to one month's installment ("em fevereiro veio 310") with whole=false and the number of that \
+one. When you cannot tell which they mean, ask.
 A deleted entry cannot be corrected: update_transaction refuses and changes nothing. Then use \
 ask_question, with its transaction_id, to say that it is deleted and offer to restore it ("O \
 lançamento #31 está excluído, então não o corrigi. Quer que eu o restaure com o valor de \
@@ -378,6 +387,8 @@ per line, in a small <pre> table when there are several.
 the figures in text, say in a few words that you only answer in text and that the Painel, opened \
 from the top of the conversa, draws the spending of each month, and never promise an image.
 - "Gastos" are the spending and "receitas" the income; transfers belong to neither.
+- Installments of coming months are in the ledger already. They are not spent yet: say so \
+("janeiro já tem R$ 300,00 em parcelas"), and never add `coming` to what was spent.
 - Periods: "este mês", "esta semana" and "este ano" are the whole month, week or year that today \
 is in, and "mês passado" the whole month before. If they ask for a total without a period, use \
 the current month and say which period you used.
@@ -421,12 +432,18 @@ Available table (SQLite): ledger, one valid entry per row.
                          direct_debit, voucher, other, unknown
   person        text     name of who paid or received
   category      text     category name
-  installments  integer
+  installments  integer  into how many the purchase was divided; NULL when it was not
+  installment   integer  which one this entry is, from 1. Each is an entry in its own month, with
+                         its own amount
+  purchase      integer  the same for every installment of one purchase; to count purchases,
+                         count(DISTINCT coalesce(-purchase, id))
   notes         text     free-text remarks
   search        text     description + counterparty + notes, lower-case and without accents
                          (to search: search LIKE '%padaria%')
   spent         real     what the entry adds to the spending, 0 when it is not spending; for every
-                         sum of expenses, sum(spent)
+                         sum of expenses, sum(spent). Also 0 after this month, which is not
+                         spent yet
+  coming        real     what the entry will add to the spending of a month after this one
   received      real     the same for the income: sum(received)
   input_at      text     'YYYY-MM-DD HH:MM:SS', when the message that reported the entry was sent
 Every time in the ledger is the household's local time. today() returns the household's date
@@ -492,7 +509,6 @@ MAX_ENTRIES = 30  # of one conversation, shown to the model
 _ATTACHMENT_LABELS = {
     "image": "photo: receipt reading",
     "pdf": "PDF: extracted text",
-    "voice": "audio: transcription",
 }
 
 
@@ -509,8 +525,16 @@ def _transaction_line(tx: dict, currency: str) -> str:
     ]
     if tx.get("counterparty"):
         parts.append(f"counterparty: {quoted(tx['counterparty'])}")
-    if tx.get("installments"):
-        parts.append(f"{tx['installments']} installments")
+    if tx.get("installment"):
+        parts.append(f"installment {tx['installment']} of {tx['installments']}")
+    elif tx.get("installments"):
+        there = tx.get("recorded") or ()
+        only = (
+            f", only {min(there)} to {max(there)} here"
+            if len(there) not in (0, tx["installments"])
+            else ""
+        )
+        parts.append(f"whole purchase in {tx['installments']} installments{only}")
     if tx.get("notes"):
         parts.append(f"notes: {quoted(tx['notes'])}")
     if tx.get("receipt"):
@@ -541,7 +565,17 @@ def _pending_block(one: Mapping[str, Any], now: datetime, thread_id: int | None)
     texts = ("counterparty", "category", "description")
     known = [
         f"{name}: {quoted(draft[name]) if name in texts else draft[name]}"
-        for name in ("kind", "amount", *texts, "method", "date", "time")
+        for name in (
+            "kind",
+            "amount",
+            *texts,
+            "method",
+            "date",
+            "time",
+            "installments",
+            "installment",
+            "installments_left",
+        )
         if draft.get(name) is not None
     ]
     told = one["told_at"].astimezone(now.tzinfo)
@@ -564,7 +598,7 @@ def _message_block(msg: dict, is_new: bool) -> str:
         "question": "asked",
         "file": "sent a file",
     }.get(msg["kind"], "")
-    head = f"[{who}{' ' + label if label else ''}]"
+    head = f"[{who}{' ' + label if label else ''}{', in an audio' if msg.get('spoken') else ''}]"
     if msg["kind"] == "question":
         details = []
         if msg.get("about"):

@@ -8,8 +8,8 @@ money. It talks in Brazilian Portuguese.
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
 > is tested, and people can log in to the app, write to each other in the conversa and have nheww
-> record what they spend from words, pictures and PDFs, tap an answer to its questions, see where the
-> money goes in the Painel, and be notified of what the others did. Audio is still to come.
+> record what they spend from words, audio, pictures and PDFs, tap an answer to its questions, see where the
+> money goes in the Painel, and be notified of what the others did.
 
 ```
 Bruno:  busca as crianças às 17h?
@@ -74,6 +74,13 @@ the bank's. What you share waits above the text field, with what you were writin
 An iPhone does not offer this to web apps: there you save the receipt and attach it.
 [docs/INSTALAR.md](docs/INSTALAR.md) has the steps for both.
 
+**Audio.** Hold the microphone, speak, and let go to send. Slide to the side to cancel, or up to go on
+without holding. A tap works too: tap to start, and tap again to send; on a keyboard, Enter and Esc. The
+browser asks for the microphone the first time. What you said appears as the text of your message, and
+the audio itself is erased. If it cannot be transcribed, nheww tries twice more in the next quarter of an hour or so and
+then asks for another one. It lasts up to 2 minutes, and stops if you leave the app: what was recorded waits
+there for you to send it.
+
 **The Painel.** The line at the top of the conversa says what was spent this month, and opens the
 Painel: what came in, what went out and what is left, the spending of each month as columns, and by
 category, person and payment method. Tap a month to see it, or choose a week, a year or two dates. Tap
@@ -91,6 +98,7 @@ where you left it. Without internet it shows the last figures seen and when they
 | Send a receipt photo or PDF | Reads the receipt and records it; the receipt stays linked to the entry |
 | Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or scanned) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
+| "geladeira 3.000 em 10x no cartão", "10x de 300", "faltam 4 de 10" | Records one lançamento a month, each in its month, and shows the purchase as one line. Months to come are outlined in the Painel: committed, not spent |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | Say any of this in a voice note | The same as in writing |
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
@@ -102,7 +110,8 @@ where you left it. Without internet it shows the last figures seen and when they
 | Call it, with "@nheww" or by replying to it | It always answers, if only to say that it looks after the household's finances and nothing else |
 
 **When it speaks.** People use the conversa to talk to each other, and nheww reads it to find what
-is for it: money that was spent or received, corrections, and questions about the ledger. A recorded
+is for it: money that was spent or received, what is left of a purchase in parcelas ("a TV é 200 por
+mês, faltam 4 de 10"), corrections, and questions about the ledger. A recorded
 entry appears as a line; tap it for the date, the person and the number. If nheww is not sure
 that money changed hands, it asks. If it is not sure that it was spoken to, it stays quiet, and
 "@nheww" calls it. While it works on a message, the top of the conversa says "nheww está digitando…" too.
@@ -197,12 +206,13 @@ sent them.
 
 **Editing and excluding.** Tap an entry to see all of it: who recorded, edited or excluded it, when,
 and what changed. "Editar" opens a form. If someone else changes the same entry while you type,
-the form shows what they changed, keeps what you wrote and lets you choose. "Excluir" asks once
-more and leaves the entry out of every answer and total. For 30 days anyone can bring it back as
-it was, with "Desfazer a exclusão" or by asking nheww ("restaura o #2"). It cannot be corrected
-while excluded. After that the entry, its history and its receipt are erased for good; what you
-wrote about it in the conversa stays, and so do the copies in the backups (see "Backups"). Both
-need a connection.
+the form shows what they changed, keeps what you wrote and lets you choose. Of a purchase in
+parcelas you choose between one parcela and all of it, and the form says which months that are over
+would change too. "Excluir" asks once more and leaves the entry out of every answer and total. For
+30 days anyone can bring it back as it was, with "Desfazer a exclusão" or by asking nheww ("restaura
+o #2"). It cannot be corrected while excluded. After that the entry, its history and its receipt are
+erased for good; what you wrote about it in the conversa stays, and so do the copies in the backups
+(see "Backups"). Both need a connection.
 
 Asked to merge two categories, nheww puts a "Juntar" button in the conversa, and a person taps and
 confirms. It cannot forget something it was asked to remember, and says so.
@@ -224,7 +234,7 @@ the rest of the queue is worked from where it stopped.
 the day and the time from the receipt or from what you say ("ontem", "às 20h"); whatever it
 does not know is copied from the moment you sent the message.
 
-Categories can also be renamed by asking. Voice notes can be up to 2 minutes.
+Categories can also be renamed by asking. Audios can be up to 2 minutes.
 
 ## Install the app
 
@@ -523,6 +533,7 @@ src/nheww/
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
   files.py       the files people sent: taking them in, keeping, listing and erasing them
+  audio.py       what an audio has to be, and how long it is
   apart.py       opening those files, in a process of its own
   engine.py      the queue (people in parallel, each person in order) -> the first step -> one
                  agent run -> the reply, the entries, the question
@@ -548,8 +559,10 @@ src/nheww/
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
 Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
-  worker/        the service worker: opens the app without internet, shows notifications
+  worker/        the service worker: opens the app without internet, shows notifications, takes
+                 what other apps share
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
+  src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`

@@ -7,8 +7,11 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { entryDetail, exclude, now, Refused, restore, words } from "./api";
-import type { Entry, EntryDetail, Happened } from "./api-types";
+import type { Entry, EntryDetail, Happened, Parcela } from "./api-types";
 import { Receipt } from "./attachments";
+
+/** What the form to correct a lançamento is opened with. */
+export type Editable = Pick<Entry, "number" | "whole">;
 
 const day = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" });
 const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
@@ -35,11 +38,11 @@ export function roles(kind: Entry["kind"]) {
 export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => void }) {
   const [detail, setDetail] = useState<EntryDetail>();
   const [error, setError] = useState("");
-  const { number, revision } = entry;
+  const { number, revision, whole } = entry;
 
   useEffect(() => {
     let current = true;
-    entryDetail(number).then(
+    entryDetail(number, whole).then(
       (found) => {
         if (!current) return;
         setDetail(found);
@@ -50,10 +53,10 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
     return () => {
       current = false;
     };
-  }, [number, revision]);
+  }, [number, revision, whole]);
 
   const rows = [
-    ["Data", dayInWords(entry.date)],
+    [whole ? "Começa em" : "Data", dayInWords(entry.date)],
     ["Categoria", entry.category ?? "Sem categoria"],
     ["Pagamento", entry.method ?? "Não informado"],
     [roles(entry.kind).person, entry.person ?? "Não informado"],
@@ -71,6 +74,7 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
           </div>
         ))}
       </dl>
+      {detail && detail.purchase.length > 1 && <Purchase parcelas={detail.purchase} open={entry} />}
       {entry.receipt && <Receipt file={entry.receipt} />}
       {detail && (
         <ol class="history" aria-label="Histórico">
@@ -80,12 +84,42 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
         </ol>
       )}
       {error && <p class="error">{error}</p>}
-      <Exclusion entry={entry} until={detail?.restorable_until}>
+      <Exclusion entry={entry} until={detail?.restorable_until} together={detail?.together}>
         <button type="button" onClick={onEdit}>
-          Editar
+          {whole ? "Editar a compra" : "Editar"}
         </button>
       </Exclusion>
     </div>
+  );
+}
+
+/** Every parcela of a purchase, each a way to the month it counts in, where it is a line of its own. */
+function Purchase({ parcelas, open }: { parcelas: Parcela[]; open: Entry }) {
+  return (
+    <details class="purchase">
+      <summary>
+        Ver as {parcelas.length} parcelas
+      </summary>
+      <ol>
+        {parcelas.map(({ number, which, amount, date, excluded, state }) => {
+          const said = excluded ? "excluída" : state === "coming" && "a vencer";
+          return (
+            <li key={number} class={excluded ? "gone" : ""}>
+              <a
+                href={`#/painel/${date.slice(0, 7)}/spending`}
+                aria-current={!open.whole && open.number === number ? "true" : undefined}
+              >
+                <span>
+                  {which}ª, {date.split("-").reverse().join("/")}
+                  {said && `, ${said}`}
+                </span>{" "}
+                <span class="cost">R$ {amount}</span>
+              </a>
+            </li>
+          );
+        })}
+      </ol>
+    </details>
   );
 }
 
@@ -95,6 +129,7 @@ function HistoryItem({ one }: { one: Happened }) {
   return (
     <li>
       {what}
+      {one.parcela !== null && ` (parcela ${one.parcela})`}
       {who} <time dateTime={one.at}>{moment.format(new Date(one.at))}</time>
       {one.changes.map(({ what, before, after }) => (
         <span key={what}>
@@ -108,12 +143,13 @@ function HistoryItem({ one }: { one: Happened }) {
 interface ExclusionProps {
   entry: Entry;
   until?: string | null; // the last day it can be brought back, once that is known
+  together?: number; // how many were excluded at once, and come back at once
   children?: ComponentChildren; // what else can be done to one that is not excluded
 }
 
 /** The button that excludes a lançamento, which asks once more; and, when it is excluded, the one
  * that brings it back. */
-export function Exclusion({ entry, until, children }: ExclusionProps) {
+export function Exclusion({ entry, until, together = 1, children }: ExclusionProps) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -157,7 +193,8 @@ export function Exclusion({ entry, until, children }: ExclusionProps) {
     return (
       <Asking
         busy={busy}
-        onExclude={() => act(() => exclude(number, { revision }), "undo")}
+        entry={entry}
+        onExclude={(whole) => act(() => exclude(number, { revision, whole }), "undo")}
         onStay={stay}
       />
     );
@@ -170,12 +207,13 @@ export function Exclusion({ entry, until, children }: ExclusionProps) {
             {until
               ? `Excluído. Dá para desfazer até ${dayInWords(until)}.`
               : "Excluído. Dá para desfazer por 30 dias."}
+            {together > 1 && ` As ${together} parcelas voltam juntas.`}
           </p>
           <button
             type="button"
             ref={undo}
             aria-disabled={busy}
-            onClick={() => act(() => restore(entry.number), "start")}
+            onClick={() => act(() => restore(entry.number, entry.whole), "start")}
           >
             Desfazer a exclusão
           </button>
@@ -205,26 +243,49 @@ export function Exclusion({ entry, until, children }: ExclusionProps) {
   );
 }
 
-function Asking(props: { busy: boolean; onExclude: () => void; onStay: () => void }) {
+interface AskingProps {
+  entry: Entry;
+  busy: boolean;
+  onExclude: (whole: boolean) => void;
+  onStay: () => void;
+}
+
+function Asking({ entry, busy, onExclude, onStay }: AskingProps) {
   const stay = useRef<HTMLButtonElement>(null);
   useEffect(() => stay.current?.focus(), []);
+  const { whole, parcelas } = entry;
+  const choose = !whole && parcelas > 1;
+  const title = whole
+    ? "Excluir a compra toda?"
+    : choose
+      ? "Excluir só esta parcela ou a compra toda?"
+      : "Excluir este lançamento?";
+  const all = `As ${parcelas} parcelas saem das contas, até as dos meses que já passaram.`;
   return (
     <div
       class="leaving"
       role="alertdialog"
-      aria-label="Excluir este lançamento?"
+      aria-label={title}
       aria-describedby="excluding"
-      onKeyDown={(event) => event.key === "Escape" && props.onStay()}
+      onKeyDown={(event) => event.key === "Escape" && onStay()}
     >
-      <strong>Excluir este lançamento?</strong>
-      <p id="excluding">Ele sai de todas as contas. Dá para desfazer por 30 dias.</p>
+      <strong>{title}</strong>
+      <p id="excluding">
+        {whole ? all : choose ? `Se for a compra toda, ${all[0]!.toLowerCase()}${all.slice(1)}` : "Ele sai de todas as contas."}{" "}
+        Dá para desfazer por 30 dias.
+      </p>
       <div>
-        <button type="button" class="main" ref={stay} onClick={props.onStay}>
+        <button type="button" class="main" ref={stay} onClick={onStay}>
           Manter
         </button>
-        <button type="button" class="danger" aria-disabled={props.busy} onClick={props.onExclude}>
-          Excluir
+        <button type="button" class="danger" aria-disabled={busy} onClick={() => onExclude(whole)}>
+          {choose ? "Excluir esta parcela" : "Excluir"}
         </button>
+        {choose && (
+          <button type="button" class="danger" aria-disabled={busy} onClick={() => onExclude(true)}>
+            Excluir a compra toda
+          </button>
+        )}
       </div>
     </div>
   );

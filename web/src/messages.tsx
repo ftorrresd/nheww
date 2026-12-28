@@ -1,9 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Entry, Item } from "./api-types";
+import { saysAudio, type Spoken, SpokenMark } from "./audio";
 import { Merge } from "./categories";
 import type { Chat } from "./chat";
 import { Files, type Shown, waiting as notSent } from "./attachments";
-import { EntryDetails, Exclusion } from "./entry";
+import { type Editable, EntryDetails, Exclusion } from "./entry";
+import type { Waiting } from "./kept";
 import { withLinks } from "./links";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
 import { type Brief, brief, shorten, titleOf, withFiles } from "./quote";
@@ -41,6 +43,7 @@ interface Message {
   item?: Item; // likewise
   entry: Entry | null; // the line of a lançamento, which has no text
   files: Shown[];
+  audio?: Spoken | null; // it was spoken, and `text` is what was understood
   progress?: number; // of sending them, from 0 to 1
   at: Date;
   quote: (Brief & { place: number }) | null;
@@ -50,7 +53,7 @@ interface Message {
 interface MessagesProps {
   chat: Chat;
   onReply: (place: number) => void;
-  onEdit: (number: number) => void; // of a lançamento
+  onEdit: (what: Editable) => void; // of a lançamento
 }
 
 /** Everything in the conversa, one <li> each: the days, the mark of what is unread, and the items.
@@ -73,6 +76,7 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
       text: item.text,
       entry: item.entry,
       files: filesOf(chat, item),
+      audio: item.audio,
       at: new Date(item.sent_at),
       quote: quote(item.quote),
       found: chat.goal?.place === item.id,
@@ -83,7 +87,8 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
       name: me.name,
       text: message.text,
       entry: null,
-      files: (message.files ?? []).map(notSent),
+      files: (message.files ?? []).filter(({ kind }) => kind !== "voice").map(notSent),
+      audio: audioOf(message),
       progress: chat.progress.get(message.key),
       at: new Date(message.at),
       quote: quote(message.reply_to),
@@ -148,6 +153,11 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
   );
 }
 
+function audioOf({ files }: Waiting): Spoken | null {
+  const seconds = files?.find(({ kind }) => kind === "voice")?.seconds;
+  return seconds === undefined ? null : { seconds, state: "unsent" };
+}
+
 /** The pictures this page sent a moment ago are here already, and need not be fetched. */
 function filesOf(chat: Chat, item: Item): Shown[] {
   const own = item.key && chat.mine(item) ? chat.own.get(item.key) : undefined;
@@ -204,7 +214,7 @@ interface BubbleProps {
 }
 
 function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
-  const { place, item, mine, name, text, at, quote, found, files, progress } = message;
+  const { place, item, mine, name, text, at, quote, found, files, audio, progress } = message;
   const kind = `message${mine ? " mine" : ""}${first ? " first" : ""}${found ? " found" : ""}`;
   return (
     <li class={kind} data-place={place} tabIndex={-1}>
@@ -217,7 +227,8 @@ function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
           </button>
         )}
         {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${name}`} />}
-        {(text || !files.length) && <span class="text">{withLinks(text)}</span>}
+        {audio && <SpokenMark audio={audio} />}
+        {(text || !(files.length || audio)) && <span class="text">{withLinks(text)}</span>}
         <span class="time">
           <time dateTime={at.toISOString()}>{clock.format(at)}</time>
           {progress !== undefined && (
@@ -232,7 +243,7 @@ function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
       </div>
       {place !== undefined && (
         <Reply
-          to={`a ${mine ? "você" : name}: ${shorten(withFiles(text, files), 60)}`}
+          to={`a ${mine ? "você" : name}: ${shorten(audio && !text ? saysAudio(audio) : withFiles(text, files), 60)}`}
           last={last}
           onReply={() => onReply(place)}
         />
@@ -247,7 +258,7 @@ interface LineProps {
   filled?: boolean; // it was pending until this moment
   last?: boolean;
   onReply?: (place: number) => void;
-  onEdit: (number: number) => void;
+  onEdit: (what: Editable) => void;
   onOpen?: (number: number) => void;
 }
 
@@ -257,23 +268,27 @@ export function Line(props: LineProps) {
   const { place, found } = message ?? {};
   const [open, setOpen] = useState(false);
   const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
+  // In the conversa a hollow coin is one that waits for a detail.
+  const coming = !message && entry.coming && !excluded;
+  const later = kind === "income" ? "a receber" : "a vencer";
   const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
   const meta = [
     kind === "transfer" && "Transferência",
     category,
     method,
+    coming && later,
     excluded ? "excluído" : told,
   ];
   const toggle = () => {
     if (!open) onOpen?.(entry.number);
     setOpen(!open);
   };
-  const state = `message entry${excluded ? " excluded" : ""}${found ? " found" : ""}${filled ? " filled" : ""}`;
+  const state = `message entry${excluded ? " excluded" : ""}${coming ? " ahead" : ""}${found ? " found" : ""}${filled ? " filled" : ""}`;
   return (
     <li class={state} data-place={place} tabIndex={-1}>
       <div class="line">
         <button type="button" aria-expanded={open} onClick={toggle}>
-          <span class="coin" role="img" aria-label={excluded ? "Excluído" : "Registrado"} />
+          <span class="coin" role="img" aria-label={excluded ? "Excluído" : coming ? "Ainda não chegou" : "Registrado"} />
           <span>
             <b>{counterparty}</b> <span class="meta">{meta.filter(Boolean).join(", ")}</span>
           </span>
@@ -284,7 +299,7 @@ export function Line(props: LineProps) {
           </span>
         </button>
         {open ? (
-          <EntryDetails entry={entry} onEdit={() => onEdit(entry.number)} />
+          <EntryDetails entry={entry} onEdit={() => onEdit(entry)} />
         ) : (
           done === "a excluir" && <Exclusion entry={entry} />
         )}

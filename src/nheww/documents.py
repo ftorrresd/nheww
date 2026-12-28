@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .text import fmt_day, fmt_money, quoted
+from .text import fmt_day, fmt_money, parcelas_shown, quoted
 
 # The most that is read of one file. A page that would pass a limit is left out whole, with the
 # ones after it, and the person is told which pages those are.
@@ -113,6 +113,10 @@ sum of other lines as an entry of its own.
 - If the last lines begin an entry whose rest is not there, leave those lines alone: they come \
 back at the start of the next part, with the rest. When it says that these are the last lines \
 of the document, nothing follows: account for all of them.
+- A line of a card bill that is one installment ("3/10", "PARC 03/10") is recorded as that one: \
+installments 10, installment 3 and the amount of the line, never that of the whole purchase. Its day \
+is often the day of the purchase, months before the others: then pass it in purchase_date and leave \
+date empty. The one of the month before may be in the ledger already: the system links the two.
 - Not every long document is a statement. A bill or a receipt of many lines is one entry: \
 record it once, with the lines that state it, and set the others aside as not_an_entry. If the \
 list of entries made in this conversation shows it was recorded in an earlier part, set aside \
@@ -276,6 +280,8 @@ def entry_line(entry: Mapping[str, Any]) -> str:
     ]
     if entry.get("category"):
         parts.append(html.escape(entry["category"], quote=False))
+    if parcelas := parcelas_shown(entry):
+        parts.append(parcelas)
     if entry["kind"] != "expense":
         parts.append({"income": "receita", "transfer": "transferência"}[entry["kind"]])
     return "• " + " · ".join(parts)

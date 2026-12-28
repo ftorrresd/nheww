@@ -117,8 +117,13 @@ One credit card bill: what was charged to the card between two closing days and 
 with the day it is due.
 _Avoid_: invoice, bill
 
+**Compra parcelada**:
+A purchase paid in several months: the parcelas that belong together. It is told, shown in the
+conversa, corrected and excluded as one, or one parcela at a time.
+_Avoid_: parcelamento, plan
+
 **Parcela**:
-One installment of a card purchase: a lançamento of its own, for its own amount. The first counts
-in the month of the purchase and the others in the months that follow, whichever fatura each one
-falls on.
+One installment of a purchase: a lançamento of its own, for its own amount, that knows which one it
+is ("2 de 10"). The first counts in the month of the purchase and the others in the months that
+follow, whichever fatura each one falls on. One of a month that did not begin is committed, not spent.
 _Avoid_: installment count

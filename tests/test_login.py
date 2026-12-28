@@ -288,7 +288,7 @@ async def test_every_address_but_the_login_page_and_its_files_needs_a_device(tmp
             open_to_all = [(m, path) for m, path in addresses if (await phone.request(m, path)).status_code != 401]
             assert sorted(open_to_all) == [
                 ("GET", "/"), ("GET", "/assets/app-1a2b.js"), ("HEAD", "/"), ("HEAD", "/assets/app-1a2b.js"),
-                ("POST", "/api/login"),
+                ("POST", "/api/login"), ("POST", "/compartilhar"),  # which keeps nothing: test_share.py
             ]
     finally:
         await casa.stop()

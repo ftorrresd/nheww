@@ -67,8 +67,8 @@ async def test_what_nheww_corrects_or_asks_about_is_a_line_too(casa):
 # --- the detail, and correcting it ----------------------------------------------------------------
 
 
-async def opened(phone, number: int = 1) -> dict:
-    answer = await phone.get(f"/api/entries/{number}")
+async def opened(phone, number: int = 1, *, whole: bool = False) -> dict:
+    answer = await phone.get(f"/api/entries/{number}", params={"whole": 1} if whole else {})
     assert answer.status_code == 200, answer.text
     return answer.json()
 
@@ -92,12 +92,12 @@ async def test_a_correction_from_the_line_is_everywhere_it_appears_and_says_who_
     assert answer.status_code == 200, answer.text
     for line in [*await lines(ana), answer.json()["entry"]]:
         assert (line["amount"], line["date"], line["category"], line["counterparty"]) == ("1.054,30", "2026-11-30", "Restaurantes", "Café Aurora")
-        assert (line["method"], line["person"], line["edited"]) == ("Crédito em 3x", "Bruno", True)
+        assert (line["method"], line["person"], line["edited"]) == ("Crédito em 3x de R$ 351,43", "Bruno", True)
     # Both items changed, and none was added: the conversa does not fill up with notices.
     told = await casa.store.conversa(before)
     assert [item["id"] for item in told] == [1, 2]
 
-    detail = await opened(ana, number)
+    detail = await opened(ana, number, whole=True)
     assert detail == answer.json()
     assert (detail["description"], detail["method_code"], detail["installments"], detail["person_id"]) == ("Jantar", "credit_card", 3, 2)
     made, changed = detail["history"]

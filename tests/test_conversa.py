@@ -231,7 +231,8 @@ async def test_a_lancamento_appears_as_a_line_for_both(served):
     assert (line["author"], line["text"], line["quote"]) == (None, "", None)
     assert line["entry"] == {
         "number": 1, "kind": "expense", "amount": "1.045,00", "counterparty": "Sabor Mineiro", "category": "Restaurantes",
-        "method": "Crédito em 3x", "date": "2026-12-01", "person": "Ana", "excluded": False, "edited": False, "revision": 1, "done": "registrado", "receipt": None,
+        "method": "Crédito em 3x de R$ 348,33", "date": "2026-12-01", "person": "Ana", "excluded": False, "edited": False, "revision": 1, "done": "registrado", "receipt": None,
+        "parcelas": 3, "whole": True, "coming": False,
     }
     assert (await opened(ana))["items"] == items
 

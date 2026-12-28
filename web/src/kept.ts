@@ -4,21 +4,22 @@
 // keep anything; then it lasts as long as the page.
 //
 // It takes files as they are (a Blob), so:
-// - Pictures and documents that wait to be sent are in `Waiting`, with their message. So is audio (#13).
+// - Pictures and documents that wait to be sent are in `Waiting`, with their message. So is audio.
 // - The copies of the casa's records (#18) get a store of their own in STORES, with VERSION one higher.
 // - What another app shared is in `shared`, put there by the service worker (worker/sw.ts), perhaps
 //   while nobody is logged in: see `takeShared`.
 // Nothing else is needed for them to go when the person logs out: `forget` empties every store.
 import type { Painel, Person, PersonReach, Piece } from "./api-types";
 
-/** A picture or a document that is ready to be sent (picture.ts). */
+/** A picture or a document (picture.ts) or an audio (recorder.ts) that is ready to be sent. */
 export interface Chosen {
-  kind: "image" | "pdf";
+  kind: "image" | "pdf" | "voice"; // an audio is alone in its message, which has no text
   name: string | null; // of a document
   blob: Blob;
-  original: string; // the hash of what was chosen, by which the same one is recognised
+  original: string; // the hash of what was chosen, by which the same one is recognised; "" of an audio
   width: number | null; // null: this browser cannot open it
   height: number | null;
+  seconds?: number; // of an audio
   sent?: string; // the program has it, under this name
 }
 
@@ -77,7 +78,7 @@ interface Owner {
 // a later one left (`open`).
 const VERSION = 3;
 const STORES: Record<string, IDBObjectStoreParameters> = {
-  kept: {}, // "owner", "last", "painel", "draft", "attached", "reply", "read", "reached", "installRefused", "notify"
+  kept: {}, // "owner", "last", "painel", "draft", "attached", "audio", "reply", "read", "reached", "installRefused", "notify"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
   taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
   chosen: { keyPath: "original" }, // the files of the message being written; "attached" is their order (3)
@@ -264,6 +265,7 @@ export class Kept {
   reached: PersonReach[] = [];
   painel: KeptPainel | null = null;
   private noInstall = false;
+  private recorded: Chosen | null = null;
   private wantsNotices: boolean | null = null;
   private answered: number | null = null;
   /** The files of the message being written. */
@@ -329,6 +331,7 @@ export class Kept {
       const files = chosen.result as Chosen[];
       this.attached = order.flatMap((one) => files.filter(({ original }) => original === one));
     };
+    get("audio", (audio) => (this.recorded = audio));
     get("reply", (reply) => (this.answered = reply));
     get("read", (read) => (this.place = read));
     get("reached", (reached) => (this.reached = reached));
@@ -401,6 +404,17 @@ export class Kept {
       for (const file of files) if (!before.includes(file)) store.put(file);
       stores.objectStore("kept").put(files.map(({ original }) => original), "attached");
     });
+  }
+
+  /** An audio whose recording stopped before the person sent it. */
+  get audio(): Chosen | null {
+    return this.recorded;
+  }
+
+  set audio(audio: Chosen | null) {
+    if (!audio && !this.recorded) return;
+    this.recorded = audio;
+    this.put("audio", audio);
   }
 
   /** Files that are going to be made ready: a page that ends before that (another app shares

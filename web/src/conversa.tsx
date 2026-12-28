@@ -4,6 +4,7 @@ import { saysDoing } from "./doing";
 import { useGestures } from "./gestures";
 import { InstallHint } from "./install";
 import { Mark } from "./logo";
+import type { Editable } from "./entry";
 import { Messages } from "./messages";
 import { NotifyHint, useOnScreen } from "./notifications";
 import type { Panel } from "./painel";
@@ -18,7 +19,7 @@ interface ConversaProps {
   chat: Chat;
   panel: Panel;
   covered: boolean;
-  onEdit: (number: number) => void; // of a lançamento
+  onEdit: (what: Editable) => void; // of a lançamento
 }
 
 const names = new Intl.ListFormat("pt-BR");
@@ -49,6 +50,7 @@ export function Conversa({ chat, panel, covered, onEdit }: ConversaProps) {
 
   useLayoutEffect(() => {
     chat.covered = covered;
+    if (covered) chat.recorder.interrupt();
     return covered ? () => chat.resume() : undefined; // like coming back to the app
   }, [chat, covered]);
 

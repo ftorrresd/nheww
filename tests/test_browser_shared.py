@@ -1,5 +1,5 @@
-"""Sharing to nheww from another app: what the program does with a share that no service worker took,
-and the whole way in a real browser, like test_browser.py."""
+"""Sharing to nheww from another app, with a form like the one Chrome sends on Android. In a real browser, like
+test_browser.py. What the program does with one that reaches it is in test_share.py."""
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -7,18 +7,18 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 
 import pytest
 from playwright.async_api import Page, expect
 
 from tests.pdfs import pdf
-from tests.phones import PASSWORD, Casa
+from tests.phones import PASSWORD
 from tests.pictures import receipt
 from tests.test_browser import (  # noqa: F401
     AXE,
     COMPUTER,
     PHONE,
+    SHOTS,
     bruno,
     bubbles,
     casa,
@@ -31,57 +31,14 @@ from tests.test_browser import (  # noqa: F401
     said,
     stored,
 )
+from tests.test_browser_audio import clock, llm, microphone, speak, with_microphone  # noqa: F401
+from tests.test_browser_audio import send as send_audio
 from tests.test_browser_files import choose, file, send, tray
-from tests.test_installed import on_the_device, opened_again, until
+from tests.test_installed import hide, on_the_device, opened_again, until
+
+pytestmark = pytest.mark.browser
 
 SHARED = "/#/compartilhado"
-SHOTS = os.environ.get("NHEWW_SHOTS")  # a folder, to look at what these tests see
-
-
-# --- without a service worker, over HTTP -----------------------------------------------------------
-
-
-@pytest.fixture
-async def program(tmp_path):
-    casa = Casa(tmp_path / "nheww.db")
-    await casa.start()
-    await casa.identity.set_login("Ana", PASSWORD)
-    yield casa
-    await casa.stop()
-
-
-@pytest.mark.parametrize("who", ["Ana", "nobody", "another site"])
-async def test_a_share_that_reaches_the_program_is_dropped_and_leads_to_the_app(program, who):
-    phone = await program.logged_in() if who == "Ana" else program.phone()
-    phone.headers["origin"] = "https://outro.example" if who == "another site" else "null"
-    answer = await phone.post("/compartilhar", files={"arquivos": ("pix.pdf", b"%PDF-" + b"x" * 200_000)}, data={"text": "segredo"})
-    assert (answer.status_code, answer.headers["location"]) == (303, SHARED)
-    assert await program.store.conversa() == []
-    assert not program.files.folder.exists() or list(program.files.folder.iterdir()) == []
-
-
-async def test_only_that_address_takes_what_did_not_come_from_the_app(program):
-    phone = await program.logged_in()
-    phone.headers["origin"] = "null"
-    for address in ("/api/conversa", "/api/files", "/", "/compartilhar/"):
-        assert (await phone.post(address, content=b"x")).status_code == 403, address
-    assert (await phone.put("/compartilhar")).status_code == 403
-
-
-async def test_a_stranger_cannot_keep_the_program_reading(program):
-    read = 0
-
-    async def endless():
-        nonlocal read
-        while True:
-            read += 1
-            yield b"x" * 65536
-
-    answer = await program.phone(origin="null").post("/compartilhar", content=endless())
-    assert answer.status_code == 413 and read < 10
-
-
-# --- in a browser ---------------------------------------------------------------------------------
 
 
 async def share(page: Page, *files: dict, title: str = "", text: str = "") -> None:
@@ -191,6 +148,29 @@ async def test_a_picture_that_was_still_being_made_ready_is_not_lost_either(casa
     await stored(page)
     await share(page, file("pix.pdf", PIX))
     await expect(tray(page)).to_have_count(2)
+
+
+async def test_an_audio_that_waits_to_be_sent_is_not_lost_either(casa, llm, new_page):
+    page = await with_microphone(new_page)
+    await installed(page)
+    await field(page).fill("")
+    await microphone(page).click()
+    await speak(page, 3)
+    await hide(page)  # to the bank's app
+    await stored(page)
+    await share(page, file("pix.pdf", PIX))
+    await expect(clock(page)).to_have_text("0:03")
+    await expect(tray(page)).to_have_count(1)
+    await send_audio(page).click()
+    await expect(clock(page)).to_have_count(0)
+    await expect(tray(page)).to_have_count(1)
+    await expect(page.locator("progress, .time [aria-label='Esperando para enviar']")).to_have_count(0)
+    [item] = await casa.store.conversa()
+    assert [f["kind"] for f in item["files"]] == ["voice"]
+    await stored(page)
+    await page.reload()
+    await expect(tray(page)).to_have_count(1)
+    await expect(clock(page)).to_have_count(0)
 
 
 async def test_shared_files_follow_the_rules_of_attached_ones(casa, new_page):

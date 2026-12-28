@@ -7,6 +7,11 @@ export interface Around {
   before: number | null;
 }
 
+export interface Audio {
+  seconds: number;
+  state: "waiting" | "later" | "heard" | "nothing" | "failed";
+}
+
 export interface Behind {
   ledger: number;
   today: string;
@@ -72,7 +77,7 @@ export interface Discard {
 }
 
 export interface Doing {
-  what: "writing";
+  what: "writing" | "recording";
 }
 
 export interface Entry {
@@ -89,6 +94,9 @@ export interface Entry {
   revision: number;
   done: "registrado" | "atualizado" | "restaurado" | "a excluir" | "excluído" | null;
   receipt: File | null;
+  parcelas: number;
+  whole: boolean;
+  coming: boolean;
 }
 
 export interface EntryCorrection {
@@ -101,6 +109,7 @@ export interface EntryCorrection {
   method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
   installments?: number | null;
   person?: number;
+  whole?: boolean;
 }
 
 export interface EntryDetail {
@@ -112,6 +121,10 @@ export interface EntryDetail {
   person_id: number | null;
   restorable_until: string | null;
   history: Array<Happened>;
+  purchase: Array<Parcela>;
+  divisible: boolean;
+  today: string;
+  together: number;
 }
 
 export interface File {
@@ -137,6 +150,7 @@ export interface Happened {
   by_nheww: boolean;
   at: string;
   changes: Array<Changed>;
+  parcela: number | null;
 }
 
 export interface Item {
@@ -150,6 +164,7 @@ export interface Item {
   question: Question | null;
   merge: MergeOffer | null;
   files: Array<File>;
+  audio: Audio | null;
   quote: number | null;
   sent_at: string;
 }
@@ -246,10 +261,20 @@ export interface Painel {
   income: string;
   spending: string;
   left: string;
+  coming: string | null;
   entries: number;
   categories: Array<Share>;
   people: Array<Share>;
   methods: Array<Share>;
+}
+
+export interface Parcela {
+  number: number;
+  which: number;
+  amount: string;
+  date: string;
+  excluded: boolean;
+  state: "over" | "running" | "coming";
 }
 
 export interface Pending {
@@ -283,7 +308,7 @@ export interface Person {
 }
 
 export interface PersonDoing {
-  what: "writing";
+  what: "writing" | "recording";
   person: number;
 }
 
@@ -327,6 +352,7 @@ export interface Reach {
 
 export interface Seen {
   revision: number;
+  whole?: boolean;
 }
 
 export interface SentFile {

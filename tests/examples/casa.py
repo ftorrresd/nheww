@@ -18,8 +18,9 @@ from nheww.db import Database
 from nheww.engine import Engine
 from nheww.llm import LLM
 from nheww.models import Attachment, Inbound
+from nheww.parcelas import plan
 from nheww.router import names_nheww
-from nheww.store import Store
+from nheww.store import _FIRST, Store
 from nheww.text import normalize, to_plain
 from tests.examples.example import Entry, Example, Message
 from tests.helpers import ANA, BRUNO, FakeFiles, excluded, let_in
@@ -110,13 +111,15 @@ class Casa:
             occurred_at=when.replace(tzinfo=self.tz), input_at=when.replace(tzinfo=self.tz),
             description=entry.description or entry.counterparty, counterparty=entry.counterparty,
             method=entry.method, user_id=person, category_id=category,
-            installments=entry.installments, notes=entry.notes, created_by=person,
+            installments=None if entry.installment else entry.installments,
+            plan=plan(int(entry.amount * 100), entry.installments, which=entry.installment, day=when.date()) if entry.installment else None,
+            notes=entry.notes, created_by=person,
         )
         self._places[saved["id"]] = await self.store.add_message(
-            kind="entry", transaction_id=saved["id"], done="registrado", user_id=person
+            kind="entry", transaction_id=saved["id"], whole=not entry.installment, done="registrado", user_id=person
         )
         if entry.deleted:
-            await excluded(self.store, saved["id"])
+            await excluded(self.store, saved["id"], whole=True)
 
     async def send(self, message: Message) -> Seen:
         """One message, `later` than the one before it, and what came of it."""
@@ -179,10 +182,12 @@ class Casa:
             self._places["last"] = item["id"]
 
     async def _state(self) -> tuple[dict[int, dict], list[str], set[str], int]:
-        entries = await self.store.find_transactions(include_void=True, limit=100_000)
+        # What was recorded together is one, as the example says it.
+        numbers = self.store.db.rows(f"SELECT t.id FROM transactions t WHERE {_FIRST} ORDER BY t.id")
+        entries = [await self.store.as_recorded(row["id"]) for row in numbers]
         conversa = await self.store.conversa()
         return (
-            {entry["id"]: entry for entry in sorted(entries, key=lambda entry: entry["id"])},
+            {entry["id"]: entry for entry in entries},
             [note["text"] for note in await self.store.list_notes()],
             {category["name"] for category in await self.store.list_categories()},
             max((item["changed"] for item in conversa), default=0),

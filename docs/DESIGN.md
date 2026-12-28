@@ -32,7 +32,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
-| Speech to text | DeepSeek ASR | Same key, accepts Ogg Opus voice notes directly. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
+| Speech to text | DeepSeek ASR | Same key. It takes 16-bit WAV, which every device can make. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
 | Agent runtime | A loop inside the program | The model picks tools; the program runs them. Nothing else to host. |
 | Database | SQLite, one file in a Docker volume | In nheww's own process: no network between the program and its data, nothing to run or pay for. A household's ledger is small and has one writer. See "The database" in section 3. |
 | Hosting | One small VPS, Docker Compose | Cheapest thing that stays up; deploy is one command over SSH. |
@@ -107,7 +107,8 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    - **Photo or screenshot** → sent to `deepseek-flash` (vision) with instructions to
      transcribe the receipt into labelled lines: type, total, date, who paid, who received,
      method, items. No separate OCR engine.
-   - **Voice note** → DeepSeek speech-to-text (up to 2 minutes).
+   - **Audio** → DeepSeek speech-to-text (up to 2 minutes). It comes before the first step, and its
+     words take the place of the text of the message: see "Audio" below.
    - **PDF** → text extracted locally with `pypdf`, no model call, page by page and line by
      line, in the document's order. A scanned page has no text layer and is not readable this
      way; nheww names such pages and asks for a photo. A PDF too long for one run is worked
@@ -304,7 +305,7 @@ that was on the screen of one.
 whether nheww is at work, and is never told to the person's own devices. A device says only that its person
 writes (`POST /api/conversa/doing`), and the request has no room for a word of it. It is believed for
 6 s, so it ends by itself when they stop or lose the connection, and at once when the message comes.
-"gravando áudio…" (#13) is another `Activity` in `models.py`, with its words in `web/src/doing.ts`.
+"gravando áudio…" is another `Activity` in `models.py`, with its words in `web/src/doing.ts`.
 
 **How often.** None of this is an item of the conversa or a change to one, and nheww never sees it.
 Both ends are bounded:
@@ -404,6 +405,60 @@ everything else go before them.
 small to read. So a picture with more is cut from top to bottom into pieces within that, each with
 the last 100 points of the one before, all in the same question (`apart.pieces`).
 
+### Audio
+
+An audio is a way to write. What was said becomes the text of the message (`messages.text`), and the
+sound is erased. So everything that works with written words works with it: quoting, answering, the
+first step, notifications, the thread the model reads (which says "in an audio", because names and
+figures may have been misheard).
+
+**On the device** (`web/src/recorder.ts`, `wav.ts`, `samples.ts`, `audio.tsx`).
+
+- **One format.** `MediaRecorder` gives a different one in each browser, so the page takes the samples
+  themselves from an `AudioWorklet` and writes the file: WAV, 16-bit, mono, 16,000 samples a second. That is
+  32 KB a second, 3.8 MB at most. Firefox does not take a microphone at another rate than its own, so
+  the page changes the rate itself, with a filter: without one, what is too high for the new rate would
+  come back as noise in the voice.
+- **Holding** records and letting go sends; 90 pixels to the side cancels, 70 up goes on without the
+  finger. **A tap, a key or a screen reader** starts without holding, and then the same button
+  sends and another cancels, as Escape does. It is one element all the while, because a finger that is lifted presses
+  whatever is under it by then.
+- **The microphone is asked for at the first touch of the button**, and its light goes off at the end of each
+  recording. An iPhone asks often, also in an installed app. A finger lifted to answer has said
+  nothing yet: nothing is recorded, and the app says that now it can. The same text shows if Chrome does not let
+  sound start while a finger is down for the first time on the page.
+- **It stops by itself** at two minutes, after a warning in the last 15 seconds; and when the page is
+  hidden, the screen locks, a call or another app takes the microphone, the Painel covers the conversa on a phone, or
+  nothing comes for 3 seconds. iPhones silence a hidden page and others do not; here it is the
+  same everywhere. What was recorded then waits for the person to send it or not. The screen is asked to stay lit
+  meanwhile. Until it is sent it is only in memory: if the phone ends the app, it is lost.
+- Less than half a second is a slip, and total silence a microphone that is off: neither is sent.
+- Sent, it waits like any message and survives the app being closed. It goes alone in its message.
+
+**On the server** (`audio.py`, `files.py`). The 44 bytes of the header have to be exactly the ones the
+device writes, with the length the file has; from that length come the seconds. Anything else
+is refused, whatever it is called. It cannot be opened again from the conversa.
+
+**Its words** (`Engine._hear`). `attachments.heard` says what became of it:
+
+| `heard` | The message shows | |
+|---|---|---|
+| nothing yet | "Áudio, 0:12" and "Transcrevendo…" | |
+| `later` | "Ainda não deu para transcrever. Vou tentar de novo." | The service failed, or the credits ran out |
+| `heard` | The words, after a small microphone | The audio is erased |
+| `nothing` | "Não deu para entender este áudio." | Erased; nheww asks for another one, and the model is not called |
+| `failed` | "Não deu para transcrever este áudio." | Erased; the same |
+
+- **Three tries**: at once, after 1 minute and after 15 more (`AUDIO_PAUSES`). `inbox.not_before` holds the
+  next one, so it survives a restart, and the person's later messages do not wait for it. An audio the service
+  refuses (400, 413) is not tried again. Without credits it waits with the queue, and that is not a try.
+- **Erased** means when its words are written, or it is given up: in the same moment the file stops being wanted,
+  and `KeptFiles.tidy` does not give it the day other files have. A message sent again
+  after that, because the answer was lost, is known by its key and does not need the file.
+- **No copy has the audio** (`Store.files`), here or on Google Drive, or it would outlive its words there. An
+  audio that still waited when a copy was made cannot be transcribed after a restore on another server; nheww
+  then asks for it again.
+
 ### The Painel
 
 What came in, what went out and what is left in a period, and the spending by month, category, person
@@ -429,6 +484,13 @@ and `received`. #35 (estornos) changes it there.
   crossed out and not counted, until the person leaves the list, so that it can be undone at once
   (`Panel.lines`); one corrected into another category or period goes. The form belongs to neither page
   (`app.tsx`), so turning a tablet does not lose what was typed.
+- **A parcela counts in its month**, from the first day of it, whichever day it falls on. The same
+  holds for anything recorded with a day of this month that did not come yet. A month that did not
+  begin shows what is recorded for it: outlined, "já comprometidos", never as spent. A period that began and
+  goes on into later months (a year, a week, two dates) counts up to the end of this month, and
+  says apart what is still to come ("Próximos meses", `Figures.coming`), with a list of its own: so the
+  spending of a year is never more than was spent. In the model's `ledger` the same rule is the
+  column `coming`: `spent` and `received` are 0 after this month.
 - **A month that is not over** says "Até hoje" and "Sobra até agora", and is compared with nothing.
   For a comparison in words, nheww is told to take the same days of the other month.
 
@@ -498,7 +560,7 @@ messages, those not sent and the answers tapped meanwhile, the one being written
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
 from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
 before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
-wait, and audio (#13), go with their message in `Waiting`, and the copies of the records (#18) in a store of
+wait, and audio, go with their message in `Waiting`, and the copies of the records (#18) in a store of
 their own. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
@@ -546,7 +608,7 @@ questions, and text goes after what is written. "Veio de outro app. Confira ante
 
 - **Sharing adds, and never replaces.** Chrome opens the app anew, over the page that was there. So
   what is being written is all on the device: the text, the reply, the files (`chosen`), and those
-  still being made ready (`raw`). What was shared first is part of that, and somebody who shares two
+  still being made ready (`raw`), and an audio that stopped and was not sent. What was shared first is part of that, and somebody who shares two
   receipts wants both; one too many is taken out with a tap. The same file twice is one.
 - **Whose it is.** Shared while somebody was logged in, it is only for them, also if they find out at
   that moment that the device was disconnected. Shared while nobody was, it is for who logs in on the
@@ -937,6 +999,56 @@ exclusion that went through hours later would take away something the person no 
 
 Forgetting a memory note cannot be done yet, and the prompt has the model say so.
 
+### Parcelas
+
+"Geladeira 3.000 em 10x" is ten entries of 300, one a month, so that every figure, list and query that
+goes by day is right without knowing of parcelas. A row of `purchases` links them.
+
+**The program divides** (`parcelas.py`). The model passes what was said: the amount, whether it is the
+whole purchase, one parcela or what is left (`amount_is`), how many there are, which one it is
+(`installment`, of a line of a fatura) or how many are left (`installments_left`). The first parcela takes
+the extra cents. `parcelas.py` divides one purchase, `money.py` adds up periods, both in whole cents.
+The purchase keeps the day of the month it was made on, so 31 January gives 28 February and then 31 March.
+
+**One thing in the conversa.** What was recorded together is one item, one line of the context, one
+candidate for a repeat and one in the counts of categories and counterparties (merging a category moves
+all of its parcelas, and says one); `Store._whole` is that
+view of it, with the number of its first parcela and the sum of those that are not excluded. An item says
+whether it shows the whole purchase or one parcela (`messages.whole`). A search finds a purchase once, by
+the parcela of now.
+
+**Faturas.** A line "3/10" is recorded as the third parcela and its amount, alone. If the ledger has
+a purchase of the same counterparty, in as many parcelas of the same amount (but for the cents of the
+first), begun within 31 days of what this line implies, and without this parcela, the line joins it: that is how
+the next fatura's line becomes the next parcela. If the purchase has that parcela already, the line is a
+probable repeat, also when the shop is written differently. A purchase told whole, with or without its
+parcelas, is compared by its total too.
+
+**One or all.** Correcting and excluding are of one parcela or of the whole purchase. In a parcela's
+line the app asks which; the line of a purchase is the whole, and lists its parcelas, each a way to its
+own line in the Painel. nheww has to say which (`whole`) or ask.
+
+- A correction of the whole says what was always true, so **it changes the months that are over too**.
+  The form names those months before anything is saved, and `update_transaction` refuses until the person
+  has agreed (`months_over`). A new amount is divided again among the parcelas that are there, a new
+  day moves them all, and what was corrected in one alone is overwritten by the same field of the whole.
+- **The number of parcelas** can be corrected when all of them are in the ledger and none is excluded;
+  otherwise nobody knows what there is to divide, and the purchase is excluded and told again. Parcelas too many
+  are removed, and what pointed at them points at the first. An entry that was not in parcelas is divided
+  the same way, and one that was can become a single entry.
+- Paying another way does not change the number: a purchase can be in parcelas on boletos.
+- The `revision` is the purchase's: a change to one parcela makes what somebody has open of any other
+  outdated. A change to the whole is one row of the history, seen from every parcela.
+- **What was excluded together comes back together**, and is erased together
+  (`transactions.excluded_in`). When one parcela is erased and others stay, the receipt and what shows the
+  whole purchase stay; with the last one goes everything that named any of them (`purchases.former`).
+
+**One notification.** What is done to a whole purchase is one row of `entry_changes`, so the others are told
+once, with its total ("Registrou Loja Azul, R$ 3.000,00").
+
+**All or nothing.** The parcelas are inserted in one transaction, with the lines of the document and the
+pending entry they settle. A run that starts again after a stop finds the purchase by its total and day.
+
 ### How an entry is shown
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
@@ -967,7 +1079,7 @@ income, "Transferido para" for a transfer), so it also tells the kind of entry, 
 has no line of its own. The date is the day the entry happened (`occurred_on`), always with
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
 message, which is the day the entry will get. The method is named as people name it, with
-the installments ("Crédito em 3x").
+the parcelas ("Crédito em 10x de R$ 300,00", or "Crédito, parcela 2 de 10" for one of them).
 
 | Case | What is shown |
 |---|---|
@@ -995,11 +1107,11 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 
 | Tool | Does |
 |---|---|
-| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description and counterparty are required, and for an expense the category, which is one of the list. Refuses a probable duplicate until told otherwise. |
-| `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it); bringing an excluded entry back. |
+| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description and counterparty are required, and for an expense the category, which is one of the list. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
+| `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it; of a parcela it has to say whether the whole purchase is meant); bringing an excluded entry back. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
-| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several. |
+| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. |
 | `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
@@ -1169,13 +1281,14 @@ that repeated a known counterparty did not.
 | `former_categories` | What a category was called before a rename or a merge, and which one that is now. |
 | `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
-| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
-| `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. |
+| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
+| `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
+| `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to and the entry it shows. See "The conversa" in section 2. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
-| `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), and the tokens of the first step. |
-| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay). Not the file. |
-| `files` | One row for each file that is on the disk: its name, kind, size and measures. An attachment without one shows that there is nothing to open. |
+| `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
+| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay); of an audio, its seconds and what became of it. Not the file. |
+| `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
@@ -1846,6 +1959,11 @@ Verified here, with the automated tests and manual runs:
   one version after another with the app open, closed and in the middle of writing, one that does not
   install, one that does not start, going back, and the way out of a broken service worker. **Not
   verified:** any of it on a real iPhone or Android phone, and Safari's own service worker.
+- Sharing from another app (`test_share.py` over HTTP, `test_browser_shared.py` in Chromium with a form like
+  Chrome's): pictures, PDFs and text, once and twice, next to a message, a reply, a file and an audio that
+  were waiting; logged out, disconnected, another person logging in; without internet; before there is
+  a service worker. The refusal for a phone without a cookie was tried by hand with the real Caddy.
+  **Not verified:** any of it from a real Android phone, whose Share menu nothing here can imitate.
 - The Painel, over HTTP: figures of every kind of period against sums done by hand, what is behind each
   adding up to it, transfers and excluded entries nowhere, months ending at the casa's midnight, the
   feed telling every kind of change, and `get_figures` giving the same as the Painel. In
@@ -2110,15 +2228,17 @@ Not verified:
   how well: ambiguous messages, corrections of older entries without their number, real
   receipts and photos of paper ones. Expect to adjust `prompts.py` after the first real
   conversations, and to add an example for each thing that goes wrong.
-- **DeepSeek speech-to-text.** The endpoint follows DeepSeek's documentation but no voice note
-  has been sent to it.
+- **DeepSeek speech-to-text.** The endpoint follows DeepSeek's documentation but no audio
+  has been sent to it. What it answers to one without speech is not documented: an empty text is taken as
+  nothing understandable, and words it made up would be taken as said.
+- **The microphone of a real phone.** The browser tests simulate it, one of them through Chromium's own
+  audio. The permission, calls, the lock and headsets were not tried.
 - **How well it hears Brazilian Portuguese.** No published measurement
   was found. The only independent test found covers Mandarin and English (1.9% character
   error rate and 6.4% word error rate on 50 FLEURS clips, November 2026) and reports that very
   quiet recordings lose words. For comparison, a Brazilian Portuguese benchmark that does not
   include DeepSeek puts Whisper large-v3-turbo at 6.7% word error rate. Try a dozen of your
-  own voice notes once there is a way to send them; what was heard is kept in
-  `attachments.extracted`.
+  own; what was heard is the text of each message.
 - A deploy to the real server, with a certificate of Let's Encrypt. Everything else about
   deploying was tried on stand-ins with Debian 13 and Ubuntu 24.04.
 - The app in Safari itself, on a real phone, and with a real screen reader. Of pictures and documents:
@@ -2131,7 +2251,7 @@ Not verified:
 
 ## 8. Known limits and next steps
 
-- Audio cannot be sent until #13.
+- An audio that is being recorded is lost if the phone ends the app.
 - Without `make backup-setup` the only copies are on the server's own disk, without the files people
   sent, and nothing in the app says so.
 - A copy on Google Drive needs the recovery key of its time. nheww cannot check that somebody still has it.
@@ -2185,7 +2305,13 @@ Not verified:
 - The first step can be wrong about the thread, too. A message taken for a continuation is handled inside that thread; a
   message taken for a new subject leaves its question unanswered.
 - During a credit hold the database is polled every minute.
-- Installments are stored as a count on one entry; a 10x purchase is not spread over ten months.
+- Entries recorded with a number of installments before there were parcelas (#25) stay as they
+  were: one entry, counted whole in its first month and shown as "Crédito em 10x". The migration does not
+  divide them, because that would change months people have already seen. Correcting the number does.
+- Two equal purchases in parcelas of the same shop, amount and month, read from faturas, are told apart only
+  by the parcela: a line joins the older one that lacks it.
+- A parcela that the shop charges with other cents than the program's division joins its purchase all the
+  same; the amount of the line is the one kept.
 - Scanned pages of a PDF are not read: nheww names them (send a photo instead).
 - The text of a PDF comes in the order the file stores it. A statement laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.
