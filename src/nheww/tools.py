@@ -901,7 +901,7 @@ class Toolbox:
             "ok": True,
             "transaction": tx,
             "category": category,
-            **({"category_created": "The system tells everyone of it."} if created else {}),
+            **({"category_created": "The system tells everyone of it, so your reply does not."} if created else {}),
             "shown": SETTLED if pending else SHOWN,
         }
 
@@ -1188,8 +1188,9 @@ class Toolbox:
             self.run.outbox.append(OutMerge(source["id"], target["id"]))
         return {
             "ok": True,
-            "status": "Nothing was merged. The button will be shown under your reply. Say in one "
-            "short sentence that they can confirm there.",
+            "status": "Nothing was merged: they are still two categories. The button that merges them, "
+            "with which goes where, will be shown under your reply. The whole reply is that it is "
+            "left to confirm there: 'Para juntar, é só confirmar abaixo, Ana.'",
         }
 
     async def _remember(self, a: Remember) -> dict:

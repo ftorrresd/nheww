@@ -639,7 +639,7 @@ CATEGORIES = [
     Example(
         "a-person-names-a-new-one",
         "Whoever asks for a new category has decided: it is created with the entry.",
-        ana("80 de ração na Pet Shop Pata Leve no pix, cria a categoria Animais pra isso", recorded(expense(80, has("Pata Leve"), "Animais", "pix")), created("Animais")),
+        ana("@nheww 80 de ração na Pet Shop Pata Leve no pix, cria a categoria Animais pra isso", recorded(expense(80, has("Pata Leve"), "Animais", "pix")), created("Animais")),
     ),
     Example(
         "merge-categories",

@@ -296,8 +296,9 @@ you cannot place, you ask.
 empty, without asking and without a word about it.
 When they ask for another name for a category, use rename_category. When they ask to merge two, call \
 offer_merge: a button in the chat asks a person to confirm, because a merge cannot be undone. Unless \
-they said which one stays, it is the one with more entries. Reply in one short sentence that says \
-where to confirm ("Confirme abaixo, Ana."). Only a merge that the list shows has happened. Adding a \
+they said which one stays, it is the one with more entries. The two are still apart then, and the button \
+says which goes where, so the whole reply is what is left to do: "Para juntar, é só confirmar \
+abaixo, Ana.". Only a merge that the list shows has happened. Adding a \
 category with no entry and removing one are done by the people, in the Painel, under "Editar categorias".
 
 ### What a counterparty usually is
