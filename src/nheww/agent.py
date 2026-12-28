@@ -15,7 +15,6 @@ class AgentResult:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     exhausted: bool = False  # stopped by the step limit before giving a final answer
-    halted: bool = False  # stopped because a destructive operation now awaits authorization
     asked: bool = False  # stopped at a question, which was all the run did
 
 
@@ -52,11 +51,6 @@ async def run_agent(
                     "content": await toolbox.call(call.name, call.arguments),
                 }
             )
-        if toolbox.halted:
-            # A destructive operation was requested. The model is not asked again: what happens
-            # next (the key, the confirmation, the result) is said by the program, not by it.
-            result.halted = True
-            return result
         if toolbox.only_asked:
             # A question is all the run did: it is the whole message. The model is not asked
             # for a reply to go with it.

@@ -1,13 +1,13 @@
 # Local development and testing. Production uses compose.prod.yaml.
 #
-#   make up             the bot, talking to your *dev* Telegram bot; its database is ./data/nheww.db
+#   make up             start nheww; its database is ./data/nheww.db
 #   make test-docker    run the test suite inside Docker
 #   make down           stop (the database stays in ./data; make wipe deletes it)
 
 name: nheww
 
 services:
-  bot:
+  nheww:
     build:
       context: .
       target: runtime
@@ -17,6 +17,7 @@ services:
     environment:
       NHEWW_DATABASE: /data/nheww.db
     user: "${NHEWW_UID:-1000}:${NHEWW_GID:-1000}"   # so files in ./data belong to you
+    stop_grace_period: 20s       # work in progress gets 15 s to finish
     volumes:
       - ./data:/data             # the database and its daily backups
 

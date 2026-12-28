@@ -13,7 +13,7 @@ from nheww.db import Database
 from nheww.engine import Engine
 from nheww.models import User
 from nheww.store import Store
-from tests.helpers import ANA, BRUNO, KEY, FakeLLM, FakeTransport, let_in
+from tests.helpers import ANA, BRUNO, FakeFiles, FakeLLM, RecordingConversa, let_in
 
 TIMEZONE = "America/Sao_Paulo"
 
@@ -37,9 +37,7 @@ def settings(db_path: Path) -> Settings:
     return Settings(
         _env_file=None,
         database=db_path,
-        telegram_bot_token="123:test",
         deepseek_api_key="sk-test",
-        access_key=KEY,
         timezone=TIMEZONE,  # the same clock as the test database, whatever the default
         backup=False,  # on by default in production; the tests that are about it turn it on
     )
@@ -56,22 +54,27 @@ def llm() -> FakeLLM:
 
 
 @pytest.fixture
-def transport() -> FakeTransport:
-    return FakeTransport()
+def conversa(store) -> RecordingConversa:
+    return RecordingConversa(store)
 
 
 @pytest.fixture
-def engine(settings, store, llm, transport) -> Engine:
-    return Engine(settings, store, llm, transport)
+def files() -> FakeFiles:
+    return FakeFiles()
+
+
+@pytest.fixture
+def engine(settings, store, llm, conversa, files) -> Engine:
+    return Engine(settings, store, llm, conversa, files)
 
 
 @pytest_asyncio.fixture
 async def ana(store: Store) -> User:
-    """Ana, already logged in (user 1, chat 111)."""
-    return await let_in(store, ANA, "Ana")
+    """Ana, the first person of the household (user 1)."""
+    return await let_in(store, ANA)
 
 
 @pytest_asyncio.fixture
 async def bruno(store: Store, ana: User) -> User:
-    """Bruno, already logged in after Ana (user 2, chat 222)."""
-    return await let_in(store, BRUNO, "Bruno")
+    """Bruno, who came after Ana (user 2)."""
+    return await let_in(store, BRUNO)

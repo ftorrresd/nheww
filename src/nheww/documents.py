@@ -242,7 +242,7 @@ def ranges(numbers: Iterable[int], last: str = ", ") -> str:
     return last.join([", ".join(parts[:-1]), parts[-1]]) if len(parts) > 1 else "".join(parts)
 
 
-# --- what people read (pt-BR, Telegram HTML) -------------------------------------------------------
+# --- what people read (pt-BR, light HTML) -------------------------------------------------------
 
 
 def _pages(numbers: Iterable[int]) -> str:

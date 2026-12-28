@@ -6,44 +6,45 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 ## 1. The shape of it
 
 ```
- private chats ──long polling──▶ ┌──────────────── one container ─────────────────┐
- (one per person,                │ telegram.py   private chats only, albums       │
-  each with the bot)             │      │ Inbound event                           │
-                                 │ gate.py       login; key + "sim" to destroy    │
-                                 │      │ admitted events                         │
-                                 │ engine.py     the queue: one line per person   │
-                                 │      │                                         │
-                                 │ router.py     new thread, or a continuation?   │
-                                 │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
-                                 │ agent.py      model loop with 12 tools         │    (chat, vision,
-                                 │ scheduler.py  expiry, credits, backup          │     speech-to-text)
-                                 │      │                                         │
-                                 │ /data/nheww.db  SQLite: all state, the queue   │
-                                 │                 too (a volume), and backups/   │
-                                 └────────────────────────────────────────────────┘
+ the conversa ◀──────────────── ┌──────────────── one container ─────────────────┐
+ (one chat everyone shares;     │ engine.py     the queue: one line per person   │
+  no way in from outside        │      │                                         │
+  until the app's HTTP          │ router.py     new thread, or a continuation?   │
+  interface exists)             │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
+                                │ agent.py      model loop with 9 tools          │    (chat, vision,
+                                │ conversa.py   the one way nheww writes         │     speech-to-text)
+                                │ scheduler.py  expiry, credits, backup          │
+                                │      │                                         │
+                                │ /data/nheww.db  SQLite: all state, the conversa│
+                                │      and the queue too (a volume), and backups/│
+                                └────────────────────────────────────────────────┘
 ```
 
 | Decision | Choice | Why |
 |---|---|---|
-| Interface | Telegram bot, long polling, private chats | No public URL, certificate, or open port. Works behind any firewall. Each person has their own chat with the bot; there is no group. |
-| Who may use it | An access key, then a name | Set once in the environment. No list of Telegram ids to maintain; a new person needs only the key. |
-| Language | Python 3.12, aiogram, sqlite3 | One async process; a mature Telegram library, and the database driver that comes with Python. |
+| Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone, and **until the app's HTTP interface and live conversa arrive (#7, #8) nobody can write to nheww**: the program runs, and the tests are what talks to it. |
+| Who may use it | People that a command on the server will create (#7) | For now `Store.add_person` creates one. There is no shared key. |
+| Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
-| Speech to text | DeepSeek ASR | Same key, accepts Telegram's Ogg Opus voice notes directly. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
-| Agent runtime | A loop inside the bot | The model picks tools; the bot runs them. Nothing else to host. |
-| Database | SQLite, one file in a Docker volume | In the bot's own process: no network between the bot and its data, nothing to run or pay for. A household's ledger is small and has one writer. See "The database" in section 3. |
+| Speech to text | DeepSeek ASR | Same key, accepts Ogg Opus voice notes directly. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
+| Agent runtime | A loop inside the program | The model picks tools; the program runs them. Nothing else to host. |
+| Database | SQLite, one file in a Docker volume | In nheww's own process: no network between the program and its data, nothing to run or pay for. A household's ledger is small and has one writer. See "The database" in section 3. |
 | Hosting | One small VPS, Docker Compose | Cheapest thing that stays up; deploy is one command over SSH. |
-| State in the container | None outside the volume | Any restart or redeploy loses nothing: the queue, the threads and a credit hold are all rows in the database file, which lives in a volume. Receipt files stay on Telegram. |
+| State in the container | None outside the volume | Any restart or redeploy loses nothing: the queue, the threads and a credit hold are all rows in the database file, which lives in a volume. Files people send have no place yet: keeping them on the server is #12 and #13. |
 
-The engine does not know Telegram: it receives `Inbound` events and talks to a `Transport`.
-The same engine runs behind Telegram and behind the fakes in the tests.
+The engine knows nothing of how a message arrives or is shown. It is given `Inbound` events, it
+writes through the small interface `Conversa` (`conversa.py`: say something, show an entry, ask
+a question, show a file, and show that it is working), and it reads a file's bytes through
+`Files` (`files.py`). The running program uses `StoredConversa`, which writes in the database,
+and `NoFiles`, which has none to give; the tests use a conversa that also records what was
+written, and files held in memory.
 
-nheww writes only in answer to someone, to pass on what someone changed, or to say that a
-subject expired or that the credits ended or returned. It used to send daily, weekly and monthly
-reports, and charts as images; both were removed, along with a terminal chat for trying it
-locally, because the shared-chat app (issue #1) will do their work: its Painel shows the figures, and
-it runs locally. Asked for a chart, nheww answers with the figures in
-text: it has no tool that sends an image, and the prompt says not to promise one.
+nheww writes only in answer to someone, or to say that a subject expired or that the credits
+ended or returned. It used to send daily, weekly and monthly reports, and charts as images;
+both were removed, along with a terminal chat for trying it locally, because the shared-chat app
+(issue #1) will do their work: its Painel shows the figures, and it runs locally. Asked for a
+chart, nheww answers with the figures in text: it has no tool that sends an image, and the
+prompt says not to promise one.
 
 ### What the program decides and what the model decides
 
@@ -52,76 +53,45 @@ that must always hold are code, and the model is only told that they exist:
 
 | Rule | Where it is enforced |
 |---|---|
-| Nobody is listened to before giving the key and a name | `gate.py`, before anything is queued, stored or sent to the model |
-| nheww listens in private chats only | `telegram.py` and again in `gate.py` |
-| Deleting an entry, merging categories and deleting a memory note need the key and then "sim" | `tools.py` (the tools execute nothing) and `gate.py` (the only caller of `execute_destructive`) |
-| The key never reaches the model, the queue or the database | `gate.py` consumes the message and deletes it from the chat |
+| Nothing is excluded, no two categories are merged and no memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet. Exclusion returns as a button that a person confirms (#11) |
 | Every message is assigned to one thread before the model runs; the model answers that thread and nothing else | `router.py`, `engine.py` |
-| Which earlier subjects the model is shown as background to a possible follow-up: the same person's, settled in the last `NHEWW_THREAD_MINUTES` (three at most), and the one of the message they replied to | `store.earlier_threads`, `engine.py`. Whether the new message follows one of them is the model's decision |
-| A Telegram reply names its thread by itself: the one the answered message belongs to, or a new one | `router.py`, without a model call |
+| Which earlier subjects the model is shown as background to a possible follow-up: the same person's, settled in the last `NHEWW_THREAD_MINUTES` (three at most), and the one of the message they replied to, whoever it was with | `store.earlier_threads`, `engine.py`. Whether the new message follows one of them is the model's decision |
+| A reply names its thread by itself: the one the answered message belongs to, or a new one | `router.py`, without a model call |
 | One person's events are worked one at a time, in arrival order; different people are served at the same time | `engine.py`, the `inbox` table |
-| A person is told when a thread of theirs is opened, and when it is closed or forgotten | `engine.py`, fixed text: a line in the first and in the last message of the thread |
+| A person is told until when nheww waits for them, and when a subject it waited on is settled or forgotten | `engine.py`, fixed text, kept apart from what was said |
 | Every entry has a counterparty, which is one row per name, and the model is shown what each one's entries have been | `tools.py` (a required argument), `store.py` (no insert without one, no update that removes it; the name is looked up or created; the history is a query) and the database (`NOT NULL`). Who it is, and which category the entry gets, stay the model's decision |
 | A run that only asks ends at the question, which is the whole message; nothing is recorded in a run that began by asking about it | `agent.py` (the model is not called again) and `tools.py` (`record_transaction` is refused after such a question) |
-| The person sees Telegram's own typing indicator while their message is worked on, and not after the answer; no message is written for it | `engine.py`, a `sendChatAction` signal every 4 seconds for as long as the router, the reading of attachments and the agent run last |
-| Other users are told of every change, and shown every entry it touched | `engine.py` (`told`), from the record of what the tools did, not from the model's reply |
-| An entry is always shown as the same six lines, to whoever recorded, changed or restored it, to the other users, and when it is asked about | `text.entry_card`, placed by `engine.py`; the model writes around the lines and never the lines |
-| Without credits the queue stops and everyone is told, once | `engine.py`, `scheduler.py` |
+| It is shown that nheww is working on a message, and no longer once it answers; nothing is written for it | `engine.py`, `Conversa.working`, for as long as the router, the reading of attachments and the agent run last |
+| Everyone sees every change, and who made it | `engine.py`: every entry touched is shown in the conversa, and any other change is a notice there, from the record of what the tools did, not from the model's reply |
+| An entry is always shown as the ledger has it, never as the model tells it | The conversa holds a reference to the entry; the model writes a sentence and never the values |
+| Without credits the queue stops and the conversa says so, once | `engine.py`, `scheduler.py` |
 
-The database repeats some of them as constraints: nobody is `active` without a name, names and
-Telegram accounts are unique, a person has at most one pending authorization, an authorization
-has only the five states the gate uses, and a queued event must belong to a known user.
+The database repeats some of them as constraints: everyone has a name, names are unique, an
+item of the conversa that shows an entry names the entry, and a queued event must belong to a
+known person.
 
 ## 2. From a message to a ledger entry
 
-The path is fixed by the program: **gate → queue → router → one agent run on one thread →
-reply → the others are told.**
+The path is fixed by the program: **conversa and queue → router → one agent run on one thread →
+reply.**
 
-1. **Telegram.** `telegram.py` drops anything that is not a private chat and anything sent by a
-   bot. Photos sent as an album are collected into one event.
-2. **Gate.** `gate.py` decides what happens to the event, one decision at a time:
-   - *A person it has never seen* gets a row in `users` and "Olá. Sou o nheww, o assistente
-     financeiro desta casa. O acesso é restrito: para começar, informe a chave de acesso, por
-     favor."
-   - *Awaiting the key.* A message that is the key and nothing else is accepted (upper and
-     lower case are the same: a phone capitalises the first letter of a message); any other
-     text counts as a wrong key. Five in a row and the person is ignored for 60 minutes:
-     silence, because every answer would be one more guess granted. The first contact,
-     commands and messages without text only repeat the prompt and are not counted. That
-     includes `/start`, which Telegram's own "Iniciar" button sends when someone opens the bot
-     and whose name cannot be changed, and `/entrar`, the same door with a Portuguese name.
-   - *Awaiting the name.* A text of 2 to 40 characters with at least one letter, not used by
-     someone else (compared ignoring case). Then the person is `active`, gets the help text,
-     and the others are told that someone joined.
-   - *Active, with an authorization pending.* The message is that authorization's answer (see
-     "Destructive operations" below).
-   - *Active.* A `/command` gets the help text; `/start` and `/entrar` first say that access
-     is already granted. The key typed out of place is discarded with a notice. Everything
-     else is admitted.
-
-   A message that is the key is compared in constant time and then deleted from the chat (best
-   effort: a failure to delete never breaks the login). Until a person is active nothing they
-   send goes further than this module, so a stranger costs no model call and leaves no message
-   in the database, only the `users` row. At startup `telegram.py` registers the command menu
-   (`/entrar`, `/ajuda`, with Portuguese descriptions); if Telegram refuses, the bot runs
-   without it.
-3. **Queue.** An admitted event is written to `inbox`. Admission and enqueueing happen under
-   one lock, so the queue's order is the order of arrival. Each person has their own line in
-   it: a person's events are worked oldest first, one at a time, while different people's
-   lines are worked at the same time (see "Several people at once" below). Telegram can
-   deliver a message twice, so `(chat_id, tg_message_id)` is unique and a repeat is skipped.
-   Each stage an event passes (routed, read) is written on its row, so an event that was
-   interrupted continues from where it was. An event that fails is marked `failed`, the person
-   is told, and that person's line moves on.
-4. **Router.** `router.py` flags the message as a **new thread** or the **continuation** of
+1. **Arrival.** `Store.receive` puts the message in the conversa, where everyone can see it from
+   then on, and its event in the queue (`inbox`), in one transaction. The queue's order is the
+   order of arrival. Each person has their own line in it: a person's events are worked oldest
+   first, one at a time, while different people's lines are worked at the same time (see
+   "Several people at once" below). A message carries a key its device gave it, so one that is
+   sent twice (a lost connection) is taken once. A tapped option is an event without a message
+   of its own: it answers its question, where the question is. Each stage an event passes
+   (routed, read) is written down, so an event that was interrupted continues from where it was.
+   An event that fails is marked `failed`, the person is told, and that person's line moves on.
+2. **Router.** `router.py` flags the message as a **new thread** or the **continuation** of
    one. Only threads nheww is still waiting on, of that same person, can be continued:
-   - A Telegram reply decides by itself. If the message it answers belongs to a waiting thread
-     of that person (the question, the person's own message, the answer that opened the
-     thread), it continues that thread. If it answers anything else (a notice about someone's
-     entry, a message of a thread already closed), it is a new thread, and the text
-     it answered travels with it as a quote. Either way no model is asked: the person pointed
-     at a message, and that says more than a guess from the wording. The lookup is by chat, so
-     a reply can never land in another person's thread.
+   - A reply decides by itself. If the item it answers belongs to a waiting thread of that
+     person (the question, the person's own message, the answer that opened the thread), it
+     continues that thread. If it answers anything else (someone's entry, a message of a thread
+     already closed, a question that waits for another person), it is a new thread, and the text
+     it answered travels with it as a quote. Either way no model is asked: the person pointed at
+     a message, and that says more than a guess from the wording.
    - If the person has no thread waiting, the message is new. No model call.
    - Otherwise a small model call (JSON mode, no thinking, no tools) is shown each waiting
      thread as its first message and its pending question, plus the new message, and answers
@@ -130,11 +100,9 @@ reply → the others are told.**
      wrong "continuation" costs little (the agent sees the thread and is told to treat an
      unrelated message as a new subject); a wrong "new" would lose the answer to a question.
 
-   A button tap needs no routing: the button names its question, and the question its thread.
+   A tapped option needs no routing: it names its question, and the question its thread.
    Messages are routed as of the moment they arrived, not the moment the queue got to them.
-   When the message is new, the thread is created; the person learns its number from the
-   first thing nheww says in it (see "Threads" below).
-5. **Perception.** Each attachment becomes text before the agent sees it:
+3. **Perception.** Each attachment becomes text before the agent sees it:
    - **Photo or screenshot** → sent to `deepseek-flash` (vision) with instructions to
      transcribe the receipt into labelled lines: type, total, date, who paid, who received,
      method, items. No separate OCR engine.
@@ -145,8 +113,8 @@ reply → the others are told.**
      through in parts before the message is answered: see "Long documents" below.
 
    The reading is stored next to the attachment, so every entry can be traced back to what the
-   model saw.
-6. **Agent run.** The model receives one system prompt and one context message built fresh from
+   model saw. A file is known by its content, so one that is sent again is recognised.
+4. **Agent run.** The model receives one system prompt and one context message built fresh from
    the database: the moment the message was sent, the registered people and who is talking,
    existing categories, the known counterparties with what their entries have been (see
    "Counterparties" below), remembered notes, the entries already made in this thread, the
@@ -155,49 +123,44 @@ reply → the others are told.**
    it has an answer (at most `NHEWW_MAX_STEPS`, default 10). A run in which the model asks a
    question before recording or changing anything ends at that question: see "Asking before
    recording" below. From the moment the event is taken off the queue until the run ends, the
-   engine sends Telegram's typing signal (the Bot API's `sendChatAction` with `typing`) to
-   that person's chat every 4 seconds, and stops before anything is delivered. Telegram itself draws the indicator under the bot's name, for 5 seconds per
-   signal or until a message from the bot arrives. It is not a message and leaves nothing in
-   the chat. The first signal goes out the moment the work begins, without waiting for
-   Telegram's answer; routing and the run share one signal; and before a message is sent to
-   a chat whose work is over, a signal still on its way there is let through first (at most
-   2 seconds), because one that reached Telegram after the answer would show "digitando…"
-   under it.
-7. **Delivery.** The text answer goes out first, then files, then at most one question
-   with inline buttons. Every entry the run recorded, changed or restored is put into the
-   answer by the engine as its card (see "The card of an entry" below), whatever the model
-   wrote: nothing is written to the ledger without the person being shown it. The last
-   message says how the subject stands, when there is something to say about it (see "What
-   the person is told about a thread").
-8. **The others are told.** Every tool that changes something records the change
-   (`models.Change`): one line in plain Portuguese ("Lançamento #1 registrado: Almoço (Sabor
-   Mineiro) — R$ 45,00, Pix, Restaurantes"; the counterparty is named in brackets unless the
-   description already has it, as in "Almoço no Sabor Mineiro") and, when it is about an
-   entry, that entry as it was left and what was done to it. After the run every other active
-   user gets one notice, built by `engine.told`: the name of who did it, then each change in
-   order. An entry is shown as its card, the same six lines the person who did it read, under
-   a line that says what was done and the entry's description, which the card does not have:
+   conversa is told that nheww is working for that person (`Conversa.working`), and told that it
+   is not before anything is written. Showing it is the live conversa's part (#8); until then
+   nothing comes of it in the running program.
+5. **Delivery.** In this order: the text of the answer, as a reply to the message; every entry
+   the run recorded, changed or restored; what became of a long PDF; one notice with whatever
+   else the run changed; the files asked for; and at most one question, with its options. An
+   entry is shown whatever the model wrote: nothing reaches the ledger without people being
+   shown it. The last of them says how the subject stands, when there is something to say about
+   it (see "What the person is told about a thread").
 
-   ```
-   Ana
-   ✅ Lançamento registrado: Almoço
-   • Pago a: Sabor Mineiro
-   • Valor: R$ 45,00
-   • Data: 01/12/2026
-   • Categoria: Restaurantes
-   • Forma de pagamento: Pix
-   • Lançamento: #1
-   ```
+### The conversa
 
-   The same goes for an entry changed, restored or deleted (the deletion's card is what was
-   taken out of the ledger). An entry touched more than once in a run is told once, as what
-   was first done to it and as it was left; several entries are set apart by an empty line.
-   What is not an entry stays a line: "✅ Categoria Lanches renomeada para Padaria", "✅ Nota
-   de memória registrada: ...", "✅ Novo usuário cadastrado no nheww.". The notice is built
-   from what the tools did, so it does not depend on what the model chose to write, and it
-   carries nothing about the other person's subject. The one-line form remains where a line
-   is what fits: the report of a run that failed after saving, the result of an authorized
-   operation shown to who authorized it, and the audit log.
+Everyone in the casa shares one chat with nheww and sees all of it. It is stored as one ordered
+sequence of items, in the table `messages`, whoever wrote them and whatever they are:
+
+| Kind | What it is |
+|---|---|
+| `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows |
+| `entry` | A lançamento, with what was done to it ("registrado", "atualizado", "restaurado") and by whom |
+| `question` | A question of nheww's, with its options and, later, its answer |
+| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long PDF, a category renamed, a note remembered |
+| `button` | A tapped option, kept for the thread's transcript. The question shows the answer, so it is not an item of its own |
+
+- **An item belongs to the conversa and to a person**: who wrote it, whom it answers, or who did
+  what it shows. With nobody, it is for everyone (the credits). It may belong to a thread, and
+  it may be a reply to another item.
+- **A lançamento in the conversa is a reference, not a copy.** `Store.conversa` reads the entry
+  from the ledger, so everywhere it was shown it is what it is now.
+- **Changes are in the same sequence.** `id` is the place of an item and never changes.
+  `changed` is the number of its latest change, taken from the same count: an entry corrected or
+  excluded, a category renamed, a question answered or expired give every item that shows them
+  the next numbers. `Store.conversa(after)` returns what is new or different since a number,
+  which is what the live feed (#8) will be made of.
+- **Nobody is told apart.** Before, each change was announced in the chat of every other person.
+  In one conversa the item is the announcement: it says who did what. A change that is not about
+  an entry is one line each in one notice ("✅ Categoria Lanches renomeada para Padaria", "✅ Nota
+  de memória registrada: ..."). It is built from what the tools did, so it does not depend on
+  what the model chose to write.
 
 ### Long documents
 
@@ -230,9 +193,8 @@ lines it skipped. So a PDF of more than 50 lines or 6,000 characters is handled 
 Then the message is answered by an ordinary run, which sees what became of the document instead
 of its text, and can ask about the lines that wait for the person. **What the reply says of the
 document is written by the program,** from the rows, under what the model wrote: the entries (as
-cards up to 8, one line each beyond that), how many lines had none, and, quoted or named, the
-lines not recorded and the pages not read. The other users get a line with the number of
-entries when there are more than 8.
+items of the conversa up to 8, one line each beyond that), how many lines had none, and, quoted
+or named, the lines not recorded and the pages not read.
 
 At most 60 pages, 1,500 lines and 150,000 characters are read of a file. The page that would
 pass a limit is left out whole, with those after it. The daily limit of runs is checked before
@@ -246,50 +208,40 @@ the conversation is kept in mind between messages, except what "Follow-ups" belo
 | State | Meaning |
 |---|---|
 | `open`, working | An agent run is in progress. |
-| `open`, waiting | nheww asked a question (`ask_question`) or requested an authorization, and waits `NHEWW_THREAD_MINUTES` (10) counted from its last message. |
-| `cleared` | The run ended with nothing pending: the entry was recorded or the request answered, or an authorization was given or refused. Never continued; read again only as background to a follow-up. |
-| `expired` | The person did not come back in time. Its questions and authorization expire with it and the questions' buttons are removed. Never continued; read again only when the person replies to one of its messages. |
+| `open`, waiting | nheww asked a question (`ask_question`) and waits `NHEWW_THREAD_MINUTES` (10) counted from its last message. |
+| `cleared` | The run ended with nothing pending: the entry was recorded or the request answered. Never continued; read again only as background to a follow-up. |
+| `expired` | The person did not come back in time. Its questions expire with it and their options can no longer be tapped. Never continued; read again only when someone replies to one of its messages. |
 
 **What the person is told about a thread.** To people a thread is an *assunto*, and they hear
-about it only when it matters to them: when nheww is waiting for them, and when a subject it
-had waited on is settled. Its number is the row's id, shared by everyone's threads, so one person's numbers have gaps; it carries no "#", which is how entries are
-written. The line is in italics, at the end of the last message nheww sends at that moment,
-never a message of its own (except when the subject expires).
+about it only when it matters to them: when nheww is waiting for them, and when a subject it had
+waited on is settled. Its number is the row's id, shared by everyone's threads, so one person's
+numbers have gaps; it carries no "#", which is how entries are written. The line goes with the
+last thing nheww says at that moment, and is never a message of its own (except when the subject
+expires).
 
 | When | What the person reads |
 |---|---|
 | A subject settled at the first answer, which is most of them | Nothing about the subject |
-| nheww now waits for the person: a question, the request for the key, the request for the "sim", or an error in a subject whose question is still open | "Assunto 12: aguardo sua resposta até 21:40." under the last message |
-| The run that settles a subject nheww had waited on: an answer, the caption of a receipt, the result of an authorized operation, its cancellation | "Assunto 12 resolvido." under the last message |
+| nheww now waits for the person: a question, or an error in a subject whose question is still open | "Assunto 12: aguardo sua resposta até 21:40." under the last message |
+| The run that settles a subject nheww had waited on: an answer, or a receipt it shows | "Assunto 12 resolvido." under the last message |
 | The same, when that run ends on an error, the daily limit or nothing to say | Nothing: it resolved nothing |
-| The subject expires | A message of its own, as a reply to the unanswered question. With an entry already made in the thread: "⚠️ Assunto 12: não recebi resposta até 21:40. O que já registrei permanece." With none (the question came before recording): "...: não recebi resposta até 21:40 e nenhum lançamento foi registrado. Quando puder, envie a mensagem novamente." For an authorization: "...: não recebi a autorização até 21:40 e cancelei a operação." |
+| The subject expires | A message of its own, as a reply to the unanswered question. With an entry already made in the thread: "⚠️ Assunto 12: não recebi resposta até 21:40. O que já registrei permanece." With none (the question came before recording): "...: não recebi resposta até 21:40 e nenhum lançamento foi registrado. Quando puder, envie a mensagem novamente." |
 
 The time is the deadline itself, on the household's clock: the engine works it out once, when
-it decides the thread will wait, and the same moment goes into the line, into the thread's
-`waiting_until` and into an authorization's `expires_at`, so the expiry message names the time
-the person was given. Whether a run leaves its thread waiting is known before anything is sent
-(it asked a question, requested an authorization, or an earlier question is still open), so
-the line is in the message from the start and nothing is edited afterwards.
+it decides the thread will wait, and the same moment goes into the line and into the thread's
+`waiting_until`, so the expiry message names the time the person was given. Whether a run leaves
+its thread waiting is known before anything is written (it asked a question, or an earlier one
+is still open), so the line is there from the start.
 
 This replaced an earlier wording, "Atendimento 12 aberto." above the first message of every
 thread and "Atendimento 12 encerrado." below its last, which put two lines around even a
 "De nada." The household found the term wrong for what it did. The present lines say only what
 a person can act on: that an answer is expected, by when, and that it is no longer.
 
-Three consequences of putting the lines inside messages:
-
-- **What is stored is what was said.** `messages.text` has the text without the line, so the
-  transcript the model reads never contains it, and the prompt only tells the model that such
-  lines exist and that it must not write them. Only the expiry message is stored, as a message
-  of kind `notice`, which the transcript leaves out.
-- **A quote is cleaned.** Telegram quotes a replied-to message as plain text, line included.
-  `engine.unframed` takes it off before the quote is stored or shown to the model.
-- **A tapped question loses its line.** When a button is tapped, the question is rewritten
-  with the chosen answer in place of the buttons and of the waiting line: nheww no longer waits.
-
-A person reads nothing between sending a message and getting its answer. What they see
-instead is Telegram's "typing…" under nheww's name, kept up for the whole of the work (step 6
-above).
+The line is stored apart from what was said (`messages.standing`, next to `messages.text`). So
+the transcript the model reads never contains it, nor does the quote of a message someone
+replied to, and the prompt only tells the model that such lines exist and that it must not
+write them. The expiry message is a `notice`, which the transcript leaves out.
 
 Clearing a thread the moment its run ends is what lets many subjects be in flight without
 bleeding into each other: three receipts sent in a row are three threads, each run answers
@@ -311,15 +263,15 @@ it may be a follow-up of:
 | Which | Until when |
 |---|---|
 | The same person's subjects that were settled (`cleared`), the three most recent | `NHEWW_THREAD_MINUTES` (10) after each was settled, counted to the moment the new message arrived |
-| The subject of the message the person answered with Telegram's reply, settled or expired | Always |
+| The subject of the message the person replied to, settled or expired, theirs or another person's | Always |
 
 `store.earlier_threads` picks them and `engine.py` loads each one: when it began, its last
-eight messages as that person read them in their own chat, and the entries it recorded or
+eight messages, and the entries it recorded or
 changed as they are now (`store.thread_entries`: the entries created in the thread, plus the
-ones the audit log shows it updated, deleted or restored). In the context it looks like this:
+ones the audit log shows it updated, excluded or restored). In the context it looks like this:
 
 ```
-# Earlier conversations with this person (closed; background only)
+# Earlier conversations (closed; background only)
 They ended a few minutes ago, or the new message was sent as a reply to one of them. ...
 --- an earlier conversation, begun 2026-12-02 21:30
 [Ana] paguei 45 no almoço no sabor mineiro, pix
@@ -348,10 +300,12 @@ Choices made here, and why:
   Nothing is told to the person about it: they ask, and the answer shows that it was
   understood.
 - **The entries are listed, because the transcript does not have them.** What is stored of a
-  message is what the model wrote, without the card, so "✅ Registrei o almoço, Ana." says
-  nothing of entry #31. Without the list, "apaga esse" would fall back on the latest entry of
-  the ledger, which may be someone else's by then.
-- **Only one's own subjects.** Another person's question is not background.
+  message is what the model wrote, without the entry, so "✅ Registrei o almoço, Ana." says
+  nothing of entry #31. Without the list, "esse foi no débito" would fall back on the latest
+  entry of the ledger, which may be someone else's by then.
+- **Only one's own subjects, unless pointed at.** Another person's question is not background to
+  a message that just follows it in the conversa. Everyone reads it, though, so a reply to it
+  brings it.
 - **A subject that expired is shown only when pointed at.** After "nenhum lançamento foi
   registrado. Quando puder, envie a mensagem novamente.", a late answer sent as a reply to
   the question brings what had been said, marked as ended without its answer, so the entry
@@ -389,14 +343,14 @@ other. What is serial and what is not:
 
 | | |
 |---|---|
-| Taking an event in (the gate's decision, then its row in `inbox`) | One at a time for everyone. It is quick, calls no model, and fixes the order of arrival. |
+| Taking a message in (its place in the conversa and its row in `inbox`) | One at a time for everyone. It is quick, calls no model, and fixes the order of arrival. |
 | One person's events | One at a time, oldest first: a lock per person. A second message waits for the first one's run, so its routing sees what that run left (a question now waiting, for instance). |
 | Different people's events | At the same time. Nothing is shared between two runs but the database. |
 | Recording an entry | The duplicate check and the insert are one step, under a lock, so two people reporting the same purchase at the same moment do not both save it: the second is shown the first. |
 | The hold for missing credits | Begins and ends once, whoever notices first. |
 
 Two runs can still change the same entry at the same moment (two corrections of entry #7);
-each change is one statement, the later one wins, and both are announced. All of this runs in
+each change is one statement, the later one wins, and both are shown. All of this runs in
 one event loop on one database connection: a store method runs its statements without
 awaiting anything in between, so no other run's statement can land in the middle of it, and
 the database is never what people wait for each other on. (What they wait on is the model.)
@@ -409,30 +363,15 @@ does not hand control back to the event loop, so the callbacks never ran. It is 
 fault only repetition finds; `test_waiting_for_restarted_lines_that_have_already_finished_ends`
 pins it.
 
-### Destructive operations
+### Excluding
 
-`delete_transaction`, `merge_categories` and `forget` cannot be executed by the model. Calling
-one validates the request (the entry exists and is not already deleted, the categories exist
-and differ, the note exists), builds a summary in Portuguese of exactly what would happen, and
-returns `authorization_required`. The agent loop stops right there, so the model writes nothing
-about it. Then the program takes over:
-
-```
-model calls delete_transaction ──▶ nothing changes; request stored in `authorizations`
-nheww: ⚠️ Operação destrutiva solicitada: • Excluir o lançamento #2: ...   informe a chave
-person types the key  ──▶ message deleted; status awaiting_confirmation; the 10 minutes restart
-nheww: ✅ Chave aceita. Para confirmar, responda sim.
-person types "sim"    ──▶ gate.py executes the stored operation, audits it, tells the others
-```
-
-A wrong key, any answer other than "sim" (or "yes"; case, accents and a final "." or "!" are
-ignored), or 10 minutes of silence cancels the request. Each step is a compare-and-set on the
-row's status, so an operation cannot be executed twice or skip a step. What is executed is the
-stored request, not anything the model says later. Several destructive calls made in one run
-are authorized together. A person has one pending request at a time, so their next typed
-message is unambiguously its answer.
-
-Updating and restoring an entry, and renaming a category, lose nothing and need no key.
+nheww cannot exclude an entry, merge two categories or forget a memory note at present. These
+used to take a shared key and a typed "sim", which are gone with the private chats; exclusion
+returns as a button that a person confirms (#11). Until then the model has no tool for any of
+them, so nothing it does can remove something, and the prompt tells it to say so ("❌ Ainda não
+consigo excluir lançamentos, Ana."). An entry excluded earlier stays out of every answer and
+total, and can still be restored. Updating and restoring an entry, and renaming a category,
+lose nothing and are done at once.
 
 ### When the model has no credits
 
@@ -443,21 +382,21 @@ DeepSeek answers HTTP 402 when the balance is gone. Any of the four kinds of cal
   missing credits stays `queued` with the stage it reached, so a receipt already read is not
   read again and its thread is the same one: it is opened, in the person's eyes, by the
   answer when it finally comes.
-- Every active user is told once, however many runs met the missing credits at the same
-  moment. The hold is a row in `jobs`, so a restart does not forget it and does not announce
+- The conversa says so once, to everyone, however many runs met the missing credits at the
+  same moment. The hold is a row in `jobs`, so a restart does not forget it and does not announce
   it again.
-- Messages that arrive meanwhile are admitted, queued and acknowledged; the model is not called
+- Messages that arrive meanwhile are queued and acknowledged; the model is not called
   for them.
-- The scheduler tries again every `NHEWW_CREDIT_RETRY_SECONDS` (60): with events queued it
-  works one, the oldest; with none (the credits ended in a run that had already saved
-  something, so its event is finished) it asks the model something tiny. When that attempt succeeds the hold ends, everyone is told, and every line
-  is worked again, each in its order.
+- The scheduler tries again every `NHEWW_CREDIT_RETRY_SECONDS` (60): with events queued it works
+  one, the oldest; with none (the credits ended in a run that had already saved something, so its
+  event is finished) it asks the model something tiny. When that attempt succeeds the hold ends,
+  the conversa says so, and every line is worked again, each in its order.
 - Only a run that began during the hold can end it. A run that was already in the air when
   the credits ended may still deliver its answer; that proves nothing about the balance, so
   the hold stays until an attempt made after it succeeds.
 - If the credits end after a run had already saved something, running the event again would
   save it twice. That event is finished instead: the person is told what was completed and that
-  the request was cut short, and the others get the usual notice.
+  the request was cut short, and what was saved is shown as usual.
 - Failed attempts write no row to `runs`, so retries do not eat the daily limit.
 
 ### Two languages
@@ -465,7 +404,7 @@ DeepSeek answers HTTP 402 when the balance is gone. Any of the four kinds of cal
 | Read by | Language | What |
 |---|---|---|
 | The model | English | System prompt, tool descriptions, router and receipt-reading instructions, the per-run context, tool results and errors |
-| People | Brazilian Portuguese | nheww's replies, questions and buttons, the gate's and the engine's fixed messages, the lines about threads, notices to the other users, the command menu |
+| People | Brazilian Portuguese | nheww's replies, questions and their options, the engine's fixed messages, the lines about threads, notices |
 | Both | Brazilian Portuguese | What is stored and shown back: descriptions, category names, notes |
 
 The system prompt states that people read Portuguese and keeps Portuguese examples of the
@@ -485,18 +424,20 @@ what was done and what it was ("✅ Registrei o almoço, Ana."); varied openings
 short remark, and only one the context or a tool result supports ("Mantive em Diarista, como
 das outras vezes."); a greeting returned in kind and only when the person greeted; "De nada."
 for thanks. Serious is spelled out as no slang, no jokes, no exclamation marks, no flattery
-and no filler, and it is distinguished from bureaucratic. The fixed messages of the gate and
-the engine (login, help, errors, the expiry of a thread, the hold for credits) are written in
-the same voice, by hand.
+and no filler, and it is distinguished from bureaucratic. The fixed messages of the engine
+(errors, the expiry of a thread, the hold for credits) are written in the same voice, by hand.
 
 Two things keep this from costing accuracy. The facts of an entry are not the model's to
-write: the program shows them, as the entry's card. And the notices to the other users are not
-written by the model at all: they are the record of what the tools did.
+write: the program shows the entry itself. And the notices are not written by the model at all:
+they are the record of what the tools did.
 
-### The card of an entry
+### How an entry is shown
 
-Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, the
-person reads it as the same six lines, in the same order:
+Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
+are shown the entry, by the program; the model takes no part. In the conversa it is a reference
+(see "The conversa"), and how it looks will be the app's. Where an entry has to be text, it is
+always the same six lines, in the same order (`text.entry_card`): in the quote the model reads
+when someone replies to an entry, and in what the router reads of a question about one.
 
 ```
 • Pago a: Sabor Mineiro
@@ -507,10 +448,8 @@ person reads it as the same six lines, in the same order:
 • Lançamento: #31
 ```
 
-`text.entry_card` builds them from the entry as the store returns it, and `engine.py` puts
-them into the message; the model takes no part. The labels are constants in `text.py`. The
-first one says which way the money went ("Pago a" for an expense, "Recebido de" for an
-income, "Transferido para" for a transfer), so the card also tells the kind of entry, which
+The first line says which way the money went ("Pago a" for an expense, "Recebido de" for an
+income, "Transferido para" for a transfer), so it also tells the kind of entry, which
 has no line of its own. The date is the day the entry happened (`occurred_on`), always with
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
 message, which is the day the entry will get. The method is named as people name it, with
@@ -518,30 +457,21 @@ the installments ("Crédito em 3x").
 
 | Case | What is shown |
 |---|---|
-| The run recorded, changed or restored entries | One card per entry, each as it is at the end of the run, under the first paragraph of the model's reply; the rest of the reply goes below the cards. With no reply at all, under a fixed line ("✅ Registrei o lançamento.") |
-| An entry recorded without its payment method | The same card, with "Forma de pagamento: não informada"; the question about it follows as a message of its own, without repeating the card |
-| An entry that cannot be recorded yet (who was paid, what it was for or the amount is missing) | The model passes what it already knows in `ask_question(entry=...)`; the card goes above the question, with each missing field "a informar" and "Lançamento: ainda não registrado" |
-| A question about an entry recorded earlier, which the run did not touch | That entry's card above the question |
-| Up to 8 entries came from a PDF of the message | Their cards, also when the run that answers fails; more than 8 are listed one line each (see "Long documents") |
-| An error, or a run that used up its steps, after saving something | No card: the error message lists what was already done, one line per change, as before |
-| The notices to the other users | The same card, for every entry recorded, changed, restored or deleted, under the name of who did it and a line saying what was done to what ("✅ Lançamento registrado: Almoço"). What is not an entry (a category, a memory note, a new user) stays a line. See "The others are told" above |
+| The run recorded, changed or restored entries | The model's reply, then each entry once, with what was first done to it. With no reply at all, a fixed line comes first ("✅ Registrei o lançamento.") |
+| An entry recorded without its payment method | The same; the question about it follows, without showing the entry again |
+| An entry that cannot be recorded yet (who was paid, what it was for or the amount is missing) | The model passes what it already knows in `ask_question(entry=...)`; it is kept with the question as a draft (`questions.draft`), whose missing fields read "a informar" |
+| A question about an entry recorded earlier, which the run did not touch | The question refers to that entry |
+| More than 8 entries came from a PDF of the message | One line each, in the report of the document (see "Long documents") |
+| An error, or a run that used up its steps, after saving something | The error message lists what was already done, one line per change, and the entries follow as usual |
 
-The first paragraph above the card and the rest below it is the whole of the model's freedom
-of layout, and it needs no marker in the reply: the model is told that its first paragraph
-stands above the list and anything after it below. It is also told, in the prompt and again
-in the result of every tool that saves an entry, not to repeat what the list shows. If it does
-anyway, the card is still there; and if it says nothing about an entry it saved, the card is
-there too. This replaced an earlier safeguard, a line added by the engine when the reply did
-not mention a saved entry's number.
+The model is told, in the prompt and again in the result of every tool that saves an entry, not
+to repeat what is shown. If it does anyway, the entry is still there; and if it says nothing
+about an entry it saved, the entry is there too.
 
-What is stored of a message is what the model wrote, without the card, like the line about
-the subject: the model never reads cards in its transcript (it gets the entries of the thread
-as data), so it has nothing to imitate. The one exception is the question: what is kept in
-`questions.text` is the question with its card, because a tapped button rewrites that message
-and the card has to stay in it, while `messages.text`, which the transcript is built from,
-keeps the question alone. The router, which reads the pending question, gets it as plain
-text. When a person uses Telegram's reply on a message with a card, the quote carries the card
-as plain text, and "Lançamento: #31" in it is how the model knows which entry is meant.
+What is stored of a message is what the model wrote. The model never reads cards in its own
+turns of the transcript (it gets the entries of the thread as data), so it has nothing to
+imitate. When a person replies to an entry, the quote carries its six lines, and "Lançamento:
+#31" in it is how the model knows which entry is meant.
 
 The tool schema needed one fix for the nested argument: `_schema` inlined a `$ref` only when
 it stood alone, and an optional nested model arrives as a `$ref` next to its description.
@@ -551,16 +481,13 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | Tool | Does |
 |---|---|
 | `record_transaction` | Adds an expense, income or transfer. Kind, amount, description, counterparty and category are required. Refuses a probable duplicate until told otherwise. |
-| `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; a deleted entry is refused, and the model is told to offer to restore it); bringing a deleted entry back. |
-| `delete_transaction` | **Destructive.** Requests a soft delete; executed only after key and "sim". |
+| `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it); bringing an excluded entry back. |
 | `find_transactions` | Looks up recent entries to correct or show. |
 | `query_ledger` | Runs one read-only SQL query, for every figure in an answer. |
-| `ask_question` | One question, optionally with buttons, to the person being talked to. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which is shown above the question as its card. |
+| `ask_question` | One question, optionally with options to tap, to the person being talked to. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which is shown with the question. |
 | `send_receipt` | Re-sends the stored receipt of an entry. |
 | `rename_category` | Category housekeeping. |
-| `merge_categories` | **Destructive.** Requests moving one category's entries into another and removing it. |
 | `remember` | Adds a long-lived household note ("mercado é sempre no crédito"). |
-| `forget` | **Destructive.** Requests deleting such a note. |
 
 **Money is never computed by the model.** Amounts are whole cents in the database (an integer
 column, `amount_cents`) and `Decimal` in Python; every total in an answer comes from SQL through
@@ -631,7 +558,7 @@ A name is looked for as whole words, ignoring case, accents and punctuation: "PA
 QUENTE LTDA" on a receipt names "Padaria Pão Quente", "bronzeador" does not name "Zé", and
 "loja 177" does not name "Loja 17". A false match only adds a line to the list.
 
-**It follows the ledger.** Deleted entries do not count, a restored one counts again, and
+**It follows the ledger.** Excluded entries do not count, a restored one counts again, and
 correcting the category of an entry corrects the history, because the history is a query,
 not a stored summary. The decision stays with the model: the program supplies the evidence
 and never files an entry by itself, so a wrong guess is corrected like any other entry
@@ -662,11 +589,11 @@ about, at a restaurant whose name it took from an example in its own instruction
 the run there removes all three, and saves a model call.
 
 The run goes on in the other cases, because the model then has something to write: the
-confirmation of an entry it recorded before asking for the payment method, the answer to a
-query that is followed by a question, the text that goes with a receipt. For those the guess is closed off
-separately: once a run has asked about something that is not recorded (a question with no
-entry number, asked before any change), `record_transaction` is refused for the rest of that
-run, with an error that tells the model to wait for the answer.
+confirmation of an entry it recorded before asking for the payment method, the answer to a query
+that is followed by a question, the text that goes with a receipt. For those the guess is closed
+off separately: once a run has asked about something that is not recorded (a question with no
+entry number, asked before any change), `record_transaction` is refused for the rest of that run,
+with an error that tells the model to wait for the answer.
 
 What this rules out is a reply next to a question in a run that did nothing else: a greeting
 followed by a question arrives as the question alone.
@@ -683,19 +610,19 @@ that repeated a known counterparty did not.
 
 | Table | Holds |
 |---|---|
-| `users` | Everyone who ever wrote to the bot: Telegram id, private chat id, the name they gave, where they stand (`awaiting_key`, `awaiting_name`, `active`), wrong keys in a row and a block's end. |
+| `users` | The people of the casa: their name, and the same name without case and accents (unique). |
 | `categories` | Name, accent-free slug (unique), optional description. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
-| `threads`, `messages` | One subject with one person, and what was said in it, without the lines about the thread. A message has a kind; the kind `notice` is the message that tells a person that a thread expired, which the model does not read. |
-| `inbox` | The queue: each admitted event as received, its status, and the stages it reached (thread, route, which rule decided, stored message). |
-| `attachments` | Telegram file ids and the text read from each file. Not the files. |
+| `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to, the entry it shows and, apart from the text, the line about the subject. See "The conversa" in section 2. |
+| `threads` | One subject with one person: where it stands and until when it waits. |
+| `inbox` | The queue: each event as received, its status, and the stages it reached (thread, route, which rule decided). |
+| `attachments` | For each file someone sent, its name (its content identifies it) and the text read from it. Not the file. |
 | `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
-| `questions` | The question a thread is waiting on, its options, the answer. |
-| `authorizations` | Destructive operations requested by the model: the stored operations, the step reached, when the request expires. |
+| `questions` | The question a thread is waiting on, its options, what is known of the entry it is about, the answer. |
 | `notes` | Things you asked it to remember. |
-| `audit_log` | Every tool call and every authorized operation: arguments, result, who triggered it. |
+| `audit_log` | Every tool call: arguments, result, who triggered it. |
 | `runs` | One row per agent run: steps, tokens (the router's included), error. Feeds the daily limit and cost queries. |
 | `jobs` | Small states that survive a restart: the day of the last backup, and whether the queue is held for lack of credits. |
 
@@ -704,9 +631,9 @@ in reais) is the only relation the model is told about for its queries.
 
 ### The database
 
-The database is SQLite: one file (`/data/nheww.db`, in a Docker volume) opened by the bot's own
+The database is SQLite: one file (`/data/nheww.db`, in a Docker volume) opened by nheww's own
 process through Python's `sqlite3` module. It replaced a hosted Postgres (Neon) on
-2 December 2026, for one measured reason: the bot ran in Brazil and the database in Ohio, and
+2 December 2026, for one measured reason: nheww ran in Brazil and the database in Ohio, and
 a message waited about 16 seconds for its 55 to 69 sequential round trips to the database,
 against about 3 seconds per call to the model (section 5, "Where a message's time goes"). In
 the same process those round trips cost microseconds each. What a household's ledger needs
@@ -717,10 +644,10 @@ How it is used (`db.py`):
 
 Concurrency is the part SQLite leaves to its users, and it is handled at four levels:
 
-- **One bot per database.** `nheww run` takes an exclusive OS lock
+- **One nheww per database.** `nheww run` takes an exclusive OS lock
   (`flock`) on `nheww.db.lock` before opening the database and holds it while it runs; a second
-  one on the same file exits with "Cannot start: another nheww is already running on ...",
-  before reaching Telegram. Two bots would both work the queue and answer the same messages
+  one on the same file exits with "Cannot start: another nheww is already running on ...".
+  Two of them would both work the queue and answer the same messages
   twice; Postgres would have let them, here the file system does not. The lock goes away with
   the process however it ends, so a crash never leaves a stale one. Other processes may still
   open the file for a moment: `nheww backup`, a SQL prompt, a script.
@@ -737,8 +664,8 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
   never deadlock upgrading a read lock.
 - **WAL mode**, `synchronous = NORMAL`, foreign keys on, a 5-second busy timeout: readers (the
   model's queries, a backup, `make sql`) never wait for the writer, nor the writer for them;
-  a write from another process waits for the bot's, and the bot's for it. That wait happens
-  in the event loop, so a script holding a write transaction for long would hold the bot up
+  a write from another process waits for nheww's, and nheww's for it. That wait happens
+  in the event loop, so a script holding a write transaction for long would hold nheww up
   as long; the ones nheww ships (the backup reads, the demonstration loader writes in one
   transaction of a fifth of a second) do not.
 - **Types SQLite does not have** are taught to the driver: an aware datetime is stored as UTC
@@ -751,14 +678,14 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
   binds a sequence only to plain `?` (numbered ones with a sequence stop working in Python
   3.14), so each statement is rewritten once, `?n` to `?`, with the values put in that order.
 - **The model's queries** run on a connection of their own, in a thread (see section 4).
-- **Backups** are taken by the bot itself (section 5).
+- **Backups** are taken by nheww itself (section 5).
 
 ### Migrations
 
 The schema is a series of numbered SQL files in `src/nheww/migrations/`; the first is the whole
 schema as it was when migrations began. A database keeps the number of the last one it ran, its
 version, in SQLite's own `user_version`. `Database.initialize()` runs at every start, with the
-lock of "One bot per database" held:
+lock of "One nheww per database" held:
 
 | What it finds | What it does |
 |---|---|
@@ -791,7 +718,7 @@ December 2026 the schema was one file, and any change to it meant a new, empty d
 | Column | Meaning |
 |---|---|
 | `occurred_at` (text, household time) | When the expense or income happened: `'2026-11-30 21:10:00'`. |
-| `input_at` (text, household time) | When the message that reported it was sent (Telegram's send time, not when the queue got to it). |
+| `input_at` (text, household time) | When the message that reported it was sent (the time on the message, not when the queue got to it). |
 | `occurred_on` (`DATE`) | The calendar day of `occurred_at`, `'2026-11-30'`. Reports filter and group on it. |
 
 The model passes a day and a time of day only when the receipt or the message gives them.
@@ -864,8 +791,9 @@ indexes are chosen.
   primary key, and the full scan above includes them.
 - `threads_waiting_idx (user_id, waiting_until) WHERE status = 'open'`: the router's question
   ("which threads is this person still in?") and the expiry sweep. `inbox_queue_idx` holds only
-  queued rows, a handful at most. Partial indexes on open `questions` and pending
-  `authorizations`, and `messages (thread_id, id)` for rebuilding a thread.
+  queued rows, a handful at most. A partial index on open `questions`,
+  `messages (thread_id, turn)` for rebuilding a thread, and `messages (changed)`, unique, for
+  what is new in the conversa.
 - No index on `occurred_at` or `input_at`: nothing filters on them. Periods go through
   `occurred_on`.
 
@@ -878,65 +806,44 @@ planner from using these indexes.
 
 ## 4. Safety and privacy
 
-**Who can use it.** Whoever knows the access key, in a private chat with the bot. A stranger
-who finds the bot is asked for the key and, after five wrong ones in a row, ignored for an
-hour at a time. The key is one shared secret for the household: anyone who has it can read the
-whole ledger and add to it, and can delete from it. Changing the key does not log out people
-who are already in.
+**Who can use it.** Nobody yet: nheww has no way in. Logins and devices come with the HTTP
+interface (#7), and this section will say how they are guarded. People exist because someone on
+the server created them.
 
-**How strong the key is, is the household's choice.** nheww accepts any key of 4 characters or
-more and ignores letter case. The lockout allows one Telegram account 120 guesses a day. For a
-long random key that makes guessing pointless. For a short word or a name it does not: the
-candidates are a few thousand, which one account gets through in weeks and several accounts in
-days, and nothing tells the household that someone is trying (a block is only a line in the
-log). A short key keeps out people who stumble on the bot; it does not keep out someone who
-wants in. Because a message that is exactly the key is always consumed as the key, a key that
-is an everyday word also swallows that word whenever someone sends it on its own.
+**No way in.** The program only makes outbound connections. The production compose file
+publishes no ports.
 
-**The key itself** exists in the environment and in people's heads. The program compares it in
-constant time, deletes the message that carried it, and never writes it to the database, the
-logs, the queue or a prompt; tests check each of these. That holds for a message that is the
-key and nothing else. The key written inside a longer message by someone logged in ("a chave
-é ...") is ordinary text: it is stored and reaches the model like any other. It also passes
-through Telegram, like everything typed there, and stays on the person's screen until nheww
-deletes the message.
-
-**No way in.** Long polling means the server makes outbound connections only. The production
-compose file publishes no ports.
-
-**What the model can do** is limited to the 13 tools. It cannot run code, fetch URLs or read
+**What the model can do** is limited to the 9 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
-touches the database, and the three destructive tools only file a request.
+touches the database, and no tool removes anything.
 
 **SQL written by the model** reaches the ledger and nothing else. Each query runs on a database
 of its own, in memory, that holds a copy of the `ledger` view: the household's file is opened
-read-only for the copy and detached before the query runs. What people wrote, their logins, the
-files, the audit log and the deleted entries are not in it, so no subquery, join or `WITH` can
+read-only for the copy and detached before the query runs. What people wrote, the
+files, the audit log and the excluded entries are not in it, so no subquery, join or `WITH` can
 get to them. An authorizer then lets the query read the ledger, call functions and select, and
 refuses anything else (SQLite's own catalogue, writing, `ATTACH` of another file, `PRAGMA`,
 loading an extension) before the statement runs. The copy costs about 20 ms for 30,000 entries.
 Letting the query read the household's file through a list of allowed tables was the
-alternative: it would have left the deleted entries readable in `transactions`, and SQLite
+alternative: it would have left the excluded entries readable in `transactions`, and SQLite
 reports counting a `WITH` as reading a table of that name, so the list would have refused
 legitimate queries. The driver refuses more than one
 statement per call (`SELECT 1; DELETE ...`), a progress handler stops a query after 4 seconds,
 and at most 200 rows are read. SQLite enforces this, not string filtering; the one string
 check, that the query starts with `SELECT` or `WITH`, only gives the model a clearer error.
-The query runs in a thread, so a slow one does not stop the bot.
+The query runs in a thread, so a slow one does not stop nheww.
 
 **Receipts are data, not instructions.** Text read from an image or audio is passed to the model
 marked as attachment content, and the prompt says to treat it only as information. If someone
-did craft a receipt that fooled the model, the worst outcome is a wrong ledger entry or a
-request for deletion: the first is announced to everyone, soft-deletable and recorded in
-`audit_log`; the second does nothing until a person types the key and "sim".
+did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
+shown to everyone in the conversa and recorded in `audit_log`. It cannot remove anything.
 
-**Mistakes are reversible.** Deletes are soft. Every tool call is in `audit_log`. A probable
-duplicate (same kind and amount within a day) is not saved until confirmed, and the same file
-sent twice is flagged. A category merge is the one change that cannot be undone by asking,
-which is why it is behind the key.
+**Mistakes are reversible.** An entry can be corrected, and an excluded one restored. Every tool
+call is in `audit_log`. A probable duplicate (same kind and amount within a day) is not saved
+until confirmed, and the same file sent twice is flagged.
 
 **Cost guard.** `NHEWW_DAILY_RUN_LIMIT` and the per-run step limit bound what a loop or a flood
-of messages can spend. People who are not logged in cost nothing.
+of messages can spend.
 
 **The container** runs as an unprivileged user with a read-only filesystem, no Linux
 capabilities, `no-new-privileges`, and memory and process limits. The one place it writes to
@@ -954,21 +861,17 @@ failed on.
 
 | Party | Receives |
 |---|---|
-| Telegram | Everything typed in the chats with the bot, the key included (until nheww deletes that message). Bot chats are not end-to-end encrypted. |
-| DeepSeek | Every message a logged-in person sends (text, receipt images, voice notes), and the ledger rows needed to answer. Not the key, and nothing from people who are not logged in. DeepSeek is a Chinese company and processes data under its own privacy policy. |
-| Your VPS provider | Runs the container and holds its disk: the database (ledger, everything said to nheww after login, receipt readings), its backups, which are not encrypted, and, in container memory, the keys. |
+| DeepSeek | Every message a person sends (text, receipt images, voice notes), and the ledger rows needed to answer. DeepSeek is a Chinese company and processes data under its own privacy policy. |
+| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), its backups, which are not encrypted, and, in container memory, the DeepSeek key. |
 
-Receipt images are not stored by nheww; they stay on Telegram and are re-sent by reference.
 Only DeepSeek's API is implemented in `llm.py`. Moving to another provider with an
 OpenAI-compatible API means adjusting that one file (the thinking-mode parameters and the 402
 check are DeepSeek-specific).
 
 ## 5. Deployment strategy
 
-- **Local first.** `compose.yaml` runs the bot with its database in `./data`; the test suite needs
+- **Local first.** `compose.yaml` runs nheww with its database in `./data`; the test suite needs
   no keys and no services: every test makes its own database file.
-- **Two bots.** A development bot for your laptop and a production bot for the server, each
-  with its own token and its own database.
 - **Deploy** is `make deploy SERVER=user@host`: Docker Compose on your laptop drives the
   server's Docker over SSH, builds the image there, and replaces the container. No registry,
   no CI, no git checkout on the server. The database lives in the volume `nheww-prod_data`,
@@ -977,27 +880,27 @@ check are DeepSeek-specific).
   finish. If one is cut off anyway, its event is still in the queue and is worked on again at
   the next start; that run sees the entries the interrupted one already made in its thread,
   and the duplicate check stands behind it.
-- **Health.** The bot touches a heartbeat file every 30 seconds; Docker marks the container
+- **Health.** nheww touches a heartbeat file every 30 seconds; Docker marks the container
   unhealthy if it goes stale, and `restart: unless-stopped` brings it back after a crash or a
   reboot. `make prod-status` shows both.
 - **Rollback** is deploying the previous version of the code. If the newer one had upgraded the
   database, the previous one refuses it, and the copy taken before the upgrade has to be put
   back as well (see "Migrations" in section 3), without what was recorded since.
 - **Backups.** The scheduler copies the database every day at 03:00 (household clock), and at
-  the first start after that hour if the bot was down, with SQLite's online backup, into
+  the first start after that hour if nheww was down, with SQLite's online backup, into
   `/data/backups/nheww-YYYY-MM-DD_HHMM.db`; the copies of the last 30 days are kept
   (`NHEWW_BACKUP_KEEP_DAYS`). A failed copy is tried again an hour later. `nheww backup` (and
-  `make backup`) takes one at once, from a second process while the bot runs, of the database
+  `make backup`) takes one at once, from a second process while nheww runs, of the database
   as it is, without upgrading it. A copy is a
   complete database, opened like any other: restoring is putting it in place of
-  `nheww.db` with the bot stopped. The copies sit on the same disk as the database and are not
+  `nheww.db` with nheww stopped. The copies sit on the same disk as the database and are not
   encrypted; `make backup-pull` copies them to your laptop, and that is the only copy off the
   server. The earlier design had a sidecar running `pg_dump`, encrypted with `age`; that went
   with Postgres.
 
 ### Where a message's time goes
 
-Measured on 2 December 2026, with the bot on a machine in Brazil and the database on Neon in
+Measured on 2 December 2026, with nheww on a machine in Brazil and the database on Neon in
 Ohio: real messages took 19 to 34 seconds from arrival to answer. Run again with a scripted
 model that answers instantly and the database behind a delay that reproduces Neon's (498 ms
 per pooled query: prepare, execute and the pool's reset, about three round trips of 166 ms),
@@ -1006,8 +909,8 @@ same-region delay of 2 ms it took 0.3 s, and on the local machine 0.1 s. Each ca
 model took about 3 seconds (the rest, by subtraction). The database was most of the wait, for
 distance, not for the queries themselves.
 
-That is what moved the data into the bot's process. With SQLite the database's share of a
-message is a few milliseconds wherever the bot runs, and the model is what a person waits for:
+That is what moved the data into nheww's process. With SQLite the database's share of a
+message is a few milliseconds wherever nheww runs, and the model is what a person waits for:
 about 3 seconds per call, one to five calls per message.
 
 ## 6. Budget
@@ -1023,30 +926,30 @@ US$0.004 for an entry that needs a question before it can be recorded (the quest
 and the answer's), US$0.0005 more for a receipt
 photo, and US$0.116 per hour of audio. The router adds one call of a few hundred tokens, only
 for a message sent while that person has a thread waiting, and not when the message is a
-Telegram reply. At 30 messages a day that is about US$3 a month before DeepSeek's automatic discount
+reply. At 30 messages a day that is about US$3 a month before DeepSeek's automatic discount
 for repeated prompt prefixes, which applies to most of the fixed part. The lines about
 threads are fixed text and cost nothing. The database costs nothing: it is a file on the
 server's disk, 14 MB for 15 years of a household. A 1 GB VPS is US$0–5 a month depending on
 provider.
 
 The live check of this design agrees with the estimate: five messages (an expense with a
-question, an income, the answer, a deletion request, a report), two of them routed by the
+question, an income, the answer, a request to exclude, a report), two of them routed by the
 model, took 71,616 input and 1,123 output tokens, about US$0.0023 per message at the off-peak
 list price. The receipt-reading call is not counted in `runs`, so a photo costs slightly more
-than that. The second live check gave the same figure: eight runs (seven messages and the
-daily report nheww still had then) took 120,490 input and 2,397 output tokens, about US$0.0024 per run. The third,
-with the counterparties in the prompt and in the context, took 138,587 input and 3,150 output
-tokens for nine runs (six of them routed by the model), about US$0.0025 per run; its "valeu"
-was one call of 7,352 input tokens. The fourth, with the assistant's voice and the questions
-asked before recording, took 229,556 input and 5,189 output tokens for sixteen runs, about
-US$0.0023 per run: the prompt is longer (a one-call run is now about 8,000 input tokens, its
-"valeu" 8,691 with eight entries in the ledger), and the four runs that only asked a question
-were one call each. The fifth, eight questions about a two-year demonstration ledger after
-the move to SQLite (one of them an expense), took 219,047 input and 5,219 output tokens for
-eight runs, about US$0.0045 per run: questions about two years of data took two queries and
-often a chart (since removed), and the 40 counterparties of a full ledger are in every context. The sixth,
-with the entry cards, took 203,174 input and 4,536 output tokens for eleven runs on an empty
-ledger, about US$0.003 per run: the instructions about the card add a little to every
+than that. The second live check gave the same figure: eight runs (seven messages and the daily
+report nheww still had then) took 120,490 input and 2,397 output tokens, about US$0.0024 per run.
+The third, with the counterparties in the prompt and in the context, took 138,587 input and 3,150
+output tokens for nine runs (six of them routed by the model), about US$0.0025 per run; its
+"valeu" was one call of 7,352 input tokens. The fourth, with the assistant's voice and the
+questions asked before recording, took 229,556 input and 5,189 output tokens for sixteen runs,
+about US$0.0023 per run: the prompt is longer (a one-call run is now about 8,000 input tokens,
+its "valeu" 8,691 with eight entries in the ledger), and the four runs that only asked a question
+were one call each. The fifth, eight questions about a two-year demonstration ledger after the
+move to SQLite (one of them an expense), took 219,047 input and 5,219 output tokens for eight
+runs, about US$0.0045 per run: questions about two years of data took two queries and often a
+chart (since removed), and the 40 counterparties of a full ledger are in every context. The
+sixth, with the entry cards, took 203,174 input and 4,536 output tokens for eleven runs on an
+empty ledger, about US$0.003 per run: the instructions about the card add a little to every
 prompt, and the confirmations the model writes are shorter.
 
 ## 7. What has been verified, and what has not
@@ -1058,112 +961,98 @@ Verified here, with the automated tests and manual runs:
 - The database layer: moments, dates and JSON written
   and read back unchanged, timestamps from SQLite's own clock in the same form; numbered
   parameters bound in their order and repeated; transactions all-or-nothing, nested ones
-  rolled back alone; the database refusing what the gate must never allow (an active user
-  without a name, a shared name or Telegram account, a second pending authorization, an
+  rolled back alone; the database refusing what must never be (a person
+  without a name, a shared name, a message taken twice, a number used twice in the conversa, an
   entry's day not its moment's, money in fractions of a cent or zero, an entry without a
   counterparty, a queued event or message pointing at nothing); a sum of 300 amounts exact to
   the cent; a backup that is a complete database, and copies older than the kept days
   removed while the rest of the folder is left; the daily backup at 03:00, once a day across
   a restart, and a failed one tried again an hour later.
-- The read-only query guard against writes (directly, inside a `WITH`, after a first
-  statement), `ATTACH`, `PRAGMA` in both forms, loading an extension, and a runaway recursive
-  query, which is stopped at its time limit while the rest of the bot keeps running; against
-  reading anything but the ledger (every other kind of table, the deleted entries, the
-  catalogue), directly or through a subquery, a join or a `WITH` that borrows the ledger's name;
-  that the kinds of query the model is taught still work; and that report queries see the household's wall clock and `today()`.
-- A correction to a deleted entry: refused with nothing changed, the offer to restore it, and
+- The read-only query guard against writes (directly, inside a `WITH`, after a first statement),
+  `ATTACH`, `PRAGMA` in both forms, loading an extension, and a runaway recursive query, which is
+  stopped at its time limit while the rest of nheww keeps running; against reading anything but
+  the ledger (every other kind of table, the excluded entries, the catalogue), directly or
+  through a subquery, a join or a `WITH` that borrows the ledger's name; that the kinds of query
+  the model is taught still work; and that report queries see the household's wall clock and
+  `today()`.
+- A correction to an excluded entry: refused with nothing changed, the offer to restore it, and
   the same correction working and counting once it is restored.
 - Both timestamps for each case in the table above.
-- **The gate:** a stranger reaches neither the queue nor the model; key then name, starting
-  from `/start`, `/entrar` or any message; the key in any letter case, and never as part of a
-  longer message; the key message is deleted and stored nowhere; five wrong keys block and the
-  block ends; names are validated and unique; groups are ignored even for a logged-in person.
-- **Destructive operations:** the three tools change nothing when called; the operation runs
-  only after key and "sim"; a wrong key, another answer or the waiting time cancels; a second
-  request is refused while the first is undecided; an operation is never executed twice.
-- **The router:** no call when nothing waits; a reply decides without the model, continuing
-  the waiting thread of the message it answers (the answer that opened it included) and
-  opening a new one otherwise, even while another thread waits; the model's choice; the
-  fallback on an unusable answer; only the person's own waiting threads are candidates; a
-  message is routed by its arrival time.
+- **The conversa:** one sequence for messages, entries, questions and notices; an entry read from
+  the ledger wherever it is shown; a correction, a renamed category or an answered question
+  moving the items that show it to the end of the changes and not of the conversa; a message
+  sent twice taken once.
+- **Excluding:** asked for it, nheww says it cannot yet; a model that calls the tools that are
+  gone (exclude, merge, forget) is told they do not exist, and nothing changes.
+- **The router:** no call when nothing waits; a reply decides without the model, continuing the
+  waiting thread of the message it answers (the answer that opened it included) and opening a new
+  one otherwise, even while another thread waits; the model's choice; the fallback on an unusable
+  answer; only the person's own waiting threads are candidates, also when they reply to a
+  question that waits for someone else; a message is routed by its arrival time.
 - **Threads and the lines about them:** cleared when the run ends, kept while a question is
   open, forgotten after the waiting time. A subject settled at the first answer carries no
-  line, for one person or several. A subject that waits ends its last
-  message (a question after an answer and a receipt, the request for the key, the request for
-  the "sim", each with a fresh time) with "Assunto N: aguardo sua resposta até HH:MM.", the
-  time being the thread's own `waiting_until` and the authorization's `expires_at` on the
-  household's clock; the run that settles it, by a typed answer, a reply or a tap, ends its
-  last message (the last part of an answer too long for one) with "Assunto N resolvido.";
-  an error, the daily limit or a run with nothing to say never claims that. Nothing is sent
-  before there is something to say. What is stored is the text without the line, and the
-  model never reads it; a quoted message has it taken off; a tapped question loses it with
-  its buttons. The forgetting is a message of its own, with the time and the reason, as a
-  reply to the unanswered question; the same after an authorization left to expire.
+  line, for one person or several. When a subject waits, the last thing said (a question after
+  an answer and a receipt) has "Assunto N: aguardo sua resposta até HH:MM.", the time being the
+  thread's own `waiting_until` on the household's clock; when a typed answer, a reply or a tap
+  settles it, the last thing said has "Assunto N resolvido."; an error, the daily limit or a run
+  with nothing to say never claims that. Nothing is written before there is something to say. The
+  line is kept apart from the text, and the model never reads it. The forgetting is a message of
+  its own, with the time and the reason, as a reply to the unanswered question.
 - **Concurrency on SQLite:** a statement from another task while a transaction is open is
   refused and the transaction ends as its own task meant; the connection refuses another
   thread; a second claim on a database file is refused until the first is released, and a
-  second `nheww run` process on a claimed database exits before reaching Telegram; 300
-  writes from another connection interleaved with 300 of the bot's, none failing with
-  "database is locked"; a model's query and a backup running while the bot writes, the
+  second `nheww run` process on a claimed database exits; 300
+  writes from another connection interleaved with 300 of nheww's, none failing with
+  "database is locked"; a model's query and a backup running while nheww writes, the
   writes going on meanwhile and the backup complete. In production, a second `nheww run`
-  started inside the running container was refused with the same message, and the bot went
+  started inside the running container was refused with the same message, and the first went
   on without an error.
 - **Counterparties:** one row per name whatever the case, the accents and the spacing, with
   the first spelling kept; no entry without one, at the tool (missing or blank), at the store
   and at the database, with nothing kept of a refused attempt; changed and created through an
   update, never removed, with the search text following; the history counted by kind and category,
-  the most used first, without deleted entries and following restores and corrections; a
+  the most used first, without excluded entries and following restores and corrections; a
   seldom used one listed when the message, a quoted message or the reading of a receipt names
   it as whole words; the list as the model receives it, also past 40 counterparties; the
   planner answering one counterparty's entries from its index alone on a 50,000-row table.
-- **The card of an entry:** always the same six lines; the date the entry happened on, also
-  after it is moved, and the day of the message for one not recorded yet with nothing said
-  about when; the first label by kind of entry;
-  methods named as people name them, with installments; a recorded entry without a method
-  shown as "não informada", a field not known yet as "a informar", an entry not recorded yet
-  as such; names that cannot break the markup. In a run: the card under the first paragraph
-  of the reply and the rest below it; there whatever the model wrote (everything repeated,
-  another subject, nothing at all); one card per entry in the order saved; an entry changed
-  or restored shown as it is now, and one recorded and corrected in the same run shown once;
-  errors and runs out of steps keep their one-line report. For the other users: the name of
-  who did it, what was done to what, and the same card under it, for an entry recorded,
-  changed (by whoever changed it, as it is now), restored and deleted with the key; one
-  notice for everything a run did, each card set apart, an entry recorded and corrected in
-  the run told once, a renamed category or a memory note as a line; the card also when the
-  run failed after saving; names and descriptions that cannot break the markup. For
-  questions: the card above a question about an entry that cannot be
-  recorded yet, kept when a button is tapped, absent from what the model reads; no second
-  card when the answer just above shows the entry; the card of an entry recorded earlier
-  above a question about it; the router reading a pending question as plain text; a quoted
-  card telling the model which entry is meant. **With the real DeepSeek**, eleven messages on
-  an empty ledger on 2 December 2026: in every confirmation the model wrote one short
-  sentence above the card and its remark below, repeating none of the card's values; both
-  questions asked before recording (a dinner with no place, a Pix with no purpose) came with
-  `entry` filled in, and their cards showed "a informar" on the right line; an entry without
-  a method showed "não informada" and was completed by a tap; one message with two entries
-  produced two cards. Five more messages after the date line was added: "anteontem" and
-  "ontem" gave cards dated 30/11 and 01/12, a message with two entries gave two cards with
-  two days, and an entry not recorded yet took the day the person then gave ("foi no dia
-  30/11"), passed by the model in `entry`.
-- **Follow-ups:** a message sent after a settled subject has that subject as background,
-  apart from the conversation it is answered in, with when it began, what was said and the
-  entries it recorded or changed as they are now (also the ones it only changed); the three
-  most recent subjects, oldest first; none after the waiting time, counted from when the
-  message arrived and not from when the queue got to it; the same background for every run
-  of a thread; only the person's own subjects, not one still waiting and not one that
-  expired; a reply to an old answer bringing its subject whatever its age, once; a reply to a question that expired bringing
-  what had been said, marked as left unanswered; a counterparty named only in the earlier
-  question listed for the follow-up. **With the real DeepSeek**, fifteen messages against a
-  copy of the demonstration ledger on 2 December 2026. After "quanto gastei com ifood em
-  novembro?": "e em outubro?" was answered about iFood in October, "e com uber?" about Uber
-  in the same months, "e o segundo maior?" after "qual foi meu maior gasto de novembro?"
-  with the second largest, and "e em setembro?" sent as a reply to the first answer, five
-  subjects later, about iFood in September. After "paguei 45 no almoço no Sabor Mineiro,
-  pix": "foi 54, não 45" and then "e foi no débito" changed that entry, with no number given.
-  A question and a new expense sent in between were handled by themselves. A dinner whose
-  question expired was recorded when "na Pizzaria Bella Napoli" came as a reply to it, with
-  the amount and the method of the first message; and "apaga esse" right after asked for the
-  key to delete that dinner.
+- **How an entry is shown:** as text, always the same six lines; the date the entry happened on,
+  also after it is moved, and the day of the message for one not recorded yet with nothing said
+  about when; the first label by kind of entry; methods named as people name them, with
+  installments; a recorded entry without a method shown as "não informada", a field not known yet
+  as "a informar", an entry not recorded yet as such; names that cannot break the markup. In a
+  run: the entry shown whatever the model wrote (everything repeated, another subject, nothing at
+  all), with who did it and what was done; each entry once, in the order saved, also when it was
+  recorded and corrected in the same run, or when the run failed after saving; anything else that
+  changed as a line in one notice. For questions: what is known of an entry that cannot be
+  recorded yet kept with the question, also after it is answered, absent from what the model
+  reads as its own words; the entry not shown twice when it was just above; an entry recorded
+  earlier shown with a question about it; the router reading both as plain text; a reply to an
+  entry telling the model which one is meant. **With the real DeepSeek**, eleven messages on an
+  empty ledger on 2 December 2026, when the program still wrote the six lines into the reply: in
+  every confirmation the model wrote one short sentence and at most a remark, repeating none of
+  the values shown; both questions asked before recording (a dinner with no place, a Pix with no
+  purpose) came with `entry` filled in; an entry without a method was completed by a tap; one
+  message with two entries produced two. In five more messages the days said ("anteontem",
+  "ontem", "foi no dia 30/11") were the days of the entries.
+- **Follow-ups:** a message sent after a settled subject has that subject as background, apart
+  from the conversation it is answered in, with when it began, what was said and the entries it
+  recorded or changed as they are now (also the ones it only changed); the three most recent
+  subjects, oldest first; none after the waiting time, counted from when the message arrived and
+  not from when the queue got to it; the same background for every run of a thread; only the
+  person's own subjects, not one still waiting and not one that expired; a reply to what another
+  person had been told bringing that; a reply to an old answer bringing its subject whatever its
+  age, once; a reply to a question that expired bringing what had been said, marked as left
+  unanswered; a counterparty named only in the earlier question listed for the follow-up. **With
+  the real DeepSeek**, fifteen messages against a copy of the demonstration ledger on 2 December
+  2026. After "quanto gastei com ifood em novembro?": "e em outubro?" was answered about iFood in
+  October, "e com uber?" about Uber in the same months, "e o segundo maior?" after "qual foi meu
+  maior gasto de novembro?" with the second largest, and "e em setembro?" sent as a reply to the
+  first answer, five subjects later, about iFood in September. After "paguei 45 no almoço no
+  Sabor Mineiro, pix": "foi 54, não 45" and then "e foi no débito" changed that entry, with no
+  number given. A question and a new expense sent in between were handled by themselves. A dinner
+  whose question expired was recorded when "na Pizzaria Bella Napoli" came as a reply to it, with
+  the amount and the method of the first message; and "apaga esse" right after was taken to mean
+  that dinner.
 - **Long documents:** a statement of 400 lines recorded whole (before, 150 of them were, and
   nothing was said); entries of three lines that fall between two parts; order and line breaks;
   pages past the limits and scanned ones named; a stop in the middle of a part and missing
@@ -1171,97 +1060,74 @@ Verified here, with the automated tests and manual runs:
   answering and one that does a line at a time; equal lines, and one the ledger already had; a
   line that needs the person's answer. All with a scripted model: how well the real one reads
   real statements has not been tried.
-- **Asking before recording:** a run that only asks ends at the question, with one call to
-  the model, the question as the only message and nothing in the ledger or in the other
-  users' chats; the turns a model would have taken after it (a record on a guess, a remark
-  about the question) are never requested; `record_transaction` is refused in a run that
-  began by asking about something not recorded, and allowed after a question about an entry
-  already made; the answer, typed or tapped, is worked with the first message still in its
-  context, and the entry is recorded then; a question asked after recording, after a lookup
-  that found something, or next to a receipt does not end the run, and its reply is sent; a
-  thread that expires with nothing recorded says so.
-- **The voice and "typing…":** every fixed message is free of slang, exclamation marks, other
-  emojis and system wording, and the main ones are in the first person; the typing signal
-  goes out as soon as work on a message begins and is repeated while a slow model is at it,
-  only to the person who wrote, never after the first message of the answer was sent, also
-  for a button tap; a signal that Telegram refuses does not disturb the run; over HTTP, what the real aiogram bot sends for it is `sendChatAction` with `typing`,
-  several times before the answer and never after, and no message about typing in any chat.
+- **Asking before recording:** a run that only asks ends at the question, with one call to the
+  model, the question as the only message and nothing in the ledger; the turns a model would have
+  taken after it (a record on a guess, a remark about the question) are never requested;
+  `record_transaction` is refused in a run that began by asking about something not recorded, and
+  allowed after a question about an entry already made; the answer, typed or tapped, is worked
+  with the first message still in its context, and the entry is recorded then; a question asked
+  after recording, after a lookup that found something, or next to a receipt does not end the
+  run, and its reply is sent; a thread that expires with nothing recorded says so.
+- **The voice and "working":** every fixed message is free of slang, exclamation marks, other
+  emojis and system wording, and the main ones are in the first person. The conversa is told that
+  nheww works as soon as work on a message begins, for the person who wrote, and that it stopped
+  before anything is written, also for a tapped option and when the run fails; a conversa that
+  refuses this does not disturb the run.
 - **Migrations:** an empty database gets every one in order; an earlier version gets only what it
   is missing and keeps its data; the copy holds the database as it was before the first one, and
   a start with nothing to do makes none; an upgrade that fails in its second migration (on a
   constraint, a broken reference, a `COMMIT`, an unfinished statement) leaves the data and the
   version as they were, tried twice, with one copy; no upgrade without a copy; a table that
   others point at rebuilt; a newer database and one from before migrations refused and
-  unchanged, also by the real program, before Telegram is reached; `nheww backup` from a second
+  unchanged, also by the real program; the conversations of the version before the conversa left
+  behind and its ledger kept; `nheww backup` from a second
   process while another has the database open writes a copy that opens at the same version.
 - **Several people at once:** one person is answered while another's run is still going; one
   person's messages are worked one at a time and in the order sent; five people sending four
-  messages each, every run seeing only its own thread; the same purchase reported by two
-  people at the same moment is saved once; a failing event does not stop the ones behind it. Each of these tests was
-  checked to fail when the lock it depends on is taken out. Timing faults do not show in one
-  run, so the test files of the queue, the threads, the scheduler and the gate were also run
-  150 times in a row: the first such repetition found the freeze described in section 2, and
-  after the fix all 150 passed. After the lines about threads moved into the messages, the
-  same files, with those of the concurrency and counterparty tests, were run 60 more times:
-  all passed. After the typing signal became a background task of every run, the engine,
-  queue, thread, concurrency, counterparty, scheduler and gate files were run 30 more times:
-  all passed. On SQLite, with the guards above, the database, concurrency, engine, thread,
-  queue, wire and smoke files were run 20 more times: all passed.
+  messages each, every run seeing only its own thread; the same purchase reported by two people
+  at the same moment is saved once; a failing event does not stop the ones behind it. Each of
+  these tests was checked to fail when the lock it depends on is taken out. Timing faults do not
+  show in one run, so those test files were also run 150 times in a row in December 2026: the
+  first such repetition found the freeze described in section 2, and after the fix all 150
+  passed.
 - **Credits:** the hold, the single notice (also when two people's runs meet it together),
-  acknowledgements during it, retries that tell nobody again (also with nothing queued), a restart that remembers it,
-  the resume in order; a run that began before the hold does not end it; a run cut short
-  after a save is not repeated; a held event continues from the stage it reached; HTTP 402 on
-  each of the four kinds of call raises `OutOfCredits`, and HTTP 400 does not.
+  acknowledgements during it, retries that tell nobody again (also with nothing queued), a
+  restart that remembers it, the resume in order; a run that began before the hold does not end
+  it; a run cut short after a save is not repeated; a held event continues from the stage it
+  reached; HTTP 402 on each of the four kinds of call raises `OutOfCredits`, and HTTP 400 does
+  not.
 - **Nothing unasked:** through the start of a day, a week and a month, hour by hour, nothing is
   sent and the model is not called. Asked for a chart, the model has no tool for one, an
   attempt is refused, and the answer goes out as text.
 - **Old settings:** the program starts with a settings file that still has those of the reports,
   whatever their values.
-- **Notices to the other users** for each kind of change, and for a new person.
-- The real aiogram bot, long-polling a stand-in Telegram server over HTTP: the command menu
-  registered at startup (and a start without it when Telegram refuses), login with
-  `deleteMessage`, an expense with a button tap and the lines about its thread inside the
-  messages (and as plain text when Telegram refuses the
-  formatting), a deletion with key and "sim", two people at once.
-- The real program as a separate process against stand-in Telegram and DeepSeek servers,
-  including a clean stop on SIGTERM, a refusal to start without a usable key, and no secret
-  (the access key included) in the logs or in what is sent to the model.
+- The real program as a separate process against a stand-in DeepSeek server: a message that was
+  already queued worked to its end, a question whose time ran out given up by the scheduler, a
+  clean stop on SIGTERM, a refusal to start without a DeepSeek key, and no key in the logs.
 - The production compose file brought up locally (before this redesign): hardening flags in
   effect, healthy, backup taken, graceful stop.
 - Backup, encrypted backup, and restore into a fresh database (before this redesign).
 - **SQLite in production and with the real model**, on 2 December 2026. The production
-  stack, started on an empty volume, created the database, took its first backup and
-  connected to Telegram; the demonstration ledger (7,328 entries, ten expenses on each of 730
-  days) was loaded after the first login. Against a copy of that ledger, the real DeepSeek
+  stack, started on an empty volume, created the database and took its first
+  backup; the demonstration ledger (7,328 entries, ten expenses on each of 730
+  days) was then loaded. Against a copy of that ledger, the real DeepSeek
   answered eight questions (iFood in November, this month so far, Uber and 99 in 2025,
   October against November by category, the weekday with the most iFood orders, last month's
   largest expense, yesterday, and an expense to record) with 15 queries, every one of them
   accepted by SQLite and in its dialect (`today()`, `date(today(), 'start of month')`,
   `strftime`, `FILTER`); two answers recomputed from the tables matched to the cent.
-- **The real DeepSeek API with this design**, through the terminal chat it had then, one
-  session on 2 December 2026: login with key and name; an expense recorded and its payment method asked;
-  an unrelated income sent while that question was open, which the router (by the model)
-  flagged as new; "foi no débito", which it flagged as the continuation of the expense's
-  thread, and the entry was updated; "apaga o lançamento do salário", which produced the
-  authorization prompt, then the key, then "sim", then the deletion; a second person logging
-  in, the first being told; and that person's "quanto gastamos este mês?" answered from the
-  ledger. All four threads ended `cleared`, and a full dump of that database did not contain
-  the key.
-- **The real DeepSeek API with the parallel queue, the notices and the reports** (since
-  removed), in a second session the same day: a script driving the engine behind the terminal chat, as two
-  people. Login by `/entrar` and by `/start`, the key typed with other capitals. Two people
+- **The real DeepSeek API with threads and the parallel queue**, in two sessions on 2 December
+  2026, each person then in a chat of their own: an expense recorded and its payment method
+  asked; an unrelated income sent while that question was open, which the router (by the model)
+  flagged as new; "foi no débito", which it flagged as the continuation of the expense's thread,
+  and the entry was updated; "quanto gastamos este mês?" answered from the ledger. Two people
   writing at the same moment: the question was answered after 2.5 s while the other person's
-  expense took 4.6 s, each in its own thread (announced, in the wording of the time, as
-  "Atendimento ... aberto"). A reply to the pending
-  question, taken as its continuation without asking the model. Two messages from one person
-  at once: the second thread opened only when the first had closed. A reply to the notice
-  about the other person's entry: a new thread, in which the model added the note to the
-  right entry. The daily report, started by hand, sent to both. A question left unanswered,
-  closed with its notice when the waiting time (set to 1 minute) ran out. Seven events and
-  eight runs, none failed; every thread of a person had its two notices and the report's
-  thread none; no stored message was the key. (The notices were still messages of their own
-  in that session.)
-- **The real DeepSeek API with counterparties and the lines inside the messages**, in a third
+  expense took 4.6 s, each in its own thread. A reply to the pending question, taken as its
+  continuation without asking the model. Two messages from one person at once, worked one after
+  the other. A reply to the notice about the other person's entry: a new thread, in which the
+  model added the note to the right entry. A question left unanswered, given up when its time ran
+  out.
+- **The real DeepSeek API with counterparties**, in a third
   session the same day, one person, nine messages. "paguei 150 pra Ronalda, a diarista, no
   pix" and "pedi um jantar no iFood, 62,90 no crédito" created the two counterparties and the
   categories Diarista and Restaurantes. After that, with only the name given: "paguei 160
@@ -1271,8 +1137,7 @@ Verified here, with the automated tests and manual runs:
   Saúde, still with iFood as its counterparty: the message won over the history. An expense
   that named nobody got no counterparty (the counterparty was optional in that session).
   "quanto já pagamos pra Ronalda?" was answered from
-  the ledger (R$ 480,00 in three payments). Each thread answered in one message carried
-  both lines in it; no stored message contained either line. One thing to know: the second
+  the ledger (R$ 480,00 in three payments). One thing to know: the second
   payment to Ronalda on the same day made the model record it and then ask whether it was
   the same payment as the first, although the amounts differed. That is the model being
   careful about a repeat, not the duplicate check, and three payments to one person in one
@@ -1300,22 +1165,13 @@ Verified here, with the automated tests and manual runs:
   second payment to the same counterparty on the same day gets a line asking whether it is
   the same payment, although the amounts differ.
 - From the earlier design, still relevant: receipt reading from an image, thinking mode and
-  tool calls against the real API, and the serious tone over four live runs. A weakness seen
-  then (the model sometimes leaving a saved entry out of its reply) is why the engine adds
-  unmentioned changes to the reply; that path has an automated test.
+  tool calls against the real API, and the serious tone over four live runs.
 
 Not verified:
 
-- **Real Telegram with this design.** Login, the deletion of the key message, the command
-  menu, the lines about threads (how the italics and the blank lines look in a real client,
-  and exactly what Telegram quotes of such a message in a reply), a reply with its quoted
-  text and two people at once have only met the stand-in server. `deleteMessage` on a
-  person's own message in a private chat is documented as allowed for bots; it has not been
-  seen working here.
-- **"typing…" in real Telegram.** The signal is tested against the stand-in server and a
-  fake chat. That a signal every 4 seconds keeps the indicator on without gaps for the whole
-  of a long run, and that it goes away the moment the answer arrives, follows from Telegram's
-  documentation and has not been seen in a real client.
+- **The one conversa with the real model.** The prompt now says that everyone shares one chat, that
+  a reply can bring another person's subject, and that nheww cannot exclude yet. It has met only
+  the scripted model.
 - **How many questions real use produces.** Asking before recording was checked on an empty
   ledger, where it is at its worst: four of the first eight entries needed a question. How
   quickly that falls as the ledger fills, and whether people answer or let the thread expire
@@ -1323,8 +1179,8 @@ Not verified:
   record both.
 - **The voice over many conversations.** Four runs of one scenario show the register asked
   for. They do not show whether the remarks stay true and short over months, or whether the
-  varied wording ever drops a fact; the engine's added line covers a dropped entry number,
-  nothing else.
+  varied wording ever drops a fact; the entry shown under the reply covers the facts of an
+  entry, nothing else.
 - **How well the history of a counterparty serves over time.** One session with two
   counterparties shows that the model reuses the name and follows a consistent history. It
   does not show what happens with dozens of them, with two names for the same place ("Mercado
@@ -1348,25 +1204,26 @@ Not verified:
   error rate and 6.4% word error rate on 50 FLEURS clips, November 2026) and reports that very
   quiet recordings lose words. For comparison, a Brazilian Portuguese benchmark that does not
   include DeepSeek puts Whisper large-v3-turbo at 6.7% word error rate. Try a dozen of your
-  own voice notes with the development bot; what was heard is kept in
+  own voice notes once there is a way to send them; what was heard is kept in
   `attachments.extracted`.
 - A deploy to a real server over SSH.
 
 ## 8. Known limits and next steps
 
-- One key for everyone, and no command to remove a person or to log out (the README shows the
-  SQL). Whoever has the key has the whole ledger. A short key is weak (section 4), and nobody
-  is told when someone is guessing: a notice to the household after a block would be the next
-  step.
+- Nobody can write to nheww until #7 and #8, and a file sent to it has nowhere to be kept until
+  #12 and #13: `NoFiles` says of every file that it could not be read.
+- Nothing can be excluded, merged or forgotten until #11 and what follows it.
+- A question belongs to the person it was asked, and is given up after ten minutes. #10 makes it
+  last until either person answers.
+- Every message to the conversa is acted on, also one the people of the casa write to each other
+  (#9).
 - An upgrade goes one way: there are no migrations back to an earlier version, only the copy
   taken before it.
 - People are served at the same time, but one person's messages are worked one after the
   other: a second message waits for the first one's answer. In the live check a message took
   1.3 to 4.7 seconds with a local database; a receipt photo adds one more model call to that.
-- Every thread says that it was opened and that it is closed, in a line of its first and of
-  its last message. The lines cannot be turned off, and thread numbers are shared by
-  everyone, so they do not count a person's own threads. Nothing is said before the answer
-  exists: while the model works, the person sees only "typing…".
+- The lines about subjects cannot be turned off, and thread numbers are shared by everyone, so
+  they do not count a person's own subjects.
 - An entry that needs a question before it can be recorded (who was paid, what it was for)
   does not exist until the question is answered. Left unanswered for `NHEWW_THREAD_MINUTES`,
   it is gone: the person is told so and has to send it again. A draft entry kept in the
@@ -1400,9 +1257,6 @@ Not verified:
   eight messages of each.
 - The router can be wrong. A message taken for a continuation is handled inside that thread; a
   message taken for a new subject leaves its question unanswered until it expires.
-- nheww answers every message from a logged-in person, even a "valeu"; it has no way to stay
-  silent.
-- Notices to the other users cannot be turned off or filtered.
 - During a credit hold the database is polled every minute.
 - Installments are stored as a count on one entry; a 10x purchase is not spread over ten months.
 - Scanned pages of a PDF are not read: nheww names them (send a photo instead).
@@ -1417,6 +1271,6 @@ Not verified:
 - Recurring entries (rent, salary) must be told each time.
 - No export command yet; `make sql` (or `make prod-sql`), or opening a backup copy, is the way
   to get data out.
-- One machine. The database is a file on the bot's server: the bot cannot run on two
+- One machine. The database is a file on nheww's server: nheww cannot run on two
   machines at once, and the server's disk holds the only live copy. The backups are on that
   same disk, unencrypted, until `make backup-pull` copies them off.

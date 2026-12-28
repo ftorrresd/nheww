@@ -10,8 +10,6 @@ from zoneinfo import ZoneInfo
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-MIN_KEY_LENGTH = 4
-
 # When the daily backup of the database is taken, on the household's clock (NHEWW_TIMEZONE).
 BACKUP_HOUR = 3
 
@@ -34,19 +32,11 @@ class Settings(BaseSettings):
     backup_keep_days: int = Field(30, ge=1, alias="NHEWW_BACKUP_KEEP_DAYS")
 
     # --- secrets ---
-    telegram_bot_token: str = Field("", alias="TELEGRAM_BOT_TOKEN")
     deepseek_api_key: str = Field("", alias="DEEPSEEK_API_KEY")
-    # What a person types to be let in, and again to authorize a destructive operation.
-    # Compared by the program (upper and lower case are the same: phones capitalise the first
-    # letter of a message), never shown to the model, never stored in the database.
-    access_key: str = Field("", alias="NHEWW_ACCESS_KEY")
-
-    # Only for a self-hosted Bot API server or for tests; empty = Telegram's own servers.
-    telegram_api_url: str | None = Field(None, alias="NHEWW_TELEGRAM_API_URL")
 
     # --- conversations ---
-    # How long nheww waits for an answer. A thread it is waiting on, its question and a pending
-    # authorization are all forgotten this many minutes after nheww's last message in it. A
+    # How long nheww waits for an answer. A thread it is waiting on and its question are
+    # forgotten this many minutes after nheww's last message in it. A
     # thread that was settled is shown to the model for as long, as background to the person's
     # next messages, which may follow it up.
     thread_minutes: int = Field(10, ge=1, alias="NHEWW_THREAD_MINUTES")
@@ -88,15 +78,3 @@ class Settings(BaseSettings):
     def backups(self) -> Path:
         """Where the daily copies of the database go."""
         return self.backup_dir or self.database.parent / "backups"
-
-    @property
-    def access_key_problem(self) -> str | None:
-        """Why the access key cannot be used, or None when it can."""
-        key = self.access_key.strip()
-        if not key:
-            return "NHEWW_ACCESS_KEY is not set"
-        if len(key) < MIN_KEY_LENGTH:
-            return f"NHEWW_ACCESS_KEY must have at least {MIN_KEY_LENGTH} characters"
-        if key.startswith("/"):
-            return "NHEWW_ACCESS_KEY cannot start with '/': Telegram would read it as a command"
-        return None

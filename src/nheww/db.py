@@ -2,7 +2,7 @@
 read-only runner for the queries the model writes, and backups.
 
 Concurrency, which SQLite leaves to its users:
-  - One process. A bot (`nheww run`) claims the database file with an OS lock
+  - One process. The program (`nheww run`) claims the database file with an OS lock
     and keeps it while it runs; a second one on the same file refuses to start instead of
     working the same queue twice. Other processes may still read and write it briefly: a
     backup, a SQL prompt, a script.
@@ -205,7 +205,7 @@ class Database:
         except BlockingIOError:
             lock.close()
             raise InUse(
-                f"another nheww is already running on {self.path}. Stop it first: two bots on"
+                f"another nheww is already running on {self.path}. Stop it first: two of them on"
                 " one database would work the same messages twice."
             ) from None
         self._claim = lock
@@ -416,7 +416,7 @@ class Database:
           (the catalogue, writing, ATTACH, PRAGMA) before the statement runs;
         - the driver refuses more than one statement per call;
         - a progress handler stops it after `timeout_ms`; at most `limit` rows are read.
-        It runs in a thread, so a slow query does not stop the bot.
+        It runs in a thread, so a slow query does not stop the program.
 
         Times in the ledger are the household's wall clock already. today() is the household's
         current date; SQLite's own date('now') is UTC and is better avoided.
@@ -461,7 +461,7 @@ class Database:
     # --- backups ---------------------------------------------------------------------------------
 
     async def backup(self, target: Path) -> Path:
-        """Copy the whole database, consistently, to `target`, while the bot keeps working.
+        """Copy the whole database, consistently, to `target`, while the program keeps working.
         The file appears under its name only when it is complete."""
         await asyncio.to_thread(self._backup, Path(target))
         return Path(target)

@@ -34,7 +34,7 @@ async def entry(store, counterparty: str | None, category: str | None = "Restaur
 
 
 def text(message_id: int, body: str, **extra) -> Inbound:
-    return Inbound(chat_id=ANA.telegram_id, sender=ANA, message_id=message_id, text=body, **extra)
+    return Inbound(ANA.id, key=str(message_id), text=body, **extra)
 
 
 def known(context: str) -> list[str]:
@@ -176,7 +176,7 @@ def test_names_are_looked_for_in_what_people_wrote_and_sent_not_in_what_nheww_sa
 def test_the_context_lists_the_known_counterparties_with_what_they_were():
     def context(counterparties: list[dict]) -> str:
         return build_context(
-            now=dt.datetime(2026, 12, 2, 15, 30), currency="BRL", user=User(1, 111, 111, "active", "Ana"), users=[], categories=[],
+            now=dt.datetime(2026, 12, 2, 15, 30), currency="BRL", user=User(1, "Ana"), users=[], categories=[],
             notes=[], transcript=[], transactions=[], counterparties=counterparties,
         )
 
@@ -231,7 +231,7 @@ def test_the_model_is_told_to_ask_before_recording_when_who_or_what_cannot_be_in
 
 @pytest.fixture
 async def toolbox(store, settings, ana):
-    thread = await store.create_thread(ana.id, ana.chat_id)
+    thread = await store.create_thread(ana.id)
     sent = dt.datetime(2026, 12, 2, 15, 30, 12, tzinfo=settings.tz)
     return Toolbox(store, settings, RunState(thread, ana, sent), [ana])
 
@@ -265,34 +265,33 @@ async def test_the_tools_take_a_name_and_give_back_the_one_that_is_kept(toolbox,
     assert "never removed" in schema["update_transaction"]["properties"]["counterparty"]["description"]
 
 
-async def test_who_was_paid_is_asked_before_the_entry_is_recorded(engine, llm, transport, store, ana, bruno):
+async def test_who_was_paid_is_asked_before_the_entry_is_recorded(engine, llm, conversa, store, ana, bruno):
     # The message says what and how much, not where. An entry cannot exist without that, and
     # nothing in the ledger points at one place: nheww asks, and records nothing yet.
     where = {"question": "Onde foi o almoço de R$ 45,00, Ana?", "options": ["Sabor Mineiro", "iFood"]}
     llm.queue(use(("ask_question", where)))
     await engine.handle(text(10, "paguei 45 no almoço, no pix"))
-    question, line = transport.all_to(ANA.telegram_id)
+    question, line = conversa.all_to(ANA)
     assert question == "Onde foi o almoço de R$ 45,00, Ana?" and waiting(1).match(line)
-    assert await store.find_transactions() == [] and transport.to(bruno.chat_id) == []
+    assert await store.find_transactions() == [] and conversa.done == []
     # The run ended at the question: the model was not asked for anything to go with it.
     assert len(llm.requests) == 1 and llm.script == []
 
     # The answer is a tap on a button. The run that gets it still has the first message, so the
-    # person repeats nothing; the entry is recorded then, and only then are the others told.
+    # person repeats nothing; the entry is recorded then, and only then shown.
     lunch = {"kind": "expense", "amount": 45, "description": "Almoço no Sabor Mineiro", "category": "Restaurantes", "method": "pix", "counterparty": "Sabor Mineiro"}
     llm.queue(use(("record_transaction", lunch)), say("✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00 no Pix, em Restaurantes (#1)."))
-    await engine.handle(Inbound(chat_id=ANA.telegram_id, sender=ANA, button=(1, 0)))
+    await engine.handle(Inbound(ANA.id, button=(1, 0)))
     assert "[Ana] paguei 45 no almoço, no pix" in llm.last_context and "Sabor Mineiro" in llm.last_context
     [tx] = await store.find_transactions()
     assert (tx["counterparty"], tx["category"], tx["amount"]) == ("Sabor Mineiro", "Restaurantes", "45.00")
-    assert transport.all_to(ANA.telegram_id)[-2:] == [
+    assert conversa.all_to(ANA)[-2:] == [
         "✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00 no Pix, em Restaurantes (#1).", "Assunto 1 resolvido.",
     ]
-    assert transport.to(bruno.chat_id) == ["<b>Ana</b>\n✅ Lançamento registrado: Almoço no Sabor Mineiro"]
-    assert [c["text"] for c in transport.cards if c["chat"] == bruno.chat_id] == [c["text"] for c in transport.cards if c["chat"] == ANA.telegram_id][-1:]
+    assert conversa.done == [(ana.id, "registrado", 1)]
 
 
-async def test_a_question_asked_before_recording_ends_the_run_so_nothing_is_recorded_on_a_guess(engine, llm, transport, store, db, ana, bruno):
+async def test_a_question_asked_before_recording_ends_the_run_so_nothing_is_recorded_on_a_guess(engine, llm, conversa, store, db, ana, bruno):
     """Seen with the real model: after asking where the lunch was, it went on in the same run
     and recorded the lunch at a place nobody had named. The run now ends at the question."""
     where = {"question": "Onde foi o almoço de R$ 45,00, Ana?"}
@@ -302,13 +301,13 @@ async def test_a_question_asked_before_recording_ends_the_run_so_nothing_is_reco
 
     # One call to the model. What it would have done next was never asked for.
     assert len(llm.requests) == 1 and len(llm.script) == 2
-    assert transport.to(ANA.telegram_id) == [where["question"]]
-    assert await store.find_transactions() == [] and transport.to(bruno.chat_id) == []
+    assert conversa.to(ANA) == [where["question"]]
+    assert await store.find_transactions() == [] and conversa.done == []
     # The thread waits for the answer like any other that asked something.
     assert await db.fetchval("SELECT status FROM threads") == "open"
 
 
-async def test_an_answer_found_in_the_ledger_is_sent_even_when_a_question_follows_it(engine, llm, transport, store, ana):
+async def test_an_answer_found_in_the_ledger_is_sent_even_when_a_question_follows_it(engine, llm, conversa, store, ana):
     # A run that looked something up and found it has something to say: it does not end at the
     # question, and the answer goes out before it.
     await entry(store, "Ronalda", "Diarista")
@@ -319,26 +318,26 @@ async def test_an_answer_found_in_the_ledger_is_sent_even_when_a_question_follow
     )
     await engine.handle(text(10, "quanto já pagamos pra ronalda? quero o detalhe de um mês"))
     assert len(llm.requests) == 3
-    assert transport.to(ANA.telegram_id) == ["Até agora foram R$ 10,00 para a Ronalda, Ana.", "De qual mês você quer o detalhe, Ana?"]
+    assert conversa.to(ANA) == ["Até agora foram R$ 10,00 para a Ronalda, Ana.", "De qual mês você quer o detalhe, Ana?"]
 
 
-async def test_a_question_asked_after_recording_still_gets_its_confirmation(engine, llm, transport, store, ana):
+async def test_a_question_asked_after_recording_still_gets_its_confirmation(engine, llm, conversa, store, ana):
     # Record first, ask after (the payment method): the run goes on, and the model confirms.
     lunch = {"kind": "expense", "amount": 45, "description": "Almoço no Sabor Mineiro", "category": "Restaurantes", "counterparty": "Sabor Mineiro"}
     how = {"question": "Como foi pago o almoço, Ana?", "options": ["Pix", "Crédito"], "transaction_id": 1}
     llm.queue(use(("record_transaction", lunch), ("ask_question", how)), say("✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00, em Restaurantes (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro"))
     assert len(llm.requests) == 2
-    assert transport.to(ANA.telegram_id) == ["✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00, em Restaurantes (#1).", how["question"]]
+    assert conversa.to(ANA) == ["✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00, em Restaurantes (#1).", how["question"]]
 
 
-async def test_what_it_was_for_is_asked_when_neither_the_message_nor_the_history_says(engine, llm, transport, store, ana):
+async def test_what_it_was_for_is_asked_when_neither_the_message_nor_the_history_says(engine, llm, conversa, store, ana):
     # Somebody new, and not a word on what the payment was: the category cannot be inferred.
     what = {"question": "Esse pagamento de R$ 150,00 à Ronalda foi referente a quê, Ana?"}
     llm.queue(use(("ask_question", what)))
     await engine.handle(text(10, "pix de 150 pra Ronalda"))
     assert known(llm.last_context) == ["(none yet)"]
-    assert transport.to(ANA.telegram_id) == [what["question"]] and await store.find_transactions() == []
+    assert conversa.to(ANA) == [what["question"]] and await store.find_transactions() == []
 
     # The answer names what it was, in the person's words: it becomes the category.
     llm.route('{"thread": 1}')
@@ -351,10 +350,10 @@ async def test_what_it_was_for_is_asked_when_neither_the_message_nor_the_history
     llm.queue(use(("record_transaction", diarista | {"amount": 160})), say("✅ Anotei: R$ 160,00 à Ronalda no Pix. Mantive em Diarista, como da outra vez (#2)."))
     await engine.handle(text(12, "pix de 160 pra ronalda"))
     assert known(llm.requests[-2][1]["content"]) == ["- Ronalda | 1 | expense in Diarista (1)"]
-    assert len(await store.find_transactions()) == 2 and transport.sent[-1]["buttons"] is None
+    assert len(await store.find_transactions()) == 2 and conversa.sent[-1]["options"] is None
 
 
-async def test_every_run_is_shown_what_the_known_counterparties_have_been(engine, llm, transport, store, ana):
+async def test_every_run_is_shown_what_the_known_counterparties_have_been(engine, llm, conversa, store, ana):
     ronalda = {"kind": "expense", "amount": 150, "description": "Diária da Ronalda", "category": "Diarista", "method": "pix", "counterparty": "Ronalda"}
     llm.queue(use(("record_transaction", ronalda | {"date": "2026-11-24"})), say("✅ Gasto registrado com sucesso (#1)."))
     await engine.handle(text(10, "paguei 150 pra Ronalda, a diarista, no pix"))
@@ -373,7 +372,7 @@ async def test_every_run_is_shown_what_the_known_counterparties_have_been(engine
     assert '"Diária da Ronalda" · method: pix · category: Diarista · person: Ana · counterparty: Ronalda' in llm.last_context
 
 
-async def test_a_seldom_used_counterparty_is_shown_when_the_message_or_the_receipt_names_it(engine, llm, transport, store, ana):
+async def test_a_seldom_used_counterparty_is_shown_when_the_message_or_the_receipt_names_it(engine, llm, conversa, store, ana, files):
     # More counterparties than are listed, and one below them all: the bakery, used once.
     await entry(store, "Padaria Pão Quente", "Padaria")
     for n in range(40):
@@ -389,8 +388,8 @@ async def test_a_seldom_used_counterparty_is_shown_when_the_message_or_the_recei
     assert known(llm.last_context)[-1] == "- Padaria Pão Quente | 1 | expense in Padaria (1)" and len(known(llm.last_context)) == 41
 
     # A receipt is read before the run: the name on it counts as much as a typed one.
-    transport.files["f1"] = b"\xff\xd8jpeg"
+    files["f1"] = b"\xff\xd8jpeg"
     llm.queue(say("Certo."))
-    await engine.handle(text(12, "", attachments=[Attachment("image", "f1", "u1")]))
+    await engine.handle(text(12, "", attachments=[Attachment("image", "f1")]))
     assert "PAID TO: Padaria Pão Quente" in llm.last_context
     assert known(llm.last_context)[-1] == "- Padaria Pão Quente | 1 | expense in Padaria (1)"

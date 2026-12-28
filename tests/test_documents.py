@@ -31,11 +31,10 @@ def statement(purchases: int, per_page: int = 30) -> list[list[str]]:
     return [lines[i : i + per_page] for i in range(0, purchases, per_page)]
 
 
-def sent(data: bytes, transport, message_id: int = 10, body: str = "") -> Inbound:
-    transport.files[f"file-{message_id}"] = data
+def sent(data: bytes, files, message_id: int = 10, body: str = "") -> Inbound:
+    files[f"file-{message_id}"] = data
     return Inbound(
-        chat_id=ANA.telegram_id, sender=ANA, message_id=message_id, text=body, sent_at=SENT,
-        attachments=[Attachment("pdf", f"file-{message_id}", f"unique-{message_id}")],
+        ANA.id, key=str(message_id), text=body, sent_at=SENT, attachments=[Attachment("pdf", f"file-{message_id}")],
     )
 
 
@@ -71,34 +70,34 @@ async def shops(db) -> list[str]:
     return [r[0] for r in await db.fetch("SELECT counterparty FROM ledger ORDER BY id")]
 
 
-async def test_every_line_of_a_long_statement_is_recorded(engine, llm, transport, db, ana):
+async def test_every_line_of_a_long_statement_is_recorded(engine, llm, conversa, files, db, ana):
     llm.respond = careful
-    await engine.handle(sent(pdf(statement(400)), transport))
+    await engine.handle(sent(pdf(statement(400)), files))
     assert await shops(db) == [f"Loja {n}" for n in range(1, 401)]
 
 
-async def test_the_person_is_shown_every_entry_and_the_others_are_told_how_many(engine, llm, transport, db, ana, bruno):
+async def test_every_entry_of_a_long_statement_is_listed(engine, llm, conversa, files, db, ana, bruno):
     llm.respond = careful
-    await engine.handle(sent(pdf(statement(120)), transport))
-    first, *reply = transport.raw_to(111)
+    await engine.handle(sent(pdf(statement(120)), files))
+    # Once, for everyone: that it is being read, the reply, and what became of the document.
+    first, reply, whole = conversa.texts
     assert first == "Recebi um PDF longo, com 4 páginas e 120 linhas. Vou ler em partes e respondo quando terminar."
-    whole = "\n".join(reply)
-    assert whole.startswith("✅ Registrei a fatura, Ana.\n\nLançamentos registrados do PDF: 120\n• <b>#1</b> 02/11 · Loja 1 · R$ 1,01 · Compras\n")
+    assert reply == "✅ Registrei a fatura, Ana."
+    assert whole.startswith("Lançamentos registrados do PDF: 120\n• <b>#1</b> 02/11 · Loja 1 · R$ 1,01 · Compras\n")
     assert [int(n) for n in re.findall(r"^• <b>#(\d+)</b>", whole, re.MULTILINE)] == list(range(1, 121))
-    assert all(len(message) < 4096 for message in reply) and "⚠️" not in whole
-    assert transport.raw_to(222) == ["<b>Ana</b>\n✅ 120 lançamentos registrados de um PDF"]
+    assert "⚠️" not in whole and conversa.done == []
 
 
-async def test_a_long_document_with_few_entries_shows_them_as_cards(engine, llm, transport, db, ana, bruno):
+async def test_a_long_document_with_few_entries_shows_them_one_by_one(engine, llm, conversa, files, db, ana, bruno):
     llm.respond = careful
     bill = [[f"Detalhe {n} do consumo" for n in range(60)] + [purchase(7)]]
-    await engine.handle(sent(pdf(bill), transport))
+    await engine.handle(sent(pdf(bill), files))
     assert await shops(db) == ["Loja 7"]
-    assert [card["chat"] for card in transport.cards] == [111, 222]
-    assert "60 linhas do PDF sem lançamento (cabeçalhos, totais e saldos)." in transport.texts[1]
+    assert conversa.done == [(ana.id, "registrado", 1)]
+    assert conversa.texts[2] == "60 linhas do PDF sem lançamento (cabeçalhos, totais e saldos)."
 
 
-async def test_an_entry_that_falls_between_two_parts_is_recorded_once(engine, llm, transport, db, ana):
+async def test_an_entry_that_falls_between_two_parts_is_recorded_once(engine, llm, conversa, files, db, ana):
     """Each purchase takes three lines, which no part's size is a multiple of."""
     lines = [text for n in range(1, 71) for text in (f"{n % 28 + 1:02d}/11", f"LOJA {n}", f"{n},50")]
     split = []
@@ -114,16 +113,16 @@ async def test_an_entry_that_falls_between_two_parts_is_recorded_once(engine, ll
         return use(*calls)
 
     llm.respond = reader
-    await engine.handle(sent(pdf([lines[i : i + 40] for i in range(0, 210, 40)]), transport))
+    await engine.handle(sent(pdf([lines[i : i + 40] for i in range(0, 210, 40)]), files))
     assert any(split), "no entry fell between two parts"
     assert await shops(db) == [f"Loja {n}" for n in range(1, 71)]
-    assert "⚠️" not in "".join(transport.texts)
+    assert "⚠️" not in "".join(conversa.texts)
 
 
-async def test_the_order_and_the_line_breaks_of_the_document_are_kept(engine, llm, transport, ana):
+async def test_the_order_and_the_line_breaks_of_the_document_are_kept(engine, llm, conversa, files, ana):
     pages = [["Padaria Pão Quente", "Total (com taxa)", "R$ 89,90"], ["Obrigado"]]
     llm.queue(say("Certo."))
-    await engine.handle(sent(pdf(pages), transport))
+    await engine.handle(sent(pdf(pages), files))
     body = llm.last_context.split("(PDF: extracted text):")[1].split('"""')[1]
     assert [line.strip() for line in body.strip().splitlines()] == [*pages[0], *pages[1]]
 
@@ -135,43 +134,44 @@ async def test_the_order_and_the_line_breaks_of_the_document_are_kept(engine, ll
         return await careful(messages)
 
     llm.respond = keep
-    await engine.handle(sent(pdf(statement(130)), transport, 11))
+    await engine.handle(sent(pdf(statement(130)), files, 11))
     assert seen == [f"{n}| {purchase(n)}" for n in range(1, 131)]
 
 
-async def test_pages_past_the_limit_are_named(engine, llm, transport, db, ana):
+async def test_pages_past_the_limit_are_named(engine, llm, conversa, files, db, ana):
     llm.respond = careful
-    await engine.handle(sent(pdf(statement(64, per_page=1)), transport))
+    await engine.handle(sent(pdf(statement(64, per_page=1)), files))
     assert await shops(db) == [f"Loja {n}" for n in range(1, 61)]
-    assert "⚠️ Não li as páginas 61 a 64 do PDF: leio até 60 páginas ou 1500 linhas por arquivo." in transport.texts[-1]
+    assert "⚠️ Não li as páginas 61 a 64 do PDF: leio até 60 páginas ou 1500 linhas por arquivo." in conversa.texts[-1]
 
 
-async def test_a_page_that_would_pass_the_limit_of_lines_is_left_out_whole_and_named(engine, llm, transport, db, ana):
+async def test_a_page_that_would_pass_the_limit_of_lines_is_left_out_whole_and_named(engine, llm, conversa, files, db, ana):
     llm.respond = careful
-    await engine.handle(sent(pdf(statement(1700, per_page=400)), transport))
+    await engine.handle(sent(pdf(statement(1700, per_page=400)), files))
     assert await db.fetchval("SELECT count(*) FROM ledger") == 1200
-    assert "⚠️ Não li as páginas 4 e 5 do PDF" in transport.texts[-1]
+    assert "⚠️ Não li as páginas 4 e 5 do PDF" in conversa.texts[-1]
 
 
-async def test_scanned_pages_are_named_and_the_others_are_read(engine, llm, transport, db, ana):
+async def test_scanned_pages_are_named_and_the_others_are_read(engine, llm, conversa, files, db, ana):
     # In a short document, answered in one run...
     llm.queue(say("✅ Li o documento."))
-    await engine.handle(sent(pdf([["Conta de luz"], [], ["Total 89,90"]]), transport))
+    await engine.handle(sent(pdf([["Conta de luz"], [], ["Total 89,90"]]), files))
     assert "Conta de luz\n  Total 89,90" in llm.last_context
     assert "Pages with no readable text (scanned or empty): 2." in llm.last_context
-    assert transport.texts == [
-        "✅ Li o documento.\n\n⚠️ A página 2 do PDF não tem texto legível (parece digitalizada ou em branco). "
+    assert conversa.texts == [
+        "✅ Li o documento.",
+        "⚠️ A página 2 do PDF não tem texto legível (parece digitalizada ou em branco). "
         "Se houver algo a registrar, envie uma foto, por favor."
     ]
     # ...and in a long one.
     llm.respond = careful
     pages = statement(90)
-    await engine.handle(sent(pdf([pages[0], [], pages[1], [], [], pages[2]]), transport, 11))
+    await engine.handle(sent(pdf([pages[0], [], pages[1], [], [], pages[2]]), files, 11))
     assert len(await shops(db)) == 90
-    assert "⚠️ As páginas 2, 4 e 5 do PDF não têm texto legível" in transport.texts[-1]
+    assert "⚠️ As páginas 2, 4 e 5 do PDF não têm texto legível" in conversa.texts[-1]
 
 
-async def test_a_stop_in_the_middle_of_a_part_repeats_and_loses_nothing(engine, settings, store, llm, transport, db, ana):
+async def test_a_stop_in_the_middle_of_a_part_repeats_and_loses_nothing(engine, settings, store, llm, conversa, files, db, ana):
     calls = 0
 
     async def stopped(messages):
@@ -186,19 +186,19 @@ async def test_a_stop_in_the_middle_of_a_part_repeats_and_loses_nothing(engine, 
 
     llm.respond = stopped
     try:
-        await engine.handle(sent(pdf(statement(120)), transport))
+        await engine.handle(sent(pdf(statement(120)), files))
     except asyncio.CancelledError:
         pass
     assert await shops(db) == [f"Loja {n}" for n in range(1, 6)]
 
     llm.respond = careful
-    await Engine(settings, store, llm, transport).start()
+    await Engine(settings, store, llm, conversa, files).start()
     assert await shops(db) == [f"Loja {n}" for n in range(1, 121)]
-    assert "Lançamentos registrados do PDF: 120" in transport.texts[1]
-    assert sum("Recebi um PDF longo" in text for text in transport.texts) == 1
+    assert "Lançamentos registrados do PDF: 120" in conversa.texts[2]
+    assert sum("Recebi um PDF longo" in text for text in conversa.texts) == 1
 
 
-async def test_credits_that_end_in_the_middle_hold_the_document_where_it_is(engine, llm, transport, store, db, ana):
+async def test_credits_that_end_in_the_middle_hold_the_document_where_it_is(engine, llm, conversa, files, store, db, ana):
     parts = 0
 
     async def unpaid(messages):
@@ -209,17 +209,17 @@ async def test_credits_that_end_in_the_middle_hold_the_document_where_it_is(engi
         return await careful(messages)
 
     llm.respond = unpaid
-    await engine.handle(sent(pdf(statement(120)), transport))
+    await engine.handle(sent(pdf(statement(120)), files))
     assert await engine.held() and await store.queued_count() == 1
-    assert await shops(db) == [f"Loja {n}" for n in range(1, 51)] and transport.texts[-1] == MSG_NO_CREDITS
+    assert await shops(db) == [f"Loja {n}" for n in range(1, 51)] and conversa.texts[-1] == MSG_NO_CREDITS
 
     llm.respond = careful
     await engine.drain()
     assert await shops(db) == [f"Loja {n}" for n in range(1, 121)]
-    assert MSG_CREDITS_BACK in transport.texts and "Lançamentos registrados do PDF: 120" in "\n".join(transport.texts)
+    assert MSG_CREDITS_BACK in conversa.texts and "Lançamentos registrados do PDF: 120" in "\n".join(conversa.texts)
 
 
-async def test_a_model_that_does_one_line_at_a_time_still_gets_to_the_end(engine, llm, transport, settings, db, ana):
+async def test_a_model_that_does_one_line_at_a_time_still_gets_to_the_end(engine, llm, conversa, files, settings, db, ana):
     settings.max_steps = 2
 
     async def slow(messages):
@@ -230,23 +230,23 @@ async def test_a_model_that_does_one_line_at_a_time_still_gets_to_the_end(engine
         return use(entry(PURCHASE.match([x for x in shown(messages) if "| " in x][done])))
 
     llm.respond = slow
-    await engine.handle(sent(pdf(statement(60)), transport))
+    await engine.handle(sent(pdf(statement(60)), files))
     assert await shops(db) == [f"Loja {n}" for n in range(1, 61)]
 
 
-async def test_lines_the_model_never_deals_with_are_quoted_to_the_person(engine, llm, transport, db, ana):
+async def test_lines_the_model_never_deals_with_are_quoted_to_the_person(engine, llm, conversa, files, db, ana):
     async def forgetful(messages):
         turn = await careful(messages)
         turn.tool_calls = [call for call in turn.tool_calls if '"Loja 33"' not in call.arguments]
         return turn if turn.tool_calls or turn.content else say("ok")
 
     llm.respond = forgetful
-    await engine.handle(sent(pdf(statement(120)), transport))
+    await engine.handle(sent(pdf(statement(120)), files))
     assert await shops(db) == [f"Loja {n}" for n in range(1, 121) if n != 33]
-    assert f"⚠️ Não consegui tratar 1 linha do PDF. Confira, por favor:\n• página 2: {purchase(33)}" in "\n".join(transport.texts)
+    assert f"⚠️ Não consegui tratar 1 linha do PDF. Confira, por favor:\n• página 2: {purchase(33)}" in "\n".join(conversa.texts)
 
 
-async def test_a_model_that_stops_answering_leaves_what_was_done_and_says_the_rest(engine, llm, transport, db, ana):
+async def test_a_model_that_stops_answering_leaves_what_was_done_and_says_the_rest(engine, llm, conversa, files, db, ana):
     parts = 0
 
     async def failing(messages):
@@ -257,20 +257,20 @@ async def test_a_model_that_stops_answering_leaves_what_was_done_and_says_the_re
         return await careful(messages)
 
     llm.respond = failing
-    await engine.handle(sent(pdf(statement(120)), transport))
+    await engine.handle(sent(pdf(statement(120)), files))
     assert len(await shops(db)) == 50 and parts == 4  # twice on the part, and once for the reply
-    told = "\n".join(transport.texts)
+    told = "\n".join(conversa.texts)
     assert "Lançamentos registrados do PDF: 50" in told
     assert "⚠️ Não consegui tratar 70 linhas do PDF." in told and "e mais 50 linhas, nas páginas 3 e 4" in told
-    assert transport.texts[-1] == MSG_ERROR
+    assert conversa.texts[-1] == MSG_ERROR
 
 
-async def test_equal_lines_are_all_recorded_and_what_the_ledger_had_is_not(engine, llm, transport, db, ana):
+async def test_equal_lines_are_all_recorded_and_what_the_ledger_had_is_not(engine, llm, conversa, files, db, ana):
     coffee = "05/11 LOJA 9 9,09"
     # Bought once and told in words, before the statement came with two of them.
     first = entry(PURCHASE.match(coffee))
     llm.queue(use(first), say("✅ Registrei o café."))
-    await engine.handle(Inbound(chat_id=111, sender=ANA, message_id=9, text="café 9,09 no dia 5", sent_at=SENT))
+    await engine.handle(Inbound(ANA.id, key="9", text="café 9,09 no dia 5", sent_at=SENT))
 
     async def checks_duplicates(messages):
         results = [m["content"] for m in messages if m["role"] == "tool"]
@@ -282,13 +282,13 @@ async def test_equal_lines_are_all_recorded_and_what_the_ledger_had_is_not(engin
 
     lines = [coffee, coffee, *(purchase(n) for n in range(40, 100))]
     llm.respond = checks_duplicates
-    await engine.handle(sent(pdf([lines]), transport))
+    await engine.handle(sent(pdf([lines]), files))
     # The first coffee is the one she had told; the second, equal to it, is another.
     assert (await shops(db)).count("Loja 9") == 2 and len(await shops(db)) == 62
-    assert "1 linha do PDF já estava registrada: #1." in "\n".join(transport.texts)
+    assert "1 linha do PDF já estava registrada: #1." in "\n".join(conversa.texts)
 
 
-async def test_a_line_only_the_person_can_explain_is_asked_about_and_recorded_with_the_answer(engine, llm, transport, db, ana):
+async def test_a_line_only_the_person_can_explain_is_asked_about_and_recorded_with_the_answer(engine, llm, conversa, files, db, ana):
     lines = [purchase(n) for n in range(1, 60)] + ["20/11 PIX ENVIADO 150,00"]
 
     async def asks(messages):
@@ -310,29 +310,29 @@ async def test_a_line_only_the_person_can_explain_is_asked_about_and_recorded_wi
         }))
 
     llm.respond = asks
-    await engine.handle(sent(pdf([lines]), transport))
-    told = "\n".join(transport.texts)
+    await engine.handle(sent(pdf([lines]), files))
+    told = "\n".join(conversa.texts)
     assert "⚠️ Não registrei 1 linha do PDF, por falta de informação:\n• página 1: 20/11 PIX ENVIADO 150,00 (para quem foi)" in told
-    assert transport.texts[-1] == "Para quem foi o Pix de R$ 150,00 do dia 20/11?"
-    question = transport.sent[-1]["id"]
-    await engine.handle(Inbound(chat_id=111, sender=ANA, message_id=11, text="foi para a Ronalda", sent_at=SENT, reply_to_message_id=question))
-    assert (await shops(db))[-1] == "Ronalda" and transport.texts[-1] == "✅ Registrei o Pix."
+    assert conversa.texts[-1] == "Para quem foi o Pix de R$ 150,00 do dia 20/11?"
+    question = conversa.sent[-1]["id"]
+    await engine.handle(Inbound(ANA.id, key="11", text="foi para a Ronalda", sent_at=SENT, reply_to=question))
+    assert (await shops(db))[-1] == "Ronalda" and conversa.texts[-1] == "✅ Registrei o Pix."
 
 
-async def test_what_was_written_with_the_document_reaches_every_part_and_the_reply(engine, llm, transport, ana):
+async def test_what_was_written_with_the_document_reaches_every_part_and_the_reply(engine, llm, conversa, files, ana):
     llm.respond = careful
-    await engine.handle(sent(pdf(statement(120)), transport, body="tudo no cartão da Ana. Quanto deu?"))
+    await engine.handle(sent(pdf(statement(120)), files, body="tudo no cartão da Ana. Quanto deu?"))
     first_of_runs = [r[1]["content"] for r in llm.requests if len(r) == 2]
     assert len(first_of_runs) == 4 and all("Quanto deu?" in context for context in first_of_runs)
     # The reply is written with what the document came to, not with its text over again.
     assert "Entries recorded from it: 120, from #1 to #120." in first_of_runs[-1] and purchase(5) not in first_of_runs[-1]
 
 
-async def test_the_daily_limit_does_not_stop_a_document_halfway(engine, llm, transport, settings, db, ana):
+async def test_the_daily_limit_does_not_stop_a_document_halfway(engine, llm, conversa, files, settings, db, ana):
     settings.daily_run_limit = 2
     llm.respond = careful
-    await engine.handle(sent(pdf(statement(120)), transport))
-    assert len(await shops(db)) == 120 and "Lançamentos registrados do PDF: 120" in transport.texts[1]
+    await engine.handle(sent(pdf(statement(120)), files))
+    assert len(await shops(db)) == 120 and "Lançamentos registrados do PDF: 120" in conversa.texts[2]
     # The limit was used up: another one is not begun.
-    await engine.handle(sent(pdf(statement(200)), transport, 11))
-    assert len(await shops(db)) == 120 and "limite diário" in transport.texts[-1]
+    await engine.handle(sent(pdf(statement(200)), files, 11))
+    assert len(await shops(db)) == 120 and "limite diário" in conversa.texts[-1]

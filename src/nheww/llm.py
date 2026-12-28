@@ -1,7 +1,7 @@
 """The model provider: chat with tools, receipt reading (vision) and speech-to-text.
 
 DeepSeek speaks the OpenAI wire format, so the OpenAI SDK is used with DeepSeek's base URL.
-Everything provider-specific lives in this file; the rest of the bot sees the `LLM` protocol.
+Everything provider-specific lives in this file; the rest of the program sees the `LLM` protocol.
 """
 
 from __future__ import annotations
@@ -212,7 +212,7 @@ class DeepSeek:
         return (response.choices[0].message.content or "").strip()
 
     async def transcribe(self, audio: bytes) -> str:
-        """Speech to text for a Telegram voice note (Ogg Opus)."""
+        """Speech to text for a voice note (Ogg Opus)."""
         if (stt := self._stt) is not None:
             result = await _paid(
                 lambda: stt.audio.transcriptions.create(

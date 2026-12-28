@@ -1,12 +1,8 @@
-"""End-to-end flows through the engine, with a scripted model and a recording chat.
-
-Ana (chat 111) and Bruno (chat 222) are already logged in here; the login itself, the access
-key and destructive operations are in test_gate.py, and the queue and its hold in test_queue.py.
-"""
+"""End-to-end flows through the engine, with a scripted model and a conversa that records what
+nheww writes in it. The queue and its hold are in test_queue.py."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -28,11 +24,11 @@ SENT = datetime(2026, 12, 2, 15, 30, tzinfo=ZoneInfo("America/Sao_Paulo"))
 
 def text(message_id: int, body: str, sender=ANA, **extra) -> Inbound:
     extra.setdefault("sent_at", SENT)
-    return Inbound(chat_id=sender.telegram_id, sender=sender, message_id=message_id, text=body, **extra)
+    return Inbound(sender.id, key=str(message_id), text=body, **extra)
 
 
 def tap(question_id: int, option: int, sender=ANA) -> Inbound:
-    return Inbound(chat_id=sender.telegram_id, sender=sender, button=(question_id, option))
+    return Inbound(sender.id, button=(question_id, option))
 
 
 async def lunch_with_a_question(engine, llm) -> None:
@@ -41,7 +37,7 @@ async def lunch_with_a_question(engine, llm) -> None:
     await engine.handle(text(10, "paguei 45 no almoço"))
 
 
-async def test_text_expense_is_recorded_confirmed_and_its_thread_cleared(engine, llm, transport, store, db, ana):
+async def test_text_expense_is_recorded_confirmed_and_its_thread_cleared(engine, llm, conversa, store, db, ana):
     llm.queue(
         use(("record_transaction", LUNCH | {"method": "pix"})),
         say("✅ Gasto registrado com sucesso.\nAlmoço no Sabor Mineiro — **R$ 45,00**, Pix, Restaurantes (#1)"),
@@ -52,14 +48,15 @@ async def test_text_expense_is_recorded_confirmed_and_its_thread_cleared(engine,
     assert (tx["amount"], tx["method"], tx["person"], tx["category"]) == ("45.00", "pix", "Ana", "Restaurantes")
     # The entry says who paid and who reported it.
     assert tuple(await db.fetchrow("SELECT user_id, created_by FROM transactions")) == (ana.id, ana.id)
-    # The reply goes to Ana's own chat, answering her message, with Markdown made Telegram-safe.
-    assert transport.sent == [{
-        "id": 5000, "chat": 111, "reply_to": 10, "buttons": None,
-        "text": "✅ Gasto registrado com sucesso.\nAlmoço no Sabor Mineiro — <b>R$ 45,00</b>, Pix, Restaurantes (#1)",
-    }]
+    # The reply is to Ana and answers her message, with its Markdown made safe to show. Then
+    # comes the entry, as hers.
+    [reply] = conversa.sent
+    assert (reply["person"], reply["answers"], reply["kind"]) == (ana.id, 10, "text")
+    assert reply["text"] == "✅ Gasto registrado com sucesso.\nAlmoço no Sabor Mineiro — <b>R$ 45,00</b>, Pix, Restaurantes (#1)"
+    assert conversa.done == [(ana.id, "registrado", tx["id"])]
     # Settled in that one message: it says nothing about its subject (the lines that do, when
     # nheww waits, have tests of their own in test_threads.py).
-    assert transport.notices == [] and len(transport.raw) == 1
+    assert conversa.notices == [] and [i["kind"] for i in conversa.items] == ["text", "entry"]
     # The model saw the message, who sent it, and the tool result before answering.
     assert "paguei 45 no almoço no Sabor Mineiro, pix" in llm.last_context
     assert "# People of the household (registered users)\n- Ana\n\nYou are talking to: Ana" in llm.last_context
@@ -77,76 +74,59 @@ async def test_text_expense_is_recorded_confirmed_and_its_thread_cleared(engine,
     assert await db.fetchval("SELECT status FROM threads") == "cleared"
 
 
-async def test_the_person_sees_typing_for_as_long_as_their_message_is_worked_on(engine, llm, transport, monkeypatch, ana, bruno):
-    monkeypatch.setattr("nheww.engine.TYPING_EVERY", 0.02)  # Telegram forgets the signal in 5 s
+async def test_nheww_is_seen_working_from_when_a_message_is_taken_up_to_when_it_answers(engine, llm, conversa, ana, bruno):
+    seen = []
     turns = [use(("record_transaction", LUNCH), ASK_METHOD), say("✅ Registrei o almoço no Sabor Mineiro, Ana: R$ 45,00, em Restaurantes (#1).")]
 
-    async def slow_model(_messages):
-        await asyncio.sleep(0.1)
+    async def model(_messages):
+        seen.append(list(conversa.worked))
         return turns.pop(0)
 
-    llm.respond = slow_model
+    llm.respond = model
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro"))
+    # It began before the model was called, went on while the model and its tools were at it,
+    # and ended before anything was written.
+    assert seen == [[(ana.id, True, 0)]] * 2
+    assert conversa.worked == [(ana.id, True, 0), (ana.id, False, 0)]
 
-    # The signal went out as soon as the work began and was repeated while the model and its
-    # tools were at it: more than once per call to the model, and only to whoever wrote.
-    assert len(transport.typed) >= 6 and {chat for chat, _ in transport.typed} == {ana.chat_id}
-    # It stopped before anything was sent: "digitando…" never follows the last message.
-    assert {sent_by_then for _, sent_by_then in transport.typed} == {0}
-    assert len(transport.to(ana.chat_id)) == 2 and len(transport.to(bruno.chat_id)) == 1
-    signals = len(transport.typed)
-    await asyncio.sleep(0.1)
-    assert len(transport.typed) == signals
-
-    # A tap on a button is worked on like a message, and is shown the same way.
+    # A tap is worked on like a message, and is shown the same way.
     turns += [use(("update_transaction", {"transaction_id": 1, "method": "pix"})), say("✅ Atualizei o lançamento #1: foi no Pix.")]
+    written = len(conversa.items)
     await engine.handle(tap(1, 0))
-    assert len(transport.typed) > signals and transport.typed[-1][0] == ana.chat_id
+    assert conversa.worked[2:] == [(ana.id, True, written), (ana.id, False, written)]
+
+    # It ends when the work fails, too.
+    turns.append(RuntimeError("model down"))
+
+    async def broken(_messages):
+        raise turns.pop()
+
+    llm.respond = broken
+    await engine.handle(text(11, "quanto gastamos?"))
+    assert [on for _, on, _ in conversa.worked[4:]] == [True, False]
 
 
-async def test_typing_is_cosmetic_it_never_breaks_a_run(engine, llm, transport, monkeypatch, store, ana):
-    async def refused(_chat_id):
-        raise RuntimeError("Telegram said no")
+async def test_showing_that_nheww_works_never_breaks_a_run(engine, llm, conversa, monkeypatch, store, ana):
+    async def refused(_person, _on):
+        raise RuntimeError("nobody is listening")
 
-    monkeypatch.setattr(transport, "typing", refused)
+    monkeypatch.setattr(conversa, "working", refused)
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Registrei o almoço (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro"))
-    assert transport.to(ana.chat_id) == ["✅ Registrei o almoço (#1)."] and len(await store.find_transactions()) == 1
+    assert conversa.to(ANA) == ["✅ Registrei o almoço (#1)."] and len(await store.find_transactions()) == 1
 
 
-async def test_a_typing_signal_on_its_way_reaches_telegram_before_the_answer(engine, llm, transport, monkeypatch, ana):
-    """The model answers at once and Telegram is slow: the signal sent when the work began is
-    still on its way when the answer is ready. It is neither lost nor allowed to land after
-    the answer (which would show "digitando…" under it): the answer waits for it."""
-    log: list[str] = []
-
-    async def slow_typing(chat_id):
-        log.append("typing sent")
-        await asyncio.sleep(0.2)
-        log.append("typing arrived")
-
-    async def send_text(chat_id, text, **_kwargs):
-        log.append("answer")
-        return 5000 + len(log)
-
-    monkeypatch.setattr(transport, "typing", slow_typing)
-    monkeypatch.setattr(transport, "send_text", send_text)
-    llm.queue(say("De nada, Ana."))
-    await engine.handle(text(10, "valeu"))
-    assert log == ["typing sent", "typing arrived", "answer"]
-
-
-async def test_a_saved_entry_the_reply_does_not_mention_is_shown_anyway(engine, llm, transport, ana):
-    # Nothing is written to the ledger without the person being shown it: the entry's card is
-    # put into the reply by the engine, whatever the model wrote (test_cards.py has the rest).
+async def test_a_saved_entry_the_reply_does_not_mention_is_shown_anyway(engine, llm, conversa, ana):
+    # Nothing is written to the ledger without people being shown it: the engine shows the
+    # entry under the reply, whatever the model wrote (test_cards.py has the rest).
     salary = {"kind": "income", "amount": 3200, "description": "Salário", "category": "Salário", "counterparty": "Empresa X"}
     llm.queue(use(("record_transaction", salary)), say("Aguardo o valor do mercado."))
     await engine.handle(text(10, "recebi 3200 de salário da Empresa X"))
-    assert transport.texts == ["Aguardo o valor do mercado."]
-    assert [c["text"] for c in transport.cards] == [card("Empresa X", "R$ 3.200,00", "Salário", "", 1, label="Recebido de", date="02/12/2026")]
+    assert conversa.texts == ["Aguardo o valor do mercado."]
+    assert [c["text"] for c in conversa.cards] == [card("Empresa X", "R$ 3.200,00", "Salário", "", 1, label="Recebido de", date="02/12/2026")]
 
 
-async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_always_be_corrected(engine, llm, transport, store, db, ana):
+async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_always_be_corrected(engine, llm, conversa, store, db, ana):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Gasto registrado com sucesso (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço"))
 
@@ -169,7 +149,7 @@ async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_alw
     ) in context
     assert (await store.get_transaction(1))["amount"] == "54.00"
     # A reply that names the entry is left exactly as the model wrote it.
-    assert transport.texts[-1] == "✅ Lançamento #1 atualizado."
+    assert conversa.texts[-1] == "✅ Lançamento #1 atualizado."
 
     # Later the conversations are out of memory, and the ledger still says which entry it is.
     await db.execute("UPDATE threads SET closed_at = ?1", ago(minutes=11))
@@ -180,7 +160,7 @@ async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_alw
     assert '#1 · expense · 54.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: pix' in context
 
 
-async def test_question_with_buttons_then_tap_completes_the_transaction(engine, llm, transport, store, db, ana, bruno):
+async def test_question_with_buttons_then_tap_completes_the_transaction(engine, llm, conversa, store, db, ana, bruno):
     llm.queue(
         use(("record_transaction", LUNCH)),
         use(("ask_question", {"question": "Qual foi a forma de pagamento?", "options": ["Pix", "Crédito"], "transaction_id": 1})),
@@ -188,12 +168,11 @@ async def test_question_with_buttons_then_tap_completes_the_transaction(engine, 
     )
     await engine.handle(text(10, "paguei 45 no almoço"))
 
-    answer, question, notice = transport.sent
+    answer, question = conversa.sent
     assert answer["text"] == "✅ Gasto registrado com sucesso (#1)."
-    # The question comes after the answer, in Ana's chat, with the buttons.
-    assert (question["chat"], question["text"]) == (111, "Qual foi a forma de pagamento?")
-    assert question["buttons"] == [("Pix", "q:1:0"), ("Crédito", "q:1:1")]
-    assert notice["chat"] == 222
+    # The question comes after the answer and the entry, to Ana, with the options.
+    assert (question["person"], question["text"]) == (ana.id, "Qual foi a forma de pagamento?")
+    assert question["options"] == ["Pix", "Crédito"] and conversa.items[-1] is question
     assert len(await store.open_questions()) == 1
     # The thread stays open, waiting ten minutes for her.
     waiting = await db.fetchrow("SELECT status, waiting_until FROM threads")
@@ -210,7 +189,8 @@ async def test_question_with_buttons_then_tap_completes_the_transaction(engine, 
 
     assert (await store.get_transaction(1))["method"] == "credit_card"
     assert await store.open_questions() == []
-    assert transport.edits == [(question["id"], "Qual foi a forma de pagamento?\n\n✅ <b>Crédito</b>")]
+    answered = await store.get_question(1)
+    assert (answered["message_id"], answered["status"], answered["answer"]) == (question["id"], "answered", "Crédito")
     # The second run was rebuilt from the database: transaction, question and the tap are there.
     context = llm.last_context
     assert '#1 · expense · 45.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: unknown' in context
@@ -224,9 +204,9 @@ async def test_question_with_buttons_then_tap_completes_the_transaction(engine, 
     assert len(llm.requests) == 5 and (await store.get_transaction(1))["method"] == "credit_card"
 
 
-async def test_a_typed_answer_is_routed_to_the_thread_that_waits_for_it(engine, llm, transport, store, db, ana):
+async def test_a_typed_answer_is_routed_to_the_thread_that_waits_for_it(engine, llm, conversa, store, db, ana):
     await lunch_with_a_question(engine, llm)
-    question = transport.sent[-1]
+    question = conversa.sent[-1]
 
     # Ana just types the answer. A thread is waiting, so the router asks the model where it goes.
     llm.route('{"thread": 1}')
@@ -240,18 +220,18 @@ async def test_a_typed_answer_is_routed_to_the_thread_that_waits_for_it(engine, 
     # The same thread went on, with everything that was said in it.
     assert (await store.get_transaction(1))["method"] == "pix"
     assert await db.fetchval("SELECT count(*) FROM threads") == 1
-    assert await store.open_questions() == [] and transport.cleared == [question["id"]]
-    answered = await db.fetchrow("SELECT status, answer FROM questions")
-    assert (answered["status"], answered["answer"]) == ("answered", "pix")
+    assert await store.open_questions() == []
+    answered = await store.get_question(1)
+    assert (answered["message_id"], answered["status"], answered["answer"]) == (question["id"], "answered", "pix")
     context = llm.last_context
     assert "[nheww asked; about entry #1; options: Pix | Cartão] Pix ou cartão?" in context
     assert context.rstrip().endswith("[Ana] pix\n  ↑ NEW MESSAGE: this is the one you are answering now.")
-    assert transport.sent[-1]["reply_to"] == 11
+    assert conversa.sent[-1]["answers"] == 11
     # The router's tokens are counted with the run it led to.
     assert await db.fetchval("SELECT prompt_tokens FROM runs ORDER BY id DESC LIMIT 1") == 150
 
 
-async def test_another_subject_gets_its_own_thread_while_the_first_one_waits(engine, llm, transport, store, db, ana):
+async def test_another_subject_gets_its_own_thread_while_the_first_one_waits(engine, llm, conversa, store, db, ana):
     await lunch_with_a_question(engine, llm)
 
     uber = {"kind": "expense", "amount": 30, "description": "Uber", "category": "Transporte", "method": "credit_card", "counterparty": "Uber"}
@@ -274,26 +254,26 @@ async def test_another_subject_gets_its_own_thread_while_the_first_one_waits(eng
     assert [r["status"] for r in await db.fetch("SELECT status FROM threads ORDER BY id")] == ["cleared", "cleared"]
 
 
-async def test_replying_to_the_question_continues_its_thread_without_asking_the_model(engine, llm, transport, store, db, ana):
+async def test_replying_to_the_question_continues_its_thread_without_asking_the_model(engine, llm, conversa, store, db, ana):
     await lunch_with_a_question(engine, llm)
-    question = transport.sent[-1]
+    question = conversa.sent[-1]
 
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "cash"})), say("✅ Lançamento #1 atualizado."))
-    await engine.handle(text(11, "foi em dinheiro", reply_to_message_id=question["id"], quoted="Pix ou cartão?"))
+    await engine.handle(text(11, "foi em dinheiro", reply_to=question["id"]))
 
     assert llm.routed == []
     assert tuple(await db.fetchrow("SELECT route, routed_by FROM inbox WHERE id = 2")) == ("continuation", "reply")
     assert (await store.get_transaction(1))["method"] == "cash"
     assert await db.fetchval("SELECT count(*) FROM threads") == 1
-    assert transport.cleared == [question["id"]]  # its buttons are gone
+    assert await store.open_questions() == []  # its options are gone
     assert "↑ NEW MESSAGE" in llm.last_context.split("foi em dinheiro")[1]
     # The quoted question is already in the thread, so it is not repeated to the model.
     assert "in reply to this quoted message" not in llm.last_context
 
 
-async def test_a_thread_nobody_came_back_to_is_forgotten(engine, llm, transport, store, db, ana):
+async def test_a_thread_nobody_came_back_to_is_forgotten(engine, llm, conversa, store, db, ana):
     await lunch_with_a_question(engine, llm)
-    question = transport.sent[-1]
+    question = conversa.sent[-1]
 
     await engine.sweep()  # too early: nothing happens
     assert await db.fetchval("SELECT status FROM threads") == "open"
@@ -301,8 +281,8 @@ async def test_a_thread_nobody_came_back_to_is_forgotten(engine, llm, transport,
     await db.execute("UPDATE threads SET waiting_until = ?1", ago(seconds=1))
     await engine.sweep()
     assert await db.fetchval("SELECT status FROM threads") == "expired"
-    assert await db.fetchval("SELECT status FROM questions") == "expired"
-    assert transport.cleared == [question["id"]]  # the buttons go away
+    gone = await store.get_question(1)
+    assert (gone["message_id"], gone["status"]) == (question["id"], "expired")  # its options go away
 
     # The late answer is a new subject: no thread waits, so the model is not even asked to route,
     # and the forgotten conversation is not in the context.
@@ -315,11 +295,11 @@ async def test_a_thread_nobody_came_back_to_is_forgotten(engine, llm, transport,
     assert len(llm.requests) == 3 and (await store.get_transaction(1))["method"] == "unknown"
 
 
-async def test_an_answer_sent_in_time_counts_even_if_it_waited_in_the_queue(engine, llm, transport, store, db, ana):
+async def test_an_answer_sent_in_time_counts_even_if_it_waited_in_the_queue(engine, llm, conversa, store, db, ana):
     await lunch_with_a_question(engine, llm)
 
     # The answer arrived a minute before the waiting time ended, then sat in the queue past it.
-    await store.enqueue(ana.id, 111, 11, text(11, "pix").payload())
+    await store.receive(text(11, "pix"))
     await db.execute("UPDATE inbox SET received_at = ?1 WHERE id = 2", ago(minutes=2))
     await db.execute("UPDATE threads SET waiting_until = ?1", ago(minutes=1))
     await engine.sweep()
@@ -332,22 +312,20 @@ async def test_an_answer_sent_in_time_counts_even_if_it_waited_in_the_queue(engi
     assert await db.fetchval("SELECT count(*) FROM threads") == 1
 
 
-async def test_a_reply_to_something_outside_an_open_thread_brings_its_text_along(engine, llm, transport, store, db, ana):
+async def test_a_reply_to_something_outside_an_open_thread_brings_its_text_along(engine, llm, conversa, store, db, ana):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Gasto registrado com sucesso (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço"))
-    confirmation = transport.sent[0]
+    confirmation = conversa.sent[0]
 
     # The thread is cleared. Replying to its confirmation starts a new thread that quotes it.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "credit_card"})), say("✅ Lançamento #1 atualizado."))
-    await engine.handle(
-        text(11, "isso foi no crédito", reply_to_message_id=confirmation["id"], quoted="✅ Gasto registrado com sucesso (#1).")
-    )
+    await engine.handle(text(11, "isso foi no crédito", reply_to=confirmation["id"]))
     assert await db.fetchval("SELECT count(*) FROM threads") == 2 and llm.routed == []
     assert '[Ana] isso foi no crédito\n  in reply to this quoted message: """✅ Gasto registrado com sucesso (#1)."""' in llm.last_context
     assert (await store.get_transaction(1))["method"] == "credit_card"
 
 
-async def test_entries_carry_when_they_happened_and_when_they_were_reported(engine, llm, transport, store, db, ana):
+async def test_entries_carry_when_they_happened_and_when_they_were_reported(engine, llm, conversa, store, db, ana):
     lunch = {k: v for k, v in LUNCH.items() if k != "date"}
     llm.queue(
         use(
@@ -369,17 +347,18 @@ async def test_entries_carry_when_they_happened_and_when_they_were_reported(engi
     assert (first["date"], first["time"], second["date"], second["time"]) == ("2026-12-02", "15:30", "2026-11-30", "21:10")
 
 
-async def test_a_redelivered_message_is_processed_once(engine, llm, transport, store, ana):
+async def test_a_message_sent_twice_is_processed_once(engine, llm, conversa, store, ana):
     llm.queue(use(("record_transaction", LUNCH)), say("✅ Gasto registrado com sucesso (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço"))
     await engine.handle(text(10, "paguei 45 no almoço"))
     assert len(await store.find_transactions()) == 1
-    assert len(transport.sent) == 1
+    assert len(conversa.sent) == 1
+    assert [i["text"] for i in await store.conversa() if i["direction"] == "in"] == ["paguei 45 no almoço"]
 
 
-async def test_receipt_photo_is_read_stored_and_recognised_if_sent_again(engine, llm, transport, store, db, ana, bruno):
-    transport.files["f1"] = b"\xff\xd8jpeg-bytes"
-    photo = Attachment("image", "f1", "unique-1")
+async def test_receipt_photo_is_read_stored_and_recognised_if_sent_again(engine, llm, conversa, store, db, ana, bruno, files):
+    files["f1"] = b"\xff\xd8jpeg-bytes"
+    photo = Attachment("image", "f1")
     llm.queue(
         use(("record_transaction", {
             "kind": "expense", "amount": "89,90", "date": "2026-12-01", "description": "Padaria Pão Quente",
@@ -414,14 +393,13 @@ async def test_receipt_photo_is_read_stored_and_recognised_if_sent_again(engine,
     # And the stored receipt can be sent back on request.
     llm.queue(use(("send_receipt", {"transaction_id": 1})), say("Comprovante enviado."))
     await engine.handle(text(11, "cadê o comprovante da padaria?"))
-    assert transport.sent[-1] == {
-        "id": transport.sent[-1]["id"], "chat": 111, "text": "Comprovante do lançamento #1: Padaria Pão Quente",
-        "file": "f1", "kind": "image",
-    }
+    shown = conversa.sent[-1]
+    assert (shown["kind"], shown["person"], shown["text"]) == ("file", ana.id, "Comprovante do lançamento #1: Padaria Pão Quente")
+    assert (await store.conversa())[-1]["files"] == [{"id": 1, "kind": "image", "file": "f1"}]
 
 
-async def test_voice_note_is_transcribed(engine, llm, transport, store, ana):
-    transport.files["v1"] = b"OggS-voice"
+async def test_voice_note_is_transcribed(engine, llm, conversa, store, ana, files):
+    files["v1"] = b"OggS-voice"
     llm.queue(
         use(("record_transaction", {
             "kind": "expense", "amount": 30, "date": "2026-12-01", "description": "Uber",
@@ -429,39 +407,45 @@ async def test_voice_note_is_transcribed(engine, llm, transport, store, ana):
         })),
         say("✅ Gasto registrado com sucesso (#1)."),
     )
-    await engine.handle(text(10, "", attachments=[Attachment("voice", "v1", "u-v1", duration=7)]))
+    await engine.handle(text(10, "", attachments=[Attachment("voice", "v1", duration=7)]))
     assert llm.audio == [b"OggS-voice"]
     assert "(audio: transcription):" in llm.last_context and "gastei trinta reais de uber hoje" in llm.last_context
     assert len(await store.find_transactions(text="uber")) == 1
 
 
-async def test_unreadable_attachment_is_explained_and_nothing_is_kept_of_it(engine, llm, transport, db, ana):
-    transport.files["v1"] = b"OggS"
-    await engine.handle(text(10, "", attachments=[Attachment("voice", "v1", "u-v1", duration=300)]))
-    assert "excede o limite de 2 minutos" in transport.texts[0] and transport.sent[0]["reply_to"] == 10
+async def test_unreadable_attachment_is_explained_and_can_be_sent_again(engine, llm, conversa, db, ana, files):
+    files["v1"] = b"OggS"
+    await engine.handle(text(10, "", attachments=[Attachment("voice", "v1", duration=300)]))
+    assert "excede o limite de 2 minutos" in conversa.texts[0] and conversa.sent[0]["answers"] == 10
     assert llm.requests == [] and llm.audio == []
     # The event is over and its thread closed: the person just sends it again.
     assert await db.fetchval("SELECT status FROM inbox") == "failed"
     assert await db.fetchval("SELECT status FROM threads") == "cleared"
-    assert await db.fetchval("SELECT count(*) FROM messages WHERE direction = 'in'") == 0
+    assert await db.fetchval("SELECT extracted FROM attachments") is None
+
+    # Sent again, it is not taken for a file nheww already knows.
+    llm.queue(say("Certo."))
+    await engine.handle(text(11, "", attachments=[Attachment("voice", "v1", duration=60)]))
+    assert llm.audio == [b"OggS"] and conversa.texts[-1] == "Certo."
+    assert "already sent before" not in llm.last_context
 
 
-async def test_model_failure_reports_what_was_already_saved(engine, llm, transport, store, db, ana, bruno):
+async def test_model_failure_reports_what_was_already_saved(engine, llm, conversa, store, db, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH)), RuntimeError("deepseek is down"))
     await engine.handle(text(10, "paguei 45 no almoço"))
 
     saved = "Lançamento #1 registrado: Almoço no Sabor Mineiro — R$ 45,00, Restaurantes"
-    [message] = transport.to(111)
+    [message] = conversa.to(ANA)
     assert message.startswith(MSG_ERROR) and f"Ações já concluídas:\n• {saved}" in message
-    # Saved is saved: Bruno is told too, as of any other entry.
-    lunch = card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date="01/12/2026")
-    assert transport.raw_to(222) == [f"<b>Ana</b>\n✅ Lançamento registrado: Almoço no Sabor Mineiro\n{lunch}"]
+    # Saved is saved: everyone is shown the entry, as any other.
+    assert conversa.done == [(ana.id, "registrado", 1)]
+    assert [c["text"] for c in conversa.cards] == [card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date="01/12/2026")]
     assert len(await store.find_transactions()) == 1
     assert "deepseek is down" in await db.fetchval("SELECT error FROM runs")
     assert await db.fetchval("SELECT status FROM threads") == "cleared"
 
 
-async def test_invalid_tool_arguments_come_back_to_the_model_as_errors(engine, llm, transport, store, ana):
+async def test_invalid_tool_arguments_come_back_to_the_model_as_errors(engine, llm, conversa, store, ana):
     llm.queue(
         use(("record_transaction", LUNCH | {"amount": -5, "method": "bitcoin", "person": "Carlos"})),
         say("⚠️ Falta o valor."),
@@ -470,10 +454,10 @@ async def test_invalid_tool_arguments_come_back_to_the_model_as_errors(engine, l
     error = llm.tool_results()[0]
     assert error["ok"] is False and "amount" in error["error"] and "method" in error["error"]
     assert await store.find_transactions() == []
-    assert transport.texts == ["⚠️ Falta o valor."]
+    assert conversa.texts == ["⚠️ Falta o valor."]
 
 
-async def test_a_question_about_the_money_is_answered_from_the_whole_ledger(engine, llm, transport, store, ana, bruno):
+async def test_a_question_about_the_money_is_answered_from_the_whole_ledger(engine, llm, conversa, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Gasto registrado com sucesso (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço"))
 
@@ -487,14 +471,14 @@ async def test_a_question_about_the_money_is_answered_from_the_whole_ledger(engi
     assert llm.tool_results()[0] == {
         "ok": True, "columns": ["category", "person", "total"], "rows": [["Restaurantes", "Ana", 45.0]], "truncated": False,
     }
-    assert transport.sent[-1]["chat"] == 222
-    assert transport.sent[-1]["text"].startswith("Total de gastos no mês: <b>R$ 45,00</b>")
+    assert conversa.sent[-1]["person"] == bruno.id
+    assert conversa.sent[-1]["text"].startswith("Total de gastos no mês: <b>R$ 45,00</b>")
 
 
-async def test_asked_for_a_chart_nheww_answers_with_the_figures_in_text(engine, llm, transport, ana):
+async def test_asked_for_a_chart_nheww_answers_with_the_figures_in_text(engine, llm, conversa, ana):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Registrei o almoço, Ana."))
     await engine.handle(text(10, "paguei 45 no almoço, pix"))
-    before = len(transport.raw)
+    before = len(conversa.items)
 
     # The model has no way to send an image. If it tries to, it is told so and answers in text.
     llm.queue(
@@ -503,7 +487,7 @@ async def test_asked_for_a_chart_nheww_answers_with_the_figures_in_text(engine, 
     )
     await engine.handle(text(11, "manda um gráfico dos gastos por categoria"))
     assert llm.tool_results()[0] == {"ok": False, "error": "Unknown tool: send_chart."}
-    assert [m["text"] for m in transport.raw[before:]] == ["Este mês, por categoria:\n<pre>Restaurantes  R$ 45,00</pre>"]
+    assert [m["text"] for m in conversa.items[before:]] == ["Este mês, por categoria:\n<pre>Restaurantes  R$ 45,00</pre>"]
 
     # And it is told beforehand: no tool speaks of charts, and the instructions say what to do.
     assert "chart" not in json.dumps(llm.tools).lower()
@@ -512,54 +496,96 @@ async def test_asked_for_a_chart_nheww_answers_with_the_figures_in_text(engine, 
     assert "answer with the figures in text" in instructions and "never promise an image" in instructions
 
 
-async def test_the_other_users_are_told_of_every_entry_and_change(engine, llm, transport, ana, bruno):
+async def test_everyone_sees_every_entry_and_change_and_who_made_it(engine, llm, conversa, store, ana, bruno):
     llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), say("✅ Gasto registrado com sucesso (#1)."))
     await engine.handle(text(10, "paguei 45 no almoço, pix"))
-    # Bruno reads who did it, what was done, and the entry as the same card Ana was shown
-    # (tests/test_cards.py has the notice in full).
-    lunch = card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Pix", 1, date="01/12/2026")
-    assert transport.raw_to(222) == [f"<b>Ana</b>\n✅ Lançamento registrado: Almoço no Sabor Mineiro\n{lunch}"]
-    assert transport.to(222) == ["<b>Ana</b>\n✅ Lançamento registrado: Almoço no Sabor Mineiro"]
-    assert transport.to(111) == ["✅ Gasto registrado com sucesso (#1)."]  # the author is not told twice
+    # One reply and one entry, for both to read: nobody is told apart.
+    assert conversa.done == [(ana.id, "registrado", 1)] and len(conversa.items) == 2
+    assert conversa.cards[-1]["text"] == card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Pix", 1, date="01/12/2026")
 
     llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54})), say("✅ Lançamento #1 atualizado."))
     await engine.handle(text(20, "o almoço #1 foi 54", sender=BRUNO))
-    lunch = card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Pix", 1, date="01/12/2026")
-    assert transport.raw_to(111)[-1] == f"<b>Bruno</b>\n✅ Lançamento atualizado: Almoço no Sabor Mineiro\n{lunch}"
+    assert conversa.done[1:] == [(bruno.id, "atualizado", 1)]
+    assert conversa.cards[-1]["text"] == card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Pix", 1, date="01/12/2026")
+    # Where Ana recorded it, the entry is now the corrected one: both places are the ledger's.
+    assert [i["entry"]["amount"] for i in await store.conversa() if i["kind"] == "entry"] == ["54.00", "54.00"]
 
-    # A question changes nothing, so nobody else hears of it.
+    # A question changes nothing, so there is only the answer.
     llm.queue(say("Total de gastos: R$ 54,00."))
-    sent = len(transport.sent)
+    written = len(conversa.items)
     await engine.handle(text(21, "quanto gastamos?", sender=BRUNO))
-    assert [m["chat"] for m in transport.sent[sent:]] == [222]
+    assert [(i["kind"], i["person"]) for i in conversa.items[written:]] == [("text", bruno.id)]
 
 
-async def test_a_run_that_produces_nothing_says_so(engine, llm, transport, ana):
+async def test_a_run_that_produces_nothing_says_so(engine, llm, conversa, ana):
     llm.queue(say("   "))
     await engine.handle(text(10, "oi"))
-    assert transport.texts == [MSG_EMPTY]
+    assert conversa.texts == [MSG_EMPTY]
 
 
-async def test_step_limit_stops_a_looping_model(engine, llm, transport, settings, ana):
+async def test_step_limit_stops_a_looping_model(engine, llm, conversa, settings, ana):
     settings.max_steps = 3
     llm.queue(*[use(("find_transactions", {})) for _ in range(3)])
     await engine.handle(text(10, "oi"))
-    assert transport.texts == [MSG_EMPTY] and len(llm.requests) == 3
+    assert conversa.texts == [MSG_EMPTY] and len(llm.requests) == 3
 
 
-async def test_daily_limit_stops_runs(engine, llm, transport, settings, db, ana):
+async def test_daily_limit_stops_runs(engine, llm, conversa, settings, db, ana):
     settings.daily_run_limit = 1
     llm.queue(say("Certo."))
     await engine.handle(text(10, "ok"))
     await engine.handle(text(11, "ok de novo"))
-    assert transport.texts == ["Certo.", MSG_LIMIT] and len(llm.requests) == 1
+    assert conversa.texts == ["Certo.", MSG_LIMIT] and len(llm.requests) == 1
     assert [r["status"] for r in await db.fetch("SELECT status FROM threads")] == ["cleared", "cleared"]
 
 
-async def test_memory_notes_reach_later_runs_and_the_other_users(engine, llm, transport, ana, bruno):
+async def test_memory_notes_reach_later_runs_and_everyone_is_told(engine, llm, conversa, ana, bruno):
     llm.queue(use(("remember", {"text": "Mercado é sempre no crédito do Bruno"})), say("✅ Informação registrada."))
     await engine.handle(text(10, "lembra que mercado é sempre no crédito do Bruno"))
-    assert transport.to(222) == ["<b>Ana</b>\n✅ Nota de memória registrada: Mercado é sempre no crédito do Bruno"]
+    told = conversa.items[-1]
+    assert (told["kind"], told["person"]) == ("notice", ana.id)
+    assert told["text"] == "✅ Nota de memória registrada: Mercado é sempre no crédito do Bruno"
     llm.queue(say("Certo."))
     await engine.handle(text(20, "ok", sender=BRUNO))
     assert "- [note 1] Mercado é sempre no crédito do Bruno" in llm.last_context
+
+
+async def test_two_messages_in_a_row_the_second_being_the_answer_to_what_nheww_asks_about_the_first(engine, llm, store, ana):
+    # Both are in the conversa before nheww says anything; the model still reads the question
+    # before its answer.
+    await store.receive(text(10, "paguei 45 no almoço"))
+    await store.receive(text(11, "foi no pix"))
+    llm.queue(use(("record_transaction", LUNCH), ASK_METHOD), say("✅ Registrei o almoço, Ana."))
+    llm.route('{"thread": 1}')
+    llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "pix"})), say("✅ Atualizei o lançamento."))
+    await engine.drain()
+    assert (await store.get_transaction(1))["method"] == "pix"
+    said = llm.last_context.split("# This conversation (oldest first)\n")[1]
+    assert said.index("paguei 45") < said.index("Pix ou cartão?") < said.index("[Ana] foi no pix\n  ↑ NEW MESSAGE")
+
+
+async def test_asked_to_exclude_nheww_says_it_cannot_yet_and_changes_nothing(engine, llm, conversa, store, ana, bruno):
+    llm.queue(use(("record_transaction", LUNCH | {"method": "pix"})), use(("remember", {"text": "Almoço é no Pix"})), say("✅ Registrei o almoço, Ana."))
+    await engine.handle(text(10, "paguei 45 no almoço, pix"))
+    before, written = await store.get_transaction(1), len(conversa.items)
+
+    # Whatever the model tries, there is nothing to call: it is told so, and has only words.
+    llm.queue(
+        use(
+            ("delete_transaction", {"transaction_id": 1, "reason": "lançado errado"}),
+            ("merge_categories", {"source": "Restaurantes", "target": "Restaurantes"}),
+            ("forget", {"note_id": 1}),
+        ),
+        say("❌ Ainda não consigo excluir lançamentos, Ana."),
+    )
+    await engine.handle(text(11, "apaga o almoço"))
+    assert [r["error"] for r in llm.tool_results()] == ["Unknown tool: delete_transaction.", "Unknown tool: merge_categories.", "Unknown tool: forget."]
+    assert await store.get_transaction(1) == before and len(await store.list_notes()) == 1
+    assert [i["text"] for i in conversa.items[written:]] == ["❌ Ainda não consigo excluir lançamentos, Ana."]
+    # The instructions have it say so, and no "sim" or key changes that.
+    instructions = llm.requests[-1][0]["content"]
+    assert "You cannot delete (exclude) an entry, merge two categories or forget a memory note" in instructions
+    assert "Ainda não consigo excluir lançamentos" in instructions
+    llm.queue(say("Não há nada a confirmar, Ana."))
+    await engine.handle(text(12, "sim"))
+    assert await store.get_transaction(1) == before

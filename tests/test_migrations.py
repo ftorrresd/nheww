@@ -10,7 +10,9 @@ from pathlib import Path
 import pytest
 
 from nheww import cli
-from nheww.db import Database, MigrationFailed, SchemaMismatch, backup_now
+from nheww.db import FOLDER, Database, MigrationFailed, SchemaMismatch, backup_now
+from nheww.models import User
+from nheww.store import Store
 
 PEOPLE = "-- People.\nCREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nINSERT INTO people (name) VALUES ('Ana');\n"
 CITY = "ALTER TABLE people ADD COLUMN city TEXT;\nUPDATE people SET city = 'Manaus';\n"
@@ -205,3 +207,52 @@ def test_nheww_stops_with_a_message_that_names_the_migration(db_path, release, t
         cli.main()
     assert str(stop.value).startswith("Cannot start: The migration 0002_city failed: no such table: cats")
     assert len(list((tmp_path / "copies").iterdir())) == 1  # where the household keeps its copies
+
+
+async def test_private_chats_become_one_conversa(db_path, release):
+    """0003 (#6), on a database with the people, messages and entries of the version before it."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:2]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        INSERT INTO users (telegram_id, chat_id, name, name_key, status) VALUES
+            (111, 111, 'Ana', 'ana', 'active'), (333, 333, NULL, NULL, 'awaiting_name'), (222, 222, 'Bruno', 'bruno', 'active');
+        INSERT INTO threads (user_id, chat_id, status) VALUES (1, 111, 'cleared'), (3, 222, 'open');
+        INSERT INTO messages (thread_id, chat_id, tg_message_id, direction, user_id, kind, text) VALUES
+            (1, 111, 10, 'in', 1, 'media', 'o almoço'), (1, 111, 11, 'out', NULL, 'text', '✅ Registrei.'),
+            (2, 222, 10, 'in', 3, 'text', 'paguei o mercado'), (2, 222, 11, 'out', NULL, 'question', 'Quanto foi?'),
+            (1, 111, 12, 'out', NULL, 'chart', 'Gastos');
+        INSERT INTO questions (thread_id, message_id, text) VALUES (2, 4, 'Quanto foi?');
+        INSERT INTO attachments (message_id, kind, file_id, file_unique_id, extracted) VALUES (1, 'image', 'f1', 'u1', 'TOTAL: 45');
+        INSERT INTO counterparties (name, slug) VALUES ('Sabor Mineiro', 'sabor mineiro');
+        INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, input_at, description, counterparty_id,
+                                  user_id, search, thread_id, attachment_id)
+            VALUES ('expense', 4500, '2026-12-01 12:00:00', '2026-12-01', '2026-12-01 12:00:00', 'Almoço', 1, 1, 'almoco', 1, 1);
+        INSERT INTO inbox (user_id, chat_id, tg_message_id, payload, status, thread_id, message_id) VALUES
+            (1, 111, 10, '{}', 'done', 1, 1), (3, 222, 12, '{"text": "250"}', 'queued', NULL, NULL);
+        INSERT INTO authorizations (thread_id, user_id, operations, expires_at) VALUES (1, 1, '[]', '2026-12-01 12:10:00.000000');
+    """)
+    conn.close()
+
+    db = Database(db_path)
+    await db.connect()
+    assert "0003_one_conversa" in await db.initialize()
+    store = Store(db)
+    # Who had an account is a person of the casa, under the same number; the entries are theirs.
+    assert await store.people() == [User(1, "Ana"), User(3, "Bruno")]
+    lunch = await store.get_transaction(1)
+    assert (lunch["person"], lunch["amount"], lunch["receipt"]) == ("Ana", "45.00", 1)
+    assert (await db.query_readonly("SELECT person, amount FROM ledger"))["rows"] == [["Ana", 45.0]]
+    # What was said is in one sequence, and it goes on from there.
+    assert [(i["id"], i["changed"], i["person"], i["kind"], i["text"]) for i in await store.conversa()] == [
+        (1, 1, "Ana", "media", "o almoço"), (2, 2, "Ana", "text", "✅ Registrei."),
+        (3, 3, "Bruno", "text", "paguei o mercado"), (4, 4, "Bruno", "question", "Quanto foi?"), (5, 5, "Ana", "notice", "Gastos"),
+    ]
+    assert await store.add_message(kind="text", text="Bom dia.") == 6
+    assert [q["text"] for q in await store.open_questions(2)] == ["Quanto foi?"]
+    assert await store.transactions_for_file("u1", 6) == [1]
+    # What was waiting in the queue of the old chats is not worked on.
+    assert await store.queued_count() == 0
+    # New people do not take the number of one who never finished logging in.
+    assert (await store.add_person("Carla")).id == 4
+    await db.close()

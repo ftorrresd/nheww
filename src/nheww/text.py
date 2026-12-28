@@ -1,11 +1,12 @@
-"""Brazilian money parsing and formatting, and the small text transforms shared across the bot."""
+"""Brazilian money parsing and formatting, and the small text transforms shared across the
+program."""
 
 from __future__ import annotations
 
 import html
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -73,18 +74,18 @@ def fmt_money(amount: Decimal | int | float | str, currency: str = "BRL") -> str
     return f"{sign}{symbol} {whole.replace(',', '.')},{cents}"
 
 
-# --- Telegram HTML -------------------------------------------------------------------------------
+# --- light HTML -------------------------------------------------------------------------------
 
 _ALLOWED_TAGS = "b|strong|i|em|u|s|code|pre"
 _TAG_RE = re.compile(rf"<(/?)({_ALLOWED_TAGS})>")
 
 
-def to_telegram_html(text: str) -> str:
-    """Make model output safe for Telegram's HTML mode.
+def to_html(text: str) -> str:
+    """Make model output safe to show: what nheww says in the conversa is this light HTML.
 
-    Everything is escaped except the few formatting tags Telegram supports; stray Markdown
+    Everything is escaped except a few formatting tags without attributes; stray Markdown
     (which models fall back to) is converted. If the tags do not nest properly the formatting
-    is dropped, because Telegram rejects the whole message otherwise.
+    is dropped, so that a tag left open never spills into what comes after the message.
     """
     out = html.escape(text.strip(), quote=False)
     out = re.sub(rf"&lt;(/?)({_ALLOWED_TAGS})&gt;", r"<\1\2>", out)
@@ -111,7 +112,7 @@ def strip_tags(text: str) -> str:
 
 
 def to_plain(text: str) -> str:
-    """Telegram HTML -> plain text, for the fallback when Telegram refuses the markup."""
+    """Light HTML -> plain text."""
     return html.unescape(strip_tags(text))
 
 
@@ -140,7 +141,7 @@ def fmt_day(day: date | str) -> str:
 
 
 def entry_card(entry: Mapping[str, Any]) -> str:
-    """The six lines of an entry, as Telegram HTML.
+    """The six lines of an entry, as light HTML.
 
     `entry` is an entry as the store gives it, or what is known so far of one that cannot be
     recorded yet (no `id`): then any of kind, amount, counterparty, category and method may be
@@ -169,33 +170,3 @@ def entry_card(entry: Mapping[str, Any]) -> str:
         (NUMBER_LABEL, f"<b>#{entry['id']}</b>" if recorded else NOT_RECORDED),
     )
     return "\n".join(f"• {label}: {value}" for label, value in lines)
-
-
-def with_cards(body: str, cards: Sequence[str]) -> str:
-    """A reply (Telegram HTML) with the cards of the entries it is about: under its first
-    paragraph, with the rest of the reply below them. When that paragraph leaves a tag open
-    (a <pre> that goes on), the cards go after the whole reply instead."""
-    body = body.strip()
-    if not cards:
-        return body
-    first, _, rest = body.partition("\n\n")
-    if not _balanced(first):
-        first, rest = body, ""
-    return "\n\n".join(part for part in (first, "\n\n".join(cards), rest.strip()) if part)
-
-
-def split_message(text: str, limit: int = 3900) -> list[str]:
-    """Split on paragraph (then line) boundaries so each part fits in one Telegram message."""
-    parts: list[str] = []
-    rest = text.strip()
-    while len(rest) > limit:
-        cut = rest.rfind("\n\n", 0, limit)
-        if cut < limit // 2:
-            cut = rest.rfind("\n", 0, limit)
-        if cut < limit // 2:
-            cut = limit
-        chunk, rest = rest[:cut].rstrip(), rest[cut:].lstrip()
-        parts.append(chunk if _balanced(chunk) else strip_tags(chunk))
-    if rest:
-        parts.append(rest if _balanced(rest) else strip_tags(rest))
-    return parts

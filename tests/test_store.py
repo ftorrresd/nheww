@@ -3,9 +3,9 @@ from decimal import Decimal
 
 import pytest
 
-from nheww.models import Inbound
+from nheww.models import Attachment, Inbound
 from nheww.store import StoreError
-from tests.helpers import ANA, BRUNO, CARLA, ago, let_in, wall_clock
+from tests.helpers import ANA, BRUNO, ago, let_in, wall_clock
 
 NOW = dt.datetime.now(dt.UTC)
 SOON, PAST = NOW + dt.timedelta(minutes=10), NOW - dt.timedelta(seconds=1)
@@ -19,43 +19,6 @@ async def _tx(store, description="Padaria Pão Quente", amount="12.50", day=1, *
         kind="expense", amount=Decimal(amount), currency="BRL",
         description=description, method="pix", category_id=category, **extra,
     )
-
-
-async def test_a_person_is_met_then_let_in_by_key_and_name(store, db):
-    assert await store.get_user(333) is None
-    carla = await store.meet_user(CARLA, 333)
-    assert (carla.status, carla.active, carla.name, carla.chat_id) == ("awaiting_key", False, None, 333)
-    assert await store.active_users() == []
-
-    # Meeting again changes nothing about where the person stands.
-    assert (await store.meet_user(CARLA, 333)).id == carla.id
-    # A name cannot be set before the key was accepted.
-    assert await store.activate_user(carla.id, "Carla") is None
-    await store.accept_key(carla.id)
-    assert (await store.get_user(333)).status == "awaiting_name"
-    active = await store.activate_user(carla.id, "Carla")
-    assert (active.status, active.active, active.name) == ("active", True, "Carla")
-    assert [u.name for u in await store.active_users()] == ["Carla"]
-    assert (await store.user_by_id(carla.id)).telegram_id == 333
-
-    # Names are unique whatever the letter case; the second person stays where they were.
-    bruno = await store.meet_user(BRUNO, 222)
-    await store.accept_key(bruno.id)
-    assert await store.activate_user(bruno.id, "CARLA") is None
-    assert (await store.get_user(222)).status == "awaiting_name"
-
-
-async def test_wrong_keys_are_counted_and_cleared(store):
-    carla = await store.meet_user(CARLA, 333)
-    await store.wrong_key(carla.id, None)
-    await store.wrong_key(carla.id, SOON)
-    blocked = await store.get_user(333)
-    assert (blocked.failed_keys, blocked.blocked_until) == (2, SOON)
-    await store.unblock(carla.id)
-    assert ((await store.get_user(333)).failed_keys, (await store.get_user(333)).blocked_until) == (0, None)
-    await store.wrong_key(carla.id, None)
-    await store.accept_key(carla.id)
-    assert (await store.get_user(333)).failed_keys == 0
 
 
 async def test_categories_are_matched_ignoring_case_and_accents(store):
@@ -79,7 +42,7 @@ async def test_merging_categories_moves_their_transactions(store):
 async def test_renaming_onto_an_existing_category_is_refused(store):
     await store.resolve_category("Mercado", None)
     await store.resolve_category("Feira", None)
-    with pytest.raises(StoreError, match="merge_categories"):
+    with pytest.raises(StoreError, match="already exists"):
         await store.rename_category("Feira", "mercado", None)
     assert (await store.rename_category("Feira", "Hortifruti", None)) == {"name": "Hortifruti"}
 
@@ -104,7 +67,7 @@ async def test_search_ignores_accents_and_follows_edits(store):
 
 
 async def test_entries_carry_who_paid_and_can_be_found_by_person(store, db):
-    ana, bruno = await let_in(store, ANA, "Ana"), await let_in(store, BRUNO, "Bruno")
+    ana, bruno = await let_in(store, ANA), await let_in(store, BRUNO)
     hers = await _tx(store, user_id=ana.id, created_by=ana.id)
     his = await _tx(store, "Gasolina", day=2, user_id=bruno.id, created_by=ana.id)  # Ana reported Bruno's
     assert (hers["person"], his["person"]) == ("Ana", "Bruno")
@@ -163,35 +126,50 @@ async def test_voided_transactions_leave_the_ledger_but_can_come_back(store, db)
     assert await db.fetchval("SELECT count(*) FROM ledger") == 1
 
 
-async def test_the_queue_keeps_arrival_order_and_refuses_a_message_twice(store, ana):
-    event = Inbound(chat_id=111, sender=ANA, message_id=10, text="paguei 45")
-    first = await store.enqueue(ana.id, 111, 10, event.payload())
-    assert await store.enqueue(ana.id, 111, 10, event.payload()) is None  # Telegram delivered it again
-    tap = await store.enqueue(ana.id, 111, None, Inbound(chat_id=111, sender=ANA, button=(1, 0)).payload())
-    again = await store.enqueue(ana.id, 111, None, Inbound(chat_id=111, sender=ANA, button=(1, 0)).payload())
-    assert tap != again  # taps carry no message id, so they are never taken for a redelivery
+async def test_a_person_is_known_by_a_name_nobody_else_has(store):
+    agata = await store.add_person("  Ágata   Lima ")
+    assert (agata.id, agata.name) == (1, "Ágata Lima")
+    for taken in ("Ágata Lima", "ÁGATA LIMA", "ágata  lima"):
+        with pytest.raises(StoreError, match="already a person called"):
+            await store.add_person(taken)
+    for unusable in ("", "   ", "42", "x" * 41):
+        with pytest.raises(StoreError, match="A name has letters"):
+            await store.add_person(unusable)
+    ana = await store.add_person("Ana")
+    assert await store.people() == [agata, ana] and await store.person(ana.id) == ana
+    assert await store.person(99) is None
 
-    job = await store.next_queued()
-    assert (job["id"], job["thread_id"], job["route"], job["message_id"]) == (first, None, None, None)
+
+async def test_the_queue_keeps_arrival_order_and_refuses_a_message_twice(store, ana, bruno):
+    event = Inbound(ana.id, key="10", text="paguei 45")
+    first = await store.receive(event)
+    assert await store.receive(event) is None  # the device sent it again
+    assert await store.receive(Inbound(bruno.id, key="10", text="oi")) is not None  # another person's 10
+    tap = await store.receive(Inbound(ana.id, button=(1, 0)))
+    again = await store.receive(Inbound(ana.id, button=(1, 0)))
+    assert tap.id != again.id and tap.message_id is None  # taps are never taken for one sent again
+
+    job = await store.next_queued(ana.id)
+    assert (job["id"], job["thread_id"], job["route"], job["message_id"]) == (first.id, None, None, first.message_id)
     # The event comes back out of the queue as it went in.
-    restored = Inbound.from_queue(job, ANA)
-    assert (restored.text, restored.message_id, restored.chat_id, restored.button) == ("paguei 45", 10, 111, None)
-    assert Inbound.from_queue({**job, "payload": Inbound(chat_id=111, sender=ANA, button=(7, 2)).payload()}, ANA).button == (7, 2)
+    assert Inbound.from_queue(job) == event
 
     # Each stage is written down, so the event can continue from it; done events leave the queue.
-    thread = await store.create_thread(ana.id, 111)
-    await store.set_route(first, thread, "new", "no-waiting-thread")
-    job = await store.next_queued()
+    thread = await store.create_thread(ana.id)
+    await store.set_route(first.id, thread, "new", "no-waiting-thread")
+    job = await store.next_queued(ana.id)
     assert (job["thread_id"], job["route"], job["routed_by"]) == (thread, "new", "no-waiting-thread")
-    await store.finish_queued(first)
-    assert (await store.next_queued())["id"] == tap and await store.queued_count() == 2
+    await store.finish_queued(first.id)
+    job = await store.next_queued(ana.id)
+    assert job["id"] == tap.id and Inbound.from_queue(job).button == (1, 0)
+    assert await store.queued_count() == 3
 
 
 async def test_each_person_has_their_own_line_in_the_queue(store, ana, bruno):
     assert await store.queued_users() == [] and await store.next_queued(ana.id) is None
-    hers = await store.enqueue(ana.id, 111, 10, {"text": "um"})
-    his = await store.enqueue(bruno.id, 222, 20, {"text": "dois"})
-    later = await store.enqueue(ana.id, 111, 11, {"text": "três"})
+    hers = (await store.receive(Inbound(ana.id, text="um"))).id
+    his = (await store.receive(Inbound(bruno.id, text="dois"))).id
+    later = (await store.receive(Inbound(ana.id, text="três"))).id
 
     # Each person's oldest event, whatever the others have waiting; and the oldest of all.
     assert (await store.next_queued(ana.id))["id"] == hers
@@ -207,19 +185,19 @@ async def test_each_person_has_their_own_line_in_the_queue(store, ana, bruno):
     assert await store.queued_users() == [] and await store.next_queued() is None
 
 
-async def test_a_thread_waits_is_resumed_and_is_cleared(store, ana, db):
-    thread = await store.create_thread(ana.id, 111)
-    await store.add_message(thread_id=thread, chat_id=111, direction="in", kind="text", tg_message_id=10, user_id=ana.id, text="fui no mercado")
-    question = await store.add_question(thread, None, "Qual foi o valor?", ["100", "200"])
+async def test_a_thread_waits_is_resumed_and_is_cleared(store, ana, bruno, db):
+    thread = await store.create_thread(ana.id)
+    said = await store.add_message(thread_id=thread, direction="in", kind="text", user_id=ana.id, text="fui no mercado")
+    asked = await store.add_question(thread, "Qual foi o valor?", ["100", "200"], user_id=ana.id)
     assert await store.waiting_threads(ana.id, NOW) == []  # being worked on, not waiting
 
     await store.wait_on_thread(thread, SOON)
     assert await store.waiting_threads(ana.id, NOW) == [
         {"id": thread, "subject": "fui no mercado", "question": "Qual foi o valor?", "options": ["100", "200"]}
     ]
-    assert await store.waiting_thread_of(111, 10, NOW) == thread
-    assert await store.waiting_thread_of(111, 10, SOON) is None  # at that moment the time is over
-    assert await store.waiting_thread_of(222, 10, NOW) is None  # another chat's message 10
+    assert await store.waiting_thread_of(said, ana.id, NOW) == thread
+    assert await store.waiting_thread_of(said, ana.id, SOON) is None  # at that moment the time is over
+    assert await store.waiting_thread_of(said, bruno.id, NOW) is None  # it waits for Ana
     assert await store.next_expiry() == SOON
 
     await store.resume_thread(thread)  # the person answered: it cannot expire while being worked on
@@ -229,106 +207,137 @@ async def test_a_thread_waits_is_resumed_and_is_cleared(store, ana, db):
     assert await store.clear_thread(thread) is True
     assert await store.clear_thread(thread) is False  # it is closed once
     assert await db.fetchval("SELECT status FROM threads") == "cleared"
-    assert (await store.get_question(question))["thread_status"] == "cleared"
+    [question] = await store.open_questions(thread)
+    assert (question["message_id"], question["thread_status"]) == (asked, "cleared")
 
 
 async def test_notices_about_a_thread_belong_to_it_but_are_not_part_of_the_conversation(store, ana):
-    thread = await store.create_thread(ana.id, 111)
-    await store.add_message(thread_id=thread, chat_id=111, direction="out", kind="notice", tg_message_id=900, text="⚠️ Assunto 1: não recebi resposta até 21:40.")
-    await store.add_message(thread_id=thread, chat_id=111, direction="in", kind="text", tg_message_id=10, user_id=ana.id, text="fui no mercado")
-    await store.add_message(thread_id=thread, chat_id=111, direction="out", kind="text", tg_message_id=901, text="Qual foi o valor?")
+    thread = await store.create_thread(ana.id)
+    notice = await store.add_message(thread_id=thread, kind="notice", text="⚠️ Assunto 1: não recebi resposta até 21:40.")
+    await store.add_message(thread_id=thread, direction="in", kind="text", user_id=ana.id, text="fui no mercado")
+    await store.add_message(thread_id=thread, kind="text", text="Qual foi o valor?")
+    tx = await _tx(store, thread_id=thread)
+    await store.add_message(thread_id=thread, kind="entry", transaction_id=tx["id"], done="registrado")
     await store.wait_on_thread(thread, SOON)
 
-    # The model reads what was said, not the notices.
+    # The model reads what was said, not the notices nor the entries shown.
     assert [m["text"] for m in await store.thread_transcript(thread)] == ["fui no mercado", "Qual foi o valor?"]
     # A reply to the notice still finds the thread, and the thread's subject is the person's message.
-    assert await store.waiting_thread_of(111, 900, NOW) == thread
+    assert await store.waiting_thread_of(notice, ana.id, NOW) == thread
     assert (await store.waiting_threads(ana.id, NOW))[0]["subject"] == "fui no mercado"
 
 
-async def test_expiring_a_thread_takes_its_question_and_authorization_with_it(store, ana, bruno, db):
-    thread = await store.create_thread(ana.id, 111)
-    asked = await store.add_message(thread_id=thread, chat_id=111, direction="out", kind="question", tg_message_id=900, text="Pix ou cartão?")
-    await store.attach_question_message(await store.add_question(thread, None, "Pix ou cartão?", ["Pix", "Cartão"]), asked)
-    await store.add_authorization(thread, ana.id, [{"tool": "forget", "args": {"note_id": 1}, "summary": "x"}], SOON)
+async def test_expiring_a_thread_takes_its_questions_with_it(store, ana, bruno, db):
+    thread = await store.create_thread(ana.id)
+    asked = await store.add_question(thread, "Pix ou cartão?", ["Pix", "Cartão"], user_id=ana.id)
     await store.wait_on_thread(thread, PAST)
-    other = await store.create_thread(bruno.id, 222)
+    other = await store.create_thread(bruno.id)
     await store.wait_on_thread(other, SOON)
-    # A third thread waits on two questions, one with buttons and then one without; a fourth
-    # waits on nothing that is stored.
-    plain = await store.create_thread(ana.id, 111)
-    for tg_id, question, options in ((901, "Mercado ou feira?", ["Mercado", "Feira"]), (902, "Qual foi o valor?", [])):
-        typed = await store.add_message(thread_id=plain, chat_id=111, direction="out", kind="question", tg_message_id=tg_id, text=question)
-        await store.attach_question_message(await store.add_question(plain, None, question, options), typed)
+    # A third thread waits on two questions; a fourth waits on nothing that is stored.
+    plain = await store.create_thread(ana.id)
+    await store.add_question(plain, "Mercado ou feira?", ["Mercado", "Feira"], user_id=ana.id)
+    last = await store.add_question(plain, "Qual foi o valor?", [], user_id=ana.id)
     await store.wait_on_thread(plain, PAST)
-    bare = await store.create_thread(ana.id, 111)
+    bare = await store.create_thread(ana.id)
     await store.wait_on_thread(bare, PAST)
 
     # While the person has a message in the queue, the threads are kept: it may be the answer.
-    queued = await store.enqueue(ana.id, 111, 11, {"text": "pix"})
+    queued = await store.receive(Inbound(ana.id, text="pix"))
     assert await store.expire_threads(NOW) == []
-    await store.finish_queued(queued)
+    await store.finish_queued(queued.id)
 
-    # Then they go, and each is reported with what its person has to be told: whether an
-    # authorization was lost, the last question left unanswered, and every message whose
-    # buttons have to be removed. Bruno's thread still has time.
-    # Each also says until when it waited, which is what the person is told.
+    # Then they go, and each is reported with what has to be said of it: until when it waited,
+    # and the last question left unanswered. Bruno's thread still has time.
     assert await store.expire_threads(NOW) == [
-        {"thread_id": thread, "chat_id": 111, "until": PAST, "authorization": True, "tg_message_id": 900, "buttons": [900]},
-        {"thread_id": plain, "chat_id": 111, "until": PAST, "authorization": False, "tg_message_id": 902, "buttons": [901]},
-        {"thread_id": bare, "chat_id": 111, "until": PAST, "authorization": False, "tg_message_id": None, "buttons": []},
+        {"thread_id": thread, "user_id": ana.id, "until": PAST, "question": asked},
+        {"thread_id": plain, "user_id": ana.id, "until": PAST, "question": last},
+        {"thread_id": bare, "user_id": ana.id, "until": PAST, "question": None},
     ]
     assert await store.expire_threads(NOW) == []  # each is reported once
     assert [tuple(r) for r in await db.fetch("SELECT id, status FROM threads ORDER BY id")] == [
         (thread, "expired"), (other, "open"), (plain, "expired"), (bare, "expired"),
     ]
     assert [r["status"] for r in await db.fetch("SELECT status FROM questions")] == ["expired"] * 3
-    assert await db.fetchval("SELECT status FROM authorizations") == "expired"
-    assert await store.pending_authorization(ana.id, NOW) is None
-
-
-async def test_an_authorization_moves_one_step_at_a_time(store, ana, db):
-    thread = await store.create_thread(ana.id, 111)
-    operations = [{"tool": "delete_transaction", "args": {"transaction_id": 1}, "summary": "Excluir o lançamento #1"}]
-    request = await store.add_authorization(thread, ana.id, operations, SOON)
-    pending = await store.pending_authorization(ana.id, NOW)
-    assert (pending["id"], pending["status"], pending["operations"], pending["thread_id"]) == (request, "awaiting_key", operations, thread)
-
-    # A step cannot be skipped: there is no way from "awaiting_key" straight to "executed".
-    assert await store.advance_authorization(request, "awaiting_confirmation", "executed") is False
-    later = SOON + dt.timedelta(minutes=5)
-    assert await store.advance_authorization(request, "awaiting_key", "awaiting_confirmation", later) is True
-    assert (await store.pending_authorization(ana.id, NOW))["expires_at"] == later
-    assert await store.advance_authorization(request, "awaiting_confirmation", "executed") is True
-    assert await store.advance_authorization(request, "awaiting_confirmation", "executed") is False  # only once
-    assert await store.pending_authorization(ana.id, NOW) is None
-
-    # One pending request per person; one whose time ran out makes room for the next.
-    stale = await store.add_authorization(thread, ana.id, operations, SOON)
-    assert await store.pending_authorization(ana.id, SOON + dt.timedelta(seconds=1)) is None  # by the clock alone
-    await db.execute("UPDATE authorizations SET expires_at = ?2 WHERE id = ?1", stale, PAST)
-    fresh = await store.add_authorization(thread, ana.id, operations, SOON)
-    assert await db.fetchval("SELECT status FROM authorizations WHERE id = ?1", stale) == "expired"
-    assert (await store.pending_authorization(ana.id, NOW))["id"] == fresh
 
 
 async def test_a_file_sent_twice_is_recognised(store, ana):
-    assert await store.transactions_for_file("abc") is None
-    thread = await store.create_thread(ana.id, 111)
-    message = await store.add_message(
-        thread_id=thread, chat_id=111, direction="in", kind="media", tg_message_id=1, user_id=ana.id
-    )
-    await store.add_attachment(message, "image", "file-1", "abc", "leitura")
-    assert await store.transactions_for_file("abc") == []
+    photo = [Attachment("image", "abc")]
+    first = await store.receive(Inbound(ana.id, key="1", attachments=photo))
+    thread = await store.create_thread(ana.id)
+    await store.set_route(first.id, thread, "new", "no-waiting-thread")
+    again = await store.receive(Inbound(ana.id, key="2", attachments=photo))
+    # Not by the message that brings it, nor by one whose file nobody managed to read.
+    assert await store.transactions_for_file("abc", first.message_id) is None
+    assert await store.transactions_for_file("abc", again.message_id) is None
+    [kept] = await store.attachments(first.message_id)
+    await store.keep_readings([(kept["id"], "leitura", None)])
+    assert await store.transactions_for_file("abc", again.message_id) == []
     tx = await _tx(store, thread_id=thread)
-    assert await store.transactions_for_file("abc") == [tx["id"]]
+    assert await store.transactions_for_file("abc", again.message_id) == [tx["id"]]
+    assert await store.transactions_for_file("another", again.message_id) is None
 
 
 async def test_only_an_open_question_can_be_answered(store, ana):
-    thread = await store.create_thread(ana.id, 111)
-    question = await store.add_question(thread, None, "Qual a forma?", ["Pix", "Crédito"])
-    found = await store.get_question(question)
+    thread = await store.create_thread(ana.id)
+    await store.add_question(thread, "Qual a forma?", ["Pix", "Crédito"], user_id=ana.id)
+    [found] = await store.open_questions()
+    question = found["id"]
     assert (found["options"], found["user_id"], found["thread_status"]) == (["Pix", "Crédito"], ana.id, "open")
     assert await store.answer_question(question, "Pix") is True
     assert await store.answer_question(question, "Crédito") is False
     assert await store.open_questions() == []
+
+
+async def test_the_conversa_is_one_sequence_of_what_was_added_and_what_changed(store, ana, bruno):
+    # Two people write, nheww records an entry and asks about it: one place each, in order.
+    first = await store.receive(Inbound(ana.id, key="a", text="paguei 45 no almoço\ncom a Carla"))
+    second = await store.receive(Inbound(bruno.id, key="b", text="oi", reply_to=first.message_id))
+    thread = await store.create_thread(ana.id)
+    tx = await _tx(store, thread_id=thread)
+    shown = await store.add_message(kind="entry", user_id=ana.id, thread_id=thread, transaction_id=tx["id"], done="registrado")
+    asked = await store.add_question(thread, "Pix ou cartão?", ["Pix", "Cartão"], user_id=ana.id, about=tx["id"], show=False)
+    items = await store.conversa()
+    assert [(i["id"], i["person"], i["kind"]) for i in items] == [
+        (first.message_id, "Ana", "text"), (second.message_id, "Bruno", "text"), (shown, "Ana", "entry"), (asked, "Ana", "question"),
+    ]
+    assert items[0]["text"] == "paguei 45 no almoço\ncom a Carla" and items[1]["reply_to"] == first.message_id
+    assert (items[2]["done"], items[2]["entry"]["amount"]) == ("registrado", "12.50")
+    assert items[3]["question"]["options"] == ["Pix", "Cartão"] and items[3]["question"]["status"] == "open"
+    seen = items[-1]["changed"]
+    assert await store.conversa(seen) == []
+
+    # Changes are announced in the same sequence, after everything seen, and keep their place.
+    # The entry is a reference: it is the ledger's, as it is now.
+    await store.update_transaction(tx["id"], {"amount": Decimal("54")})
+    [question] = await store.open_questions()
+    await store.answer_question(question["id"], "Pix")
+    third = await store.receive(Inbound(bruno.id, key="c", text="e o meu?"))
+    news = await store.conversa(seen)
+    assert [i["id"] for i in news] == [shown, asked, third.message_id]
+    assert news[0]["entry"]["amount"] == "54.00"
+    assert (news[1]["question"]["status"], news[1]["question"]["answer"]) == ("answered", "Pix")
+    assert third.message_id > asked and [i["changed"] for i in news] == sorted(i["changed"] for i in news)
+
+    # So is a new name for its category, and an entry that leaves the ledger or comes back.
+    seen = news[-1]["changed"]
+    await store.rename_category("Alimentação", "Comida", None)
+    [renamed] = await store.conversa(seen)
+    assert (renamed["id"], renamed["entry"]["category"]) == (shown, "Comida")
+    seen = renamed["changed"]
+    await store.set_transaction_status(tx["id"], "void")
+    [gone] = await store.conversa(seen)
+    assert (gone["id"], gone["entry"]["status"]) == (shown, "void")
+
+
+async def test_a_message_takes_its_turn_in_a_thread_when_it_is_worked_on(store, ana):
+    # Ana sends two messages in a row; nheww asks about the first, and the second, which was
+    # waiting in the queue, is the answer. In the conversa it came before the question.
+    first = await store.receive(Inbound(ana.id, key="1", text="paguei 45 no almoço"))
+    second = await store.receive(Inbound(ana.id, key="2", text="foi no pix"))
+    thread = await store.create_thread(ana.id)
+    await store.set_route(first.id, thread, "new", "no-waiting-thread")
+    asked = await store.add_question(thread, "Pix ou cartão?", [], user_id=ana.id)
+    await store.set_route(second.id, thread, "continuation", "model")
+    after = await store.add_message(kind="text", text="✅ Atualizei.", user_id=ana.id, thread_id=thread)
+    assert [m["text"] for m in await store.thread_transcript(thread)] == ["paguei 45 no almoço", "Pix ou cartão?", "foi no pix", "✅ Atualizei."]
+    assert [i["id"] for i in await store.conversa()] == [first.message_id, second.message_id, asked, after]

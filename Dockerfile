@@ -38,7 +38,7 @@ ENV NHEWW_DATABASE=/data/nheww.db \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 USER 10001
-# The bot touches /tmp/nheww.alive every 30 s while its event loop is running.
+# nheww touches /tmp/nheww.alive every 30 s while its event loop is running.
 HEALTHCHECK --interval=60s --timeout=5s --start-period=60s --retries=3 \
     CMD ["python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/nheww.alive') > 120)"]
 ENTRYPOINT ["nheww"]

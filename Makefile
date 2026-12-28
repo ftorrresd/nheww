@@ -7,7 +7,7 @@ export NHEWW_GID := $(shell id -g)
 PROD := docker compose --env-file .env.prod -f compose.prod.yaml
 REMOTE = DOCKER_HOST=ssh://$(SERVER) $(PROD)
 # A SQL prompt on a database file, with Python's own sqlite3 shell (the image has no other).
-SQL = run --rm --no-deps --entrypoint python bot -m sqlite3
+SQL = run --rm --no-deps --entrypoint python nheww -m sqlite3
 
 .DEFAULT_GOAL := help
 .PHONY: help up down wipe logs test test-docker lint fmt sql \
@@ -18,20 +18,20 @@ help: ## Show this list
 
 # ---- local ----------------------------------------------------------------------------------
 
-up: ## Start the bot (your dev Telegram bot, from .env); its database is data/nheww.db
+up: ## Start nheww (with .env); its database is data/nheww.db
 	@mkdir -p data
 	docker compose up -d --build --remove-orphans
 	@echo "Running. 'make logs' to watch, 'make down' to stop."
 
-down: ## Stop the bot (the database is kept)
+down: ## Stop nheww (the database is kept)
 	docker compose down --remove-orphans
 
-wipe: ## Stop the bot and delete the local database (backups in data/backups are kept)
+wipe: ## Stop nheww and delete the local database (backups in data/backups are kept)
 	docker compose down --remove-orphans
 	rm -f data/nheww.db data/nheww.db-wal data/nheww.db-shm
 
-logs: ## Follow the local bot's logs
-	docker compose logs -f bot
+logs: ## Follow the local logs
+	docker compose logs -f nheww
 
 test: ## Run the tests on this machine (needs uv; each test makes its own database)
 	uv run pytest -q
@@ -56,26 +56,26 @@ need-server:
 	@test -n "$(SERVER)" || { echo "Usage: make $(MAKECMDGOALS) SERVER=user@your-server"; exit 1; }
 	@test -f .env.prod || { echo "Create .env.prod first (see .env.example)"; exit 1; }
 
-deploy: need-server ## Build on the server and (re)start the bot
+deploy: need-server ## Build on the server and (re)start nheww
 	$(REMOTE) up -d --build --remove-orphans
 	$(REMOTE) ps
 
 prod-status: need-server ## Show what is running on the server
 	$(REMOTE) ps
 
-prod-logs: need-server ## Follow the production bot's logs
-	$(REMOTE) logs -f --tail 100 bot
+prod-logs: need-server ## Follow the production logs
+	$(REMOTE) logs -f --tail 100 nheww
 
-prod-stop: need-server ## Stop the production bot (its database volume is kept)
+prod-stop: need-server ## Stop nheww in production (its database volume is kept)
 	$(REMOTE) down
 
 prod-sql: need-server ## Open a SQL prompt on the production database
-	$(REMOTE) exec bot python -m sqlite3 /data/nheww.db
+	$(REMOTE) exec nheww python -m sqlite3 /data/nheww.db
 
 backup: need-server ## Copy the production database into its backup folder right now
-	$(REMOTE) exec bot nheww backup
+	$(REMOTE) exec nheww nheww backup
 
 backup-pull: need-server ## Copy the server's backups into ./backups on this machine
 	mkdir -p backups
-	$(REMOTE) cp bot:/data/backups/. backups/
+	$(REMOTE) cp nheww:/data/backups/. backups/
 	@ls -lh backups | tail -5

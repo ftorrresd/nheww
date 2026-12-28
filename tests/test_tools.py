@@ -4,17 +4,15 @@ from decimal import Decimal
 
 import pytest
 
-from nheww.models import OutQuestion
+from nheww.models import Attachment, Inbound, OutQuestion
 from nheww.prompts import SYSTEM_PROMPT, VISION_INSTRUCTIONS
-from nheww.store import StoreError
-from nheww.tools import DESTRUCTIVE, RunState, Toolbox, execute_destructive
-from tests.helpers import KEY
+from nheww.tools import RunState, Toolbox
 
 
 @pytest.fixture
 async def toolbox(store, settings, ana, bruno):
     """A run answering a message Ana sent on Wednesday 2026-12-02 at 15:30."""
-    thread = await store.create_thread(ana.id, ana.chat_id)
+    thread = await store.create_thread(ana.id)
     sent = dt.datetime(2026, 12, 2, 15, 30, 12, tzinfo=settings.tz)
     return Toolbox(store, settings, RunState(thread, ana, sent), [ana, bruno])
 
@@ -28,7 +26,7 @@ BASE = {"kind": "expense", "amount": 100, "date": "2026-12-01", "description": "
 
 def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     tools = {t["function"]["name"]: t["function"] for t in toolbox.schemas}
-    assert len(tools) == 12
+    assert len(tools) == 9
     record = tools["record_transaction"]["parameters"]
     # The four things an entry cannot exist without, and what it is called.
     assert record["required"] == ["kind", "amount", "description", "counterparty", "category"]
@@ -61,15 +59,12 @@ def test_the_model_is_instructed_in_english_and_answers_in_portuguese(toolbox):
     assert "do not translate them" in VISION_INSTRUCTIONS
 
 
-def test_the_model_is_told_what_it_cannot_do_and_never_holds_the_key(toolbox, settings):
-    tools = {t["function"]["name"]: t["function"]["description"] for t in toolbox.schemas}
-    for name in DESTRUCTIVE:
-        assert "DESTRUCTIVE: calling this executes nothing" in tools[name]
-    assert "restore_transaction" not in DESTRUCTIVE and "DESTRUCTIVE" not in tools["restore_transaction"]
-    assert "You can only request them" in SYSTEM_PROMPT and "Never ask for the key" in SYSTEM_PROMPT
-    # Nothing the model reads contains the key.
-    assert settings.access_key == KEY
-    assert KEY not in SYSTEM_PROMPT and KEY not in json.dumps(toolbox.schemas)
+def test_the_model_is_told_what_it_cannot_do(toolbox):
+    assert "# What you cannot do yet" in SYSTEM_PROMPT
+    assert "You cannot delete (exclude) an entry, merge two categories or forget a memory note" in SYSTEM_PROMPT
+    # What it reads about its tools promises none of that either.
+    names = {t["function"]["name"] for t in toolbox.schemas}
+    assert "restore_transaction" in names and not names & {"delete_transaction", "merge_categories", "forget"}
 
 
 async def test_record_defaults_to_the_sender_and_creates_the_category(toolbox, store, bruno):
@@ -169,13 +164,12 @@ async def test_update_and_restore_change_the_ledger_at_once(toolbox, store):
     later = (await call(toolbox, "update_transaction", transaction_id=1, time="20:15"))["transaction"]
     assert (later["date"], later["time"], later["input_at"]) == ("2026-11-30", "20:15", "2026-12-02 15:30")
 
-    # Bringing a deleted entry back destroys nothing, so it needs no authorization.
+    # Bringing an excluded entry back destroys nothing, so it is done at once.
     await store.set_transaction_status(1, "void")
     assert (await call(toolbox, "restore_transaction", transaction_id=1))["transaction"]["status"] == "confirmed"
     restored = toolbox.run.changes[-1]
     assert restored.line == "Lançamento #1 restaurado: Farmácia (Drogasil) — R$ 120,50, Farmácia"
     assert restored.done == "restaurado" and restored.entry["status"] == "confirmed"
-    assert not toolbox.halted and toolbox.run.pending == []
 
 
 async def test_a_correction_to_an_excluded_entry_changes_nothing_until_it_is_restored(toolbox, store):
@@ -201,67 +195,23 @@ async def test_a_correction_to_an_excluded_entry_changes_nothing_until_it_is_res
     assert totals["rows"] == [["Remédios", "Pague Menos", 54.0]]
 
 
-async def test_destructive_tools_execute_nothing_and_park_the_request(toolbox, store, db):
+async def test_no_tool_excludes_merges_or_forgets(toolbox, store):
     await call(toolbox, "record_transaction", **BASE)
     await call(toolbox, "record_transaction", **BASE | {"category": "Remédios", "amount": 7})
     note = (await call(toolbox, "remember", text="Farmácia é no débito"))["note_id"]
     changes = list(toolbox.run.changes)
-
-    deleted = await call(toolbox, "delete_transaction", transaction_id=1, reason="lançado errado")
-    assert (deleted["ok"], deleted["status"]) == (True, "authorization_required") and "NOT executed" in deleted["detail"]
-    assert toolbox.halted  # the agent loop stops here: the model writes nothing about it
-    merged = await call(toolbox, "merge_categories", source="remedios", target="Saúde")
-    forgotten = await call(toolbox, "forget", note_id=note)
-    assert merged["status"] == forgotten["status"] == "authorization_required"
-
-    # Nothing changed: the entry, both categories and the note are all still there.
+    for name, args in (
+        ("delete_transaction", {"transaction_id": 1, "reason": "lançado errado"}),
+        ("merge_categories", {"source": "remedios", "target": "Saúde"}),
+        ("forget", {"note_id": note}),
+    ):
+        assert await call(toolbox, name, **args) == {"ok": False, "error": f"Unknown tool: {name}."}
+    # Nor does one that corrects take a status, and the rename of a category does not merge.
+    assert (await call(toolbox, "update_transaction", transaction_id=1, status="void"))["ok"] is False
+    assert "cannot be merged yet" in (await call(toolbox, "rename_category", category="Remédios", new_name="saude"))["error"]
     assert (await store.get_transaction(1))["status"] == "confirmed"
     assert len(await store.list_categories()) == 2 and len(await store.list_notes()) == 1
     assert toolbox.run.changes == changes
-    # What was asked is kept, checked and described in plain words for the person to authorize.
-    assert toolbox.run.pending == [
-        {
-            "tool": "delete_transaction", "args": {"transaction_id": 1, "reason": "lançado errado"},
-            "summary": "Excluir o lançamento #1: Farmácia (Drogasil) — R$ 100,00, Saúde, em 01/12/2026",
-        },
-        {
-            "tool": "merge_categories", "args": {"source": "remedios", "target": "Saúde"},
-            "summary": "Incorporar a categoria Remédios (1 lançamentos) à categoria Saúde; a categoria Remédios deixa de existir",
-        },
-        {"tool": "forget", "args": {"note_id": note}, "summary": "Apagar a nota de memória: Farmácia é no débito"},
-    ]
-    assert await db.fetchval("SELECT count(*) FROM audit_log WHERE result LIKE '%authorization_required%'") == 3
-
-    # Only the program can carry them out, and it says what it did.
-    done = [await execute_destructive(store, operation) for operation in toolbox.run.pending]
-    assert [change.line for change in done] == [
-        "Lançamento #1 excluído: Farmácia (Drogasil) — R$ 100,00, Saúde",
-        "Categoria Remédios incorporada a Saúde (1 lançamentos)",
-        "Nota de memória apagada: Farmácia é no débito",
-    ]
-    # The deleted entry goes with its change, for the card the other users are shown; what is
-    # not an entry has none.
-    assert done[0].done == "excluído" and done[0].entry["id"] == 1 and done[0].entry["counterparty"] == "Drogasil"
-    assert [change.entry for change in done[1:]] == [None, None]
-    assert (await store.get_transaction(1))["status"] == "void"
-    assert [c["name"] for c in await store.list_categories()] == ["Saúde"] and await store.list_notes() == []
-    # Carried out twice, the second time finds nothing left to destroy.
-    for operation in toolbox.run.pending:
-        with pytest.raises(StoreError):
-            await execute_destructive(store, operation)
-    with pytest.raises(StoreError, match="not a destructive operation"):
-        await execute_destructive(store, {"tool": "record_transaction", "args": BASE})
-
-
-async def test_a_destructive_request_for_something_that_is_not_there_is_refused(toolbox, store):
-    await call(toolbox, "record_transaction", **BASE)
-    assert "Entry #42 does not exist" in (await call(toolbox, "delete_transaction", transaction_id=42, reason="x"))["error"]
-    assert "Category 'Lazer' does not exist" in (await call(toolbox, "merge_categories", source="Lazer", target="Saúde"))["error"]
-    assert "same category" in (await call(toolbox, "merge_categories", source="saude", target="Saúde"))["error"]
-    assert "Note 9 does not exist" in (await call(toolbox, "forget", note_id=9))["error"]
-    await store.set_transaction_status(1, "void")
-    assert "already deleted" in (await call(toolbox, "delete_transaction", transaction_id=1, reason="x"))["error"]
-    assert toolbox.run.pending == [] and not toolbox.halted
 
 
 async def test_notes_are_recorded_replaced_and_removed(toolbox, db):
@@ -283,8 +233,8 @@ async def test_notes_are_recorded_replaced_and_removed(toolbox, db):
 async def test_query_ledger_reports_rejections_as_tool_errors(toolbox):
     assert (await call(toolbox, "query_ledger", sql="DELETE FROM transactions"))["ok"] is False
     assert (await call(toolbox, "query_ledger", sql="SELECT count(*) AS n FROM ledger"))["rows"] == [[0]]
-    # The tables behind the gate are not what the model is told about, and it cannot write anyway.
-    assert (await call(toolbox, "query_ledger", sql="UPDATE users SET status = 'active'"))["ok"] is False
+    # The other tables are not what the model is told about, and it cannot write anyway.
+    assert (await call(toolbox, "query_ledger", sql="UPDATE users SET name = 'x'"))["ok"] is False
 
 
 async def test_only_one_question_per_run(toolbox):
@@ -342,8 +292,8 @@ async def test_nothing_is_recorded_in_a_run_that_began_by_asking_about_it(toolbo
 
 
 async def test_a_question_next_to_a_receipt_does_not_end_the_run(toolbox, store):
-    message = await store.add_message(thread_id=toolbox.run.thread_id, chat_id=111, direction="in", kind="media")
-    receipt = await store.add_attachment(message, "image", "f1", "u1", "leitura")
+    photo = await store.receive(Inbound(toolbox.run.user.id, attachments=[Attachment("image", "f1")]))
+    receipt = (await store.attachments(photo.message_id))[0]["id"]
     category, _, _ = await store.resolve_category("Saúde", None)
     entry = await store.insert_transaction(
         kind="expense", amount=Decimal("100"), currency="BRL", occurred_at=toolbox.run.input_at,
