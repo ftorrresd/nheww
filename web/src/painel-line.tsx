@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { Meter } from "./cotas";
 import { cameBack, type Panel, positive } from "./painel";
 import { monthName } from "./periods";
 
@@ -11,14 +12,44 @@ export function useFigures(panel: Panel) {
   }, [panel]);
 }
 
-/** The line at the top of the conversa: this month in short, and the way to the Painel. */
+const LIMIT = { under: "", near: "perto do limite", over: "acima do limite" };
+
+/** The line at the top of the conversa: this month's cotas together or, in a casa without any, what
+ * was spent. It is the way to the Painel. */
 export function MonthLine({ panel }: { panel: Panel }) {
   useFigures(panel);
-  const month = panel.figures.seen?.this_month;
+  const { this_month: month, cotas_now: cotas, month_gone } = panel.figures.seen ?? {};
+  const how = cotas && (cotas.left === "0,00" ? "no limite" : LIMIT[cotas.state]);
   return (
     <nav aria-label="Painel">
-      <a class="month-line" href="#/painel">
-        {month ? (
+      <a class={`month-line ${cotas ? `cotas ${cotas.state}` : ""}`} href="#/painel">
+        {month && cotas ? (
+          <>
+            <span>
+              Cotas de {monthName(month.month)}
+              {how && (
+                <>
+                  , <span class="how">{how}</span>
+                </>
+              )}
+            </span>{" "}
+            <span>
+              <b>
+                {cameBack(cotas.spent) && "voltou "}
+                <span class="hidden">R$ </span>
+                {positive(cotas.spent)}
+              </b>
+              {!cameBack(cotas.spent) && (
+                <>
+                  {" "}
+                  de <span class="hidden">R$ </span>
+                  {cotas.limit.replace(/,00$/, "")}
+                </>
+              )}
+            </span>
+            <Meter use={cotas} gone={month_gone} />
+          </>
+        ) : month ? (
           <>
             <span>
               {cameBack(month.spending) ? "De volta em" : "Gastos em"} {monthName(month.month)}

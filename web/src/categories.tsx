@@ -15,6 +15,7 @@ import {
   words,
 } from "./api";
 import type { Categories, Category, MergeOffer } from "./api-types";
+import { cotasFollow } from "./cotas";
 import { Field } from "./field";
 import type { Panel } from "./painel";
 
@@ -52,7 +53,7 @@ function whatMoves(source: Category, into: Category): string {
   if (all(source)) what = `${things(source)} ${all(source) === 1 ? "vai" : "vão"} para ${into.name}`;
   if (others === 1) what += count === 1 && !source.fixos ? " (pendente ou excluído)" : " (1 está pendente ou excluído)";
   if (others > 1) what += ` (${others} estão pendentes ou excluídos)`;
-  return `${what}. ${source.name} sai da lista. Não dá para desfazer.`;
+  return `${what}. ${source.name} sai da lista.${cotasFollow(source, into)} Não dá para desfazer.`;
 }
 
 // --- the list ----------------------------------------------------------------------------------------
@@ -287,7 +288,7 @@ function Leave({ one, list, verb, onDone, onBack }: LeaveProps) {
   return (
     <div class="leave">
       {plain ? (
-        <p>{one.name} não tem lançamentos. Pode tirar da lista sem perder nada.</p>
+        <p>{one.name} não tem lançamentos. Pode tirar da lista sem perder nenhum.{cotasFollow(one, null)}</p>
       ) : (
         <>
           <div class="field">

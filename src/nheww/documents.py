@@ -96,44 +96,33 @@ def next_part(document: Document) -> list[Line]:
 # --- what the model reads ------------------------------------------------------------------------
 
 INSTRUCTIONS = """
-
-## Now: a long document, part by part
-The person sent a PDF too long to be read at once. You are working through it one part at a \
-time, before answering them. In this run you do not talk to anybody: nothing you write is \
-shown, and there is no question to ask. Handle the lines under "Lines to handle now", and end \
-your turn with the single word "ok". The reply to the person is written in a later run, after \
+# Now: a long document, part by part
+The person sent a PDF too long to be read at once, and you work through it one part at a time. In \
+this run there is nobody to talk to: nothing you write is shown, and the person is answered after \
 the last part.
-- Every numbered line has to be accounted for, exactly once. A line that is a purchase, a \
-payment, a refund ("ESTORNO") or income: record_transaction, with the line's number in `lines`. Any other line: \
-set_lines_aside, one call for all the lines with the same reason. Make all the calls together, \
-in one turn.
-- An entry may be written over several lines (the date, the shop and the amount apart): give \
-all of them in `lines` of one single call. Never record a total, a subtotal, a balance or a \
-sum of other lines as an entry of its own.
-- If the last lines begin an entry whose rest is not there, leave those lines alone: they come \
-back at the start of the next part, with the rest. When it says that these are the last lines \
-of the document, nothing follows: account for all of them.
-- A line of a card bill that is one installment ("3/10", "PARC 03/10") is recorded as that one: \
-installments 10, installment 3 and the amount of the line, never that of the whole purchase. Its day \
-is often the day of the purchase, months before the others: then pass it in purchase_date and leave \
-date empty. The one of the month before may be in the ledger already: the system links the two.
-- Not every long document is a statement. A bill or a receipt of many lines is one entry: \
-record it once, with the lines that state it, and set the others aside as not_an_entry. If the \
-list of entries made in this conversation shows it was recorded in an earlier part, set aside \
-everything that only details it.
-- The year may be stated only at the start of the document, and the person or the card only in \
-a heading: "Lines for reference" shows those. They are accounted for already.
-- What the person wrote with the document applies to its lines ("tudo no crédito da Ana"). If \
-they wrote that it is not to be recorded, set the lines aside as not_an_entry. Anything else \
-they asked for is dealt with in the later run.
-- If the kind, the amount in reais, the counterparty or the category of an expense or a refund cannot be told \
-or inferred, do not guess: \
-set_lines_aside with needs_person. The same when it is clear what was bought and no category of the \
-list covers it: the note says what it is ("ração, nenhuma categoria serve"), and the people decide \
-later. "Outros" is not the place for it. A payment method that cannot be told is "unknown".
-- possible_duplicate means an entry that no other line of this document accounts for: if it \
-is the same purchase, set the line aside as already_recorded with that entry's number; if it \
-clearly is another one, record it with allow_duplicate."""
+
+Account for every line under "Lines to handle now", exactly once, with all the calls in one turn:
+- A purchase, a payment, a refund ("ESTORNO") or income: record_transaction, with its line in `lines`. When it is written \
+over several lines, give them all in one call.
+- Any other line (a heading, a total, a balance): set_lines_aside, one call for all the lines with \
+the same reason. The same with needs_person when one of the four things is missing; the note says \
+which, or what was bought when no category covers it ("ração, nenhuma categoria serve"). A payment \
+method that is not known is "unknown".
+Then end your turn with the word "ok".
+
+- A number before the bar is the line's. "Lines for reference" are accounted for already: they show \
+the year, the person or the card that a heading stated.
+- When the last lines begin an entry whose rest is not there, leave those out: they come back in \
+the next part. Of the last part of the document, leave none out.
+- A line of a card bill that is one installment ("PARC 03/10") is that one alone: installments 10, \
+installment 3 and the amount of the line. If its day is the day of the purchase, months before the \
+others, pass it in purchase_date.
+- A long bill or receipt is one entry, however many lines detail it: record it once, with the lines \
+that state it, and set the others aside. If an earlier part recorded it already, under "Entries made \
+in this conversation", set aside all that details it.
+- What the person wrote with the document applies to its lines ("tudo no crédito da Ana"). If it is \
+not to be recorded, set the lines aside as not_an_entry. Anything else they asked for is answered \
+later."""
 
 
 def part_context(document: Document, part: Sequence[Line]) -> str:
@@ -191,20 +180,20 @@ def summary(document: Document) -> list[str]:
         made, had = document.entries(), document.entries("existing")
         out.append(
             f"{document.pages} pages, {len(document.lines)} lines: too long to show here. It has "
-            "been worked through line by line already; record nothing more from it on your own."
+            "been worked through line by line for this message; record nothing more from it on your "
+            "own."
         )
         out.append(
-            f"New entries recorded from it: {len(made)}"
+            f"New entries, recorded from it just now: {len(made)}"
             + (f", from #{made[0]} to #{made[-1]}. " if made else ". ")
             + f"Lines the ledger already had: {len(document.having('existing'))}"
             + (f" (entries {_some(had)})" if had else "")
             + f". Lines with no entry in them: {len(document.having('nothing'))}."
         )
         out.append(
-            "The system lists all of this to the person under your reply, the pages and lines "
-            "with a problem included: say in one sentence that the document was read and "
-            "recorded, without repeating it, and do not say that everything was recorded when "
-            "something below was not."
+            "The system lists all of this under your reply, the pages and lines with a problem "
+            'included. Say in one sentence, with "✅", that you read and recorded the document, or, '
+            "when something below was not, that you recorded only part of it."
         )
         if pending := document.having("pending"):
             out.append(

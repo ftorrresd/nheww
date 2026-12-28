@@ -310,7 +310,17 @@ class Unfit(Wire):
     """A form that cannot be saved as it is."""
 
     error: str
-    field: Literal["amount", "description", "counterparty", "category", "name", "date", "day"]
+    field: Literal[
+        "amount",
+        "description",
+        "counterparty",
+        "category",
+        "name",
+        "limit",
+        "categories",
+        "date",
+        "day",
+    ]
 
 
 class Outdated(Wire):
@@ -550,8 +560,32 @@ class Fresh(Wire):
     today: str  # in the casa
 
 
+class CotaUse(Wire):
+    """What was spent of a cota in a month, or of all of them together."""
+
+    spent: str  # "-50,00" when more came back in estornos than was spent
+    limit: str
+    left: str  # less than nothing when it is exceeded
+    size: int  # of 1000: how much of the limit
+    state: Literal["under", "near", "over"]  # near from 80% on, over from 100% on
+
+
+class CotaShown(CotaUse):
+    id: int
+    of: str  # what its lançamentos are asked for with
+    name: str  # its categorias
+
+
+class CotasShown(Wire):
+    each: list[CotaShown]
+    outside: Share | None  # what was spent in no cota, called by its categorias; None: nothing
+
+
 class Painel(Fresh):
     this_month: MonthShown  # for the line at the top of the conversa, whatever the period
+    cotas_now: CotaUse | None  # the same: this month's cotas together; None: there are none
+    cotas: CotasShown | None  # of the period, when it is a month that began. None: none to show
+    month_gone: int  # of 1000: how far this month is, today included
     months: list[MonthShown]
     period: PeriodShown
     income: str
@@ -606,12 +640,19 @@ class Behind(Fresh):
     entries: list[Entry]
 
 
+class CotaOf(Wire):
+    id: int
+    name: str
+    alone: bool  # it has no other categoria
+
+
 class Category(Wire):
     id: int
     name: str
     description: str  # what belongs in it: for people, and for nheww
     entries: int  # the lançamentos that have it
     others: int  # the excluded ones, which can come back, and the pending ones: counted nowhere
+    cota: CotaOf | None  # the one it is in: merging or removing it changes that too
     fixos: int  # the ones that have it, or had it in some month
 
 
@@ -634,6 +675,58 @@ class Merging(Wire):
     into: Annotated[int, Field(strict=True, ge=1, le=10**15)]
     # `entries`, `others` and `fixos` together, as the person was told.
     seen: Annotated[int, Field(strict=True, ge=0, le=10**15)]
+
+
+class CotaTerms(Wire):
+    """A cota as it is from this month on, for its form."""
+
+    id: int
+    revision: int
+    name: str
+    limit: str
+    categories: list[int]
+    changed_by: str | None  # who made it, or changed it last
+
+
+class CotaCategory(Wire):
+    id: int
+    name: str
+
+
+class Cotas(Fresh):
+    cotas: list[CotaTerms]
+    categories: list[CotaCategory]  # all there are, the most used first
+
+
+Categorias = Annotated[
+    list[Annotated[int, Field(strict=True, ge=1, le=10**15)]], Field(max_length=1000)
+]
+
+
+class CotaGiven(Wire):
+    limit: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]  # as typed
+    categories: Categorias
+
+
+class CotaChange(Wire):
+    """What the person changed, and nothing else. `revision` is the one they last saw."""
+
+    revision: Revision
+    limit: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)] | None = None
+    categories: Categorias | None = None
+
+
+class CotaSeen(Wire):
+    """What the person had before them when they decided to remove it."""
+
+    revision: Revision
+
+
+class CotaOutdated(Wire):
+    """Somebody changed the cota meanwhile, and nothing was done. `cota` is how it is."""
+
+    error: str
+    cota: CotaTerms
 
 
 class Fixo(Wire):

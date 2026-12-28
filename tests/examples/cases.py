@@ -16,6 +16,7 @@ from tests.examples.example import (
     bruno,
     changed,
     confirmed,
+    cota,
     created,
     discarded,
     dismissed,
@@ -512,6 +513,20 @@ QUESTIONS = [
         ana("quanto gastamos na semana passada?", replied(figures=["296.90"])),
         ledger=THREE_MONTHS,
     ),
+    Example(
+        "left-for-eating-out",
+        "What is left of a cota is asked for by what people call the thing. Of what has none, nheww says so.",
+        ana("quanto ainda dá pra comer fora?", replied(figures=["748.60"])),
+        ana("e no mercado?", replied(figures=["398.70"], mentions=["cota", ("não", "nenhuma", "sem")])),
+        ledger=THREE_MONTHS,
+        cotas=[cota(900, "Restaurantes", "Delivery")],
+    ),
+    Example(
+        "cotas-are-of-people",
+        "nheww sets no cota: it says where people do.",
+        bruno("nheww, põe uma cota de 500 por mês pro mercado", replied(mentions=["Painel"], without=["criei", "defini a", "cadastrei", "Editar categorias"])),
+        ledger=THREE_MONTHS,
+    ),
 ]
 
 FILES = [
@@ -690,7 +705,7 @@ CATEGORIES = [
         "A supermarket, a pharmacy, a restaurant and a petrol station have their place in the list: nobody is asked.",
         ana("187,30 no Mercado Bom Cesto no débito", recorded(expense("187.30", "Mercado Bom Cesto", "Mercado", "debit_card"))),
         bruno("42 na Drogaria Vida Nova, pix", recorded(expense(42, has("Vida Nova"), HEALTH, "pix"))),
-        ana("restaurante Sabor Mineiro 96 no crédito", recorded(expense(96, "Sabor Mineiro", FOOD, "credit_card"))),
+        ana("restaurante Sabor Mineiro 96 no crédito", recorded(expense(96, has("Sabor Mineiro"), FOOD, "credit_card"))),
         bruno("abasteci no Posto Boa Rota, 150 no débito", recorded(expense(150, has("Boa Rota"), TRANSPORT, "debit_card"))),
     ),
     Example(

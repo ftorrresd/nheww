@@ -23,14 +23,38 @@ class AgentResult:
 # for an empty reply, it always found something to say. Sometimes a remark follows all the same.
 NOTHING = re.compile(r"\s*[-–—]\s*(?:\n|$)")
 
-# "✅" says that something was done. The model has written it without having called the tool, and the
-# person believes it: it is told once, and if it insists nobody is told what is not true.
+# What the model has written without having done it. The person believes it, so it is told once, and
+# if it insists nobody is told what is not true. "✅" says that something was done; "confirme abaixo",
+# that there is a button to press.
 DONE = "✅"
+# Seen with the real model: instead of a reply, what it thought about its instructions, in English.
+ENGLISH = re.compile(r"\b(the|reply|entry|was|should|you|your|nothing|and)\b", re.IGNORECASE)
+ALOUD = (
+    "[From the system, not from the people] That was you thinking about your reply, and they would "
+    'read it. Write only the reply itself, in Portuguese, or "-" when nothing is left to say.'
+)
 NOT_DONE = (
     "[From the system, not from the people] Nothing was saved in this turn, and your reply says "
     "that something was. If it should be, call the tool now. If not, write the reply again "
     "without saying that it was done."
 )
+BUTTON = re.compile(r"\bconfirm\w*\b[^.\n]*\babaixo\b|\babaixo\b[^.\n]*\bconfirm\w*", re.IGNORECASE)
+NO_BUTTON = (
+    "[From the system, not from the people] Your reply says that there is something to confirm "
+    "below, and there is not: neither offer_exclusion, offer_merge nor offer_fixo was called. If there should be, "
+    "call it now. If not, write the reply again without that."
+)
+
+
+def _untrue(text: str, toolbox: Toolbox, saved: bool) -> str | None:
+    """What the model is told of a reply that says what did not happen, or that is none."""
+    if len({word.lower() for word in ENGLISH.findall(text)}) > 2:
+        return ALOUD
+    if DONE in text and not (saved or toolbox.saved):
+        return NOT_DONE
+    if BUTTON.search(text) and not toolbox.offers:
+        return NO_BUTTON
+    return None
 
 
 async def run_agent(
@@ -59,15 +83,17 @@ async def run_agent(
         if not turn.tool_calls:
             nothing = NOTHING.match(turn.content)
             text = turn.content[nothing.end() :].lstrip() if nothing else turn.content
-            if DONE not in text or saved or toolbox.saved:
+            wrong = _untrue(text, toolbox, saved)
+            if wrong is None:
                 result.text = text
                 return result
             if told:
                 return result
             told = True
-            messages.append({"role": "user", "content": NOT_DONE})
+            messages.append({"role": "user", "content": wrong})
             continue
         # Every call gets its result, in order, before the model is asked again.
+        refused = toolbox.refused
         for call in turn.tool_calls:
             messages.append(
                 {
@@ -78,8 +104,9 @@ async def run_agent(
             )
         if toolbox.run.quiet:
             return result
-        if toolbox.only_asked:
-            # A question is all the run did: it is the whole message. The model is not asked
+        if toolbox.only_asked and toolbox.refused == refused:
+            # (A call refused beside the question has to be made again: an entry of the same message
+            # would be lost.) A question is all the run did: it is the whole message. The model is not asked
             # for a reply to go with it.
             result.asked = True
             return result

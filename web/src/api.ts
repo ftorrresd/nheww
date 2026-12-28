@@ -8,6 +8,11 @@ import type {
   Categories,
   CategoryGiven,
   Choices,
+  CotaChange,
+  CotaGiven,
+  CotaOutdated,
+  Cotas,
+  CotaSeen,
   Confirmed,
   Delete,
   Devices,
@@ -52,7 +57,7 @@ export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly answer?: Partial<Outdated & Unfit & Alike>, // what else the program said
+    readonly answer?: Partial<Outdated & CotaOutdated & Unfit & Alike>, // what else the program said
   ) {
     super(message);
   }
@@ -88,7 +93,7 @@ async function ask(
 
 function refused(status: number, answer: string): Refused {
   if (status === 401) dispatchEvent(new Event(LOGGED_OUT));
-  let said: Problem & Partial<Outdated & Unfit & Alike> = {
+  let said: Problem & Partial<Outdated & CotaOutdated & Unfit & Alike> = {
     error: "O nheww teve um problema. Tente de novo em alguns instantes.",
   };
   try {
@@ -219,6 +224,18 @@ export const mergeCategory = (id: number, sent: Merging) =>
   read<Categories>(ask("POST", `/api/categories/${id}/merge`, sent, soon()));
 export const removeCategory = (id: number) =>
   read<Categories>(ask("DELETE", `/api/categories/${id}`, undefined, soon()));
+
+/** The cotas as they are from this month on. Whatever is done to one is answered with all of them. */
+export const cotas = () => read<Cotas>(ask("GET", "/api/cotas", undefined, soon()));
+export const addCota = (sent: CotaGiven) => read<Cotas>(ask("POST", "/api/cotas", sent, soon()));
+export const changeCota = (id: number, sent: CotaChange) =>
+  read<Cotas>(ask("PATCH", `/api/cotas/${id}`, sent, soon()));
+export const removeCota = (id: number, sent: CotaSeen) =>
+  read<Cotas>(ask("POST", `/api/cotas/${id}/remove`, sent, soon()));
+
+/** How the cota is, when somebody changed it meanwhile and so nothing was done to it. */
+export const cotaNow = (problem: unknown) =>
+  problem instanceof Refused ? problem.answer?.cota : undefined;
 
 /** What the casa pays or receives every month. Whatever is done to one is answered with the list. */
 export const fixos = () => read<Fixos>(ask("GET", "/api/fixos", undefined, soon()));

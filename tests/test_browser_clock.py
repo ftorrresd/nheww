@@ -33,6 +33,7 @@ from tests.test_browser import (  # noqa: F401
     stored,
     told,
 )
+from tests.test_browser_cotas import made, row, top
 from tests.test_browser_fixos import RENT, fixo
 from tests.test_browser_list import begun, fill, save
 from tests.test_installed import installed, opened_again
@@ -341,3 +342,17 @@ async def test_the_form_begins_with_the_day_of_the_casa_and_the_list_has_its_day
     await fill(form)
     await save(form).click()
     await expect(form.locator(".alike li").first).to_contain_text("1 de dezembro de 2026")
+
+
+@FAR
+async def test_the_cotas_are_of_the_month_of_the_casa(casa, bruno, new_page, zone, moment):
+    page = await far_away(casa, new_page, zone, moment)
+    await made(casa, 900, "Restaurantes")
+    await enter(page)
+    await expect(top(page)).to_have_accessible_name("Cotas de dezembro R$ 0,00 de R$ 900")
+    first = re.compile(r"left: 3\.2%")  # the first of 31 days
+    await expect(top(page).locator(".today")).to_have_attribute("style", first)
+    await top(page).click()
+    await expect(row(page, "Restaurantes").locator(".today")).to_have_attribute("style", first)
+    await page.get_by_role("button", name="Nova cota").click()
+    await expect(page.get_by_role("dialog", name="Nova cota")).to_contain_text("Vale de dezembro em diante.")
