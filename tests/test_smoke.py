@@ -9,6 +9,7 @@ import json
 import os
 import pty
 import re
+import select
 import signal
 import sys
 import time
@@ -318,10 +319,16 @@ def test_the_password_is_asked_for_twice_in_a_terminal_and_can_be_given_up(tmp_p
     def login(*typed: bytes) -> tuple[int, str]:
         pid, terminal = pty.fork()
         if pid == 0:
+            # Ctrl+C is ignored by whatever a script starts in the background, these tests included.
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
             os.chdir(tmp_path)
             os.execve(sys.executable, [sys.executable, "-m", "nheww", "login", "Ana"], env)
         shown, answers, ends = b"", list(typed), time.monotonic() + 20
-        while time.monotonic() < ends:
+        while True:
+            if not select.select([terminal], [], [], max(0, ends - time.monotonic()))[0]:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+                pytest.fail(f"it is still waiting, after showing {shown.decode()!r}")
             try:
                 shown += os.read(terminal, 4096)
             except OSError:  # it ended
