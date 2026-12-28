@@ -1,6 +1,7 @@
 // Where the person is in the app. The page is in the address after "#", so "back" works and the
 // program serves one page only:
 //   ""                          the conversa
+//   "#/mensagem/123"            the conversa, at one of its messages: a notification leads here
 //   "#conta"                    the account
 //   "#/painel/2026-03"          the Painel of a period; without one, of this month
 //   "#/painel/2026-03/spending" the lançamentos behind a figure of it
@@ -11,6 +12,12 @@ import { useEffect, useState } from "preact/hooks";
 export function parts(place: string): { painel: boolean; period: string; of?: string } {
   const [, name, period = "", of] = place.split("/");
   return { painel: name === "painel", period, of };
+}
+
+/** The place in the conversa that an address leads to. */
+export function messageAt(place: string): number | null {
+  const found = /^#\/mensagem\/(\d{1,15})$/.exec(place);
+  return found && Number(found[1]);
 }
 
 const watchers = new Set<(place: string) => void>();

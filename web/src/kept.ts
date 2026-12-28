@@ -60,7 +60,7 @@ interface Owner {
 // a later one left (`open`).
 const VERSION = 2;
 const STORES: Record<string, IDBObjectStoreParameters> = {
-  kept: {}, // "owner", "last", "painel", "draft", "reply", "read", "reached" and "installRefused"
+  kept: {}, // "owner", "last", "painel", "draft", "reply", "read", "reached", "installRefused", "notify"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
   taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
 };
@@ -186,6 +186,7 @@ export class Kept {
   reached: PersonReach[] = [];
   painel: KeptPainel | null = null;
   private noInstall = false;
+  private wantsNotices: boolean | null = null;
   private answered: number | null = null;
   private text = "";
   private place: number | null = null;
@@ -245,6 +246,7 @@ export class Kept {
     get("read", (read) => (this.place = read));
     get("reached", (reached) => (this.reached = reached));
     get("installRefused", (refused) => (this.noInstall = refused));
+    get("notify", (wants) => (this.wantsNotices = wants));
     const waiting = stores.objectStore("waiting").getAll();
     waiting.onsuccess = () => {
       this.waiting = (waiting.result as Waiting[]).sort((a, b) => a.at - b.at);
@@ -321,6 +323,16 @@ export class Kept {
   set installRefused(refused: boolean) {
     this.noInstall = refused;
     this.put("installRefused", refused);
+  }
+
+  /** The person turned notifications on here, or said "not now" or off; null: not asked yet. */
+  get notify(): boolean | null {
+    return this.wantsNotices;
+  }
+
+  set notify(wants: boolean) {
+    this.wantsNotices = wants;
+    this.put("notify", wants);
   }
 
   /** The place of the last message the person read, here or on another device; null on a device

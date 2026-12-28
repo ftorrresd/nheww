@@ -972,6 +972,7 @@ class Store:
                 by,
                 *tokens,
             )
+            self.news.tell()  # as in finish_queued
             thread_id = row["thread_id"]
             if thread_id is None:
                 return
@@ -1034,6 +1035,13 @@ class Store:
             inbox_id,
             status,
         )
+        # The others were told of the message before nheww was done with it: not of this again.
+        self.db.run(
+            "UPDATE entry_changes SET notified = 1 WHERE notified = 0"
+            " AND thread_id = (SELECT thread_id FROM inbox WHERE id = ?1 AND notified = 1)",
+            inbox_id,
+        )
+        self.news.tell()  # notifications.py waits for what a message comes to
 
     # --- threads ---------------------------------------------------------------------------------
 

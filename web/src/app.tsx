@@ -8,10 +8,11 @@ import { EditEntry } from "./edit";
 import { isInstalled } from "./install";
 import { forget, Kept, whenForgotten } from "./kept";
 import { Login } from "./login";
+import { forgetNotifications, resumeNotifications } from "./notifications";
 import { Panel } from "./painel";
 import { useFigures } from "./painel-line";
 import { PainelPage } from "./painel-page";
-import { parts, usePlace } from "./place";
+import { messageAt, parts, swap, usePlace } from "./place";
 import { useWide } from "./screen";
 
 type Who = { person: Person; kept: Kept } | "asking" | "nobody" | { problem: string };
@@ -48,7 +49,7 @@ export function App() {
     const loggedOut = async () => {
       if (now.current === "nobody") return; // a wrong password
       setWho("asking");
-      await forget();
+      await Promise.all([forget(), forgetNotifications().catch(() => {})]);
       setWho("nobody");
     };
     whenForgotten(ask);
@@ -83,6 +84,13 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   if (open) panel.go(place);
   useEffect(() => chat.start(), [chat]);
   useEffect(() => panel.start(), [panel]);
+  useEffect(() => void resumeNotifications(kept), [kept]);
+  useEffect(() => {
+    const message = messageAt(place);
+    if (message === null) return;
+    swap("#"); // once: a reload does not go there again
+    chat.goTo(message);
+  }, [chat, place]);
   useEffect(() => {
     // So that the browser does not throw away what waits to be sent when the device is full. Only
     // from the installed app: there it is granted, and elsewhere some browsers ask the person.
@@ -106,7 +114,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   }
   const unsent = async () =>
     Math.max(chat.waiting.length + chat.taps.length, await kept.countWaiting());
-  return <Account unsent={unsent} />;
+  return <Account unsent={unsent} kept={kept} />;
 }
 
 interface EditingProps {

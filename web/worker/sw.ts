@@ -5,7 +5,7 @@
 // A mistake in here can leave phones on an old app. How versions replace each other, and what to do
 // when this file is the one that is broken, is in docs/DESIGN.md, "The app on a device".
 //
-// Notifications (#15) go at the end: listeners for "push" and "notificationclick".
+// It also shows the notifications, at the end. What they say comes from src/nheww/notifications.py.
 declare const self: ServiceWorkerGlobalScope;
 export {};
 
@@ -13,6 +13,10 @@ export {};
 // (web/app.py): the headers of the page are kept with it, so other headers are another version.
 declare const VERSION: string;
 declare const FILES: string[]; // besides the page, "/"
+declare const ICON: string;
+
+// Dev mode asks for it as "/sw.js?dev", for the notifications alone (src/notifications.tsx).
+const KEEPS = self.location.search !== "?dev";
 
 const OURS = "nheww-app-";
 const CACHE = OURS + VERSION;
@@ -54,12 +58,63 @@ async function kept(request: Request, path: string): Promise<Response> {
   return found ?? fetch(request); // the browser may have thrown the files away
 }
 
-self.addEventListener("install", (event) => event.waitUntil(install()));
-self.addEventListener("activate", (event) => event.waitUntil(activate()));
+self.addEventListener("install", (event) => event.waitUntil(KEEPS ? install() : self.skipWaiting()));
+self.addEventListener("activate", (event) => event.waitUntil(KEEPS ? activate() : self.clients.claim()));
 self.addEventListener("fetch", (event) => {
+  if (!KEEPS) return;
   const { origin, pathname } = new URL(event.request.url);
   if (event.request.method !== "GET" || origin !== self.location.origin) return;
   if (pathname === "/" || pathname.startsWith("/assets/")) {
     event.respondWith(kept(event.request, pathname));
   }
+});
+
+// --- notifications ----------------------------------------------------------------------------------
+
+interface Notice {
+  title: string;
+  body: string;
+  place: number | null; // in the conversa
+  tag: string | null; // one takes the place of another with the same
+}
+
+function received(event: PushEvent): Notice {
+  try {
+    return event.data!.json() as Notice;
+  } catch {
+    return { title: "nheww", body: "Há novidades na conversa.", place: null, tag: null };
+  }
+}
+
+/** Always one, whatever arrived: an iPhone takes the permission away from an app that is sent
+ * something and shows nothing, and Chrome shows words of its own. */
+async function show({ title, body, place, tag }: Notice) {
+  const more = tag ? { tag, renotify: true } : {}; // it sounds again: it is news
+  await self.registration.showNotification(title, {
+    body,
+    icon: ICON,
+    lang: "pt-BR",
+    data: place,
+    ...more,
+  });
+}
+
+/** Open the conversa at what the notification is about: in the app if it is open, which knows how
+ * to get there without losing anything (src/app.tsx). */
+async function open(place: unknown) {
+  const address = typeof place === "number" ? `#/mensagem/${place}` : "#";
+  const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const page = pages.find((one) => one.visibilityState === "visible") ?? pages[0];
+  if (!page) {
+    await self.clients.openWindow(`/${address}`);
+    return;
+  }
+  page.postMessage({ open: address });
+  await page.focus().catch(() => {});
+}
+
+self.addEventListener("push", (event) => event.waitUntil(show(received(event))));
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(open(event.notification.data));
 });
