@@ -847,6 +847,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 | "Now" in the context, and so "hoje", "ontem", "sexta" | Written | It is what the person meant |
 | `today()` in the model's queries; what is running, over or `coming` in `get_figures`; which parcela stands for a purchase in a search | Written | They have to agree with "now", or "este mês" would be one month in the question and another in the answer |
 | The day and hour of an entry, `input_at`, and when a pending entry was told | Written | Also when a detail comes days later, or the program stopped in the middle: the event is still there with its time |
+| Which previstos are late or near, as the model is told, and the month a new fixo it offers begins in | Written | The same as "now" |
 | Every part of a long PDF | Written | It is one message |
 | When an earlier subject or this conversation began, as the model reads it | Its first message written | What was said then counts its days from then |
 | What else had been said (`Store.talk`), and when | Written, of both | Whoever wrote it had not read what others said while it waited, so it cannot be about that |
@@ -856,6 +857,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 | Which of two answers was first | Arrival | The entry is recorded by then |
 | Its place, its hour in the conversa (`created_at`), ticks and notifications | Arrival | They tell what happened in the conversa. Sorted in later, a message would be missed |
 | The limit of runs a day, credits, tries of an audio, how long an exclusion can be undone | Now | They are about nheww's work, not about what was said |
+| Confirming a previsto with its button | Now | The app does not keep that tap when there is no connection: it says at once that it did not work |
 | The Painel, and whether a correction changes months that are over (`months_over`) | Now | Both are for whoever reads them now |
 
 A late message is read with "now" in the past, and may be shown an answer of nheww's that is later than

@@ -1036,7 +1036,7 @@ class Engine:
             thread_id=thread_id,
             answers=target,
             tapped=tapped,
-            fixos=previstos.told(self.store.db, now.date()),
+            fixos=previstos.told(self.store.db, moment.date()),
         )
 
         async def record(steps: int, prompt: int, completion: int, error: str | None) -> None:

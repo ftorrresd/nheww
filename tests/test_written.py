@@ -320,3 +320,13 @@ async def test_a_question_waits_from_when_it_was_asked_however_old_the_message_w
     casa.pass_time(minutes=2)
     await casa.tick()
     assert await casa.store.open_questions() == []
+
+
+async def test_what_is_expected_is_as_it_was_when_a_late_message_was_written(casa, ana):
+    rent = {"kind": "expense", "name": "Aluguel", "counterparty": "Imobiliária Sol", "category": "Casa", "day": 30, "amount": "2.400,00", "varies": False, "month": NOVEMBER}
+    assert (await ana.post("/api/fixos", json=rent)).status_code == 200
+    casa.now = MORNING
+    await deliver(casa, ana, "nheww, o aluguel está atrasado?", "a", EVENING, say("Não, Ana: é hoje."))
+    assert "waits: 2026-11 on 2026-11-30" in casa.llm.last_context and "(late)" not in casa.llm.last_context
+    await deliver(casa, ana, "nheww, e agora?", "b", MORNING, say("Venceu ontem, Ana."))
+    assert "2026-11-30 (late)" in casa.llm.last_context
