@@ -17,12 +17,13 @@ from datetime import datetime, timedelta
 
 from .config import BACKUP_HOUR, Settings
 from .db import backup_now
-from .engine import Engine
+from .engine import STOPPED_AFTER, Engine
 from .store import Store
 
 log = logging.getLogger(__name__)
 
 MIN_DELAY = 5.0  # seconds; the loop never spins faster than this
+LATE = 60.0  # seconds after which it should have woken by now
 BLOCKED_SWEEP = 60  # seconds before looking again at a thread that could not be forgotten yet
 
 
@@ -34,6 +35,9 @@ class Scheduler:
         self._wake = asyncio.Event()
         self._sweep_at: datetime | None = None  # None = look now
         self._retry_at: datetime | None = None  # next attempt at a held queue
+        self._tick_began: float | None = None  # on the engine's clock; None = asleep
+        self._wakes_by = float("inf")
+        self._ended = False
         engine.on_wait = self.notify
 
     def notify(self) -> None:
@@ -42,17 +46,34 @@ class Scheduler:
         self._wake.set()
 
     async def run(self) -> None:
-        while True:
-            try:
-                delay = await self.tick(datetime.now(self.settings.tz))
-            except Exception:
-                log.exception("scheduler tick failed")
-                delay = 900.0
-            try:
-                await asyncio.wait_for(self._wake.wait(), timeout=delay)
-            except TimeoutError:
-                pass
-            self._wake.clear()
+        try:
+            while True:
+                await self._look_and_sleep()
+        finally:
+            self._ended = True
+
+    def stopped(self) -> bool:
+        """Did it end, sleep past its time, or never come back from something it does? Trying a
+        held queue again works through all of it, which counts for as long as the queue moves."""
+        now = self.engine.monotonic()
+        if self._tick_began is not None:
+            return self._ended or now - max(self._tick_began, self.engine.moved_at) > STOPPED_AFTER
+        return self._ended or now > self._wakes_by
+
+    async def _look_and_sleep(self) -> None:
+        self._tick_began = self.engine.monotonic()
+        try:
+            delay = await self.tick(datetime.now(self.settings.tz))
+        except Exception:
+            log.exception("scheduler tick failed")
+            delay = 900.0
+        self._wakes_by = self.engine.monotonic() + delay + LATE
+        self._tick_began = None
+        try:
+            await asyncio.wait_for(self._wake.wait(), timeout=delay)
+        except TimeoutError:
+            pass
+        self._wake.clear()
 
     async def tick(self, now: datetime) -> float:
         """Do what is due and return how many seconds until the next thing is."""

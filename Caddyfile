@@ -1,0 +1,22 @@
+# The proxy in front of nheww: HTTPS on the address in NHEWW_ADDRESS, and nothing else.
+#
+# Caddy gets the certificate for that address by itself, renews it, and sends whoever comes over
+# HTTP to HTTPS. (An address that ends in .internal gets one of Caddy's own, for trying this out.)
+{
+	admin off
+	persist_config off
+	servers {
+		protocols h1 h2 # HTTP/3 would need one more open port
+	}
+	grace_period 5s # a live feed never ends by itself
+}
+
+{$NHEWW_ADDRESS} {
+	header Strict-Transport-Security "max-age=31536000"
+
+	# tcp4: nheww trusts the word of this network's IPv4 addresses for who the client is. Caddy
+	# drops what a client says of itself in X-Forwarded-For.
+	reverse_proxy tcp4/nheww:8000 {
+		flush_interval -1 # what the live feed sends goes out at once
+	}
+}

@@ -27,9 +27,10 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from .agent import run_agent
 from .config import Settings
@@ -168,6 +169,29 @@ def _saved(entries: Sequence[Mapping[str, Any]]) -> str:
     return _SAVED[entries[0]["done"]] if len(entries) == 1 else _SAVED_SEVERAL
 
 
+# Seconds without a sign of the queue moving after which it has stopped. A call to the model
+# that fails gives up after about 6 minutes (llm.py: three attempts of 120 s).
+STOPPED_AFTER = 10 * 60
+
+
+class _Watched:
+    """The model, telling whenever a call to it ends, well or badly."""
+
+    def __init__(self, llm: LLM, ended: Callable[[], None]) -> None:
+        self._llm, self._ended = llm, ended
+
+    def __getattr__(self, name: str) -> Any:
+        call = getattr(self._llm, name)
+
+        async def watched(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return await call(*args, **kwargs)
+            finally:
+                self._ended()
+
+        return watched
+
+
 class Engine:
     def __init__(
         self,
@@ -181,11 +205,15 @@ class Engine:
         saying that it is unavailable."""
         self.settings = settings
         self.store = store
+        # Any sign that the queue moves: an event taken or finished, an answer of the model.
+        self.monotonic: Callable[[], float] = time.monotonic
+        self.moved_at = float("-inf")
+        self._left_since: float | None = None  # since when `stopped` has seen events in the queue
         self.available = llm is not None
         self.conversa = conversa
         self.files = files
         if llm is not None:
-            self.llm = llm
+            self.llm = llm = cast(LLM, _Watched(llm, self._moved))
             self.router = Router(store, llm)
         # One lock per person: a person's events are worked one at a time, in order, while
         # other people's are worked at the same moment.
@@ -288,6 +316,20 @@ class Engine:
             self._held = await self.store.job_key(CREDITS) == "out"
         return self._held
 
+    async def stopped(self) -> bool:
+        """Is there something in the queue that should move and does not? A person may wait for
+        long behind their own long document, but then the model answers from time to time."""
+        if await self.held() or not await self.store.queued_count():
+            self._left_since = None
+            return False
+        now = self.monotonic()
+        if self._left_since is None:
+            self._left_since = now
+        return now - max(self._left_since, self.moved_at) > STOPPED_AFTER
+
+    def _moved(self) -> None:
+        self.moved_at = self.monotonic()
+
     # --- the queue -------------------------------------------------------------------------------
 
     async def _work_lines(self) -> None:
@@ -324,6 +366,7 @@ class Engine:
 
     async def _work(self, job: dict) -> bool:
         """Work on one queued event. False when the queue has to stop here (no credits)."""
+        self._moved()
         if not self.available:
             await self._fail(job, MSG_NO_MODEL)
             return True

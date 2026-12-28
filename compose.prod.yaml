@@ -1,22 +1,24 @@
-# Production: nheww, with its database in a volume. No open ports: the app listens on port 8000
-# inside the container only, until a proxy with HTTPS is in front of it (#16).
+# Production: nheww, and Caddy in front of it with HTTPS on NHEWW_ADDRESS.
+# docs/SERVER.md goes from an empty server to a working address.
 #
-# Run it from your laptop against the server's Docker, over SSH:
-#   make deploy SERVER=user@your-server
-# which is:  DOCKER_HOST=ssh://user@your-server \
-#            docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+# Run it from your computer against the server's Docker, over SSH:
+#   make deploy        (the server is SERVER in .env.prod)
 #
-# .env.prod stays on your laptop. Compose reads it there and hands the values to the server's
+# .env.prod stays on your computer. Compose reads it there and hands the values to the server's
 # Docker as container environment; the file itself is never copied to the server or the image.
 #
-# The database is the file /data/nheww.db in the volume "data" (on the server: the Docker volume
-# nheww-prod_data). nheww copies it every day at 03:00 into /data/backups, 30 days kept;
-# `make backup-pull` brings those copies to your laptop.
+# Two volumes on the server hold everything worth keeping, and a deployment leaves them alone:
+#   nheww-prod_data           /data/nheww.db, the database. nheww copies it every day at 03:00
+#                             into /data/backups, 30 days kept; `make backup-pull` brings those
+#                             copies to your computer.
+#   nheww-prod_certificates   the certificates. Let's Encrypt gives an address only 5 a week.
 
 name: nheww-prod
 
 x-hardening: &hardening
-  restart: unless-stopped
+  # Not unless-stopped: with that, a reboot just after a crash of Docker itself left both down, as
+  # if someone had stopped them. `make prod-stop` removes them, so they do not come back.
+  restart: always
   read_only: true                 # the container cannot change its own files
   tmpfs:
     - /tmp:size=64m,mode=1777     # writable, in memory, gone on restart
@@ -43,10 +45,39 @@ services:
       NHEWW_DATABASE: /data/nheww.db
       NHEWW_HOST: 0.0.0.0
       NHEWW_PORT: "8000"
+      NHEWW_TRUSTED_PROXIES: 172.31.253.0/29   # the network below: Caddy is all there is in it
+      SERVER: ""                               # in .env.prod for make; nheww has no use for it
+    healthcheck:                  # when it fails; the rest is in the Dockerfile
+      test: ["CMD", "python", "-m", "nheww.health", "--restart"]
     mem_limit: 512m
     stop_grace_period: 20s
     volumes:
       - data:/data                # the only place the container writes to disk
 
+  proxy:
+    <<: *hardening
+    build:
+      context: .
+      target: proxy
+    image: nheww-proxy:prod
+    environment:
+      NHEWW_ADDRESS: ${NHEWW_ADDRESS:?put the address of the app in .env.prod}
+    mem_limit: 256m
+    ports:                        # the only ones open to the internet
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certificates:/data
+
+networks:
+  default:
+    # With IPv6 of its own, or everyone who comes over IPv6 would seem to be Docker itself, and
+    # their wrong passwords would be counted together.
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 172.31.253.0/29
+
 volumes:
   data:
+  certificates:
