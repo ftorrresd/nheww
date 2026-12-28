@@ -19,6 +19,8 @@ from datetime import datetime, timedelta
 
 from .store import Store, StoreError
 
+OFFER_GONE = "A mensagem foi apagada, e o que propus sobre o fixo saiu com ela."
+
 # When the event of a message ended or, while nheww is at it, now.
 _WHILE_AT_IT = "BETWEEN i.received_at AND COALESCE(i.finished_at, now())"
 
@@ -183,7 +185,16 @@ def _close_if_empty(store: Store, thread_id: int) -> None:
         "SELECT 1 FROM messages WHERE thread_id = ?1 AND direction = 'in' AND kind <> 'button'"
         " AND deleted_at IS NULL",
         thread_id,
-    ) or db.value(
+    ):
+        return
+    # A fixo that was offered for what they said. One that a person created stays.
+    for row in db.rows(
+        "DELETE FROM fixo_offers WHERE message_id IN (SELECT id FROM messages WHERE thread_id = ?1)"
+        " RETURNING message_id",
+        thread_id,
+    ):
+        store.say_instead(row["message_id"], OFFER_GONE)
+    if db.value(
         "SELECT 1 FROM pending_entries WHERE thread_id = ?1 AND status = 'open'", thread_id
     ) or db.value("SELECT 1 FROM inbox WHERE thread_id = ?1 AND status = 'queued'", thread_id):  # fmt: skip
         return

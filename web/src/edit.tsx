@@ -7,8 +7,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { addEntry, alikeOf, choices, correct, entryDetail, now, Refused, restore, unfit } from "./api";
-import type { Choices, Entry, EntryCorrection, EntryDetail, NewEntry } from "./api-types";
+import type { Added, Choices, Entry, EntryCorrection, EntryDetail, NewEntry, Previsto } from "./api-types";
 import { dayInWords, type Editable, roles, whyNot } from "./entry";
+import { stateOf } from "./fixos";
 import { monthsBetween } from "./periods";
 
 type Name =
@@ -175,7 +176,7 @@ const blank = ({ today }: Choices, me: number): EntryDetail => ({
 interface Adding {
   /** Made when the form opened: sent twice with the same one, it is recorded once. */
   key: string;
-  onAdded: (detail: EntryDetail) => void;
+  onAdded: (what: Added) => void;
   /** It had been recorded with what was typed before, which is not what is typed now. */
   onAlready: (what: Editable) => void;
 }
@@ -211,8 +212,8 @@ export function AddEntry({ me, onAdded, onAlready, onClose }: AddProps) {
   if (offer) empty.current ??= blank(offer, me);
   const adding: Adding = {
     key,
-    onAdded: (detail) => {
-      onAdded(detail);
+    onAdded: (what) => {
+      onAdded(what);
       close();
     },
     onAlready: (what) => {
@@ -291,6 +292,9 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
   const [each, setEach] = useState(false); // the amount is the one of each parcela
   const [alike, setAlike] = useState<Entry[]>([]); // it may be one of these
   const seen = useRef<number[]>([]); // the ones the person said it is not
+  const [perhaps, setPerhaps] = useState<Previsto[]>([]); // or one of these, which were expected
+  const notThese = useRef<Previsto[]>([]);
+  const isThis = useRef<Previsto>(undefined); // what the person said it is
   const tried = useRef(new Set<string>()); // what was sent, and nobody knows whether it arrived
   const base = adding ? { ...given, entry: { ...given.entry, kind } } : given;
   const [kept, setKept] = useState<Partial<Values>>({}); // what it became, and the person did not want
@@ -319,7 +323,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
 
   const type = (name: Name) => (text: string) => {
     setTyped((had) => ({ ...had, [name]: text }));
-    setAlike([]);
+    another();
     if (wrong?.field === name) setWrong(undefined);
   };
 
@@ -364,6 +368,13 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
   const inParcelas = divided && value.installments !== "";
   const remaining = inParcelas && Number(left) < Number(value.installments) ? left : "";
 
+  /** What is in the form is not what the person was asked about any more. */
+  function another() {
+    setAlike([]);
+    setPerhaps([]);
+    isThis.current = undefined;
+  }
+
   async function add({ key, onAdded, onAlready }: Adding) {
     const { installments, person, method, ...texts } = value;
     const sent: Omit<NewEntry, "seen"> = {
@@ -380,10 +391,17 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
     setBusy(true);
     setWrong(undefined);
     setAlike([]);
+    setPerhaps([]);
     try {
-      const { detail, new: first } = await addEntry({ ...sent, seen: seen.current });
+      const done = await addEntry({
+        ...sent,
+        seen: seen.current,
+        previsto: isThis.current ? which(isThis.current) : null,
+        not_previstos: notThese.current.map(which),
+      });
+      const { detail, new: first } = done;
       tried.current.add(all);
-      if (first || tried.current.size === 1) return onAdded(detail);
+      if (first || tried.current.size === 1) return onAdded(done);
       const { amount, ...others } = value;
       const { number, whole } = detail.entry;
       onAlready({ number, whole, typed: sent.each || remaining ? others : value });
@@ -392,8 +410,14 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
       if (problem.status === 0 || problem.status >= 500) tried.current.add(all);
       const field = unfit(problem);
       const found = alikeOf(problem);
-      if (found) setAlike(found);
-      else setWrong({ field, error: notAdded(problem) });
+      if (found) {
+        setAlike(found.alike);
+        setPerhaps(found.previstos);
+      } else {
+        // It does not wait any more, somebody said: what comes now is another answer.
+        if (problem.status === 409) isThis.current = undefined;
+        setWrong({ field, error: notAdded(problem) });
+      }
       if (field) form.current!.querySelector<HTMLElement>(`[name=${field}]`)?.focus();
     } finally {
       setBusy(false);
@@ -402,6 +426,12 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
 
   function addAnyway() {
     seen.current = [...seen.current, ...alike.map(({ number }) => number)];
+    void add(adding!);
+  }
+
+  function addAs(one: Previsto | undefined) {
+    isThis.current = one;
+    if (!one) notThese.current = [...notThese.current, ...perhaps];
     void add(adding!);
   }
 
@@ -468,7 +498,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
               aria-pressed={kind === one}
               onClick={() => {
                 setKind(one);
-                setAlike([]);
+                another();
               }}
             >
               {name}
@@ -631,6 +661,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
         </p>
       )}
       {alike.length > 0 && <AlikeOnes {...{ alike, busy }} onAnyway={addAnyway} onNone={onDone} />}
+      {perhaps.length > 0 && <PerhapsOnes {...{ perhaps, busy }} today={base.today} onSay={addAs} />}
       <p class="passed" role="status">
         {over && `Os gastos de ${over} também vão mudar.`}
       </p>
@@ -646,6 +677,59 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
   );
 }
 
+const which = ({ fixo, month }: Previsto) => ({ fixo, month });
+
+/** Seen and read out as soon as it is there. */
+function useAttention() {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current!.focus({ preventScroll: true });
+    box.current!.scrollIntoView({ block: "nearest" });
+  }, []);
+  return box;
+}
+
+interface PerhapsProps {
+  perhaps: Previsto[];
+  busy: boolean;
+  today: string;
+  onSay: (it: Previsto | undefined) => void;
+}
+
+/** What was expected may be this, with another amount or on another day: the person says. */
+function PerhapsOnes({ perhaps, busy, today, onSay }: PerhapsProps) {
+  const box = useAttention();
+  const say = (it?: Previsto) => !busy && onSay(it);
+  const several = perhaps.length > 1;
+  return (
+    <div class="meanwhile alike" role="alert" tabIndex={-1} ref={box}>
+      <p>{several ? "Parece um destes, que estavam previstos:" : "Parece um fixo que estava previsto:"}</p>
+      <ul>
+        {perhaps.map((one) => (
+          <li key={`${one.fixo} ${one.month}`}>
+            <b>
+              {one.name}, {one.estimate && "cerca de "}R$ {one.amount}
+            </b>
+            <br />
+            {stateOf(one, today)}
+            <button
+              type="button"
+              aria-label={`É esse: ${one.name}, ${stateOf(one, today)}`}
+              aria-disabled={busy}
+              onClick={() => say(one)}
+            >
+              É esse
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" aria-disabled={busy} onClick={() => say()}>
+        {several ? "Não é nenhum desses" : "É outro"}
+      </button>
+    </div>
+  );
+}
+
 interface AlikeProps {
   alike: Entry[];
   busy: boolean;
@@ -655,11 +739,7 @@ interface AlikeProps {
 
 /** What is in the ledger may be the same thing: the person says. */
 function AlikeOnes({ alike, busy, onAnyway, onNone }: AlikeProps) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    box.current!.focus({ preventScroll: true });
-    box.current!.scrollIntoView({ block: "nearest" });
-  }, []);
+  const box = useAttention();
   return (
     <div class="meanwhile alike" role="alert" tabIndex={-1} ref={box}>
       <p>

@@ -24,12 +24,23 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import exclusion
+from .. import exclusion, previstos
+from ..confirming import Match, match, said_of, settle, too_late
 from ..money import FIRST_YEAR, LAST_YEAR, Period
 from ..parcelas import Plan, plan
+from ..previstos import month_of, months_after
 from ..store import IN_CATEGORIES, NotDivisible, Store, TooSmall
 from ..store import Outdated as ChangedMeanwhile
-from ..text import KINDS, METHOD_NAMES, fmt_day, fmt_money, method_shown, normalize, parse_amount
+from ..text import (
+    KINDS,
+    METHOD_NAMES,
+    fmt_cents,
+    fmt_day,
+    fmt_money,
+    method_shown,
+    normalize,
+    parse_amount,
+)
 from .files import file_shown
 from .wire import (
     Added,
@@ -45,6 +56,7 @@ from .wire import (
     Outdated,
     Parcela,
     Person,
+    Previsto,
     Seen,
     Unfit,
     answer,
@@ -58,6 +70,7 @@ NOT_DIVISIBLE = (
 )
 TOO_SMALL = "O valor é baixo demais para dividir em tantas parcelas."
 ALIKE = "Parece que este lançamento já foi registrado."
+EXPECTED = "Parece um fixo que estava previsto."
 CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
 
 # "1.234,56", "1234,5", "1.234", "R$ 45" and "45.90". What a tool may be sent is wider, because
@@ -79,6 +92,23 @@ _LABELS = {
     "category": "Categoria",
     "notes": "Observações",
 }
+
+
+def previsto_shown(one: previstos.Previsto, today: date) -> Previsto:
+    return Previsto(
+        fixo=one.fixo,
+        month=one.month,
+        kind=one.kind,
+        name=one.name,
+        counterparty=one.counterparty,
+        category=one.category,
+        date=str(one.day),
+        amount=fmt_cents(one.cents),
+        estimate=one.estimate,
+        state=one.status,
+        by=one.by,
+        soon=one.month <= months_after(month_of(today), 1),
+    )
 
 
 def entry_shown(
@@ -235,10 +265,18 @@ def routes(store: Store) -> list[Route]:
                 number, whole = known
                 if number is None:
                     raise HTTPException(404, GONE)
-                return answer(Added(detail=await detail(number, whole), new=False))
+                return await added(number, whole, new=False)
+            found = expected(sent, amount, day, me) if parcelas is None else Match()
+            if found.perhaps:
+                today = store.db.today()
+                shown = [previsto_shown(one, today) for one in found.perhaps]
+                return answer(Alike(error=EXPECTED, alike=[], previstos=shown), 409)
             alike = await store.find_duplicates(sent.kind, amount, day, None, parcelas)
+            known_too = {one["id"] for one in alike}
+            alike += store.entries([one for one in found.recorded if one not in known_too])
             if any(one["id"] not in sent.seen for one in alike):
-                return answer(Alike(error=ALIKE, alike=[await line(one) for one in alike]), 409)
+                lines = [await line(one) for one in alike]
+                return answer(Alike(error=ALIKE, alike=lines, previstos=[]), 409)
             now = store.db.clock().astimezone(store.tz)
             with store.db.transaction():
                 category = await store.resolve_category(sent.category) if sent.category else [None]
@@ -255,16 +293,51 @@ def routes(store: Store) -> list[Route]:
                     category_id=category[0],
                     created_by=me,
                 )
-                await store.add_message(
-                    kind="entry",
-                    transaction_id=entry["id"],
-                    whole=entry.get("whole", False),
-                    done="registrado",
-                    user_id=me,
-                    key=sent.key,
-                )
-        return answer(
-            Added(detail=await detail(entry["id"], entry.get("whole", False)), new=True), 201
+                one = found.surely
+                if one is None or not settle(store, one, entry["id"], me, key=sent.key):
+                    await store.add_message(
+                        kind="entry",
+                        transaction_id=entry["id"],
+                        whole=entry.get("whole", False),
+                        done="registrado",
+                        user_id=me,
+                        key=sent.key,
+                    )
+        return await added(entry["id"], entry.get("whole", False), new=True)
+
+    async def added(number: int, whole: bool, *, new: bool) -> Response:
+        was = [said_of(one) for one in previstos.of_transactions(store.db, {number})]
+        done = Added(detail=await detail(number, whole), new=new, expected=was[0] if was else None)
+        return answer(done, 201 if new else 200)
+
+    def expected(sent: NewEntry, amount: Decimal, day: date, me: int) -> Match:
+        """What it has to do with the previstos, with what the person said of them: of the ones it may
+        be, only they say which."""
+        if sent.kind not in ("expense", "income"):
+            return Match()
+        if sent.previsto is not None:
+            one = previstos.one(store.db, sent.previsto.fixo, sent.previsto.month)
+            if one is not None and one.kind == sent.kind:
+                if one.status == "waiting":
+                    return Match(surely=one)
+                if one.transaction_id is None:  # there was none, somebody said
+                    raise HTTPException(409, str(too_late(one, me)))
+                return Match(recorded=[one.transaction_id])
+        known = store.find_category(sent.category) if sent.category else None
+        found = match(
+            store,
+            kind=sent.kind,
+            cents=int(amount * 100),
+            counterparty=sent.counterparty,
+            category=known["name"] if known else None,
+            description=sent.description,
+            day=day,
+        )
+        others = {(one.fixo, one.month) for one in sent.not_previstos}
+        return Match(
+            surely=found.surely if found.surely and found.surely.key not in others else None,
+            perhaps=[one for one in found.perhaps if one.key not in others],
+            recorded=found.recorded,
         )
 
     async def line(entry: dict[str, Any]) -> Entry:
@@ -322,13 +395,18 @@ def _whole(request: Request) -> bool:
     return request.query_params.get("whole") == "1"
 
 
+def amount_error(typed: str) -> str | None:
+    """What is wrong with an amount as a person typed it."""
+    if not _AMOUNT.fullmatch(typed):
+        return "Escreva o valor assim: 1.234,56."
+    if Decimal(re.sub(r"\D", "", typed)) == 0:
+        return "O valor precisa ser maior que zero."
+    return None
+
+
 def _wrong(fields: Mapping[str, Any]) -> Unfit | None:
-    if "amount" in fields:
-        typed = fields["amount"]
-        if not _AMOUNT.fullmatch(typed):
-            return Unfit(field="amount", error="Escreva o valor assim: 1.234,56.")
-        if Decimal(re.sub(r"\D", "", typed)) == 0:
-            return Unfit(field="amount", error="O valor precisa ser maior que zero.")
+    if "amount" in fields and (error := amount_error(fields["amount"])):
+        return Unfit(field="amount", error=error)
     if "date" in fields:
         try:
             year = date.fromisoformat(fields["date"]).year

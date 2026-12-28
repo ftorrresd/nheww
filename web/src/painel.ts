@@ -1,8 +1,8 @@
 // The figures of the Painel as this device has them. The program works all of them out (money.py);
 // here they are asked for again when the live feed says that the ledger changed or the day did.
 // It lives as long as the conversa, so that both know the same, whichever is on the screen.
-import { behind, categories, entryDetail, painel, Refused, search } from "./api";
-import type { Behind, Categories, Entry, Fresh, Painel } from "./api-types";
+import { behind, categories, entryDetail, fixos, painel, Refused, search } from "./api";
+import type { Behind, Categories, Entry, Fixos, Fresh, Painel } from "./api-types";
 import type { Chat } from "./chat";
 import type { Kept } from "./kept";
 import { parts } from "./place";
@@ -12,6 +12,8 @@ const FIRST = 100; // lançamentos of a list; each "show more" is MORE times as 
 const MORE = 4;
 /** What the address says, in place of a figure, for the list of categorias. */
 export const CATEGORIES = "categorias";
+/** And for the one of fixos. */
+export const FIXOS = "fixos";
 /** An amount without its sign: one that is less than nothing is said in words. */
 export const positive = (amount: string) => amount.replace("-", "");
 /** Of a spending: did more come back in estornos than was spent? */
@@ -99,10 +101,11 @@ export class Panel {
   readonly figures: Current<Painel>;
   readonly list: Current<Behind>;
   readonly categories: Current<Categories>;
+  readonly fixos: Current<Fixos>;
   /** When what is shown was up to date, by this device's clock. */
   at = 0;
   /** The page one is at: "" is the figures, whatever their period, and otherwise the list of one,
-   * or the one of categorias. */
+   * or the one of categorias or of fixos. */
   of = "";
   /** How far down the person was, by page. */
   readonly scrolls = new Map<string, number>();
@@ -148,6 +151,7 @@ export class Panel {
       changed,
     );
     this.categories = new Current(chat, categories, changed);
+    this.fixos = new Current(chat, fixos, changed);
     if (kept.painel) {
       this.figures.seen = kept.painel.answer;
       this.figures.answers = kept.painel.period;
@@ -164,12 +168,14 @@ export class Panel {
     let { connected } = this.chat;
     const stop = this.chat.watch(() => {
       if (this.chat.connected && !connected) {
-        this.figures.problem = this.list.problem = this.categories.problem = null;
+        this.figures.problem = this.list.problem = null;
+        this.categories.problem = this.fixos.problem = null;
       }
       connected = this.chat.connected;
       void this.figures.refresh();
       void this.list.refresh();
       void this.categories.refresh();
+      void this.fixos.refresh();
     });
     this.go(this.place);
     return () => {
@@ -177,6 +183,7 @@ export class Panel {
       this.figures.stop();
       this.list.stop();
       this.categories.stop();
+      this.fixos.stop();
     };
   }
 
@@ -204,8 +211,11 @@ export class Panel {
     if (all) this.figures.want(this.figures.wanted ?? "");
     else if (!of || this.figures.seen?.period.text !== period) this.figures.want(period);
     this.categories.want(of === CATEGORIES || all ? CATEGORIES : null);
+    this.fixos.want(of === FIXOS ? of : null);
     this.list.want(
-      of && of !== CATEGORIES ? `${period}/${of}/${this.sizes.get(place) ?? FIRST}?${query}` : null,
+      of && of !== CATEGORIES && of !== FIXOS
+        ? `${period}/${of}/${this.sizes.get(place) ?? FIRST}?${query}`
+        : null,
     );
   }
 

@@ -15,6 +15,7 @@ import pytest
 
 from nheww.documents import Document, Line, part_context
 from nheww.models import Inbound, User
+from nheww.previstos import Fixo, Previsto, Terms, Told
 from nheww.prompts import build_context
 from nheww.router import Router
 
@@ -53,6 +54,9 @@ def context(text: str) -> str:
     pending = {
         "id": 5, "thread_id": 1, "draft": draft, "person": "Ana", "told_at": NOW.astimezone(), "subject": text, "question": text, "options": [text, text],
     }
+    terms = Terms("2026-11", text, text, text, 1, 5, 240000, True)
+    fixo = Fixo(1, "expense", "2026-11", "2027-04", (terms, Terms("2027-02", text, text, None, None, 8, 250000, False)))
+    waits = Previsto(1, "2026-12", "expense", text, text, text, 1, dt.date(2026, 12, 5), 240000, True, "waiting", None, None, None, None, False, False)
     return build_context(
         now=NOW, currency="BRL", user=User(1, "Ana"), users=[User(1, "Ana"), User(2, "Bruno")],
         categories=[{"name": text, "description": text, "uses": 1}], notes=[{"id": 1, "text": text}],
@@ -64,6 +68,7 @@ def context(text: str) -> str:
             {"person": "Bruno", "text": text, "at": NOW, "state": state} for state in (None, "waiting", "handled", "failed")
         ] + [{"person": None, "text": text, "at": NOW, "state": None}],
         part=part_context(long, lines[2:]), pending=[pending, pending], pending_count=9, thread_id=1, answers=5,
+        fixos=[Told(fixo, "2026-12", terms, ((waits, False), (waits, True)))],
     )
 
 

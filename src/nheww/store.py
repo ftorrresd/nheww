@@ -22,6 +22,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from math import inf
 from typing import Any, NamedTuple
 
+from . import previstos
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .models import Activity, Device, Inbound, User
@@ -262,6 +263,8 @@ class Store:
         # Of the conversa, at every number its sequence gives out, and of the ledger.
         self.news = News(db.clock)
         db.on_ledger.append(self.news.tell)
+        # A fixo is another one: the scheduler looks again at when the next previsto is due.
+        self.on_fixos: Callable[[], None] = lambda: None
 
     def _local(self, moment: datetime) -> str:
         """A moment as the household's wall clock: '2026-12-02 19:30:00'."""
@@ -369,7 +372,8 @@ class Store:
         """The categorias of the casa, the most used first, and before anything is used in the
         order they were made. Of each its `id`, `name` and `description`, how many lançamentos
         it has (`uses`), how many `others` have it that count nowhere (the excluded ones, which
-        can come back, and the pending ones), and what it was called before (`formerly`).
+        can come back, and the pending ones), how many `fixos` have or had it, and what it was
+        called before (`formerly`).
         A purchase in parcelas counts once."""
         rows = self.db.rows(
             f"""
@@ -378,6 +382,8 @@ class Store:
                        SELECT count(*) FROM pending_entries p WHERE p.status = 'open'
                        AND normalize(json_extract(p.draft, '$.category')) = c.slug
                    ) AS others,
+                   (SELECT count(DISTINCT fixo_id) FROM fixo_terms x
+                    WHERE x.category_id = c.id) AS fixos,
                    (SELECT json_group_array(slug) FROM former_categories f
                     WHERE f.category_id = c.id) AS formerly
             FROM categories c
@@ -546,7 +552,7 @@ class Store:
         ):
             source, target = row["source"], row["target"]
             text = html.escape(f"Juntar {source} com {target}? Fica tudo em {target}.", quote=False)
-            self._say_instead(row["message_id"], text)
+            self.say_instead(row["message_id"], text)
 
     def close_merge_offers(self, category_id: int, said: str) -> None:
         """One of the two is about to leave the list: instead of the button there is what happened,
@@ -555,13 +561,51 @@ class Store:
             "DELETE FROM merge_offers WHERE ?1 IN (source_id, target_id) RETURNING message_id",
             category_id,
         ):
-            self._say_instead(row["message_id"], said)
+            self.say_instead(row["message_id"], said)
 
-    def _say_instead(self, message_id: int, text: str) -> None:
+    def say_instead(self, message_id: int, text: str) -> None:
+        """An item of nheww's says something else from now on, as light HTML."""
         self.db.run("UPDATE messages SET text = ?2 WHERE id = ?1", message_id, text)
         self._changed(message_id)
 
+    # --- the button that creates, changes or ends a fixo (what it does is in fixos.py) ---
+
+    async def offer_fixo(
+        self,
+        what: str,
+        month: str,
+        said: str,
+        *,
+        fixo: int | None = None,
+        terms: dict[str, Any] | None = None,
+        user_id: int,
+        thread_id: int | None = None,
+    ) -> int:
+        """Put the button in the conversa, for a person to press. `terms`: all of a new fixo, or what
+        is to change of one; `said`: what the button does, in words. -> its place."""
+        with self.db.transaction():
+            place = self.add_line(
+                html.escape(said, quote=False), user_id=user_id, thread_id=thread_id
+            )
+            self.db.run(
+                "INSERT INTO fixo_offers (message_id, what, fixo_id, month, terms)"
+                " VALUES (?1, ?2, ?3, ?4, ?5)",
+                place,
+                what,
+                fixo,
+                month,
+                terms,
+            )
+        return place
+
     # --- counterparties --------------------------------------------------------------------------
+
+    def counterparty(self, name: str) -> int:
+        """The number of the one of that name, known or new."""
+        number, _ = self._counterparty(name)
+        if number is None:
+            raise StoreError("A counterparty needs a name.")
+        return number
 
     def _counterparty(self, name: str | None) -> tuple[int | None, str | None]:
         """Find a counterparty by name (case and accents ignored) or create it. -> (id, name),
@@ -1007,7 +1051,7 @@ class Store:
         return self._corrected(first["id"], True)
 
     def _take_away(self, row: sqlite3.Row, instead: int) -> None:
-        for table in ("messages", "questions", "pending_entries", "document_lines"):
+        for table in ("messages", "questions", "pending_entries", "previstos", "document_lines"):
             self.db.run(
                 f"UPDATE {table} SET transaction_id = ?2 WHERE transaction_id = ?1",
                 row["id"],
@@ -1401,7 +1445,9 @@ class Store:
         rows = self.db.rows(
             _TX_SELECT + f" WHERE t.thread_id = ?1 AND t.status = 'confirmed' AND {_FIRST}"
             " AND NOT EXISTS (SELECT 1 FROM messages m"
-            "                 WHERE m.transaction_id = t.id AND m.kind = 'entry')"
+            # The line of its previsto, which it took over, is no answer to the message.
+            "                 WHERE m.transaction_id = t.id AND m.kind = 'entry'"
+            "                 AND m.thread_id IS NOT NULL)"
             " AND NOT EXISTS (SELECT 1 FROM document_lines l WHERE l.transaction_id = t.id)"
             " AND NOT EXISTS (SELECT 1 FROM pending_entries p WHERE p.transaction_id = t.id)"
             " ORDER BY t.id",
@@ -1418,9 +1464,13 @@ class Store:
         )
         return self._told(rows)
 
-    async def was_pending(self, tx_id: int) -> bool:
-        """Is the entry shown where it was pending?"""
-        sql = "SELECT 1 FROM pending_entries WHERE transaction_id = ?1"
+    async def was_waiting(self, tx_id: int) -> bool:
+        """Is the entry shown where it was pending, or where its previsto was?"""
+        sql = (
+            "SELECT 1 FROM pending_entries WHERE transaction_id = ?1 UNION SELECT 1 FROM messages"
+            " WHERE transaction_id = ?1 AND kind = 'entry' AND done = 'registrado'"
+            " AND thread_id IS NULL"
+        )
         return self.db.value(sql, tx_id) is not None
 
     async def thread_entries(self, thread_id: int) -> list[dict]:
@@ -1841,6 +1891,10 @@ class Store:
         )
         return number
 
+    def add_line(self, text: str, **columns: Any) -> int:
+        """Something the program puts in the conversa by itself, as light HTML. -> its place."""
+        return self._add_message(direction="out", kind="text", text=text, **columns)
+
     async def add_message(
         self,
         *,
@@ -1966,7 +2020,8 @@ class Store:
         `pending`: the item is the line of a pending entry, until that is recorded; from then on it
         shows the entry. Its question is the last one asked. `again`: it asks again about a pending
         entry, whose line shows the question too. `merge`: the two categorias, by their ids, that its
-        button merges."""
+        button merges. `previsto`: the one whose line it is, until it is confirmed. `fixo`: what its
+        button does to a fixo ("create", "change" or "end")."""
         rows = self.db.rows(
             f"""
             SELECT m.id, m.changed, m.direction, m.user_id AS person_id, u.name AS person, m.kind,
@@ -1982,7 +2037,7 @@ class Store:
                    settled.name AS settled_by,
                    q.id AS question_id, q.text AS question, q.options, q.status, q.answer,
                    q.pending_id AS asked_about, who.name AS answered_by,
-                   o.source_id, o.target_id
+                   o.source_id, o.target_id, v.fixo_id, v.month, f.what
             FROM messages m
             LEFT JOIN users u ON u.id = m.user_id
             LEFT JOIN pending_entries p ON p.message_id = m.id
@@ -1994,6 +2049,8 @@ class Store:
             LEFT JOIN messages answered ON answered.id = q.answered_in
             LEFT JOIN users who ON who.id = answered.user_id
             LEFT JOIN merge_offers o ON o.message_id = m.id
+            LEFT JOIN previstos v ON v.message_id = m.id
+            LEFT JOIN fixo_offers f ON f.message_id = m.id
             WHERE {which}
             """,
             *args,
@@ -2033,6 +2090,10 @@ class Store:
                 else None
             )
             item["merge"] = (row["source_id"], row["target_id"]) if row["source_id"] else None
+            item["previsto"] = (
+                previstos.one(self.db, row["fixo_id"], row["month"]) if row["fixo_id"] else None
+            )
+            item["fixo"] = row["what"]
             item["again"] = row["asked_about"] is not None and not is_line
             item["marks"] = marks[row["whole"]].get(row["transaction_id"])
             item["question"] = (
@@ -2077,41 +2138,46 @@ class Store:
         nheww: the last `limit` messages, oldest first, leaving out the threads in `without`. nheww's answers to
         those messages are among them even if they came after this one, which was waiting then.
 
-        An entry that a person added with the form of the app is among them, as something they said.
+        An entry that a person added with the form of the app is among them, as something they said
+        when they added it: its line may be older, if it was the one of a previsto.
 
         `state` is what became of a person's message: "waiting" (nheww has yet to get to it, or is
         at it now), "handled", "failed", or None when nheww stayed out of it."""
+        sent = self.db.value("SELECT created_at FROM messages WHERE id = ?1", message_id)
         rows = self.db.rows(
             f"""
             SELECT * FROM (
-                SELECT m.id, m.direction, m.text, m.created_at, u.name AS person, i.route, i.status,
-                       m.transaction_id, m.whole, m.kind = 'entry' AS added
+                SELECT m.id, m.direction, m.text, m.created_at, h.at AS added_at, u.name AS person,
+                       i.route, i.status, m.transaction_id, m.whole, m.kind = 'entry' AS added
                 FROM messages m
                 LEFT JOIN users u ON u.id = m.user_id
                 LEFT JOIN inbox i ON i.message_id = m.id
+                LEFT JOIN entry_changes h ON m.kind = 'entry' AND h.id = (
+                    SELECT min(id) FROM entry_changes WHERE transaction_id = m.transaction_id)
                 WHERE (m.kind IN ('text', 'media', 'question')
                        OR (m.kind = 'entry' AND m.device_key IS NOT NULL)) AND m.id <> ?1
                   AND m.deleted_at IS NULL
-                  AND m.created_at >= ?4
+                  AND COALESCE(h.at, m.created_at) >= ?4
+                  AND (h.at IS NULL OR h.at <= ?5)
                   AND (m.id < ?1 OR (m.direction = 'out' AND EXISTS (
                       SELECT 1 FROM messages b
                       WHERE b.thread_id = m.thread_id AND b.direction = 'in' AND b.id < ?1)))
                   AND (m.thread_id IS NULL OR m.thread_id NOT {_IN_LIST.format(n=3)})
-                ORDER BY m.id DESC LIMIT ?2
-            ) recent ORDER BY id
+                ORDER BY COALESCE(h.at, m.created_at) DESC, m.id DESC LIMIT ?2
+            ) recent ORDER BY COALESCE(added_at, created_at), id
             """,
             message_id,
             limit,
             json.dumps(list(without)),
-            self.db.value("SELECT created_at FROM messages WHERE id = ?1", message_id)
-            - timedelta(hours=TALK_HOURS),
+            sent - timedelta(hours=TALK_HOURS),
+            sent,
         )
         states = {"queued": "waiting", "done": "handled", "failed": "failed"}
         return [
             {
                 "person": r["person"],
                 "text": self._as_said(r["transaction_id"], whole=bool(r["whole"])),
-                "at": r["created_at"],
+                "at": r["added_at"] or r["created_at"],
                 "state": "handled",
             }
             if r["added"]

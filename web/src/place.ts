@@ -9,6 +9,7 @@
 //   "#/painel/tudo/lancamentos?texto=mercado" the full list, with its filters (search.tsx). They stay
 //                               on this side of the "#", so no server ever sees them in an address
 //   "#/painel/2026-03/categorias" the list of categorias, which is the same in every period
+//   "#/painel/2026-03/fixos"    the list of fixos, likewise
 import { useEffect, useState } from "preact/hooks";
 
 /** What an address of the Painel says. It begins with "#/" so that nothing that reads the page takes

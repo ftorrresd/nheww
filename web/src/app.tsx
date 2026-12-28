@@ -123,7 +123,11 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
         {adding && (
           <AddEntry
             me={person.id}
-            onAdded={({ entry }) => panel.tell(`Registrado: ${entry.counterparty}, ${amountOf(entry)}.`)}
+            onAdded={({ detail: { entry }, expected }) =>
+              panel.tell(
+                [`Registrado: ${entry.counterparty}, ${amountOf(entry)}.`, expected].filter(Boolean).join(" "),
+              )
+            }
             onAlready={setEditing}
             onClose={() => setAdding(false)}
           />

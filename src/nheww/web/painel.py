@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from starlette.exceptions import HTTPException
@@ -14,16 +14,18 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
+from .. import previstos
 from ..money import Money, Month, NoSuchFigure, Part, Period, Wanted
 from ..store import Store
 from ..text import fmt_cents
-from .entries import entry_shown
+from .entries import entry_shown, previsto_shown
 from .wire import (
     Behind,
     Entry,
     MonthShown,
     Painel,
     PeriodShown,
+    Previsto,
     Search,
     Share,
     Totals,
@@ -54,6 +56,13 @@ def routes(store: Store) -> list[Route]:
             year=Period.year(day).text,
         )
 
+    def expected(period: Period) -> list[Previsto] | None:
+        if period.kind != "month":
+            return None
+        today = db.today()
+        late = previstos.waiting(db, period.first - timedelta(days=1)) if period.state(today) == "running" else []  # fmt: skip
+        return [previsto_shown(one, today) for one in (*late, *previstos.of_month(db, period.text))]
+
     async def painel(request: Request) -> Response:
         period = _period(request) or Period.month(db.today())
         figures, months = money.figures(period), _months(money.all_months(), db.today())
@@ -72,6 +81,7 @@ def routes(store: Store) -> list[Route]:
                 categories=_shares(figures.categories),
                 people=_shares(figures.people),
                 methods=_shares(figures.methods),
+                previstos=expected(period),
             )
         )
 

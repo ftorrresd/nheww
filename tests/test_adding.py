@@ -13,6 +13,7 @@ import pytest
 
 from nheww import exclusion
 from nheww.llm import OutOfCredits
+from tests import test_fixos as fixos
 from tests.helpers import FakeLLM, excluded, rows_with, say, use
 from tests.phones import write
 from tests.test_entries import opened
@@ -261,3 +262,100 @@ async def test_nheww_knows_of_it_when_somebody_talks_about_it(casa, ana):
     assert "[Ana, 2026-12-01 12:00; already handled]" in talk and "Almoço" in talk and f"#{number}" in talk
     assert (await opened(ana, number))["entry"]["amount"] == "54,00"
     assert shops(await found(ana)) == ["Sabor Mineiro"]
+
+
+# --- what was expected ----------------------------------------------------------------------------
+
+AGREED = {"amount": "2.400", "date": "2026-12-05", "description": "Aluguel de dezembro", "counterparty": "Imobiliária Sol", "category": "Casa"}
+
+
+@pytest.fixture
+async def due(casa, ana):
+    """It is 12:00 of 5 December, and the line of the rent waits in the conversa."""
+    fixo = await fixos.make(ana)
+    await fixos.go_to(casa, "2026-12-05")
+    await write(ana, "bom dia", "a")  # something after it
+    return fixo
+
+
+async def waiting_lines(phone) -> list[tuple]:
+    return await fixos.lines(phone)
+
+
+async def test_what_surely_was_expected_is_settled_and_has_one_line(casa, ana, due):
+    bruno, theirs = await casa.notified_phone("Bruno")
+    [before] = [item["id"] for item in await items(ana) if item["previsto"]]
+    answer = (await sent(ana, **AGREED, key="o-mesmo-formulario")).json()
+    assert (answer["new"], answer["expected"]) == (True, "Era o previsto do dia 05/12: Aluguel.")
+    [line] = [item for item in await items(bruno) if item["entry"]]
+    assert (line["id"], line["previsto"], line["by"]["name"]) == (before, None, "Ana")
+    assert await waiting_lines(ana) == [("Imobiliária Sol", "recorded", "2026-12-05", "2.400,00")]
+    assert await fixos.expected(ana, "2026-12") == [("Aluguel", "confirmed", "2026-12-05", "2.400,00")]
+    assert [one["done"] for one in answer["detail"]["history"]] == ["registrado"]
+    again = await sent(ana, **AGREED, key="o-mesmo-formulario")
+    assert (again.status_code, again.json()) == (200, answer | {"new": False})
+    await casa.notify()
+    assert ("Ana", "Registrou Imobiliária Sol, R$ 2.400,00") in theirs.told
+    assert theirs.got[-1]["place"] == before
+    assert (await fixos.confirm(bruno, due)).status_code == 409
+
+
+async def test_one_paid_before_its_line_is_there_gets_a_line_of_its_own(casa, ana):
+    await fixos.make(ana)
+    await added(ana, **AGREED | {"date": "2026-12-01"})
+    assert await waiting_lines(ana) == [("Imobiliária Sol", "recorded", "2026-12-01", "2.400,00")]
+    await fixos.go_to(casa, "2026-12-05")
+    assert len(await waiting_lines(ana)) == 1
+
+
+async def test_what_perhaps_was_expected_is_asked_and_it_is(casa, ana, due):
+    other = AGREED | {"amount": "2.450"}
+    answer = await sent(ana, **other)
+    assert answer.status_code == 409
+    [one] = answer.json()["previstos"]
+    assert (one["name"], one["amount"], answer.json()["alike"]) == ("Aluguel", "2.400,00", [])
+    assert (await found(ana))["count"] == 0
+    await added(ana, **other, previsto={"fixo": due, "month": "2026-12"})
+    assert await waiting_lines(ana) == [("Imobiliária Sol", "recorded", "2026-12-05", "2.450,00")]
+
+
+async def test_or_it_is_another_and_the_previsto_goes_on_waiting(casa, ana, due):
+    await added(ana, **AGREED | {"amount": "150"}, not_previstos=[{"fixo": due, "month": "2026-12"}])
+    assert [line[1] for line in await waiting_lines(ana)] == ["waiting", "recorded"]
+
+
+async def test_one_confirmed_while_the_person_was_asked_is_a_probable_duplicate(casa, ana, due):
+    bruno = await casa.logged_in("Bruno")
+    assert (await fixos.confirm(bruno, due)).status_code < 300
+    it = {"previsto": {"fixo": due, "month": "2026-12"}}
+    [alike] = (await sent(ana, **AGREED | {"amount": "2.450"}, **it)).json()["alike"]
+    assert alike["amount"] == "2.400,00"
+    await added(ana, **AGREED | {"amount": "2.450"}, **it, seen=[alike["number"]])
+    assert [line[3] for line in await waiting_lines(ana)] == ["2.400,00", "2.450,00"]
+
+
+async def test_one_that_somebody_said_there_was_none_of_is_told(casa, ana, due):
+    bruno = await casa.logged_in("Bruno")
+    await fixos.dismiss(bruno, due)
+    answer = await sent(ana, **AGREED | {"amount": "2.450"}, previsto={"fixo": due, "month": "2026-12"})
+    assert (answer.status_code, answer.json()["error"]) == (409, "Bruno já disse que não teve: Aluguel, 05/12.")
+
+
+async def test_the_tap_and_the_form_at_once_record_one(casa, ana, due):
+    bruno = await casa.logged_in("Bruno")
+    answers = await asyncio.gather(sent(ana, **AGREED), fixos.confirm(bruno, due))
+    assert 409 in [answer.status_code for answer in answers]
+    assert (await found(ana))["count"] == 1 and len(await waiting_lines(ana)) == 1
+
+
+async def test_nheww_reads_it_when_it_was_added_not_where_its_line_is(casa, ana, due):
+    casa.pass_time(days=2)  # the line of the previsto is out of what nheww reads by now
+    casa.llm = FakeLLM()
+    await casa.restart()
+    await added(ana, **AGREED)
+    casa.pass_time(minutes=1)
+    casa.llm.queue(say("-"))
+    await write(ana, "@nheww foi 2.450", "b")
+    await casa.engine.idle()
+    talk = casa.llm.last_context.split("# Said in the chat")[1]
+    assert "[Ana, 2026-12-07 12:00; already handled]" in talk and "Aluguel de dezembro" in talk

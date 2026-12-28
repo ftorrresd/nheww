@@ -402,6 +402,13 @@ class Database:
             ("pending_entries", "INSERT"),  # in no figure: a list says that they wait
             ("pending_entries", "UPDATE"),
             ("pending_entries", "DELETE"),
+            ("fixos", "INSERT"),  # and what is expected
+            ("fixos", "UPDATE"),
+            ("fixo_terms", "INSERT"),
+            ("fixo_terms", "UPDATE"),
+            ("fixo_terms", "DELETE"),
+            ("previstos", "INSERT"),
+            ("previstos", "UPDATE"),
         ):
             if table in tables:  # some tests have migrations of their own
                 self.conn.execute(

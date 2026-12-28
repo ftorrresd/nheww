@@ -25,6 +25,7 @@ from tests.test_browser import (  # noqa: F401
     new_page,
     playwright,
 )
+from tests.test_browser_fixos import POWER, RENT, fixo
 from tests.test_full_list import many
 from tests.test_painel import entry
 from tests.test_painel_page import amounts, december, exclude, figure, heading, open_entry, opened  # noqa: F401 - a fixture too
@@ -311,6 +312,54 @@ async def test_and_what_was_changed_after_it_becomes_a_correction(casa, new_page
     assert casa.db.value("SELECT count(*) FROM transactions") == 1
 
 
+async def rent(casa) -> None:
+    """It is 5 December, and the rent is due."""
+    fixo(casa, RENT)
+    casa.pass_time(days=4)
+    await casa.tick()
+
+
+async def pay(form: Locator, amount: str) -> None:
+    await fill(form, amount)
+    await form.get_by_label("Quem recebeu").fill("Imobiliária Sol")
+    await form.get_by_label("Categoria").select_option("Casa")
+
+
+async def test_the_form_settles_what_was_expected(casa, new_page):
+    await rent(casa)
+    page = await new_page(**PHONE)
+    await opened(page)
+    form = await begun(page)
+    await pay(form, "2.400")
+    await save(form).click()
+    await expect(page.get_by_text("Registrado: Imobiliária Sol, R$ 2.400,00. Era o previsto do dia 05/12: Aluguel.")).to_be_visible()
+    await page.go_back()
+    lines = page.locator(".conversa .message")
+    await expect(lines).to_have_count(1)
+    await expect(lines).to_contain_text("Você adicionou")
+
+
+async def test_the_form_asks_when_it_may_be_what_was_expected(casa, new_page):
+    await rent(casa)
+    page = await new_page(**PHONE)
+    await opened(page)
+    form = await begun(page)
+    await pay(form, "150")
+    await save(form).click()
+    asks = form.get_by_role("alert")
+    await expect(asks).to_contain_text("Parece um fixo que estava previsto:")
+    await expect(asks).to_contain_text("Aluguel, R$ 2.400,00")
+    await asks.get_by_role("button", name="É outro").click()
+    await expect(form).to_have_count(0)
+    await expect(page.get_by_role("list", name="Fixos")).to_contain_text("Previsto para hoje")
+    form = await begun(page)
+    await pay(form, "2.450")
+    await save(form).click()
+    await form.get_by_role("button", name="É esse").click()
+    await expect(form).to_have_count(0)
+    await expect(page.get_by_role("list", name="Fixos")).to_contain_text("confirmado por Ana")
+
+
 async def shot(page: Page, name: str, screen: dict, scheme: str) -> None:
     if SHOTS:
         await page.screenshot(path=f"{SHOTS}/{name}-{'phone' if screen is PHONE else 'computer'}-{scheme}.png")
@@ -326,6 +375,9 @@ async def test_the_list_and_the_form_are_accessible(december, new_page, screen, 
         await accessible(page, title, screen, scheme)
 
     await entry(december, "86.50", "2026-12-17", shop="Sabor Mineiro", category="Restaurantes")
+    fixo(december, RENT)
+    fixo(december, POWER, month="2027-01")
+    await december.tick()
     await enter(page)
     await page.goto(page.url.split("#")[0] + "#/painel")
     await expect(figure(page, "Buscar lançamentos")).to_be_visible()
@@ -350,7 +402,12 @@ async def test_the_list_and_the_form_are_accessible(december, new_page, screen, 
     await save(form).click()
     await expect(form.get_by_role("alert")).to_contain_text("Parece que este lançamento já foi registrado")
     await check("form-duplicate", "Adicionar lançamento")
-    await form.get_by_role("button", name="É outro, registrar também").click()
+    await pay(form, "150")
+    await form.get_by_label("Data").fill("2027-01-05")
+    await save(form).click()
+    await expect(form.get_by_role("alert")).to_contain_text("Parece um destes, que estavam previstos:")
+    await check("form-previsto", "Adicionar lançamento")
+    await form.get_by_role("button", name="Não é nenhum desses").click()
     await expect(form).to_have_count(0)
     await page.evaluate("location.hash = ''")
     await expect(page.get_by_text("Você adicionou")).to_be_visible()
