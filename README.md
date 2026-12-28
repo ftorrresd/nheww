@@ -81,7 +81,9 @@ Painel: what came in, what went out and what is left, the spending of each month
 category, person and payment method. Tap a month to see it, or choose a week, a year or two dates. Tap
 any figure to see the entries behind it, which add up to it, and tap one of those to correct or
 exclude it. Transfers, such as paying the card
-bill or saving, are neither spending nor income; an entry that still
+bill or saving, are neither spending nor income. An estorno, money that a shop gave back, lowers what was
+spent in its category in the month it came back, and is no income; when more came back than was spent, the
+Painel says so in words ("voltou 120,00"). An entry that still
 waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone. It
 changes by itself when an entry does, on every device, and nheww's answers give the same figures.
 On a computer the conversa and the Painel are side by side; on a phone "back" returns to the conversa
@@ -94,6 +96,8 @@ where you left it. Without internet it shows the last figures seen and when they
 | Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or scanned) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
 | "geladeira 3.000 em 10x no cartão", "10x de 300", "faltam 4 de 10" | Records one lançamento a month, each in its month, and shows the purchase as one line. Months to come are outlined in the Painel: committed, not spent |
+| "a loja devolveu 200 do casaco", or an estorno on a statement | Records an estorno, in the category of the purchase when it finds it, and asks when it cannot tell. Money that somebody else pays back (a friend, your employer) is income |
+| "devolvi a geladeira que foi em 10x" | Asks what the shop did: a credit is one estorno and the parcelas go on; parcelas that were cancelled leave the purchase |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | Say any of this in a voice note | The same as in writing |
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |

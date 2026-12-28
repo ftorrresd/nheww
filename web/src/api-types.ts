@@ -82,7 +82,7 @@ export interface Doing {
 
 export interface Entry {
   number: number;
-  kind: "expense" | "income" | "transfer";
+  kind: "expense" | "income" | "transfer" | "refund";
   amount: string;
   counterparty: string;
   category: string | null;
@@ -278,7 +278,7 @@ export interface Parcela {
 }
 
 export interface Pending {
-  kind: "expense" | "income" | "transfer" | null;
+  kind: "expense" | "income" | "transfer" | "refund" | null;
   amount: string | null;
   counterparty: string | null;
   description: string | null;

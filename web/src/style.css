@@ -1654,6 +1654,23 @@ form.dates :is(button, .error) {
   border-radius: 4px 4px 0 0;
   background: var(--column);
 }
+/* More came back in estornos than was spent: a mark below the line, and words that say how much. */
+.below .column {
+  position: relative;
+}
+.below .column::after {
+  content: "";
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 10px;
+  right: 10px;
+  height: 5px;
+  border-radius: 0 0 3px 3px;
+  background: var(--column);
+}
+[aria-pressed="true"].below .column::after {
+  background: var(--ink);
+}
 .coming .column > span {
   border: 2px solid var(--quiet);
   border-bottom: 0;
@@ -1726,6 +1743,9 @@ form.dates :is(button, .error) {
   margin-top: 4px;
   font-size: 26px;
   font-weight: 700;
+}
+.total::first-letter {
+  text-transform: uppercase; /* "Voltou 120,00" */
 }
 .entries {
   margin: 10px 0 0;
@@ -1814,5 +1834,9 @@ form.dates :is(button, .error) {
 @media (forced-colors: active) {
   :is(.bar, .column > span) {
     border: 2px solid CanvasText;
+  }
+  .below .column::after {
+    background: CanvasText;
+    forced-color-adjust: none;
   }
 }

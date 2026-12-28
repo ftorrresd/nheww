@@ -13,6 +13,7 @@ from nheww import cli, exclusion
 from nheww.db import FOLDER, Database, MigrationFailed, SchemaMismatch, backup_now
 from nheww.models import User
 from nheww.store import Store
+from tests.helpers import excluded
 
 PEOPLE = "-- People.\nCREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nINSERT INTO people (name) VALUES ('Ana');\n"
 CITY = "ALTER TABLE people ADD COLUMN city TEXT;\nUPDATE people SET city = 'Manaus';\n"
@@ -462,4 +463,37 @@ async def test_lancamentos_with_a_number_of_parcelas_stay_whole_and_keep_their_h
     await store.update_transaction(1, {"installments": 5})
     assert [one["amount"] for one in await store.parcelas(1)] == ["600.00"] * 5
     assert len(await store.history(1, whole=True)) == 2
+    await db.close()
+
+
+async def test_the_ledger_takes_estornos_and_loses_nothing_of_what_it_had(db_path, release):
+    """The table of the lançamentos is made again (#35), and everything that points at one still does."""
+    [estornos] = [n for n, file in enumerate(sorted(FOLDER.glob("*.sql"))) if file.stem.endswith("_estornos")]
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:estornos]}
+    await start(db_path, release(**before))
+    db = Database(db_path)
+    await db.connect()
+    store = Store(db)
+    await store.add_person("Ana")
+    when = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    told = {"kind": "expense", "currency": "BRL", "occurred_at": when, "counterparty": "Loja Azul", "method": "credit_card", "user_id": 1, "created_by": 1}
+    await store.insert_transaction(**told, amount=300, description="Geladeira", installments=3)
+    await store.insert_transaction(**told, amount=80, description="Camisa", notes="presente")
+    last = await store.insert_transaction(**told, amount=10, description="Meia")
+    await excluded(store, 4)
+    db.run("DELETE FROM transactions WHERE id = ?1", last["id"])  # erased for good
+    kept, history = await db.fetch("SELECT * FROM transactions ORDER BY id"), await store.history(4)
+    await db.close()
+
+    db = Database(db_path)
+    await db.connect()
+    assert any(name.endswith("_estornos") for name in await db.initialize())
+    store = Store(db)
+    assert [dict(row) for row in await db.fetch("SELECT * FROM transactions ORDER BY id")] == [dict(row) for row in kept]
+    assert await store.history(4) == history and len(history) == 2
+    assert len(await store.parcelas(1)) == 3
+    assert (await store.restore_transaction(4))["notes"] == "presente"
+    # A number that was somebody's is nobody else's.
+    refund = await store.insert_transaction(**told | {"kind": "refund"}, amount=80, description="Camisa")
+    assert (refund["id"], refund["kind"]) == (last["id"] + 1, "refund")
     await db.close()

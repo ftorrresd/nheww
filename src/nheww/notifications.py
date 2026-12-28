@@ -45,7 +45,7 @@ from .models import Device
 from .push import ServerKey, Unreachable, check, encrypt, new_key, reader
 from .showing import Showing
 from .store import Store
-from .text import fmt_money, shortened, to_plain
+from .text import amount_shown, shortened, to_plain
 
 log = logging.getLogger(__name__)
 
@@ -411,7 +411,7 @@ class Notifications:
 
 def _named(entry: Mapping[str, Any]) -> str:
     sign = "+" if entry["kind"] == "income" else ""  # as on its line
-    return f"{shortened(entry['counterparty'], 60)}, {sign}{fmt_money(entry['amount'], entry['currency'])}"
+    return f"{shortened(entry['counterparty'], 60)}, {sign}{amount_shown(entry)}"
 
 
 def _reminder(waiting: Sequence[Mapping[str, Any]], now: datetime) -> Notice:
@@ -421,7 +421,7 @@ def _reminder(waiting: Sequence[Mapping[str, Any]], now: datetime) -> Notice:
     else:
         draft = first["draft"]
         known = [draft.get("counterparty") or draft.get("description")]
-        known.append(fmt_money(draft["amount"]) if draft.get("amount") is not None else None)
+        known.append(amount_shown(draft) if draft.get("amount") is not None else None)
         about = ", ".join(part for part in known if part)
         question = " ".join(to_plain(first["text"]).split())
         start = (

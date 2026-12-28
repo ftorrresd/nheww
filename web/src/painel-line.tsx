@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import type { Panel } from "./painel";
+import { cameBack, type Panel, positive } from "./painel";
 import { monthName } from "./periods";
 
 /** Render again when the figures change. */
@@ -20,10 +20,12 @@ export function MonthLine({ panel }: { panel: Panel }) {
       <a class="month-line" href="#/painel">
         {month ? (
           <>
-            <span>Gastos em {monthName(month.month)}</span>{" "}
+            <span>
+              {cameBack(month.spending) ? "De volta em" : "Gastos em"} {monthName(month.month)}
+            </span>{" "}
             <b>
               <span class="hidden">R$ </span>
-              {month.spending}
+              {positive(month.spending)}
             </b>
           </>
         ) : (

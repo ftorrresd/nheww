@@ -469,8 +469,8 @@ and payment method.
 period, the `months` in it, and the entries `behind` a figure. What counts as spending and as income is
 written once, next to the ledger in `db.py` (`COUNTS`, `SPENT`, `RECEIVED`): only confirmed
 entries, so pending ones are in no figure until they are recorded, on the day they were told; and
-transfers are neither. The model's own queries get the same rule as two columns, `spent`
-and `received`. #35 (estornos) changes it there.
+transfers are neither. An estorno is spending taken back (see "Estornos"). The model's own queries get the
+same rule as two columns, `spent` and `received`.
 
 - **Periods** (`Period`) are days of the casa, never moments, whatever the device's time zone: a month,
   a week (Sunday to Saturday), a year, or from one day to another. A device only names the days it is
@@ -510,7 +510,10 @@ was, out of reach, and what arrives meanwhile counts as unread.
 **The charts** are plain HTML. Columns are filled for months that began and outlined for those to
 come, so the difference is not one of colour, and the month shown has its name in bold. Each column is a
 button whose name says month and amount; the arrow keys go along them, and the Tab key stops once.
-Amounts are written beside every bar. Dates are in words, and less than nothing is "Faltou", not a sign.
+Amounts are written beside every bar. Dates are in words, and less than nothing is "Faltou", not a sign. A spending below zero, with
+more back in estornos than was spent, is "Voltou 120,00": a categoria, a person or a method like that has no bar,
+and a month has no column but a small mark below the line, which is not to scale. The API gives such an amount
+with its sign ("-120,00"), and the app puts the word (`cameBack`, `positive`).
 
 ### The app on a device
 
@@ -1005,6 +1008,32 @@ once, with its total ("Registrou Loja Azul, R$ 3.000,00").
 **All or nothing.** The parcelas are inserted in one transaction, with the lines of the document and the
 pending entry they settle. A run that starts again after a stop finds the purchase by its total and day.
 
+### Estornos
+
+Money that a shop or a company gives back for a purchase lowers what was spent, and is no income (#35).
+
+**A kind of its own** (`refund`), with a positive amount like the others. `SPENT` takes it off, and that is all
+the figures need: whatever adds up `spent` (a cota, a fatura) gets it right by adding it up. It is not an
+expense below zero, because everything that shows, compares or divides an amount counts on it being
+positive; nor a mark on an expense, because whatever forgot to look at the mark would add what it should
+take off. What forgets a kind of its own leaves it out, and that shows.
+
+- **When and whose.** It counts on the day the money came back; the month of the purchase stays as people
+  saw it. nheww takes the category, the method and the person from the purchase, so it lowers what the purchase had
+  added to. Like an expense, it is not recorded without a category.
+- **No link to the purchase.** Nothing in a figure needs one, and each of the two is corrected, excluded and
+  erased by itself, leaving nothing of itself in the other. The price: a purchase moved to another category
+  leaves its estorno where it was. Merging two categories moves both.
+- **Only from who was paid.** What a friend, an employer or a health plan pays back, cashback, a sale and a loan
+  paid back are income, as before. When nobody said who gave the money, nheww asks.
+- **A purchase in parcelas.** On a real fatura the parcelas usually go on and a credit comes: that is one estorno, of
+  what came back, and the parcelas stay. If the shop cancelled the ones to come, no money came back: the
+  purchase is corrected to the number that was charged. That changes no month that is over when each goes on
+  costing the same, so `months_over` does not ask. "Devolvi a geladeira" says neither, and nheww asks which.
+- **The word** is "Estorno" on the line and "R$ 200,00 de estorno" in a sentence (notifications, quotes,
+  what a screen reader is told: `text.amount_shown`, `amountOf`). "Dinheiro de volta" would also
+  be what a friend pays back.
+
 ### How an entry is shown
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
@@ -1031,7 +1060,7 @@ when someone replies to an entry, and in what the router reads of a question abo
 ```
 
 The first line says which way the money went ("Pago a" for an expense, "Recebido de" for an
-income, "Transferido para" for a transfer), so it also tells the kind of entry, which
+income, "Transferido para" for a transfer, "Devolvido por" for an estorno), so it also tells the kind of entry, which
 has no line of its own. The date is the day the entry happened (`occurred_on`), always with
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
 message, which is the day the entry will get. The method is named as people name it, with
@@ -1063,7 +1092,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 
 | Tool | Does |
 |---|---|
-| `record_transaction` | Adds an expense, income or transfer. Kind, amount, description and counterparty are required, and for an expense the category, which is one of the list. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
+| `record_transaction` | Adds an expense, income, transfer or refund. Kind, amount, description and counterparty are required, and for an expense or a refund the category, which is one of the list. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it; of a parcela it has to say whether the whole purchase is meant); bringing an excluded entry back. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
@@ -2268,6 +2297,8 @@ Not verified:
   give its dates, shops and amounts far apart, and then the model has to match them.
 - One line of a long PDF makes one entry. A second purchase printed on the same line is refused.
 - While a long PDF is worked through, the same person's next messages wait.
+- An estorno does not follow its purchase: when that one gets another category, the estorno has to be
+  corrected too. Estornos told before there were any (#35) are income until somebody says what they were.
 - One currency per household. Told an amount in another, nheww asks for it in reais and keeps the
   original in the notes.
 - Conversation history with nheww is kept indefinitely; there is no retention setting yet.
