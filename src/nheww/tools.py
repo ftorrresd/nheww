@@ -27,6 +27,7 @@ from .config import Settings
 from .db import QueryRejected
 from .documents import MAX_LINES
 from .models import Change, OutFile, OutItem, OutQuestion, User
+from .pending import alike, conflict
 from .prompts import LEDGER_SCHEMA
 from .store import Store, StoreError
 from .text import METHOD_NAMES, fmt_money, normalize, parse_amount
@@ -70,6 +71,9 @@ def _line_numbers(value: Any) -> list[int]:
     return sorted(numbers)
 
 
+Pending = Annotated[
+    int, BeforeValidator(lambda value: str(value).strip().lstrip("Pp") or value)
+]  # "P3" is 3
 Lines = Annotated[list[int], BeforeValidator(_line_numbers), WithJsonSchema({"type": "string"})]
 
 
@@ -140,6 +144,13 @@ exists."""
     allow_duplicate: bool = Field(
         False, description="true only after confirming it is not a repeat."
     )
+    pending: Pending | None = Field(
+        None,
+        description="The number of the pending entry that this one is, now that nothing is missing "
+        "(3 for P3). Leave date, time and person empty then, unless they were said: they are the "
+        "pending entry's own. 0 = it is none of the pending entries, however much it looks like "
+        "one.",
+    )
 
 
 class UpdateTransaction(_Args):
@@ -206,8 +217,15 @@ known."""
 
     kind: Kind | None = None
     amount: Amount | None = None
+    description: str | None = Field(
+        None, max_length=200, description="What it was, short, in Portuguese, when that was said."
+    )
     date: dt.date | None = Field(
         None, description="The day it happened, YYYY-MM-DD, only when it is not the message's."
+    )
+    time: dt.time | None = Field(None, description="HH:MM (24h), only when it was said.")
+    person: str | None = Field(
+        None, description="Who paid or received, only when it is not whoever sent the message."
     )
     counterparty: str | None = Field(None, max_length=80, description="Who was paid, or who paid.")
     category: str | None = Field(None, max_length=60)
@@ -215,9 +233,10 @@ known."""
 
 
 class AskQuestion(_Args):
-    """Asks the person a question and keeps this conversation open for the answer. It is the \
-only way to wait for an answer: without it the conversation closes when your turn ends. At most \
-one question per turn. If it is the only thing you do in a turn (nothing recorded, changed or \
+    """Asks a question, which anyone of the household may answer, and keeps this conversation open \
+for the answer. It is the only way to wait for an answer: without it the conversation closes when \
+your turn ends. At most one question per turn, but for a message with several entries that cannot \
+be recorded yet: then one for each of them, all in the same turn. If it is the only thing you do in a turn (nothing recorded, changed or \
 found in the ledger), calling it ends the turn at once and the question is the only message \
 the person gets: put in it everything they need to answer."""
 
@@ -225,7 +244,8 @@ the person gets: put in it everything they need to answer."""
     options: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
         default_factory=list,
         max_length=8,
-        description="Possible answers, in Portuguese; they become buttons.",
+        description="Possible answers, in Portuguese; they become buttons. The app adds a button "
+        "for any other answer by itself.",
     )
     transaction_id: int | None = Field(
         None, description="The recorded entry the question is about."
@@ -233,9 +253,21 @@ the person gets: put in it everything they need to answer."""
     entry: EntrySoFar | None = Field(
         None,
         description="Whenever the question is about an entry you cannot record yet (who was "
-        "paid, what it was for or the amount is missing): what you already know of it. The "
-        "system keeps it with the question.",
+        "paid, what it was for or the amount is missing): what you already know of it. It "
+        "becomes a pending entry, which waits for as long as it takes.",
     )
+    pending: Pending | None = Field(
+        None,
+        description="The number of the pending entry the question is about (3 for P3), to ask "
+        "again about it. Pass in entry only what the person corrected of it.",
+    )
+
+
+class DiscardPending(_Args):
+    """Gives up a pending entry, when a person says to leave it, that it did not happen, or that it \
+is one the ledger already has. Nothing of it was recorded, so nothing is deleted."""
+
+    pending: Pending = Field(description="Its number (3 for P3).")
 
 
 class SendReceipt(_Args):
@@ -318,6 +350,15 @@ class RunState:
     # What an earlier attempt at this message recorded before the program stopped. Each of them
     # stands for one entry that this run would record again.
     before: list[dict[str, Any]] = field(default_factory=list)
+    message_id: int | None = None  # the message being answered: what settles a pending entry
+    # The pending entries this message may settle (pending.py), and the one it certainly is
+    # about: a tap on its question, or a reply to it.
+    answerable: set[int] = field(default_factory=set)
+    target: int | None = None
+    discarded: list[int] = field(default_factory=list)  # pending entries this run gave up
+    # What could not be saved because the ledger has an equal entry, by the number of that one,
+    # with the pending entry it is, if any: a question about it makes it wait.
+    refused: dict[int, tuple[dict[str, Any], int | None]] = field(default_factory=dict)
 
 
 def _schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -358,6 +399,7 @@ _TOOLS: dict[str, type[_Args]] = {
     "find_transactions": FindTransactions,
     "query_ledger": QueryLedger,
     "ask_question": AskQuestion,
+    "discard_pending": DiscardPending,
     "send_receipt": SendReceipt,
     "set_lines_aside": SetLinesAside,
     "rename_category": RenameCategory,
@@ -375,6 +417,12 @@ SHOWN = (
     "the amount, the date, the category, the payment method and the number. That line is the "
     'confirmation. Unless the new message calls or answers you, reply with "-", or with a remark on what the '
     "line cannot say and nothing else. Never write those values."
+)
+# With one that was pending until now.
+SETTLED = (
+    "The line of the pending entry shows it as recorded now, in the place where it waited, with "
+    'all its values. If the new message is a tap, reply with "-". Otherwise say in one short '
+    "sentence what you recorded, without those values."
 )
 # And with one it corrects: what changed is what the person wants to read.
 CORRECTED = (
@@ -427,7 +475,7 @@ class Toolbox:
 
     @property
     def only_asked(self) -> bool:
-        """True when a question is all the run has to show for itself: nothing recorded or
+        """True when questions are all the run has to show for itself: nothing recorded or
         changed, nothing found in the ledger that it might be about to report, and nothing else
         to send. The run stops there and the question is the whole message. Left to go on, the
         model says the question a second time as a sentence of its own, or goes on to record
@@ -435,8 +483,8 @@ class Toolbox:
         return (
             not self.run.changes
             and not self.run.found
-            and len(self.run.outbox) == 1
-            and isinstance(self.run.outbox[0], OutQuestion)
+            and bool(self.run.outbox)
+            and all(isinstance(item, OutQuestion) for item in self.run.outbox)
         )
 
     @property
@@ -511,25 +559,84 @@ class Toolbox:
         known = ", ".join(u.name for u in self.users if u.name)
         raise StoreError(f"Unknown person {name!r}. The registered people are: {known}.")
 
-    async def _receipt(self, attachment_id: int | None) -> int | None:
+    async def _receipt(
+        self, attachment_id: int | None, pending: dict[str, Any] | None = None
+    ) -> int | None:
         if attachment_id is None:
             return None
         attachment = await self.store.get_attachment(attachment_id)
-        if attachment is None or attachment["thread_id"] != self.run.thread_id:
+        threads = {self.run.thread_id, pending["thread_id"] if pending else None}
+        if attachment is None or attachment["thread_id"] not in threads:
             raise StoreError(f"Attachment #{attachment_id} does not belong to this conversation.")
         return attachment_id
 
-    def _when(self, day: dt.date | None, time: dt.time | None) -> dt.datetime:
-        """When an entry happened: what is known, completed with the moment of the input.
+    def _when(
+        self, day: dt.date | None, time: dt.time | None, base: dt.datetime | None = None
+    ) -> dt.datetime:
+        """When an entry happened: what is known, completed with the moment of the input (`base`).
 
         Nothing known gives exactly the input timestamp; a day without a time gives that day
         at the input's time of day; a time without a day gives that time on the input's day.
         """
-        base = self.run.input_at
+        base = base or self.run.input_at
         if day is None and time is None:
             return base
         clock = time.replace(tzinfo=None) if time is not None else base.time()
         return dt.datetime.combine(day or base.date(), clock, tzinfo=base.tzinfo)
+
+    async def _pending(self, number: int) -> dict[str, Any]:
+        """The pending entry of a number the model gave, if the new message can be about it."""
+        pending = await self.store.pending_entry(number)
+        if pending is None:
+            raise StoreError(f"There is no pending entry P{number}.")
+        if pending["status"] != "open" and pending["settled_from"] != self.run.message_id:
+            what = "discarded it" if pending["status"] == "discarded" else "answered first"
+            raise StoreError(
+                f"P{number} does not wait any more: {pending['settled_by']} {what}. Nothing was "
+                "saved. Tell the person so."
+            )
+        if number not in self.run.answerable:
+            raise StoreError(
+                f"Nothing was done: the new message does not say that it is about P{number}. If it "
+                "may be, ask with ask_question which entry they mean, with the entries as options "
+                '("Ronalda, R$ 150,00"). If it is not for you, stay out of it.'
+            )
+        return pending
+
+    async def _pending_meant(
+        self, a: RecordTransaction, known: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """The pending entry that is being recorded. When the model does not say, it is the one
+        this conversation is about, if everything known of it fits. When something else fits too,
+        or that one does not, the model has to say."""
+        if self.run.document is not None or a.pending == 0:
+            return None
+        if a.pending is not None:
+            return await self._pending(a.pending)
+        waiting = await self.store.pending_entries()
+        near = [one for one in waiting if one["id"] in self.run.answerable]
+        before = {entry["id"] for entry in self.run.before}
+        for one in await self.store.pending_settled_from(self.run.message_id):
+            if one["transaction_id"] in before and alike(one["draft"], known):
+                return one
+        day = a.date or self.run.input_at.date()
+        like = [
+            one
+            for one in waiting
+            if alike(one["draft"], known)
+            and (one in near or abs(dt.date.fromisoformat(one["draft"]["date"]) - day).days <= 1)
+        ]
+        here = [one for one in near if one["thread_id"] == self.run.thread_id]
+        if len(like) == 1 and like[0] in here and self.run.target in (None, like[0]["id"]):
+            return like[0]
+        doubt = like or [one for one in here if one["id"] == self.run.target]
+        if doubt:
+            which = ", ".join(f"P{one['id']}" for one in doubt)
+            raise StoreError(
+                f"Nothing was saved yet. Is this the pending entry {which}? Call again with its "
+                "number in `pending`, or with pending=0 if it is another entry."
+            )
+        return None
 
     def _log_change(self, done: str, tx: dict) -> None:
         self.run.changes.append(entry_change(done, tx))
@@ -540,7 +647,9 @@ class Toolbox:
     # --- handlers --------------------------------------------------------------------------------
 
     async def _record_transaction(self, a: RecordTransaction) -> dict:
-        if self.run.asked_first:
+        known = {"kind": a.kind, "amount": a.amount, "counterparty": a.counterparty}
+        asked = [item.entry for item in self.run.outbox if isinstance(item, OutQuestion)]
+        if self.run.asked_first and any(entry is None or alike(entry, known) for entry in asked):
             # The run began by asking about something that is not recorded: as a rule, what
             # this entry still lacks. The model has gone on to record such an entry in the
             # same run, with a name out of its own instructions.
@@ -549,17 +658,30 @@ class Toolbox:
                 "Nothing is recorded on a guess: end your turn now, and record when the answer "
                 "arrives."
             )
-        person = self._person(a.person)
+        pending = await self._pending_meant(a, known)
+        if pending is not None and pending["status"] == "recorded":
+            entry = await self.store.get_transaction(pending["transaction_id"])
+            self.run.before = [one for one in self.run.before if one["id"] != entry["id"]]
+            self._log_change("registrado", entry)
+            return {"ok": True, "transaction": entry, "status": "You had already recorded this one, before you were interrupted.", "shown": SETTLED}  # fmt: skip
+        draft = pending["draft"] if pending else {}
+        person = self._person(a.person or draft.get("person") or (pending or {}).get("person"))
         if self.run.document is not None and not a.lines:
             raise StoreError(
                 "Say in `lines` which lines of the document this entry is written on. Only what "
                 "is in the document is recorded now."
             )
-        receipt = self.run.document or await self._receipt(a.receipt)
+        receipt = self.run.document or await self._receipt(a.receipt, pending)
         if a.lines and receipt is None:
             raise StoreError("Pass in `receipt` the attachment those lines belong to.")
-        when = self._when(a.date, a.time)
-        for entry in self.run.before:
+        when, input_at = self._when(a.date, a.time), self.run.input_at
+        if pending is not None:
+            # It happened when it was told, however much later the missing detail came.
+            input_at = pending["told_at"].astimezone(self.settings.tz)
+            day = a.date or dt.date.fromisoformat(draft["date"])
+            hour = a.time or (dt.time.fromisoformat(draft["time"]) if draft.get("time") else None)
+            when = self._when(day, hour, input_at)
+        for entry in self.run.before if pending is None else ():
             if (entry["kind"], Decimal(entry["amount"]), entry["date"]) == (
                 a.kind, a.amount, f"{when:%Y-%m-%d}",
             ):  # fmt: skip
@@ -579,6 +701,11 @@ class Toolbox:
                     a.kind, a.amount, when.date(), receipt if a.lines else None
                 )
                 if candidates:
+                    held = a.model_dump(include=set(EntrySoFar.model_fields))
+                    held |= {"date": when.date(), "currency": self.settings.currency}
+                    held["person"] = person.name
+                    for one in candidates:
+                        self.run.refused[one["id"]] = held, pending["id"] if pending else None
                     return {
                         "ok": False,
                         "status": "possible_duplicate",
@@ -593,7 +720,7 @@ class Toolbox:
                 amount=a.amount,
                 currency=self.settings.currency,
                 occurred_at=when,
-                input_at=self.run.input_at,
+                input_at=input_at,
                 description=a.description,
                 counterparty=a.counterparty,
                 method=a.method,
@@ -604,7 +731,10 @@ class Toolbox:
                 thread_id=self.run.thread_id,
                 attachment_id=receipt,
                 document_lines=a.lines,
-                created_by=self.run.user.id,
+                created_by=pending["told_by"] if pending else self.run.user.id,
+                pending=pending["id"] if pending else None,
+                settled_by=self.run.user.id,
+                settled_from=self.run.message_id,
             )
         if self.run.document is not None:
             # Hundreds of these may follow one another: the answer is as short as it can be.
@@ -615,7 +745,7 @@ class Toolbox:
             "transaction": tx,
             "category": category,
             "category_created": created,
-            "shown": SHOWN,
+            "shown": SETTLED if pending else SHOWN,
         }
 
     async def _update_transaction(self, a: UpdateTransaction) -> dict:
@@ -679,22 +809,24 @@ class Toolbox:
         return {"ok": True, **result}
 
     async def _ask_question(self, a: AskQuestion) -> dict:
-        if any(isinstance(item, OutQuestion) for item in self.run.outbox):
-            raise StoreError(
-                "A question is already queued in this turn. Ask one at a time and wait for the "
-                "answer."
-            )
         if (
             a.transaction_id is not None
             and await self.store.get_transaction(a.transaction_id) is None
         ):
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
-        entry = None
-        if a.entry is not None and a.transaction_id is None:
-            # With nothing said about when, an entry gets the day its message was sent.
-            day = a.entry.date or self.run.input_at.date()
-            entry = a.entry.model_dump() | {"currency": self.settings.currency, "date": day}
-        self.run.outbox.append(OutQuestion(a.question, list(a.options), a.transaction_id, entry))
+        entry, pending = await self._held_up(a)
+        others = [item for item in self.run.outbox if isinstance(item, OutQuestion)]
+        if others and (
+            entry is None
+            or any(item.entry is None or (pending and item.pending == pending) for item in others)
+        ):
+            raise StoreError(
+                "A question is already queued in this turn. Ask one at a time and wait for the "
+                "answer."
+            )
+        self.run.outbox.append(
+            OutQuestion(a.question, list(a.options), a.transaction_id, entry, pending)
+        )
         self.run.asked_first = not self.run.changes and a.transaction_id is None
         return {
             "ok": True,
@@ -703,6 +835,47 @@ class Toolbox:
             "what you recorded or changed, or answers what was asked, and does not announce, "
             "explain or repeat the question. Record nothing about what you asked until the "
             "answer arrives.",
+        }
+
+    async def _held_up(self, a: AskQuestion) -> tuple[dict[str, Any] | None, int | None]:
+        """What is known of the entry a question holds up, and its number if it is pending already.
+        For one that is, only what the question corrects of it."""
+        so_far = a.entry.model_dump() if a.entry is not None else {}
+        if so_far.get("person"):
+            so_far["person"] = self._person(so_far["person"]).name
+        if a.pending:
+            return so_far, (await self._pending(a.pending))["id"]
+        if a.transaction_id is not None:
+            # Whether it is a repeat is what is missing. Any other question about an entry that is
+            # recorded holds nothing up.
+            return self.run.refused.get(a.transaction_id, (None, None))
+        if a.pending is None:
+            here = [
+                one
+                for one in await self.store.pending_entries()
+                if one["id"] in self.run.answerable and one["thread_id"] == self.run.thread_id
+            ]
+            meant = [one for one in here if one["id"] == self.run.target] or here
+            if len(meant) == 1 and not conflict(meant[0]["draft"], so_far):
+                return so_far, meant[0]["id"]
+        if a.entry is None:
+            return None, None
+        # With nothing said about when, an entry gets the day its message was sent.
+        day = a.entry.date or self.run.input_at.date()
+        return so_far | {"currency": self.settings.currency, "date": day}, None
+
+    async def _discard_pending(self, a: DiscardPending) -> dict:
+        pending = await self._pending(a.pending)
+        if pending["status"] == "recorded":
+            raise StoreError(f"P{a.pending} is recorded by now. Nothing was discarded.")
+        if pending["status"] == "open":
+            await self.store.discard_pending(a.pending, self.run.user.id, self.run.message_id)
+        self.run.discarded.append(a.pending)
+        self.run.changes.append(Change("Lançamento pendente descartado", done="descartado"))
+        return {
+            "ok": True,
+            "status": "Its line in the chat says that it was discarded. If the new message is a "
+            'tap, reply with "-". Otherwise say so in one short sentence.',
         }
 
     async def _send_receipt(self, a: SendReceipt) -> dict:

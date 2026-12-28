@@ -14,6 +14,7 @@ from tests.examples.casa import Seen
 from tests.examples.example import (
     Asked,
     Changed,
+    Discarded,
     Either,
     Entry,
     Expected,
@@ -98,13 +99,15 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     found += _changed(of(Changed), of(Renamed), seen)
     found += _asked(of(Asked), seen)
     found += _others(of(Remembered), of(Renamed), of(SentReceipt), seen)
+    if seen.discarded != len(of(Discarded)):
+        found.append(f"pending entries given up: {seen.discarded}, not {len(of(Discarded))}")
     if of(Nothing):
-        said = [*seen.replies, *([seen.question["text"]] if seen.question else [])]
+        said = [*seen.replies, *(question["text"] for question in seen.questions)]
         return found + [f"nothing should be said, but nheww wrote: {text}" for text in said]
     # The line of a new entry is its confirmation. `replied(without=...)` by itself only says what
     # a reply, if there is one, must not have in it.
     awaited = [one for one in of(Replied) if one.figures or one.mentions or not one.without]
-    if not seen.replies and (awaited or not (seen.question or seen.receipts or seen.new)):
+    if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.new)):
         found.append("there was no reply")
     for one in of(Replied):
         found += _replied(one, "\n".join(seen.replies))
@@ -162,32 +165,42 @@ def _changed(wanted: list[Changed], names: list[Renamed], seen: Seen) -> list[st
 
 
 def _asked(wanted: list[Asked], seen: Seen) -> list[str]:
-    question = seen.question
-    if not wanted:
-        return [f"asked without being expected: {question['text']}"] if question else []
-    if question is None:
+    if wanted and not seen.questions:
         return ["asked nothing"]
+    left = list(seen.questions)
     found = []
     for one in wanted:
-        about = one.about
-        if about == "new":
-            about = seen.new[-1]["id"] if seen.new else None
-        if about is not None and question["about"] != about:
-            found.append(f"the question is about entry {_say(question['about'])}, not #{about}")
-        draft = question["draft"] or {}
-        if (one.known or one.missing) and not draft:
-            found.append("the question does not show what is known of the entry")
-        else:
-            shown = draft | ({"amount": _money(draft["amount"])} if draft.get("amount") else {})
-            found += [f"shown with the question, {line}" for line in _differences(_wanted(one.known), shown)]
-            found += [f"{name} is shown as known: {draft[name]}" for name in one.missing if draft.get(name)]
-        options = question["options"] or []
-        found += [
-            f"{_say(offer)} is not among the options: {' | '.join(options) or 'none'}"
-            for offer in one.offers
-            if not any(_mentioned(offer, option) for option in options)
-        ]
-        found += [f"the question does not mention {_say(word)}" for word in one.mentions if not _mentioned(word, question["text"])]
+        if not left:
+            found.append("asked fewer questions than expected")
+            break
+        nearest = min(left, key=lambda question: len(_unlike(one, question, seen)))
+        left.remove(nearest)
+        found += _unlike(one, nearest, seen)
+    return found + [f"asked without being expected: {question['text']}" for question in left]
+
+
+def _unlike(one: Asked, question: dict[str, Any], seen: Seen) -> list[str]:
+    """What a question has not of what was expected of it."""
+    found = []
+    about = one.about
+    if about == "new":
+        about = seen.new[-1]["id"] if seen.new else None
+    if about is not None and question["about"] != about:
+        found.append(f"the question is about entry {_say(question['about'])}, not #{about}")
+    draft = question["draft"] or {}
+    if (one.known or one.missing) and not draft:
+        found.append("the question does not show what is known of the entry")
+    else:
+        shown = draft | ({"amount": _money(draft["amount"])} if draft.get("amount") else {})
+        found += [f"shown with the question, {line}" for line in _differences(_wanted(one.known), shown)]
+        found += [f"{name} is shown as known: {draft[name]}" for name in one.missing if draft.get(name)]
+    options = question["options"] or []
+    found += [
+        f"{_say(offer)} is not among the options: {' | '.join(options) or 'none'}"
+        for offer in one.offers
+        if not any(_mentioned(offer, option) for option in options)
+    ]
+    found += [f"the question does not mention {_say(word)}" for word in one.mentions if not _mentioned(word, question["text"])]
     return found
 
 
@@ -316,10 +329,10 @@ def tone(seen: Seen) -> list[str]:
     """The rules of tone, on everything nheww wrote in answer to one message."""
     reply = "\n\n".join(seen.replies)
     found = tone_of(reply)
-    if seen.question:
-        found += tone_of("\n".join([seen.question["text"], *(seen.question["options"] or [])]), question=True)
+    for question in seen.questions:
+        found += tone_of("\n".join([question["text"], *(question["options"] or [])]), question=True)
     if reply:
-        saved = seen.before != seen.after or seen.notes or seen.categories[0] != seen.categories[1]
+        saved = seen.before != seen.after or seen.discarded or seen.notes or seen.categories[0] != seen.categories[1]
         kept = {number: entry for number, entry in seen.after.items() if number in seen.before}
         # A remark may be all there is to say of an entry that was only recorded.
         only_recorded = seen.new and kept == seen.before
@@ -373,6 +386,8 @@ def describe_expected(expected: Sequence[Expected], seen: Seen) -> list[str]:
                 out.append(f"category {old} renamed to {new}")
             case SentReceipt(number):
                 out.append(f"the receipt of #{number} shown")
+            case Discarded():
+                out.append("a pending entry given up")
             case Nothing():
                 out.append("nothing at all")
             case Either(outcomes):
@@ -389,7 +404,9 @@ def describe_seen(seen: Seen) -> list[str]:
     out += [f"remembered: {note}" for note in seen.notes]
     if seen.receipts:
         out.append("a receipt was shown")
-    if question := seen.question:
+    if seen.discarded:
+        out.append(f"pending entries given up: {seen.discarded}")
+    for question in seen.questions:
         about = f" (about #{question['about']})" if question["about"] else ""
         options = f" [{' | '.join(question['options'])}]" if question["options"] else ""
         known = {name: value for name, value in (question["draft"] or {}).items() if value and name != "currency"}

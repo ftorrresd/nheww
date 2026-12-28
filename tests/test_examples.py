@@ -117,7 +117,7 @@ async def test_a_question_is_expected_with_what_it_is_about(settings):
     done = [RECORD, say("-")]
     asks = ana("paguei 45 no almoço, pix", where)
     llm = FakeLLM()
-    llm.route('{"kind": "answer", "thread": 1}')
+    llm.route('{"kind": "money"}', '{"kind": "answer", "thread": 1}')
     one = await attempt(settings, Example("two", "Two messages.", asks, ana.taps("no Sabor Mineiro", recorded(AT_LUNCH))), ask, *done, llm=llm)
     assert one["held"], one["problems"]
 
@@ -496,7 +496,7 @@ AS_IT_SHOULD = {
 @pytest.mark.parametrize("name", AS_IT_SHOULD)
 async def test_the_examples_that_take_several_steps_hold_when_nheww_does_as_it_should(settings, name):
     llm = FakeLLM()
-    llm.route('{"kind": "answer", "thread": 1}')
+    llm.route('{"kind": "money"}', '{"kind": "answer", "thread": 1}')
     example = next(example for example in EXAMPLES if example.name == name)
     one = await attempt(settings, example, *AS_IT_SHOULD[name], llm=llm)
     assert one["held"], (one["broken"], one["problems"], one["conversa"][-1:])

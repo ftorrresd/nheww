@@ -6,13 +6,16 @@ money and was not said to it.
 
 Rules decide when they can. A message that calls nheww by its name, or replies to something it
 said, always gets an answer. A lone emoji, with nothing being asked, never does. For the rest one
-small call to the model says what the message is, and, when nheww is waiting for this person,
-which of the waiting threads it continues. Cleared and expired threads are never continued.
+small call to the model says what the message is, and, when nheww is waiting for an answer, which
+of the waiting threads it continues. Anyone may answer. Cleared and expired threads are never
+continued. Pending entries wait for ever, so the model is not shown all of them: only the ones a
+message without a reply can be about (pending.py).
 
 What can go wrong is not equally bad. A payment nobody noticed is the worst: nothing tells that it
 is missing. So a doubt about money, an answer that cannot be read and a provider that fails all
 lead to a run, which has the whole context and can still stay out by itself (tools.StayQuiet). A
-doubt about whether nheww was spoken to leads to silence.
+doubt about whether nheww was spoken to leads to silence. A doubt about which question is answered
+leads to a run in a thread of its own, which can ask.
 """
 
 from __future__ import annotations
@@ -22,12 +25,13 @@ import logging
 import re
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .llm import LLM, OutOfCredits
 from .models import Inbound, User
+from .pending import listed, may_settle, names
 from .store import Store
-from .text import quoted
+from .text import entry_card, quoted, to_plain
 
 log = logging.getLogger(__name__)
 
@@ -50,8 +54,11 @@ no mercado?"), a correction or a detail of an entry ("foi 54, não 45", "esse fo
 receipt, a change to a category. Or it goes on from what nheww has just answered, whoever asked \
 ("e em outubro?").
 - "answer": it answers one of the open questions of nheww, or corrects or adds to what that \
-conversation is about. A short message that only makes sense as an answer ("pix", "250", "sim", \
-"foi ontem") answers the question it fits. Give the number of that conversation in "thread".
+conversation is about, also when it says to leave it ("deixa pra lá"). Anyone of the household may \
+answer, whoever told of it. A short message that only makes sense as an answer ("pix", "250", \
+"sim", "foi ontem") answers the question it fits, unless it goes on from what the other person has \
+just said. Give the number of that conversation in "thread", or 0 when it fits more than one and \
+does not say which.
 - "talk": everything else, whatever numbers it has. A time, a date, an address. A price, a quote or \
 an offer that nobody has paid ("o encanador cobra 200", "vi a TV por 2.000"). A debt or a promise \
 ("te devo 50"). A plan or a wish ("vou comprar um sofá", "amanhã pago a luz"). Something that ran \
@@ -73,6 +80,7 @@ KINDS = ("money", "unsure", "request", "answer", "talk")
 # What is shown of the conversa before the message: its last messages, each cut to a length.
 TALK = 8
 TALK_LENGTH = 300
+WAITING = 8  # pending entries it is shown, at most
 
 # "@nheww" anywhere, or its name set apart by punctuation, as one calls a person: "nheww, quanto
 # gastamos?", "oi, nheww!", "quanto gastamos, nheww?". Its name in the middle of a sentence may be
@@ -129,16 +137,19 @@ def _parse(answer: str, candidates: Collection[int]) -> tuple[str, int | None]:
         return kind, None
     if isinstance(thread, bool) or not isinstance(thread, int | str):
         raise ValueError("an answer to no thread")
+    if int(thread) == 0:
+        return kind, None
     if int(thread) not in candidates:
         raise ValueError("an answer to a thread that does not wait")
     return kind, int(thread)
 
 
 class Router:
-    def __init__(self, store: Store, llm: LLM | None) -> None:
-        """Without a model only `calls` can be asked."""
+    def __init__(self, store: Store, llm: LLM | None, minutes: int = 10) -> None:
+        """Without a model only `calls` can be asked. `minutes`: for how long a question is fresh."""
         self.store = store
         self.llm = llm
+        self.minutes = minutes
 
     async def calls(self, ev: Inbound) -> bool:
         """Is nheww spoken to? By its name, by a reply to something it said (a lançamento is not
@@ -156,12 +167,12 @@ class Router:
         original = await self.store.quote(ev.reply_to) if ev.reply_to is not None else None
         waiting = []
         if original is None:
-            waiting = await self.store.waiting_threads(user.id, now)
+            waiting = await self._waiting(ev, message_id, now)
         else:
             # A reply names where it belongs, and no guess is better than that. To a message of
             # a thread nheww is still waiting on: that thread, whatever else is waiting. To
             # anything else: a new subject, which carries the quoted message with it.
-            replied = await self.store.waiting_thread_of(ev.reply_to, user.id, now)
+            replied = await self.store.waiting_thread_of(ev.reply_to, now, message_id)
             if replied is not None:
                 return Route(replied, "reply")
             if original["out"]:
@@ -192,11 +203,31 @@ class Router:
         return Route(thread_id, "model", quiet, *tokens)
 
     def _fallback(self, waiting: list[dict], *tokens: int) -> Route:
-        """Nothing usable: a run decides. It is given the thread waited on most recently, if there
-        is one. A wrong "continuation" costs little (the run sees the thread, and treats an
-        unrelated message as a new subject or stays out of it); a wrong "new" loses the question
-        the message was answering."""
-        return Route(waiting[-1]["id"] if waiting else None, "fallback", False, *tokens)
+        """Nothing usable: a run decides. It is given the thread that waits, if there is only one:
+        it treats an unrelated message as a new subject or stays out of it. With several, any
+        choice may be the wrong one. A run in a new thread sees the pending entries too, and asks."""
+        threads = {one["id"] for one in waiting}
+        only = threads.pop() if len(threads) == 1 else None
+        return Route(only, "fallback", False, *tokens)
+
+    async def _waiting(self, ev: Inbound, message_id: int, now: datetime) -> list[dict]:
+        """The questions a message without a reply may answer, by thread."""
+        since = now - timedelta(minutes=self.minutes)
+        near = [
+            one
+            for one in await self.store.waiting_pending(message_id)
+            if may_settle(one, since=since, said=ev.text)
+        ]
+        first = {one["id"] for one in near if names(ev.text, one)}
+        pending = [
+            one
+            | {
+                "id": one["thread_id"],
+                "question": f"{to_plain(entry_card(one['draft']))}\n\n{one['question']}",
+            }
+            for one in listed(near, first, WAITING)
+        ]
+        return sorted([*await self.store.waiting_threads(now), *pending], key=lambda t: t["id"])
 
     async def _content(
         self,
@@ -216,6 +247,8 @@ class Router:
                 + "; nheww is waiting for: "
                 + (quoted(t["question"]) if t["question"] else "an answer")
                 + (f" (options: {' | '.join(map(quoted, t['options']))})" if t["options"] else "")
+                + (f"; told by {t['person']}" if t["person"] else "")
+                + (f", asked {self._clock(t['asked_at'])}" if t["asked_at"] else "")
                 for t in waiting
             ]
             lines += [""]

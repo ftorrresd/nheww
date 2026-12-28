@@ -180,13 +180,10 @@ async def test_question_with_buttons_then_tap_completes_the_transaction(engine, 
     left = waiting["waiting_until"] - ago(seconds=0)
     assert waiting["status"] == "open" and timedelta(minutes=9) < left <= timedelta(minutes=10)
 
-    # The question is Ana's: Bruno cannot answer it.
-    await engine.handle(tap(1, 1, sender=BRUNO))
-    assert len(llm.requests) == 3 and len(await store.open_questions()) == 1
-
-    # Ana taps "Crédito": the answer is recorded and a new run finishes the job.
+    # Bruno may answer as well as Ana. He taps "Crédito": the answer is recorded and a new run
+    # finishes the job.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "credit_card"})), say("✅ Lançamento #1 atualizado."))
-    await engine.handle(tap(1, 1))
+    await engine.handle(tap(1, 1, sender=BRUNO))
 
     assert (await store.get_transaction(1))["method"] == "credit_card"
     assert await store.open_questions() == []
@@ -196,8 +193,8 @@ async def test_question_with_buttons_then_tap_completes_the_transaction(engine, 
     context = llm.last_context
     assert '#1 · expense · 45.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: unknown' in context
     assert '[nheww asked; about entry #1; options: "Pix" | "Crédito"]\n| Qual foi a forma de pagamento?' in context
-    assert "[Ana tapped the button]\n| Crédito" in context
-    assert context.index("Qual foi a forma de pagamento?") < context.index("[Ana tapped the button]")
+    assert "[Bruno tapped the button]\n| Crédito" in context
+    assert context.index("Qual foi a forma de pagamento?") < context.index("[Bruno tapped the button]")
     assert tuple(await db.fetchrow("SELECT route, routed_by FROM inbox ORDER BY id DESC LIMIT 1")) == ("continuation", "button")
     # Answered, so the thread is cleared; a second tap on the same (now stale) button does nothing.
     assert await db.fetchval("SELECT status FROM threads") == "cleared"

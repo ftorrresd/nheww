@@ -10,6 +10,7 @@ the same sequence; `Store.conversa` reads items by it.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Protocol
 
 from .store import Store
@@ -48,11 +49,17 @@ class Conversa(Protocol):
         about: int | None = None,
         show: bool = True,
         draft: dict[str, Any] | None = None,
+        pending: int | None = None,
+        told_at: datetime | None = None,
         reply_to: int | None = None,
     ) -> int:
         """A question, with the options that can be tapped. It may be `about` an entry, which
-        is shown with it unless `show` is False (the item before already does), or hold up one
-        that is not recorded yet, of which `draft` is what is known."""
+        is shown with it unless `show` is False (the item before already does).
+
+        With a `draft` it holds up an entry that is not recorded yet: the item is the line of a new
+        pending entry, of which the draft is what is known, and `told_at` when it was told. With
+        `pending` it asks again about one, whose line shows this question from now on, and what
+        the draft corrects; then it is an item to be seen only as a reply (`reply_to`)."""
         ...
 
     async def show_file(
@@ -112,6 +119,8 @@ class StoredConversa:
         about: int | None = None,
         show: bool = True,
         draft: dict[str, Any] | None = None,
+        pending: int | None = None,
+        told_at: datetime | None = None,
         reply_to: int | None = None,
     ) -> int:
         return await self.store.add_question(
@@ -122,6 +131,8 @@ class StoredConversa:
             about=about,
             show=show,
             draft=draft,
+            pending=pending,
+            told_at=told_at,
             reply_to=reply_to,
         )
 

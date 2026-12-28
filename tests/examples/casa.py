@@ -40,7 +40,9 @@ class Seen:
     replies: list[str] = field(default_factory=list)  # plain text, without the program's notices
     shown: list[dict[str, Any]] = field(default_factory=list)  # entries shown under the reply
     receipts: list[str] = field(default_factory=list)  # files shown again, by name
-    question: dict[str, Any] | None = None  # text, options, about (an entry's number), draft
+    # text, options, about (an entry's number), draft (of the pending entry it is about)
+    questions: list[dict[str, Any]] = field(default_factory=list)
+    discarded: int = 0  # pending entries given up
     notes: list[str] = field(default_factory=list)  # new in the memory
     categories: tuple[set[str], set[str]] = field(default=(set(), set()))  # before, after
     files: dict[int, str] = field(default_factory=dict)  # attachment -> name of the file
@@ -139,6 +141,11 @@ class Casa:
         for item in await self.store.conversa(last):
             if item["id"] > last and item["direction"] == "out":
                 await self._look(item, seen)
+            elif item["pending"] and item["pending"]["status"] == "discarded":
+                seen.discarded += 1
+            elif item["kind"] == "question" and item["entry"] and item["entry"]["id"] not in before:
+                seen.shown.append(item["entry"])  # it was pending, and is recorded in its place
+                self._places[item["entry"]["id"]] = item["id"]
         for entry in seen.after.values():
             if entry["receipt"] and (kept := await self.store.get_attachment(entry["receipt"])):
                 seen.files[entry["receipt"]] = kept["file"]
@@ -154,10 +161,12 @@ class Casa:
             seen.receipts += [file["file"] for file in item["files"]]
         elif item["kind"] == "question":
             asked = await self.store.get_question(item["question"]["id"])
-            seen.question = {
-                "text": to_plain(item["text"]), "options": asked["options"],
-                "about": asked["transaction_id"], "draft": asked["draft"],
-            }
+            seen.questions.append(
+                {
+                    "text": to_plain(item["text"]), "options": asked["options"],
+                    "about": asked["transaction_id"], "draft": asked["draft"],
+                }
+            )
         if item["kind"] in ("text", "question"):
             self._places["last"] = item["id"]
 
@@ -176,9 +185,7 @@ class Casa:
         if message.tap:
             for question in await self.store.open_questions():
                 for number, option in enumerate(question["options"]):
-                    if question["user_id"] == message.sender.id and normalize(
-                        message.text
-                    ) in normalize(option):
+                    if normalize(message.text) in normalize(option):
                         return Inbound(**sent, button=(question["id"], number))
         attachments = []
         for file in message.files:

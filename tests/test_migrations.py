@@ -298,3 +298,36 @@ async def test_a_queue_goes_on_when_nheww_comes_into_the_conversa(db_path, relea
     await store.leave(2, "model", db.clock(), (900, 10))
     assert await store.queued_count() == 0
     await db.close()
+
+
+async def test_what_waited_for_an_answer_goes_on_waiting_as_a_pending_entry(db_path, release):
+    """0006 (#10), on a database in which nheww had asked about two entries and about a recorded one."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:5]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
+        INSERT INTO threads (user_id, status, waiting_until) VALUES
+            (1, 'open', '2026-12-01 12:10:00.000000'), (1, 'expired', '2026-12-01 11:00:00.000000'), (1, 'open', '2026-12-01 12:20:00.000000');
+        INSERT INTO messages (id, changed, turn, thread_id, direction, user_id, kind, text) VALUES
+            (1, 1, 1, 1, 'in', 1, 'text', 'pix de 150 pra Ronalda'), (2, 2, 2, 1, 'out', 1, 'question', 'Foi o quê?'),
+            (3, 3, 3, 2, 'out', 1, 'question', 'Onde foi?'), (4, 4, 4, 3, 'out', 1, 'question', 'Pix ou cartão?');
+        INSERT INTO questions (thread_id, message_id, text, options, status, draft, asked_at) VALUES
+            (1, 2, 'Foi o quê?', '["Diarista"]', 'open', '{"kind": "expense", "amount": "150.00", "counterparty": "Ronalda", "date": "2026-12-01"}', '2026-12-01 12:00:00.000000'),
+            (2, 3, 'Onde foi?', '[]', 'expired', '{"amount": "45.00", "date": "2026-12-01"}', '2026-12-01 10:50:00.000000'),
+            (3, 4, 'Pix ou cartão?', '["Pix"]', 'open', NULL, '2026-12-01 12:10:00.000000');
+    """)
+    conn.close()
+    db = Database(db_path)
+    await db.connect()
+    assert "0006_pending_entries" in await db.initialize()
+    store = Store(db)
+    [waits] = await store.pending_entries()
+    assert (waits["message_id"], waits["person"], waits["question"], waits["draft"]["counterparty"]) == (2, "Ana", "Foi o quê?", "Ronalda")
+    assert waits["told_at"] == datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    lines = [(i["id"], i["pending"] is not None, i["question"]["status"]) for i in await store.conversa() if i["question"]]
+    assert lines == [(2, True, "open"), (3, False, "expired"), (4, False, "open")]
+    # The other question still expires; this one no longer does.
+    assert [gone["thread_id"] for gone in await store.expire_threads(datetime(2027, 1, 1, tzinfo=UTC))] == [3]
+    assert len(await store.pending_entries()) == 1
+    await db.close()
