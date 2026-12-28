@@ -139,8 +139,10 @@ reply → the others are told.**
      transcribe the receipt into labelled lines: type, total, date, who paid, who received,
      method, items. No separate OCR engine.
    - **Voice note** → DeepSeek speech-to-text (up to 2 minutes).
-   - **PDF** → text extracted locally with `pypdf`, no model call. A scanned PDF with no text
-     layer is not readable this way; nheww says so and asks for a photo.
+   - **PDF** → text extracted locally with `pypdf`, no model call, page by page and line by
+     line, in the document's order. A scanned page has no text layer and is not readable this
+     way; nheww names such pages and asks for a photo. A PDF too long for one run is worked
+     through in parts before the message is answered: see "Long documents" below.
 
    The reading is stored next to the attachment, so every entry can be traced back to what the
    model saw.
@@ -196,6 +198,45 @@ reply → the others are told.**
    carries nothing about the other person's subject. The one-line form remains where a line
    is what fits: the report of a run that failed after saving, the result of an authorized
    operation shown to who authorized it, and the audit log.
+
+### Long documents
+
+A card statement can have hundreds of lines. One run cannot take them: the model writes a
+limited amount per answer, a run has a limited number of steps, and nothing would show which
+lines it skipped. So a PDF of more than 50 lines or 6,000 characters is handled as follows
+(`documents.py`, and `_read_in_parts` in `engine.py`).
+
+- **Every line is a row** in `document_lines`, with its number, its page and its outcome:
+  recorded as an entry, already in the ledger, no entry in it, waiting for something only the
+  person knows, or not dealt with.
+- **A part is the first 50 lines without an outcome.** Each part is one run, with the lines
+  numbered in its context and only four tools: record an entry (saying which lines it is
+  written on), set lines aside with a reason, and the two lookups. It answers nobody.
+- **Between two parts nothing is lost or doubled.** The model leaves alone the lines of an
+  entry whose rest it does not see yet; having no outcome, they open the next part. The part
+  also shows, for reference, the start of the document, the latest headings and the lines just
+  before it, because a statement gives its year and its cards only there.
+- **An entry and the outcome of its lines are one transaction,** and a line that belongs to an
+  entry is refused a second one. After a stop, a restart or a credit hold the work goes on from
+  the first line without an outcome. Unlike other runs, one that runs out of credits after
+  saving something is therefore continued, not ended.
+- **It always ends.** A run may leave lines open as long as it settles some. After two runs in a
+  row that settle none, those lines are marked as not dealt with and the next ones follow; if
+  the model did not even answer, the rest of the document is given up.
+- **Equal lines.** A statement lists each purchase once, so the check for repeated entries leaves
+  out the ones other lines of the same document account for: two equal coffees are two entries,
+  and one of them that was told before is matched once.
+
+Then the message is answered by an ordinary run, which sees what became of the document instead
+of its text, and can ask about the lines that wait for the person. **What the reply says of the
+document is written by the program,** from the rows, under what the model wrote: the entries (as
+cards up to 8, one line each beyond that), how many lines had none, and, quoted or named, the
+lines not recorded and the pages not read. The other users get a line with the number of
+entries when there are more than 8.
+
+At most 60 pages, 1,500 lines and 150,000 characters are read of a file. The page that would
+pass a limit is left out whole, with those after it. The daily limit of runs is checked before
+the first part only: a document is not left halfway.
 
 ### Threads
 
@@ -481,6 +522,7 @@ the installments ("Crédito em 3x").
 | An entry recorded without its payment method | The same card, with "Forma de pagamento: não informada"; the question about it follows as a message of its own, without repeating the card |
 | An entry that cannot be recorded yet (who was paid, what it was for or the amount is missing) | The model passes what it already knows in `ask_question(entry=...)`; the card goes above the question, with each missing field "a informar" and "Lançamento: ainda não registrado" |
 | A question about an entry recorded earlier, which the run did not touch | That entry's card above the question |
+| Up to 8 entries came from a PDF of the message | Their cards, also when the run that answers fails; more than 8 are listed one line each (see "Long documents") |
 | An error, or a run that used up its steps, after saving something | No card: the error message lists what was already done, one line per change, as before |
 | The notices to the other users | The same card, for every entry recorded, changed, restored or deleted, under the name of who did it and a line saying what was done to what ("✅ Lançamento registrado: Almoço"). What is not an entry (a category, a memory note, a new user) stays a line. See "The others are told" above |
 
@@ -648,6 +690,8 @@ that repeated a known counterparty did not.
 | `threads`, `messages` | One subject with one person, and what was said in it, without the lines about the thread. A message has a kind; the kind `notice` is the message that tells a person that a thread expired, which the model does not read. |
 | `inbox` | The queue: each admitted event as received, its status, and the stages it reached (thread, route, which rule decided, stored message). |
 | `attachments` | Telegram file ids and the text read from each file. Not the files. |
+| `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
+| `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
 | `questions` | The question a thread is waiting on, its options, the answer. |
 | `authorizations` | Destructive operations requested by the model: the stored operations, the step reached, when the request expires. |
 | `notes` | Things you asked it to remember. |
@@ -1120,6 +1164,13 @@ Verified here, with the automated tests and manual runs:
   question expired was recorded when "na Pizzaria Bella Napoli" came as a reply to it, with
   the amount and the method of the first message; and "apaga esse" right after asked for the
   key to delete that dinner.
+- **Long documents:** a statement of 400 lines recorded whole (before, 150 of them were, and
+  nothing was said); entries of three lines that fall between two parts; order and line breaks;
+  pages past the limits and scanned ones named; a stop in the middle of a part and missing
+  credits, without a line repeated or lost; lines the model ignores, a model that stops
+  answering and one that does a line at a time; equal lines, and one the ledger already had; a
+  line that needs the person's answer. All with a scripted model: how well the real one reads
+  real statements has not been tried.
 - **Asking before recording:** a run that only asks ends at the question, with one call to
   the model, the question as the only message and nothing in the ledger or in the other
   users' chats; the turns a model would have taken after it (a record on a guess, a remark
@@ -1354,7 +1405,11 @@ Not verified:
 - Notices to the other users cannot be turned off or filtered.
 - During a credit hold the database is polled every minute.
 - Installments are stored as a count on one entry; a 10x purchase is not spread over ten months.
-- Scanned PDFs are not read (send a photo instead).
+- Scanned pages of a PDF are not read: nheww names them (send a photo instead).
+- The text of a PDF comes in the order the file stores it. A statement laid out in columns may
+  give its dates, shops and amounts far apart, and then the model has to match them.
+- One line of a long PDF makes one entry. A second purchase printed on the same line is refused.
+- While a long PDF is worked through, the same person's next messages wait.
 - One currency per household.
 - Conversation history with nheww is kept indefinitely; there is no retention setting yet.
 - When only the day of an entry is known, its time of day is the time it was reported, and

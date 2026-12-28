@@ -36,15 +36,27 @@ from typing import Any, Protocol
 
 from .agent import run_agent
 from .config import Settings
+from .documents import (
+    CARDS,
+    INSTRUCTIONS,
+    Document,
+    Line,
+    fits_one_run,
+    lines_of,
+    next_part,
+    part_context,
+    reading_in_parts,
+    report,
+)
 from .gate import Gate
 from .llm import LLM, OutOfCredits
 from .models import Change, Inbound, OutFile, OutQuestion, Sender, User
-from .perception import PerceptionError, perceive
+from .perception import PerceptionError, Reading, perceive
 from .prompts import SYSTEM_PROMPT, build_context, said_by_people
 from .router import Router
 from .store import Store
 from .text import entry_card, split_message, to_telegram_html, with_cards
-from .tools import RunState, Toolbox
+from .tools import RunState, Toolbox, entry_change
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +81,7 @@ MSG_HELD = (
     "quando os créditos forem repostos."
 )
 MSG_CREDITS_BACK = "✅ Os créditos foram repostos. Estou de volta ao atendimento."
+MSG_DOCUMENT_READ = "✅ Terminei de ler o PDF."
 MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta solicitação."
 
 # Telegram's own typing indicator ("digitando…" under the bot's name, the Bot API's
@@ -80,6 +93,10 @@ TYPING_GRACE = 2.0  # seconds a signal still on its way may hold up the answer
 # How much of an earlier conversation is shown as background to a possible follow-up: its last
 # messages. A subject is usually two (the question and the answer).
 EARLIER_MESSAGES = 8
+
+# How often in a row the model may leave a part of a long document as it found it, or fail on
+# it, before the program goes on without it.
+PART_ATTEMPTS = 2
 
 
 # What a person is told about a thread itself. To people a thread is an "assunto", known by its
@@ -492,8 +509,15 @@ class Engine:
                 log.info("event %s: %s thread %s (%s)", job["id"], route.flag, thread_id, route.by)
             if job["message_id"] is None:
                 hints = await self._read(job, ev, user)
+        await self._read_in_parts(job, ev, user, hints)
         return await self._run(
-            job["thread_id"], user, reply_to=ev.message_id, hints=hints, at=ev.sent_at, spent=spent
+            job["thread_id"],
+            user,
+            reply_to=ev.message_id,
+            hints=hints,
+            at=ev.sent_at,
+            spent=spent,
+            message_id=job["message_id"],
         )
 
     async def _read(self, job: dict, ev: Inbound, user: User) -> list[str]:
@@ -504,7 +528,7 @@ class Engine:
         """
         thread_id = job["thread_id"]
         names = [u.name for u in await self.store.active_users() if u.name]
-        readings: list[str] = []
+        readings: list[Reading] = []
         seen_before: list[list[int] | None] = []
         for attachment in ev.attachments:
             data = await self.transport.download(attachment.file_id)
@@ -533,11 +557,27 @@ class Engine:
             ev.attachments, readings, seen_before, strict=True
         ):
             attachment_id = await self.store.add_attachment(
-                message_id, attachment.kind, attachment.file_id, attachment.file_unique_id, reading
+                message_id,
+                attachment.kind,
+                attachment.file_id,
+                attachment.file_unique_id,
+                reading.text,
             )
+            if (pdf := reading.pdf) is not None:
+                lines = lines_of(pdf.texts)
+                await self.store.add_document(
+                    attachment_id,
+                    pdf.total,
+                    pdf.beyond,
+                    pdf.blank,
+                    [] if fits_one_run(lines) else lines,
+                )
             if previous is not None:
+                more = f" and {len(previous) - 30} more" if len(previous) > 30 else ""
                 made = (
-                    "Entries already made from it: " + ", ".join(f"#{i}" for i in previous)
+                    "Entries already made from it: "
+                    + ", ".join(f"#{i}" for i in previous[:30])
+                    + more
                     if previous
                     else "No valid entry has come from it so far"
                 )
@@ -547,8 +587,136 @@ class Engine:
         await self.store.set_queued_message(job["id"], message_id)
         job["message_id"] = message_id
         if job["route"] == "continuation":
-            await self._close_questions(thread_id, text or " ".join(readings))
+            await self._close_questions(
+                thread_id, text or " ".join(reading.text[:500] for reading in readings)
+            )
         return hints
+
+    async def _read_in_parts(
+        self, job: dict, ev: Inbound, user: User, hints: Sequence[str]
+    ) -> None:
+        """Work through the long PDFs of a message, before it is answered: one run per part,
+        until every line is accounted for (see documents.py). What was done is in the database
+        line by line, so after a stop or a credit hold this goes on from where it was, and
+        nothing is recorded twice. Raises OutOfCredits: the event waits, whatever was saved."""
+        for document in await self.store.documents(message_id=job["message_id"]):
+            if not document.open:
+                continue
+            if len(document.open) == len(document.lines):  # nothing done in it yet
+                if await self._over_the_limit():
+                    return  # the run that follows meets the same limit, and says so
+                await self._say(ev.chat_id, reading_in_parts(document), ev.message_id)
+            misses = 0
+            while part := next_part(document):
+                left = len(document.open)
+                failed = False
+                try:
+                    await self._run_part(job["thread_id"], user, document, part, ev, hints)
+                except OutOfCredits:
+                    raise
+                except Exception as exc:
+                    log.exception("a run on a part of a document failed")
+                    failed = True
+                    await self.store.add_run(
+                        job["thread_id"], steps=0, tool_calls=0, prompt_tokens=0,
+                        completion_tokens=0, error=repr(exc)[:500],
+                    )  # fmt: skip
+                document = (await self._document(document.id, job["message_id"])) or document
+                misses = 0 if len(document.open) < left else misses + 1
+                if misses < PART_ATTEMPTS:
+                    continue
+                # The model does not get past these lines; the person is told which they are.
+                # When it does not even answer, the rest would only fail the same way.
+                misses = 0
+                given_up = document.open if failed else next_part(document)
+                await self.store.settle_lines(
+                    document.id, [line.number for line in given_up], "failed"
+                )
+                document = (await self._document(document.id, job["message_id"])) or document
+
+    async def _document(self, attachment_id: int, message_id: int) -> Document | None:
+        documents = await self.store.documents(message_id=message_id)
+        return next((found for found in documents if found.id == attachment_id), None)
+
+    async def _run_part(
+        self,
+        thread_id: int,
+        user: User,
+        document: Document,
+        part: Sequence[Line],
+        ev: Inbound,
+        hints: Sequence[str],
+    ) -> None:
+        """One run on one part of a document. It only acts on the ledger: nothing is said."""
+        users = await self.store.active_users()
+        moment = (ev.sent_at or datetime.now(UTC)).astimezone(self.settings.tz)
+        toolbox = Toolbox(
+            self.store,
+            self.settings,
+            RunState(thread_id=thread_id, user=user, input_at=moment, document=document.id),
+            users,
+        )
+        words = "\n".join([ev.text, *(line.text for line in part)])
+        context = build_context(
+            now=moment,
+            currency=self.settings.currency,
+            user=user,
+            users=users,
+            categories=await self.store.list_categories(),
+            notes=await self.store.list_notes(),
+            transcript=await self.store.thread_transcript(thread_id),
+            transactions=await self.store.thread_transactions(thread_id),
+            counterparties=await self.store.counterparty_habits(words),
+            hints=hints,
+            part=part_context(document, part),
+        )
+        attempt = await self.held()
+        async with self._working(user.chat_id):
+            result = await run_agent(
+                self.llm,
+                SYSTEM_PROMPT + INSTRUCTIONS,
+                context,
+                toolbox,
+                max_steps=self.settings.max_steps,
+            )
+        if attempt:
+            await self._release()
+        await self.store.add_run(
+            thread_id,
+            steps=result.steps,
+            tool_calls=toolbox.calls,
+            prompt_tokens=result.prompt_tokens,
+            completion_tokens=result.completion_tokens,
+            error="step limit reached" if result.exhausted else None,
+        )
+
+    async def _outcome(
+        self, message_id: int | None
+    ) -> tuple[str, list[dict[str, Any]], list[Change], bool]:
+        """What the PDFs of a message came to, from the database, so that it is said whole
+        even when the work was done before a restart: what the reply says of them, the entries
+        it shows as cards instead (when they are few), what the other users are told, and
+        whether any was worked through in parts."""
+        blocks: list[str] = []
+        carded: list[dict[str, Any]] = []
+        changes: list[Change] = []
+        documents = (
+            await self.store.documents(message_id=message_id) if message_id is not None else []
+        )
+        for number, document in enumerate(documents, start=1):
+            found = [await self.store.get_transaction(i) for i in document.entries()]
+            entries = [entry for entry in found if entry is not None]
+            few = len(entries) <= CARDS
+            if few:
+                carded += entries
+                changes += [entry_change("registrado", entry) for entry in entries]
+            else:
+                changes.append(Change(f"{len(entries)} lançamentos registrados de um PDF"))
+            name = "PDF" if len(documents) == 1 else f"PDF {number}"
+            blocks.append(report(document, [] if few else entries, name))
+        said = "\n\n".join(block for block in blocks if block)
+        in_parts = any(len(document.open) < len(document.lines) for document in documents)
+        return said, carded, changes, in_parts
 
     async def _button(self, job: dict, ev: Inbound, user: User) -> None:
         if job["message_id"] is None:
@@ -611,13 +779,17 @@ class Engine:
         hints: Sequence[str] = (),
         at: datetime | None = None,
         spent: tuple[int, int] = (0, 0),
+        message_id: int | None = None,
     ) -> None:
         """One agent run on one thread. Raises OutOfCredits when the model could not be paid
-        for and nothing was saved (the caller keeps the event for later)."""
+        for and nothing was saved (the caller keeps the event for later). `message_id` is the
+        message being answered: what its PDFs came to goes into the reply, whatever the model
+        writes."""
         now = datetime.now(self.settings.tz)
         users = await self.store.active_users()
-        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        if await self.store.runs_since(midnight) >= self.settings.daily_run_limit:
+        about_pdfs, pdf_entries, pdf_changes, in_parts = await self._outcome(message_id)
+        # A long document that was worked through is answered for, whatever its runs added up to.
+        if not in_parts and await self._over_the_limit():
             await self._last_word(thread_id, user, MSG_LIMIT, reply_to)
             return
 
@@ -690,12 +862,16 @@ class Engine:
             # Something was saved before the credits ended. Running the event again would
             # save it twice, so it ends here and the person is told what was done.
             await record(0, 0, 0, "out of credits")
-            await self._after_failure(run, MSG_CUT_SHORT, reply_to)
+            await self._after_failure(
+                run, MSG_CUT_SHORT, reply_to, about_pdfs, pdf_entries, pdf_changes
+            )
             raise _CutShort from None
         except Exception as exc:
             log.exception("agent run failed")
             await record(0, 0, 0, repr(exc)[:500])
-            await self._after_failure(run, MSG_ERROR, reply_to)
+            await self._after_failure(
+                run, MSG_ERROR, reply_to, about_pdfs, pdf_entries, pdf_changes
+            )
             return
 
         if attempt:
@@ -723,12 +899,19 @@ class Engine:
         cards: list[str] = []
         if result.exhausted:
             text = _with_changes(MSG_EMPTY, run.changes)
+            cards = [entry_card(entry) for entry in pdf_entries]
         else:
             # The entries this run saved are shown as their cards, under the first paragraph of
             # what the model wrote; if it wrote nothing, under a fixed line.
             entries = list(run.entries.values())
-            cards = [entry_card(entry) for entry in entries]
-            text = result.text if result.text.strip() or not entries else _saved(entries)
+            again = {entry["id"] for entry in entries}
+            pdf_entries = [entry for entry in pdf_entries if entry["id"] not in again]
+            cards = [entry_card(entry) for entry in (*pdf_entries, *entries)]
+            text = result.text
+            if not text.strip() and in_parts and not (result.asked or result.halted):
+                text = MSG_DOCUMENT_READ
+            elif not text.strip() and entries:
+                text = _saved(entries)
         # Is this the end of the thread? Not while nheww waits for the person: for the
         # authorization it is about to ask, for the answer to a question it is about to send,
         # or to one that was already open. Decided before anything is sent, because the last
@@ -744,6 +927,7 @@ class Engine:
             reply_to,
             model_text=not result.exhausted,
             cards=cards,
+            about_pdfs=about_pdfs,
             may_be_silent=result.halted,
             # A request for authorization follows, and it is the message that says until when.
             until=None if run.pending else until,
@@ -753,13 +937,32 @@ class Engine:
         if run.pending and until is not None:
             await self.gate.request(thread_id, user, run.pending, until)
         await self._settle(thread_id, waiting=waiting, until=until)
-        await self.announce(user, run.changes)
+        await self.announce(user, [*pdf_changes, *run.changes])
 
-    async def _after_failure(self, run: RunState, message: str, reply_to: int | None) -> None:
+    async def _over_the_limit(self) -> bool:
+        """Were all the runs of the day used up?"""
+        midnight = datetime.now(self.settings.tz).replace(hour=0, minute=0, second=0, microsecond=0)
+        return await self.store.runs_since(midnight) >= self.settings.daily_run_limit
+
+    async def _after_failure(
+        self,
+        run: RunState,
+        message: str,
+        reply_to: int | None,
+        about_pdfs: str = "",
+        pdf_entries: Sequence[Mapping[str, Any]] = (),
+        pdf_changes: Sequence[Change] = (),
+    ) -> None:
+        # What was read of a PDF stays recorded, so it is shown even though the reply failed.
+        said = "\n\n".join(
+            part for part in (*(entry_card(entry) for entry in pdf_entries), about_pdfs) if part
+        )
+        for part in split_message(said):
+            await self._say(run.user.chat_id, part, reply_to)
         await self._last_word(
             run.thread_id, run.user, _with_changes(message, run.changes), reply_to
         )
-        await self.announce(run.user, run.changes)
+        await self.announce(run.user, [*pdf_changes, *run.changes])
 
     async def _last_word(
         self, thread_id: int, user: User, message: str, reply_to: int | None
@@ -851,6 +1054,7 @@ class Engine:
         *,
         model_text: bool,
         cards: Sequence[str] = (),
+        about_pdfs: str = "",
         may_be_silent: bool = False,
         until: datetime | None = None,
         resolves: bool = False,
@@ -858,6 +1062,7 @@ class Engine:
         """Send the answer, then the files, then the question (so its buttons come last).
 
         `cards` are the entries the run saved: they go under the first paragraph of the answer.
+        `about_pdfs` is what became of the PDFs of the message; it goes under all the rest.
         A question about an entry that the answer does not show (one that is not recorded yet,
         or one recorded earlier) carries that entry's card above it.
 
@@ -879,14 +1084,15 @@ class Engine:
 
         sent = 0
         await self._settle_typing(chat_id)
-        if text.strip() or cards:
+        if text.strip() or cards or about_pdfs:
             body = to_telegram_html(text) if model_text else text
-            body = frame(with_cards(body, cards), last=not files and not questions)
+            body = "\n\n".join(part for part in (with_cards(body, cards), about_pdfs) if part)
+            body = frame(body, last=not files and not questions)
             for i, part in enumerate(split_message(body)):
                 message_id = await self.transport.send_text(
                     chat_id, part, reply_to=reply_to if i == 0 else None
                 )
-                await self._record_out(run, "text", message_id, text if i == 0 else None)
+                await self._record_out(run, "text", message_id, (text or None) if i == 0 else None)
                 sent += 1
         for number, file in enumerate(files, start=1):
             caption = frame(html.escape(file.caption), last=number == len(files) and not questions)

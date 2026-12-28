@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from .documents import summary
 from .models import User
 
 SYSTEM_PROMPT = """\
@@ -387,6 +388,8 @@ Household members, to recognise names on the receipt: {members}."""
 
 _WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
+MAX_ENTRIES = 30  # of one conversation, shown to the model
+
 _ATTACHMENT_LABELS = {
     "image": "photo: receipt reading",
     "pdf": "PDF: extracted text",
@@ -418,6 +421,13 @@ def _transaction_line(tx: dict, currency: str) -> str:
     return " · ".join(parts)
 
 
+def _entries(transactions: Sequence[dict], currency: str) -> list[str]:
+    """The entries of a conversation: all of them, or the latest when a document made hundreds."""
+    left_out = len(transactions) - MAX_ENTRIES
+    lines = [f"({left_out} earlier ones are not shown: look them up)"] if left_out > 0 else []
+    return lines + [_transaction_line(tx, currency) for tx in transactions[-MAX_ENTRIES:]]
+
+
 def _message_block(msg: dict, is_new: bool) -> str:
     who = "nheww" if msg["direction"] == "out" else msg["person"]
     label = {
@@ -440,10 +450,17 @@ def _message_block(msg: dict, is_new: bool) -> str:
     if msg.get("quoted"):
         lines.append(f'  in reply to this quoted message: """{msg["quoted"]}"""')
     for att in msg["attachments"]:
+        document = att.get("document")
+        if document is not None and document.lines:
+            lines.append(f"  attachment #{att['id']} (long PDF):")
+            lines.extend(f"  {line}" for line in summary(document))
+            continue
         lines.append(f"  attachment #{att['id']} ({_ATTACHMENT_LABELS[att['kind']]}):")
         lines.append('  """')
         lines.extend(f"  {line}" for line in (att["extracted"] or "(empty)").splitlines())
         lines.append('  """')
+        if document is not None:
+            lines.extend(f"  {line}" for line in summary(document))
     if is_new:
         lines.append("  ↑ NEW MESSAGE: this is the one you are answering now.")
     return "\n".join(lines)
@@ -475,7 +492,11 @@ def said_by_people(transcript: Sequence[dict]) -> str:
         if message["direction"] != "in":
             continue
         parts += [message["text"] or "", message.get("quoted") or ""]
-        parts += [attachment["extracted"] or "" for attachment in message["attachments"]]
+        for attachment in message["attachments"]:
+            document = attachment.get("document")
+            # Of a long document only its parts are read, each in a run of its own.
+            if document is None or not document.lines:
+                parts.append(attachment["extracted"] or "")
     return " ".join(part for part in parts if part)
 
 
@@ -493,6 +514,7 @@ def build_context(
     counterparties: Sequence[dict] = (),
     hints: Sequence[str] = (),
     earlier: Sequence[Mapping[str, Any]] = (),
+    part: str | None = None,
 ) -> str:
     """Everything the agent needs for one run, rebuilt from the database each time.
 
@@ -503,6 +525,7 @@ def build_context(
     of (settled a few minutes ago, or the one the person replied to): for each, when it began
     (`at`), its `messages`, the `entries` it recorded or changed, and whether it ended
     `unanswered`. They are background, clearly apart from the conversation being answered.
+    `part` is the part of a long document this run is to work on (documents.part_context).
     """
     out = [
         "# Now",
@@ -530,7 +553,7 @@ def build_context(
     out += [f"- [note {n['id']}] {n['text']}" for n in notes] or ["(empty)"]
 
     out += ["", "# Entries made in this conversation"]
-    out += [_transaction_line(tx, currency) for tx in transactions] or ["(none)"]
+    out += _entries(transactions, currency) or ["(none)"]
 
     out += ["", "# Latest entries of the ledger (most recent first, from any conversation)"]
     out += [_transaction_line(tx, currency) for tx in latest] or ["(none)"]
@@ -549,10 +572,12 @@ def build_context(
             out += [_message_block(message, False) for message in before["messages"]]
             if before.get("entries"):
                 out += ["entries it recorded or changed, as they are now:"]
-                out += [f"  {_transaction_line(tx, currency)}" for tx in before["entries"]]
+                out += [f"  {line}" for line in _entries(before["entries"], currency)]
         out += ["--- end of the earlier conversations"]
 
     out += ["", "# This conversation (oldest first)"]
     last_inbound = max((i for i, m in enumerate(transcript) if m["direction"] == "in"), default=-1)
     out += [_message_block(m, i == last_inbound) for i, m in enumerate(transcript)]
+    if part is not None:
+        out += ["", part]
     return "\n".join(out)
