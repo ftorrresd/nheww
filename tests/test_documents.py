@@ -336,3 +336,27 @@ async def test_the_daily_limit_does_not_stop_a_document_halfway(engine, llm, con
     # The limit was used up: another one is not begun.
     await engine.handle(sent(pdf(statement(200)), files, 11))
     assert len(await shops(db)) == 120 and "limite diário" in conversa.texts[-1]
+
+
+async def test_parcelas_of_a_long_statement_are_one_each_and_the_next_one_goes_on(engine, llm, conversa, files, store, db, ana, bruno):
+    """Two faturas of 60 lines, each with one line that is a parcela of the same purchase."""
+    line = re.compile(r"^(\d+)\| 05/10 LOJA AZUL PARC (\d+)/10 300,00$")
+
+    async def reader(messages):
+        turn = await careful(messages)
+        for text in shown(messages) if len(messages) == 2 else ():
+            if found := line.match(text):
+                said = {"kind": "expense", "amount": "300,00", "installments": 10, "installment": int(found[2]), "purchase_date": "2026-10-05"}
+                return use(("record_transaction", said | {"lines": found[1], "description": "Geladeira", "counterparty": "Loja Azul", "category": "Casa", "method": "credit_card"}))
+        return turn
+
+    llm.respond = reader
+    for message, which in ((10, 2), (11, 3)):
+        bill = [[f"05/10 LOJA AZUL PARC {which:02d}/10 300,00"], [f"Aviso {n} da fatura {which}" for n in range(60)]]
+        await engine.handle(sent(pdf(bill), files, message))
+    rows = await db.fetch("SELECT installment, installments, amount, occurred_on, purchase FROM ledger ORDER BY id")
+    assert [(r["installment"], r["installments"], r["amount"], str(r["occurred_on"]), r["purchase"]) for r in rows] == [
+        (2, 10, 300.0, "2026-11-05", 1), (3, 10, 300.0, "2026-12-05", 1),
+    ]
+    entries = [item for item in await store.thread_transactions(2)]
+    assert [entry["installment"] for entry in entries] == [3]

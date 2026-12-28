@@ -5,6 +5,8 @@ not hold yet, for the reason given: it is told apart from the ones that stopped 
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from tests.examples.example import (
     Example,
     ana,
@@ -34,6 +36,9 @@ HEALTH = ("Saúde", "Farmácia", "Medicamentos", "Remédios")
 LUNCH = expense(45, "Sabor Mineiro", "Restaurantes", "pix", description="Almoço")
 
 # Three months of a household. March, up to the 18th: 760,50 spent (Ana 485,20, Bruno 275,30).
+FRIDGE = expense(3000, "Loja Casa Nova", "Casa", "credit_card", description="Geladeira", date="2026-03-10", installments=10)
+FRIDGE_AT_ONCE = replace(FRIDGE, installments=None)
+
 THREE_MONTHS = [
     expense("412.30", "Mercado Bom Cesto", "Mercado", "debit_card", date="2026-01-10"),
     expense("388.15", "Mercado Bom Cesto", "Mercado", "credit_card", date="2026-01-24", person="Bruno"),
@@ -105,8 +110,47 @@ RECORDING = [
     ),
     Example(
         "in-ten-times",
-        "A purchase in installments is recorded by its total, with their number.",
+        "A purchase in installments is recorded once, with its total and their number.",
         ana("comprei uma geladeira na Loja Casa Nova por 3.600 em 10x no crédito", recorded(expense(3600, "Loja Casa Nova", None, "credit_card", installments=10))),
+    ),
+    Example(
+        "ten-times-300",
+        "The amount of each installment is passed as it was said, and not multiplied.",
+        ana("comprei uma geladeira na Loja Casa Nova em 10x de 300 no crédito", recorded(expense(3000, "Loja Casa Nova", None, "credit_card", installments=10))),
+    ),
+    Example(
+        "four-left",
+        "Of a purchase already under way only what is left is recorded.",
+        ana("a TV da Loja Casa Nova no crédito é 200 por mês, ainda faltam 4 de 10, a próxima é este mês", recorded(expense(800, "Loja Casa Nova", None, "credit_card", installments=10))),
+    ),
+    Example(
+        "it-was-in-installments",
+        "An entry that turns out to be in installments is divided.",
+        ana("nheww, a geladeira foi em 10x", changed(1, installments=10)),
+        ledger=[FRIDGE_AT_ONCE],
+    ),
+    Example(
+        "price-of-months-over",
+        "Before a correction of a purchase changes months that are over, the person is told and asked.",
+        ana("nheww, a geladeira foi 3.200, não 3.000", asked()),
+        ana("@nheww sim, pode mudar", changed(1, amount=3200)),
+        ledger=[replace(FRIDGE, date="2026-01-10")],
+    ),
+    Example(
+        "next-month",
+        "What is committed for a coming month is told as that, and not as spent.",
+        bruno("nheww, quanto já tem de parcela pra abril?", replied(figures=[300], without=["gastamos", "gastaram"])),
+        ledger=[FRIDGE],
+    ),
+    Example(
+        "installment-on-a-bill",
+        "A line of a bill is the installment it says, and the next bill has the next one.",
+        ana(
+            "registra as compras da fatura",
+            pdf(["Cartão Lua Azul - Fatura de março de 2026", "Vencimento: 25/03/2026", "Compras parceladas", "05/01 LOJA CASA NOVA GELADEIRA PARC 03/10 300,00", "Total: R$ 300,00"]),
+            recorded(expense(300, has("Casa Nova"), None, "credit_card", date="2026-03-05", installments=10, installment=3, receipt=True)),
+        ),
+        ledger=[replace(FRIDGE, amount=300, date="2026-02-05", installment=2)],
     ),
     Example(
         "someone-else-paid",

@@ -29,7 +29,7 @@ from tests.examples.example import (
 )
 
 # What may not change in an entry without the example saying so.
-WATCHED = ("kind", "amount", "date", "counterparty", "category", "method", "person", "installments", "notes", "status")
+WATCHED = ("kind", "amount", "date", "counterparty", "category", "method", "person", "installments", "installment", "notes", "status")
 
 
 # ---- values --------------------------------------------------------------------------------------
@@ -145,6 +145,7 @@ def _fields(entry: Entry, seen: Seen) -> dict[str, Any]:
         "person": entry.person or seen.sender,
         "method": entry.method,
         "installments": entry.installments if entry.installments else (None, 1),
+        "installment": entry.installment,
     }
 
 
@@ -360,7 +361,7 @@ def tone(seen: Seen) -> list[str]:
 
 
 def describe_entry(entry: dict[str, Any]) -> str:
-    names = ("kind", "amount", "counterparty", "category", "method", "date", "time", "person", "installments", "description", "notes")
+    names = ("kind", "amount", "counterparty", "category", "method", "date", "time", "person", "installments", "installment", "description", "notes")
     parts = [_say(entry[name]) for name in names if entry.get(name) not in (None, (None, 1))]
     return (f"#{entry['id']} " if entry.get("id") else "") + " · ".join(parts)
 

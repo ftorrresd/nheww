@@ -54,6 +54,7 @@ def routes(store: Store) -> list[Route]:
                 income=fmt_cents(figures.income),
                 spending=fmt_cents(figures.spending),
                 left=fmt_cents(figures.left),
+                coming=fmt_cents(figures.coming) if figures.coming else None,
                 entries=figures.entries,
                 categories=_shares(figures.categories),
                 people=_shares(figures.people),

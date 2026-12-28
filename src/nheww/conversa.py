@@ -33,11 +33,18 @@ class Conversa(Protocol):
         ...
 
     async def show_entry(
-        self, entry_id: int, done: str, *, person: int, thread_id: int | None = None
+        self,
+        entry_id: int,
+        done: str,
+        *,
+        person: int,
+        thread_id: int | None = None,
+        whole: bool = True,
     ) -> int:
         """An entry of the ledger and what `person` did to it ("registrado"), or asked nheww to
         do and only a person can ("a excluir"). It is a
-        reference: people always see the entry as it is now."""
+        reference: people always see the entry as it is now. Of a purchase in parcelas it is one
+        item for all of them, or, not `whole`, for that parcela alone."""
         ...
 
     async def ask(
@@ -104,10 +111,21 @@ class StoredConversa:
         )
 
     async def show_entry(
-        self, entry_id: int, done: str, *, person: int, thread_id: int | None = None
+        self,
+        entry_id: int,
+        done: str,
+        *,
+        person: int,
+        thread_id: int | None = None,
+        whole: bool = True,
     ) -> int:
         return await self.store.add_message(
-            kind="entry", transaction_id=entry_id, done=done, user_id=person, thread_id=thread_id
+            kind="entry",
+            transaction_id=entry_id,
+            whole=whole,
+            done=done,
+            user_id=person,
+            thread_id=thread_id,
         )
 
     async def ask(

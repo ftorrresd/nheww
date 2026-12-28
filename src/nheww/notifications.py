@@ -319,7 +319,11 @@ class Notifications:
         changes = [
             dict(row)
             for row in self._db.rows(
-                "SELECT h.id, h.transaction_id, h.done, h.user_id, h.at, u.name AS person"
+                # What was done to a whole purchase is told of by the first of its parcelas.
+                "SELECT h.id, h.done, h.user_id, h.at, u.name AS person,"
+                " h.purchase_id IS NOT NULL AS whole, COALESCE(h.transaction_id,"
+                " (SELECT id FROM transactions WHERE purchase_id = h.purchase_id"
+                " ORDER BY parcela LIMIT 1)) AS transaction_id"
                 " FROM entry_changes h LEFT JOIN users u ON u.id = h.user_id"
                 f" WHERE h.notified = 0 AND {which} ORDER BY h.id",
                 *args,
@@ -346,7 +350,10 @@ class Notifications:
         for change in changes:  # recorded and then completed: it was recorded
             if done.get(change["transaction_id"]) != "registrado":
                 done[change["transaction_id"]] = change["done"]
-        entries = [await self._store.get_transaction(number) for number in done]
+        whole = {change["transaction_id"] for change in changes if change["whole"]}
+        entries = [
+            await self._store.get_transaction(number, whole=number in whole) for number in done
+        ]
         named = [_named(entry) for entry in entries if entry is not None]
         if not named:
             return None
@@ -365,12 +372,15 @@ class Notifications:
         )
 
     def _line_of(self, numbers: Collection[int]) -> int | None:
-        """The place of the newest line of a lançamento in the conversa; of several, the first."""
+        """The place of the newest line of a lançamento in the conversa, or of the purchase it is a
+        parcela of; of several, the first."""
         return self._db.value(
             "SELECT min(place) FROM (SELECT max(m.id) AS place FROM messages m"
+            " JOIN transactions t ON t.id = m.transaction_id"
             " LEFT JOIN pending_entries p ON p.message_id = m.id"
-            " WHERE m.transaction_id IN (SELECT value FROM json_each(?1))"
-            " AND (m.kind = 'entry' OR p.id IS NOT NULL) GROUP BY m.transaction_id)",
+            " WHERE (t.id IN (SELECT value FROM json_each(?1)) OR t.purchase_id IN (SELECT purchase_id"
+            " FROM transactions WHERE id IN (SELECT value FROM json_each(?1))))"
+            " AND (m.kind = 'entry' OR p.id IS NOT NULL) GROUP BY COALESCE(-t.purchase_id, t.id))",
             json.dumps(list(numbers)),
         )
 

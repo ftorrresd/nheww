@@ -114,6 +114,7 @@ class OutExclusion:
     """The entry with the button that excludes it, for a person to press and confirm."""
 
     transaction_id: int
+    installment: int | None = None  # this one alone, of a purchase in parcelas
 
 
 OutItem = OutQuestion | OutFile | OutExclusion

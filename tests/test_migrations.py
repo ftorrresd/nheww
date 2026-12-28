@@ -373,3 +373,34 @@ async def test_what_waited_for_an_answer_goes_on_waiting_as_a_pending_entry(db_p
     assert [gone["thread_id"] for gone in await store.expire_threads(datetime(2027, 1, 1, tzinfo=UTC))] == [3]
     assert len(await store.pending_entries()) == 1
     await db.close()
+
+
+async def test_lancamentos_with_a_number_of_parcelas_stay_whole_and_keep_their_history(db_path, release):
+    """0012 (#25): what people saw in each month does not change by itself."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:11]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
+        INSERT INTO counterparties (name, slug) VALUES ('Loja Azul', 'loja azul');
+        INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, input_at, description, search, counterparty_id, method, installments, user_id)
+            VALUES ('expense', 300000, '2026-10-10 12:00:00', '2026-10-10', '2026-10-10 12:00:00', 'Geladeira', 'geladeira loja azul', 1, 'credit_card', 10, 1);
+        INSERT INTO entry_changes (id, transaction_id, done, user_id, at) VALUES (7, 1, 'registrado', 1, '2026-10-10 15:00:00.000000');
+        INSERT INTO messages (changed, turn, direction, kind, transaction_id, done, user_id) VALUES (1, 1, 'out', 'entry', 1, 'registrado', 1);
+    """)
+    conn.close()
+    db = Database(db_path)
+    await db.connect()
+    assert "0012_parcelas" in await db.initialize()
+    store = Store(db)
+    entry = await store.get_transaction(1)
+    assert (entry["amount"], entry["installments"], entry["installment"]) == ("3000.00", 10, None)
+    assert [(one["id"], one["done"], one["person"]) for one in await store.history(1)] == [(7, "registrado", "Ana")]
+    [item] = await store.conversa()
+    assert item["entry"]["amount"] == "3000.00"
+    [row] = await db.fetch("SELECT amount, installments, installment FROM ledger")
+    assert tuple(row) == (3000.0, 10, None)
+    await store.update_transaction(1, {"installments": 5})
+    assert [one["amount"] for one in await store.parcelas(1)] == ["600.00"] * 5
+    assert len(await store.history(1, whole=True)) == 2
+    await db.close()

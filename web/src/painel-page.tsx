@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, MonthShown, Painel, PeriodShown, Share } from "./api-types";
+import type { Editable } from "./entry";
 import { Line } from "./messages";
 import type { Panel } from "./painel";
 import { useFigures } from "./painel-line";
@@ -11,7 +12,7 @@ const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle:
 interface PainelPageProps {
   panel: Panel;
   wide: boolean;
-  onEdit: (number: number) => void; // of a lançamento
+  onEdit: (what: Editable) => void; // of a lançamento
 }
 
 /** The Painel, or the lançamentos behind one of its figures: the page of one address. On a computer
@@ -118,7 +119,7 @@ function Figures({ panel }: { panel: Panel }) {
       <Choice period={period} />
       <div class={other ? "waiting" : ""} aria-busy={other && !figures.problem}>
         <Months months={seen.months} period={period} />
-        {seen.entries ? <Summary seen={seen} /> : <Empty period={period} />}
+        {seen.entries || seen.coming ? <Summary seen={seen} /> : <Empty period={period} />}
         <Shares title="Gastos por categoria" parts={seen.categories} period={period} />
         <Shares title="Gastos por pessoa" parts={seen.people} period={period} />
         <Shares title="Gastos por forma de pagamento" parts={seen.methods} period={period} />
@@ -205,7 +206,7 @@ function Dates({ period }: { period: PeriodShown }) {
   );
 }
 
-const SPENT = { over: "gastos", running: "gastos até agora", coming: "já registrados" };
+const SPENT = { over: "gastos", running: "gastos até agora", coming: "já comprometidos" };
 
 /** What was spent each month, as columns: past ones filled, coming ones outlined. */
 function Months({ months, period }: { months: MonthShown[]; period: PeriodShown }) {
@@ -281,15 +282,18 @@ const WORDS = {
   coming: { income: "Entra", spending: "Sai", left: "Sobra", short: "Falta" },
 };
 
+const COMING = "Próximos meses";
+
 /** An amount that is less than nothing is said in words, never only with a sign. */
 const positive = (amount: string) => amount.replace("-", "");
 
-function Summary({ seen: { period, today, income, spending, left } }: { seen: Painel }) {
+function Summary({ seen: { period, today, income, spending, left, coming } }: { seen: Painel }) {
   const words = WORDS[period.state];
   const rows = [
     { of: "income", name: words.income, amount: income },
     { of: "spending", name: words.spending, amount: spending },
     { of: "left", name: left.startsWith("-") ? words.short : words.left, amount: positive(left) },
+    ...(coming ? [{ of: "coming", name: COMING, amount: coming }] : []),
   ];
   return (
     <>
@@ -372,7 +376,7 @@ function List({ panel, onEdit }: Omit<PainelPageProps, "wide">) {
       </>
     );
   }
-  const { entries, count, amount, period, today } = seen;
+  const { entries, count, amount, period, today, of } = seen;
   const { name, note } = figureName(seen);
   const lines = panel.lines(seen);
   const days = [...new Set(lines.map((entry) => entry.date))].sort().reverse();
@@ -384,7 +388,7 @@ function List({ panel, onEdit }: Omit<PainelPageProps, "wide">) {
         {positive(amount)}
       </p>
       <p class="note">
-        {periodName(period, today)}, {howMany(count, seen.name === null ? "lançamento" : "gasto")}
+        {periodName(period, today)}, {howMany(count, seen.name === null && of !== "coming" ? "lançamento" : "gasto")}
         {note && `. ${note}`}
       </p>
       {panel.chat.connected && <Problem of={list} />}
@@ -428,6 +432,9 @@ function figureName({ of, name, amount, period }: Behind): { name: string; note?
   const words = WORDS[period.state];
   if (of === "income") return { name: words.income };
   if (of === "spending") return { name: words.spending };
+  if (of === "coming") {
+    return { name: COMING, note: "O que já está registrado para depois deste mês. Não entra no que saiu até agora" };
+  }
   if (of === "left") {
     const less = "O que entrou (+) menos o que saiu";
     return { name: amount.startsWith("-") ? words.short : words.left, note: less };

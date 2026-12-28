@@ -161,7 +161,7 @@ async def test_several_entries_get_one_card_each_in_the_order_they_were_saved(en
         card("Empresa X", "R$ 3.200,00", "Salário", "TED", 3, label="Recebido de"),
     ])
     # With nothing written by the model, one line for all of them.
-    llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54}), ("update_transaction", {"transaction_id": 2, "method": "pix"})), say(""))
+    llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54}), ("update_transaction", {"transaction_id": 3, "method": "pix"})), say(""))
     await engine.handle(text(11, "o almoço foi 54 e o uber foi no pix"))
     said, shown = last_turn(conversa)
     assert said == "✅ Salvei os lançamentos." and shown[0].startswith("• Pago a: <b>Sabor Mineiro</b>\n• Valor: <b>R$ 54,00</b>")
@@ -174,23 +174,23 @@ async def test_a_changed_or_restored_entry_is_shown_as_it_is_now(engine, llm, co
 
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "credit_card", "installments": 2, "amount": 54})), say("✅ Corrigi o lançamento."))
     await engine.handle(text(11, "foi 54, no crédito em 2x"))
-    assert last_turn(conversa) == ("✅ Corrigi o lançamento.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date=D1)])
+    assert last_turn(conversa) == ("✅ Corrigi o lançamento.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x de R$ 27,00", 1, date=D1)])
 
     # Moving the day moves the card's.
-    llm.queue(use(("update_transaction", {"transaction_id": 1, "date": "2026-11-30"})), say("✅ Corrigi a data."))
+    llm.queue(use(("update_transaction", {"transaction_id": 1, "whole": True, "date": "2026-11-30", "months_over": True})), say("✅ Corrigi a data."))
     await engine.handle(text(14, "foi dia 30/11"))
-    assert last_turn(conversa) == ("✅ Corrigi a data.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date="30/11/2026")])
+    assert last_turn(conversa) == ("✅ Corrigi a data.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x de R$ 27,00", 1, date="30/11/2026")])
 
-    await excluded(store, 1)
+    await excluded(store, 1, whole=True)
     llm.queue(use(("restore_transaction", {"transaction_id": 1})), say(""))
     await engine.handle(text(12, "restaura o 1"))
-    assert last_turn(conversa) == ("✅ Restaurei o lançamento.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date="30/11/2026")])
+    assert last_turn(conversa) == ("✅ Restaurei o lançamento.", [card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x de R$ 27,00", 1, date="30/11/2026")])
 
     # Recorded and corrected in the same run: one card, with the entry as it ended up, and to
     # the person it was recorded.
-    llm.queue(use(("record_transaction", SALARY), ("update_transaction", {"transaction_id": 2, "method": "pix"})), say(""))
+    llm.queue(use(("record_transaction", SALARY), ("update_transaction", {"transaction_id": 3, "method": "pix"})), say(""))
     await engine.handle(text(13, "@nheww recebi 3200 da empresa x, por pix"))
-    assert last_turn(conversa) == ("✅ Registrei o lançamento.", [card("Empresa X", "R$ 3.200,00", "Salário", "Pix", 2, label="Recebido de")])
+    assert last_turn(conversa) == ("✅ Registrei o lançamento.", [card("Empresa X", "R$ 3.200,00", "Salário", "Pix", 3, label="Recebido de")])
 
 
 async def test_what_fails_keeps_its_plain_report(engine, llm, conversa, settings, ana):
@@ -219,11 +219,11 @@ async def test_everyone_is_shown_every_entry_that_changes_and_who_changed_it(eng
     # Changed, by Bruno: the entry as it is now.
     llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54, "method": "credit_card", "installments": 2})), say("✅ Corrigi o lançamento."))
     await engine.handle(text(20, "o almoço #1 foi 54, em 2x no crédito", sender=BRUNO))
-    changed = card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x", 1, date=D1)
+    changed = card("Sabor Mineiro", "R$ 54,00", "Restaurantes", "Crédito em 2x de R$ 27,00", 1, date=D1)
     assert cards(conversa)[1:] == [changed]
 
     # Restored.
-    await excluded(store, 1)
+    await excluded(store, 1, whole=True)
     llm.queue(use(("restore_transaction", {"transaction_id": 1})), say("✅ Restaurei o lançamento."))
     await engine.handle(text(11, "restaura o 1"))
     assert cards(conversa)[2:] == [changed]
@@ -407,7 +407,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     thread = await store.create_thread(ana.id)
     toolbox = Toolbox(store, settings, RunState(thread, ana, dt.datetime.now(settings.tz)), [ana])
     schema = next(t["function"]["parameters"] for t in toolbox.schemas if t["function"]["name"] == "ask_question")
-    assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "description", "date", "time", "person", "counterparty", "category", "method"}
+    assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "description", "date", "time", "person", "counterparty", "category", "method", "installments", "amount_is", "installment", "installments_left", "purchase_date"}
     assert schema["required"] == ["question"] and "required" not in schema["properties"]["entry"]
 
     asked = json.loads(await toolbox.call("ask_question", json.dumps({"question": "Onde foi?", "entry": {"kind": "expense", "amount": "45,90"}})))
@@ -418,6 +418,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     assert question.entry == {
         "kind": "expense", "amount": Decimal("45.90"), "date": toolbox.run.input_at.date(),
         "counterparty": None, "category": None, "method": None, "currency": "BRL", "description": None, "time": None, "person": None,
+        "installments": None, "amount_is": None, "installment": None, "installments_left": None, "purchase_date": None,
     }
     assert toolbox.only_asked  # still a run that only asked
     toolbox.run.outbox.clear()

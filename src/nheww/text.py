@@ -7,7 +7,7 @@ import html
 import json
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -30,12 +30,46 @@ METHOD_NAMES = {
 
 
 def method_shown(entry: Mapping[str, Any]) -> str | None:
-    """ "Crédito em 3x"; None when nobody said how it was paid."""
-    method = METHOD_NAMES.get(entry.get("method") or "")
-    if method is None:
+    """ "Crédito em 3x de R$ 100,00", "Crédito, parcela 2 de 10"; None when nobody said how it was
+    paid."""
+    method, times = METHOD_NAMES.get(entry.get("method") or ""), parcelas_shown(entry)
+    if method and times:
+        method += f" {times}" if times.startswith("em ") else f", {times}"
+    said = method or times
+    return said[0].upper() + said[1:] if said else None
+
+
+def _listed(numbers: Collection[int]) -> str:
+    """[1, 2, 3, 5] -> "1 a 3 e 5"."""
+    runs: list[list[int]] = []
+    for number in sorted(numbers):
+        if runs and number == runs[-1][-1] + 1:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    parts = []
+    for run in runs:
+        parts += [f"{run[0]} a {run[-1]}"] if len(run) > 2 else [str(number) for number in run]
+    return " e ".join([", ".join(parts[:-1]), parts[-1]]) if len(parts) > 1 else parts[0]
+
+
+def parcelas_shown(entry: Mapping[str, Any]) -> str | None:
+    """ "parcela 2 de 10", "em 10x de R$ 300,00", "parcelas 7 a 10 de 10, de R$ 300,00": of an entry
+    of the store, or of what is known of one. None when it is not in parcelas."""
+    count = entry.get("installments") or 0
+    if count < 2:
         return None
-    times = entry.get("installments") or 0
-    return method[0].upper() + method[1:] + (f" em {times}x" if times > 1 else "")
+    if entry.get("installment"):
+        return f"parcela {entry['installment']} de {count}"
+    each = f" de {fmt_money(entry['each'])}" if entry.get("each") else ""
+    recorded = entry.get("recorded")
+    if recorded is None and entry.get("installments_left"):
+        recorded = range(count - entry["installments_left"] + 1, count + 1)
+    if recorded is None or len(recorded) == count:
+        return f"em {count}x{each}"
+    one = len(recorded) == 1
+    which = f"parcela{'' if one else 's'} {_listed(recorded)} de {count}"
+    return which + (f",{each}" if each and not one else "")
 
 
 def normalize(text: str) -> str:
