@@ -73,7 +73,7 @@ async def test_the_arrow_of_a_lancamento_opens_it_and_closes_it(casa, new_page):
     await expect(arrow(item)).to_have_css("transform", "none")
     await page.mouse.click(*await middle(arrow(item)))
     await expect(item.locator("dl")).to_be_visible()
-    await expect(menu(page)).to_have_count(0)
+    await expect(page.locator("dialog")).to_have_count(0)  # also what is left of it for a moment
     await expect(item.get_by_role("button", expanded=True)).to_have_count(1)
     await page.mouse.move(5, 5)
     await expect(arrow(item)).to_have_css("opacity", "1")  # it says that it can be closed
@@ -117,11 +117,11 @@ async def test_the_arrow_of_a_message_and_the_right_button_open_the_menu_without
     buttons = menu(page).locator(".choices button")
     await expect(buttons).to_have_text(["Responder", "Copiar"])
     await page.keyboard.press("Escape")
-    await expect(menu(page)).to_have_count(0)
+    await expect(page.locator("dialog")).to_have_count(0)  # also what is left of it for a moment
     await bubble(page, "busco sim, 17h").click(button="right")
     await expect(buttons).to_have_text(["Responder", "Copiar"])
     await page.keyboard.press("Escape")
-    await expect(menu(page)).to_have_count(0)
+    await expect(page.locator("dialog")).to_have_count(0)  # also what is left of it for a moment
     await line(page, "Sabor Mineiro").click(button="right")
     await expect(buttons).to_have_text(["Responder", "Editar"])
 
