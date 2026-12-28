@@ -1,5 +1,5 @@
-"""The database: one SQLite file, the schema's one-time creation, the read-only runner for the
-queries the model writes, and backups.
+"""The database: one SQLite file, its upgrade to the schema of this version of nheww, the
+read-only runner for the queries the model writes, and backups.
 
 Concurrency, which SQLite leaves to its users:
   - One process. A bot (`nheww run`, `nheww console`) claims the database file with an OS lock
@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
-import hashlib
 import json
 import logging
 import re
@@ -46,11 +45,12 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from functools import lru_cache
-from importlib import resources
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
+
+from .migrations import FOLDER, Migration, load
 
 log = logging.getLogger(__name__)
 
@@ -115,15 +115,16 @@ class QueryRejected(Exception):
 
 
 class SchemaMismatch(RuntimeError):
-    """The database holds something other than the schema this version of nheww creates."""
+    """This version of nheww cannot use the database: a newer one made it, or one from before
+    there were migrations. Nothing in it was changed."""
 
 
-def schema_fingerprint(sql: str) -> str:
-    """A short hash of the statements in a schema file. Comments, indentation and blank lines
-    do not count: rewording a comment leaves a database made from the file as valid as it was.
-    """
-    statements = " ".join(re.sub(r"--[^\n]*", "", sql).split())
-    return hashlib.sha256(statements.encode()).hexdigest()[:16]
+class MigrationFailed(RuntimeError):
+    """The database could not be upgraded, and is as it was before the attempt."""
+
+
+def _no_transaction_control(action: int, *_: Any) -> int:
+    return sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_TRANSACTION else sqlite3.SQLITE_OK
 
 
 # The SQL in this program numbers its parameters (?1, ?2, ?1 again), which reads better than a
@@ -142,19 +143,6 @@ def _positional(sql: str) -> tuple[str, tuple[int, ...]]:
 def _bind(sql: str, args: tuple[Any, ...]) -> tuple[str, tuple[Any, ...]]:
     text, order = _positional(sql)
     return (text, tuple(args[i] for i in order)) if order else (sql, args)
-
-
-def _statements(script: str) -> Iterator[str]:
-    """The statements of an SQL script, one at a time, as SQLite itself would split them."""
-    buffer = ""
-    for line in script.splitlines(keepends=True):
-        buffer += line
-        if sqlite3.complete_statement(buffer):
-            if re.sub(r"--[^\n]*", "", buffer).strip():
-                yield buffer
-            buffer = ""
-    if re.sub(r"--[^\n]*", "", buffer).strip():
-        raise ValueError(f"incomplete statement at the end of the schema: {buffer.strip()[:80]}")
 
 
 # What a model-written query may make SQLite do: read the ledger, call functions, select, recurse
@@ -274,7 +262,8 @@ class Database:
             self._depth -= 1
             if self._depth == 0:
                 self._owner = None
-                conn.execute("ROLLBACK")
+                if conn.in_transaction:  # after some errors (a full disk) SQLite has undone it
+                    conn.execute("ROLLBACK")
             else:
                 conn.execute(f"ROLLBACK TO {savepoint}")
                 conn.execute(f"RELEASE {savepoint}")
@@ -330,47 +319,88 @@ class Database:
 
     # --- the schema ------------------------------------------------------------------------------
 
-    async def initialize(self) -> bool:
-        """Create the schema in an empty database. True when it was created now, False when
-        the database already holds it.
+    async def initialize(
+        self, *, copies: Path | None = None, migrations: Path | None = None
+    ) -> list[str]:
+        """Bring the database to the schema of this version of nheww, whatever version it is at;
+        returns the names of the migrations that had to run (none, at most starts).
 
-        There are no migrations: schema.sql is the whole schema and is applied once. A
-        database that holds anything else (tables made from another version of that file, or
-        somebody else's tables) is refused with SchemaMismatch and left exactly as it was
-        found. nheww never alters or erases a database: starting again is the operator's act.
+        The version of a database is the number of the last migration it ran, kept in SQLite's
+        own `user_version`: 0 is an empty file. The missing migrations run in one transaction,
+        all of them or none, so a failed upgrade leaves a database the previous version of
+        nheww still runs on. Before the first one, a copy of the database goes into the folder
+        `copies` ("backups" next to the database, unless told otherwise).
+
+        Raises SchemaMismatch for a database that cannot be upgraded and MigrationFailed for an
+        upgrade that did not work. `migrations` is the folder they are read from.
         """
-        schema = resources.files("nheww").joinpath("schema.sql").read_text(encoding="utf-8")
-        wanted = schema_fingerprint(schema)
-        with self.transaction():  # BEGIN IMMEDIATE: two processes starting at once take turns
-            tables = [
-                r[0]
-                for r in self.rows(
-                    "SELECT name FROM sqlite_master WHERE type = 'table'"
-                    " AND name NOT LIKE 'sqlite_%' ORDER BY name"
-                )
-            ]
-            if "schema_info" in tables:
-                found = self.value("SELECT fingerprint FROM schema_info")
-                if found != wanted:
-                    raise SchemaMismatch(
-                        f"The database was created from another version of the schema ({found}"
-                        f" there, {wanted} here). There are no migrations: erase the database"
-                        ' and start again (README, "Starting from scratch").'
-                    )
-                return False
-            if tables:
-                names = ", ".join(tables[:5])
-                raise SchemaMismatch(
-                    f"The database is not empty and was not created by this version of nheww"
-                    f" (it holds: {names}{', ...' if len(tables) > 5 else ''}). There are no"
-                    ' migrations: erase the database and start again (README, "Starting from'
-                    ' scratch").'
-                )
-            for statement in _statements(schema):
-                self.conn.execute(statement)
-            self.run("INSERT INTO schema_info (fingerprint) VALUES (?1)", wanted)
-        log.info("database initialized (schema %s)", wanted)
-        return True
+        known = load(migrations or FOLDER)
+        copies = copies or self.path.parent / "backups"
+        # Off while tables are rebuilt; it can only be switched outside a transaction.
+        self.conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            with self.transaction():  # BEGIN IMMEDIATE: two processes starting at once take turns
+                version = self.value("PRAGMA user_version")
+                self._check_version(version, len(known))
+                missing = known[version:]
+                if missing and version:
+                    self._copy_before_upgrade(copies, version)
+                for migration in missing:
+                    self._migrate(migration)
+        finally:
+            self.conn.execute("PRAGMA foreign_keys = ON")
+        names = [m.name for m in missing]
+        if names:
+            log.info("database upgraded from version %d: %s", version, ", ".join(names))
+        return names
+
+    def _check_version(self, version: int, latest: int) -> None:
+        if version > latest:
+            raise SchemaMismatch(
+                f"The database is at version {version}: a newer nheww made it, and this one knows"
+                f" only up to version {latest}. Nothing was changed. Start the newer nheww again,"
+                ' or put back a copy from before the upgrade (README, "Backups").'
+            )
+        if version == 0 and self.value("SELECT count(*) FROM sqlite_master"):
+            raise SchemaMismatch(
+                "The database was made before nheww had migrations, or by another program, and"
+                " cannot be upgraded. Nothing was changed. Save a copy if you want to keep what is"
+                ' in it, then erase it and start again (README, "Starting from scratch").'
+            )
+
+    def _copy_before_upgrade(self, folder: Path, version: int) -> None:
+        """The copy is taken inside the upgrade's transaction, before it changed anything:
+        nobody can write between the two. Its name has the day, so that it is removed with the
+        daily copies, and no hour, so that an upgrade tried again and again keeps one copy."""
+        today = datetime.now(self.tz).date()
+        target = folder / f"{self.path.stem}-{today}_version-{version}.db"
+        try:
+            self._backup(target)
+        except (OSError, sqlite3.Error) as exc:
+            raise MigrationFailed(
+                f"The database needs an upgrade and could not be copied first to {target}: {exc}."
+                " Nothing was changed."
+            ) from exc
+        log.info("database copied before its upgrade: %s", target)
+
+    def _migrate(self, migration: Migration) -> None:
+        conn = self.conn
+        try:
+            conn.set_authorizer(_no_transaction_control)
+            try:
+                for statement in migration.statements():
+                    conn.execute(statement)
+            finally:
+                conn.set_authorizer(None)
+            broken = conn.execute("PRAGMA foreign_key_check").fetchone()
+            if broken:
+                raise ValueError(f"{broken[0]} points at a row of {broken[2]} that is not there")
+            conn.execute(f"PRAGMA user_version = {migration.number}")
+        except (sqlite3.Error, sqlite3.Warning, ValueError) as exc:
+            raise MigrationFailed(
+                f"The migration {migration.name} failed: {exc}. The database is as it was before:"
+                " the previous version of nheww still runs on it."
+            ) from exc
 
     # --- the model's queries ---------------------------------------------------------------------
 

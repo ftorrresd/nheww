@@ -1,6 +1,5 @@
--- nheww schema, for SQLite. The whole of it: this file is applied once, to an empty database
--- file, and there are no migrations. A change here means a new database (README, "Starting from
--- scratch").
+-- The first schema of nheww, for SQLite. Released: a change to it is a new migration, in a file of
+-- its own (see __init__.py), never an edit here.
 --
 -- Conventions, because SQLite has few types of its own:
 --   ids        INTEGER PRIMARY KEY AUTOINCREMENT: never reused, even after a delete.
@@ -16,13 +15,6 @@
 --
 -- Scale note: a household produces a few thousand rows a year; every table fits in memory.
 -- Indexes are chosen for the queries the bot actually runs, and each one says which.
-
--- Which schema this database holds: the fingerprint of the file that created it. nheww reads
--- it on every start and does not run on a database made from another version of this file.
-CREATE TABLE schema_info (
-    fingerprint TEXT NOT NULL,
-    created_at  TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f000', 'now'))
-);
 
 -- People who may use nheww. A row appears the first time someone writes to the bot; the person
 -- is let in only after giving the access key (status awaiting_name) and then a name (active).

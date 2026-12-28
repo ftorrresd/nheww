@@ -737,33 +737,38 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
 - **The model's queries** run on a connection of their own, in a thread (see section 4).
 - **Backups** are taken by the bot itself (section 5).
 
-### One schema file, no migrations
+### Migrations
 
-The schema is one file, `src/nheww/schema.sql`, written as the schema is and not as a history
-of how it got there: the counterparty of an entry, for instance, is declared `NOT NULL` in the
-table itself. `Database.initialize()` runs at every start and does one of three things:
+The schema is a series of numbered SQL files in `src/nheww/migrations/`; the first is the whole
+schema as it was when migrations began. A database keeps the number of the last one it ran, its
+version, in SQLite's own `user_version`. `Database.initialize()` runs at every start, with the
+lock of "One bot per database" held:
 
 | What it finds | What it does |
 |---|---|
-| An empty database | Creates the schema in one transaction and records the file's fingerprint in `schema_info` |
-| A database with the same fingerprint | Nothing |
-| Anything else: another fingerprint, or tables and no fingerprint | Raises `SchemaMismatch`; the program exits with `Cannot start: ...` and the database is left exactly as it was |
+| An empty database | Runs every migration, in order |
+| An earlier version | Copies the database, then runs the migrations it is missing |
+| The version of the program | Nothing, and no copy |
+| A newer version, or tables and no version (made before migrations) | Raises `SchemaMismatch`: the program exits with `Cannot start: ...` and the database is left as it was |
 
-The fingerprint is a hash of the file's statements, with comments, indentation and blank
-lines left out, so that rewording a comment does not make every existing database a stranger.
-nheww never alters or erases a database. Erasing one is the operator's act (`make wipe`
-locally, deleting the volume `nheww-prod_data` in production), and the next start creates the
-schema again.
+- **All or nothing.** The missing migrations and the new version number are one transaction. If
+  the third of three fails, the first two are undone too, so the previous version of nheww still
+  runs on the database. A migration cannot end that transaction: SQLite is told to refuse
+  `BEGIN` and `COMMIT` from it. The program exits with a message that names the migration.
+- **The copy** is taken inside that transaction before anything changed, so nothing can be
+  written between the copy and the upgrade. If it cannot be taken, there is no upgrade. It goes
+  into the backup folder as `nheww-YYYY-MM-DD_version-N.db`, also when the daily backup is
+  switched off, and is removed with the daily copies. The name has no hour: a container that
+  restarts again and again on a failing upgrade rewrites one copy instead of filling the disk.
+  An empty database is not copied.
+- **Foreign keys** are not enforced while migrations run and are checked after each one, because
+  SQLite changes most things about a column only by rebuilding its table, which others point at.
+- **A released migration never changes.** Databases that ran it will not run it again. Numbers
+  missing or used twice stop the program, and the tests, before the database is touched.
 
-This was chosen over numbered migration files, which the project had until the counterparty
-became mandatory. What it buys: one place that says what the database is, and no code path
-that rewrites live data at startup. What it costs: **any change to a statement in the schema
-means a new database**, and everything in the old one (entries, logins, history) is lost
-unless it is carried over by hand from a backup. That is acceptable while the ledger is young
-and wrong the day it holds a year of a household's money: from then on a schema change needs
-either a hand-written data transfer or migrations again. The refusal to start is what keeps
-the cost visible: without it a new version would run against the old tables and fail message
-by message.
+To add one, put the next number in that folder; the notes for writing it are at the top of
+`src/nheww/migrations/__init__.py`. Databases from before migrations are not imported. Until
+December 2026 the schema was one file, and any change to it meant a new, empty database.
 
 ### Two timestamps per entry
 
@@ -960,15 +965,15 @@ check are DeepSeek-specific).
 - **Health.** The bot touches a heartbeat file every 30 seconds; Docker marks the container
   unhealthy if it goes stale, and `restart: unless-stopped` brings it back after a crash or a
   reboot. `make prod-status` shows both.
-- **Rollback** is deploying the previous version of the code. It works as long as the two
-  versions have the same schema: there are no migrations, and a version whose `schema.sql`
-  differs from the one the database was made from refuses to start (see "One schema file, no
-  migrations"). A release that changes the schema is therefore a new database, not an update.
+- **Rollback** is deploying the previous version of the code. If the newer one had upgraded the
+  database, the previous one refuses it, and the copy taken before the upgrade has to be put
+  back as well (see "Migrations" in section 3), without what was recorded since.
 - **Backups.** The scheduler copies the database every day at 03:00 (household clock), and at
   the first start after that hour if the bot was down, with SQLite's online backup, into
   `/data/backups/nheww-YYYY-MM-DD_HHMM.db`; the copies of the last 30 days are kept
   (`NHEWW_BACKUP_KEEP_DAYS`). A failed copy is tried again an hour later. `nheww backup` (and
-  `make backup`) takes one at once, from a second process while the bot runs. A copy is a
+  `make backup`) takes one at once, from a second process while the bot runs, of the database
+  as it is, without upgrading it. A copy is a
   complete database, opened like any other: restoring is putting it in place of
   `nheww.db` with the bot stopped. The copies sit on the same disk as the database and are not
   encrypted; `make backup-pull` copies them to your laptop, and that is the only copy off the
@@ -1032,12 +1037,11 @@ prompt, and the confirmations the model writes are shorter.
 
 ## 7. What has been verified, and what has not
 
-Verified here, with 300 automated tests and manual runs:
+Verified here, with 313 automated tests and manual runs:
 
 - Money parsing and formatting, categories, duplicates, soft delete, search (a real SQLite
   file per test).
-- The database layer: the schema created once and found again; a database from another
-  version, or with other tables, refused and left as it was; moments, dates and JSON written
+- The database layer: moments, dates and JSON written
   and read back unchanged, timestamps from SQLite's own clock in the same form; numbered
   parameters bound in their order and repeated; transactions all-or-nothing, nested ones
   rolled back alone; the database refusing what the gate must never allow (an active user
@@ -1164,14 +1168,14 @@ Verified here, with 300 automated tests and manual runs:
   for a button tap; a signal that Telegram refuses does not disturb the run; a report sends
   none; over HTTP, what the real aiogram bot sends for it is `sendChatAction` with `typing`,
   several times before the answer and never after, and no message about typing in any chat.
-- **One schema file:** an empty database gets the whole schema and its fingerprint, and a
-  second start changes nothing; a database with another fingerprint, or with tables and no
-  fingerprint (what the old migrations left), is refused and not touched; started as a
-  process on a database with another fingerprint, the bot and `nheww init` exit with a
-  one-line message and no traceback, before Telegram is reached; once the file is removed a
-  new one is created; `nheww backup` from a second process while another has the database
-  open writes a copy that opens with the same schema; the fingerprint
-  ignores comments and layout and follows any change to a statement.
+- **Migrations:** an empty database gets every one in order; an earlier version gets only what it
+  is missing and keeps its data; the copy holds the database as it was before the first one, and
+  a start with nothing to do makes none; an upgrade that fails in its second migration (on a
+  constraint, a broken reference, a `COMMIT`, an unfinished statement) leaves the data and the
+  version as they were, tried twice, with one copy; no upgrade without a copy; a table that
+  others point at rebuilt; a newer database and one from before migrations refused and
+  unchanged, also by the real program, before Telegram is reached; `nheww backup` from a second
+  process while another has the database open writes a copy that opens at the same version.
 - **Several people at once:** one person is answered while another's run is still going; one
   person's messages are worked one at a time and in the order sent; five people sending four
   messages each, every run seeing only its own thread; the same purchase reported by two
@@ -1339,10 +1343,8 @@ Not verified:
   SQL). Whoever has the key has the whole ledger. A short key is weak (section 4), and nobody
   is told when someone is guessing: a notice to the household after a block would be the next
   step.
-- There are no migrations. A version of nheww whose `schema.sql` differs in any statement
-  from the one the database was made from does not start on it, and the only path the
-  program offers is a new, empty database. Once the ledger holds entries worth keeping, a
-  schema change needs a data transfer written for it, or migration files again (section 3).
+- An upgrade goes one way: there are no migrations back to an earlier version, only the copy
+  taken before it.
 - People are served at the same time, but one person's messages are worked one after the
   other: a second message waits for the first one's answer. In the live check a message took
   1.3 to 4.7 seconds with a local database; a receipt photo adds one more model call to that.
