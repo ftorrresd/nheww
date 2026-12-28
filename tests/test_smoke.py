@@ -7,12 +7,15 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import pty
+import re
 import signal
 import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 
 from nheww.conversa import StoredConversa
@@ -76,6 +79,7 @@ def environment(deepseek: FakeDeepSeek, database: Path, **extra: str) -> dict[st
     keep = {k: v for k, v in os.environ.items() if not k.startswith(("NHEWW_", "DEEPSEEK_"))}
     return keep | {
         "NHEWW_BACKUP": "false",  # these processes live for a few seconds
+        "NHEWW_PORT": "0",  # any free one: the log says which
         "NHEWW_DATABASE": str(database), "DEEPSEEK_API_KEY": "sk-smoke", "NHEWW_LLM_BASE_URL": deepseek.base, **extra,
     }
 
@@ -245,6 +249,94 @@ async def test_init_and_backup_from_the_command_line_and_a_database_it_cannot_us
         assert code == 0 and Path(out.strip()).exists(), err
     finally:
         await database.close()
+
+
+async def test_a_login_is_made_on_the_server_and_works_in_the_running_program(deepseek, tmp_path):
+    path = tmp_path / "nheww.db"
+    env = environment(deepseek, path)
+    log, stderr = "", None
+
+    async def login(name: str, password: str) -> tuple[int | None, str]:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "nheww", "login", name, env=env, cwd=tmp_path,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        )
+        out, _ = await asyncio.wait_for(process.communicate(password.encode() + b"\n"), 30)
+        return process.returncode, out.decode()
+
+    # Before the first start, and while nheww runs.
+    code, out = await login("Ana", "girassol amarelo")
+    assert code == 0 and out.endswith("\nCreated the login Ana.\n")  # after the lines of the new database
+    code, out = await login("Ana", "curta")
+    assert code == 1 and "10 to 200 characters" in out
+    assert (await login("123", "girassol amarelo"))[0] == 1
+
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "nheww", "run", env=env, cwd=tmp_path, stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        async with asyncio.timeout(30):
+            while not (found := re.search(r"nheww is running on (http://localhost:\d+)", log)):
+                line = await process.stderr.readline()
+                assert line, log
+                log += line.decode()
+        site = found[1]
+        async with httpx.AsyncClient(base_url=site, headers={"origin": site}) as browser:
+            answer = await browser.post("/api/login", json={"login": "Ana", "password": "girassol amarelo"})
+            assert answer.status_code == 200
+            # This client, unlike a browser, does not take localhost for secure.
+            cookie = {"cookie": answer.headers["set-cookie"].partition(";")[0]}
+            assert (await browser.get("/api/me", headers=cookie)).json() == {"id": 1, "name": "Ana"}
+            assert await login("ana", "margarida branca") == (0, "Changed the password of Ana. Devices logged out: 1.\n")
+            assert (await browser.get("/api/me", headers=cookie)).status_code == 401
+
+            # The port is taken: another nheww says so, and does not start.
+            port = site.rpartition(":")[2]
+            second = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "nheww", "run", env=env | {"NHEWW_PORT": port, "NHEWW_DATABASE": str(tmp_path / "other.db")},
+                cwd=tmp_path, stderr=asyncio.subprocess.PIPE,
+            )
+            _, err = await asyncio.wait_for(second.communicate(), 30)
+            assert second.returncode == 1 and f"Cannot start: port {port}" in err.decode() and "Traceback" not in err.decode()
+
+            # It stops at once, although this browser's connection is still open.
+            process.send_signal(signal.SIGTERM)
+            _, stderr = await asyncio.wait_for(process.communicate(), 10)
+    finally:
+        if process.returncode is None:
+            process.kill()
+    log += stderr.decode()
+    assert process.returncode == 0 and "stopping" in log and "Traceback" not in log
+    for secret in ("girassol", "margarida", cookie["cookie"].partition("=")[2]):
+        assert secret not in log
+
+
+@pytest.mark.filterwarnings("ignore:.*forkpty")  # the child does nothing but become nheww
+def test_the_password_is_asked_for_twice_in_a_terminal_and_can_be_given_up(tmp_path):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NHEWW_")} | {"NHEWW_DATABASE": str(tmp_path / "nheww.db")}
+
+    def login(*typed: bytes) -> tuple[int, str]:
+        pid, terminal = pty.fork()
+        if pid == 0:
+            os.chdir(tmp_path)
+            os.execve(sys.executable, [sys.executable, "-m", "nheww", "login", "Ana"], env)
+        shown, answers, ends = b"", list(typed), time.monotonic() + 20
+        while time.monotonic() < ends:
+            try:
+                shown += os.read(terminal, 4096)
+            except OSError:  # it ended
+                break
+            if shown.endswith(b": ") and answers:
+                time.sleep(0.05)  # a prompt drops what was typed before it
+                os.write(terminal, answers.pop(0))
+        return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), shown.decode()
+
+    code, shown = login(b"\x03")  # Ctrl+C
+    assert code == 130 and "Nobody is called Ana yet" in shown and "Traceback" not in shown
+    code, shown = login(b"girassol amarelo\n", b"girassol amarela\n")
+    assert code == 1 and "The two are not the same. Nothing was changed." in shown
+    code, shown = login(b"girassol amarelo\n", b"girassol amarelo\n")
+    assert code == 0 and "Created the login Ana." in shown and "girassol" not in shown
 
 
 async def test_the_terminal_chat_is_gone(deepseek, tmp_path):

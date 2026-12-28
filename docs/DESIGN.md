@@ -8,9 +8,9 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 ```
  the conversa ◀──────────────── ┌──────────────── one container ─────────────────┐
  (one chat everyone shares;     │ engine.py     the queue: one line per person   │
-  no way in from outside        │      │                                         │
-  until the app's HTTP          │ router.py     new thread, or a continuation?   │
-  interface exists)             │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
+  over HTTP, for devices        │      │                                         │
+  that are logged in            │ router.py     new thread, or a continuation?   │
+                                │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
                                 │ agent.py      model loop with 9 tools          │    (chat, vision,
                                 │ conversa.py   the one way nheww writes         │     speech-to-text)
                                 │ scheduler.py  expiry, credits, backup          │
@@ -22,8 +22,10 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 
 | Decision | Choice | Why |
 |---|---|---|
-| Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone, and **until the app's HTTP interface and live conversa arrive (#7, #8) nobody can write to nheww**: the program runs, and the tests are what talks to it. |
-| Who may use it | People that a command on the server will create (#7) | For now `Store.add_person` creates one. There is no shared key. |
+| Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone, and **until the live conversa arrives (#8) nobody can write to nheww**: people log in to an empty conversa. |
+| HTTP | Starlette on uvicorn, inside `nheww run` | Two small packages (most of what they need was already here), on the same event loop as the queue and the scheduler, so a live feed is one more coroutine. uvicorn knows how to take a client's address from a proxy that is trusted. |
+| The web app | TypeScript and Preact, bundled by esbuild into static files | Five files, 45 KB in all, fonts included. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
+| Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
 | Speech to text | DeepSeek ASR | Same key, accepts Ogg Opus voice notes directly. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
@@ -614,7 +616,8 @@ that repeated a known counterparty did not.
 
 | Table | Holds |
 |---|---|
-| `users` | The people of the casa: their name, and the same name without case and accents (unique). |
+| `users` | The people of the casa: their name, the same name in lower case (unique), which is also their login, and their password's hash. |
+| `devices` | The browsers each person is logged in with: the token's hash, a name such as "Chrome no Android", and when it was last used. |
 | `categories` | Name, accent-free slug (unique), optional description. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, installments, notes, status, link to thread and receipt. |
@@ -810,12 +813,40 @@ planner from using these indexes.
 
 ## 4. Safety and privacy
 
-**Who can use it.** Nobody yet: nheww has no way in. Logins and devices come with the HTTP
-interface (#7), and this section will say how they are guarded. People exist because someone on
-the server created them.
+**Who can use it.** Whoever has a login, which only `nheww login`, run on the server, creates. The
+rules are in `identity.py`, and `web/guard.py` applies them to every request:
 
-**No way in.** The program only makes outbound connections. The production compose file
-publishes no ports.
+- **Closed unless listed.** The guard stands before the router and refuses any request without a
+  valid device, for addresses that do not exist too. What is open is a short list: the built files
+  of the web app, which hold nothing of the casa, and `POST /api/login`. A test asks for every
+  address there is.
+- **A device** is a browser that logged in. It holds a random token of 256 bits, and the database
+  its SHA-256. The row is read at every request, so a device that was disconnected, from the app or
+  by a reset on the server, is refused at its next one. Unused for 90 days, it is logged out.
+- **The cookie** with the token is out of reach of scripts, goes only to the app's own site and only
+  over HTTPS (browsers count `http://localhost` as such, except Safari). `cookie()` in `guard.py`
+  is the one place that says so. The browser is told to keep it for 90 days, again at most once an
+  hour while it is used.
+- **Other sites.** A request that changes something must have the `Origin` of the app itself, scheme
+  included, and carry JSON. Behind a proxy the scheme is the one the proxy reports, so the proxy has
+  to be named in `NHEWW_TRUSTED_PROXIES`, or nobody can log in.
+- **Passwords** are kept as scrypt hashes (32 MB and about 0.2 s each), calculated one at a time so
+  that a burst of logins cannot use up the server's memory.
+- **Guessing.** Wrong passwords are counted per login and per address (for IPv6, per /64). From the
+  fourth on a login, or the eleventh from an address, each attempt waits 1, 2, 4 and then 8 seconds;
+  after 10 and 30 they are refused, the right one included, until 15 minutes pass without another.
+  An attempt counts when it begins, so sending many at once gains nothing. A login that does not
+  exist is counted, waits and is hashed the same way, so neither the answer nor its time tells.
+  The price: a stranger who knows a login can keep it from logging in on a new device. The counts
+  are in memory, and a restart forgets them.
+- **The page** loads nothing from anywhere else: the content policy sent with every answer allows
+  the app's own files only, with nothing inline.
+
+Changing one's own password does not log out the other devices: the list next to it does that, one
+by one. A person sees and disconnects only their own devices.
+
+**The way in.** The production compose file publishes no ports yet; HTTPS in front of the program
+is #16.
 
 **What the model can do** is limited to the 9 tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
@@ -885,6 +916,8 @@ check are DeepSeek-specific).
 
 ## 5. Deployment strategy
 
+- **The image** is built in stages: Node builds the web app and stays behind, and the files it made
+  go into the Python package.
 - **Local first.** `compose.yaml` runs nheww with its database in `./data`; the test suite needs
   no keys and no services: every test makes its own database file.
 - **Deploy** is `make deploy SERVER=user@host`: Docker Compose on your laptop drives the
@@ -892,7 +925,7 @@ check are DeepSeek-specific).
   no CI, no git checkout on the server. The database lives in the volume `nheww-prod_data`,
   which a redeploy keeps; on an empty volume the first start creates it.
 - **Stopping** is graceful: on `docker stop` a message being processed gets 15 seconds to
-  finish. If one is cut off anyway, its event is still in the queue and is worked on again at
+  finish, and an open request 5. If one is cut off anyway, its event is still in the queue and is worked on again at
   the next start; that run sees the entries the interrupted one already made in its thread,
   and the duplicate check stands behind it.
 - **Health.** nheww touches a heartbeat file every 30 seconds; Docker marks the container
@@ -1008,6 +1041,11 @@ Verified here, with the automated tests and manual runs:
   the cent; a backup that is a complete database, and copies older than the kept days
   removed while the rest of the folder is left; the daily backup at 03:00, once a day across
   a restart, and a failed one tried again an hour later.
+- Logging in, over HTTP against the real application: the limits on guessing, disconnected and
+  unused devices, requests from other sites, and every address refusing a request without a
+  device. In Chromium, at phone and computer size, light and dark: the pages by keyboard, their
+  accessibility (axe-core), nothing loaded from elsewhere, and still being logged in after the
+  browser closed and the server restarted.
 - The read-only query guard against writes (directly, inside a `WITH`, after a first statement),
   `ATTACH`, `PRAGMA` in both forms, loading an extension, and a runaway recursive query, which is
   stopped at its time limit while the rest of nheww keeps running; against reading anything but
@@ -1246,10 +1284,11 @@ Not verified:
   own voice notes once there is a way to send them; what was heard is kept in
   `attachments.extracted`.
 - A deploy to a real server over SSH.
+- The app in Safari or Firefox, on a real phone, and with a real screen reader.
 
 ## 8. Known limits and next steps
 
-- Nobody can write to nheww until #7 and #8, and a file sent to it has nowhere to be kept until
+- Nobody can write to nheww until #8, and a file sent to it has nowhere to be kept until
   #12 and #13: `NoFiles` says of every file that it could not be read.
 - Nothing can be excluded, merged or forgotten until #11 and what follows it.
 - A question belongs to the person it was asked, and is given up after ten minutes. #10 makes it

@@ -15,6 +15,10 @@ _Avoid_: family, group
 The one chat everyone in the casa shares with nheww. Everyone sees all of it.
 _Avoid_: private chat, group
 
+**Aparelho**:
+A browser or installed app one person is logged in with. Each is disconnected on its own.
+_Avoid_: session, dispositivo
+
 ### The ledger
 
 **Lançamento**:
