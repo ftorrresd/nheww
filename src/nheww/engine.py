@@ -736,6 +736,7 @@ class Engine:
             context,
             toolbox,
             max_steps=self.settings.max_steps,
+            saved=True,  # its reply is read by nobody
         )
         if attempt:
             await self._release()
@@ -900,8 +901,9 @@ class Engine:
             # it ends before anything is said.
             try:
                 result = await run_agent(
-                    self.llm, SYSTEM_PROMPT, context, toolbox, max_steps=self.settings.max_steps
-                )
+                    self.llm, SYSTEM_PROMPT, context, toolbox, max_steps=self.settings.max_steps,
+                    saved=bool(before) or in_parts,
+                )  # fmt: skip
             finally:
                 await self._working(user.id, False)
         except OutOfCredits:

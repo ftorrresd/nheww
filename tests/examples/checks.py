@@ -315,8 +315,9 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
         number = next(group for group in match.groups() if group).rstrip(".")
         if figures_in(number) & amounts:
             found.append(f"repeats the amount: {match[0]}")
-    # A remark, in the second paragraph or about a habit, may name the category.
-    first = "" if _HABIT.search(reply) else reply.split("\n\n")[0]
+    # A remark, in the second paragraph or about a habit, may name the category. So may the reply
+    # to an answer: the line that was completed stays where it was, out of sight by now.
+    first = "" if seen.answered or _HABIT.search(reply) else reply.split("\n\n")[0]
     for entry in shown:
         year, month, day = str(entry["date"]).split("-")
         if not news(entry, "date") and re.search(rf"\b{day}/{month}\b", reply):
@@ -341,17 +342,16 @@ def tone(seen: Seen) -> list[str]:
     for question in seen.questions:
         found += tone_of("\n".join([question["text"], *(question["options"] or [])]), question=True)
     if reply:
-        saved = seen.before != seen.after or seen.discarded or seen.notes or seen.categories[0] != seen.categories[1]
+        saved = seen.before != seen.after or seen.notes or seen.categories[0] != seen.categories[1]
         kept = {number: entry for number, entry in seen.after.items() if number in seen.before}
         # A remark may be all there is to say of an entry that was only recorded.
         only_recorded = seen.new and kept == seen.before
         claims = re.search(r"\b(?:registrei|anotei)\b", reply, re.I)
         if saved and (claims or not only_recorded) and "✅" not in reply:
             found.append("something was saved, and no line of the reply begins with ✅")
-        if claims and only_recorded and not seen.waits:
+        # Beside a question about another entry it reads well: "✅ Registrei o pão. E o Pix?"
+        if claims and only_recorded and not seen.waits and not seen.questions:
             found.append("says that it recorded what the line shows, and nobody had called it")
-        if not saved and not seen.receipts and "✅" in reply:
-            found.append("✅ although nothing was saved")
         found += _repeats(reply, seen)
     return [f"tone: {line}" for line in dict.fromkeys(found)]
 

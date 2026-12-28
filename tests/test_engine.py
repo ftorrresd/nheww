@@ -513,6 +513,32 @@ async def test_everyone_sees_every_entry_and_change_and_who_made_it(engine, llm,
     assert [(i["kind"], i["person"]) for i in conversa.items[written:]] == [("text", bruno.id)]
 
 
+async def test_what_was_not_done_is_not_said_to_be(engine, llm, conversa, store, ana):
+    """The model once wrote that it had corrected an entry, and had called no tool."""
+    llm.queue(use(("record_transaction", LUNCH | {"method": "unknown"})), say("-"))
+    await engine.handle(text(1, "paguei 45 no almoço no Sabor Mineiro"))
+    fix = use(("update_transaction", {"transaction_id": 1, "method": "debit_card"}))
+    llm.queue(say("✅ Atualizei o lançamento: agora está no débito."), fix, say("✅ Atualizei o lançamento: agora está no débito."))
+    await engine.handle(text(2, "@nheww foi no débito"))
+    assert "Nothing was saved" in llm.requests[-2][-1]["content"]
+    assert (await store.get_transaction(1))["method"] == "debit_card"
+    assert [item["text"] for item in conversa.items if item["kind"] == "text"] == ["✅ Atualizei o lançamento: agora está no débito."]
+    # Told once, it insists: that is not said to anyone.
+    llm.queue(say("✅ Atualizei para o crédito."), say("✅ Pronto, está no crédito."))
+    await engine.handle(text(3, "@nheww foi no crédito"))
+    assert conversa.items[-1]["text"] == MSG_EMPTY
+    # An offer to exclude excludes nothing.
+    offer = use(("offer_exclusion", {"transaction_id": 1}))
+    llm.queue(offer, say("✅ Apaguei o almoço."), say("Toque em Excluir para confirmar, Ana."))
+    await engine.handle(text(5, "@nheww apaga o almoço"))
+    assert conversa.texts[-1] == "Toque em Excluir para confirmar, Ana."
+    assert (await store.get_transaction(1))["status"] == "confirmed"
+    # What was found needs no tool that saves, and is said at once.
+    llm.queue(say("Foi no débito, Ana."))
+    await engine.handle(text(4, "@nheww como foi pago?"))
+    assert conversa.items[-1]["text"] == "Foi no débito, Ana."
+
+
 async def test_a_run_that_produces_nothing_says_so(engine, llm, conversa, ana):
     llm.queue(say("   "))
     await engine.handle(text(10, "oi"))

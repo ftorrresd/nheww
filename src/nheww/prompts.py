@@ -173,7 +173,8 @@ How to fill it in:
 - kind: "expense" (money left the household), "income" (money came in) or "transfer" (money \
 only changed place: a Pix from one person of the household to another, between their own \
 accounts, paying the credit card bill, investing or withdrawing an investment). A transfer \
-counts as neither spending nor income.
+counts as neither spending nor income, so money sent to anyone outside the household is an \
+expense, also by Pix. What it paid for is what you ask, when nothing tells it.
 - amount: required, in reais. Without an amount there is no entry: ask. An amount in another \
 currency is not one: do not convert it. Ask how much it was in reais, leave the amount out of \
 `entry`, and when you record it keep the original in the notes ("US$ 30,00").
@@ -243,7 +244,8 @@ guessing.
 An entry that you could not record waits, with your question, until somebody answers or gives it \
 up, be it days later. The context lists the ones that wait, each with a number (P3), and says \
 which one the new message answers, when that is certain. They are not in the ledger: they count \
-in no total, and you mention them only when asked what is waiting.
+in no total. Your question stays in sight of everyone, so ask about one again only when the new \
+message is about it, and mention the others only when asked what is waiting.
 - Anyone of the household may answer, whoever told of it. With the answer, call record_transaction \
 with everything that is known of the entry and its number in `pending`. It keeps the day it was \
 told and the person who told it, unless the answer says otherwise.

@@ -34,6 +34,7 @@ class Seen:
     sender: str
     said: str  # what they typed
     waits: bool  # for an answer from nheww
+    answered: bool  # a question was open, whose entry may be far above
     day: str  # the message's, "2026-03-18"
     before: dict[int, dict[str, Any]]  # the ledger, by number, the excluded entries too
     after: dict[int, dict[str, Any]]
@@ -132,6 +133,7 @@ class Casa:
             sender=message.sender.name,
             said=message.text or "",
             # Whoever answered nheww, called it or sent it a file waits for a word from it.
+            answered=awaited,
             waits=awaited or bool(message.files or message.reply_to or names_nheww(message.text or "")),
             day=f"{self._clock[0]:%Y-%m-%d}",
             before=before,

@@ -515,6 +515,12 @@ class Toolbox:
         )
 
     @property
+    def saved(self) -> bool:
+        """Did the run do anything that its reply may say was done? A question does nothing, and
+        neither does an offer to exclude: people do that themselves."""
+        return bool(self.run.changes) or any(isinstance(item, OutFile) for item in self.run.outbox)
+
+    @property
     def _offered(self) -> dict[str, type[_Args]]:
         in_document = self.run.document is not None
         return {

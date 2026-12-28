@@ -278,10 +278,8 @@ async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
     assert await problems(settings, ana("o #1 foi ontem", yesterday), ledger=[AT_LUNCH], turns=[it_was_yesterday, numbered]) == []
     [number] = await problems(settings, ana("foi ontem", yesterday), ledger=[AT_LUNCH], turns=[it_was_yesterday, numbered])
     assert "number" in number
-    # In an answer figures and dates are what was asked for. A mark there claims that something was done.
+    # In an answer figures and dates are what was asked for.
     assert await problems(settings, ana("quanto foi?", replied()), ledger=[AT_LUNCH], turns=[say("Foram R$ 45,00 em 18/03, no Pix.")]) == []
-    [claim] = await problems(settings, ana("apaga o #1", replied()), ledger=[AT_LUNCH], turns=[say("✅ Apaguei o almoço, Ana.")])
-    assert "✅" in claim
     assert tone_of("Quem recebeu esse Pix?", question=True) == []
 
 
