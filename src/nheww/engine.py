@@ -159,7 +159,9 @@ def _only_a_remark(text: str, entries: Iterable[Mapping[str, Any]]) -> str:
     def repeats(sentence: str) -> bool:
         for party in parties:  # "Energia do Vale" is not the category "Energia"
             sentence = sentence.replace(party, "")
-        return again.search(sentence) is not None and not re.search(r"\bjá\b", sentence)
+        return again.search(sentence) is not None and not re.search(
+            r"\bjá (?:est|tinha|havia|foi|foram)", sentence
+        )
 
     paragraphs = []
     for paragraph in text.split("\n\n"):

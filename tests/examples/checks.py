@@ -354,7 +354,8 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
         number = rf"#\s?{entry['id']}\b|\blançamento (?:número )?{entry['id']}\b"
         if re.search(number, reply, re.I) and not re.search(number, seen.said, re.I):
             found.append(f"repeats the number: {entry['id']}")
-        known = entry["category"] and not news(entry, "category")
+        # One that was created for this message is news: that it exists now answers whoever asked for it.
+        known = entry["category"] in seen.categories[0] and not news(entry, "category")
         if known and re.search(rf"\b(?:em|na categoria|categoria)\s+{re.escape(entry['category'])}\b", first.replace(entry["counterparty"], ""), re.I):
             found.append(f"repeats the category: {entry['category']}")
         method = None if news(entry, "method") else METHOD_NAMES.get(entry["method"])

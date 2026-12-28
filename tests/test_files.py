@@ -461,7 +461,7 @@ async def test_an_answer_from_another_conversation_does_not_lose_the_receipt(cas
 
 async def test_what_is_answered_with_a_photo_does_not_show_what_the_model_read(casa, ana, bruno):
     _, line = await waiting(casa, ana)
-    casa.llm.queue(use(("ask_question", {"question": "E para que era?", "options": ["Casa"], "pending": 1})))
+    casa.llm.queue(use(("ask_question", {"question": "E para que era?", "options": ["Casa"], "pending": 1, "entry": {"method": "pix"}})))
     file = (await upload(bruno, receipt(width=700))).json()["file"]
     await bruno.post("/api/conversa", json={"key": "message-b", "text": "", "reply_to": line["id"], "files": [{"file": file}]})
     await casa.engine.idle()

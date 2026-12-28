@@ -120,7 +120,7 @@ LUNCH = {
 async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, ana, deepseek, tmp_path):
     deepseek.say('{"kind": "money"}')
     deepseek.tool_call("record_transaction", LUNCH)
-    deepseek.say("✅ Registrei o almoço, Ana.")
+    deepseek.say("Considerei o Sabor Mineiro, o único restaurante que conheço.")
     # The settings file of an earlier version still has settings that are gone: they are not
     # read, whatever they say.
     (tmp_path / ".env").write_text(
@@ -149,7 +149,7 @@ async def test_the_process_works_what_was_queued_and_stops_cleanly(db, store, an
     assert process.returncode == 0, log
     # The message, the answer and the entry, settled at once.
     said, answer, entry = await store.conversa()
-    assert (said["text"], answer["text"]) == ("paguei 45 no almoço, pix", "✅ Registrei o almoço, Ana.")
+    assert (said["text"], answer["text"]) == ("paguei 45 no almoço, pix", "Considerei o Sabor Mineiro, o único restaurante que conheço.")
     assert (entry["kind"], entry["done"], entry["entry"]["amount"]) == ("entry", "registrado", "45.00")
     assert await store.queued_count() == 0
     [tx] = await store.find_transactions()

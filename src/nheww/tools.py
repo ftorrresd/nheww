@@ -505,6 +505,7 @@ class RunState:
     answering: bool = False  # the message goes on from a question, which it may have answered
     # The message is a picture or a PDF and nothing else: nobody said anything with it.
     wordless: bool = False
+    told_to_pass: bool = False  # it was told once to pass what an answer told, asking again
     told_to_offer: bool = False  # it was told once that a question lacks options
     quiet: bool = False  # the run left the message alone (StayQuiet)
     # What an earlier attempt at this message recorded before the program stopped. Each of them
@@ -604,7 +605,8 @@ RECORDED_UNASKED = (
 )
 CORRECTED = (
     'One short sentence with "✅" that says which entry, by what it was and not by its amount ("o '
-    'almoço"), and what changed, with the new value: "✅ Pronto, Ana: o almoço agora está no crédito.". '
+    'almoço"), and what changed, with the new value: "✅ Pronto, Ana: o almoço agora está no crédito.", '
+    '"✅ Pronto, Bruno: o sofá agora está em 6x.". '
     "The entry's line in the chat has the rest, also the date and what stayed as it was."
 )
 RESTORED = (
@@ -735,7 +737,7 @@ class Toolbox:
         self.users = users
         self.money = Money(store)
         self.calls = 0
-        self.refused = 0  # calls that did nothing: the model was told what is wrong with them
+        self.refused = 0  # entries that were not recorded: the model was told what is wrong
 
     @property
     def only_asked(self) -> bool:
@@ -815,7 +817,8 @@ class Toolbox:
         except Exception:
             log.exception("tool %s crashed", name)
             result = {"ok": False, "error": "Internal error while running the tool."}
-        self.refused += not ok
+        # (An entry, that is: a refused correction beside a question is what the question is about.)
+        self.refused += not ok and name == "record_transaction"
         text = json.dumps(result, ensure_ascii=False, default=str)
         try:
             logged = json.loads(arguments or "{}")
@@ -1330,6 +1333,12 @@ class Toolbox:
                     "options, and new_category is for a name that is not there."
                 )
             options.append(CREATE.format(" ".join(a.new_category.split())))
+        if a.pending and a.entry is None and self.run.answering and not self.run.told_to_pass:
+            self.run.told_to_pass = True
+            raise StoreError(
+                "Nothing was asked yet. What their answer told of the pending entry is kept only if it "
+                "is passed in `entry`: call again with it. If it told nothing, call again as it was."
+            )
         entry, pending = await self._held_up(a)
         if not options and not self.run.told_to_offer and await self._only_what_for(entry, pending):
             self.run.told_to_offer = True

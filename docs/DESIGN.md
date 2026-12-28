@@ -1351,7 +1351,7 @@ except the names of the people, which the tools list. In the runs of the example
 **What the program does about replies,** because no wording held every time. `agent.py` sends back, once, a reply that
 says something was done when nothing was, that there is something to confirm below when no button was asked for, or that is the model thinking aloud in English. And when
 entries were recorded for someone who had called nobody, `engine._only_a_remark` takes out of the reply what their
-lines already say. Two more are about questions: one about what a payment was for is refused, once, without answers to tap, and
+lines already say. Three more are about questions: one about what a payment was for is refused, once, without answers to tap; one that goes on asking about a pending entry is refused, once, without what the answer told of it; and
 an amount in another currency is not shown in reais.
 
 **And one about orders in files.** A receipt sent without a word, with an order written in it, was still obeyed now and
@@ -1376,7 +1376,7 @@ nobody answers.
 **A run that only asks ends at the question.** `run_agent` stops as soon as the run has a
 question queued and nothing else to show for itself: no entry recorded or changed, nothing
 found by `find_transactions` or `query_ledger` that it might be about to report, no file
-to send, and no other call of the same turn refused (it has to be made again, or an entry of the message is lost). The question is delivered alone, as the whole message. The model is not called
+to send, and no `record_transaction` of the same turn refused (it has to be made again, or an entry of the message is lost). The question is delivered alone, as the whole message. The model is not called
 again for a reply to go with it, because of what it did with that call in the live checks:
 it said the question a second time as a sentence of its own ("Preciso saber com qual empresa
 foi a conta de luz." followed by the question), wrote a remark about the question ("A
