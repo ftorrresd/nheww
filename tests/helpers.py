@@ -187,6 +187,13 @@ THREAD_NOTICE = re.compile(r"^⚠️ Não recebi resposta até ")
 TEST_TZ = ZoneInfo("America/Sao_Paulo")  # the household's clock in the tests (conftest.py)
 
 
+def rows_with(db, *words: str) -> list[str]:
+    """The rows of the whole database with one of these words. The keys of devices and the names of
+    files are left out: they are random, and now and then have the digits of an amount in them."""
+    rows = (re.sub(r"[0-9a-f]{32,}", "", row) for row in db.conn.iterdump())
+    return [row for row in rows if any(word in row for word in words)]
+
+
 def card(party: str, amount: str, category: str, method: str, number: int | None = None, *, label: str = "Pago a", date: str | None = None) -> str:
     """The card of an entry (text.entry_card). `method` and `party` as shown; "" for one
     that is still to be given (or, for the method of a recorded entry, not given). `date` as

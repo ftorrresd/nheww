@@ -16,7 +16,7 @@ from nheww import documents, exclusion
 from nheww.conversa import StoredConversa
 from nheww.models import Attachment, Inbound
 from nheww.scheduler import Scheduler
-from tests.helpers import FakeFiles, FakeLLM, excluded, say, use
+from tests.helpers import FakeFiles, FakeLLM, excluded, rows_with, say, use
 from tests.phones import PASSWORD, Casa, write
 
 
@@ -315,15 +315,13 @@ async def test_a_lancamento_that_is_erased_leaves_nothing_of_itself_or_of_its_re
     await engine.idle()
     await store.add_message(kind="notice", text=documents.report(documents.Document(9, 1), [await store.get_transaction(1)]))
     secrets = ("Tinta especial", "Zebra Azul", "zebra", "Verniz", "87,13", "8713", "87.13")
-    dump = "\n".join(casa.db.conn.iterdump())
-    assert [word for word in secrets if word not in dump] == []
+    assert [word for word in secrets if not rows_with(casa.db, word)] == []
 
     casa.pass_time(minutes=1)
     await excluded(store, 1)
     at = await store.conversa_end()
     exclusion.erase_final(store, midnight("2027-02-01"))
-    dump = "\n".join(casa.db.conn.iterdump())
-    assert [line for line in dump.splitlines() if any(word in line for word in secrets)] == []
+    assert rows_with(casa.db, *secrets) == []
     # Devices are told of every item that is not as it was.
     told = [item["text"] for item in await store.conversa(at)]
     assert "O comprovante que estava aqui foi apagado com o lançamento." in told and any("#1</b> excluído e apagado" in (text or "") for text in told)

@@ -17,7 +17,7 @@ from nheww.engine import Engine
 from nheww.llm import OutOfCredits
 from nheww.models import Inbound
 from nheww.store import Store
-from tests.helpers import ANA, BRUNO, FakeFiles, FakeLLM, excluded, let_in, say, use
+from tests.helpers import ANA, BRUNO, FakeFiles, FakeLLM, excluded, let_in, rows_with, say, use
 from tests.phones import PASSWORD, Casa, write
 
 PIX = {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix"}
@@ -546,8 +546,8 @@ async def test_excluded_and_erased_it_leaves_nothing_of_when_it_was_pending(casa
     assert gone["text"] == exclusion.ERASED
     assert (gone["entry"], gone["pending"], gone["question"]) == (None, None, None)
     # What a person wrote stays, and so does the answer they gave.
-    dump = [row for row in casa.db.conn.iterdump() if "'button'" not in row]
-    assert [row for row in dump if any(word in row for word in ("Zebra", "Tinta", "87.13", "8713"))] == []
+    left = rows_with(casa.db, "Zebra", "Tinta", "87.13", "8713")
+    assert [row for row in left if "'button'" not in row] == []
     assert (await tap(ana, asked)).status_code == 422
 
 
