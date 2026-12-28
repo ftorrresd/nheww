@@ -45,6 +45,7 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
+from . import deletion
 from .agent import run_agent
 from .config import Settings
 from .conversa import Conversa
@@ -272,6 +273,11 @@ class Engine:
         # Called when a thread starts waiting or the queue is held, so the scheduler can
         # recompute when it has to look again.
         self.on_wait: Callable[[], None] = lambda: None
+        # Called when a message was deleted, so that the scheduler erases its files.
+        self.on_withdrawn: Callable[[], None] = lambda: None
+        # The messages being worked on, by place, and those of them that were deleted since.
+        self._at: dict[int, asyncio.Task] = {}
+        self._withdrawn: set[int] = set()
         # Called once when the credits run out, with the place in the conversa that says so.
         self.on_hold: Callable[[int | None], None] = lambda place: None
         self._held: bool | None = None  # None = not read from the database yet
@@ -294,6 +300,20 @@ class Engine:
         self._attending.add(task)
         task.add_done_callback(self._attending.discard)
         return place, True
+
+    def withdraw(self, place: int, person: int) -> None:
+        """Whoever wrote a message deletes it for everyone (deletion.py). nheww does not begin with
+        it any more, and stops where it is if it had begun."""
+        left = deletion.delete(self.store, place, person)
+        if left is not None:
+            if place in self._at:
+                self._withdrawn.add(place)
+                self._at[place].cancel()  # _work goes on from there
+            elif left["thread_id"] is not None:  # it had waited in the middle for credits
+                task = asyncio.create_task(self._abandon(left))
+                self._attending.add(task)
+                task.add_done_callback(self._attending.discard)
+        self.on_withdrawn()
 
     async def handle(self, ev: Inbound) -> None:
         """Take in one message or tap, and work that person's line. Never raises."""
@@ -470,10 +490,19 @@ class Engine:
             return True
         try:
             try:
-                await self._process(job)
+                # In a task of its own, which `withdraw` can end.
+                self._at[job["message_id"]] = asyncio.create_task(self._process(job))
+                await self._at[job["message_id"]]
             finally:
+                del self._at[job["message_id"]]
                 await self._working(job["user_id"], False)
         except _TryLater:
+            return True
+        except asyncio.CancelledError:
+            mine = cast(asyncio.Task, asyncio.current_task())
+            if job["message_id"] not in self._withdrawn or mine.cancelling():
+                raise  # nheww is stopping
+            await self._abandon(job)
             return True
         except _CutShort:
             await self._hold()
@@ -488,8 +517,33 @@ class Engine:
             log.exception("could not process queued event %s", job["id"])
             await self._fail(job, MSG_ERROR)
             return True
+        finally:
+            self._withdrawn.discard(job["message_id"])
         await self.store.finish_queued(job["id"])
         return True
+
+    async def _abandon(self, job: dict) -> None:
+        """A message was deleted while nheww worked on it. What was recorded by then stays, and is
+        shown; otherwise it is as if it had never been written. Never raises."""
+        if job["thread_id"] is None:
+            return
+        try:
+            async with self._alone_in(job["thread_id"]):
+                with self.store.db.transaction():
+                    recorded = await self.store.unshown_entries(job["thread_id"])
+                    for entry in recorded:
+                        await self.conversa.show_entry(
+                            entry["id"],
+                            "registrado",
+                            person=job["user_id"],
+                            thread_id=job["thread_id"],
+                            whole=entry.get("installment") is None,
+                        )
+                    if not recorded:
+                        await self.store.reopen_answered_in(job["message_id"])
+                    await self._settle(job["thread_id"])
+        except Exception:
+            log.exception("could not leave the work on a deleted message")
 
     async def _fail(self, job: dict, message: str) -> None:
         """An event that comes to nothing: people are told why, and shown what it had recorded."""
@@ -500,7 +554,11 @@ class Engine:
             if thread_id is not None:
                 for entry in await self.store.unshown_entries(thread_id):
                     await self.conversa.show_entry(
-                        entry["id"], "registrado", person=user_id, thread_id=thread_id
+                        entry["id"],
+                        "registrado",
+                        person=user_id,
+                        thread_id=thread_id,
+                        whole=entry.get("installment") is None,
                     )
                 await self._settle(thread_id)
 

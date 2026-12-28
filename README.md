@@ -59,6 +59,14 @@ it. With the keyboard, Shift+Tab from the text field reaches the arrow of the la
 up and down keys the others. The message you reply to is quoted above yours; tap a quote to go to
 the original.
 
+**React, copy, delete.** Hold a message, or click it with the right mouse button, or use the button with the
+arrow on it. Choose an emoji, or type any other in the "+"; the same one again takes it back. Tap the
+reactions under a message to see who reacted. nheww takes no notice of reactions. "Copiar" copies the whole
+text; to copy a part of it, hold the words again in the menu. "Apagar para todos" deletes what you wrote,
+with its pictures and documents, for everyone and for good. nheww does not read it again, and does
+nothing about it if it had not begun. A lançamento made from it stays, with its receipt: exclude it by itself.
+A message that waits with the small clock can be taken back with "Cancelar envio".
+
 **Pictures and documents.** The clip chooses pictures and PDFs from the device, several at once if you
 like; the camera takes a picture. What you chose is shown above the text field, where each one can be
 taken out, and what you write goes with it as one message (up to 10 files of 25 MB). A picture is
@@ -251,7 +259,7 @@ removed when it next connects. If some messages were not sent yet, logging out s
 
 Each device can tell you what the others did while the conversa is not on its screen: what they write,
 and the lançamentos they record, edit, exclude or restore. You are never told of what you did
-yourself. Everyone is told when the model's credits are running low and when they run out. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
+yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
 morning.
 
 - **Turn them on** with "Ativar", above the conversa, or later under your name, in "Notificações". Say
@@ -410,9 +418,9 @@ server or gets into the Drive cannot read them. The key is shown once, during `m
 replacing anything, and keeps what was there aside for 30 days. [docs/SERVER.md](docs/SERVER.md)
 sets all of this up, step by step, and says how to open a copy without nheww.
 
-An entry that was excluded and erased for good is still in the copies made before that, until the last
+A deleted message, or an entry that was excluded and erased for good, is still in the copies made before that, until the last
 of them goes: 30 days, or until you delete them for those on your computer. Its receipt leaves Google
-Drive at the same time. Restoring one of them brings the entry back as it was in that copy.
+Drive at the same time. Restoring one of them brings it back as it was in that copy.
 
 A copy from an earlier version of nheww is upgraded when it is restored. One from a newer version is
 refused. Dev mode makes no copies and never contacts Google.
@@ -547,6 +555,7 @@ src/nheww/
   restore.py     putting a copy back         backup_commands.py  the commands about copies
   health.py      what Docker asks to know whether nheww works
   exclusion.py   what a person excludes, and what is erased 30 days later
+  deletion.py    a message its writer deletes for everyone     reactions.py  reactions to messages
   credits.py     the warning before the model's credits run out
   scheduler.py   expiry, credit          migrations/  the database schema, step by step
                  retries, reminders
@@ -556,6 +565,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   worker/        the service worker: opens the app without internet, shows notifications
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
   src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
+  src/menu.tsx   what holding a message opens  src/gestures.ts  telling a hold, a slide and a scroll apart
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`

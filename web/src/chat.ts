@@ -1,7 +1,20 @@
 // The conversa as this device has it: what was said, what still has to be sent, and the
 // connection that keeps it up to date. It lives for as long as the person is logged in, whatever
 // page is open; the page (conversa.tsx) shows it and is told when it changed.
-import { around, conversa, discard, live, newer, older, Refused, tap, upload, write } from "./api";
+import {
+  around,
+  conversa,
+  discard,
+  erase,
+  live,
+  newer,
+  older,
+  react,
+  Refused,
+  tap,
+  upload,
+  write,
+} from "./api";
 import type { Item, News, Person, PersonDoing, PersonReach, Piece } from "./api-types";
 import { Doing } from "./doing";
 import type { Chosen, Kept, Tap, Waiting } from "./kept";
@@ -370,7 +383,10 @@ export class Chat {
       if ((this.known.get(item.id)?.changed ?? 0) < item.changed) this.known.set(item.id, item);
       const waited = this.mine(item) && this.waiting.some((message) => message.key === item.key);
       if (waited) this.kept.sent(item.key!);
+      if (item.deleted) this.own.delete(item.key!);
+      else if (this.mine(item) && this.kept.calledBack.includes(item.key!)) this.takeAway(item.id);
     }
+    this.arrived = this.arrived.filter((item) => !this.known.get(item.id)?.deleted);
     this.arrange();
     const sent = new Set(items.filter((item) => this.mine(item)).map((item) => item.key));
     for (const key of sent) this.progress.delete(key!);
@@ -510,7 +526,8 @@ export class Chat {
     if (this.connected || this.latest.some((item) => item.id === place)) void this.show(place);
   }
 
-  private complain(why: string) {
+  /** Say for a moment that something did not work. */
+  complain(why: string) {
     this.lost = why;
     this.changed();
     setTimeout(() => {
@@ -691,17 +708,21 @@ export class Chat {
       while (!this.stopped && this.waiting.length) {
         const message = this.waiting[0]!;
         const { key, text, reply_to = null } = message;
+        const calledBack = () => this.kept.calledBack.includes(key);
         let going: Chosen | undefined;
         try {
-          for (going of message.files ?? []) await this.sendFile(message, going);
+          for (going of message.files ?? []) {
+            if (!calledBack()) await this.sendFile(message, going);
+          }
           going = undefined;
+          if (calledBack()) continue;
           const files = (message.files ?? []).map(({ sent, name, original }) => ({
             file: sent!,
             name: name?.slice(0, 300) ?? null,
             original: original || null,
           }));
           const item = await write({ key, text, reply_to, files });
-          if (message.files && !item.audio) this.keepOwn(key, message.files);
+          if (message.files && !item.audio && !calledBack()) this.keepOwn(key, message.files);
           this.merge({ items: [item], quoted: [] });
           this.keep();
           this.sending.worked();
@@ -710,6 +731,7 @@ export class Chat {
           if (!(problem instanceof Refused)) throw problem;
           this.progress.delete(key);
           this.changed();
+          if (calledBack()) continue;
           if (problem.status === GONE) {
             // They waited here for more than a day after they were sent: once more, all of them.
             for (const file of message.files ?? []) delete file.sent;
@@ -749,7 +771,60 @@ export class Chat {
     tell(0);
     file.sent = (await upload(file.blob, tell)).file;
     tell(file.blob.size);
-    this.kept.wait(message);
+    if (this.waiting.includes(message)) this.kept.wait(message);
+  }
+
+  /** Do not send it: it goes back to where it was written. */
+  callBack(key: string) {
+    const message = this.waiting.find((one) => one.key === key);
+    if (!message) return this.complain("Esta mensagem já foi enviada.");
+    this.kept.callBack(key);
+    this.progress.delete(key);
+    this.giveBack(message);
+    this.changed();
+    this.sending.cut();
+  }
+
+  // --- reacting and deleting -----------------------------------------------------------------
+
+  /** The person's reaction to an item, seen at once; null takes it back. */
+  async react(place: number, emoji: string | null) {
+    const before = this.known.get(place);
+    if (!before) return;
+    const { person } = this;
+    const mine = before.reactions.findIndex((one) => one.person.id === person.id);
+    const reactions = [...before.reactions];
+    if (mine < 0) reactions.push({ person, emoji: emoji! });
+    else reactions.splice(mine, 1, ...(emoji ? [{ person, emoji }] : []));
+    const shown = { ...before, reactions };
+    this.known.set(place, shown);
+    this.arrange();
+    this.changed();
+    try {
+      this.merge({ items: [await react({ place, emoji })], quoted: [] });
+      this.keep();
+    } catch (problem) {
+      if (!(problem instanceof Refused)) throw problem;
+      // Unless news of it came meanwhile, it is as it was.
+      if (this.known.get(place) === shown) this.known.set(place, before);
+      this.arrange();
+      this.complain(problem.message);
+    }
+    this.changed();
+  }
+
+  /** Delete what this person wrote, for everyone. Throws when it could not be done. */
+  async erase(place: number) {
+    this.merge({ items: [await erase({ place })], quoted: [] });
+    this.keep();
+    this.changed();
+  }
+
+  /** One whose sending was cancelled had arrived. Tried again whenever it is seen. */
+  private takeAway(place: number) {
+    void this.erase(place).catch((problem) => {
+      if (!(problem instanceof Refused)) throw problem;
+    });
   }
 
   // --- answering with a tap ------------------------------------------------------------------
@@ -797,13 +872,13 @@ export class Chat {
   }
 
   /** `refused`: the file that is why. The others are ready to be sent without it. */
-  private giveBack({ key, text, reply_to, files }: Waiting, error: string, refused?: Chosen) {
+  private giveBack({ key, text, reply_to, files }: Waiting, error?: string, refused?: Chosen) {
     const back = (files ?? []).filter((file) => file !== refused && file.kind !== "voice");
     this.setChosen([...back, ...this.chosen]);
     this.kept.sent(key);
     this.waiting = this.waiting.filter((message) => message.key !== key);
     this.kept.draft = [text, this.kept.draft].filter(Boolean).join("\n");
-    this.returned = { error };
+    this.returned = { error: error ?? "" };
     this.answer(this.reply ?? reply_to ?? null);
   }
 }
