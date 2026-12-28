@@ -96,7 +96,9 @@ any figure to see the entries behind it, which add up to it, and tap one of thos
 exclude it. Transfers, such as paying the card
 bill or saving, are neither spending nor income. An estorno, money that a shop gave back, lowers what was
 spent in its category in the month it came back, and is no income; when more came back than was spent, the
-Painel says so in words ("voltou 120,00"). An entry that still
+Painel says so in words ("voltou 120,00"). "Buscar lançamentos" opens the full list: look for words of the
+description, the shop or the notes ("acai" finds "Açaí"), choose a period, category, person, payment
+method or kind, or several of them, and see what it all adds up to. An entry that still
 waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone. It
 changes by itself when an entry does, on every device, and nheww's answers give the same figures.
 On a computer the conversa and the Painel are side by side; on a phone "back" returns to the conversa
@@ -111,6 +113,9 @@ where you left it. Without internet it shows the last figures seen and when they
 | "geladeira 3.000 em 10x no cartão", "10x de 300", "faltam 4 de 10" | Records one lançamento a month, each in its month, and shows the purchase as one line. Months to come are outlined in the Painel: committed, not spent |
 | "a loja devolveu 200 do casaco", or an estorno on a statement | Records an estorno, in the category of the purchase when it finds it, and asks when it cannot tell. Money that somebody else pays back (a friend, your employer) is income |
 | "devolvi a geladeira que foi em 10x" | Asks what the shop did: a credit is one estorno and the parcelas go on; parcelas that were cancelled leave the purchase |
+| Tap "Adicionar lançamento" in the Painel and fill in the form | Records it, also when the model is out of reach. Its line appears in the conversa with who added it. It warns when the entry looks like one already recorded, and you decide |
+| "aluguel 2.400 todo dia 5", "o aluguel vai pra 2.600 em março", "a internet acaba em maio" | Shows a button that creates, changes or ends the fixo, for one of you to press. What is missing it asks |
+| "não teve faxina este mês" | Takes it that there is nothing to pay this month. The fixo goes on |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | Say any of this in a voice note | The same as in writing |
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
@@ -178,6 +183,21 @@ it was told. If both answer, the first counts and nheww tells the other. "Deixa 
 
 The other details are asked after recording (the payment method, usually), so those
 entries exist even if you never answer.
+
+**Fixos.** What you pay or receive every month (rent, electricity, a salary) is a fixo. Tell nheww, or use "Editar fixos" in
+the Painel. On its day it appears in the conversa:
+
+```
+        ○ Aluguel  Previsto para hoje                      2.400,00
+          ( Já paguei ) ( Não teve este mês )
+```
+
+It is in no figure until one of you taps "Já paguei" ("Já caiu" for an income); then the line becomes the lançamento, once, even if
+both tap. An amount that changes every month is shown as last time's ("cerca de") and the real one is asked for. If you tell
+nheww of the payment instead, or send the receipt, it knows that it was that one and says so, and asks when it is not sure. What
+nobody confirms stays there as late, and nheww does not insist. The Painel shows the fixos of each month, those to come
+included. An expense is notified the day before, at 10:00. A change, or the end of a fixo, counts from the month
+you choose, and leaves the months before and every lançamento as they are.
 
 **Subjects.** An expense and what follows from it, or a question and its answer, is a subject. Once
 nheww has recorded the entry or answered the request, the subject is over; the next message starts a
@@ -269,7 +289,7 @@ removed when it next connects. If some messages were not sent yet, logging out s
 
 Each device can tell you what the others did while the conversa is not on its screen: what they write,
 and the lançamentos they record, edit, exclude or restore. You are never told of what you did
-yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
+yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
 morning.
 
 - **Turn them on** with "Ativar", above the conversa, or later under your name, in "Notificações". Say
@@ -564,6 +584,8 @@ src/nheww/
   nightly.py     the copy of every night     drive.py     Google Drive, and its approval
   restore.py     putting a copy back         backup_commands.py  the commands about copies
   health.py      what Docker asks to know whether nheww works
+  previstos.py   what the fixos make each month expect   confirming.py  what becomes of it
+  fixos.py       what a person does to a fixo
   exclusion.py   what a person excludes, and what is erased 30 days later
   deletion.py    a message its writer deletes for everyone     reactions.py  reactions to messages
   credits.py     the warning before the model's credits run out
@@ -577,6 +599,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
   src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/menu.tsx   what holding a message opens  src/gestures.ts  telling a hold, a slide and a scroll apart
+  src/edit.tsx   the form of a lançamento      src/search.tsx  the full list: words and filters
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`

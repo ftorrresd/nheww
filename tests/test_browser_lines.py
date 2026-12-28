@@ -234,6 +234,8 @@ async def test_the_lines_of_the_painel_open_the_same_way(casa, bruno, new_page):
     item = page.locator(".entries .entry")
     await item.hover()
     await expect(arrow(item)).to_have_css("opacity", "1")
+    row, small = await item.bounding_box(), await arrow(item).bounding_box()
+    assert small["x"] + small["width"] <= row["x"] + row["width"] <= 1280  # what is outside the row is not drawn
     if SHOTS:
         await page.screenshot(path=f"{SHOTS}/painel.png")
     await page.mouse.click(*await middle(arrow(item)))

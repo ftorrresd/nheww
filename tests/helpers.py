@@ -297,6 +297,10 @@ class RecordingConversa(StoredConversa):
         text = (await self.store.conversa_item(item_id))["text"]
         return await self._record(item_id, kind="merge", text=text, **where)
 
+    async def offer_fixo(self, offer, **where) -> int:
+        item_id = await super().offer_fixo(offer, **where)
+        return await self._record(item_id, kind="fixo", text=offer.said, **where)
+
     async def working(self, person, on) -> None:
         await super().working(person, on)
         self.worked.append((person, on, len(self.items)))

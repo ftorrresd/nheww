@@ -154,6 +154,18 @@ class MergeOffered:
 
 
 @dataclass(frozen=True)
+class FixoOffered:
+    what: str
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Settled:
+    name: str
+    status: str
+
+
+@dataclass(frozen=True)
 class Nothing:
     pass
 
@@ -164,8 +176,24 @@ class Either:
 
 
 Expected = (
-    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | Nothing | Either
+    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Settled | Nothing | Either
 )
+
+
+# ---- fixos the casa has --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Fixo:
+    """Since the month of the example."""
+
+    name: str
+    amount: Any
+    counterparty: str
+    category: str | None
+    day: int
+    kind: str = "expense"
+    varies: bool = False
 
 
 def recorded(*entries: Entry) -> Recorded:
@@ -227,6 +255,22 @@ def created(name: Any = None) -> Created:
 def merge_offered(category: str, into: str) -> MergeOffered:
     """The button that merges one category into another was shown."""
     return MergeOffered(category, into)
+
+
+def fixo_offered(what: str, **fields: Any) -> FixoOffered:
+    """The button that creates, changes or ends ("create", "change", "end") a fixo was shown. Of a new one
+    or a change: its `name`, `kind`, `amount`, `counterparty`, `category`, `day`, `varies`. `month`: from which on."""
+    return FixoOffered(what, fields)
+
+
+def confirmed(name: str) -> Settled:
+    """An entry was taken for what this fixo gave this month."""
+    return Settled(name, "confirmed")
+
+
+def dismissed(name: str) -> Settled:
+    """There was none of this fixo this month."""
+    return Settled(name, "dismissed")
 
 
 def nothing() -> Nothing:
@@ -310,13 +354,14 @@ class Example:
     conversa: tuple[Message, ...]
     ledger: Sequence[Entry] = field(default=())  # numbered from 1, in this order
     memory: Sequence[str] = field(default=())
+    fixos: Sequence[Fixo] = field(default=())
     before: str | None = None  # an old message of Ana's, which nheww did not answer
     now: str = NOW
     # Why it is known not to hold yet, with the ticket that will see to it.
     known: str | None = None
 
     def __init__(self, name: str, about: str, *conversa: Message, **more: Any) -> None:
-        unknown = more.keys() - {"ledger", "memory", "before", "now", "known"}
+        unknown = more.keys() - {"ledger", "memory", "fixos", "before", "now", "known"}
         if unknown:
             raise TypeError(f"{name}: an example has no {', '.join(sorted(unknown))}")
         for key, value in {"name": name, "about": about, "conversa": conversa, **more}.items():

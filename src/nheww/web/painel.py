@@ -5,18 +5,33 @@ feed (conversa.py) says that the ledger changed, or that it is another day."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date
+from dataclasses import asdict
+from datetime import date, timedelta
+from typing import Any
 
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from ..money import Money, Month, NoSuchFigure, Part, Period
+from .. import previstos
+from ..money import Money, Month, NoSuchFigure, Part, Period, Wanted
 from ..store import Store
 from ..text import fmt_cents
-from .entries import entry_shown
-from .wire import Behind, MonthShown, Painel, PeriodShown, Share, answer
+from .entries import entry_shown, previsto_shown
+from .wire import (
+    Behind,
+    Entry,
+    MonthShown,
+    Painel,
+    PeriodShown,
+    Previsto,
+    Search,
+    Share,
+    Totals,
+    answer,
+    read,
+)
 
 LONGEST_LIST = 10_000  # lançamentos
 
@@ -41,6 +56,13 @@ def routes(store: Store) -> list[Route]:
             year=Period.year(day).text,
         )
 
+    def expected(period: Period) -> list[Previsto] | None:
+        if period.kind != "month":
+            return None
+        today = db.today()
+        late = previstos.waiting(db, period.first - timedelta(days=1)) if period.state(today) == "running" else []  # fmt: skip
+        return [previsto_shown(one, today) for one in (*late, *previstos.of_month(db, period.text))]
+
     async def painel(request: Request) -> Response:
         period = _period(request) or Period.month(db.today())
         figures, months = money.figures(period), _months(money.all_months(), db.today())
@@ -59,6 +81,7 @@ def routes(store: Store) -> list[Route]:
                 categories=_shares(figures.categories),
                 people=_shares(figures.people),
                 methods=_shares(figures.methods),
+                previstos=expected(period),
             )
         )
 
@@ -72,7 +95,6 @@ def routes(store: Store) -> list[Route]:
         except NoSuchFigure as exc:
             raise HTTPException(404, "Isso não está mais no painel.") from exc
         by, part, _ = of.partition(":")
-        marks = await store.marks([entry["id"] for entry in found.entries])
         return answer(
             Behind(
                 ledger=db.ledger,
@@ -81,19 +103,65 @@ def routes(store: Store) -> list[Route]:
                 of=of,
                 name=_name(by, found.name) if part else None,
                 amount=fmt_cents(found.amount),
+                totals=None,
+                pending=[],
                 count=found.count,
-                entries=[
-                    entry_shown(entry, marks[entry["id"]], await store.receipt(entry), None)
-                    for entry in found.entries
-                ],
+                entries=await lines(found.entries),
             )
         )
 
-    return [Route("/api/painel", painel), Route("/api/painel/entries", behind)]
+    async def lines(entries: Sequence[dict[str, Any]]) -> list[Entry]:
+        marks = await store.marks([entry["id"] for entry in entries])
+        return [
+            entry_shown(entry, marks[entry["id"]], await store.receipt(entry), None)
+            for entry in entries
+        ]
+
+    async def search(request: Request) -> Response:
+        sent = await read(request, Search)
+        when = "coming" if sent.period == "coming" else _parsed(sent.period or None)
+        wanted = Wanted(when, sent.words, sent.kind, sent.category, sent.person, sent.method)
+        try:
+            found = money.search(wanted, sent.size)
+        except NoSuchFigure as exc:
+            what = "Esta categoria" if str(exc).startswith("category") else "Esta pessoa"
+            raise HTTPException(404, f"{what} não existe mais. Escolha outra.") from exc
+        return answer(
+            Behind(
+                ledger=db.ledger,
+                today=str(db.today()),
+                period=shown(when) if isinstance(when, Period) else None,
+                of="all",
+                name=None,
+                amount=None,
+                totals=Totals(
+                    **{
+                        name: None if cents is None else fmt_cents(cents)
+                        for name, cents in asdict(found.totals).items()
+                    }
+                ),
+                pending=[
+                    one["message_id"]
+                    for one in await store.pending_entries()
+                    if money.may_be(one, wanted)
+                ],
+                count=found.count,
+                entries=await lines(found.entries),
+            )
+        )
+
+    return [
+        Route("/api/painel", painel),
+        Route("/api/painel/entries", behind),
+        Route("/api/painel/search", search, methods=["POST"]),
+    ]
 
 
 def _period(request: Request) -> Period | None:
-    text = request.query_params.get("period")
+    return _parsed(request.query_params.get("period"))
+
+
+def _parsed(text: str | None) -> Period | None:
     if text is None:
         return None
     try:

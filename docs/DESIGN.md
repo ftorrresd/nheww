@@ -63,6 +63,8 @@ that must always hold are code, and the model is only told that they exist:
 | Only a person excludes an entry | `exclusion.py` does it, for a logged-in device; `web/entries.py` is what calls it, and nothing that runs the model imports it. The model's `offer_exclusion` puts a button in the conversa and no more |
 | Only whoever wrote a message deletes it | `deletion.py` does it, for the device that person is logged in with, through `Engine.withdraw`. No tool of the model reaches it |
 | Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
+| Only a person creates, changes or ends a fixo | `fixos.py` does it, for a logged-in device; `web/fixos.py` is what calls it, and nothing that runs the model imports it. The model's `offer_fixo` puts a button in the conversa and no more |
+| A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
 | No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
 | Nobody overwrites what they did not see | `web/entries.py`: a change names the revision it was made on, and an older one is refused with the entry as it is now |
@@ -583,8 +585,25 @@ forgotten), and `today`. A device asks again for what it is showing when either 
 has, one request at a time and at most once a second, so a long PDF being recorded does not become a
 request per line. What a device has is kept in `web/src/painel.ts`, which lives as long as the conversa.
 
+**The full list** (`web/src/search.tsx`, `Money.search`) is the list behind a figure, of everything that is
+confirmed, with words to look for and five filters that combine: period, category, person, method and kind.
+
+- **Words** are looked for in `transactions.search`: description, counterparty and notes, in small letters and
+  without accents. What was typed is made the same way, and each word has to be somewhere in it, as part of a
+  word too. It is compared with `instr`, as a parameter, so `%` and `_` are characters like any
+  other. No index: 20,000 entries take some 20 ms.
+- **The total is of all that was found**, however many are shown, and never one number: what went out, what
+  came in and transfers are apart, and so is what is after this month ("A vencer", "A receber").
+- **A purchase in parcelas is a row a month** here too, since each month is what counts: the ones up to this month
+  first, and the others under "Próximos meses", the nearest first. The total says how much of it is to come.
+- **Pending entries** are in no total. When one of them could be what is looked for (`Money.may_be`), the list says
+  that it is missing, with a link to its line.
+- **What is looked for is in the address**, `#/painel/tudo/lancamentos?texto=…&categoria=3`, so "back", a reload
+  and a link find it again. A browser never sends what is after the "#"; the program is asked with a POST, whose
+  body no log has. Changing a filter replaces the address, so "back" leaves the list.
+
 **Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
-`#/painel/2026-03/categorias` for the list of categories, which is the same in every period
+`#/painel/2026-03/categorias` for the list of categories, or `fixos` for the list of fixos, which are the same in every period
 (`web/src/place.ts`). Choosing another period replaces the address, so "back" leaves the Painel however
 many were seen; opening a list is a step, and "back" returns to the figure that opened it. From
 1000 pixels on, the Painel is beside the conversa; below that it covers it. The conversa stays as it
@@ -754,7 +773,9 @@ While the queue is held for lack of credits, messages do not wait. Several lanç
 are one notification, with the first three. A tapped answer is told only for the lançamento it completes.
 
 **nheww's own words do not notify**: not its answers, nor its questions, nor that the credits are back.
-They follow from what a person did, and the others were told of that. There are two exceptions. That
+They follow from what a person did, and the others were told of that. There are three exceptions. An expense that is
+expected (a previsto) is told once, at 10:00 of the day before, to everyone, unless it was confirmed or dismissed by then; if nheww was off that
+morning, on the day itself, and not later. Several of one day are one notification. An income is not told. That
 the credits are running low, or ran out, goes to everyone, whoever's message met it: somebody has to add more. The
 second takes the place of the first on the screen. The other is a pending
 entry: a question that still holds one up is reminded of once, at 10:00 on the next calendar
@@ -774,7 +795,7 @@ changed at once is told as it ended or not at all; and once for each person and 
 change later. **A deleted message** that was not told yet is not told. If a notification with its words
 may still be on a screen, a silent one, "Mensagem apagada", takes its place: a push cannot take one away.
 
-**Another kind of notification** (the credits; later cotas, previstos) has one way in:
+**Another kind of notification** (the credits, the previstos; later cotas) has one way in:
 `Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. It returns at once and never
 raises. If telling it again after a restart would be wrong, the caller marks that it was told, first.
 
@@ -1035,9 +1056,10 @@ does not hand control back to the event loop, so the callbacks never ran. It is 
 fault only repetition finds; `test_waiting_for_restarted_lines_that_have_already_finished_ends`
 pins it.
 
-### Correcting and excluding in the app
+### Adding, correcting and excluding in the app
 
-A person opens the line of an entry and corrects it, excludes it or brings it back
+A person adds an entry with a form, or opens the line of one and corrects it, excludes it or brings it
+back. None of it needs the model, and all of it works without one
 (`web/entries.py`, `web/src/entry.tsx`, `web/src/edit.tsx`).
 
 **One place for the rules.** The form and the model's `update_transaction` end in
@@ -1046,6 +1068,31 @@ the same transaction, and neither can be left empty (an income or a transfer may
 category). The form is stricter about amounts, because it
 reads what a person typed: "1.234,56", "1234,5" and "45.90", and nothing it would have to guess. A
 new category is made with the correction that uses it, so one that is refused leaves none behind.
+
+**Adding** is the same form, empty (`AddEntry`, `POST /api/entries`). It ends in `Store.insert_transaction`,
+with the parcelas of `parcelas.plan`, as `record_transaction` does. What is missing is refused in words
+beside its field. It never becomes a pending entry: the person is there to fill it in.
+
+- **A probable duplicate** is what `Store.find_duplicates` says, for the model and for the form. The answer (409)
+  is the entries that look like it, and the person says "É outro, registrar também". That is sent as the numbers
+  they were shown, not as a yes, so one that somebody else added meanwhile is asked about too. Looking and
+  recording are under the lock that the model's tool takes (`Store.recording`), so of two people who add the
+  same at once one is warned.
+- **Once.** The form has a key from the moment it opens, kept with its line in the conversa
+  (`messages.device_key`, unique for each person). Sent again, after a double tap or a lost answer, it gets what was
+  recorded. If the person had changed something in between, the form to correct that entry opens with
+  what they typed, for them to save.
+- **A previsto** is compared as when somebody tells of a payment (`confirming.match`, see "Fixos and previstos"). The one it
+  surely is, it settles. When it may be one, the answer (409) has them, and the person says "É esse" or "É
+  outro"; what they said goes along by fixo and month, like the duplicates. If somebody confirmed that one in between, its
+  lançamento is shown as a probable duplicate. The previsto's line becomes the entry's, where it is, with
+  who added it and the key of the form, so there is one line and all that follows is said of it. The app also says "Era o previsto
+  do dia 05/12: Aluguel." The full list does not mention previstos: they are in no total, and the Painel has them.
+- **Its line** in the conversa has "Ana adicionou" over it (`Item.by`), and notifies the others like any
+  entry. It is no news to whoever added it. The line is what tells the model: `Store.talk` gives it as something that person
+  said when they added it, already handled, with the entry as it is now, so "foi 54, não 45" from anyone is understood.
+- **The time** of an entry is the one it was added at, on the day chosen. Notes, and the kind of one that exists,
+  are changed through nheww: the form has neither.
 
 **The history.** `entry_changes` has a row for each thing done to an entry: recorded, corrected,
 excluded, restored; by whom, when, whether nheww did it for them, and for a correction what each
@@ -1083,7 +1130,7 @@ that will not go is tried again in an hour. What people and
 nheww wrote in the conversa stays as written. Copies made before still have the entry and its receipt, for
 as long as they are kept: 30 days, and on the owner's computer until they are deleted (section 5).
 
-**Without a connection** the app says that editing and excluding need one, and what was typed stays
+**Without a connection** the app says that adding, editing and excluding need one, and what was typed stays
 in the form. They do not wait to be sent as messages do: they rest on what the entry is now, and an
 exclusion that went through hours later would take away something the person no longer sees.
 
@@ -1165,6 +1212,43 @@ take off. What forgets a kind of its own leaves it out, and that shows.
   what a screen reader is told: `text.amount_shown`, `amountOf`). "Dinheiro de volta" would also
   be what a friend pays back.
 
+### Fixos and previstos
+
+A fixo is what the casa pays or receives every month: a name, a counterparty, a category, a day, and an amount
+that is exact or an estimate. Each month it gives one previsto (#26).
+
+**Nothing is stored for a month before something happens in it.** `previstos.py` works out what any month expects from
+the fixos; a row of `previstos` appears when one is shown, notified, confirmed or dismissed. `of_month` is
+what a month to come expects, for whoever shows the months ahead (#28). A previsto is not in `transactions` nor in `ledger`,
+so no figure can count it: `coming` is what is recorded for later months, and this is not.
+
+**Its state is derived.** One is confirmed while its lançamento counts. So excluding that lançamento makes it wait again, in
+the Painel (its line in the conversa is the lançamento's, where the exclusion is undone), and bringing it back settles it,
+with nothing to keep in step. If somebody confirmed it anew meanwhile, the old lançamento comes back as an ordinary one.
+
+- **On its day** the scheduler puts a line in the conversa, once. After days off it puts there all that fell due
+  meanwhile, each with its own day. The line stays, and says that it is late from the next day on; nobody is asked again.
+  An income is not "late": it did not arrive yet.
+- **The day** is the one that was said, and the last of a month that does not have it, as with parcelas.
+- **Confirming** records a lançamento on the expected day, or today when that is still to come, up to next month's. Its line
+  becomes the lançamento's. The request carries the amount the person saw; with another one nothing is done (409).
+  Of one that varies the real amount is asked for; what is shown is what the last one came to.
+- **What people tell** is compared before it is recorded (`confirming.match`). The same counterparty, expected once around that day
+  (10 days), with that amount, or up to double or half of an estimate: it is the previsto, and nheww says so. Another amount, a
+  day further away, two that fit, or only the same name in the description: nothing is recorded, and nheww asks. The model
+  can settle a doubt only after a question was answered in that thread. In a long PDF the line is set aside for the person.
+  A payment told after somebody confirmed the previsto is compared with its lançamento, as a probable duplicate.
+- **A change counts from a month on** (`fixo_terms` has one row for each), and replaces what was to count from later ones. A previsto
+  that waits in one of those months follows it, in the conversa too, even if it was late; those of the months before stay as they
+  were. Ending one is the same: from a month on it gives nothing. Nothing removes a fixo otherwise, because the
+  lançamentos and what is late of the months before would lose what they came from. No lançamento is touched.
+- **A new one** begins this month if its day is still to come, and otherwise the next. If this month's was
+  recorded already, that lançamento is taken for it, so nobody is asked to pay twice.
+- **Merging two categories** moves the fixos too, and they are in the number the person confirms. **Deleting a message** takes
+  the button away that it had led to; a fixo that a person created and a previsto that was confirmed stay.
+- **Three hollow coins.** A pending lançamento says "Ainda não registrado", a parcela to come "a vencer", and a previsto
+  "Previsto para", "Atrasado" or "Ainda não caiu". The coin is the same because all three are money that is not in the figures.
+
 ### How an entry is shown
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
@@ -1225,6 +1309,8 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 |---|---|
 | `record_transaction` | Adds an expense, income, transfer or refund. Kind, amount, description and counterparty are required, and for an expense or a refund the category, which is one of the list. Refuses a probable duplicate until told otherwise. Divides a purchase in parcelas. |
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it; of a parcela it has to say whether the whole purchase is meant); bringing an excluded entry back. |
+| `offer_fixo` | Shows the button that creates, changes or ends a fixo, for a person to press. Refuses one that lacks something, and says what to ask. Changes nothing. |
+| `dismiss_previsto` | Says that a fixo gave nothing this month. It can be undone in the app. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
 | `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. |
@@ -1396,6 +1482,9 @@ that repeated a known counterparty did not.
 | `categories` | The household's list: name, accent-free slug (unique), what belongs in it. |
 | `former_categories` | What a category was called before a rename or a merge, and which one that is now. |
 | `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
+| `fixos`, `fixo_terms` | What is paid or received every month: its first and last month, and what it is (name, counterparty, category, day, amount) from each month on that it changed. |
+| `previstos` | What became of a fixo in one month: its lançamento, or that there was none, its line in the conversa, and whether it was shown and notified. No row: nothing happened yet. |
+| `fixo_offers` | The buttons in the conversa that create, change or end a fixo. A row is there for as long as its button. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
@@ -2113,6 +2202,11 @@ Verified here, with the automated tests and manual runs:
   the ledger wherever it is shown; a correction, a renamed category or an answered question
   moving the items that show it to the end of the changes and not of the conversa; a message
   sent twice taken once.
+- **The full list and adding:** over HTTP: words with and without accents, `%` and `_`, every filter alone and
+  together, the totals with parcelas, transfers and estornos, 20,000 entries; every field refused in words,
+  duplicates, two people at once, the same form three times at once and after a restart, with no
+  model and with one that fails. In a browser: the address, "back" and a reload, no request with the words in its
+  address, a lost connection and a lost answer.
 - **Correcting and excluding:** over HTTP with two people: every field, what is refused, a new
   category, the second of two told what the first changed; excluding and restoring, only from a
   logged-in device; the last of the 30 days on the household's clock; a database dump with nothing
@@ -2446,6 +2540,9 @@ Not verified:
   give its dates, shops and amounts far apart, and then the model has to match them.
 - One line of a long PDF makes one entry. A second purchase printed on the same line is refused.
 - While a long PDF is worked through, the same person's next messages wait.
+- A fixo is monthly. What is paid every week, every two months or once a year is not one.
+- A previsto whose message names neither the counterparty nor the name of the fixo, and has another amount, is not
+  recognised: it is recorded, and the previsto goes on waiting until somebody says "Não teve este mês".
 - An estorno does not follow its purchase: when that one gets another category, the estorno has to be
   corrected too. Estornos told before there were any (#35) are income until somebody says what they were.
 - One currency per household. Told an amount in another, nheww asks for it in reais and keeps the

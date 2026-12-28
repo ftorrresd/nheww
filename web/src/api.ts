@@ -1,24 +1,34 @@
 // Everything the web app asks of the program. The shapes come from it (api-types.ts).
 import type {
+  Added,
+  Alike,
   Around,
   Behind,
   Came,
   Categories,
   CategoryGiven,
   Choices,
+  Confirmed,
   Delete,
   Devices,
   Discard,
+  Dismissed,
   Doing,
+  Ending,
   EntryCorrection,
   EntryDetail,
+  FixoGiven,
+  Fixos,
   Item,
   LogIn,
   Merging,
+  NewEntry,
+  NewFixo,
   NewMessage,
   NewPassword,
   Newer,
   News,
+  OfferTaken,
   OnScreen,
   Opening,
   Outdated,
@@ -30,8 +40,9 @@ import type {
   PushKey,
   Reach,
   React,
-  Tap,
+  Search,
   Seen,
+  Tap,
   Unfit,
   Uploaded,
 } from "./api-types";
@@ -41,7 +52,7 @@ export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly answer?: Partial<Outdated & Unfit>, // what else the program said
+    readonly answer?: Partial<Outdated & Unfit & Alike>, // what else the program said
   ) {
     super(message);
   }
@@ -77,7 +88,7 @@ async function ask(
 
 function refused(status: number, answer: string): Refused {
   if (status === 401) dispatchEvent(new Event(LOGGED_OUT));
-  let said: Problem & Partial<Outdated & Unfit> = {
+  let said: Problem & Partial<Outdated & Unfit & Alike> = {
     error: "O nheww teve um problema. Tente de novo em alguns instantes.",
   };
   try {
@@ -179,11 +190,17 @@ export const behind = (period: string, of: string, size: number) =>
     ask("GET", `/api/painel/entries?period=${period}&of=${of}&size=${size}`, undefined, soon()),
   );
 
+/** The full list, or what of it is wanted. */
+export const search = (wanted: Search) =>
+  read<Behind>(ask("POST", "/api/painel/search", wanted, soon()));
+
 export const choices = () => read<Choices>(ask("GET", "/api/choices", undefined, soon()));
 const ofAll = (whole?: boolean) => (whole ? "?whole=1" : "");
 /** `whole`: the purchase it is a parcela of, with all of them. */
 export const entryDetail = (number: number, whole?: boolean) =>
   read<EntryDetail>(ask("GET", `/api/entries/${number}${ofAll(whole)}`, undefined, soon()));
+export const addEntry = (sent: NewEntry) =>
+  read<Added>(ask("POST", "/api/entries", sent, soon()));
 export const correct = (number: number, sent: EntryCorrection) =>
   read<EntryDetail>(ask("PATCH", `/api/entries/${number}`, sent, soon()));
 export const exclude = (number: number, sent: Seen) =>
@@ -203,12 +220,35 @@ export const mergeCategory = (id: number, sent: Merging) =>
 export const removeCategory = (id: number) =>
   read<Categories>(ask("DELETE", `/api/categories/${id}`, undefined, soon()));
 
+/** What the casa pays or receives every month. Whatever is done to one is answered with the list. */
+export const fixos = () => read<Fixos>(ask("GET", "/api/fixos", undefined, soon()));
+export const addFixo = (sent: NewFixo) => read<Fixos>(ask("POST", "/api/fixos", sent, soon()));
+export const changeFixo = (id: number, sent: FixoGiven) =>
+  read<Fixos>(ask("PATCH", `/api/fixos/${id}`, sent, soon()));
+export const endFixo = (id: number, month: string) =>
+  read<Fixos>(ask("POST", `/api/fixos/${id}/end`, { month } satisfies Ending, soon()));
+/** The button that nheww put in the conversa, or the one that leaves things as they are. */
+export const takeOffer = (sent: OfferTaken) => ask("POST", "/api/fixos/offer", sent, soon());
+export const confirmPrevisto = (sent: Confirmed) =>
+  ask("POST", "/api/previstos/confirm", sent, soon());
+export const dismissPrevisto = (sent: Dismissed) =>
+  ask("POST", "/api/previstos/dismiss", sent, soon());
+/** It was dismissed by mistake. */
+export const expectPrevisto = (sent: Dismissed) =>
+  ask("POST", "/api/previstos/expect", sent, soon());
+
 /** How the lançamento is, when somebody changed it meanwhile and so nothing was done to it. */
 export const now = (problem: unknown) =>
   problem instanceof Refused ? problem.answer?.now : undefined;
 /** The field of a form that cannot be as it is. */
 export const unfit = (problem: unknown) =>
   problem instanceof Refused ? problem.answer?.field : undefined;
+
+/** The lançamentos and the previstos that may be what the person is adding, which was not recorded. */
+export const alikeOf = (problem: unknown) => {
+  const { alike, previstos } = (problem instanceof Refused && problem.answer) || {};
+  return alike && previstos ? { alike, previstos } : undefined;
+};
 
 /** The live feed: what happens after a number of the conversa's sequence, until the connection
  * ends, however it ends. Throws only when it could not begin. */

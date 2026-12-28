@@ -1,5 +1,17 @@
 // Made by `make types` from src/nheww/web/wire.py. Do not edit.
 
+export interface Added {
+  detail: EntryDetail;
+  new: boolean;
+  expected: string | null;
+}
+
+export interface Alike {
+  error: string;
+  alike: Array<Entry>;
+  previstos: Array<Previsto>;
+}
+
 export interface Around {
   items: Array<Item>;
   quoted: Array<Item>;
@@ -15,10 +27,12 @@ export interface Audio {
 export interface Behind {
   ledger: number;
   today: string;
-  period: PeriodShown;
+  period: PeriodShown | null;
   of: string;
   name: string | null;
-  amount: string;
+  amount: string | null;
+  totals: Totals | null;
+  pending: Array<number>;
   count: number;
   entries: Array<Entry>;
 }
@@ -40,6 +54,7 @@ export interface Category {
   description: string;
   entries: number;
   others: number;
+  fixos: number;
 }
 
 export interface CategoryGiven {
@@ -58,6 +73,14 @@ export interface Choices {
   counterparties: Array<string>;
   methods: Array<MethodName>;
   people: Array<Person>;
+  today: string;
+}
+
+export interface Confirmed {
+  fixo: number;
+  month: string;
+  seen: string;
+  amount?: string | null;
 }
 
 export interface Delete {
@@ -85,8 +108,17 @@ export interface Discard {
   place: number;
 }
 
+export interface Dismissed {
+  fixo: number;
+  month: string;
+}
+
 export interface Doing {
   what: "writing" | "recording";
+}
+
+export interface Ending {
+  month: string;
 }
 
 export interface Entry {
@@ -147,6 +179,36 @@ export interface File {
   erased: boolean;
 }
 
+export interface Fixo {
+  id: number;
+  kind: "expense" | "income";
+  name: string;
+  counterparty: string;
+  category: string | null;
+  day: number;
+  amount: string;
+  varies: boolean;
+  first: string;
+  last: string | null;
+  changes: string | null;
+}
+
+export interface FixoGiven {
+  month: string;
+  name: string;
+  counterparty: string;
+  category: string;
+  day: number;
+  amount: string;
+  varies: boolean;
+}
+
+export interface Fixos {
+  ledger: number;
+  today: string;
+  fixos: Array<Fixo>;
+}
+
 export interface Fresh {
   ledger: number;
   today: string;
@@ -166,6 +228,7 @@ export interface Item {
   id: number;
   changed: number;
   author: Person | null;
+  by: Person | null;
   key: string | null;
   text: string;
   blocks: Array<Lines>;
@@ -173,6 +236,8 @@ export interface Item {
   pending: Pending | null;
   question: Question | null;
   merge: MergeOffer | null;
+  previsto: Previsto | null;
+  fixo: "create" | "change" | "end" | null;
   files: Array<File>;
   audio: Audio | null;
   quote: number | null;
@@ -213,6 +278,35 @@ export interface MonthShown {
   state: "over" | "running" | "coming";
 }
 
+export interface NewEntry {
+  key: string;
+  kind: "expense" | "income" | "transfer" | "refund";
+  amount: string;
+  date: string;
+  description: string;
+  counterparty: string;
+  category: string;
+  method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
+  person: number;
+  installments?: number | null;
+  left?: number | null;
+  each?: boolean;
+  seen?: Array<number>;
+  previsto?: WhichPrevisto | null;
+  not_previstos?: Array<WhichPrevisto>;
+}
+
+export interface NewFixo {
+  month: string;
+  name: string;
+  counterparty: string;
+  category: string;
+  day: number;
+  amount: string;
+  varies: boolean;
+  kind: "expense" | "income";
+}
+
 export interface NewMessage {
   key: string;
   text: string;
@@ -241,6 +335,11 @@ export interface News {
   reached: Array<PersonReach>;
   ledger: number;
   today: string;
+}
+
+export interface OfferTaken {
+  place: number;
+  accepted: boolean;
 }
 
 export interface OnScreen {
@@ -283,6 +382,7 @@ export interface Painel {
   categories: Array<Share>;
   people: Array<Share>;
   methods: Array<Share>;
+  previstos: Array<Previsto> | null;
 }
 
 export interface Parcela {
@@ -340,6 +440,21 @@ export interface Piece {
   quoted: Array<Item>;
 }
 
+export interface Previsto {
+  fixo: number;
+  month: string;
+  kind: "expense" | "income";
+  name: string;
+  counterparty: string;
+  category: string | null;
+  date: string;
+  amount: string;
+  estimate: boolean;
+  state: "waiting" | "confirmed" | "dismissed";
+  by: string | null;
+  soon: boolean;
+}
+
 export interface Problem {
   error: string;
 }
@@ -377,6 +492,16 @@ export interface Reaction {
   emoji: string;
 }
 
+export interface Search {
+  period?: string;
+  words?: string;
+  kind?: "expense" | "income" | "transfer" | "refund" | null;
+  category?: string | null;
+  person?: string | null;
+  method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown" | null;
+  size?: number;
+}
+
 export interface Seen {
   revision: number;
   whole?: boolean;
@@ -401,11 +526,25 @@ export interface Tap {
   option: number;
 }
 
+export interface Totals {
+  spent: string | null;
+  received: string | null;
+  moved: string | null;
+  to_pay: string | null;
+  to_receive: string | null;
+  to_move: string | null;
+}
+
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "date" | "day";
 }
 
 export interface Uploaded {
   file: string;
+}
+
+export interface WhichPrevisto {
+  fixo: number;
+  month: string;
 }

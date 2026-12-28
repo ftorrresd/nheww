@@ -1,4 +1,4 @@
-// The form to correct a lançamento, in a dialog over the page.
+// The form to correct a lançamento, in a dialog over the page. Empty, it adds one (AddEntry).
 //
 // It holds the lançamento as it is now (`base`) and, apart from it, only what the person typed. When
 // somebody else changes the lançamento meanwhile, the fields that were not touched follow, and the
@@ -6,9 +6,10 @@
 // anything is saved.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { choices, correct, entryDetail, now, restore, unfit } from "./api";
-import type { Choices, EntryCorrection, EntryDetail } from "./api-types";
-import { type Editable, roles, whyNot } from "./entry";
+import { addEntry, alikeOf, choices, correct, entryDetail, now, Refused, restore, unfit } from "./api";
+import type { Added, Choices, Entry, EntryCorrection, EntryDetail, NewEntry, Previsto } from "./api-types";
+import { dayInWords, type Editable, roles, whyNot } from "./entry";
+import { stateOf } from "./fixos";
 import { monthsBetween } from "./periods";
 
 type Name =
@@ -50,7 +51,7 @@ interface Props extends Editable {
   onClose: () => void;
 }
 
-export function EditEntry({ number, whole: asked, revision, onClose }: Props) {
+export function EditEntry({ number, whole: asked, typed, revision, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [base, setBase] = useState<EntryDetail>();
@@ -108,7 +109,7 @@ export function EditEntry({ number, whole: asked, revision, onClose }: Props) {
       </h2>
       {base && begun && offer ? (
         <Form
-          {...{ base, begun, offer, whole }}
+          {...{ base, begun, offer, whole, typed }}
           onLearn={learn}
           onChoose={asked ? undefined : choose}
           onDone={close}
@@ -138,7 +139,142 @@ export function EditEntry({ number, whole: asked, revision, onClose }: Props) {
   );
 }
 
+/** A lançamento that does not exist yet, for the form to begin with. */
+const blank = ({ today }: Choices, me: number): EntryDetail => ({
+  entry: {
+    number: 0,
+    kind: "expense",
+    amount: "",
+    counterparty: "",
+    category: null,
+    method: null,
+    date: today,
+    person: null,
+    excluded: false,
+    edited: false,
+    revision: 0,
+    done: null,
+    receipt: null,
+    parcelas: 0,
+    whole: false,
+    coming: false,
+  },
+  description: "",
+  notes: null,
+  method_code: "unknown",
+  installments: null,
+  person_id: me,
+  restorable_until: null,
+  history: [],
+  purchase: [],
+  divisible: true,
+  today,
+  together: 1,
+});
+
+/** What the form does with a lançamento that is being added. */
+interface Adding {
+  /** Made when the form opened: sent twice with the same one, it is recorded once. */
+  key: string;
+  onAdded: (what: Added) => void;
+  /** It had been recorded with what was typed before, which is not what is typed now. */
+  onAlready: (what: Editable) => void;
+}
+
+interface AddProps extends Omit<Adding, "key"> {
+  me: number; // the person
+  onClose: () => void;
+}
+
+export function AddEntry({ me, onAdded, onAlready, onClose }: AddProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [offer, setOffer] = useState<Choices>();
+  const [error, setError] = useState("");
+  const [key] = useState(() => crypto.randomUUID());
+
+  useLayoutEffect(() => {
+    dialog.current!.showModal();
+    heading.current!.focus();
+  }, []);
+  async function load() {
+    setError("");
+    try {
+      setOffer(await choices());
+    } catch (problem) {
+      setError(notAdded(problem));
+    }
+  }
+  useEffect(() => void load(), []);
+
+  const close = () => dialog.current!.close();
+  const empty = useRef<EntryDetail>(undefined);
+  if (offer) empty.current ??= blank(offer, me);
+  const adding: Adding = {
+    key,
+    onAdded: (what) => {
+      onAdded(what);
+      close();
+    },
+    onAlready: (what) => {
+      close();
+      onAlready(what);
+    },
+  };
+  return (
+    <dialog ref={dialog} class="edit" aria-labelledby="adding" onClose={onClose}>
+      <h2 id="adding" ref={heading} tabIndex={-1}>
+        Adicionar lançamento
+      </h2>
+      {offer ? (
+        <Form
+          {...{ offer, adding }}
+          base={empty.current!}
+          begun={empty.current!}
+          whole={false}
+          onLearn={() => {}}
+          onDone={close}
+        />
+      ) : (
+        <>
+          {error ? (
+            <p class="error" role="alert">
+              {error}
+            </p>
+          ) : (
+            <p class="note">Carregando…</p>
+          )}
+          <div class="buttons">
+            {error && (
+              <button type="button" class="main" onClick={load}>
+                Tentar de novo
+              </button>
+            )}
+            <button type="button" onClick={close}>
+              Cancelar
+            </button>
+          </div>
+        </>
+      )}
+    </dialog>
+  );
+}
+
+const notAdded = (problem: unknown) =>
+  problem instanceof Refused && problem.status === 0
+    ? "Sem conexão com o nheww, e por isso não dá para salvar agora. O que você escreveu continua aqui: tente de novo quando ela voltar."
+    : whyNot(problem);
+
+const KINDS = [
+  ["expense", "Gasto"],
+  ["income", "Receita"],
+  ["transfer", "Transferência"],
+  ["refund", "Estorno"],
+] as const;
+
 interface FormProps {
+  adding?: Adding; // there is no lançamento yet, and `base` is empty
+  typed?: Partial<Values>; // before the form opened
   base: EntryDetail;
   begun: EntryDetail;
   offer: Choices;
@@ -148,8 +284,19 @@ interface FormProps {
   onDone: () => void;
 }
 
-function Form({ base, begun, offer, whole, onChoose, onLearn, onDone }: FormProps) {
-  const [typed, setTyped] = useState<Partial<Values>>({});
+function Form({ adding, typed: before, base: given, begun, offer, whole, onChoose, onLearn, onDone }: FormProps) {
+  const [typed, setTyped] = useState<Partial<Values>>(before ?? {});
+  // Only of one that is being added: later on they are not changed here.
+  const [kind, setKind] = useState(given.entry.kind);
+  const [left, setLeft] = useState(""); // parcelas still to be paid; "": all of them
+  const [each, setEach] = useState(false); // the amount is the one of each parcela
+  const [alike, setAlike] = useState<Entry[]>([]); // it may be one of these
+  const seen = useRef<number[]>([]); // the ones the person said it is not
+  const [perhaps, setPerhaps] = useState<Previsto[]>([]); // or one of these, which were expected
+  const notThese = useRef<Previsto[]>([]);
+  const isThis = useRef<Previsto>(undefined); // what the person said it is
+  const tried = useRef(new Set<string>()); // what was sent, and nobody knows whether it arrived
+  const base = adding ? { ...given, entry: { ...given.entry, kind } } : given;
   const [kept, setKept] = useState<Partial<Values>>({}); // what it became, and the person did not want
   const [wrong, setWrong] = useState<{ field?: string; error: string }>();
   const [naming, setNaming] = useState(false); // a new category
@@ -176,6 +323,7 @@ function Form({ base, begun, offer, whole, onChoose, onLearn, onDone }: FormProp
 
   const type = (name: Name) => (text: string) => {
     setTyped((had) => ({ ...had, [name]: text }));
+    another();
     if (wrong?.field === name) setWrong(undefined);
   };
 
@@ -187,6 +335,7 @@ function Form({ base, begun, offer, whole, onChoose, onLearn, onDone }: FormProp
   async function save(event: Event) {
     event.preventDefault();
     if (busy || base.entry.excluded) return;
+    if (adding) return add(adding);
     if (disputed.length) {
       setWrong({ error: "Escolha antes o que fica em cada campo que também mudou." });
       form.current!.querySelector<HTMLElement>(".theirs button")?.focus();
@@ -214,6 +363,76 @@ function Form({ base, begun, offer, whole, onChoose, onLearn, onDone }: FormProp
     } finally {
       setBusy(false);
     }
+  }
+
+  const inParcelas = divided && value.installments !== "";
+  const remaining = inParcelas && Number(left) < Number(value.installments) ? left : "";
+
+  /** What is in the form is not what the person was asked about any more. */
+  function another() {
+    setAlike([]);
+    setPerhaps([]);
+    isThis.current = undefined;
+  }
+
+  async function add({ key, onAdded, onAlready }: Adding) {
+    const { installments, person, method, ...texts } = value;
+    const sent: Omit<NewEntry, "seen"> = {
+      ...texts,
+      key,
+      kind,
+      method: method as NewEntry["method"],
+      person: Number(person),
+      installments: inParcelas ? Number(installments) : null,
+      left: remaining ? Number(remaining) : null,
+      each: inParcelas && each,
+    };
+    const all = JSON.stringify(sent);
+    setBusy(true);
+    setWrong(undefined);
+    setAlike([]);
+    setPerhaps([]);
+    try {
+      const done = await addEntry({
+        ...sent,
+        seen: seen.current,
+        previsto: isThis.current ? which(isThis.current) : null,
+        not_previstos: notThese.current.map(which),
+      });
+      const { detail, new: first } = done;
+      tried.current.add(all);
+      if (first || tried.current.size === 1) return onAdded(done);
+      const { amount, ...others } = value;
+      const { number, whole } = detail.entry;
+      onAlready({ number, whole, typed: sent.each || remaining ? others : value });
+    } catch (problem) {
+      if (!(problem instanceof Refused)) throw problem;
+      if (problem.status === 0 || problem.status >= 500) tried.current.add(all);
+      const field = unfit(problem);
+      const found = alikeOf(problem);
+      if (found) {
+        setAlike(found.alike);
+        setPerhaps(found.previstos);
+      } else {
+        // It does not wait any more, somebody said: what comes now is another answer.
+        if (problem.status === 409) isThis.current = undefined;
+        setWrong({ field, error: notAdded(problem) });
+      }
+      if (field) form.current!.querySelector<HTMLElement>(`[name=${field}]`)?.focus();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function addAnyway() {
+    seen.current = [...seen.current, ...alike.map(({ number }) => number)];
+    void add(adding!);
+  }
+
+  function addAs(one: Previsto | undefined) {
+    isThis.current = one;
+    if (!one) notThese.current = [...notThese.current, ...perhaps];
+    void add(adding!);
   }
 
   async function undo() {
@@ -265,6 +484,28 @@ function Form({ base, begun, offer, whole, onChoose, onLearn, onDone }: FormProp
   const changer = latest?.person ?? "Alguém";
   return (
     <form ref={form} method="post" noValidate onSubmit={save}>
+      {before && (
+        <p class="meanwhile" role="status">
+          Este lançamento já tinha sido registrado com o que você escreveu antes. Confira e salve o que
+          mudou.
+        </p>
+      )}
+      {adding && (
+        <div class="choice" role="group" aria-label="Tipo">
+          {KINDS.map(([one, name]) => (
+            <button
+              type="button"
+              aria-pressed={kind === one}
+              onClick={() => {
+                setKind(one);
+                another();
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       {meanwhile && (
         <div class="meanwhile" role="alert">
           {base.entry.excluded ? (
@@ -299,7 +540,7 @@ function Form({ base, begun, offer, whole, onChoose, onLearn, onDone }: FormProp
       <Labelled {...field("amount", whole ? "Valor da compra em reais" : "Valor em reais")}>
         {(more) => <input {...more} {...input("amount")} inputMode="decimal" autocomplete="off" />}
       </Labelled>
-      <Labelled {...field("date", inParts && whole ? firstDay(base) : "Data")}>
+      <Labelled {...field("date", inParts && whole ? firstDay(base) : remaining ? "Data da próxima parcela" : "Data")}>
         {(more) => <input {...more} {...input("date")} type="date" required />}
       </Labelled>
       <Labelled {...field("counterparty", counterparty)}>
@@ -324,7 +565,11 @@ function Form({ base, begun, offer, whole, onChoose, onLearn, onDone }: FormProp
                 type("category")(isNew ? "" : currentTarget.value);
               }}
             >
-              {!is.category && <option value="">Sem categoria</option>}
+              {!is.category && (
+                <option value="">
+                  {adding && (kind === "expense" || kind === "refund") ? "Escolha uma categoria" : "Sem categoria"}
+                </option>
+              )}
               {options(offer.categories, is.category).map((name) => (
                 <option key={name}>{name}</option>
               ))}
@@ -369,6 +614,32 @@ function Form({ base, begun, offer, whole, onChoose, onLearn, onDone }: FormProp
           )}
         </Labelled>
       )}
+      {adding && inParcelas && (
+        <>
+          <Plain label="O valor é">
+            {(id) => (
+              <select id={id} value={each ? "each" : ""} onChange={(e) => setEach(!!e.currentTarget.value)}>
+                <option value="">da compra toda</option>
+                <option value="each">de cada parcela</option>
+              </select>
+            )}
+          </Plain>
+          <Plain label="Quanto falta pagar">
+            {(id) => (
+              <select id={id} value={remaining} onChange={(e) => setLeft(e.currentTarget.value)}>
+                <option value="">Todas as {value.installments} parcelas</option>
+                {Array.from({ length: Number(value.installments) - 1 }, (_, n) => n + 1)
+                  .reverse()
+                  .map((number) => (
+                    <option key={number} value={number}>
+                      {number === 1 ? "Falta 1" : `Faltam ${number}`} de {value.installments}
+                    </option>
+                  ))}
+              </select>
+            )}
+          </Plain>
+        </>
+      )}
       <Labelled {...field("person", person)}>
         {(more) => (
           <select {...more} {...select("person")}>
@@ -389,6 +660,8 @@ function Form({ base, begun, offer, whole, onChoose, onLearn, onDone }: FormProp
           {wrong.error}
         </p>
       )}
+      {alike.length > 0 && <AlikeOnes {...{ alike, busy }} onAnyway={addAnyway} onNone={onDone} />}
+      {perhaps.length > 0 && <PerhapsOnes {...{ perhaps, busy }} today={base.today} onSay={addAs} />}
       <p class="passed" role="status">
         {over && `Os gastos de ${over} também vão mudar.`}
       </p>
@@ -401,6 +674,97 @@ function Form({ base, begun, offer, whole, onChoose, onLearn, onDone }: FormProp
         </button>
       </div>
     </form>
+  );
+}
+
+const which = ({ fixo, month }: Previsto) => ({ fixo, month });
+
+/** Seen and read out as soon as it is there. */
+function useAttention() {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current!.focus({ preventScroll: true });
+    box.current!.scrollIntoView({ block: "nearest" });
+  }, []);
+  return box;
+}
+
+interface PerhapsProps {
+  perhaps: Previsto[];
+  busy: boolean;
+  today: string;
+  onSay: (it: Previsto | undefined) => void;
+}
+
+/** What was expected may be this, with another amount or on another day: the person says. */
+function PerhapsOnes({ perhaps, busy, today, onSay }: PerhapsProps) {
+  const box = useAttention();
+  const say = (it?: Previsto) => !busy && onSay(it);
+  const several = perhaps.length > 1;
+  return (
+    <div class="meanwhile alike" role="alert" tabIndex={-1} ref={box}>
+      <p>{several ? "Parece um destes, que estavam previstos:" : "Parece um fixo que estava previsto:"}</p>
+      <ul>
+        {perhaps.map((one) => (
+          <li key={`${one.fixo} ${one.month}`}>
+            <b>
+              {one.name}, {one.estimate && "cerca de "}R$ {one.amount}
+            </b>
+            <br />
+            {stateOf(one, today)}
+            <button
+              type="button"
+              aria-label={`É esse: ${one.name}, ${stateOf(one, today)}`}
+              aria-disabled={busy}
+              onClick={() => say(one)}
+            >
+              É esse
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" aria-disabled={busy} onClick={() => say()}>
+        {several ? "Não é nenhum desses" : "É outro"}
+      </button>
+    </div>
+  );
+}
+
+interface AlikeProps {
+  alike: Entry[];
+  busy: boolean;
+  onAnyway: () => void;
+  onNone: () => void;
+}
+
+/** What is in the ledger may be the same thing: the person says. */
+function AlikeOnes({ alike, busy, onAnyway, onNone }: AlikeProps) {
+  const box = useAttention();
+  return (
+    <div class="meanwhile alike" role="alert" tabIndex={-1} ref={box}>
+      <p>
+        {alike.length === 1
+          ? "Parece que este lançamento já foi registrado:"
+          : "Parece que este lançamento já foi registrado. Há outros iguais:"}
+      </p>
+      <ul>
+        {alike.map(({ number, counterparty, amount, date, category, method, person }) => (
+          <li key={number}>
+            <b>
+              {counterparty}, R$ {amount}
+            </b>
+            <br />
+            {[dayInWords(date), category, method, person].filter(Boolean).join(", ")}
+          </li>
+        ))}
+      </ul>
+      <button type="button" aria-disabled={busy} onClick={() => !busy && onAnyway()}>
+        É outro, registrar também
+      </button>
+      <button type="button" onClick={onNone}>
+        É o mesmo, não registrar
+      </button>
+    </div>
   );
 }
 
@@ -456,6 +820,16 @@ function said(name: Name, now: Values, { methods, people }: Choices): string {
   if (name === "person") return people.find(({ id }) => String(id) === text)?.name ?? "não informado";
   if (name === "installments") return text ? `${text}x` : "à vista";
   return text;
+}
+
+function Plain({ label, children }: { label: string; children: (id: string) => ComponentChildren }) {
+  const id = useId();
+  return (
+    <div class="field">
+      <label for={id}>{label}</label>
+      {children(id)}
+    </div>
+  );
 }
 
 interface LabelledProps {

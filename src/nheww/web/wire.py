@@ -6,7 +6,6 @@ two differ.
 
 from __future__ import annotations
 
-from datetime import date as Day
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -209,7 +208,7 @@ class EntryCorrection(Wire):
     amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)] = (
         ""  # as it was typed: "1.234,56"
     )
-    date: Day = Field(default=None)
+    date: Annotated[str, StringConstraints(max_length=20)] = ""
     description: Annotated[
         str, StringConstraints(max_length=MAX_DESCRIPTION, strip_whitespace=True)
     ] = ""
@@ -225,6 +224,58 @@ class EntryCorrection(Wire):
     # The whole purchase, and not only this parcela: then `amount` is what all of them cost, and
     # `date` the day of the first. A new number of parcelas is always of the whole.
     whole: bool = False
+
+
+MonthText = Annotated[str, StringConstraints(pattern=r"^2[01]\d\d-(0[1-9]|1[0-2])$")]
+
+
+class WhichPrevisto(Wire):
+    fixo: Annotated[int, Field(strict=True, ge=1, le=10**15)]
+    month: MonthText
+
+
+class NewEntry(Wire):
+    """The same form, empty until a person filled it in. What is missing is refused in words
+    (`Unfit`), so nothing here says what has to be there."""
+
+    # Made on the device when the form opened: sent again with the same one, it is the same lançamento.
+    key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
+    kind: Literal["expense", "income", "transfer", "refund"]
+    amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]
+    date: Annotated[str, StringConstraints(max_length=20)]
+    description: Annotated[
+        str, StringConstraints(max_length=MAX_DESCRIPTION, strip_whitespace=True)
+    ]
+    counterparty: Annotated[
+        str, StringConstraints(max_length=MAX_COUNTERPARTY, strip_whitespace=True)
+    ]
+    category: Annotated[str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)]
+    method: Method
+    person: Annotated[int, Field(strict=True, ge=1, le=10**15)]
+    # In parcelas: how many it was divided into, how many of them are still to be paid ("faltam 4 de
+    # 10": only those are recorded, the next one on `date`), and whether `amount` is of each one.
+    installments: Annotated[int, Field(strict=True, ge=1, le=120)] | None = None
+    left: Annotated[int, Field(strict=True, ge=1, le=120)] | None = None
+    each: bool = False
+    # The lançamentos like it that the person was shown (`Alike`), and said are others.
+    seen: Annotated[list[int], Field(max_length=100)] = []
+    # Likewise of the previstos: the one the person said it is, and the ones it is not.
+    previsto: WhichPrevisto | None = None
+    not_previstos: Annotated[list[WhichPrevisto], Field(max_length=100)] = []
+
+
+class Added(Wire):
+    detail: EntryDetail
+    new: bool  # False: this form had been sent before, and this is what was recorded then
+    expected: str | None  # in words, which previsto it was
+
+
+class Alike(Wire):
+    """It may be one of these, and nothing was recorded: the person says."""
+
+    error: str
+    alike: list[Entry]
+    previstos: list[Previsto]  # or these, and then no `alike`
 
 
 class Seen(Wire):
@@ -246,13 +297,14 @@ class Choices(Wire):
     counterparties: list[str]
     methods: list[MethodName]
     people: list[Person]
+    today: str  # in the casa
 
 
 class Unfit(Wire):
     """A form that cannot be saved as it is."""
 
     error: str
-    field: Literal["amount", "description", "counterparty", "category", "name"]
+    field: Literal["amount", "description", "counterparty", "category", "name", "date", "day"]
 
 
 class Outdated(Wire):
@@ -305,16 +357,35 @@ class Lines(Wire):
     last: int
 
 
+class Previsto(Wire):
+    """What a fixo gives in one month: expected, and in no total. One that waits and whose `date` is over
+    is late, which the app says by the day it is there."""
+
+    fixo: int
+    month: str  # "2026-12"; with the fixo, which one it is
+    kind: Literal["expense", "income"]
+    name: str
+    counterparty: str
+    category: str | None
+    date: str  # when it is expected
+    amount: str  # "2.400,00"; what it came to, once it is confirmed
+    estimate: bool  # the amount varies: the real one is asked for
+    state: Literal["waiting", "confirmed", "dismissed"]
+    by: str | None  # who confirmed it, or said that there was none that month
+    soon: bool  # of this month, of one before it or of the next: it can be confirmed already
+
+
 class Item(Wire):
     """One item of the conversa. `id` is its place, and `changed` the number of its latest
     change, from the same count. The line of a lançamento has its `entry`, and no `text`. The
     line of a pending one has `pending`, its question and that one's `text`, and has the `entry`
-    instead once it is recorded. With `files`, the text is what was written with them, and may be
+    instead once it is recorded. So has the line of a `previsto`, whose `text` says it in words. With `files`, the text is what was written with them, and may be
     empty."""
 
     id: int
     changed: int
     author: Person | None  # None is nheww
+    by: Person | None  # who added this lançamento by hand, with the form
     key: str | None  # the one its author's device gave it
     text: str
     blocks: list[Lines]  # what nheww laid out in its `text`: its tables, mostly
@@ -322,6 +393,8 @@ class Item(Wire):
     pending: Pending | None
     question: Question | None
     merge: MergeOffer | None  # what a person can confirm under its `text`
+    previsto: Previsto | None
+    fixo: Literal["create", "change", "end"] | None  # likewise: what it does to a fixo
     files: list[File]
     audio: Audio | None
     quote: int | None  # the place of the item shown above it, which it replies to
@@ -487,15 +560,46 @@ class Painel(Fresh):
     categories: list[Share]
     people: list[Share]
     methods: list[Share]
+    # What the fixos give in a month, by day, and in this one what is late from the ones before. None
+    # of it is in the figures but through the lançamentos of the confirmed. None: not a month.
+    previstos: list[Previsto] | None
+
+
+class Search(Wire):
+    """What of the full list is wanted, all of it at once. It travels in the body, because what
+    people look for must not be in an address, which a server writes down."""
+
+    period: Annotated[str, StringConstraints(max_length=40)] = ""  # "": any day; "coming"
+    words: Annotated[str, StringConstraints(max_length=200)] = ""
+    kind: Literal["expense", "income", "transfer", "refund"] | None = None
+    category: Annotated[str, StringConstraints(pattern=r"^(\d{1,15}|none)$")] | None = None
+    person: Annotated[str, StringConstraints(pattern=r"^(\d{1,15}|none)$")] | None = None
+    method: Method | None = None
+    size: Annotated[int, Field(strict=True, ge=1, le=10_000)] = 100
+
+
+class Totals(Wire):
+    """What a list comes to. None: there is nothing of that. What is after this month is only in the
+    last three."""
+
+    spent: str | None
+    received: str | None
+    moved: str | None  # transfers
+    to_pay: str | None
+    to_receive: str | None
+    to_move: str | None
 
 
 class Behind(Fresh):
-    """The lançamentos behind a figure: the latest of them, and what all of them come to."""
+    """The lançamentos behind a figure: the latest of them, and what all of them come to. The full
+    list (`Search`) is the same, with `totals` in the place of the amount of a figure."""
 
-    period: PeriodShown
-    of: str
+    period: PeriodShown | None  # None: any day, or all that is to come
+    of: str  # "all": the full list
     name: str | None  # of the categoria, the person or the method
-    amount: str
+    amount: str | None
+    totals: Totals | None
+    pending: list[int]  # the places of the entries that wait for a detail, and are not in it
     count: int
     entries: list[Entry]
 
@@ -506,6 +610,7 @@ class Category(Wire):
     description: str  # what belongs in it: for people, and for nheww
     entries: int  # the lançamentos that have it
     others: int  # the excluded ones, which can come back, and the pending ones: counted nowhere
+    fixos: int  # the ones that have it, or had it in some month
 
 
 class Categories(Fresh):
@@ -525,8 +630,72 @@ class Merging(Wire):
     """A person confirmed that everything of one categoria goes to another."""
 
     into: Annotated[int, Field(strict=True, ge=1, le=10**15)]
-    # `entries` and `others` together, as the person was told.
+    # `entries`, `others` and `fixos` together, as the person was told.
     seen: Annotated[int, Field(strict=True, ge=0, le=10**15)]
+
+
+class Fixo(Wire):
+    """What the casa pays or receives every month, as it is this month, or in its first."""
+
+    id: int
+    kind: Literal["expense", "income"]
+    name: str
+    counterparty: str
+    category: str | None
+    day: int  # as it was said: a month without it has it on its last one
+    amount: str
+    varies: bool  # every month another one: `amount` is what it is about
+    first: str  # month
+    last: str | None  # month; None: it goes on
+    changes: str | None  # the month from which it is to be another way
+
+
+class Fixos(Fresh):
+    """The ones that go on, by the day of the month."""
+
+    fixos: list[Fixo]
+
+
+class FixoGiven(Wire):
+    """How a fixo is to be from a month on."""
+
+    month: MonthText
+    name: Annotated[str, StringConstraints(max_length=MAX_COUNTERPARTY, strip_whitespace=True)]
+    counterparty: Annotated[
+        str, StringConstraints(max_length=MAX_COUNTERPARTY, strip_whitespace=True)
+    ]
+    category: Annotated[str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)]
+    day: Annotated[int, Field(strict=True, ge=1, le=31)]
+    amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]
+    varies: bool
+
+
+class NewFixo(FixoGiven):
+    kind: Literal["expense", "income"]
+
+
+class Ending(Wire):
+    """A person confirmed that a fixo is not to be expected from a month on."""
+
+    month: MonthText
+
+
+class OfferTaken(Wire):
+    """Somebody pressed the button about a fixo that nheww put in the conversa, or the other one."""
+
+    place: Place
+    accepted: bool
+
+
+class Dismissed(WhichPrevisto):
+    """There was none that month; or there is, after all."""
+
+
+class Confirmed(Dismissed):
+    """It was paid, or received."""
+
+    seen: Annotated[str, StringConstraints(max_length=30)]  # the amount as it was shown
+    amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)] | None = None
 
 
 class PushKey(Wire):

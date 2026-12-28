@@ -4,6 +4,7 @@
 import type { Entry, File, Item, Pending } from "./api-types";
 import { saysAudio } from "./audio";
 import type { Chat } from "./chat";
+import { previstoSaid } from "./fixos";
 import { inLine } from "./tables";
 
 const list = new Intl.ListFormat("pt-BR");
@@ -23,6 +24,7 @@ export function brief(chat: Chat, place: number): Brief {
   if (!item) return { name: "Mensagem anterior", text: "Carregando…" };
   if (item.entry) return { name: item.entry.counterparty, text: says(item) };
   if (item.pending) return { name: titleOf(item.pending), text: says(item) };
+  if (item.previsto) return { name: item.previsto.name, text: previstoSaid(item.previsto, chat) };
   return { name: chat.mine(item) ? "Você" : (item.author?.name ?? "nheww"), text: says(item) };
 }
 
@@ -74,9 +76,11 @@ export function announce(item: Item): string {
   const { author, entry, pending, text, files, audio, deleted } = item;
   if (deleted) return `${author?.name}: ${DELETED}`;
   if (pending) return `${titleOf(pending)}, ${amountAndState(pending)}. ${text}`.trim();
+  if (item.previsto) return `${text}.`;
   if (audio) return `${author?.name ?? "nheww"}: ${text || saysAudio(audio)}`;
   if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(inLine(item), files)}`;
   const done = entry.done === "a excluir" ? "para excluir" : entry.done;
+  if (item.by) return `${item.by.name} adicionou: ${entry.counterparty}, ${amountAndCategory(entry)}`;
   return `Lançamento ${done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
 }
 

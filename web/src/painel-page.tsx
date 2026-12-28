@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Behind, MonthShown, Painel, PeriodShown, Share } from "./api-types";
+import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./api-types";
 import { CategoryList } from "./categories";
 import type { Editable } from "./entry";
+import { Expected, FixoList } from "./fixos";
 import { Line } from "./messages";
-import { CATEGORIES, cameBack, type Panel, positive } from "./painel";
+import { CATEGORIES, cameBack, FIXOS, type Panel, positive } from "./painel";
 import { useFigures } from "./painel-line";
 import { dayName, fullMonth, periodName, shortMonth } from "./periods";
 import { backTo, parts, swap } from "./place";
+import { ALL, FullList, placeOf } from "./search";
 
 const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
@@ -14,11 +16,13 @@ interface PainelPageProps {
   panel: Panel;
   wide: boolean;
   onEdit: (what: Editable) => void; // of a lançamento
+  onAdd: () => void; // one more
 }
 
-/** The Painel, the lançamentos behind one of its figures, or the list of categorias: the page of one address. On a computer
+/** The Painel, the lançamentos behind one of its figures, or the list of categorias
+ * or of fixos: the page of one address. On a computer
  * (`wide`) it is beside the conversa, which keeps the focus and the title of the page. */
-export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
+export function PainelPage({ panel, wide, onEdit, onAdd }: PainelPageProps) {
   useFigures(panel);
   const { of: here } = panel;
   const page = useRef<HTMLDivElement>(null);
@@ -27,9 +31,10 @@ export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
   const { chat } = panel;
 
   // Back where the person was, once there is something to scroll.
-  const managing = parts(here).of === CATEGORIES;
-  const there = managing
-    ? panel.categories.seen !== null
+  const { of: kept } = parts(here);
+  const managed = kept === CATEGORIES ? panel.categories : kept === FIXOS ? panel.fixos : null;
+  const there = managed
+    ? managed.seen !== null
     : listing
       ? panel.listed !== null
       : seen !== null;
@@ -53,7 +58,8 @@ export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
     }
   });
 
-  const back = listing ? `#/painel/${parts(here).period}` : "#";
+  const all = parts(here).of === ALL;
+  const back = all ? "#/painel" : listing ? `#/painel/${parts(here).period}` : "#";
   return (
     <div
       class="painel"
@@ -74,24 +80,26 @@ export function PainelPage({ panel, wide, onEdit }: PainelPageProps) {
           {listing ? "Painel" : "Conversa"}
         </a>
       )}
-      {managing ? (
+      {managed ? (
         <>
-          <CategoryList panel={panel} />
-          <Problem of={panel.categories} />
+          {kept === FIXOS ? <FixoList panel={panel} /> : <CategoryList panel={panel} />}
+          <Problem of={managed} />
         </>
+      ) : all ? (
+        <FullList {...{ panel, onEdit, onAdd }} />
       ) : listing ? (
         <List panel={panel} onEdit={onEdit} />
       ) : (
-        <Figures panel={panel} />
+        <Figures panel={panel} onAdd={onAdd} />
       )}
-      {!chat.connected && chat.offline && there && !managing && (
+      {!chat.connected && chat.offline && there && !managed && (
         <p class="note offline">Sem conexão. Valores de {moment.format(panel.at)}.</p>
       )}
     </div>
   );
 }
 
-function Problem({ of }: { of: Panel["figures" | "list" | "categories"] }) {
+export function Problem({ of }: { of: Panel["figures" | "list" | "categories" | "fixos"] }) {
   if (!of.problem) return null;
   return (
     <div class="trouble">
@@ -107,7 +115,7 @@ function Problem({ of }: { of: Panel["figures" | "list" | "categories"] }) {
 
 // --- the figures -----------------------------------------------------------------------------------
 
-function Figures({ panel }: { panel: Panel }) {
+function Figures({ panel, onAdd }: { panel: Panel; onAdd: () => void }) {
   const { figures, chat } = panel;
   const { seen } = figures;
   if (!seen) {
@@ -136,6 +144,16 @@ function Figures({ panel }: { panel: Panel }) {
       <div class={other ? "waiting" : ""} aria-busy={other && !figures.problem}>
         <Months months={seen.months} period={period} />
         {seen.entries || seen.coming ? <Summary seen={seen} /> : <Empty period={period} />}
+        <div class="ledger">
+          <Add panel={panel} onAdd={onAdd} />
+          <a class="manage" href={placeOf({})} data-of={ALL}>
+            Buscar lançamentos
+          </a>
+        </div>
+        <Expected previstos={seen.previstos ?? []} today={today} />
+        <a class="manage" href={listOf(period, FIXOS)} data-of={FIXOS}>
+          Editar fixos
+        </a>
         <Shares title="Gastos por categoria" parts={seen.categories} period={period} />
         <a class="manage" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
           Editar categorias
@@ -143,6 +161,24 @@ function Figures({ panel }: { panel: Panel }) {
         <Shares title="Gastos por pessoa" parts={seen.people} period={period} />
         <Shares title="Gastos por forma de pagamento" parts={seen.methods} period={period} />
       </div>
+    </>
+  );
+}
+
+/** The button that adds a lançamento, and what became of it. */
+export function Add({ panel, onAdd }: { panel: Panel; onAdd: () => void }) {
+  const add = () => {
+    panel.tell("");
+    onAdd();
+  };
+  return (
+    <>
+      <p class="done" role="status">
+        {panel.told}
+      </p>
+      <button type="button" class="new" onClick={add}>
+        Adicionar lançamento
+      </button>
     </>
   );
 }
@@ -176,7 +212,7 @@ function Choice({ period }: { period: PeriodShown }) {
           Datas
         </button>
       </div>
-      {dates && <Dates period={period} />}
+      {dates && <Dates period={period} onChoose={goTo} />}
       {!dates && kind !== "month" && (
         <div class="around">
           <button type="button" onClick={() => goTo(period.earlier)}>
@@ -191,7 +227,12 @@ function Choice({ period }: { period: PeriodShown }) {
   );
 }
 
-function Dates({ period }: { period: PeriodShown }) {
+interface DatesProps {
+  period: Pick<PeriodShown, "text" | "first" | "last">;
+  onChoose: (period: string) => void;
+}
+
+export function Dates({ period, onChoose }: DatesProps) {
   const { text, first, last } = period;
   const [typed, setTyped] = useState({ text, first, last, error: "" });
   // Another period came, perhaps from another button: it starts from its dates.
@@ -201,7 +242,7 @@ function Dates({ period }: { period: PeriodShown }) {
     let error = "";
     if (!now.first || !now.last) error = "Escolha as duas datas.";
     else if (now.last < now.first) error = "A segunda data vem antes da primeira.";
-    else goTo(now.first === now.last ? now.first : `${now.first}..${now.last}`);
+    else onChoose(now.first === now.last ? now.first : `${now.first}..${now.last}`);
     setTyped({ ...now, error });
   };
   const limits = { type: "date", min: "1900-01-01", max: "2199-12-31" } as const;
@@ -406,7 +447,7 @@ function Shares({ title, parts, period }: SharesProps) {
 
 // --- the lançamentos behind one ----------------------------------------------------------------------
 
-function List({ panel, onEdit }: Omit<PainelPageProps, "wide">) {
+function List({ panel, onEdit }: Pick<PainelPageProps, "panel" | "onEdit">) {
   const seen = panel.listed;
   const { list } = panel;
   if (!seen) {
@@ -417,12 +458,11 @@ function List({ panel, onEdit }: Omit<PainelPageProps, "wide">) {
       </>
     );
   }
-  const { entries, count, amount, period, today, of } = seen;
+  const { entries, count, today, of } = seen;
+  const [amount, period] = [seen.amount!, seen.period!]; // a figure has them
   const { name, note } = figureName(seen);
   const estornos = entries.some(({ kind }) => kind === "refund");
   const spendings = seen.name !== null && !estornos; // and nothing else
-  const lines = panel.lines(seen);
-  const days = [...new Set(lines.map((entry) => entry.date))].sort().reverse();
   return (
     <>
       <h1 tabIndex={-1}>{name}</h1>
@@ -441,32 +481,58 @@ function List({ panel, onEdit }: Omit<PainelPageProps, "wide">) {
         {note && `. ${note}`}
         {estornos &&
           of !== "left" &&
-          (cameBack(amount)
-            ? ". Os estornos (+) passaram do que foi gasto"
-            : ". Os estornos (+) já estão descontados")}
+          `. ${taken(cameBack(amount))}`}
       </p>
       {panel.chat.connected && <Problem of={list} />}
+      <Lines {...{ panel, seen, onEdit }} />
+    </>
+  );
+}
+
+/** The lines of a list, by day. In the full one, what is still to come is after all the others. */
+export function Lines({ panel, seen, onEdit }: { panel: Panel; seen: Behind; onEdit: (what: Editable) => void }) {
+  const { entries, count, today, of } = seen;
+  const all = of === "all";
+  const days = new Map<string, Entry[]>();
+  for (const entry of panel.lines(seen)) {
+    const same = days.get(entry.date);
+    if (same) same.push(entry);
+    else days.set(entry.date, [entry]);
+  }
+  const ahead = (day: string) => all && days.get(day)![0]!.coming;
+  const latest = [...days.keys()].sort().reverse();
+  const coming = latest.filter(ahead).reverse();
+  const order = [...latest.filter((day) => !ahead(day)), ...coming];
+  if (!order.length) return null;
+  return (
+    <>
       <ul class="entries" aria-label="Lançamentos">
-        {days.flatMap((day) => [
+        {order.flatMap((day) => [
+          day === coming[0] && coming.length < order.length && (
+            <li key="coming" class="day ahead-of-now">
+              <span>{COMING}</span>
+            </li>
+          ),
           <li key={day} class="day">
             <span>{dayName(day, today)}</span>
           </li>,
-          ...lines
-            .filter((entry) => entry.date === day)
-            .map((entry) => (
-              <Line
-                key={entry.number}
-                entry={entry}
-                onEdit={onEdit}
-                onOpen={(number) => panel.hold(number)}
-              />
-            )),
+          ...days.get(day)!.map((entry) => (
+            <Line
+              key={entry.number}
+              entry={entry}
+              onEdit={onEdit}
+              onOpen={(number) => panel.hold(number)}
+            />
+          )),
         ])}
       </ul>
       {entries.length < count && (
         <div class="more">
           <p class="note">
-            Os {entries.length} mais recentes de {count.toLocaleString("pt-BR")}. O total é de todos.
+            {all ? "Mostrando " : "Os "}
+            {entries.length.toLocaleString("pt-BR")}
+            {all ? " de " : " mais recentes de "}
+            {count.toLocaleString("pt-BR")}. O total é de todos.
           </p>
           <button type="button" onClick={() => panel.showMore()}>
             Mostrar mais
@@ -477,22 +543,26 @@ function List({ panel, onEdit }: Omit<PainelPageProps, "wide">) {
   );
 }
 
-function howMany(count: number, what: string): string {
+/** What the estornos did to a spending they are in. */
+export const taken = (passed: boolean) =>
+  passed ? "Os estornos (+) passaram do que foi gasto" : "Os estornos (+) já estão descontados";
+
+export function howMany(count: number, what: string): string {
   if (count === 0) return `nenhum ${what}`;
   return `${count.toLocaleString("pt-BR")} ${what}${count === 1 ? "" : "s"}`;
 }
 
 function figureName({ of, name, amount, period, entries }: Behind): { name: string; note?: string } {
-  const words = WORDS[period.state];
+  const words = WORDS[period!.state];
   if (of === "income") return { name: words.income };
-  if (of === "spending") return { name: cameBack(amount) ? words.back : words.spending };
+  if (of === "spending") return { name: cameBack(amount!) ? words.back : words.spending };
   if (of === "coming") {
     return { name: COMING, note: "O que já está registrado para depois deste mês. Não entra no que saiu até agora" };
   }
   if (of === "left") {
     const back = entries.some(({ kind }) => kind === "refund") ? " ou voltou" : "";
     const less = `O que entrou${back} (+) menos o que saiu`;
-    return { name: amount.startsWith("-") ? words.short : words.left, note: less };
+    return { name: amount!.startsWith("-") ? words.short : words.left, note: less };
   }
   return { name: name! };
 }

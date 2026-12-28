@@ -96,7 +96,7 @@ export class Chat {
   waiting: Waiting[];
   /** The answers this person tapped and the program does not have yet. */
   taps: Tap[];
-  /** The places of the lançamentos that were pending until a moment ago. */
+  /** The places of the lançamentos that were pending, or a previsto, until a moment ago. */
   filled = new Set<number>();
   /** The conversa was opened; until then `items` is what this device had kept. */
   open = false;
@@ -350,7 +350,7 @@ export class Chat {
     const had = this.latest.at(-1)?.id ?? 0;
     const settled = this.merge(news);
     this.keep();
-    const fresh = news.items.filter((item) => item.id > had && !this.mine(item));
+    const fresh = news.items.filter((item) => item.id > had && !this.did(item));
     // Of a long absence only the last one: nobody listens to all of them.
     const told = [...settled, ...fresh];
     if (told.length) this.arrived = missed ? told.slice(-1) : told;
@@ -374,7 +374,7 @@ export class Chat {
     this.kept.keepLast({ people: this.people, items, quoted: [...quoted.values()] });
   }
 
-  /** -> the lançamentos among them that were pending here, and were recorded or given up, and the
+  /** -> the lançamentos among them that were pending here, or expected, and were recorded or given up, and the
    * audios that came to something. */
   private merge({ items, quoted }: Piece): Item[] {
     const settled = items.filter((item) => {
@@ -383,6 +383,7 @@ export class Chat {
         const { state } = item.audio;
         return state !== known.audio.state && state !== "waiting" && state !== "later";
       }
+      if (known?.previsto) return item.entry !== null;
       const before = known?.pending;
       return before && !before.discarded_by && (!item.pending || item.pending.discarded_by);
     });
@@ -425,6 +426,11 @@ export class Chat {
 
   mine(item: Item): boolean {
     return item.author?.id === this.person.id;
+  }
+
+  /** It is no news to this person: they wrote it, or added it with the form. */
+  private did(item: Item): boolean {
+    return this.mine(item) || item.by?.id === this.person.id;
   }
 
   /** Load the page before the oldest message there is. */
@@ -573,7 +579,7 @@ export class Chat {
 
   /** The messages of others that were not on the screen yet. */
   get unread(): number {
-    return this.latest.filter((item) => this.isUnread(item.id) && !this.mine(item)).length;
+    return this.latest.filter((item) => this.isUnread(item.id) && !this.did(item)).length;
   }
 
   /** Is this place among the ones not read yet? */
@@ -622,7 +628,7 @@ export class Chat {
   }
 
   private opened() {
-    const first = this.latest.find((item) => this.isUnread(item.id) && !this.mine(item));
+    const first = this.latest.find((item) => this.isUnread(item.id) && !this.did(item));
     // After a very long time away the first one is on a page that is not loaded.
     const { before } = this.newest;
     const certain = before === null || !this.isUnread(before);
