@@ -7,17 +7,10 @@ import { Conversa } from "./conversa";
 import { isInstalled } from "./install";
 import { forget, Kept, whenForgotten } from "./kept";
 import { Login } from "./login";
-
-/** The page is in the address after "#", so "back" works and the program serves one page only. */
-function usePlace(): string {
-  const [place, setPlace] = useState(location.hash);
-  useEffect(() => {
-    const moved = () => setPlace(location.hash);
-    addEventListener("hashchange", moved);
-    return () => removeEventListener("hashchange", moved);
-  }, []);
-  return place;
-}
+import { Panel } from "./painel";
+import { PainelPage } from "./painel-page";
+import { usePlace } from "./place";
+import { useWide } from "./screen";
 
 type Who = { person: Person; kept: Kept } | "asking" | "nobody" | { problem: string };
 
@@ -77,16 +70,29 @@ export function App() {
   return <Casa key={who.person.id} person={who.person} kept={who.kept} place={place} />;
 }
 
-/** What a person who is logged in has open. The conversa stays connected behind other pages. */
+/** What a person who is logged in has open. The conversa stays connected behind other pages. On a
+ * computer the Painel is beside it; on a phone it opens over it, and leaves it where it was. */
 function Casa({ person, kept, place }: { person: Person; kept: Kept; place: string }) {
   const chat = useMemo(() => new Chat(person, kept), []);
+  const panel = useMemo(() => new Panel(chat, kept), []);
+  const wide = useWide();
+  const open = place.startsWith("#painel");
+  if (open) panel.go(place);
   useEffect(() => chat.start(), [chat]);
+  useEffect(() => panel.start(), [panel]);
   useEffect(() => {
     // So that the browser does not throw away what waits to be sent when the device is full. Only
     // from the installed app: there it is granted, and elsewhere some browsers ask the person.
     if (isInstalled) void navigator.storage?.persist?.().catch(() => {});
   }, []);
-  if (place !== "#conta") return <Conversa chat={chat} />;
+  if (place !== "#conta") {
+    return (
+      <div class="casa">
+        <Conversa chat={chat} panel={panel} covered={open && !wide} />
+        {(open || wide) && <PainelPage key={panel.of} panel={panel} wide={wide} />}
+      </div>
+    );
+  }
   const unsent = async () => Math.max(chat.waiting.length, await kept.countWaiting());
   return <Account unsent={unsent} />;
 }

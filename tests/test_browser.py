@@ -61,7 +61,7 @@ async def new_page(chromium, casa):
     contexts, asked, broken = [], [], []
 
     async def open_page(**options) -> Page:
-        context = await chromium.new_context(base_url=casa.site, locale="pt-BR", timezone_id="America/Manaus", **options or PHONE)
+        context = await chromium.new_context(**{"base_url": casa.site, "locale": "pt-BR", "timezone_id": "America/Manaus"} | (options or PHONE))
         contexts.append(context)
         page = await context.new_page()
         page.set_default_timeout(5000)
@@ -189,7 +189,8 @@ async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
     """The page with this heading, as it is now, breaks no rule in this mode and at any width."""
     await expect(page.get_by_role("heading", name=name)).to_be_visible()
     await page.evaluate(AXE.read_text(encoding="utf-8"))
-    found = await page.evaluate("axe.run()")
+    # A link with "#" goes to another page of the app, never to a place in the same one.
+    found = await page.evaluate("axe.run({rules: {'skip-link': {enabled: false}}})")
     assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == [], name
     ground = await page.evaluate("getComputedStyle(document.body).backgroundColor")
     assert ground == {"light": "rgb(255, 255, 255)", "dark": "rgb(20, 24, 29)"}[scheme]

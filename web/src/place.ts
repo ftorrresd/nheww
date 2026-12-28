@@ -1,0 +1,57 @@
+// Where the person is in the app. The page is in the address after "#", so "back" works and the
+// program serves one page only:
+//   ""                         the conversa
+//   "#conta"                   the account
+//   "#painel/2026-03"          the Painel of a period; without one, of this month
+//   "#painel/2026-03/spending" the lançamentos behind a figure of it
+import { useEffect, useState } from "preact/hooks";
+
+const watchers = new Set<(place: string) => void>();
+let shown = location.hash;
+
+/** Each entry of the browser's history says which place it was opened from. */
+interface Origin {
+  from: string | null;
+}
+if (!history.state) history.replaceState({ from: null } satisfies Origin, "");
+
+addEventListener("hashchange", () => {
+  if (!history.state) history.replaceState({ from: shown } satisfies Origin, "");
+  move(location.hash);
+});
+
+function move(place: string) {
+  shown = place;
+  for (const watcher of watchers) watcher(place);
+}
+
+export function usePlace(): string {
+  const [place, setPlace] = useState(shown);
+  useEffect(() => {
+    watchers.add(setPlace);
+    setPlace(shown);
+    return () => void watchers.delete(setPlace);
+  }, []);
+  return place;
+}
+
+/** Show another place in this one's stead: "back" goes to where one was before either. */
+export function swap(place: string) {
+  history.replaceState(history.state, "", place);
+  move(place);
+}
+
+const page = (place: string) => {
+  const [name = "", , figure] = place.split("/");
+  return `${name === "#" ? "" : name}${figure ? "/" : ""}`;
+};
+
+/** A link to the page one came from is the same as "back", or the history would grow with every
+ * visit and "back" go in circles. */
+export function backTo(event: MouseEvent, place: string) {
+  const { from } = history.state as Origin;
+  const plain = !event.ctrlKey && !event.metaKey && !event.shiftKey;
+  if (!plain || from === null || page(from) !== page(place)) return;
+  event.preventDefault();
+  history.back();
+}

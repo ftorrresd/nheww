@@ -174,14 +174,15 @@ function Bubble({ message, first, last, onQuote, onReply }: BubbleProps) {
 }
 
 interface LineProps {
-  message: Message;
+  message?: Pick<Message, "place" | "found">; // where it is in the conversa; the Painel has none
   entry: Entry;
-  last: boolean;
-  onReply: (place: number) => void;
+  last?: boolean;
+  onReply?: (place: number) => void;
 }
 
 /** A lançamento: one line, which opens to show the rest of it. */
-function Line({ message: { place, found }, entry, last, onReply }: LineProps) {
+export function Line({ message, entry, last = false, onReply }: LineProps) {
+  const { place, found } = message ?? {};
   const [open, setOpen] = useState(false);
   const { kind, amount, counterparty, category, method, person, excluded, done } = entry;
   const meta = [
@@ -223,11 +224,13 @@ function Line({ message: { place, found }, entry, last, onReply }: LineProps) {
           </dl>
         )}
       </div>
-      <Reply
-        to={`ao lançamento ${shorten(counterparty, 60)}, R$ ${amount}`}
-        last={last}
-        onReply={() => onReply(place!)}
-      />
+      {onReply && (
+        <Reply
+          to={`ao lançamento ${shorten(counterparty, 60)}, R$ ${amount}`}
+          last={last}
+          onReply={() => onReply(place!)}
+        />
+      )}
     </li>
   );
 }

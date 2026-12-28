@@ -1,6 +1,7 @@
 // Everything the web app asks of the program. The shapes come from it (api-types.ts).
 import type {
   Around,
+  Behind,
   Devices,
   Item,
   LogIn,
@@ -10,6 +11,7 @@ import type {
   News,
   Opening,
   Page,
+  Painel,
   Person,
   Problem,
 } from "./api-types";
@@ -90,6 +92,15 @@ export const around = (place: number) =>
   read<Around>(ask("GET", `/api/conversa/around?place=${place}`, undefined, soon()));
 export const write = (sent: NewMessage) =>
   read<Item>(ask("POST", "/api/conversa", sent, soon()));
+
+/** The figures of a period (Period in money.py has how one is written); "" is this month. */
+export const painel = (period: string) =>
+  read<Painel>(ask("GET", `/api/painel${period && `?period=${period}`}`, undefined, soon()));
+/** The latest `size` lançamentos behind a figure, and what all of them come to. */
+export const behind = (period: string, of: string, size: number) =>
+  read<Behind>(
+    ask("GET", `/api/painel/entries?period=${period}&of=${of}&size=${size}`, undefined, soon()),
+  );
 
 /** The live feed: what happens after a number of the conversa's sequence, until the connection
  * ends, however it ends. Throws only when it could not begin. */
