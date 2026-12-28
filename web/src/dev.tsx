@@ -3,7 +3,7 @@ import type { DevMode } from "./api-types";
 
 // The program writes this into the page in dev mode, and never outside it.
 const told = document.querySelector<HTMLMetaElement>('meta[name="nheww-dev"]');
-const dev = told ? (JSON.parse(told.content) as DevMode) : undefined;
+export const dev = told ? (JSON.parse(told.content) as DevMode) : undefined;
 
 /** In dev mode, a line above every page that says so. Otherwise the page and nothing else. */
 export function Dev({ children }: { children: ComponentChildren }) {

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
 import { useGestures } from "./gestures";
+import { InstallHint } from "./install";
 import { Mark } from "./logo";
 import { Messages } from "./messages";
 import { announce } from "./quote";
@@ -50,6 +51,7 @@ export function Conversa({ chat }: { chat: Chat }) {
         </a>
       </header>
       <main>
+        <InstallHint kept={chat.kept} />
         {/* It scrolls, so the keyboard has to reach it */}
         <div
           class="messages"
@@ -86,10 +88,9 @@ export function Conversa({ chat }: { chat: Chat }) {
   );
 }
 
-function status(chat: Chat): string {
-  if (!chat.connected) return "Conectando…";
-  if (chat.working) return "nheww está digitando…";
-  return names.format(chat.people.map((person) => person.name));
+function status({ connected, offline, people, working }: Chat): string {
+  if (!connected) return offline ? "Sem conexão" : "Conectando…";
+  return working ? "nheww está digitando…" : names.format(people.map((person) => person.name));
 }
 
 function newest(unread: number): string {
