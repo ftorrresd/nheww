@@ -4,7 +4,9 @@
 import type { Entry, File, Item, Pending } from "./api-types";
 import { saysAudio } from "./audio";
 import type { Chat } from "./chat";
+import { dayOf, today } from "./clock";
 import { previstoSaid } from "./fixos";
+import { daySaid } from "./periods";
 
 const list = new Intl.ListFormat("pt-BR");
 const LONGEST = 200; // more than two lines on any screen
@@ -59,6 +61,13 @@ function amountAndCategory(entry: Entry): string {
   return [amountOf(entry), category, excluded && "excluído"].filter(Boolean).join(", ");
 }
 
+/** The day of a lançamento, pending or not, when it is not the one of the message it came from: one that
+ * was misunderstood is then noticed at once. In words of today, for the line and for who listens. */
+export function otherDay(item: Item): string | null {
+  const date = (item.entry ?? item.pending)?.date;
+  return date && date !== dayOf(item.message_at) ? daySaid(date, today()) : null;
+}
+
 /** What a pending lançamento is called with what is known of it. */
 export function titleOf({ counterparty, description, category }: Pending): string {
   return counterparty ?? description ?? category ?? "Lançamento";
@@ -74,13 +83,15 @@ function amountAndState(pending: Pending): string {
 export function announce(item: Item): string {
   const { author, entry, pending, text, files, audio, deleted } = item;
   if (deleted) return `${author?.name}: ${DELETED}`;
-  if (pending) return `${titleOf(pending)}, ${amountAndState(pending)}. ${text}`.trim();
+  const day = otherDay(item);
+  const when = day ? `, ${day}` : "";
+  if (pending) return `${titleOf(pending)}${when}, ${amountAndState(pending)}. ${text}`.trim();
   if (item.previsto) return `${text}.`;
   if (audio) return `${author?.name ?? "nheww"}: ${text || saysAudio(audio)}`;
   if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(text, files)}`;
   const done = entry.done === "a excluir" ? "para excluir" : entry.done;
-  if (item.by) return `${item.by.name} adicionou: ${entry.counterparty}, ${amountAndCategory(entry)}`;
-  return `Lançamento ${done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
+  if (item.by) return `${item.by.name} adicionou: ${entry.counterparty}${when}, ${amountAndCategory(entry)}`;
+  return `Lançamento ${done}: ${entry.counterparty}${when}, ${amountAndCategory(entry)}`;
 }
 
 /** On one line, and cut between characters as people see them: an emoji can be many. */

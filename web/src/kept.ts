@@ -78,7 +78,7 @@ interface Owner {
 // a later one left (`open`).
 const VERSION = 3;
 const STORES: Record<string, IDBObjectStoreParameters> = {
-  kept: {}, // "owner", "last", "painel", "draft", "attached", "audio", "reply", "read", "reached", "installRefused", "notify", "calledBack"
+  kept: {}, // "owner", "last", "painel", "draft", "attached", "audio", "reply", "read", "reached", "installRefused", "notify", "calledBack", "timezone"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
   taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
   chosen: { keyPath: "original" }, // the files of the message being written; "attached" is their order (3)
@@ -264,6 +264,7 @@ export class Kept {
   /** How far everyone had the conversa when the device was last connected. */
   reached: PersonReach[] = [];
   painel: KeptPainel | null = null;
+  private zone: string | null = null;
   private noInstall = false;
   private recorded: Chosen | null = null;
   private noLonger: string[] = [];
@@ -322,13 +323,19 @@ export class Kept {
     };
     get("last", (last: Last) => {
       // An earlier version of the app kept it without what the items have by now.
-      const whole = (item: Item) => ({ ...item, reactions: item.reactions ?? [], deleted: item.deleted ?? false });
+      const whole = (item: Item) => ({
+        ...item,
+        reactions: item.reactions ?? [],
+        deleted: item.deleted ?? false,
+        message_at: item.message_at ?? item.sent_at,
+      });
       this.last = { ...last, items: last.items.map(whole), quoted: last.quoted.map(whole) };
     });
     get("calledBack", (keys) => (this.noLonger = keys));
     get("painel", ({ version, ...painel }: KeptPainel & { version: number }) => {
       if (version === PAINEL) this.painel = painel;
     });
+    get("timezone", (zone) => (this.zone = zone));
     get("draft", (draft) => (this.text = draft));
     let order: string[] = [];
     get("attached", (found) => (order = found));
@@ -390,6 +397,18 @@ export class Kept {
 
   keepPainel(painel: KeptPainel) {
     this.put("painel", { ...painel, version: PAINEL });
+  }
+
+  /** The casa's clock, as the program last told it, for the days and hours that are shown without a
+   * connection. null: nothing told it yet, or what is here is from before #45. */
+  get timezone(): string | null {
+    return this.zone;
+  }
+
+  set timezone(zone: string | null) {
+    if (!zone || zone === this.zone) return;
+    this.zone = zone;
+    this.put("timezone", zone);
   }
 
   get draft(): string {

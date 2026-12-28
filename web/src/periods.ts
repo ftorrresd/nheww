@@ -1,11 +1,13 @@
 // Days, months and periods in words. The program says which days a period has; here a day is only
-// text to be named, so the time zone of the device has no part in it.
+// text to be named, so the time zone of the device has no part in it. The day of a moment, and which
+// one today is, come from clock.ts.
 import type { PeriodShown } from "./api-types";
 
 const utc = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("pt-BR", { ...options, timeZone: "UTC" });
 const month = utc({ month: "long" });
 const monthAndYear = utc({ month: "long", year: "numeric" });
+const weekday = utc({ weekday: "long" });
 const short = utc({ month: "short" });
 const day = utc({ day: "numeric", month: "long" });
 const dayAndYear = utc({ day: "numeric", month: "long", year: "numeric" });
@@ -35,6 +37,21 @@ export const shortMonth = (text: string) => short.format(date(text)).replace("."
 export function dayName(text: string, today: string): string {
   return (sameYear(text, today) ? day : dayAndYear).format(date(text));
 }
+
+/** A day as people say it: "hoje", "ontem", "amanhã", "sábado" of the last six days, and otherwise its
+ * date, with the year when it is another one. It is true on the day it is shown, so it is made
+ * again whenever `today` changes, and is never kept nor sent. */
+export function daySaid(text: string, today: string): string {
+  const days = Math.round((date(text).getTime() - date(today).getTime()) / 86_400_000);
+  if (days === 0) return "hoje";
+  if (days === -1) return "ontem";
+  if (days === 1) return "amanhã";
+  if (days < 0 && days >= -6) return weekday.format(date(text)).split("-")[0]!; // "segunda"
+  return dayName(text, today);
+}
+
+/** "1 de dezembro de 2026" */
+export const fullDay = (text: string) => dayAndYear.format(date(text));
 
 /** What a period is called at the top of its page. */
 export function periodName({ kind, first, last }: PeriodShown, today: string): string {

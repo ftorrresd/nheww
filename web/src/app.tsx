@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Account } from "./account";
 import { LOGGED_OUT, me, Refused, words } from "./api";
-import type { Person } from "./api-types";
+import type { LoggedIn, Person } from "./api-types";
 import { Chat } from "./chat";
+import { setClock, useClock } from "./clock";
 import { Conversa } from "./conversa";
 import { AddEntry, EditEntry } from "./edit";
 import type { Editable } from "./entry";
@@ -28,8 +29,17 @@ export function App() {
   now.current = who;
   const place = usePlace();
 
-  const enter = useCallback(async (person: Person) => {
-    setWho({ person, kept: await Kept.open(person) });
+  /** Nothing is shown before the casa's clock is known: the program tells it with who is logged in,
+   * and without the program it is the one that was kept. */
+  const show = useCallback((person: Person, kept: Kept) => {
+    setClock(kept.timezone);
+    setWho({ person, kept });
+  }, []);
+
+  const enter = useCallback(async ({ timezone, ...person }: LoggedIn) => {
+    const kept = await Kept.open(person);
+    kept.timezone = timezone;
+    show(person, kept);
   }, []);
 
   /** The program says who is logged in. When it cannot be reached, it is whoever was, with what
@@ -42,7 +52,8 @@ export function App() {
     } catch (problem) {
       const said = words(problem);
       if (problem instanceof Refused && problem.status === 401) return; // loggedOut, below
-      setWho(last ?? { problem: said });
+      if (last) show(last.person, last.kept);
+      else setWho({ problem: said });
     }
   }, [enter]);
 
@@ -81,6 +92,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const chat = useMemo(() => new Chat(person, kept), []);
   const panel = useMemo(() => new Panel(chat, kept), []);
   const wide = useWide();
+  useClock();
   const [editing, setEditing] = useState<Editable>(); // a lançamento
   const [adding, setAdding] = useState(false);
   const open = parts(place).painel;

@@ -49,6 +49,12 @@ class Person(Wire):
     name: str
 
 
+class LoggedIn(Person):
+    """The person this device is of, and the clock it shows every day and hour on."""
+
+    timezone: str  # the casa's (NHEWW_TIMEZONE), as "America/Manaus"
+
+
 class NewPassword(Wire):
     current: Typed
     new: Typed
@@ -393,6 +399,9 @@ class Item(Wire):
     deleted: bool  # by its author, for everyone: nothing is left but who wrote it and when
     reactions: list[Reaction]  # one for each person at most, in the order they first reacted
     sent_at: datetime
+    # When the message it came from was sent, or `sent_at` when it came from none. The line of a
+    # lançamento says its day when that is another one than this one's.
+    message_at: datetime
 
 
 class Tap(Wire):
@@ -498,6 +507,7 @@ class News(Piece):
     reached: list[PersonReach]  # as in Opening
     ledger: int  # higher after every change to the ledger, whether the conversa shows it or not
     today: str  # "2026-12-01", in the casa
+    timezone: str  # as in LoggedIn: the setting may have changed since
 
 
 class PeriodShown(Wire):

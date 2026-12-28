@@ -30,7 +30,8 @@ always as the diarista, and nheww filed this one the same way (see "Who was paid
 Under the reply comes the entry itself, whenever one is recorded, changed or restored. The
 program shows it, not the model, and it is the ledger's: correct the entry later, and it is
 correct everywhere it was shown. The day is the one you said or the receipt shows; with nothing
-said, the day you sent the message.
+said, the day you sent the message. When it is not the day of the message, the entry says so next to the
+name ("Sabor Mineiro ontem, Restaurantes, Pix"), and so does its notification ("de 30 de novembro").
 
 nheww talks as an assistant would, not as a system: in the first person, calling you by your
 name now and then, in short natural sentences ("Registrei", "Anotei", "Não consegui ler o
@@ -99,7 +100,8 @@ spent in its category in the month it came back, and is no income; when more cam
 Painel says so in words ("voltou 120,00"). "Buscar lançamentos" opens the full list: look for words of the
 description, the shop or the notes ("acai" finds "Açaí"), choose a period, category, person, payment
 method or kind, or several of them, and see what it all adds up to. An entry that still
-waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone. It
+waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone, and
+every day and hour in the app is in it too, also on a phone that is travelling. It
 changes by itself when an entry does, on every device, and nheww's answers give the same figures.
 On a computer the conversa and the Painel are side by side; on a phone "back" returns to the conversa
 where you left it. Without internet it shows the last figures seen and when they are from.
@@ -541,7 +543,7 @@ explanations. The ones you may want to change:
 | `NHEWW_CREDIT_RETRY_SECONDS` | `60` | while the model has no credits, how often nheww tries again |
 | `NHEWW_LOW_CREDITS` | `1.00` | everyone is warned when less than this is left of the model's credits, in the currency of the DeepSeek account; `0` = never |
 | `NHEWW_STT_PROVIDER` | `deepseek` | `openai` + the `NHEWW_STT_*` settings to use Whisper elsewhere |
-| `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, the hour of the backup |
+| `NHEWW_TIMEZONE` | `America/Manaus` | the household's clock: what "hoje" means, the day of each entry, every day and hour the app shows on any device, the hour of the backup. The open apps follow a change after the restart |
 | `NHEWW_DATABASE` | `data/nheww.db` (`/data/nheww.db` in Docker) | the database file (dev mode has its own) |
 | `NHEWW_HOST`, `NHEWW_PORT` | `127.0.0.1`, `8000` | where the app listens, for HTTP (Docker sets them) |
 | `NHEWW_ADDRESS` | none | the address of the app in production, such as `example.duckdns.org`; push services are given it as the contact of who sends |

@@ -113,16 +113,17 @@ class Casa:
         self.push = PushService()
         self.pace = 0.0  # seconds between two of its events about reading and writing alone
         self.clock = lambda: self.now
+        self.timezone = "America/Sao_Paulo"  # the casa's; it changes at the next start
         self.work = 2  # a cheap hash: the real one is slow on purpose
 
     async def start(self) -> None:
-        self.db = Database(self.path, "America/Sao_Paulo", clock=lambda: self.clock())
+        self.db = Database(self.path, self.timezone, clock=lambda: self.clock())
         await self.db.connect()
         await self.db.initialize()
         self.store = Store(self.db)
         self.identity = Identity(self.store, wait=self._wait, work=self.work)
         more = {} if self.static is None else {"static": self.static}
-        settings = Settings(_env_file=None, database=self.path, timezone="America/Sao_Paulo", backup=False)
+        settings = Settings(_env_file=None, database=self.path, timezone=self.timezone, backup=False)
         self.files = KeptFiles(settings.files, self.store)
         await self.files.start()
         self.engine = Engine(settings, self.store, self.llm, StoredConversa(self.store), self.files)

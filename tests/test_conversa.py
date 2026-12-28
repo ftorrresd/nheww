@@ -41,7 +41,7 @@ async def opened(phone, **asked) -> dict:
 
 def event(casa: Casa, **told) -> dict:
     """One piece of news, with what most of them say unless `told` otherwise."""
-    return {"items": [], "quoted": [], "working": False, "doing": [], "reached": [], "ledger": casa.db.ledger, "today": "2026-12-01", "restored": "", **told}
+    return {"items": [], "quoted": [], "working": False, "doing": [], "reached": [], "ledger": casa.db.ledger, "today": "2026-12-01", "timezone": "America/Sao_Paulo", "restored": "", **told}
 
 
 def texts(answer: dict) -> list[str]:

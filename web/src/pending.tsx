@@ -5,9 +5,9 @@ import { useLayoutEffect, useState } from "preact/hooks";
 import type { Item, Pending, Question } from "./api-types";
 import type { Chat } from "./chat";
 import { roles } from "./entry";
-import { shorten, titleOf } from "./quote";
-
-const longDate = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" });
+import { Meta } from "./meta";
+import { fullDay } from "./periods";
+import { otherDay, shorten, titleOf } from "./quote";
 
 /** A tap on an answer leaves nothing under the finger, and the line becomes another one when it is
  * recorded. Whoever moves with a keyboard or a screen reader stays on that item. */
@@ -88,9 +88,11 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
   const waits = question?.waits && !chat.taps.some((tap) => tap.place === item.id);
   const came = kind === "income" || kind === "refund";
   const state = by ? `Descartado por ${by}` : "Ainda não registrado";
+  const day = otherDay(item);
+  const begins = !day && kind !== "refund";
   const details = [
     ["Descrição", description],
-    ["Data", longDate.format(new Date(`${pending.date}T12:00`))],
+    ["Data", fullDay(pending.date)],
     ["Categoria", category ?? "Falta informar"],
     ["Pagamento", method ?? "Não informado"],
     [roles(kind).person, person ?? "Não informado"],
@@ -101,9 +103,10 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
         <span class="coin" role="img" aria-label={by ? "Descartado" : "Falta uma informação"} />
         <span>
           <b>{titleOf(pending)}</b>{" "}
-          <span class="meta">
-            {kind === "refund" ? `Estorno, ${state[0]!.toLowerCase()}${state.slice(1)}` : state}
-          </span>
+          <Meta
+            day={day}
+            rest={[kind === "refund" && "Estorno", begins ? state : state[0]!.toLowerCase() + state.slice(1)]}
+          />
         </span>
         {amount && (
           <span class="amount">

@@ -2021,12 +2021,15 @@ class Store:
         shows the entry. Its question is the last one asked. `again`: it asks again about a pending
         entry, whose line shows the question too. `merge`: the two categorias, by their ids, that its
         button merges. `previsto`: the one whose line it is, until it is confirmed. `fixo`: what its
-        button does to a fixo ("create", "change" or "end")."""
+        button does to a fixo ("create", "change" or "end"). `message_at`: when the message it came
+        from was sent, which is the last one of its thread before it; its own moment when there is
+        none."""
         rows = self.db.rows(
             f"""
             SELECT m.id, m.changed, m.direction, m.user_id AS person_id, u.name AS person, m.kind,
                    m.text, m.reply_to, m.transaction_id, m.whole, m.done, m.attachment_id,
                    m.device_key AS key, m.created_at, m.deleted_at IS NOT NULL AS deleted,
+                   came.created_at AS message_at,
                    EXISTS (
                        SELECT 1 FROM messages b WHERE b.id > m.reply_to AND b.id < m.id
                        AND NOT (b.direction = 'out' AND b.thread_id IS NOT NULL
@@ -2051,6 +2054,9 @@ class Store:
             LEFT JOIN merge_offers o ON o.message_id = m.id
             LEFT JOIN previstos v ON v.message_id = m.id
             LEFT JOIN fixo_offers f ON f.message_id = m.id
+            LEFT JOIN messages came ON m.direction = 'out' AND came.id = (
+                SELECT id FROM messages WHERE thread_id = m.thread_id AND (turn, id) < (m.turn, m.id)
+                AND direction = 'in' ORDER BY turn DESC, id DESC LIMIT 1)
             WHERE {which}
             """,
             *args,
@@ -2074,6 +2080,7 @@ class Store:
                 if row["transaction_id"] is not None
                 else None
             )
+            item["message_at"] = row["message_at"] or row["created_at"]
             is_line = row["pending_id"] is not None
             if is_line:
                 item["text"] = row["question"] if row["pending_status"] == "open" else ""
