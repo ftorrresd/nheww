@@ -145,10 +145,10 @@ class FakeLLM:
         message = {"role": "assistant", "content": answer}
         return Turn(answer, [], message, prompt_tokens=50, completion_tokens=5)
 
-    async def read_image(self, image: bytes, instructions: str) -> str:
+    async def read_image(self, pieces: list[bytes], instructions: str) -> str:
         if self.perception_error is not None:
             raise self.perception_error
-        self.images.append(image)
+        self.images.extend(pieces)
         return self.reading
 
     async def transcribe(self, audio: bytes) -> str:
@@ -199,6 +199,9 @@ class FakeFiles:
 
     async def read(self, file: str) -> bytes:
         return self.kept[file]
+
+    async def pieces(self, file: str) -> list[bytes]:
+        return [self.kept[file]]
 
 
 class RecordingConversa(StoredConversa):

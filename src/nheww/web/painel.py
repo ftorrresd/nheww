@@ -81,7 +81,10 @@ def routes(store: Store) -> list[Route]:
                 name=_name(by, found.name) if part else None,
                 amount=fmt_cents(found.amount),
                 count=found.count,
-                entries=[entry_shown(entry, marks[entry["id"]], None) for entry in found.entries],
+                entries=[
+                    entry_shown(entry, marks[entry["id"]], await store.receipt(entry), None)
+                    for entry in found.entries
+                ],
             )
         )
 

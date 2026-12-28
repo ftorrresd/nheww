@@ -1,9 +1,10 @@
 // How an item of the conversa is said in short, wherever another one refers to it: above the text
 // field, inside the bubble of a reply, and in the name of the reply button. It is always read from
 // the item as it is now.
-import type { Entry, Item, Pending } from "./api-types";
+import type { Entry, File, Item, Pending } from "./api-types";
 import type { Chat } from "./chat";
 
+const list = new Intl.ListFormat("pt-BR");
 const LONGEST = 200; // more than two lines on any screen
 
 export interface Brief {
@@ -24,7 +25,21 @@ export function brief(chat: Chat, place: number): Brief {
 function says(item: Item): string {
   if (item.entry) return amountAndCategory(item.entry);
   if (item.pending) return amountAndState(item.pending);
-  return shorten(item.text);
+  return shorten(withFiles(item.text, item.files));
+}
+
+/** "Foto: almoço de ontem", "2 fotos e fatura.pdf", "Comprovante apagado" */
+export function withFiles(text: string, files: Pick<File, "kind" | "name" | "erased">[]): string {
+  const there = files.filter(({ erased }) => !erased);
+  const erased = files.length - there.length;
+  const pictures = there.filter(({ kind }) => kind === "image").length;
+  const documents = there.filter(({ kind }) => kind === "pdf").map(({ name }) => name ?? "Documento");
+  const what = [
+    pictures === 1 ? "Foto" : pictures ? `${pictures} fotos` : "",
+    ...documents,
+    erased === 1 ? "Comprovante apagado" : erased ? `${erased} comprovantes apagados` : "",
+  ];
+  return [list.format(what.filter(Boolean)), text].filter(Boolean).join(": ");
 }
 
 function amountAndCategory({ amount, category, excluded }: Entry): string {
@@ -42,9 +57,9 @@ function amountAndState({ amount, discarded_by }: Pending): string {
 }
 
 /** What a screen reader says of an item that arrives, and of a pending lançamento that is settled. */
-export function announce({ author, entry, pending, text }: Item): string {
+export function announce({ author, entry, pending, text, files }: Item): string {
   if (pending) return `${titleOf(pending)}, ${amountAndState(pending)}. ${text}`.trim();
-  if (!entry) return `${author?.name ?? "nheww"}: ${text}`;
+  if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(text, files)}`;
   const done = entry.done === "a excluir" ? "para excluir" : entry.done;
   return `Lançamento ${done}: ${entry.counterparty}, ${amountAndCategory(entry)}`;
 }

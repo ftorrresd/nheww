@@ -8,8 +8,8 @@ money. It talks in Brazilian Portuguese.
 > **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
 > chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
 > is tested, and people can log in to the app, write to each other in the conversa and have nheww
-> record what they spend, tap an answer to its questions, and see where the money goes in the Painel.
-> Sending files is still to come.
+> record what they spend from words, pictures and PDFs, tap an answer to its questions, and see where
+> the money goes in the Painel. Audio is still to come.
 
 ```
 Bruno:  busca as crianças às 17h?
@@ -58,6 +58,16 @@ To reply to one message, slide it to the right, or on a computer press the arrow
 it. With the keyboard, Shift+Tab from the text field reaches the arrow of the last message, and the
 up and down keys the others. The message you reply to is quoted above yours; tap a quote to go to
 the original.
+
+**Pictures and documents.** The clip chooses pictures and PDFs from the device, several at once if you
+like; the camera takes a picture. What you chose is shown above the text field, where each one can be
+taken out, and what you write goes with it as one message (up to 10 files of 25 MB). A picture is
+made smaller before it leaves the device, without where it was taken. If the connection drops, what
+you sent waits with a small clock and goes when it is back, also if you closed the app: open it again.
+What you chose and did not send is forgotten when the app closes. Tap a picture to see it large; a
+PDF is saved or opened by the device. The receipt of an entry is among its details: tap its line.
+Long paper receipt? Fill the picture with it from side to side, and take two if it does not fit. A
+PDF with a password is refused: save a copy without it.
 
 **The Painel.** The line at the top of the conversa says what was spent this month, and opens the
 Painel: what came in, what went out and what is left, the spending of each month as columns, and by
@@ -281,6 +291,10 @@ another nheww is already running on ...". Short visits from other programs are f
 runs: `make prod-sql`, `make backup`, a script. Their writes and nheww's wait for each other for
 up to 5 seconds; nothing is ever read half-written.
 
+Pictures and PDFs are in the folder `files` next to the database (`/data/files` in production). The
+copies of the database do not have them: until [#17](https://github.com/ftorrresd/nheww/issues/17)
+the server's disk holds the only copy of a receipt, although what was read of it is in the database.
+
 ## People
 
 A person exists because someone on the server created their login. Nothing on the web can:
@@ -454,13 +468,14 @@ and can be deleted.
 ```
 src/nheww/
   web/           the HTTP interface: guard.py (every request passes it), account.py (login,
-                 password, devices), conversa.py (messages and the live feed), wire.py (what is
-                 sent and received), strangers.py (what requests without a login may take),
-                 app.py, server.py
+                 password, devices), conversa.py (messages and the live feed), files.py (sending and
+                 opening files), wire.py (what is sent and received), strangers.py (what requests
+                 without a login may take), app.py, server.py
   identity.py    logins, passwords, devices, limits on guessing
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
-  files.py       where the bytes of a file someone sent are read from
+  files.py       the files people sent: taking them in, keeping, listing and erasing them
+  apart.py       opening those files, in a process of its own
   engine.py      the queue (people in parallel, each person in order) -> the first step -> one
                  agent run -> the reply, the entries, the question
   router.py      the first step: is a message for nheww, and which thread does it continue?
@@ -480,11 +495,13 @@ server/          what docs/SERVER.md installs on the server: firewall, SSH, kern
 Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
   worker/        the service worker: opens the app without internet
+  src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`
 tests/           unit tests, database tests, a conversa that records, and a fake DeepSeek;
-                 test_login.py is over HTTP, test_browser.py and test_installed.py in a browser
+                 test_login.py and test_files.py are over HTTP; test_browser.py, test_browser_files.py
+                 and test_installed.py in a browser
                  (phones.py)
   examples/      conversas for the real model, with what should come of each (`make examples`)
 ```

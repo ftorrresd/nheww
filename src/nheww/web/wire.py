@@ -10,7 +10,14 @@ from datetime import date as Day
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -58,12 +65,49 @@ class Devices(Wire):
 LONGEST_MESSAGE = 10_000
 
 
+MOST_FILES = 10  # in one message; the web app has the same number (web/src/attach.tsx)
+
+
+class Uploaded(Wire):
+    """What a file is called from now on: the message it goes with says it."""
+
+    file: str
+
+
+class SentFile(Wire):
+    file: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}\.[a-z]{3}$")]  # Uploaded.file
+    name: Annotated[str, StringConstraints(max_length=300)] | None = None  # the device's
+    # The SHA-256 of what the device reduced it from, by which the same picture is recognised.
+    original: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
+
+
 class NewMessage(Wire):
     # Made on the device: a message sent again with the same one is the same message.
     key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
-    text: Annotated[str, StringConstraints(max_length=LONGEST_MESSAGE, pattern=r"\S")]
+    text: Annotated[str, StringConstraints(max_length=LONGEST_MESSAGE)]
     # The place of the item it replies to.
     reply_to: Annotated[int, Field(strict=True, ge=1, le=10**15)] | None = None
+    files: Annotated[list[SentFile], Field(max_length=MOST_FILES)] = []
+
+    @model_validator(mode="after")
+    def says_something(self) -> NewMessage:
+        if not self.text.strip() and not self.files:
+            raise ValueError("neither words nor files")
+        return self
+
+
+class File(Wire):
+    """A picture or a document of the conversa, at /api/files/<id>; /api/files/<id>/small is a
+    picture as small as the conversa shows it."""
+
+    id: int
+    kind: Literal["image", "pdf"]
+    name: str | None  # of a document
+    size: int | None  # bytes
+    width: int | None  # of a picture
+    height: int | None
+    kept: bool  # False: there is nothing to open
+    erased: bool  # it went for good with the last lançamento it documented
 
 
 class Entry(Wire):
@@ -83,6 +127,7 @@ class Entry(Wire):
     # What this item of the conversa tells of it. "a excluir": nheww was asked to exclude it, and
     # leaves that to a person; "excluído": somebody then did. None: outside the conversa.
     done: Literal["registrado", "atualizado", "restaurado", "a excluir", "excluído"] | None
+    receipt: File | None  # what it was read from
 
 
 class Changed(Wire):
@@ -201,7 +246,8 @@ class Item(Wire):
     """One item of the conversa. `id` is its place, and `changed` the number of its latest
     change, from the same count. The line of a lançamento has its `entry`, and no `text`. The
     line of a pending one has `pending`, its question and that one's `text`, and has the `entry`
-    instead once it is recorded."""
+    instead once it is recorded. With `files`, the text is what was written with them, and may be
+    empty."""
 
     id: int
     changed: int
@@ -211,6 +257,7 @@ class Item(Wire):
     entry: Entry | None
     pending: Pending | None
     question: Question | None
+    files: list[File]
     quote: int | None  # the place of the item shown above it, which it replies to
     sent_at: datetime
 

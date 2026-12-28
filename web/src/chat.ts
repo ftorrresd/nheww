@@ -1,13 +1,13 @@
 // The conversa as this device has it: what was said, what still has to be sent, and the
 // connection that keeps it up to date. It lives for as long as the person is logged in, whatever
 // page is open; the page (conversa.tsx) shows it and is told when it changed.
-import { around, conversa, discard, live, newer, older, Refused, tap, write } from "./api";
+import { around, conversa, discard, live, newer, older, Refused, tap, upload, write } from "./api";
 import type { Item, News, Person, PersonDoing, PersonReach, Piece } from "./api-types";
 import { Doing } from "./doing";
-import type { Kept, Tap, Waiting } from "./kept";
+import type { Chosen, Kept, Tap, Waiting } from "./kept";
 import { Telling } from "./reach";
 import type { Tick } from "./ticks";
-import { lookForNewVersion } from "./update";
+import { inTheMiddle, lookForNewVersion } from "./update";
 
 // The program says something at least every 15 s (BEAT in web/conversa.py).
 const SILENCE = 40_000; // the connection is dead, whatever the browser thinks
@@ -17,6 +17,8 @@ const KEPT = 50; // messages that stay on the device, to be there without a conn
 const MARKED = 1500; // how long the message one went to stands out
 const COMPLAINT = 5000; // how long it is said that one could not go
 const NEVER_ACCEPTED = [413, 415, 422];
+const OWN = 10; // pictures of some 1 MB each, and as many as one message can have
+const GONE = 409; // the program no longer has a file that was sent
 const TOO_LATE = 409; // someone else answered before
 const FILLING = 1000; // longer than the coin takes to fill (style.css)
 
@@ -102,6 +104,15 @@ export class Chat {
   lost: string | null = null;
   /** What arrived last from someone else, for a screen reader. */
   arrived: Item[] = [];
+  /** What goes with the message being written, and how many more are being made ready. Not kept: a
+   * page that is closed before sending forgets them. */
+  chosen: Chosen[] = [];
+  inPreparation = 0;
+  /** How much of the files of a message has gone, from 0 to 1, while they are being sent. */
+  readonly progress = new Map<string, number>();
+  /** The pictures this page sent, by the key of their message and in the place each has in it: they
+   * are not fetched back. Only the latest: the app stays open for days, and this is its memory. */
+  readonly own = new Map<string, (Blob | undefined)[]>();
   /** nheww is working on somebody's message. Known only while connected. */
   working = false;
   /** What the others are doing. Likewise. */
@@ -182,6 +193,7 @@ export class Chat {
     void this.deliverTaps();
     return () => {
       this.stopped = true;
+      inTheMiddle("chosen", false);
       document.removeEventListener("visibilitychange", back);
       removeEventListener("online", online);
       removeEventListener("offline", offline);
@@ -346,6 +358,7 @@ export class Chat {
     }
     this.arrange();
     const sent = new Set(items.filter((item) => this.mine(item)).map((item) => item.key));
+    for (const key of sent) this.progress.delete(key!);
     this.waiting = this.waiting.filter((message) => !sent.has(message.key));
     return settled;
   }
@@ -582,12 +595,41 @@ export class Chat {
     }
   }
 
+  preparing(more: number) {
+    this.inPreparation += more;
+    this.changed();
+  }
+
+  /** The same one twice is one. */
+  attach(file: Chosen) {
+    if (this.chosen.some(({ original }) => original === file.original)) return;
+    this.setChosen([...this.chosen, file]);
+  }
+
+  takeOut(file: Chosen) {
+    this.setChosen(this.chosen.filter((other) => other !== file));
+  }
+
+  private setChosen(files: Chosen[]) {
+    this.chosen = files;
+    inTheMiddle("chosen", files.length > 0);
+    this.changed();
+  }
+
   write(text: string) {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     const key = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     // Two written in the same millisecond keep their order.
     const at = Math.max(Date.now(), (this.waiting.at(-1)?.at ?? 0) + 1);
-    const message = { key, text, at, ...(this.reply && { reply_to: this.reply }) };
+    const files = this.chosen;
+    const message: Waiting = {
+      key,
+      text,
+      at,
+      ...(this.reply && { reply_to: this.reply }),
+      ...(files.length && { files }),
+    };
+    this.setChosen([]);
     this.kept.wait(message);
     this.waiting = [...this.waiting, message];
     this.mark = null;
@@ -605,20 +647,65 @@ export class Chat {
       while (!this.stopped && this.waiting.length) {
         const message = this.waiting[0]!;
         const { key, text, reply_to = null } = message;
+        let going: Chosen | undefined;
         try {
-          this.merge({ items: [await write({ key, text, reply_to })], quoted: [] });
+          for (going of message.files ?? []) await this.sendFile(message, going);
+          going = undefined;
+          const files = (message.files ?? []).map(({ sent, name, original }) => ({
+            file: sent!,
+            name: name?.slice(0, 300) ?? null,
+            original,
+          }));
+          const item = await write({ key, text, reply_to, files });
+          if (message.files) this.keepOwn(key, message.files);
+          this.merge({ items: [item], quoted: [] });
           this.keep();
           this.sending.worked();
           this.changed();
         } catch (problem) {
           if (!(problem instanceof Refused)) throw problem;
-          if (NEVER_ACCEPTED.includes(problem.status)) this.giveBack(message, problem.message);
+          this.progress.delete(key);
+          this.changed();
+          if (problem.status === GONE) {
+            // They waited here for more than a day after they were sent: once more, all of them.
+            for (const file of message.files ?? []) delete file.sent;
+          }
+          if (NEVER_ACCEPTED.includes(problem.status)) {
+            const about = going?.name ? `“${going.name}”: ` : "";
+            this.giveBack(message, about + problem.message, going);
+          }
           else if (!this.stopped) await this.sending.wait();
         }
       }
     } finally {
       this.delivering = false;
     }
+  }
+
+  private keepOwn(key: string, files: Chosen[]) {
+    // One that this browser cannot open has no width, and is shown as the program made it.
+    this.own.set(key, files.map(({ blob, width }) => (width ? blob : undefined)));
+    const pictures = () => [...this.own.values()].flat().filter(Boolean).length;
+    for (const oldest of this.own.keys()) {
+      if (pictures() <= OWN) break;
+      this.own.delete(oldest);
+    }
+  }
+
+  /** One that the program has already is not sent again, also after the app was closed. */
+  private async sendFile(message: Waiting, file: Chosen) {
+    if (file.sent) return;
+    const files = message.files!;
+    const total = files.reduce((sum, { blob }) => sum + blob.size, 0);
+    const before = files.reduce((sum, { blob, sent }) => sum + (sent ? blob.size : 0), 0);
+    const tell = (gone: number) => {
+      this.progress.set(message.key, Math.min(1, (before + gone) / total));
+      this.changed();
+    };
+    tell(0);
+    file.sent = (await upload(file.blob, tell)).file;
+    tell(file.blob.size);
+    this.kept.wait(message);
   }
 
   // --- answering with a tap ------------------------------------------------------------------
@@ -665,7 +752,9 @@ export class Chat {
     this.taps = this.taps.filter((one) => one.place !== place);
   }
 
-  private giveBack({ key, text, reply_to }: Waiting, error: string) {
+  /** `refused`: the file that is why. The others are ready to be sent without it. */
+  private giveBack({ key, text, reply_to, files }: Waiting, error: string, refused?: Chosen) {
+    this.setChosen([...(files ?? []).filter((file) => file !== refused), ...this.chosen]);
     this.kept.sent(key);
     this.waiting = this.waiting.filter((message) => message.key !== key);
     this.kept.draft = [text, this.kept.draft].filter(Boolean).join("\n");

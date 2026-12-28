@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, cast
 
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -23,14 +23,16 @@ from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 
 from ..identity import Identity
-from ..models import Device, Inbound
+from ..models import Attachment, AttachmentKind, Device, Inbound
 from ..store import Store, StoreError, TooLate
 from ..text import fmt_money, method_shown, to_plain
 from .entries import entry_shown
+from .files import file_shown, harmless
 from .wire import (
     Around,
     Discard,
     Doing,
+    File,
     Item,
     Newer,
     NewMessage,
@@ -184,8 +186,26 @@ def routes(store: Store, receive: Receive, feeds: Feeds) -> list[Route]:
     async def write(request: Request) -> Response:
         """The answer does not wait for nheww, which begins to look at the message after it."""
         sent = await read(request, NewMessage)
+        attachments = []
+        for file in {file.file: file for file in sent.files}.values():
+            kind = await store.kind_of_file(file.file)
+            if kind is None:
+                raise HTTPException(409, "O arquivo não chegou. Envie novamente.")
+            attachments.append(
+                Attachment(
+                    cast(AttachmentKind, kind),
+                    file.file,
+                    name=harmless(file.name, kind),
+                    original=file.original,
+                )
+            )
+        # From here on nothing waits, so the files are not erased before the message has them.
         message = Inbound(
-            request.state.device.person.id, key=sent.key, text=sent.text, reply_to=sent.reply_to
+            request.state.device.person.id,
+            key=sent.key,
+            text=sent.text,
+            attachments=attachments,
+            reply_to=sent.reply_to,
         )
         store.news.stopped(message.user_id)
         place, new = await receive(message)
@@ -284,12 +304,12 @@ async def _shown(store: Store, items: list[dict[str, Any]]) -> dict[str, list[It
 
 
 def _visible(item: dict[str, Any]) -> bool:
-    """What has words, and lançamentos, pending ones too. A tap is seen on what was tapped, and a
-    question asked again on the line of its pending entry, unless it answers what somebody wrote.
-    Files are shown by the ticket that brings them (#12)."""
+    """What has words, files, and lançamentos, pending ones too. A tap is seen on what was tapped,
+    and a question asked again on the line of its pending entry, unless it answers what somebody
+    wrote."""
     if item["kind"] == "button" or (item["again"] and item["reply_to"] is None):
         return False
-    return bool(item["text"] or item["entry"] or item["pending"])
+    return bool(item["text"] or item["entry"] or item["pending"] or _files(item))
 
 
 def _quotes(item: dict[str, Any]) -> bool:
@@ -307,14 +327,20 @@ def _item(item: dict[str, Any], visible: set[int]) -> Item:
         key=item["key"],
         text=(item["text"] if person else to_plain(item["text"] or "")) or "",
         # A question may refer to an entry too. It is no line of it: nothing was done.
-        entry=entry_shown(item["entry"], item["marks"], item["done"])
+        entry=entry_shown(item["entry"], item["marks"], item["receipt"], item["done"])
         if item["entry"] and item["done"]
         else None,
         pending=_pending(item["pending"]) if item["pending"] else None,
         question=_question(item["question"]) if _asks(item) else None,
+        files=_files(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
         sent_at=item["created_at"],
     )
+
+
+def _files(item: dict[str, Any]) -> list[File]:
+    """Audio is shown by its ticket (#13)."""
+    return [file_shown(file) for file in item["files"] if file["kind"] != "voice"]
 
 
 def _asks(item: dict[str, Any]) -> bool:

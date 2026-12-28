@@ -1,10 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Entry, Item } from "./api-types";
 import type { Chat } from "./chat";
+import { Files, type Shown, waiting as notSent } from "./attachments";
 import { EntryDetails, Exclusion } from "./entry";
 import { withLinks } from "./links";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
-import { type Brief, brief, shorten, titleOf } from "./quote";
+import { type Brief, brief, shorten, titleOf, withFiles } from "./quote";
 import { Ticks } from "./ticks";
 
 const clock = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -38,6 +39,8 @@ interface Message {
   text: string;
   item?: Item; // likewise
   entry: Entry | null; // the line of a lançamento, which has no text
+  files: Shown[];
+  progress?: number; // of sending them, from 0 to 1
   at: Date;
   quote: (Brief & { place: number }) | null;
   found: boolean; // the person just went to it
@@ -68,6 +71,7 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
       name: item.author?.name ?? "nheww",
       text: item.text,
       entry: item.entry,
+      files: filesOf(chat, item),
       at: new Date(item.sent_at),
       quote: quote(item.quote),
       found: chat.goal?.place === item.id,
@@ -78,6 +82,8 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
       name: me.name,
       text: message.text,
       entry: null,
+      files: (message.files ?? []).map(notSent),
+      progress: chat.progress.get(message.key),
       at: new Date(message.at),
       quote: quote(message.reply_to),
       found: false,
@@ -141,6 +147,13 @@ export function Messages({ chat, onReply, onEdit }: MessagesProps) {
   );
 }
 
+/** The pictures this page sent a moment ago are here already, and need not be fetched. */
+function filesOf(chat: Chat, item: Item): Shown[] {
+  const own = item.key && chat.mine(item) ? chat.own.get(item.key) : undefined;
+  if (own?.length !== item.files.length) return item.files;
+  return item.files.map((file, n) => ({ ...file, blob: own[n] }));
+}
+
 /** Only the reply button of the last message is a stop of the Tab key, or there would be one for
  * every message before the text field. The arrows go from one to the next. */
 function alongReplies(event: KeyboardEvent) {
@@ -190,7 +203,7 @@ interface BubbleProps {
 }
 
 function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
-  const { place, item, mine, name, text, at, quote, found } = message;
+  const { place, item, mine, name, text, at, quote, found, files, progress } = message;
   const kind = `message${mine ? " mine" : ""}${first ? " first" : ""}${found ? " found" : ""}`;
   return (
     <li class={kind} data-place={place} tabIndex={-1}>
@@ -202,16 +215,22 @@ function Bubble({ chat, message, first, last, onQuote, onReply }: BubbleProps) {
             <b>{quote.name}</b> <span class="said">{quote.text}</span>
           </button>
         )}
-        <span class="text">{withLinks(text)}</span>
+        {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${name}`} />}
+        {(text || !files.length) && <span class="text">{withLinks(text)}</span>}
         <span class="time">
           <time dateTime={at.toISOString()}>{clock.format(at)}</time>
-          {mine && <Ticks tick={place === undefined ? "waiting" : chat.tick(place)} />}
+          {progress !== undefined && (
+            <progress value={progress} aria-label="Enviando" title="Enviando" />
+          )}
+          {mine && progress === undefined && (
+            <Ticks tick={place === undefined ? "waiting" : chat.tick(place)} />
+          )}
         </span>
         {item?.question && <Answers {...{ chat, item }} question={item.question} />}
       </div>
       {place !== undefined && (
         <Reply
-          to={`a ${mine ? "você" : name}: ${shorten(text, 60)}`}
+          to={`a ${mine ? "você" : name}: ${shorten(withFiles(text, files), 60)}`}
           last={last}
           onReply={() => onReply(place)}
         />

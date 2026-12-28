@@ -41,6 +41,10 @@ class Attachment:
     file: str  # its name in `Files`, the same whenever the bytes are the same
     mime: str = ""
     duration: int | None = None  # seconds, voice only
+    name: str | None = None  # what the person called it, made harmless; only to be shown
+    # The hash of what the device made it from: the same picture reduced by two devices is two
+    # files, and this tells that they are one receipt.
+    original: str | None = None
 
 
 @dataclass
@@ -58,11 +62,12 @@ class Inbound:
     sent_at: datetime | None = None  # when it was sent, timezone-aware; None means just now
 
     def payload(self) -> dict[str, Any]:
-        """What the queue keeps of the event (who sent it is kept as the row's user)."""
+        """What the queue keeps of the event (who sent it is kept as the row's user). What a file
+        was called is only with the attachment: it goes from there when the receipt is erased."""
         return {
             "key": self.key,
             "text": self.text,
-            "attachments": [asdict(a) for a in self.attachments],
+            "attachments": [asdict(a) | {"name": None} for a in self.attachments],
             "reply_to": self.reply_to,
             "button": list(self.button) if self.button else None,
             "sent_at": self.sent_at.isoformat() if self.sent_at else None,

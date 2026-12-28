@@ -74,7 +74,8 @@ http://{$NHEWW_ADDRESS} {
 	# With the cookie. Whether it is worth anything only nheww knows.
 	handle {
 		# The largest thing the app sends. nheww has a limit of its own for each address
-		# (LARGEST_BODY in web/app.py), far below this; this one is for files (#12, #13).
+		# (LARGEST_BODY in web/app.py), far below this. This one is for pictures and PDFs, which
+		# may have 25 MB (LARGEST_FILE in files.py).
 		request_body {
 			max_size 64MB
 		}
