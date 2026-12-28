@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from hashlib import sha256
 from html import escape
 from http import HTTPStatus
 from pathlib import Path
@@ -19,7 +20,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from ..identity import Identity
 from ..store import Store
 from . import account, conversa
-from .guard import DEV_ONLY, HTTPS_ONLY, Guard
+from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
 
 STATIC = Path(__file__).parent / "static"
@@ -83,7 +84,9 @@ def _files(static: Path, dev: DevMode | None) -> list[Route]:
     routes = [Route("/", _dev_page(page, dev) if dev else _file(page, "no-cache"))]
     for file in sorted(static.rglob("*")):
         path = file.relative_to(static).as_posix()
-        if file.is_file() and file != page:
+        if path == "sw.js":
+            routes.append(Route("/sw.js", _service_worker(file)))
+        elif file.is_file() and file != page:
             kept = (
                 "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
             )
@@ -94,6 +97,18 @@ def _files(static: Path, dev: DevMode | None) -> list[Route]:
 def _file(file: Path, kept: str) -> Callable[[Request], Response]:
     def serve(request: Request) -> Response:
         return FileResponse(file, headers={"cache-control": kept})
+
+    return serve
+
+
+def _service_worker(file: Path) -> Callable[[Request], Response]:
+    """It keeps the page on the devices with the headers it came with. So its version has them in
+    it too: with a new content policy and the same files, devices still take the new one."""
+    served = sha256(repr(sorted(SECURITY.items())).encode()).hexdigest()[:8]
+    text = file.read_text(encoding="utf-8").replace("%served%", served)
+
+    def serve(request: Request) -> Response:
+        return Response(text, media_type="text/javascript", headers={"cache-control": "no-cache"})
 
     return serve
 

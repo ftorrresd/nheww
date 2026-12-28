@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { changePassword, devices, disconnect, Refused, words } from "./api";
+import { changePassword, devices, disconnect, LOGGED_OUT, Refused, words } from "./api";
 import type { DeviceInfo } from "./api-types";
 import { Field } from "./field";
+import { InstallSection } from "./install";
 import { Title } from "./title";
 
 const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
-export function Account() {
+/** `unsent`: how many messages were written on this device and not sent yet. */
+export function Account({ unsent }: { unsent: () => Promise<number> }) {
   return (
     <main class="page">
       <a class="back" href="#">
@@ -16,17 +18,20 @@ export function Account() {
         Conversa
       </a>
       <Title>Sua conta</Title>
-      <DeviceList />
+      <DeviceList unsent={unsent} />
+      <InstallSection />
       <Password />
     </main>
   );
 }
 
-function DeviceList() {
+function DeviceList({ unsent }: { unsent: () => Promise<number> }) {
   const [found, setFound] = useState<DeviceInfo[]>([]);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+  const [leaving, setLeaving] = useState<{ device: DeviceInfo; lost: number }>();
+  const leave = useRef<HTMLButtonElement>(null);
 
   async function load() {
     setFound((await devices()).devices);
@@ -41,12 +46,22 @@ function DeviceList() {
     setDone("");
     try {
       await disconnect(device.id);
-      await load(); // for this very device it says that nobody is logged in: the login page opens
+      if (device.this) {
+        dispatchEvent(new Event(LOGGED_OUT));
+        return;
+      }
+      await load();
       setDone(`${device.name} foi desconectado.`);
       heading.current?.focus(); // the button that had it is gone
     } catch (problem) {
       setError(words(problem));
     }
+  }
+
+  async function press(device: DeviceInfo) {
+    const lost = device.this ? await unsent() : 0;
+    if (lost) setLeaving({ device, lost });
+    else await remove(device);
   }
 
   return (
@@ -69,14 +84,28 @@ function DeviceList() {
             <button
               type="button"
               class="danger"
+              ref={device.this ? leave : undefined}
               aria-label={device.this ? "Sair neste aparelho" : `Desconectar ${device.name}`}
-              onClick={() => remove(device)}
+              onClick={() => press(device)}
             >
               {device.this ? "Sair" : "Desconectar"}
             </button>
           </li>
         ))}
       </ul>
+      {leaving && (
+        <Leaving
+          lost={leaving.lost}
+          onLeave={() => {
+            setLeaving(undefined);
+            void remove(leaving.device);
+          }}
+          onStay={() => {
+            setLeaving(undefined);
+            leave.current?.focus();
+          }}
+        />
+      )}
       {error && (
         <p class="error" role="alert">
           {error}
@@ -86,6 +115,32 @@ function DeviceList() {
         {done}
       </p>
     </section>
+  );
+}
+
+/** Logging out removes what this device keeps, and with it what was not sent. */
+function Leaving(props: { lost: number; onLeave: () => void; onStay: () => void }) {
+  const stay = useRef<HTMLButtonElement>(null);
+  useEffect(() => stay.current?.focus(), []);
+  const { lost } = props;
+  return (
+    <div class="leaving" role="alertdialog" aria-labelledby="leaving" aria-describedby="lost">
+      <h3 id="leaving">Sair agora?</h3>
+      <p id="lost">
+        {lost === 1
+          ? "1 mensagem ainda não foi enviada e será perdida."
+          : `${lost} mensagens ainda não foram enviadas e serão perdidas.`}
+       
+      </p>
+      <div>
+        <button type="button" class="main" ref={stay} onClick={props.onStay}>
+          Ficar
+        </button>
+        <button type="button" class="danger" onClick={props.onLeave}>
+          Sair e perder
+        </button>
+      </div>
+    </div>
   );
 }
 

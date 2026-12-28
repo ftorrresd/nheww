@@ -175,14 +175,13 @@ async def test_changing_the_password(new_page):
 
 async def test_without_a_connection_it_says_so_and_tries_again(casa, new_page):
     page = await new_page()
-    await log_in(page)
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     await page.route("**/api/me", lambda route: route.abort())
     await page.reload()
     await expect(page.get_by_role("alert")).to_contain_text("Não consegui falar com o nheww.")
     await page.unroute("**/api/me")
     await page.get_by_role("button", name="Tentar de novo").click()
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
 
 
 async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
@@ -270,7 +269,7 @@ async def enter(page: Page, *, connected: bool = True) -> None:
     await page.get_by_role("button", name="Entrar").click()
     await expect(field(page)).to_be_visible()
     if connected:
-        await expect(page.get_by_text("Conectando…")).to_have_count(0)
+        await expect(page.get_by_text(re.compile("Conectando…|Sem conexão"))).to_have_count(0)
 
 
 def field(page: Page) -> Locator:
@@ -279,6 +278,19 @@ def field(page: Page) -> Locator:
 
 def bubbles(page: Page) -> Locator:
     return page.locator(".message .text")
+
+
+async def stored(page: Page) -> None:
+    """What the page wrote so far is in the device's storage: a few milliseconds, which a person
+    never beats. The database takes a new request only after the ones made before it."""
+    await page.evaluate("""() => new Promise((done, failed) => {
+        const asked = indexedDB.open('nheww');
+        asked.onerror = failed;
+        asked.onsuccess = () => {
+            const all = asked.result.transaction([...asked.result.objectStoreNames], 'readwrite');
+            all.oncomplete = () => { asked.result.close(); done(); };
+        };
+    })""")
 
 
 async def said(casa, person: int, *texts: str) -> None:
@@ -341,7 +353,7 @@ async def test_it_catches_up_after_nheww_restarts(casa, bruno, new_page):
     await said(casa, 2, "antes")
     await expect(bubbles(page)).to_have_text(["antes"])
     await casa.stop()
-    await expect(page.get_by_text("Conectando…")).to_be_visible()
+    await expect(page.get_by_text("Sem conexão")).to_be_visible()
     await casa.start()
     await said(casa, 2, "durante")
     await expect(bubbles(page)).to_have_text(["antes", "durante"])
@@ -415,6 +427,7 @@ async def test_what_was_not_sent_survives_a_reload_and_goes_in_order(casa, bruno
     await field(page).fill("ainda escrevendo")
     await expect(page.get_by_role("img", name="Esperando para enviar")).to_have_count(3)
     await write(bruno, "oi", "1")
+    await stored(page)
     await page.reload()
     await expect(bubbles(page)).to_have_text(["oi", "um", "dois", "três"])
     await expect(field(page)).to_have_value("ainda escrevendo")
@@ -430,7 +443,7 @@ async def test_without_a_network_it_waits_and_goes_when_it_is_back(casa, new_pag
     page = await new_page()
     await enter(page)
     await page.context.set_offline(True)
-    await expect(page.get_by_text("Conectando…")).to_be_visible()
+    await expect(page.get_by_text("Sem conexão")).to_be_visible()
     await field(page).fill("sem sinal")
     await page.get_by_role("button", name="Enviar").click()
     await expect(bubbles(page)).to_have_text(["sem sinal"])  # at once
@@ -587,6 +600,7 @@ async def test_it_opens_at_the_first_unread_message(casa, bruno, new_page):
     assert 50 < count < 75  # the ones on the screen are read
     await unread.click()
     await expect(unread).to_have_count(0)
+    await stored(page)
     await page.reload()
     await expect(bubbles(page).last).to_be_in_viewport()
     await expect(mark).to_have_count(0)
@@ -598,7 +612,7 @@ async def test_what_was_missed_while_away_is_marked_and_not_scrolled_past(casa, 
     await enter(page)
     await expect(bubbles(page).last).to_be_in_viewport()
     await page.context.set_offline(True)
-    await expect(page.get_by_text("Conectando…")).to_be_visible()
+    await expect(page.get_by_text("Sem conexão")).to_be_visible()
     await said(casa, 2, *many(41, 80))
     await page.context.set_offline(False)
     await expect(bubbles(page)).to_have_count(80)
@@ -862,6 +876,7 @@ async def test_a_reply_that_was_not_sent_keeps_its_quote_through_a_reload(casa, 
     await page.get_by_role("button", name="Responder a Bruno: veja").focus()
     await page.keyboard.press("Enter")
     await field(page).fill("rascunho")
+    await stored(page)
     await page.reload()
     await expect(quote(page, "guardada")).to_contain_text("Bruno bem antes")
     await expect(replying(page)).to_contain_text("Bruno veja")

@@ -245,6 +245,73 @@ section button.main {
   justify-self: start;
 }
 
+.leaving {
+  margin: 12px 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--field);
+}
+.leaving h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+.leaving div {
+  display: flex;
+  gap: 24px;
+  margin-top: 14px;
+}
+
+/* Installing the app: in the conversa on a phone, and in the account */
+.install {
+  margin: 0;
+  padding: 12px var(--side) 4px;
+  border-top: 1px solid var(--line);
+}
+.install h2 {
+  font-size: 17px;
+  letter-spacing: 0;
+}
+.install p {
+  font-size: 15px;
+  color: var(--quiet);
+}
+.install div {
+  display: flex;
+  gap: 24px;
+}
+.install button {
+  padding: 0;
+  color: var(--done);
+}
+.install button:last-child {
+  color: var(--quiet);
+}
+[data-keyboard] .install {
+  display: none; /* the messages need the room */
+}
+.steps {
+  margin: 10px 0;
+  padding-left: 24px;
+  font-size: 15px;
+}
+.steps li {
+  display: list-item;
+  padding: 3px 0;
+  border: 0;
+}
+.steps li strong {
+  display: inline;
+}
+.steps svg {
+  margin: 0 5px;
+  vertical-align: -3px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* The conversa: a bar at the top, the messages, which scroll, and the text bar. It is fixed to the
    screen, so that a phone never scrolls the page itself; screen.ts keeps it above the keyboard. */
 .conversa {

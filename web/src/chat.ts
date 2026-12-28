@@ -3,12 +3,14 @@
 // page is open; the page (conversa.tsx) shows it and is told when it changed.
 import { around, conversa, live, newer, older, Refused, write } from "./api";
 import type { Item, News, Person, Piece } from "./api-types";
-import { Kept, type Waiting } from "./kept";
+import type { Kept, Waiting } from "./kept";
+import { lookForNewVersion } from "./update";
 
 // The program says something at least every 15 s (BEAT in web/conversa.py).
 const SILENCE = 40_000; // the connection is dead, whatever the browser thinks
 const ASLEEP = 25_000; // the device was not listening: what comes now is what was missed
 const LONGEST_PAUSE = 15_000; // between two attempts
+const KEPT = 50; // messages that stay on the device, to be there without a connection
 const MARKED = 1500; // how long the message one went to stands out
 const COMPLAINT = 5000; // how long it is said that one could not go
 const NEVER_ACCEPTED = [413, 415, 422];
@@ -68,11 +70,13 @@ export class Chat {
   items: Item[] = [];
   /** What this person wrote and the program does not have yet. */
   waiting: Waiting[];
-  /** The conversa was opened; until then `items` says nothing. */
+  /** The conversa was opened; until then `items` is what this device had kept. */
   open = false;
   /** There are older messages than the ones in `items`. */
   more = false;
   connected = false;
+  /** The last attempt to connect failed, or the device says that it has no network. */
+  offline = false;
   /** The place of the first message that was unread when the conversa was last opened. */
   mark: number | null = null;
   /** How many times the conversa was opened: also when the person comes back to it, or the
@@ -89,7 +93,6 @@ export class Chat {
   /** The last message that arrived from someone else, for a screen reader. */
   arrived: Item | null = null;
 
-  readonly kept: Kept;
   private readonly known = new Map<number, Item>();
   private latest: Item[] = []; // the newest messages, also while `items` are older ones
   private newest = stretch(null, null);
@@ -106,11 +109,18 @@ export class Chat {
   private stopped = false;
   private readonly watchers = new Set<() => void>();
 
-  constructor(readonly person: Person) {
-    this.kept = new Kept(person.id);
-    this.waiting = this.kept.waiting();
-    this.lastRead = this.kept.read;
-    this.reply = this.kept.reply;
+  constructor(
+    readonly person: Person,
+    readonly kept: Kept,
+  ) {
+    this.waiting = kept.waiting;
+    this.lastRead = kept.read;
+    this.reply = kept.reply;
+    if (kept.last) {
+      this.people = kept.last.people;
+      this.newest = stretch(kept.last.items[0]?.id ?? null, null); // there may be older ones
+      this.merge(kept.last);
+    }
   }
 
   /** -> what stops it. */
@@ -123,7 +133,11 @@ export class Chat {
       this.tryNow();
     };
     const online = () => this.tryNow();
-    const offline = () => this.line.abort();
+    const offline = () => {
+      this.offline = true;
+      this.line.abort();
+      this.changed();
+    };
     document.addEventListener("visibilitychange", back);
     addEventListener("online", online);
     addEventListener("offline", offline);
@@ -171,6 +185,8 @@ export class Chat {
           this.listening.worked();
           if (!this.connected) {
             this.connected = true;
+            this.offline = false;
+            void lookForNewVersion(); // nheww stops and starts to change version
             this.sending.cut();
             this.changed();
             void this.recall();
@@ -186,6 +202,7 @@ export class Chat {
       }
       this.line.abort(); // also when it was left with the connection still open
       if (this.stopped) return;
+      this.offline = !this.connected || !navigator.onLine;
       this.connected = false;
       this.changed();
       await this.listening.wait();
@@ -209,6 +226,7 @@ export class Chat {
     this.at = opening.at;
     this.open = true;
     this.merge(opening);
+    this.keep();
     const last = this.latest.at(-1)?.id ?? 0;
     // On a device that never showed the conversa, what is there is not news.
     this.setRead(Math.min(this.lastRead ?? last, last));
@@ -220,16 +238,34 @@ export class Chat {
     if (!news.items.length) return;
     const had = this.latest.at(-1)?.id ?? 0;
     this.merge(news);
+    this.keep();
     const fresh = news.items.filter((item) => item.id > had && !this.mine(item));
     this.arrived = fresh.at(-1) ?? this.arrived;
     if (missed && fresh.length) this.opened();
     else this.changed();
   }
 
+  /** Leave the last messages on the device, with the ones that are quoted there or in what still
+   * has to be sent. */
+  private keep() {
+    if (!this.open) return;
+    const items = this.latest.slice(-KEPT);
+    const quoted = new Map<number, Item>();
+    const quote = (place: number | null | undefined) => {
+      const item = place ? this.known.get(place) : undefined;
+      if (item && !items.includes(item)) quoted.set(item.id, item);
+    };
+    for (const item of items) quote(item.quote);
+    for (const message of this.waiting) quote(message.reply_to);
+    quote(this.reply);
+    this.kept.keepLast({ people: this.people, items, quoted: [...quoted.values()] });
+  }
+
   private merge({ items, quoted }: Piece) {
     for (const item of [...items, ...quoted]) {
       if ((this.known.get(item.id)?.changed ?? 0) < item.changed) this.known.set(item.id, item);
-      if (this.mine(item) && item.key) this.kept.sent(item.key);
+      const waited = this.mine(item) && this.waiting.some((message) => message.key === item.key);
+      if (waited) this.kept.sent(item.key!);
     }
     this.arrange();
     const sent = new Set(items.filter((item) => this.mine(item)).map((item) => item.key));
@@ -244,7 +280,7 @@ export class Chat {
       known.filter(({ id }) => id >= (before ?? 0) && id <= (after ?? Infinity));
     this.latest = within(this.newest);
     this.items = this.past ? within(this.past) : this.latest;
-    this.more = (this.past ?? this.newest).before !== null;
+    this.more = this.open && (this.past ?? this.newest).before !== null;
   }
 
   mine(item: Item): boolean {
@@ -271,7 +307,7 @@ export class Chat {
 
   private async extend(load: (loaded: Stretch) => Promise<Piece | null>) {
     const loaded = this.past ?? this.newest;
-    if (loaded.loading) return;
+    if (!this.open || loaded.loading) return;
     loaded.loading = true;
     try {
       const page = await load(loaded);
@@ -374,14 +410,15 @@ export class Chat {
 
   /** The person has read up to this place. */
   seen(place: number) {
-    if (!this.isUnread(place)) return;
+    // In the moment before the conversa opens, what is kept is not being read.
+    if (!this.isUnread(place) || !(this.open || this.offline)) return;
     this.setRead(place);
     this.changed();
   }
 
   /** The person came back to the conversa. */
   resume() {
-    if (!this.open) return;
+    if (!this.open && !this.items.length) return;
     // Another tab may have shown more meanwhile.
     this.setRead(Math.max(this.lastRead ?? 0, this.kept.read ?? 0));
     this.opened();
@@ -408,6 +445,7 @@ export class Chat {
   answer(place: number | null) {
     this.reply = place;
     this.kept.reply = place;
+    this.keep();
     this.changed();
   }
 
@@ -451,6 +489,7 @@ export class Chat {
         const { key, text, reply_to = null } = message;
         try {
           this.merge({ items: [await write({ key, text, reply_to })], quoted: [] });
+          this.keep();
           this.sending.worked();
           this.changed();
         } catch (problem) {
