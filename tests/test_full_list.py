@@ -155,3 +155,25 @@ async def test_many_years_of_lancamentos_are_searched_at_once(casa, ana):
     assert (await found(ana, words="acai"))["count"] == 1
     assert (await found(ana, words="compra"))["count"] == 20000
     assert time.process_time() - begun < 1  # some 50 ms on a computer at rest
+
+
+async def test_the_whole_ledger_is_read_in_its_order_and_a_part_of_it_by_an_index(casa, ana):
+    """Going through all of it by an index jumps to one lançamento at a time, and takes eight times as long."""
+    asked: list[str] = []
+
+    def plans() -> list[str]:
+        """How SQLite went through the lançamentos, for each thing it was asked."""
+        steps = [casa.db.rows(f"EXPLAIN QUERY PLAN {sql}") for sql in asked if "ORDER BY" not in sql]
+        return [step["detail"] for of in steps for step in of if step["detail"].split()[1] in ("t", "transactions")]
+
+    await many(casa, 1000)
+    casa.db._conn.set_trace_callback(lambda sql: asked.append(sql) if "(SELECT" not in sql and "FROM transactions" in sql else None)
+    await found(ana, words="acai")
+    await ana.get("/api/cartoes")
+    casa.db._conn.set_trace_callback(None)
+    assert plans() == ["SCAN t", "SCAN transactions"]
+    asked.clear()
+    casa.db._conn.set_trace_callback(lambda sql: asked.append(sql) if "FROM transactions t" in sql else None)
+    await found(ana, words="acai", period="2026-12")
+    casa.db._conn.set_trace_callback(None)
+    assert "USING INDEX" in plans()[0]
