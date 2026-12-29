@@ -2396,8 +2396,9 @@ class Store:
     async def keep_readings(self, readings: Sequence[tuple[int, str, dict | None]]) -> None:
         """Keep what was read of the attachments of a message, all of them or none: (its
         number, the text, and for a document how many `pages` it has, the ones that gave nothing (`beyond`,
-        `blank`, `unread`, `skipped`: see Document), the place from which nothing was read (`stopped`), how many `pictures` in it were not, and
-        its `lines` (Place, text) when it is too long for one run: then each line is accounted for)."""
+        `blank`, `unread`, `skipped`: see Document), the place from which nothing was read (`stopped`), how many `pictures`
+        in it were not, of a spreadsheet its `hidden` sheets and the places of its `unsolved` formulas, and its `lines`
+        (Place, text) when it is worked through line by line: then each one is accounted for)."""
         with self.db.transaction():
             for attachment_id, extracted, read in readings:
                 self.db.run(
@@ -2407,8 +2408,8 @@ class Store:
                 if read is None:
                     continue
                 self.db.run(
-                    "INSERT INTO documents (attachment_id, pages, beyond, blank, unread, skipped, stopped, pictures)"
-                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    "INSERT INTO documents (attachment_id, pages, beyond, blank, unread, skipped, stopped, pictures,"
+                    " hidden, unsolved) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                     attachment_id,
                     read["pages"],
                     list(read["beyond"]),
@@ -2417,6 +2418,8 @@ class Store:
                     list(read["skipped"]),
                     read["stopped"] and read["stopped"].kept(),
                     read["pictures"],
+                    list(read["hidden"]),
+                    [place.kept() for place in read["unsolved"]],
                 )
                 for number, (place, text) in enumerate(read["lines"], start=1):
                     self.db.run(
@@ -2638,6 +2641,8 @@ class Store:
                 skipped=r["skipped"],
                 stopped=r["stopped"] and Place(**r["stopped"]),
                 pictures=r["pictures"],
+                hidden=r["hidden"],
+                unsolved=[Place(**place) for place in r["unsolved"]],
                 lines=[
                     Line(**dict(line) | {"place": Place(**line["place"])})
                     for line in self.db.rows(

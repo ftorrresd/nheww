@@ -545,6 +545,10 @@ AS_IT_SHOULD = {
             record(96.5, "Sabor Mineiro", "credit_card", lines="3", printed_date="2026-03-12"), record(79.9, "Livraria Página Clara", "credit_card", "Educação", lines="4", printed_date="2026-03-13"),
             record(79.9, "Livraria Página Clara", "credit_card", "Educação", kind="refund", lines="5", printed_date="2026-03-14"),
         ), say("ok"), say("✅ Li a fatura e registrei as compras, Ana."),
+        use(
+            ("set_lines_aside", {"lines": "1-4, 7", "reason": "not_an_entry"}), record(24.5, "Padaria Estrela Dalva", "pix", "Mercado", lines="5", printed_date="2026-03-12"),
+            record(63.2, "Farmácia Vida Nova", "pix", "Saúde", lines="6", printed_date="2026-03-14"),
+        ), say("ok"), say("✅ Li a planilha e registrei o que você anotou, Ana."),
     ],
     "given-back": [
         use(record(200, "Loja Moda Clara", "credit_card", "Roupas", kind="refund")), say("-"),

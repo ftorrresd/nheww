@@ -11,11 +11,11 @@ from __future__ import annotations
 import csv
 import io
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .formats import blanked
+from .formats import NO_RESULT, blanked
 
 Row = tuple[dict[str, Any], Sequence[str]]  # its place, as Place.kept() gives it, and its cells
 
@@ -25,6 +25,8 @@ class Table:
     rows: Iterable[Row]  # the empty ones too: what comes after one may have a heading of its own
     heading: Sequence[str] = ()  # when the format knows it. Otherwise it is looked for in the rows
     separator: str = " | "  # of a row with more cells than its heading: it is given as written
+    # What the columns are called, when the format knows more of it than the row that is their heading says.
+    heading_from: Callable[[dict[str, Any], Sequence[str]], Sequence[str]] | None = None
 
 
 # --- what a cell is ---------------------------------------------------------------------------------
@@ -37,7 +39,7 @@ _HOUR = r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?"
 _ZONE = r"(?:Z|[+-]\d{2}:?\d{2})?"
 _DAY = re.compile(rf"{_DATE}(?:(?:T| +(?:às )?|, )({_HOUR}) ?{_ZONE})?", re.IGNORECASE)
 _NUMBER = re.compile(
-    r"[(+−-]? ?(?:R\$|US\$|BRL)? ?[+−-]? ?\d[\d.,]*(?: ?[+−-]| ?[CD]|\))?", re.IGNORECASE
+    r"[(+−-]? ?(?:R\$|US\$|BRL|€|£)? ?[+−-]? ?\d[\d.,]*(?: ?[+−-]| ?[CD]|\)|%)?", re.IGNORECASE
 )
 _NO_HOUR = re.compile(r"(?:00|12):00(?::00(?:[.,]0+)?)?")
 
@@ -82,7 +84,7 @@ def rendered(table: Table, most: int) -> Iterator[tuple[dict[str, Any], str]]:
         after = [cells for _, cells, _ in rows[number + 1 : number + 1 + AHEAD]]
         wider = _filled(cells) > _filled(heading)
         if not table.heading and (apart or wider) and _is_heading(cells, after):
-            heading = cells
+            heading = list(table.heading_from(place, cells) if table.heading_from else cells)
             yield place, " | ".join(filter(None, cells))
         else:
             yield place, _line(cells, heading, table.separator)
@@ -99,7 +101,10 @@ def _is_heading(cells: Sequence[str], after: Sequence[Sequence[str]]) -> bool:
     ):
         return False
     first = next((row for row in after if _filled(row) > 1), ())
-    return any(_is_day(cell) or _is_number(cell) for cell in first)
+    return any(
+        _is_day(cell) or _is_number(cell) or re.fullmatch(_HOUR, cell) or cell == NO_RESULT
+        for cell in first
+    )
 
 
 def _line(cells: Sequence[str], heading: Sequence[str], separator: str) -> str:

@@ -36,7 +36,7 @@ def context(text: str) -> str:
         "card": text, "installments": 2, "notes": text, "receipt": 3, "status": "confirmed",
     }
     lines = [
-        Line(1, Place(page=1), text, "nothing"), Line(2, Place(page=1), text, "pending", note=text), Line(3, Place(page=2), text), Line(4, Place(page=2), text),
+        Line(1, Place(page=1), text, "nothing"), Line(2, Place(page=1), text, "pending", note=text), Line(3, Place(page=2), text), Line(4, Place(row=2, sheet=text), text),
     ]
     long = Document(5, 2, "pdf", lines=lines)
     files = [
@@ -45,6 +45,7 @@ def context(text: str) -> str:
         {"id": 4, "kind": "document", "format": "text", "extracted": text, "document": Document(4, None, "text", stopped=Place(row=9))},
         {"id": 5, "kind": "document", "format": "pdf", "extracted": text, "document": long},
         {"id": 7, "kind": "document", "format": "csv", "extracted": text, "document": Document(7, None, "csv", lines=[Line(1, Place(row=1), text, "nothing")])},
+        {"id": 8, "kind": "document", "format": "xlsx", "extracted": text, "document": Document(8, None, "xlsx", lines=[Line(1, Place(row=1, sheet=text), text, "pending", note=text)], stopped=Place(row=9, sheet=text), hidden=[text], unsolved=[Place(row=1, sheet=text)])},
         {"id": 6, "kind": "image", "extracted": None},
     ]
     transcript = [
