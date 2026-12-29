@@ -61,7 +61,7 @@ class Entry:
     category: Any = None
     method: Any = "unknown"
     date: Any = None  # "2026-03-17"; None is the day of the message (or of the example)
-    time: Any = None  # "20:00"
+    time: Any = None  # "20:00", or NO_HOUR; None is not checked (in the ledger, noon)
     recorded: Any = None  # in the ledger, "2026-03-17": the day it was recorded, when not the day it happened
     person: Any = None  # "Bruno"; None is the sender (in the ledger, Ana)
     description: Any = None  # in the ledger, the name of the counterparty when left out
@@ -70,6 +70,9 @@ class Entry:
     installment: Any = None  # it is this one alone
     receipt: bool = False  # expected: it has the file of the message as its receipt
     deleted: bool = False  # in the ledger: it was excluded
+
+
+NO_HOUR = (None,)  # the `time` of an entry of which nobody knows it
 
 
 def expense(amount: Any, counterparty: Any, category: Any = None, method: Any = "unknown", **more: Any) -> Entry:

@@ -90,9 +90,9 @@ async def test_when_it_happened_defaults_to_the_moment_of_the_message(toolbox, d
     # Nothing said about when: the moment of the message.
     unknown = await call(toolbox, "record_transaction", **NO_DATE)
     assert stored(unknown) == ("2026-12-02", "15:30")
-    # Only the day is known ("ontem"): that day, at the hour of the message.
+    # Only the day is known ("ontem"): that day, and nobody knows the hour.
     yesterday = await call(toolbox, "record_transaction", **NO_DATE | {"date": "2026-12-01", "amount": 2})
-    assert stored(yesterday) == ("2026-12-01", "15:30")
+    assert stored(yesterday) == ("2026-12-01", None)
     # Only the hour is known ("às 8 da manhã"): today, at that hour.
     morning = await call(toolbox, "record_transaction", **NO_DATE | {"time": "08:05", "amount": 3})
     assert stored(morning) == ("2026-12-02", "08:05")
@@ -169,8 +169,8 @@ async def test_update_and_restore_change_the_ledger_at_once(toolbox, store):
     updated = await call(toolbox, "update_transaction", transaction_id=1, amount=120.5, category="Transporte", date="2026-11-30", person="Bruno")
     tx = updated["transaction"]
     assert (tx["amount"], tx["category"], tx["date"], tx["person"]) == ("120.50", "Transporte", "2026-11-30", "Bruno")
-    # A new day keeps the hour, a new hour keeps the day, and neither touches when it was recorded.
-    assert tx["time"] == "15:30"
+    # A new day gives no hour, a new hour keeps the day, and neither touches when it was recorded.
+    assert tx["time"] is None
     later = (await call(toolbox, "update_transaction", transaction_id=1, time="20:15"))["transaction"]
     assert (later["date"], later["time"], later["recorded_at"]) == ("2026-11-30", "20:15", tx["recorded_at"])
 

@@ -193,6 +193,51 @@ async def test_the_form_says_what_is_missing_and_the_line_says_who_added_it(casa
     assert item["by"]["name"] == "Ana"
 
 
+async def test_the_hour_can_be_left_empty_given_and_taken_away(casa, new_page):
+    page = await new_page(**PHONE)
+    await opened(page)
+    form = await begun(page)
+    hour = form.get_by_label("Hora (opcional)")
+    await expect(hour).to_have_value("12:00")
+    # The hour of now is of today. One that was typed stays, whatever the day.
+    await form.get_by_label("Data").fill("2026-11-30")
+    await expect(hour).to_have_value("")
+    await form.get_by_label("Data").fill("2026-12-01")
+    await expect(hour).to_have_value("12:00")
+    await hour.fill("19:30")
+    await form.get_by_label("Data").fill("2026-11-30")
+    await expect(hour).to_have_value("19:30")
+    await hour.fill("")
+    await form.get_by_label("Data").fill("2026-12-01")
+    await expect(hour).to_have_value("")
+    if SHOTS:
+        await page.screenshot(path=f"{SHOTS}/add-no-hour.png")
+    await fill(form)
+    await save(form).click()
+    await expect(form).to_have_count(0)
+
+    await page.go_back()
+    item = line(page, "Sabor Mineiro")
+    await item.get_by_role("button", name="Registrado Sabor Mineiro").click()
+    await expect(item.locator("dl dt").first).to_have_text("Data")
+    await expect(item.locator("dl")).to_contain_text("Registrado em")
+    await expect(item.locator("dl dt", has_text="Hora")).to_have_count(0)
+    history = item.get_by_role("list", name="Histórico").get_by_role("listitem")
+    for typed, told in (("20:15", "Hora: 20:15"), ("", "Hora: era 20:15, agora está em branco")):
+        await item.get_by_role("button", name="Editar").click()
+        form = page.get_by_role("dialog", name="Editar lançamento")
+        await form.get_by_label("Hora (opcional)").fill(typed)
+        if SHOTS:
+            await page.screenshot(path=f"{SHOTS}/edit-hour-{typed or 'none'}.png")
+        await save(form).click()
+        await expect(form).to_have_count(0)
+        await expect(history.last).to_contain_text(told)
+        await expect(item.locator("dl dt", has_text="Hora")).to_have_count(1 if typed else 0)
+        if SHOTS:
+            await page.screenshot(path=f"{SHOTS}/details-hour-{typed or 'none'}.png", full_page=True)
+    assert (await casa.store.get_transaction(1))["date"] == "2026-12-01"
+
+
 async def test_money_that_came_in_and_a_purchase_with_four_of_ten_to_pay(casa, new_page):
     page = await new_page(**PHONE)
     await opened(page)

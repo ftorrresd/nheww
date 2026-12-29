@@ -154,7 +154,7 @@ async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_alw
     # ...and the tail of the ledger tells it which entry "foi 54" is about.
     assert (
         "# Latest entries of the ledger (most recent first, from any conversation)\n"
-        '#1 · expense · 45.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: pix'
+        '#1 · expense · 45.00 BRL · 2026-12-01, hour not known · "Almoço no Sabor Mineiro" · method: pix'
     ) in context
     assert (await store.get_transaction(1))["amount"] == "54.00"
     # A reply that names the entry is left exactly as the model wrote it.
@@ -167,7 +167,7 @@ async def test_a_settled_subject_is_background_for_a_while_and_its_entry_can_alw
     await engine.handle(text(12, "na verdade foi no débito", sent_at=ago()))
     context = llm.last_context
     assert EARLIER_HEADING not in context and "paguei 45 no almoço" not in context and "foi 54" not in context
-    assert '#1 · expense · 54.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: pix' in context
+    assert '#1 · expense · 54.00 BRL · 2026-12-01, hour not known · "Almoço no Sabor Mineiro" · method: pix' in context
 
 
 async def test_question_with_buttons_then_tap_completes_the_transaction(engine, llm, conversa, store, db, ana, bruno):
@@ -200,7 +200,7 @@ async def test_question_with_buttons_then_tap_completes_the_transaction(engine, 
     assert (answered["message_id"], answered["status"], answered["answer"]) == (question["id"], "answered", "Crédito")
     # The second run was rebuilt from the database: transaction, question and the tap are there.
     context = llm.last_context
-    assert '#1 · expense · 45.00 BRL · 2026-12-01 15:30 · "Almoço no Sabor Mineiro" · method: unknown' in context
+    assert '#1 · expense · 45.00 BRL · 2026-12-01, hour not known · "Almoço no Sabor Mineiro" · method: unknown' in context
     assert '[nheww asked; about entry #1; options: "Pix" | "Crédito"]\n| Qual foi a forma de pagamento?' in context
     assert "[Bruno tapped the button]\n| Crédito" in context
     assert context.index("Qual foi a forma de pagamento?") < context.index("[Bruno tapped the button]")

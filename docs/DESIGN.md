@@ -954,7 +954,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 |---|---|---|
 | "Now" in the context, and so "hoje", "ontem", "sexta" | Written | It is what the person meant |
 | `today()` in the model's queries; what is running, over or `coming` in `get_figures`; which parcela stands for a purchase in a search | Written | They have to agree with "now", or "este mês" would be one month in the question and another in the answer |
-| The day and hour an entry happened, when nobody says them, and when a pending entry was told | Written | Also when a detail comes days later, or the program stopped in the middle: the event is still there with its time |
+| The day an entry happened, when nobody says it, and its hour when it was that day; the same when a pending entry was told | Written | Also when a detail comes days later, or the program stopped in the middle: the event is still there with its time |
 | Which previstos are late or near, as the model is told, and the month a new fixo it offers begins in | Written | The same as "now" |
 | The cotas in `get_figures`: which month has begun and shows its own, and the note that there is none | Written | The same: "quanto ainda dá este mês" is about that month, with the limit it had |
 | Every part of a long PDF | Written | It is one message |
@@ -1820,29 +1820,48 @@ December 2026 the schema was one file, and any change to it meant a new, empty d
 
 | Column | Meaning |
 |---|---|
-| `occurred_at` (text, household time) | When the expense or income happened: `'2026-11-30 21:10:00'`. |
-| `occurred_on` (`DATE`) | The calendar day of `occurred_at`, `'2026-11-30'`. Reports filter and group on it. |
+| `occurred_on` (`DATE`) | The day the expense or income happened, `'2026-11-30'`, in household time. Always there. Reports filter and group on it. |
+| `occurred_at` (text, household time) | The same with the hour, `'2026-11-30 21:10:00'`. `NULL` when the hour is not known. |
 | `recorded_at` (`TIMESTAMP`, UTC) | When nheww put it in the ledger, by the server's clock. Nothing but the model's queries and the details read it. |
 
 The model passes a day and a time of day only when the receipt or the message gives them (see "The day and hour
 of a receipt").
-Whatever is missing is that of the moment the message was written (see "When a message was written" in section 2):
+The program fills in the rest, and decides when the hour is not known (`Toolbox._when`); the instructions do not.
+"The message" is when it was written (see "When a message was written" in section 2), and of a pending entry the one
+that told it:
 
-| Known | Example | `occurred_at` |
-|---|---|---|
-| Nothing | "paguei 45 no almoço" | exactly that moment |
-| The day | "ontem paguei 45 no almoço" | that day, at the time of day the message was written |
-| The time | "paguei 45 no almoço às 13h" | the day the message was written, at that time |
-| Both | a receipt printed 30/11 21:10 | as printed, on the household's clock |
+| Known | Example | Day | Hour |
+|---|---|---|---|
+| Nothing | "paguei 45 no almoço" | the message's | the message's |
+| The day of the message | "hoje paguei 45 no almoço" | that one | the message's |
+| Another day | "ontem paguei 45 no almoço" | that one | not known |
+| The hour | "paguei 45 no almoço às 13h" | the message's | that one |
+| Both | a receipt printed 30/11 21:10 | as printed | as printed, on the household's clock |
+| Only the day a document prints | a line of a card statement, also of the day it was sent | as printed | not known |
+| A purchase in parcelas from before | "faltam 4 de 10", or the day it was bought | of each parcela | not known, unless given |
 
-A correction moves only what it names: "foi ontem" keeps the time, "foi às 20h" keeps the day. A
+A correction moves only what it names: "foi ontem" keeps the hour, or the lack of one, and "foi às 20h" keeps the day.
+`time: "none"` takes the hour away. The form does both, and an empty "Hora" is an hour that is not known. The form
+that adds begins with the day and hour of now; when the person picks another day and has not touched the hour, it
+becomes empty, where they see it. A previsto that is confirmed on its day, or before, has the hour of the tap. Confirmed
+later it is of the day it was expected, and has no hour.
+
+The parcelas of a purchase each have their day, and the hour of the purchase; one that joins it later gets that hour
+if its own is not known. On one day, entries with an hour come first in a search, the latest on top.
+
+**Hours from before migration 0020** stay, except those of the lines of documents, which had the hour of the message
+the document came with. Which those are, `document_lines` says for a document read in parts. A shorter one left no such
+list: there they are the entries one file made that have the very same hour, to the second. An hour that a
+person had corrected stays. No day moved.
+
+A
 message that waited for hours, on a phone without a signal or in a held queue, still records "hoje" as
 the day it was written.
 
 **When it happened** is stored as the household's wall clock (`NHEWW_TIMEZONE`), not as a moment in UTC
 like the program's own timestamps. "The day" of an entry depends on the time zone (23:50 on
 the 30th in Brazil is already the 1st in UTC), and it is what the model's queries read:
-stored local, `strftime('%H', occurred_at)` is the hour at home and `occurred_on` the day at
+stored local, `time` (`'21:10'`, or `NULL`) is the hour at home and `occurred_on` the day at
 home, with no time-zone arithmetic in SQL, which SQLite does not do. The price is that changing
 `NHEWW_TIMEZONE` later does not move the entries already recorded; it never should for a
 household that stays put.
@@ -1854,15 +1873,15 @@ household that stays put.
   entry happened when it was told and is recorded when it is completed.
 - *A purchase in parcelas has one.* Parcelas that a correction adds get that of the others, and so does a
   parcela that joins its purchase later, from the next fatura. The history says when that one came.
-- *No figure uses it.* The details show it as "Registrado em", apart from "Data".
+- *No figure uses it.* The details show it as "Registrado em", apart from "Data" and "Hora".
 - *In the model's queries* it has the same name and is on the household's clock, like the other times there:
   the copy of the ledger they run on converts it (`Database._read_only`). Whoever opens the file and
   reads the view `ledger` sees UTC.
 - *Entries from before it* (migration 0019) have the moment of the first change in their history and, without
   one, the time that was kept until then, which was that of the message. No day moved.
 
-`occurred_on` repeats the first ten characters of `occurred_at` on purpose: a plain date
-column is what the report indexes below are built on. The store writes both from one value,
+Where there is an hour, `occurred_on` repeats the first ten characters of `occurred_at` on purpose: a plain date
+column is what the report indexes below are built on. The store writes both from the same day and hour,
 and a `CHECK` rejects a row where they differ. The model's queries get a `today()` function
 that returns the household's date when the message being answered was written; SQLite's own `date('now')` is UTC, and late in the evening
 in Brazil it is already tomorrow, so the model is told not to use it.
@@ -2531,6 +2550,10 @@ Verified here, with the automated tests and manual runs:
 - When it was recorded, over HTTP: every way in, every correction, parcelas, a message that comes late, the two answers
   about yesterday; and the upgrade. The real model tells "o que lançamos ontem" from "o que gastamos
   ontem" (`recorded-yesterday`) since the ledger's description names the verbs people use for it.
+- **The hour, when it is known:** over HTTP (`test_hour.py`): told, pending, in a document, in parcelas, of a previsto, corrected by
+  nheww and in the form, asked about; and the upgrade. In Chromium: the details and both forms with and without one.
+  On 28 December 2026 the real model held `yesterday-evening` 22 of 22, `hour-corrected` 18 of 18 and `by-the-hour`, which
+  says how many entries have none, 22 of 22.
 - **nheww in the conversa:** a talk that leaves no trace; a run that stays out, also of a thread
   with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
   a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen

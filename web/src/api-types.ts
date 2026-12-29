@@ -75,6 +75,7 @@ export interface Choices {
   methods: Array<MethodName>;
   people: Array<Person>;
   today: string;
+  now: string;
 }
 
 export interface Confirmed {
@@ -216,6 +217,7 @@ export interface EntryCorrection {
   revision: number;
   amount?: string;
   date?: string;
+  time?: string;
   description?: string;
   counterparty?: string;
   category?: string;
@@ -232,6 +234,7 @@ export interface EntryDetail {
   method_code: string;
   installments: number | null;
   person_id: number | null;
+  time: string | null;
   recorded_at: string;
   restorable_until: string | null;
   history: Array<Happened>;
@@ -363,6 +366,7 @@ export interface NewEntry {
   kind: "expense" | "income" | "transfer" | "refund";
   amount: string;
   date: string;
+  time?: string;
   description: string;
   counterparty: string;
   category: string;
@@ -623,7 +627,7 @@ export interface Totals {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "day";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "time" | "day";
 }
 
 export interface Uploaded {

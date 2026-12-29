@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from tests.examples.example import (
+    NO_HOUR,
     Example,
     Fixo,
     ana,
@@ -117,15 +118,16 @@ RECORDING = [
     ),
     Example(
         "yesterday-evening",
-        "The day and the hour are the ones the message gives.",
+        "The day and the hour are the ones the message gives. Of another day without an hour, nobody knows it.",
         bruno("ontem às 20h jantei no Sabor Mineiro, 132,40 no crédito", recorded(expense("132.40", "Sabor Mineiro", FOOD, "credit_card", date="2026-03-17", time="20:00"))),
+        ana("ontem almocei no Sabor Mineiro, 38 no pix", recorded(expense(38, "Sabor Mineiro", FOOD, "pix", date="2026-03-17", time=NO_HOUR))),
     ),
     Example(
         "late-purchase",
         "\"Hoje\" and \"ontem\" count from when a message was written, though it comes in the next month. The last was written before nheww answered, and is read with that answer, which is of the day after.",
-        ana("almocei hoje no Sabor Mineiro, 45 no pix", recorded(expense(45, "Sabor Mineiro", FOOD, "pix", date="2026-03-31")), written="2026-03-31 22:15"),
+        ana("almocei hoje no Sabor Mineiro, 45 no pix", recorded(expense(45, "Sabor Mineiro", FOOD, "pix", date="2026-03-31", time="22:15")), written="2026-03-31 22:15"),
         ana("nheww, quanto gastamos hoje?", replied(figures=[45], without=["107,30"]), written="2026-03-31 22:17"),
-        ana("ontem também paguei 80 de gasolina no Posto Boa Rota, no débito", recorded(expense(80, has("Boa Rota"), TRANSPORT, "debit_card", date="2026-03-30")), written="2026-03-31 22:19"),
+        ana("ontem também paguei 80 de gasolina no Posto Boa Rota, no débito", recorded(expense(80, has("Boa Rota"), TRANSPORT, "debit_card", date="2026-03-30", time=NO_HOUR)), written="2026-03-31 22:19"),
         ledger=[APRIL],
         now="2026-04-01 08:10",
     ),
@@ -382,10 +384,11 @@ CORRECTIONS = [
         ledger=[LUNCH, expense(80, "Posto Boa Rota", "Transporte", "debit_card", person="Bruno")],
     ),
     Example(
-        "method-corrected",
-        "A corrected payment method is corrected, and the reply may say the new one.",
-        ana("esse foi no crédito", changed(1, method="credit_card")),
-        ledger=[LUNCH],
+        "hour-corrected",
+        "An hour is given to an entry that has none, and its day stays. Moved to another day, it keeps its hour.",
+        ana("foi às 13h20", changed(1, time="13:20"), reply_to=1),
+        ana("e foi anteontem, não ontem", changed(1, date="2026-03-16")),
+        ledger=[replace(LUNCH, date="2026-03-17", time=NO_HOUR)],
     ),
     Example(
         "looked-up",
@@ -476,10 +479,15 @@ QUESTIONS = [
         ledger=THREE_MONTHS,
     ),
     Example(
-        "my-own",
-        "\"Eu\" is who asks.",
-        bruno("quanto eu gastei este mês?", replied(figures=["275.30"])),
-        ledger=THREE_MONTHS,
+        "by-the-hour",
+        "What was spent at some hour counts the hours that are known, and the answer says how many entries have none.",
+        ana("quanto gastamos à noite este mês, depois das 18h?", replied(figures=["187.50"], mentions=[("4", "quatro"), ("hora", "horário")])),
+        ledger=[
+            expense(120, "Sabor Mineiro", "Restaurantes", "credit_card", date="2026-03-10", time="20:30"),
+            expense("67.50", "Café Aurora", "Restaurantes", "pix", date="2026-03-12", time="19:10", person="Bruno"),
+            expense(35, "Sabor Mineiro", "Restaurantes", "pix", date="2026-03-13", time="12:30"),
+            *(expense(amount, "Mercado Bom Cesto", "Mercado", "debit_card", date=f"2026-03-0{day}", time=NO_HOUR) for day, amount in ((2, 210), (5, 88), (7, 150), (9, 95))),
+        ],
     ),
     Example(
         "late-question-this-month",
@@ -680,7 +688,7 @@ LEGIBILITY: good"""),
                 ],
             ),
             recorded(*(
-                expense(amount, has(shop), category, "credit_card", date=f"2026-03-{day}", receipt=True)
+                expense(amount, has(shop), category, "credit_card", date=f"2026-03-{day}", time=NO_HOUR, receipt=True)
                 for day, shop, amount, category in (
                     ("03", "Boa Rota", 150, TRANSPORT), ("04", "Aurora", 8, FOOD), ("04", "Aurora", 8, FOOD), ("05", "Vida Nova", "63.20", HEALTH),
                     ("07", "Sabor Mineiro", 112, FOOD), ("08", "Estrela Dalva", "24.50", BREAD), ("10", "Bom Cesto", "240.75", "Mercado"),

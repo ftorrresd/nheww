@@ -137,7 +137,8 @@ async def confirm(
     came to, which one that varies needs; otherwise it is the one expected, which has to be what they
     had before them (`seen`, in cents). -> None: they had confirmed it already, with the same tap.
 
-    It is of the day it was expected on, or of today if that is still to come. How it was paid is as it
+    It is of the day it was expected on, or of today if that is still to come. Its hour
+    is the one of the tap, and of a day that is over nobody knows it. How it was paid is as it
     was last time, and so is who received an income; an expense is of whoever confirms it."""
     db = store.db
     with db.transaction():
@@ -165,9 +166,8 @@ async def confirm(
             kind=one.kind,
             amount=amount,
             currency="BRL",
-            occurred_at=at.replace(year=one.day.year, month=one.day.month, day=one.day.day)
-            if one.day < at.date()
-            else at,
+            occurred_on=min(one.day, at.date()),
+            hour=at.time() if one.day >= at.date() else None,
             description=one.name,
             counterparty=one.counterparty,
             method=before["method"] if before else "unknown",
