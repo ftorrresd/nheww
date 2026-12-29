@@ -1,0 +1,37 @@
+.dash{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(336px,1fr);gap:var(--gap);align-items:stretch}
+.trend,.limits{display:flex;flex-direction:column}
+.trend h2{font-size:18px}
+.trend .big{font-size:clamp(36px,3.2vw,50px);margin:14px 0 6px}
+.trend .split button{margin:-6px;color:var(--muted)}
+.delta,.legend,.delta span,.legend span{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px}
+.delta .positive{color:var(--positive)}.delta .danger{color:var(--negative)}
+.delta span{font-weight:650;gap:2px}.delta .icon{width:15px}
+.plot{display:flex;gap:11px;flex:1;margin:28px 6px 42px 0;position:relative;min-height:170px;color:var(--muted);font-size:12px}
+.scale{display:flex;flex-direction:column;justify-content:space-between;text-align:right;min-width:32px;margin:-2px 0 -4px}
+.lines{position:relative;flex:1}
+.lines svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.lines path{vector-effect:non-scaling-stroke}
+.point{position:absolute;width:12px;height:12px;right:0;transform:translate(50%,-50%);border:2px solid var(--paper);background:var(--plot);border-radius:50%}
+.days{position:absolute;display:flex;justify-content:space-between;bottom:-25px;left:-10px;right:-9px}
+.tip{position:absolute;top:-25px;background:var(--ink);color:var(--bg);padding:7px 10px;border-radius:8px;pointer-events:none}
+.legend{justify-content:center;gap:20px}
+.legend span:before{content:'';width:20px;border-bottom:3px solid var(--plot)}
+.legend span+span:before{border-bottom:2px dashed var(--muted)}
+.limits .big{font-size:28px;letter-spacing:-.04em}
+.limits .budget-summary h2{font-size:18px}
+.limits>.track{height:9px;--bar:var(--ink)}
+.budget-items{margin-top:15px}
+.budget-items .track{height:5px;--bar:var(--tone)}
+.budget-items .symbol{--size:36px}
+.budget-items .budget-row{min-height:61px}
+.budget-items .budget-row:last-child{padding-bottom:0}
+.budget-row:has([data-cat=Housing]){--tone:#ad8060}
+.budget-row:has([data-cat=Groceries]){--tone:#429679}
+.budget-row:has([data-cat=Transport]){--tone:#668acc}
+.budget-row:has([data-cat=Dining]){--tone:#de7350}
+.saving{display:flex;flex-direction:column}
+.saving .trip{min-height:145px;flex:1;height:0}
+.recent .panel-head{margin-bottom:4px}
+@media(max-width:1120px){.dash{grid-template-columns:minmax(0,1.25fr) minmax(302px,1fr)}.dash>.panel{padding:18px}}
+@media(max-width:760px){.dash{grid-template-columns:minmax(0,1fr)}.trend .big{margin-top:9px}.saving .trip{min-height:210px}.plot{min-height:156px;margin:23px 5px 36px 0;font-size:11px}.legend{font-size:12px}}
+@media(max-width:440px){.budget-items .budget-row{min-height:54px}.trend h2{font-size:16px}.days span:nth-child(even){display:none}.trend .big{font-size:32px}.plot{min-height:136px}.limits .big{font-size:24px}}

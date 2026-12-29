@@ -118,8 +118,7 @@ async def test_on_a_computer_one_place_is_shown_at_a_time_beside_the_rail(decemb
     rail = page.get_by_role("navigation", name="Menu principal")
     now = rail.locator("[aria-current=page]")
     await expect(now).to_have_text("Conversa")
-    await expect(rail.get_by_role("link", name="Painel")).to_have_accessible_name("Painel Gastos em dezembro R$ 760,50")
-    await expect(page.locator(".this-month")).to_have_count(0)  # the rail says it
+    await expect(top(page)).to_have_accessible_name("Gastos em dezembro R$ 760,50")
     await field(page).fill("mercado 1")
     await top(page).click()
     await expect(heading(page, "Dezembro")).to_be_focused()
@@ -135,7 +134,7 @@ async def test_on_a_computer_one_place_is_shown_at_a_time_beside_the_rail(decemb
     await expect(now).to_have_text("Lançamentos")
     await go(page, "Sua conta")
     await expect(heading(page, "Sua conta")).to_be_focused()
-    await expect(now).to_have_text("Sua conta")
+    await expect(now).to_have_accessible_name("Ana Sua conta")
     await page.go_back()
     await page.go_back()
     await expect(heading(page, "Restaurantes")).to_be_visible()
@@ -149,14 +148,13 @@ async def test_on_a_computer_one_place_is_shown_at_a_time_beside_the_rail(decemb
 async def test_the_menu_of_a_phone_has_the_places_and_the_modes(december, new_page):
     page = await new_page(**PHONE)
     await enter(page)
-    way = page.get_by_role("button", name="Menu", exact=True)
+    way = page.get_by_role("button", name="Mais", exact=True)
     menu = page.get_by_role("dialog", name="Menu")
     await way.click()
-    await expect(menu.get_by_role("link")).to_have_count(4)
+    await expect(menu.get_by_role("link")).to_have_count(8)
     await expect(menu.locator("[aria-current=page]")).to_have_text("Conversa")
-    await expect(menu.get_by_role("link", name="Painel")).to_have_accessible_name("Painel Gastos em dezembro R$ 760,50")
-    await menu.get_by_role("button", name="Meia-luz").click()
-    await expect(page.locator("html")).to_have_attribute("data-theme", "dim")
+    await menu.get_by_role("button", name="Escuro").click()
+    await expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     # Three ways out of it, which leave the focus where it was; the last is beside it.
     await menu.get_by_role("button", name="Fechar o menu").click()
     await expect(way).to_be_focused()
@@ -168,11 +166,11 @@ async def test_the_menu_of_a_phone_has_the_places_and_the_modes(december, new_pa
     await page.mouse.click(380, 400)
     await expect(menu).to_have_count(0)
     # The place one is at only closes it, and another one is gone to.
-    await go(page, "Conversa")
-    await expect(menu).to_have_count(0)
-    await expect(field(page)).to_be_visible()
-    await go(page, "Lançamentos")
-    await expect(menu).to_have_count(0)
+    for name, there in (("Conversa", field(page)), ("Lançamentos", heading(page, "Lançamentos"))):
+        await way.click()
+        await menu.get_by_role("link", name=name).click()
+        await expect(menu).to_have_count(0)
+        await expect(there).to_be_visible()
     await expect(heading(page, "Lançamentos")).to_be_focused()
     await page.go_back()
     await expect(field(page)).to_be_visible()
@@ -232,7 +230,7 @@ async def test_a_figure_opens_the_lancamentos_that_add_up_to_it(december, new_pa
     await figure(page, name).click()
     await expect(page.locator(".total")).to_have_text(f"R$ {total}")
     await expect(amounts(page)).to_have_count(len(shown))
-    found = [re.search(r"\+?[\d.]+,\d\d", text)[0] for text in await amounts(page).all_text_contents()]
+    found = ["".join(re.search(r"(\+?)R\$\s([\d.]+,\d\d)", text).groups()) for text in await amounts(page).all_text_contents()]
     assert sorted(found) == sorted(shown)
 
 
@@ -300,8 +298,8 @@ async def test_one_excluded_in_a_list_stays_there_to_be_undone(december, new_pag
     before = await page.locator(".entries b").all_text_contents()
     item = await open_entry(page, "Energia do Vale")
     await exclude(item)
-    await expect(item.get_by_text("Excluído. Dá para desfazer até 17 de janeiro de 2027.")).to_be_visible()
-    await expect(item.get_by_role("button", name="Desfazer a exclusão")).to_be_focused()
+    await expect(item.get_by_text("Excluído. Dá para restaurar até 17 de janeiro de 2027.")).to_be_visible()
+    await expect(item.get_by_role("button", name="Restaurar")).to_be_focused()
     await expect(page.locator(".total")).to_have_text("R$ 550,10")
     await expect(page.get_by_text("3 lançamentos")).to_be_visible()
     assert await page.locator(".entries b").all_text_contents() == before  # in its place
@@ -311,7 +309,7 @@ async def test_one_excluded_in_a_list_stays_there_to_be_undone(december, new_pag
     await expect(page.locator(".total")).to_have_text("R$ 560,10")
     await expect(item.get_by_role("img", name="Excluído")).to_be_visible()
     await item.get_by_role("button", expanded=False).click()
-    await item.get_by_role("button", name="Desfazer a exclusão").click()
+    await item.get_by_role("button", name="Restaurar").click()
     await expect(page.locator(".total")).to_have_text("R$ 770,50")
     await expect(item).to_have_count(1)
     await expect(item.get_by_role("button", name="Excluir")).to_be_focused()
@@ -334,7 +332,7 @@ async def test_the_last_of_a_figure_can_be_excluded_and_brought_back(december, n
     await exclude(item)
     await expect(page.locator(".total")).to_have_text("R$ 0,00")
     await expect(page.get_by_text("nenhum gasto")).to_be_visible()
-    await item.get_by_role("button", name="Desfazer a exclusão").click()
+    await item.get_by_role("button", name="Restaurar").click()
     await expect(page.locator(".total")).to_have_text("R$ 210,40")
 
 
@@ -403,7 +401,8 @@ async def test_the_months_with_the_keyboard_and_as_text(december, new_page):
     await expect(heading(page, "Novembro")).to_be_visible()
     await expect(month(page, "Novembro de 2026")).to_be_focused()
     await page.keyboard.press("Tab")
-    await expect(figure(page, "Editar categorias")).to_be_focused()
+    await expect(figure(page, "Editar categorias")).not_to_be_focused()  # nor any other month
+    assert not await months.evaluate("e => e.contains(document.activeElement)")
     # A month to come is outlined, not only of another colour.
     await expect(month(page, "Janeiro de 2027").locator(".grown")).to_have_css("box-shadow", re.compile("inset"))
     await expect(month(page, "Novembro de 2026").locator(".grown")).to_have_css("box-shadow", "none")
@@ -452,7 +451,7 @@ async def test_without_internet_the_last_painel_is_there_until_logging_out(decem
     assert await on_the_device(page) == "[]"
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_painel_is_accessible(december, new_page, screen, scheme):
     await entry(december, "12.30", category="Uma categoria de nome comprido que não cabe em uma linha só", shop="Um lugar de nome comprido que também não cabe")

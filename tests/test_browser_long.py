@@ -1,5 +1,5 @@
 """What is long, large and enlarged, all at once, on every screen: names as long as they can be, amounts of
-seven figures, also below zero, and letters twice as large; and what can be read in each of the three modes."""
+seven figures, also below zero, and letters twice as large; and what can be read in both modes."""
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -45,11 +45,14 @@ LARGE = "1234567.89"
 
 # Words that lie on other words. Only among what scrolls together: the header may cover what is under it.
 COVERED = """() => {
-    const box = e => { for (; e; e = e.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(e).overflowY)) return e; return null; };
+    const box = e => { for (; e; e = e.parentElement) {
+        const { overflowY, position } = getComputedStyle(e);
+        if (/auto|scroll|hidden/.test(overflowY) || position === 'sticky') return e; // the others go under what sticks
+    } return null; };
     const all = [], words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (words.nextNode()) {
         const node = words.currentNode, of = node.parentElement;
-        if (!node.data.trim() || !of.checkVisibility({ opacityProperty: true }) || of.closest('.hidden, [inert], .months, option, textarea')) continue;
+        if (!node.data.trim() || !of.checkVisibility({ opacityProperty: true }) || of.closest('.hidden, [inert], .months, option, textarea') || getComputedStyle(of).clipPath !== 'none') continue;
         const row = of.closest('.entries .message');
         if (row && !of.checkVisibility({ contentVisibilityAuto: true })) continue; // not drawn yet
         const range = document.createRange();
@@ -128,8 +131,8 @@ async def every_place(page: Page, looks) -> None:
         await one.click()
         await looks("open")
         await page.keyboard.press("Enter")
-    if await page.evaluate("innerWidth") < 851:
-        await button(page, "Menu").click()
+    if await page.evaluate("innerWidth") < 941:
+        await button(page, "Mais").click()
         await expect(page.get_by_role("dialog", name="Menu")).to_be_visible()
         await looks("menu")
         await page.keyboard.press("Escape")
@@ -169,7 +172,7 @@ async def every_place(page: Page, looks) -> None:
 
 
 @pytest.mark.parametrize("letters", [16, 32], ids=["", "twice"])
-@pytest.mark.parametrize("width", [320, 390, 851, 1024, 1280])
+@pytest.mark.parametrize("width", [320, 390, 768, 941, 1024, 1280])
 async def test_nothing_is_cut_or_covered_however_long_large_and_enlarged(long, new_page, width, letters):
     page = await new_page(viewport={"width": width, "height": 844})
     browser = await page.context.new_cdp_session(page)
@@ -186,7 +189,7 @@ async def test_nothing_is_cut_or_covered_however_long_large_and_enlarged(long, n
     assert wrong == []
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 async def test_all_of_it_can_be_read_in_every_mode(long, new_page, scheme):
     page = await new_page(viewport={"width": 390, "height": 844}, color_scheme=scheme)
     wrong: list[str] = []

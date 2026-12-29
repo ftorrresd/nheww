@@ -350,7 +350,7 @@ function Deleting({ stays, busy, onDelete, onStay, children }: DeletingProps) {
       {children}
       <div>
         <button type="button" class="main" ref={stay} onClick={onStay}>
-          Manter
+          Cancelar
         </button>
         <button type="button" class="danger" aria-disabled={busy} onClick={onDelete}>
           Apagar

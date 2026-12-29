@@ -2,18 +2,22 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./api-types";
 import { aheadName, COMING_WORDS, Foreseen, inOneSentence, Plan, pointedAt, stillToGo, UntilTheEnd } from "./ahead";
+import { REAIS } from "./amount";
 import { CartaoList, FaturaPage, inFatura } from "./cartoes";
 import { CategoryList } from "./categories";
 import { dayAndHour, really } from "./clock";
 import { CotaList } from "./cotas";
 import type { Editable } from "./entry";
 import { Expected, FixoList } from "./fixos";
+import { CategoryIcon, drawingOf, Icon, type Tint } from "./icons";
+import { Avatar } from "./logo";
 import { Line } from "./messages";
+import { roomFor } from "./meta";
 import { inMeta, MetaList, MetaPage, type Moving, SavingLines } from "./metas";
 import { CATEGORIES, cameBack, FIXOS, type Panel, positive } from "./painel";
 import { useFigures } from "./painel-line";
 import { dayName, fullMonth, periodName, shortMonth } from "./periods";
-import { backTo, parts, swap } from "./place";
+import { backTo, isPart, parts, swap } from "./place";
 import { ALL, FullList } from "./search";
 
 interface PainelPageProps {
@@ -39,8 +43,12 @@ export function PainelPage(props: PainelPageProps) {
   // Back where the person was, once there is something to scroll.
   const { of: kept } = parts(here);
   const managed = kept === CATEGORIES ? panel.categories : kept === FIXOS ? panel.fixos : null;
+  const part = isPart(kept) && kept !== FIXOS; // of the Painel, by itself
+  const { figures } = panel;
   const there = managed
     ? managed.seen !== null
+    : part
+      ? seen !== null && figures.answers === figures.wanted
     : listing
       ? panel.listed !== null
       : seen !== null;
@@ -66,7 +74,7 @@ export function PainelPage(props: PainelPageProps) {
   const back = inFatura(here) || inMeta(here) ? "#/painel" : `#/painel/${parts(here).period}`;
   return (
     <div
-      class="page painel"
+      class={`page painel${listing ? "" : " figures-page"}${part ? " part" : ""}`}
       ref={page}
       role="main"
       tabIndex={-1}
@@ -75,11 +83,9 @@ export function PainelPage(props: PainelPageProps) {
         if (page.current) panel.scrolls.set(here, page.current.scrollTop);
       }}
     >
-      {listing && !all && (
+      {listing && !all && here.startsWith("#/painel") && (
         <a class="back" href={back} onClick={(event) => backTo(event, back)}>
-          <svg aria-hidden="true" viewBox="0 0 18 18" width="18" height="18">
-            <path d="M11.5 3.5L6 9l5.5 5.5" />
-          </svg>
+          <Icon of="left" size={18} />
           Painel
         </a>
       )}
@@ -88,6 +94,15 @@ export function PainelPage(props: PainelPageProps) {
           {kept === FIXOS ? <FixoList panel={panel} /> : <CategoryList panel={panel} />}
           <Problem of={managed} />
         </>
+      ) : part ? (
+        there ? (
+          <PartPage {...props} />
+        ) : (
+          <>
+            <h1 tabIndex={-1}>{PARTS[kept]}</h1>
+            {figures.problem ? <Problem of={figures} /> : <p class="note">Carregando…</p>}
+          </>
+        )
       ) : all ? (
         <FullList {...{ panel, onEdit }} />
       ) : inFatura(here) ? (
@@ -123,6 +138,17 @@ export function Problem({ of }: { of: Panel["figures" | "list" | "categories" | 
 /** Of the page or, in the full list, of the header. */
 const heading = () => document.querySelector<HTMLElement>("h1");
 
+const PARTS = { cotas: "Cotas", metas: "Metas", cartoes: "Cartões" };
+
+/** The cotas, the metas or the cartões, as they are in the Painel of this month. */
+function PartPage({ panel, onCota, onCartao, onMeta, onSaving }: PainelPageProps) {
+  const given = { panel, seen: panel.figures.seen!, title: "h1" } as const;
+  const { of } = parts(panel.of);
+  if (of === "cotas") return <CotaList {...given} onEdit={onCota} />;
+  if (of === "metas") return <MetaList {...given} onEdit={onMeta} onSaving={onSaving} />;
+  return <CartaoList {...given} onEdit={onCartao} />;
+}
+
 // --- the figures -----------------------------------------------------------------------------------
 
 function Figures({ panel, onCota, onCartao, onMeta, onSaving }: PainelPageProps) {
@@ -148,44 +174,64 @@ function Figures({ panel, onCota, onCartao, onMeta, onSaving }: PainelPageProps)
           {name}
         </h1>
         <Around period={period} />
+        <Choice period={period} />
       </div>
       {/* Said when it changes, also by the other person. */}
       <p class="hidden" aria-live="polite">
         {name}: {period.state === "coming" ? inOneSentence(seen) : `${cameBack(seen.spending) ? "voltou" : "saiu"} R$ ${positive(seen.spending)}, entrou R$ ${seen.income}`}
       </p>
       {(chat.connected || other) && <Problem of={figures} />}
-      <Choice period={period} />
-      <div class={other ? "waiting" : ""} aria-busy={other && !figures.problem}>
-        {period.state === "coming" && holds(seen) ? (
-          <Plan seen={seen} />
-        ) : seen.entries || seen.coming || seen.saved ? (
-          <Summary seen={seen} />
-        ) : (
-          <Empty period={period} />
-        )}
-        <UntilTheEnd seen={seen} />
-        <CotaList panel={panel} seen={seen} onEdit={onCota} />
-        <section>
-          <div class="head">
-            <h2>Fixos</h2>
-            <a class="link" href={listOf(period, FIXOS)} data-of={FIXOS}>
-              Editar fixos
-            </a>
+      <div class={`dash${other ? " waiting" : ""}`} aria-busy={other && !figures.problem}>
+        <div class="first">
+          <div class="panel">
+            {period.state === "coming" && holds(seen) ? (
+              <Plan seen={seen} />
+            ) : seen.entries || seen.coming || seen.saved ? (
+              <Summary seen={seen} />
+            ) : (
+              <Empty period={period} />
+            )}
+            {seen.months.some(({ total }) => total !== "0,00") && <Months months={seen.months} period={period} />}
           </div>
-          <Expected previstos={seen.previstos ?? []} today={today} />
-        </section>
-        <CartaoList panel={panel} seen={seen} onEdit={onCartao} />
-        <MetaList panel={panel} seen={seen} onEdit={onMeta} onSaving={onSaving} />
-        {seen.months.some(({ total }) => total !== "0,00") && (
-          <Months months={seen.months} period={period} />
-        )}
-        <Shares title={period.state === "coming" ? "Por categoria" : "Gastos por categoria"} none="Categorias" parts={seen.categories} period={period}>
-          <a class="link" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
-            Editar categorias
-          </a>
-        </Shares>
-        <Shares title="Gastos por pessoa" parts={seen.people} period={period} />
-        <Shares title="Gastos por forma de pagamento" parts={seen.methods} period={period} />
+          <UntilTheEnd seen={seen} />
+        </div>
+        <div class="beside">
+          <CotaList panel={panel} seen={seen} onEdit={onCota} />
+          <section>
+            <div class="head">
+              <h2>Fixos</h2>
+              <a class="link" href={listOf(period, FIXOS)} data-of={FIXOS}>
+                Editar fixos
+              </a>
+            </div>
+            <Expected previstos={seen.previstos ?? []} today={today} />
+          </section>
+          <CartaoList panel={panel} seen={seen} onEdit={onCartao} />
+          <MetaList panel={panel} seen={seen} onEdit={onMeta} onSaving={onSaving} />
+        </div>
+        <div class="then">
+          <Shares
+            title={period.state === "coming" ? "Por categoria" : "Gastos por categoria"}
+            none="Categorias"
+            parts={seen.categories}
+            period={period}
+            draw={({ name }) => [<CategoryIcon of={name} />, drawingOf(name)[1]]}
+          >
+            <a class="link" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
+              Editar categorias
+            </a>
+          </Shares>
+          <Shares
+            title="Gastos por pessoa"
+            parts={seen.people}
+            period={period}
+            draw={({ name }) => {
+              const one = chat.people.find((person) => person.name === name);
+              return [one ? <Avatar of={one} /> : <CategoryIcon of={null} />, "slate"];
+            }}
+          />
+          <Shares title="Gastos por forma de pagamento" parts={seen.methods} period={period} />
+        </div>
       </div>
     </>
   );
@@ -211,14 +257,10 @@ function Around({ period }: { period: PeriodShown }) {
   return (
     <div class="around">
       <button type="button" class="icon" aria-label={names[0]} title={names[0]} onClick={() => goTo(period.earlier)}>
-        <svg aria-hidden="true" viewBox="0 0 18 18" width="20" height="20">
-          <path d="M11.5 3.5L6 9l5.5 5.5" />
-        </svg>
+        <Icon of="left" />
       </button>
       <button type="button" class="icon" aria-label={names[1]} title={names[1]} onClick={() => goTo(period.later)}>
-        <svg aria-hidden="true" viewBox="0 0 18 18" width="20" height="20">
-          <path d="M6.5 3.5L12 9l-5.5 5.5" />
-        </svg>
+        <Icon of="right" />
       </button>
     </div>
   );
@@ -301,7 +343,7 @@ function Spending({ amount, state }: { amount: string; state: PeriodShown["state
   return (
     <>
       {cameBack(amount) && `${BACK[state]} `}
-      <span class="hidden">R$ </span>
+      {REAIS}
       {positive(amount)}
     </>
   );
@@ -343,7 +385,7 @@ function Months({ months, period }: { months: MonthShown[]; period: PeriodShown 
   };
   const pointed = months.find(({ month }) => month === about);
   return (
-    <section>
+    <section class="months-part">
       <div class="head">
         <h2 id="by-month">Gastos por mês</h2>
         <p class="note caption" aria-hidden="true">
@@ -430,7 +472,7 @@ function Summary({ seen: { period, today, income, spending, left, saved, coming 
               {name}
               {of === "spending" && untilToday && ` até hoje, ${dayName(today, today)}`}
             </span>{" "}
-            <b class={of === "spending" ? "largest" : ""} style={{ "--letters": amount.length }}>
+            <b class={of === "spending" ? "largest" : ""} style={{ "--letters": amount.length + REAIS.length }}>
               <Spending amount={amount} state="coming" />
             </b>
           </a>
@@ -466,10 +508,11 @@ interface SharesProps {
   none?: string; // the title over what goes with it, when there are no figures
   parts: Share[];
   period: PeriodShown;
+  draw?: (part: Share) => readonly [ComponentChildren, Tint]; // what is before its name, and the colour of its bar
   children?: ComponentChildren; // what goes with the title
 }
 
-function Shares({ title, none, parts, period, children }: SharesProps) {
+function Shares({ title, none, parts, period, draw, children }: SharesProps) {
   if (!parts.length && !children) return null;
   return (
     <section>
@@ -479,18 +522,25 @@ function Shares({ title, none, parts, period, children }: SharesProps) {
       </div>
       {parts.length > 0 && (
         <ul class="shares" aria-label={title}>
-          {parts.map(({ of, name, amount, size, estimate }) => (
-            <li key={of}>
-              <a href={listOf(period, of)} data-of={of}>
-                <span>{name}</span>{" "}
-                <b>
-                  {estimate && "cerca de "}
-                  <Spending amount={amount} state={period.state} />
-                </b>
-                {size > 0 && <span class="bar" style={{ "--part": `${size / 10}%` }} />}
-              </a>
-            </li>
-          ))}
+          {parts.map((part) => {
+            const { of, name, amount, size, estimate } = part;
+            const [drawing, tint] = draw?.(part) ?? [];
+            return (
+              <li key={of} data-tint={tint}>
+                <a href={listOf(period, of)} data-of={of}>
+                  {drawing}
+                  <span class="name" style={{ "--room": roomFor(name) }}>
+                    {name}
+                  </span>{" "}
+                  <b>
+                    {estimate && "cerca de "}
+                    <Spending amount={amount} state={period.state} />
+                  </b>
+                  <span class="bar" style={{ "--part": `${Math.max(size, 0) / 10}%` }} />
+                </a>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -524,7 +574,7 @@ function List({ panel, onEdit, onSaving }: Pick<PainelPageProps, "panel" | "onEd
           <Spending amount={amount} state={of === "coming" ? "coming" : period.state} />
         ) : (
           <>
-            <span class="hidden">R$ </span>
+            {REAIS}
             {positive(amount)}
           </>
         )}
@@ -542,14 +592,20 @@ function List({ panel, onEdit, onSaving }: Pick<PainelPageProps, "panel" | "onEd
       {panel.chat.connected && <Problem of={list} />}
       <Foreseen {...{ previstos, today }} />
       <SavingLines {...{ savings, today, onSaving }} title={of === "saved" ? undefined : "Metas"} signed={of !== "saved"} />
-      {(previstos.length > 0 || savings.length > 0) && count > 0 && <h2 class="recorded">Registrados</h2>}
-      <Lines {...{ panel, seen, onEdit }} />
+      <Lines {...{ panel, seen, onEdit }} title={previstos.length || savings.length ? "Registrados" : undefined} />
     </>
   );
 }
 
+interface LinesProps {
+  panel: Panel;
+  seen: Behind;
+  onEdit: (what: Editable) => void;
+  title?: string; // when there are other lists above
+}
+
 /** The lines of a list, by day. In the full one, what is still to come is after all the others. */
-export function Lines({ panel, seen, onEdit }: { panel: Panel; seen: Behind; onEdit: (what: Editable) => void }) {
+export function Lines({ panel, seen, onEdit, title }: LinesProps) {
   const { entries, count, today, of } = seen;
   const all = of === "all";
   const days = new Map<string, Entry[]>();
@@ -563,28 +619,38 @@ export function Lines({ panel, seen, onEdit }: { panel: Panel; seen: Behind; onE
   const coming = latest.filter(ahead).reverse();
   const order = [...latest.filter((day) => !ahead(day)), ...coming];
   if (!order.length) return null;
+  const list = (
+    <ul class="entries" aria-label="Lançamentos">
+      {order.flatMap((day) => [
+        day === coming[0] && coming.length < order.length && (
+          <li key="coming" class="day ahead-of-now">
+            <span>{COMING}</span>
+          </li>
+        ),
+        <li key={day} class="day">
+          <span>{dayName(day, today)}</span>
+        </li>,
+        ...days.get(day)!.map((entry) => (
+          <Line
+            key={entry.number}
+            entry={entry}
+            onEdit={onEdit}
+            onOpen={(number) => panel.hold(number)}
+          />
+        )),
+      ])}
+    </ul>
+  );
   return (
     <>
-      <ul class="entries" aria-label="Lançamentos">
-        {order.flatMap((day) => [
-          day === coming[0] && coming.length < order.length && (
-            <li key="coming" class="day ahead-of-now">
-              <span>{COMING}</span>
-            </li>
-          ),
-          <li key={day} class="day">
-            <span>{dayName(day, today)}</span>
-          </li>,
-          ...days.get(day)!.map((entry) => (
-            <Line
-              key={entry.number}
-              entry={entry}
-              onEdit={onEdit}
-              onOpen={(number) => panel.hold(number)}
-            />
-          )),
-        ])}
-      </ul>
+      {title ? (
+        <section>
+          <h2>{title}</h2>
+          {list}
+        </section>
+      ) : (
+        list
+      )}
       {entries.length < count && (
         <div class="more">
           <p class="note">

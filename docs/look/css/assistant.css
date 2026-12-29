@@ -1,0 +1,72 @@
+body[data-page=assistant] .page{height:calc(100dvh - var(--tabs) - var(--top));display:flex;flex-direction:column;padding-block:0}
+.agent-header{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-block:20px 12px}
+.agent-header h1{font-size:23px;letter-spacing:-.04em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.agent-header .actions{flex-wrap:nowrap}
+.chat-area{display:flex;flex-direction:column;min-height:0;flex:1;width:min(100%,776px);margin:0 auto}
+.chat-area #log{flex:1;padding:8px 16px 22px 3px;margin-right:-16px}
+#log .mine{margin:22px 0 22px auto;white-space:pre-wrap;padding:12px 18px;border-radius:20px 20px 4px 20px;max-width:85%;background:var(--side);width:fit-content}
+#log .mine:first-child{margin-top:4px}
+.response{padding-left:38px;max-width:94%;line-height:1.58;font-size:16px}
+.response .author{margin-left:-38px;display:flex;gap:10px;align-items:center;margin-bottom:5px}
+.response .author strong{font-size:17px;letter-spacing:-.8px;font-weight:790}
+.author .icon{width:28px;height:28px;color:var(--accent)}
+.response-text{white-space:pre-wrap}
+.reply-card{padding:18px 20px;margin:16px 0 0;border:1px solid var(--line);border-radius:16px;background:var(--paper);max-width:490px;font-size:14px}
+.reply-card .track{margin-block:15px;height:8px}
+.reply-card .big{font-size:30px;letter-spacing:-.055em;margin-top:3px}
+.reply-card .number{font-size:14px}
+.reply-card small{font-size:13px}
+.reply-card .split{flex-wrap:wrap}
+.reply-card .actions{margin-top:15px}
+.reply-card .cell{min-height:48px;padding:5px 0}
+.reply-card .cell:last-of-type{border-bottom:none}
+.suggestions{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 0 38px}
+.suggestions button,.prompts button{font-size:13px;font-weight:530;background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:8px 13px;min-height:38px}
+.suggestions button:hover,.prompts button:hover{background:var(--side)}
+.suggestions .icon{width:16px;height:16px}
+.disclosure{text-align:center;font-size:12px;margin:10px 0 15px;color:var(--muted)}
+.welcome{margin: auto 0 24px;padding:22px 0}
+.welcome .icon{width:38px;height:38px;color:var(--accent)}
+.welcome h2{font-size:clamp(28px,3.3vw,44px);letter-spacing:-.05em;margin:10px 0}
+.prompts{margin:0 0 auto;display:flex;flex-wrap:wrap;gap:8px}
+.chat-area:has(.welcome){overflow:auto}
+.history{width:100%;text-align:left;justify-content:start;min-height:47px}
+.history[aria-current=true]{background:var(--side)}
+@media(max-width:620px){
+  .agent-header{padding:8px 0}
+  .agent-header h1{font-size:18px}.agent-header button span{display:none}
+  .agent-header button{width:44px;height:44px;padding:0}
+  .chat-area #log{margin-right:-6px;padding:4px 6px 14px 0}
+  #log .mine{margin-block:16px;padding:10px 14px}
+  .response{max-width:100%;padding:0;font-size:15px}
+  .response .author{margin-left:0;gap:7px}
+  .author .icon{width:22px;height:22px}
+  .reply-card{padding:14px;margin-top:12px}.reply-card .big{font-size:25px}
+  .suggestions{margin-left:0;gap:6px;margin-top:12px}
+  .suggestions button,.prompts button{min-height:44px;padding:7px 11px}
+  .disclosure{font-size:11px;margin:6px 0 8px}
+  .chat-area:focus-within .disclosure{display:none}
+}
+@media(max-height:560px) and (max-width:940px){
+  [data-page=assistant]:has(#draft:focus),[data-page=messages]:has(#draft:focus){--top:0px;--tabs:0px}
+  body:has(#draft:focus) :is(.tabs,.topbar,.agent-header,.disclosure){display:none}
+}
+.recent-items{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
+.recent-items .symbol{--size:34px}
+.recent-items .transaction{border:0;padding:6px 0}
+.recent-items .transaction .number{font-size:14px}
+.recent-items .payer{display:none}
+.recent-items .transaction small{font-size:12px}
+@media(max-width:620px){.recent-items{margin-top:10px;padding-top:6px}.recent-items .transaction{min-height:44px;padding:3px 0}.recent-items .transaction small{display:none}}
+@media(max-width:620px){
+  .suggestions button{gap:5px;padding:7px 9px;font-size:12px}
+  .suggestions{gap:5px}
+  .reply-card .inline-link{min-height:32px}
+  .response .reply-card{margin-top:10px}
+  .chat-area:focus-within .disclosure{display:block}
+  .chat-area #log{padding-bottom:10px}
+}
+@media(max-width:380px){
+  .suggestions button{padding-inline:7px}
+  .suggestions .icon{display:none}
+}

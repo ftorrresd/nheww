@@ -7,7 +7,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { choices } from "./api";
 import type { Behind, Choices, Search } from "./api-types";
+import { REAIS } from "./amount";
 import type { Editable } from "./entry";
+import { Icon } from "./icons";
 import { cameBack, type Panel, positive } from "./painel";
 import { Dates, howMany, Lines, Problem, taken } from "./painel-page";
 import { fullMonth, periodName } from "./periods";
@@ -67,12 +69,13 @@ export function FullList({ panel, onEdit }: FullListProps) {
   const some = Object.values(filters).some(Boolean);
   return (
     <>
+      <h1 tabIndex={-1}>Lançamentos</h1>
       <Looking {...{ panel, filters }} />
       <Problem of={list} />
       {!seen && !list.problem && <p class="note">Carregando…</p>}
       {seen && (
         <div class={other ? "waiting" : ""} aria-busy={other && !list.problem}>
-          <Sums seen={seen} />
+          <Sums seen={seen} when={when(filters.period, seen, panel.chat.day)} />
           <Waiting places={seen.pending} />
           {seen.count === 0 && (
             <div class="nothing">
@@ -101,15 +104,21 @@ const SUMS = [
 /** What a spending is called when more came back in estornos. */
 const BACK: Record<string, string> = { spent: "Voltou", to_pay: "Volta nos próximos meses" };
 
+/** The time that the sums are of: the Painel's are of one month. */
+function when(period: string | undefined, { period: shown }: Behind, today: string): string {
+  if (!period) return "Todo o período";
+  return period === COMING || !shown ? "Próximos meses" : periodName(shown, today);
+}
+
 /** What all that was found comes to. What is still to come is never in what went out. */
-function Sums({ seen: { totals, count, entries } }: { seen: Behind }) {
+function Sums({ seen: { totals, count, entries }, when }: { seen: Behind; when: string }) {
   const there = SUMS.filter(([name]) => totals![name] !== null);
   const estornos = entries.some(({ kind }) => kind === "refund");
   const passed = there.some(([name]) => cameBack(totals![name]!));
   return (
     <>
       <p class="note count" role="status">
-        {count > 0 && howMany(count, "lançamento")}
+        {count > 0 && `${howMany(count, "lançamento")} · ${when}`}
         {estornos && `. ${taken(passed)}`}
       </p>
       {there.length > 0 && (
@@ -118,7 +127,7 @@ function Sums({ seen: { totals, count, entries } }: { seen: Behind }) {
             <div key={name} class={name}>
               <dt>{cameBack(totals![name]!) ? BACK[name] : label}</dt>
               <dd>
-                <span class="hidden">R$ </span>
+                {REAIS}
                 {positive(totals![name]!)}
               </dd>
             </div>
@@ -228,7 +237,8 @@ function Looking({ panel, filters }: { panel: Panel; filters: Filters }) {
           field.current!.blur(); // the keyboard of a phone goes, and the list is seen
         }}
       >
-        <label class="field">
+        <label class="field search">
+          <Icon of="search" size={18} />
           <span class="hidden">Buscar lançamentos</span>
           <input
             ref={field}

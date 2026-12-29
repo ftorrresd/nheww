@@ -1,82 +1,104 @@
-/* A lançamento is a row of the ledger and nobody's message: as wide as the column, with square corners, on quiet
-   yellow, a shape for its kind, its name, and the amount at the end of the line, all in one column. Without the fill
-   and with a hollow shape it is not registered, or not yet. In the lists of the Painel, where there are no messages to
-   tell it from, it is a row of a table, and has the yellow while it is open. */
+/* A lançamento is a receipt, on paper: what happened, the drawing of its categoria, its name and the amount. Nobody
+   takes it for a message, which has the shape of a bubble or, of nheww, none. With a broken edge and a drawing that is
+   only a line it is not registered, or not yet. In the lists it is a row of a table. */
 .line {
   flex: 1 1 0;
 }
-.conversa .line,
-.entries .line:has(> button[aria-expanded="true"]) {
-  background: var(--entry);
-}
-.conversa .line {
-  padding: 0 14px;
-}
-.conversa :is(.pending, .excluded) .line {
-  background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--entry-rule);
-}
-.conversa .excluded .line {
-  box-shadow: inset 0 0 0 1px var(--edge);
-}
-/* One right under another: a table, with a rule between them */
 .message.entry {
+  align-items: flex-start;
   padding-top: 14px;
 }
 .message.entry.near {
-  padding-top: 8px;
-}
-.message.entry + .message.entry {
-  padding-top: 0;
-}
-.conversa .entry:not(.pending, .excluded) + .entry:not(.pending, .excluded) .line::before {
-  content: "";
-  position: absolute;
-  inset: 0 14px auto;
-  border-top: 1px solid var(--entry-rule);
-}
-.conversa :is(.pending, .excluded) + .message.entry,
-.conversa .message.entry + .entry:is(.pending, .excluded) {
-  padding-top: 6px;
-}
-.conversa .message.reacted + .message.entry {
-  padding-top: 2px;
-}
-.message.message + .message.entry.near:not(.entry + .entry) {
   padding-top: 10px;
 }
+.message.entry.joined {
+  padding-top: 0;
+}
+.conversa .message.entry {
+  padding-left: 38px;
+}
+.conversa .line {
+  flex: 0 1 490px;
+  border: 1px solid var(--line);
+  border-radius: var(--card);
+  padding: 0 18px;
+  background: var(--paper);
+}
+.conversa .pending .line {
+  border: 1px dashed var(--border);
+  background: none;
+}
+.conversa .excluded .line {
+  border: 1px solid var(--line);
+  background: none;
+}
+/* Several of one message are one receipt */
+.conversa .joins .line {
+  border-bottom: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.conversa .joined .line {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-top: 0;
+}
+.conversa .joined .line::before {
+  content: "";
+  position: absolute;
+  inset: 0 18px auto;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 620px) {
+  .conversa .message.entry {
+    padding-left: 0;
+  }
+  .conversa .line {
+    padding: 0 14px;
+  }
+  .conversa .joined .line::before {
+    inset: 0 14px auto;
+  }
+}
 
+/* What happened, and who added it by hand */
+.happened {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding-top: 12px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.happened b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.excluded .happened b {
+  font-weight: 400;
+  color: var(--muted);
+}
 .line > :is(button, .row) {
   position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 12px;
+  gap: 4px 12px;
   width: 100%;
-  min-height: 48px;
-  padding: 7px 22px 7px 0; /* the arrow is there, or would be: the amounts are in one column */
+  min-height: 54px;
+  padding: 9px 24px 9px 0; /* the arrow is there, or would be: the amounts are in one column */
   text-align: left;
 }
 .line > button:focus-visible {
-  outline-offset: -2px;
-}
-.kind {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
-  stroke-width: 1.6;
-}
-.kind.hollow {
-  fill: none;
-}
-.excluded .kind {
-  color: var(--dim);
+  outline-offset: 2px;
+  border-radius: var(--button);
 }
 .line .what {
-  flex: 1 1 min-content;
+  flex: 1 1 var(--room, min-content); /* meta.tsx */
   min-width: 0;
-  max-width: calc(100% - 26px); /* a word longer than the row breaks beside its shape, not under it */
+  max-width: calc(100% - 52px); /* a word longer than the row breaks beside its drawing, not under it */
   line-height: 1.35;
   overflow-wrap: break-word;
 }
@@ -87,75 +109,67 @@
 .what .meta {
   display: block;
   font-size: 0.8125rem;
-  color: var(--dim);
+  color: var(--muted);
 }
 .what .when {
   font-weight: 600;
   color: var(--ink);
 }
-/* Not with letters so large that two columns would cut the words */
-@media (min-width: 700px) and (min-width: 44em) {
-  .line .what:not(:has(b:only-child)) {
-    display: grid;
-    grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
-    align-items: baseline;
-    gap: 0 16px;
-  }
+.amount {
+  white-space: nowrap;
+}
+.amount.comes {
+  color: var(--positive);
 }
 .line .amount {
   margin-left: auto;
   flex: none; /* before its words go to two lines, all of it goes under the name */
   max-width: 100%;
-  font-size: min(1.0625rem, 9.4vw);
-  font-weight: 700;
+  font-size: min(1rem, 8vw);
+  font-weight: 610;
   text-align: right;
 }
 :is(.pending, .expects, .ahead) .amount {
-  font-weight: 500;
+  font-weight: 450;
+  letter-spacing: -0.03em; /* figures of one width look spaced out in thin letters */
+}
+.amount .roughly {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: 0;
+  color: var(--muted);
 }
 .excluded :is(.what b, .amount) {
   font-weight: 400;
   text-decoration: line-through;
+  color: var(--muted);
 }
 .line .opens {
   position: absolute;
   right: 0;
-  top: calc(50% - 7px);
-  stroke: var(--dim);
-  transition: transform 0.18s ease;
+  top: calc(50% - 8px);
+  display: grid;
+  color: var(--muted);
+  transition: transform var(--speed);
 }
 [aria-expanded="true"] .opens {
   transform: rotate(180deg);
 }
-@media (hover: hover) {
-  .line .opens {
-    opacity: 0;
-  }
-  .message:hover .opens,
-  .line > button:is(:focus-visible, [aria-expanded="true"]) .opens {
-    opacity: 1;
-  }
-}
-/* It was pending until this moment: the row fills */
+/* It was pending until this moment: the receipt fills */
 .filled .line {
   animation: fill 0.6s ease;
 }
 @keyframes fill {
   from {
-    background: var(--bg);
+    background: var(--selected);
   }
-}
-/* Who added it by hand */
-.line .by {
-  padding: 7px 0 0 26px;
-  margin-bottom: -7px;
-  font-size: 0.8125rem;
-  color: var(--dim);
 }
 
 /* What opens from it (entry.tsx) */
 .details {
-  padding: 4px 22px 1px 26px;
+  padding: 2px 0 1px;
   font-size: 0.875rem;
   line-height: 1.4;
 }
@@ -167,19 +181,16 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0 16px;
-  border-top: 1px solid var(--entry-rule);
-  padding: 6px 0;
-}
-.excluded .details dl > div {
-  border-color: var(--edge);
+  border-top: 1px solid var(--line);
+  padding: 7px 0;
 }
 .details dt {
-  color: var(--dim);
+  color: var(--muted);
 }
 .details dd {
   flex: 1 1 min-content;
   min-width: 0;
-  font-weight: 600;
+  font-weight: 550;
   text-align: right;
 }
 .purchase {
@@ -204,7 +215,7 @@
   text-decoration: none;
 }
 .purchase a[aria-current] {
-  font-weight: 700;
+  font-weight: 650;
 }
 .purchase .cost {
   flex: none;
@@ -221,7 +232,7 @@
   padding: 3px 0;
 }
 .history :is(time, span) {
-  color: var(--dim);
+  color: var(--muted);
 }
 .history span {
   display: block;
@@ -230,119 +241,74 @@
 .actions > p {
   width: 100%;
 }
-.line .actions button {
-  box-shadow: inset 0 0 0 1px var(--rim);
-}
 .line > :is(.actions, .leaving, .asks),
 .details > :is(.actions, .leaving) {
   margin-bottom: 14px;
 }
-.line > :is(.actions, .leaving, .asks) {
-  margin-left: 26px;
-}
 .line > .asks:has(> .answers:last-child) {
-  margin-bottom: 8px;
+  margin-bottom: 9px;
 }
 .asks {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   justify-items: start;
 }
 .asks > .field {
   width: 100%;
   max-width: 280px;
 }
-.line .leaving {
+
+/* The face and the reply are at the side of the receipt, by its first line */
+.message.entry > :is(.react, .reply) {
+  margin: 6px 0 -44px;
+}
+@media (hover: none) {
+  .message.entry > :is(.react, .reply) {
+    top: 0;
+  }
+}
+
+/* In the lists: a table, by day, on one panel */
+.entries {
+  border: 1px solid var(--line);
+  border-radius: var(--panel);
+  padding: 0 var(--inside);
   background: var(--paper);
 }
-@media (max-width: 550px) {
-  .details {
-    padding-left: 0;
-  }
-  .line > :is(.actions, .leaving, .asks) {
-    margin-left: 0;
-  }
-}
-
-/* The face and the reply are between the name and the amount, which stays at the end of every row. */
-.message.entry > :is(.react, .reply) {
-  position: absolute;
-  bottom: auto;
-  top: 16px;
-  right: calc(42px + 7.4rem);
-  margin: 0;
-}
-.message.entry.near > :is(.react, .reply) {
-  top: 12px;
-}
-.message.entry + .message.entry > :is(.react, .reply) {
-  top: 2px;
-}
-.message.entry > .react {
-  right: calc(86px + 7.4rem);
-}
-[data-sliding].entry > .reply {
-  right: auto;
-  left: 0;
-}
-@media (hover: hover) and (min-width: 700px) {
-  .message.entry:has(> .reply) .amount {
-    min-width: 7.4rem;
-  }
-  .message.entry:has(> .reply) .what {
-    padding-right: 94px;
-  }
-}
-/* A small window has no room there: they are over the edge of the row. */
-@media (hover: hover) and (max-width: 699px) {
-  .message.entry.entry > :is(.react, .reply) {
-    top: -14px;
-    right: 0;
-  }
-  .message.entry.entry > .react {
-    right: 40px;
-  }
-  .message.entry > :is(.react, .reply) svg {
-    background: var(--paper);
-    box-shadow: 0 0 0 1px var(--edge);
-  }
-}
-
-/* In the lists: a table, by day */
 .note + .entries {
-  margin-top: 12px;
-}
-.entries {
-  border-top: 1px solid var(--ink);
+  margin-top: 16px;
 }
 .entries .day {
   padding: 18px 0 6px;
+  font-size: 0.8125rem;
   font-weight: 600;
   text-align: left;
 }
+.entries .day ~ .day {
+  border-top: 1px solid var(--line);
+}
 .entries .message.entry {
-  margin: 0 -14px; /* room for the yellow of an open one, which would be cut at the edge of the row */
-  padding: 0 14px;
+  padding: 0;
   content-visibility: auto; /* there can be thousands */
-  contain-intrinsic-size: auto 48px;
+  contain-intrinsic-size: auto 60px;
   overflow: visible;
 }
-.entries .line {
-  border-top: 1px solid var(--edge);
+.entries .message.entry + .message.entry .line {
+  border-top: 1px solid var(--line);
 }
-.entries .line:has(> button[aria-expanded="true"]) {
-  margin: 0 -14px;
-  padding: 0 14px;
+.entries .line > :is(button, .row) {
+  min-height: 60px;
 }
 .entries .ahead-of-now {
-  margin-top: 18px;
-  font-size: 1.25rem;
-  font-weight: 700;
+  font-size: 1.0625rem;
+  font-weight: 650;
   color: var(--ink);
+}
+section > .entries {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
 }
 .expected-ones .message.entry {
   content-visibility: visible;
-}
-.expected-ones > :first-child .line {
-  border-top: 0;
 }

@@ -1,11 +1,24 @@
-/* The Painel, its lists and pages, and the search. Numbers as in a table: in one column at the right, with rules
-   and room and no boxes. A part begins with a rule in ink. */
+/* The Painel and the pages of its parts, its lists, and the search. The figures of one matter are on one panel. */
 .page {
+  --wide: 480px; /* half of the widest it is */
   overflow: hidden auto;
   overscroll-behavior: contain;
-  padding: 24px var(--gutter) calc(48px + env(safe-area-inset-bottom));
+  padding: 32px max(var(--side-room), calc(50% - var(--wide))) 46px;
   scrollbar-width: thin;
-  scrollbar-color: var(--edge) transparent;
+  scrollbar-color: var(--line) transparent;
+}
+.figures-page {
+  --wide: 666px;
+}
+@media (max-width: 940px) {
+  .page {
+    padding-top: 22px;
+  }
+}
+@media (max-width: 620px) {
+  .page {
+    padding-top: 20px;
+  }
 }
 .page:focus {
   outline: none;
@@ -13,22 +26,21 @@
 .back {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-height: 44px;
   padding-right: 8px;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 550;
+  color: var(--muted);
   text-decoration: none;
 }
 .page > .back {
-  margin-top: -14px;
+  margin: -12px 0 2px -4px;
 }
-/* Under it is a list, whose figure is larger than its name */
-.back ~ h1,
-.back ~ .metas h1,
-.back ~ .head h1 {
-  font-size: min(1.5rem, 9vw);
-  letter-spacing: -0.035em;
+@media (hover: hover) {
+  .back:hover {
+    color: var(--ink);
+  }
 }
 /* The name of the page, or of a part of it, and what goes with it at the end of the line */
 .head {
@@ -44,39 +56,57 @@
 }
 .around {
   display: flex;
-  margin-right: -12px;
 }
-:is(h1.week, h1.dates) {
-  font-size: min(1.75rem, 9vw);
+.page > .head {
+  min-height: 46px;
+  margin-bottom: 22px;
 }
-.painel h1 ~ .note {
-  margin-top: 4px;
+.figures-page > .head > h1 {
+  flex: 0 1 auto;
 }
-.painel :is(.choice, .looking) {
-  margin-top: 16px;
+.figures-page > .head > .choice {
+  margin-left: auto;
 }
-.painel section {
-  margin-top: 40px;
-  border-top: 1px solid var(--ink);
-  padding-top: 6px;
+.figures-page > .head > form {
+  flex: 1 0 100%; /* under the choice, which stays where it was */
+  grid-template-columns: repeat(2, minmax(0, 11rem)) auto;
+  justify-content: end;
+  align-items: end;
+  margin: 14px 0 0;
 }
-.painel section .head {
-  min-height: 44px;
+@media (max-width: 620px) {
+  .page > .head {
+    margin-bottom: 16px;
+  }
+  .figures-page > .head > h1 {
+    flex: 1 1 0;
+  }
+  .figures-page > .head > .choice {
+    flex: 1 0 100%;
+    margin-top: 12px;
+  }
+  .figures-page > .head > form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  form.dates button {
+    grid-column: 1 / -1;
+  }
 }
-.painel section h2 {
-  line-height: 44px;
-}
-.painel section .head > h2 {
-  line-height: 1.3;
+.page h1 + .note,
+.page h1 ~ .total + .note {
+  margin-top: 6px;
 }
 .waiting {
   opacity: 0.55;
 }
 .nothing {
-  margin: 28px 0;
+  margin: 24px 0;
+}
+.panel > .nothing:first-child {
+  margin-top: 0;
 }
 .offline {
-  margin-top: 24px;
+  margin-top: 20px;
 }
 form.dates {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -88,8 +118,73 @@ form.dates input {
   margin-top: 6px;
   padding: 0 10px;
 }
-form.dates :is(button, .error) {
+form.dates .error {
   grid-column: 1 / -1;
+}
+
+/* Two columns where there is room: what the month spent and on what; and at its side what the casa keeps an eye on */
+.dash {
+  display: grid;
+  gap: var(--gap);
+}
+.dash > div {
+  display: grid;
+  align-content: start;
+  gap: var(--gap);
+  min-width: 0;
+}
+@media (min-width: 761px) and (min-width: 44em) {
+  .dash {
+    grid-template: "first beside" auto "then beside" 1fr / minmax(0, 1.25fr) minmax(302px, 1fr);
+  }
+  .dash > .first {
+    grid-area: first;
+  }
+  .dash > .beside {
+    grid-area: beside;
+  }
+  .dash > .then {
+    grid-area: then;
+  }
+}
+@media (min-width: 1121px) and (min-width: 44em) {
+  .dash {
+    grid-template-columns: minmax(0, 1.65fr) minmax(336px, 1fr);
+  }
+}
+:is(.panel, .painel section) > .head {
+  min-height: 28px;
+  margin: -4px 0 12px;
+}
+.head .link {
+  margin: -8px 0;
+}
+/* A page that is of one part: its title is the page's, and each thing is a panel */
+.part > section {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.part > section > .head {
+  margin: 0 0 14px;
+}
+.part > section > .note {
+  margin-bottom: 16px;
+}
+.part :is(.cotas > ul, .cartao, .one-meta, .no-cota) {
+  border: 1px solid var(--line);
+  border-radius: var(--panel);
+  padding: var(--inside);
+  background: var(--paper);
+}
+.part .cotas > ul {
+  padding-block: 6px;
+}
+.part .no-cota {
+  margin-top: var(--gap);
+}
+.part :is(.cartao, .one-meta) {
+  margin-top: var(--gap);
 }
 
 /* What went out, in the largest figures there are, and the others under it, each in a column */
@@ -97,158 +192,175 @@ form.dates :is(button, .error) {
   container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
-  gap: 0 24px;
-  margin-top: 26px;
+  gap: 16px 24px;
 }
 .summary li {
   flex: 1 1 8.5rem;
-  border-top: 1px solid var(--edge);
 }
 .summary .spending {
   flex: 1 0 100%;
-  border-top: 0;
 }
 .summary a {
   display: block;
   min-height: 44px;
-  padding: 9px 0 12px;
   color: var(--ink);
   text-decoration: none;
-}
-.summary .spending a {
-  padding: 0 0 16px;
 }
 .summary :is(b, a > span) {
   display: block;
 }
 .summary a > span {
   font-size: 0.8125rem;
-  line-height: 1.4;
-  color: var(--dim);
-}
-.summary .spending a > span {
-  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--muted);
 }
 .summary b {
-  font-size: 1.25rem;
+  font-size: 1.1875rem;
+  font-weight: 620;
   line-height: 1.3;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.035em;
   white-space: nowrap;
 }
 .summary .largest {
-  font-size: min(3.5rem, calc(100cqi / (var(--letters) * 0.62)));
-  line-height: 1.1;
+  font-size: min(clamp(2rem, 3.2vw, 3.125rem), calc(100cqi / (var(--letters) * 0.6)));
+  font-weight: 640;
+  line-height: 1.12;
   letter-spacing: -0.05em;
 }
-.until-the-end {
-  margin-top: 0;
-}
-.until-the-end li {
-  border-top: 0;
-}
-.is-plan b {
-  font-weight: 500; /* it did not happen yet */
+.is-plan :is(b, .largest) {
+  font-weight: 450; /* it did not happen yet */
 }
 
-/* A row of any of the tables: its name, its figure, and what is said under them */
+/* A row of any of the tables: its drawing, its name, its figure, and what is said under them */
 :is(.cota, .no-cota, .shares a, .kept-list button, .fatura) {
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0 12px;
   width: 100%;
-  min-height: 48px;
-  border-top: 1px solid var(--edge);
-  padding: 12px 0;
+  min-height: 54px;
+  padding: 11px 0;
   line-height: 1.45;
   color: var(--ink);
   text-align: left;
   text-decoration: none;
 }
-li:first-child > :is(.cota, .fatura),
-.shares li:first-child a {
-  border-top: 0;
+:is(.cotas, .kept-list) li + li,
+:is(.cotas, .kept-list) + .no-cota,
+.no-cota,
+.cartao li + li {
+  border-top: 1px solid var(--line);
 }
-:is(.cota, .no-cota, .shares a, .kept-list button, .fatura) > :first-child {
-  flex: 1 1 min-content;
+:is(.cota, .no-cota, .shares a, .kept-list button, .fatura) > :is(.name, .which, b:not(:last-of-type), span:first-child:not(.kind, .avatar)),
+.kept-list b {
+  flex: 1 1 var(--room, min-content);
   min-width: 0;
+  max-width: calc(100% - 52px);
   overflow-wrap: break-word;
   font-weight: 550;
 }
 :is(.cota .left, .no-cota b, .shares b, .fatura .amount) {
   margin-left: auto;
-  font-weight: 700;
+  font-weight: 610;
   text-align: right;
 }
 .cota .left > span:not(.hidden) {
   white-space: nowrap;
 }
-:is(.shares b, .fatura .amount) {
+:is(.shares b, .no-cota b, .fatura .amount) {
   flex: none; /* as the amount of a lançamento */
   max-width: 100%;
+  font-size: min(1em, 7.4vw);
+  white-space: normal; /* what is before the figure, as "voltou", may be on a line of its own */
 }
 .cota .left {
+  font-size: 0.8125rem;
   font-weight: 400;
+  color: var(--muted);
 }
 .cota .left > span {
-  font-weight: 700;
-}
-.cota .meter {
-  flex: 1 0 100%;
-  margin: 9px 0 8px;
-}
-:is(.cota .says, .no-cota .note, .fatura .about) {
-  flex: 1 0 100%;
-  font-size: 0.8125rem;
-  color: var(--dim);
-}
-.cota .how {
-  font-weight: 700;
+  font-size: min(0.9375rem, 7.4vw);
+  font-weight: 610;
   color: var(--ink);
 }
-.over .cota .left {
-  color: var(--wrong);
+.shares .avatar {
+  width: 40px;
+  height: 40px;
+}
+@media (max-width: 620px) {
+  .shares .avatar {
+    width: 34px;
+    height: 34px;
+  }
+}
+/* The bars and what is said of them begin under the name */
+.cota :is(.meter, .says),
+.shares .bar {
+  flex: 0 0 calc(100% - 52px);
+  margin-left: 52px;
+}
+@media (max-width: 620px) {
+  .cota :is(.meter, .says),
+  .shares .bar {
+    flex-basis: calc(100% - 46px);
+    margin-left: 46px;
+  }
+}
+.cota .meter {
+  margin-block: 5px 6px;
+}
+:is(.cota .says, .no-cota .note, .fatura .about) {
+  font-size: min(0.8125rem, 6.8vw);
+  color: var(--muted);
+}
+:is(.no-cota .note, .fatura .about) {
+  flex: 1 0 100%;
+}
+.cota .how {
+  font-weight: 640;
+  color: var(--ink);
+}
+.over .cota :is(.left, .left > span) {
+  color: var(--negative);
 }
 .over .cota .used {
-  background: var(--wrong);
+  background: var(--negative);
 }
 .cotas .links {
   display: flex;
   gap: 24px;
-  margin-top: -8px;
+  margin: -8px 0 4px 52px;
+}
+@media (max-width: 620px) {
+  .cotas .links {
+    margin-left: 46px;
+  }
 }
 @media (hover: hover) {
-  :is(.shares a, .summary a, .cota, .no-cota, .fatura, .purchase a, .kept-list button):hover > :first-child {
+  :is(.shares a, .summary a, .cota, .no-cota, .fatura, .purchase a, .kept-list button):hover > :is(.name, .which, b:first-of-type, span:first-child:not(.kind, .avatar)) {
     text-decoration: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 3px;
   }
 }
-/* What was spent on each: the rule under it is as long as its part, and the rules of one list are on one scale. */
-.shares a {
-  min-height: 46px;
-  border-top: 0;
-  border-bottom: 1px solid var(--edge);
+/* What was spent on each. The bars of one list are on one scale. */
+.shares .bar {
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background: linear-gradient(var(--tone, var(--slate)) 0 0) 0 / var(--part) 100% no-repeat var(--active);
 }
-.bar {
-  position: absolute;
-  bottom: -2px;
-  left: 0;
-  width: max(3px, var(--part));
-  height: 3px;
-  background: var(--ink);
+.shares li:not([data-tint]) .bar {
+  flex-basis: 100%;
+  margin-left: 0;
 }
 
 /* The cartões and the metas: a name, and what is in each */
-:is(.cartao, .one-meta) {
-  margin-top: 6px;
-  border-top: 1px solid var(--edge);
-}
-.cartoes .done + .cartao,
-.metas .done + .one-meta {
-  margin-top: 0;
-  border-top: 0;
+:is(.cartao, .one-meta) + :is(.cartao, .one-meta) {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
 }
 :is(.cartao, .one-meta) .head {
   flex-wrap: nowrap;
@@ -256,8 +368,8 @@ li:first-child > :is(.cota, .fatura),
 :is(.cartao, .one-meta) h3 {
   flex: 1 1 0;
   min-width: 0;
-  font-size: 1rem;
-  font-weight: 700;
+  font-size: 0.9375rem;
+  font-weight: 620;
 }
 :is(.cartao, .one-meta) .head .link {
   justify-content: flex-end; /* it is narrower than what a finger needs */
@@ -276,14 +388,23 @@ li:first-child > :is(.cota, .fatura),
   gap: 0 6px;
 }
 .so-far b {
-  font-size: 1.25rem;
-  letter-spacing: -0.02em;
+  font-size: min(1.25rem, 9vw);
+  font-weight: 640;
+  letter-spacing: -0.035em;
 }
 .so-far span {
+  color: var(--muted);
+}
+.so-far :is(b, span) {
   white-space: nowrap;
 }
 .metas .meter {
+  height: 8px;
   margin: 9px 0 8px;
+  border-radius: 4px;
+}
+.metas .meter .used {
+  border-radius: 4px;
 }
 .metas .note b {
   color: var(--ink);
@@ -293,107 +414,183 @@ li:first-child > :is(.cota, .fatura),
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 12px 0 14px;
+  margin-top: 12px;
+}
+.moves + * {
+  margin-top: 18px;
 }
 .moves .link {
   margin-left: 8px;
 }
+.metas > .moves {
+  margin-bottom: var(--gap);
+}
 
-/* The months. Past, they are grey; the one that is shown is yellow; coming, they are hollow, like all that is only
-   expected. */
+/* The months. The one that is shown is in colour; coming, they are hollow, like all that is only expected. */
+.panel > section.months-part {
+  margin-top: 22px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 18px 0 0;
+}
 .head:has(.caption) > h2 {
   flex-basis: auto;
 }
 .caption {
-  font-size: 0.8125rem;
   text-align: right;
 }
 .months {
   position: relative; /* what the columns are measured from */
   display: flex;
   gap: 6px;
-  margin: 0 calc(-1 * min(var(--gutter), 18px));
-  padding: 6px min(var(--gutter), 18px);
+  margin: 0 -6px;
+  padding: 6px;
   overflow-x: auto;
+  scroll-snap-type: x mandatory; /* no column is seen in part */
+  scroll-padding: 0 6px;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
 }
-.painel .months {
-  margin: 0 -14px;
-  padding: 6px 14px;
+.months-part {
+  container-type: inline-size;
+}
+/* As many whole columns as there is room for, of 3.25rem or more */
+.months {
+  --columns: 2;
+}
+@container (min-width: 10.5rem) {
+  .months {
+    --columns: 3;
+  }
+}
+@container (min-width: 14.125rem) {
+  .months {
+    --columns: 4;
+  }
+}
+@container (min-width: 17.75rem) {
+  .months {
+    --columns: 5;
+  }
+}
+@container (min-width: 21.375rem) {
+  .months {
+    --columns: 6;
+  }
+}
+@container (min-width: 25rem) {
+  .months {
+    --columns: 7;
+  }
+}
+@container (min-width: 28.625rem) {
+  .months {
+    --columns: 8;
+  }
+}
+@container (min-width: 32.25rem) {
+  .months {
+    --columns: 9;
+  }
+}
+@container (min-width: 35.875rem) {
+  .months {
+    --columns: 10;
+  }
+}
+@container (min-width: 39.5rem) {
+  .months {
+    --columns: 11;
+  }
+}
+@container (min-width: 43.125rem) {
+  .months {
+    --columns: 12;
+  }
 }
 .months button {
-  flex: 1 0 max(3.25rem, calc((100% - 66px) / 12));
+  flex: 1 0 calc((100% - (var(--columns) - 1) * 6px) / var(--columns));
+  scroll-snap-align: start;
   display: flex;
   flex-direction: column;
-  font-size: 0.8125rem;
-  line-height: 1.35;
-  color: var(--dim);
+  border-radius: 8px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--muted);
   text-align: center;
   white-space: nowrap;
 }
-.months button > span {
+.months button > span:not(.hidden) {
   width: 100%;
-  min-height: 1.35em;
+  min-height: 1.4em;
 }
 .months .column {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  align-items: center;
   height: calc(110px + 1.5rem);
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--ink);
+  margin-bottom: 7px;
+  border-bottom: 1px solid var(--border);
 }
 .months .sum {
-  padding-bottom: 3px;
+  padding-bottom: 4px;
 }
 .grown {
   flex: none;
+  width: min(100%, 34px);
   min-height: 3px;
-  background: var(--edge);
+  border-radius: 5px 5px 0 0;
+  background: var(--border);
 }
 /* More came back in estornos than was spent: what there is hangs below, and the words say how much. */
 .below .grown {
   height: 5px;
   margin-bottom: -5px;
+  border-radius: 0 0 5px 5px;
 }
 .coming .grown,
 .grown.to-come.to-come {
   background: none;
-  box-shadow: inset 0 0 0 1px var(--rim);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.grown.to-come + .grown {
+  border-radius: 0;
 }
 .grown.to-come {
   margin-bottom: -1px;
 }
 .months [aria-pressed="true"] {
-  font-weight: 700;
+  font-weight: 650;
   color: var(--ink);
 }
 [aria-pressed="true"] .grown {
-  background: var(--yellow);
+  background: var(--plot);
 }
 [aria-pressed="true"]:is(.coming, *) .grown.to-come,
 [aria-pressed="true"].coming .grown {
   background: none;
-  box-shadow: inset 0 0 0 2px var(--ink);
+  box-shadow: inset 0 0 0 2px var(--plot);
 }
 
 /* The list behind a figure */
 .total {
-  margin-top: 6px;
-  font-size: min(2.5rem, 11vw);
-  font-weight: 700;
+  margin-top: 8px;
+  font-size: min(clamp(1.75rem, 3vw, 2.5rem), 10vw);
+  font-weight: 640;
   line-height: 1.2;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.05em;
 }
 .total::first-letter {
   text-transform: uppercase; /* "Voltou 120,00" */
 }
-.painel > .entries {
-  margin-top: 22px;
+.painel > :is(.entries, section, .waiting) {
+  margin-top: 18px;
 }
-.recorded {
-  margin-top: 32px;
+.metas > .meter {
+  margin-top: 14px;
 }
 .more {
   display: grid;
@@ -402,32 +599,26 @@ li:first-child > :is(.cota, .fatura),
   margin-top: 16px;
 }
 .sums {
-  margin: 6px 0 22px;
-}
-.sums div {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0 12px;
-  border-top: 1px solid var(--edge);
-  padding: 5px 0;
+  gap: 10px 32px;
+  margin: 10px 0 18px;
 }
 .sums dt {
-  font-size: 0.875rem;
-  color: var(--dim);
+  font-size: 0.8125rem;
+  color: var(--muted);
 }
 .sums dd {
-  font-size: 1.25rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: min(1.1875rem, 9vw);
+  font-weight: 620;
+  letter-spacing: -0.035em;
   white-space: nowrap;
 }
 .sums :is(.to_pay, .to_receive, .to_move) dd {
-  font-weight: 500; /* known, and not there yet */
+  font-weight: 450; /* known, and not there yet */
 }
 .count {
-  margin-top: 14px;
+  margin-top: 16px;
 }
 .painel .passed {
   margin: 12px 0;
@@ -436,16 +627,10 @@ li:first-child > :is(.cota, .fatura),
 .looking {
   grid-template-columns: auto 1fr;
   gap: 4px 20px;
-}
-.painel > .looking:first-of-type {
-  margin-top: 0;
+  margin-top: 18px;
 }
 .looking > :is(.field, .filters) {
   grid-column: 1 / -1;
-}
-:is(.looking, .finding) input {
-  -webkit-appearance: none;
-  appearance: none;
 }
 .looking .link {
   justify-self: start;
@@ -460,29 +645,46 @@ li:first-child > :is(.cota, .fatura),
 /* The lists of categorias and of fixos */
 .kept-list {
   margin-top: 18px;
-  border-top: 1px solid var(--ink);
-}
-.kept-list li:first-child button {
-  border-top: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--panel);
+  padding: 0 var(--inside);
+  background: var(--paper);
 }
 .kept-list .amount {
-  font-weight: 700;
+  font-weight: 610;
+  font-size: min(1em, 7.4vw);
+  white-space: normal; /* after "cerca de" */
+  text-align: right;
 }
-.kept-list .note:last-child:not(:nth-child(2)) {
-  flex: 1 0 100%;
+.kept-list .note:last-child:not(:nth-child(3)) {
+  flex: 0 0 calc(100% - 52px);
+  margin-left: 52px;
+}
+@media (max-width: 620px) {
+  .kept-list .note:last-child:not(:nth-child(3)) {
+    flex-basis: calc(100% - 46px);
+    margin-left: 46px;
+  }
 }
 .painel > :is(.main, .quiet) {
   margin-top: 16px;
 }
 
 /* --- Searching the conversa (finding.tsx) -------------------------------------------------------------- */
+.finding {
+  --wide: 388px;
+}
 .finding .top {
   position: sticky;
-  top: -24px; /* what sticks does so inside the padding of the page */
+  top: -32px; /* what sticks does so inside the padding of the page */
   z-index: 1;
-  margin: -24px 0 0;
   padding: 16px 0 10px;
   background: var(--bg);
+}
+@media (max-width: 940px) {
+  .finding .top {
+    top: -22px;
+  }
 }
 .finding .outcome {
   margin: 2px 0 14px;
@@ -492,22 +694,22 @@ li:first-child > :is(.cota, .fatura),
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   width: 100%;
-  border-top: 1px solid var(--edge);
-  padding: 12px 0;
+  border-radius: var(--button);
+  padding: 11px 13px;
   line-height: 1.45;
   text-align: left;
 }
 .result.is-entry {
-  border-top: 0;
-  padding: 10px 14px;
-  background: var(--entry);
+  border: 1px solid var(--line);
+  border-radius: var(--card);
+  background: var(--paper);
 }
-.result.is-entry:is(.is-pale, .is-out) {
+.result.is-pale {
+  border: 1px dashed var(--border);
   background: none;
-  box-shadow: inset 0 0 0 1px var(--entry-rule);
 }
-li:has(> .result.is-entry) + li > .result.is-entry {
-  margin-top: 2px;
+.finding li + li {
+  margin-top: 6px;
 }
 .result .first {
   display: flex;
@@ -521,31 +723,30 @@ li:has(> .result.is-entry) + li > .result.is-entry {
   min-width: 0;
   overflow-wrap: break-word;
 }
+.result .first b {
+  font-weight: 600;
+}
 .result .who {
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: var(--blue);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--positive);
 }
 .result .who.nheww {
   color: var(--ink);
 }
 .result .amount {
   font-size: min(1em, 8.6vw);
-  font-weight: 700;
-  white-space: nowrap;
+  font-weight: 610;
 }
 .result .when {
-  font-size: 0.8125rem;
-  color: var(--dim);
-}
-.result .said {
-  font-size: 0.9375rem;
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 .result.is-out :is(b, .amount) {
   text-decoration: line-through;
 }
 @media (hover: hover) {
-  .result:not(.is-entry):hover {
+  .result:hover {
     background: var(--side);
   }
 }

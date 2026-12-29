@@ -120,8 +120,8 @@ async def test_one_is_edited_and_excluded_from_the_list(december, new_page):
     item = await open_entry(page, "Energia do Vale")
     await exclude(item)
     await expect(sums(page)).to_have_count(0)
-    await expect(item.get_by_role("button", name="Desfazer a exclusão")).to_be_focused()
-    await item.get_by_role("button", name="Desfazer a exclusão").click()
+    await expect(item.get_by_role("button", name="Restaurar")).to_be_focused()
+    await item.get_by_role("button", name="Restaurar").click()
     await expect(sums(page)).to_have_text(["SaiuR$ 210,40"])
     await item.get_by_role("button", name="Editar").click()
     form = page.get_by_role("dialog", name="Editar lançamento")
@@ -276,7 +276,7 @@ async def test_an_estorno_is_told_in_words(casa, new_page):
     await expect(page.get_by_text("Registrado: Loja Azul, R$ 120,00 de estorno.")).to_be_visible()
     await page.locator("header").get_by_role("link", name="Buscar lançamentos").click()
     await expect(sums(page)).to_have_text(["VoltouR$ 120,00"])
-    await expect(page.get_by_text("1 lançamento. Os estornos (+) passaram do que foi gasto")).to_be_visible()
+    await expect(page.get_by_text("1 lançamento · Todo o período. Os estornos (+) passaram do que foi gasto")).to_be_visible()
 
 
 async def test_a_probable_duplicate_is_shown_and_the_person_decides(casa, bruno, new_page):
@@ -412,7 +412,7 @@ async def shot(page: Page, name: str, screen: dict, scheme: str) -> None:
         await page.screenshot(path=f"{SHOTS}/{name}-{'phone' if screen is PHONE else 'computer'}-{scheme}.png")
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_list_and_the_form_are_accessible(december, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)

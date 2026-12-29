@@ -88,14 +88,14 @@ the audio itself is erased. If it cannot be transcribed, nheww tries twice more 
 then asks for another one. It lasts up to 2 minutes, and stops if you leave the app: what was recorded waits
 there for you to send it.
 
-**The Painel.** The line at the top of the conversa, on a computer in the menu at the left, says what was spent this month (or how the cotas
+**The Painel.** The line at the top of the conversa says what was spent this month (or how the cotas
 are, below), and opens the Painel: what came in, what went out and what is left, the spending of each month as columns, and by
 category, person and payment method. Tap a month to see it, go to the one before or after with the arrows, or choose a week, a year or two dates. Tap
 any figure to see the entries behind it, which add up to it, and tap one of those to correct or
 exclude it. Transfers, such as paying the card
 bill or saving, are neither spending nor income. An estorno, money that a shop gave back, lowers what was
 spent in its category in the month it came back, and is no income; when more came back than was spent, the
-Painel says so in words ("voltou 120,00"). "Lançamentos", in the menu, is the full list: look for words of the
+Painel says so in words ("voltou 120,00"). "Lançamentos" is the full list: look for words of the
 description, the shop or the notes ("acai" finds "Açaí"), choose a period, category, person, payment
 method or kind, or several of them, and see what it all adds up to. An entry that still
 waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone, and
@@ -106,11 +106,11 @@ free. Committed is what the fixos will ask for, the parcelas, and anything else 
 "cerca de". This month shows what happened and, apart from it, what is still expected until its end. Tap a figure
 to see what it is made of. The faturas of your cartões are never added to it, because their purchases already are.
 
-**The menu** has the four places of the app: Conversa, Painel, Lançamentos and Sua conta. On a computer it is always at the
-left; on a phone the button with three lines, at the top, opens it. The conversa stays where you left it. Without internet it shows the last figures seen and when they are from.
+**The menu.** On a computer it is always at the left: Conversa, Painel, Lançamentos, then the cotas, metas, fixos and cartões, and
+your account. On a phone the first three are at the foot of the screen, and "Mais" has the others. The conversa stays where you left it. Without internet it shows the last figures seen and when they are from.
 
-**Light, dim and dark.** nheww follows the setting of the device. The sun, the half circle and the moon, at the top on a
-computer and in the menu on a phone, change it on that device only; "Aparência", in "Sua conta", goes back to following
+**Light and dark.** nheww follows the setting of the device. "Claro" and "Escuro", in the menu on a
+computer and in "Mais" on a phone, change it on that device only; "Aparência", in "Sua conta", goes back to following
 the device.
 
 | You do | nheww does |
@@ -283,7 +283,7 @@ known, and the form can change it or leave it empty;
 the form shows what they changed, keeps what you wrote and lets you choose. Of a purchase in
 parcelas you choose between one parcela and all of it, and the form says which months that are over
 would change too. "Excluir" asks once more and leaves the entry out of every answer and total. For
-30 days anyone can bring it back as it was, with "Desfazer a exclusão" or by asking nheww ("restaura
+30 days anyone can bring it back as it was, with "Restaurar" or by asking nheww ("restaura
 o #2"). It cannot be corrected while excluded. After that the entry, its history and its receipt are
 erased for good; what you wrote about it in the conversa stays, and so do the copies in the backups
 (see "Backups"). Both need a connection.

@@ -18,6 +18,7 @@ import type { Categories, Category, MergeOffer } from "./api-types";
 import { cotasFollow } from "./cotas";
 import { Field } from "./field";
 import { Frame, Gone } from "./form";
+import { CategoryIcon } from "./icons";
 import type { Panel } from "./painel";
 
 const LONGEST_NAME = 60;
@@ -86,6 +87,7 @@ export function CategoryList({ panel }: { panel: Panel }) {
             {seen.categories.map((one) => (
               <li key={one.id}>
                 <button type="button" onClick={() => show(one.id)}>
+                  <CategoryIcon of={one.name} />
                   <b>{one.name}</b>{" "}
                   <span class="note">{one.entries ? lancamentos(one.entries) : "Nenhum lançamento"}</span>{" "}
                   {one.description && <span class="note">{one.description}</span>}

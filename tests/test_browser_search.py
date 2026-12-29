@@ -349,7 +349,7 @@ async def test_with_the_keyboard_alone(talk, new_page, screen):
     await expect(field(page)).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @SCREENS
 async def test_it_is_accessible_in_light_and_dark(talk, new_page, screen, scheme):
     await recorded(talk)

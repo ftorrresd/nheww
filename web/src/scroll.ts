@@ -6,10 +6,10 @@ const NEAR = 1.5; // screens from an end, where the next round is asked for
 const PAUSE = 200; // ms between two times of scrolling; in one, the events come closer together
 const ABOVE_THE_GOAL = 160; // pixels, so that what came before it is seen as well
 
-/** Where what a row says begins. The name above it goes away when the message before it, by the same
+/** Where what a row says begins. The name over it goes away when the message before it, by the same
  * person, arrives, and what is being read has to stay. */
 function topOf(row: HTMLElement): number {
-  const said = row.querySelector(".bubble");
+  const said = row.querySelector(".bubble > :not(.who)");
   if (!said) return row.offsetTop;
   return row.offsetTop + said.getBoundingClientRect().top - row.getBoundingClientRect().top;
 }

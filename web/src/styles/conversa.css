@@ -12,21 +12,20 @@
   flex-direction: column;
   min-height: 0;
 }
-/* This month's spending, or its cotas, where there is no rail to say it */
+/* This month's spending, or its cotas */
 .this-month {
   position: relative;
   flex: none;
-  border-bottom: 1px solid var(--edge);
 }
 .this-month a {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 10px;
+  gap: 0 9px;
   min-height: 44px;
-  padding: 6px var(--gutter);
-  font-size: 0.875rem;
-  color: var(--ink);
+  padding: 8px var(--gutter);
+  font-size: 0.8125rem;
+  color: var(--muted);
   text-decoration: none;
 }
 .this-month a:focus-visible {
@@ -39,31 +38,66 @@
 }
 .this-month .sum {
   margin-left: auto;
-  font-weight: 700;
+  font-weight: 640;
   white-space: nowrap;
+  color: var(--ink);
 }
-:is(.this-month, .places) .whole {
+.this-month .short-name {
+  display: none;
+}
+@media (max-width: 365px) {
+  .this-month a > svg:first-child {
+    display: none;
+  }
+  .this-month .short-name {
+    display: inline;
+  }
+  .this-month .whole-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%); /* it is what is read out */
+    white-space: nowrap;
+  }
+}
+.this-month .whole {
   display: inline-block; /* "de" and its amount */
-}
-.this-month svg {
-  margin-right: -4px;
 }
 .this-month .meter {
   order: 1; /* under all of it */
   flex: 1 0 100%;
   height: 4px;
-  margin: 2px 0 6px;
+  margin: 6px 0 2px;
 }
-:is(.this-month, .places) .how {
+@media (min-width: 621px) and (min-width: 40em) {
+  .this-month .about {
+    flex: 0 1 auto;
+  }
+  .this-month .meter {
+    order: 0;
+    flex: 0 0 120px;
+    margin: 0;
+  }
+  .this-month .sum {
+    margin-left: 0;
+  }
+}
+.this-month .how {
   display: inline-block; /* it goes to the next line whole */
-  font-weight: 700;
+  font-weight: 640;
   color: var(--ink);
 }
-:is(.this-month, .places) .over .how {
-  color: var(--wrong);
+.this-month .over .how {
+  color: var(--negative);
 }
-:is(.this-month, .places) .over .used {
-  background: var(--wrong);
+.this-month .over ~ .meter .used {
+  background: var(--negative);
+}
+@media (hover: hover) {
+  .this-month a:hover .about {
+    color: var(--ink);
+  }
 }
 [data-keyboard] :is(.this-month, .install) {
   display: none; /* the messages need the room */
@@ -73,7 +107,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--edge);
+  border-bottom: 1px solid var(--line);
   padding: 0 calc(var(--gutter) - 13px) 0 var(--gutter);
 }
 
@@ -85,24 +119,18 @@
   overscroll-behavior: contain;
   overflow-anchor: none; /* scroll.ts does it, for every browser */
   padding: 8px var(--gutter) 24px;
-  font-size: 0.9375rem;
-  line-height: 1.55;
+  line-height: 1.5;
   scrollbar-width: thin;
-  scrollbar-color: var(--edge) transparent;
-}
-@media (min-width: 551px) {
-  .messages {
-    font-size: 1rem;
-  }
+  scrollbar-color: var(--line) transparent;
 }
 .messages:focus-visible {
   outline-offset: -2px;
 }
 :is(.day, .unread, .older) {
-  padding-top: 26px;
-  font-size: 0.8125rem;
+  padding-top: 24px;
+  font-size: 0.75rem;
   text-align: center;
-  color: var(--dim);
+  color: var(--muted);
 }
 .unread {
   display: flex;
@@ -115,10 +143,9 @@
 .unread::after {
   content: "";
   flex: 1 1 0;
-  border-top: 1px solid var(--ink);
+  border-top: 1px solid var(--border);
 }
-/* Nothing was written yet */
-/* It scrolls by itself, from its beginning: the messages are kept at their end */
+/* Nothing was written yet. It scrolls by itself, from its beginning: the messages are kept at their end */
 .empty {
   position: absolute;
   inset: 0;
@@ -126,15 +153,15 @@
   flex-direction: column;
   align-items: flex-start;
   overflow: hidden auto;
-  padding: 16px var(--gutter) 24px;
+  padding: 12px var(--gutter) 24px;
 }
 .casa:not([data-keyboard]) main:has(> .install .steps) .empty {
   display: none; /* how to install it needs the room */
 }
 .empty p {
   margin-top: auto;
-  font-size: clamp(2rem, 5vw, 3rem);
-  font-weight: 630;
+  font-size: clamp(1.75rem, 5vw, 2.5rem);
+  font-weight: 650;
   line-height: 1.12;
   letter-spacing: -0.05em;
   text-wrap: balance;
@@ -155,6 +182,17 @@
 .message.mine {
   justify-content: flex-end;
 }
+.message.others {
+  padding-left: 40px;
+}
+.message > .avatar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+.message.reacted > .avatar {
+  bottom: 20px;
+}
 .message.near {
   padding-top: 6px;
 }
@@ -169,7 +207,7 @@
 }
 .message:focus-visible :is(.bubble, .line),
 .message.found :is(.bubble, .line) {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 .bubble,
@@ -182,31 +220,38 @@
   transform: translateX(calc(var(--slid) * 1px));
   transition: none;
 }
-/* What a person said. One's own is on the right on the ground of the rail; the others', on the left on paper. */
+/* What a person said: on paper at the left, with the name in it, or at the right on the ground of one's own */
 .bubble {
-  max-width: 85%;
-  border: 1px solid var(--edge);
-  border-radius: 3px 16px 16px;
-  padding: 11px 16px;
+  max-width: 78%;
+  border-radius: 15px 15px 15px 3px;
+  padding: 9px 13px 8px;
   background: var(--paper);
+  box-shadow: 0 1px 2px var(--shadow);
 }
 .mine .bubble {
-  border-color: transparent;
-  border-radius: 16px 16px 3px;
-  background: var(--side);
+  border-radius: 15px 15px 3px;
+  background: var(--outgoing);
 }
-/* What nheww says is plain on the page */
+@media (max-width: 620px) {
+  .bubble {
+    max-width: 88%;
+  }
+}
+/* What nheww says is plain on the page, under its star */
 .nheww > .bubble {
   max-width: min(94%, 44rem);
-  border: 0;
   border-radius: 0;
-  padding: 0 0 0 34px;
+  padding: 0 0 0 38px;
   background: none;
+  box-shadow: none;
+  font-size: 1rem;
+  line-height: 1.58;
 }
-@media (max-width: 550px) {
+@media (max-width: 620px) {
   .nheww > .bubble {
     max-width: 100%;
     padding-left: 0;
+    font-size: 0.9375rem;
   }
 }
 @media (max-width: 16em) {
@@ -214,42 +259,34 @@
     max-width: 100%; /* letters are so large that every bit of room is needed */
   }
 }
-.who:not(.hidden) {
+.who:not(.hidden, .menu) {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--positive);
+}
+.nheww > .who:not(.hidden) {
   flex: 1 0 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 4px;
-  font-size: 0.875rem;
-  font-weight: 700;
-  line-height: 1.4;
-  color: var(--blue);
-}
-.nheww > .who:not(.hidden) {
   gap: 10px;
-  font-size: 1em;
-  font-weight: 750;
-  letter-spacing: -0.03em;
+  margin-bottom: 4px;
+  font-size: 1.0625rem;
+  font-weight: 790;
+  letter-spacing: -0.047em;
   color: var(--ink);
 }
-@media (min-width: 551px) {
-  .nheww > .who:not(.hidden) {
-    gap: 12px;
-  }
-}
-/* nheww's symbol */
-.symbol {
+.star {
   flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 50% 50% 0;
-  background: var(--red);
-  forced-color-adjust: none;
+  display: grid;
+  color: var(--accent);
 }
-@media (max-width: 550px) {
-  .symbol {
-    width: 19px;
-    height: 19px;
+@media (max-width: 620px) {
+  .star svg {
+    width: 22px;
+    height: 22px;
   }
 }
 .bubble .text {
@@ -261,14 +298,14 @@
 }
 .deleted .text {
   font-style: italic;
-  color: var(--dim);
+  color: var(--muted);
 }
 .time {
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 400;
   line-height: 1.5;
   letter-spacing: 0;
-  color: var(--dim);
+  color: var(--muted);
 }
 .bubble .time {
   float: right;
@@ -276,6 +313,9 @@
   align-items: center;
   gap: 4px;
   margin: 6px -4px -2px 12px;
+}
+.mine .bubble .time {
+  color: var(--positive);
 }
 .time svg {
   width: 13px;
@@ -288,7 +328,7 @@
   stroke-width: 1.5;
 }
 .time .read {
-  color: var(--blue);
+  color: var(--focus);
   stroke-width: 2.2;
 }
 .time progress {
@@ -300,23 +340,24 @@
 /* A message or a lançamento that another one refers to: in a message, and over the text field */
 .quote,
 .replying {
-  border-radius: 7px;
-  background: var(--bg);
-  font-size: 0.875rem;
+  border-radius: 9px;
+  background: var(--side);
+  font-size: 0.8125rem;
   line-height: 1.4;
 }
-.message:not(.mine) .quote {
-  background: var(--side);
+.mine .quote {
+  background: color-mix(in srgb, var(--paper) 62%, transparent);
 }
-.quote.quote.is-entry,
-.replying.is-entry {
-  border-radius: 0;
-  background: var(--entry);
+.nheww .quote {
+  max-width: 490px;
 }
-:is(.quote, .replying).is-pale.is-entry,
-:is(.quote, .replying).is-out.is-entry {
-  background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--entry-rule);
+/* A lançamento is a piece of paper there too */
+:is(.quote, .replying).is-entry {
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+:is(.quote, .replying).is-pale {
+  border: 1px dashed var(--border);
 }
 .quote {
   display: block;
@@ -378,10 +419,10 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   column-gap: 18px;
-  border-top: 1px solid var(--edge);
+  border-top: 1px solid var(--line);
 }
 .figures > :first-child tr:first-child {
-  border-top: 1px solid var(--ink);
+  border-top: 1px solid var(--border);
 }
 .figures tr > * {
   min-width: min(var(--width), 100%);
@@ -409,10 +450,10 @@
 }
 .figures thead th {
   font-size: 0.8125rem;
-  color: var(--dim);
+  color: var(--muted);
 }
 .figures .after {
-  border-top-color: var(--ink);
+  border-top-color: var(--border);
 }
 .figures .after > * {
   font-weight: 700;
@@ -426,7 +467,7 @@
 .spoken .state {
   display: block;
   font-size: 0.875rem;
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* Pictures and documents in a message, and in the details of a lançamento */
@@ -452,8 +493,8 @@
   width: 100%;
   min-height: 60px;
   overflow: hidden;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--bg);
 }
 .picture img {
@@ -474,7 +515,7 @@
 .gone {
   display: block;
   font-size: 0.875rem;
-  color: var(--dim);
+  color: var(--muted);
 }
 .document {
   display: flex;
@@ -483,8 +524,8 @@
   min-width: min(220px, 60vw);
   min-height: 52px;
   margin: 1px 0 6px;
-  border: 1px solid var(--edge);
-  border-radius: 7px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   padding: 7px 12px 7px 9px;
   background: var(--bg);
   color: var(--ink);
@@ -504,7 +545,7 @@
   font-weight: 600;
 }
 .document .meta {
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* What is asked, with the answers. Also under a lançamento (pending.tsx). */
@@ -524,7 +565,7 @@
 .answered {
   clear: both;
   font-size: 0.875rem;
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* --- What shows beside an item, and on its edge ---------------------------------------------------
@@ -546,14 +587,11 @@
 .mine > .reply {
   order: -2;
 }
-.mine > .who {
-  order: -3;
-}
 :is(.react, .reply, .options) svg {
   box-sizing: content-box;
   border-radius: 50%;
   padding: 7px;
-  color: var(--dim);
+  color: var(--muted);
 }
 .message > :is(.react, .reply):focus-visible {
   opacity: 1;
@@ -612,7 +650,7 @@
   background: var(--paper);
 }
 .mine .options svg {
-  background: var(--side);
+  background: var(--outgoing);
 }
 .nheww .options {
   top: -5px;
@@ -652,10 +690,10 @@
 .nheww > .bubble > .reactions {
   right: auto;
   bottom: -40px;
-  left: 34px;
+  left: 38px;
   justify-items: start;
 }
-@media (max-width: 550px) {
+@media (max-width: 620px) {
   .nheww > .bubble > .reactions {
     left: 0;
   }
@@ -665,7 +703,7 @@
   align-items: center;
   gap: 3px;
   height: 27px;
-  border: 1px solid var(--edge);
+  border: 1px solid var(--line);
   border-radius: 14px;
   padding: 0 7px;
   background: var(--paper);
@@ -690,9 +728,9 @@
   min-height: 0;
   overflow: hidden auto;
   margin: 14px var(--gutter) 0;
-  border: 1px solid var(--edge);
-  border-radius: 14px;
-  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel);
+  padding: 16px 18px;
   background: var(--paper);
 }
 .install h2 {

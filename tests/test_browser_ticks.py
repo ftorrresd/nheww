@@ -267,7 +267,7 @@ async def test_who_is_writing_is_seen_at_the_top_until_they_stop(casa, new_page)
 # --- how it looks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_ticks_are_accessible(casa, bruno, new_page, screen, scheme):
     await said(casa, 1, "você busca na escola hoje?")

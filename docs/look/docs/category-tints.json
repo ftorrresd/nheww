@@ -1,0 +1,82 @@
+{
+  "umber": {
+    "light": {
+      "icon": "#8b6746",
+      "surface": "#f1ede9"
+    },
+    "dark": {
+      "icon": "#e3bc98",
+      "surface": "#41352c"
+    }
+  },
+  "leaf": {
+    "light": {
+      "icon": "#22795e",
+      "surface": "#e4efec"
+    },
+    "dark": {
+      "icon": "#92d9b8",
+      "surface": "#203d33"
+    }
+  },
+  "blue": {
+    "light": {
+      "icon": "#406ab4",
+      "surface": "#e8edf6"
+    },
+    "dark": {
+      "icon": "#a4c4ff",
+      "surface": "#273650"
+    }
+  },
+  "clay": {
+    "light": {
+      "icon": "#b94929",
+      "surface": "#f7e9e5"
+    },
+    "dark": {
+      "icon": "#ffa78b",
+      "surface": "#492e25"
+    }
+  },
+  "ochre": {
+    "light": {
+      "icon": "#956b17",
+      "surface": "#f2ede3"
+    },
+    "dark": {
+      "icon": "#f3cf78",
+      "surface": "#423720"
+    }
+  },
+  "plum": {
+    "light": {
+      "icon": "#804879",
+      "surface": "#f0e9ef"
+    },
+    "dark": {
+      "icon": "#e3aedc",
+      "surface": "#412c40"
+    }
+  },
+  "teal": {
+    "light": {
+      "icon": "#166e79",
+      "surface": "#e3f0f1"
+    },
+    "dark": {
+      "icon": "#8ed7dc",
+      "surface": "#203b40"
+    }
+  },
+  "slate": {
+    "light": {
+      "icon": "#515f76",
+      "surface": "#eaecef"
+    },
+    "dark": {
+      "icon": "#bbc9df",
+      "surface": "#303945"
+    }
+  }
+}

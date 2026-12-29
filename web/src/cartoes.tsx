@@ -18,9 +18,11 @@ import type {
   FaturaShown,
   Painel,
 } from "./api-types";
+import { REAIS } from "./amount";
 import type { Editable } from "./entry";
 import { changedMeanwhile, Field } from "./field";
 import { Frame, Gone, Loading, useAsBegun, useTyped, whyOf } from "./form";
+import { Icon } from "./icons";
 import { inOnePiece } from "./links";
 import { cameBack, type Panel, positive } from "./painel";
 import { howMany, Lines, Problem } from "./painel-page";
@@ -90,7 +92,7 @@ function paidOf(one: FaturaShown): string {
 const Total = ({ amount }: { amount: string }) => (
   <>
     {cameBack(amount) && "crédito de "}
-    <span class="hidden">R$ </span>
+    {REAIS}
     {positive(amount)}
   </>
 );
@@ -100,11 +102,12 @@ const Total = ({ amount }: { amount: string }) => (
 interface CartaoListProps {
   panel: Panel;
   seen: Painel;
+  title?: "h1" | "h2"; // the page is of the cartões alone, or not
   onEdit: (which: number | "new") => void;
 }
 
 /** The part of the Painel with the faturas of now. A month that is not this one does not have it. */
-export function CartaoList({ panel, seen, onEdit }: CartaoListProps) {
+export function CartaoList({ panel, seen, title: Title = "h2", onEdit }: CartaoListProps) {
   const { cartoes, loose, today } = seen;
   const id = useId();
   if (!cartoes) return null;
@@ -115,7 +118,9 @@ export function CartaoList({ panel, seen, onEdit }: CartaoListProps) {
   return (
     <section class="cartoes" aria-labelledby={id}>
       <div class="head">
-        <h2 id={id}>Cartões</h2>
+        <Title id={id} tabIndex={-1}>
+          Cartões
+        </Title>
         <button type="button" class="link" onClick={() => edit("new")}>
           Novo cartão
         </button>
@@ -200,11 +205,9 @@ export function FaturaPage({ panel, onEdit }: { panel: Panel; onEdit: (what: Edi
   const { cartao, fatura: one, earlier, later } = seen.fatura;
   const [id] = list.answers!.split("/")[1]!.split("-");
   const paid = paidOf(one);
-  const beside = (month: string, label: string, drawing: string) => (
+  const beside = (month: string, label: string, icon: "left" | "right") => (
     <button type="button" class="icon" aria-label={label} title={label} onClick={() => swap(faturaPlace(Number(id), month))}>
-      <svg aria-hidden="true" viewBox="0 0 18 18" width="20" height="20">
-        <path d={drawing} />
-      </svg>
+      <Icon of={icon} />
     </button>
   );
   return (
@@ -215,8 +218,8 @@ export function FaturaPage({ panel, onEdit }: { panel: Panel; onEdit: (what: Edi
           <span class="hidden">: fatura que {due(one, today)}</span>
         </h1>
         <div class="around">
-          {beside(earlier, "Fatura anterior", "M11.5 3.5L6 9l5.5 5.5")}
-          {beside(later, "Fatura seguinte", "M6.5 3.5L12 9l-5.5 5.5")}
+          {beside(earlier, "Fatura anterior", "left")}
+          {beside(later, "Fatura seguinte", "right")}
         </div>
       </div>
       <p class="total">

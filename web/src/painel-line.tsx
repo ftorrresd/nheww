@@ -1,7 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
+import { REAIS } from "./amount";
 import { Meter } from "./cotas";
+import { Icon } from "./icons";
 import { cameBack, type Panel, positive } from "./painel";
-import { monthName } from "./periods";
+import { monthName, shortMonth } from "./periods";
 
 /** Render again when the figures change. */
 export function useFigures(panel: Panel) {
@@ -14,9 +16,8 @@ export function useFigures(panel: Panel) {
 
 const LIMIT = { under: "", near: "perto do limite", over: "acima do limite" };
 
-/** This month's cotas together or, in a casa without any, what was spent: in the rail beside the name of the
- * Painel, and in the line at the top of the conversa. Nothing until it is known. */
-export function MonthFigure({ panel }: { panel: Panel }) {
+/** This month's cotas together or, in a casa without any, what was spent. Nothing until it is known. */
+function MonthFigure({ panel }: { panel: Panel }) {
   const { this_month: month, cotas_now: cotas, month_gone } = panel.figures.seen ?? {};
   if (!month) return null;
   const name = monthName(month.month);
@@ -27,7 +28,7 @@ export function MonthFigure({ panel }: { panel: Panel }) {
           {cameBack(month.spending) ? "Voltou em" : "Gastos em"} {name}
         </span>{" "}
         <b class="sum">
-          <span class="hidden">R$ </span>
+          {REAIS}
           {positive(month.spending)}
         </b>
       </>
@@ -37,22 +38,30 @@ export function MonthFigure({ panel }: { panel: Panel }) {
   return (
     <>
       <span class={`about ${cotas.state}`}>
-        Cotas de {name}
+        <span class="whole-name">
+          Cotas de {name}
+          {how && ","}
+        </span>
+        <span class="short-name" aria-hidden="true">
+          Cotas · {shortMonth(month.month)}
+          {how && ","}
+        </span>
         {how && (
           <>
-            , <span class="how">{how}</span>
+            {" "}
+            <span class="how">{how}</span>
           </>
         )}
       </span>{" "}
       <span class="sum">
         {cameBack(cotas.spent) && "voltou "}
-        <span class="hidden">R$ </span>
+        {REAIS}
         {positive(cotas.spent)}
         {!cameBack(cotas.spent) && (
           <>
             {" "}
             <span class="whole">
-              de <span class="hidden">R$ </span>
+              de {REAIS}
               {cotas.limit.replace(/,00$/, "")}
             </span>
           </>
@@ -63,17 +72,15 @@ export function MonthFigure({ panel }: { panel: Panel }) {
   );
 }
 
-/** At the top of the conversa, where there is no rail: the same, and the way to the Painel. */
+/** At the top of the conversa, and the way to the Painel. */
 export function MonthLine({ panel }: { panel: Panel }) {
   useFigures(panel);
   return (
     <nav class="this-month" aria-label="Este mês">
       <a href="#/painel">
-        <span class="shape square" aria-hidden="true" />
+        <Icon of="painel" size={18} />
         {panel.figures.seen?.this_month ? <MonthFigure panel={panel} /> : <span class="about">Painel</span>}
-        <svg aria-hidden="true" viewBox="0 0 18 18" width="16" height="16">
-          <path d="M6.5 3.5L12 9l-5.5 5.5" />
-        </svg>
+        <Icon of="right" size={16} />
       </a>
     </nav>
   );

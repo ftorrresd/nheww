@@ -10,8 +10,13 @@ import { ThemeSection } from "./theme-button";
 
 /** `unsent`: how many messages were written on this device and not sent yet. */
 export function Account({ name, unsent, kept }: { name: string; unsent: () => Promise<number>; kept: Kept }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   return (
     <main class="page account">
+      <h1 ref={heading} tabIndex={-1}>
+        Sua conta
+      </h1>
       <p class="note">Você entrou como {name}.</p>
       <NotifySection kept={kept} />
       <ThemeSection />
@@ -226,7 +231,7 @@ function Remembered() {
                       asked.current?.focus();
                     }}
                   >
-                    Manter
+                    Cancelar
                   </button>
                   <button type="button" class="danger" aria-disabled={busy} onClick={() => remove(note)}>
                     Apagar

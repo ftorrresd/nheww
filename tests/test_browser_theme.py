@@ -1,5 +1,5 @@
-"""Light, dim and dark (#56, #58): the device's setting until somebody chooses, and the choice from then on, on this
-device alone. That each page can be read in all of them is also checked where the page is."""
+"""Light and dark (#56, #59): the device's setting until somebody chooses, and the choice from then on, on this
+device alone. That each page can be read in both is also checked where the page is."""
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -37,12 +37,12 @@ OTHER = {"light": "dark", "dark": "light"}
 
 
 def to(page: Page, theme: str) -> Locator:
-    """In the header or, on a phone, in the menu."""
-    return page.locator(".modes").get_by_role("button", name={"light": "Claro", "dim": "Meia-luz", "dark": "Escuro"}[theme])
+    """In the rail or, on a phone, in the menu."""
+    return page.locator(".modes").get_by_role("button", name={"light": "Claro", "dark": "Escuro"}[theme])
 
 
 async def choose(page: Page, theme: str) -> None:
-    menu = page.get_by_role("button", name="Menu", exact=True)
+    menu = page.get_by_role("button", name="Mais", exact=True)
     if on_a_phone := await menu.count() > 0:
         await menu.click()
     await to(page, theme).click()
@@ -72,9 +72,9 @@ async def test_one_press_changes_all_of_it_whatever_the_device_is_set_to(busy, n
     await enter(page)
     assert await looks(page) == scheme
     if screen is PHONE:
-        await page.get_by_role("button", name="Menu", exact=True).click()
+        await page.get_by_role("button", name="Mais", exact=True).click()
     await expect(page.locator(".modes [aria-pressed=true]")).to_have_accessible_name({"light": "Claro", "dark": "Escuro"}[scheme])
-    for one in ("dim", OTHER[scheme]):
+    for one in (OTHER[scheme], scheme, OTHER[scheme]):
         await to(page, one).click()
         # At once: nothing fades from one to the other.
         assert await page.evaluate("document.getAnimations().length") == 0
@@ -118,9 +118,7 @@ async def test_the_account_says_which_is_in_use_and_goes_back_to_the_device(casa
     assert await looks(page) == "dark"
     await expect(now).to_have_text("Em uso: escuro, só neste aparelho.")
     await expect(looks_like.get_by_role("button", pressed=True)).to_have_text("Escuro")
-    await looks_like.get_by_role("button", name="Meia-luz").click()
-    assert await looks(page) == "dim"
-    await expect(now).to_have_text("Em uso: meia-luz, só neste aparelho.")
+    await expect(looks_like.get_by_role("button")).to_have_text(["Igual ao aparelho", "Claro", "Escuro"])
     await looks_like.get_by_role("button", name="Igual ao aparelho").click()
     assert await looks(page) == "light"
     await page.emulate_media(color_scheme="dark")
@@ -197,16 +195,17 @@ async def test_other_tabs_of_the_device_change_too(casa, new_page):
 async def test_with_the_keyboard(casa, new_page):
     page = await new_page(**COMPUTER, color_scheme="light")
     await enter(page)
-    await to(page, "dim").focus()
-    await page.keyboard.press("Enter")
-    assert await looks(page) == "dim"
+    await to(page, "light").focus()
     await page.keyboard.press("Tab")
-    await page.keyboard.press("Space")
+    await page.keyboard.press("Enter")
     assert await looks(page) == "dark"
+    await page.keyboard.press("Shift+Tab")
+    await page.keyboard.press("Space")
+    assert await looks(page) == "light"
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
-async def test_what_somebody_chose_before_there_was_a_dim_one_stays(casa, new_page, theme):
+async def test_what_somebody_chose_stays_and_what_nobody_knows_is_not_followed(casa, new_page, theme):
     page = await new_page(**PHONE, color_scheme=OTHER[theme])
     await page.evaluate("theme => localStorage.setItem('nheww-theme', theme)", theme)
     await page.reload()
@@ -216,6 +215,16 @@ async def test_what_somebody_chose_before_there_was_a_dim_one_stays(casa, new_pa
     assert await looks(page) == OTHER[theme]
 
 
+async def test_whoever_had_the_dim_one_which_is_gone_gets_light(casa, new_page):
+    page = await new_page(**PHONE, color_scheme="dark")
+    await page.evaluate("localStorage.setItem('nheww-theme', 'dim')")
+    await page.reload()
+    assert await looks(page) == "light"
+    await enter(page)
+    await go(page, "Sua conta")
+    await expect(page.get_by_role("group", name="Aparência").get_by_role("button", pressed=True)).to_have_text("Claro")
+
+
 async def test_the_header_has_room_on_the_narrowest_phone_with_a_long_name(casa, new_page):
     name = "Maria Aparecida das Dores de Albuquerque"
     await casa.identity.set_login(name, PASSWORD)
@@ -223,18 +232,20 @@ async def test_the_header_has_room_on_the_narrowest_phone_with_a_long_name(casa,
     await page.get_by_label("Login").fill(name)
     await page.get_by_label("Senha").fill(PASSWORD)
     await page.get_by_role("button", name="Entrar").click()
-    await expect(page.get_by_role("button", name="Menu", exact=True)).to_be_visible()
+    await expect(page.get_by_role("button", name="Mais", exact=True)).to_be_visible()
     sizes = await page.evaluate("""() => {
-        const header = document.querySelector('header'), title = header.querySelector('h1');
+        const header = document.querySelector('header'), logo = header.querySelector('.logo').getBoundingClientRect();
         return {
             across: document.documentElement.scrollWidth,
-            title: title.clientWidth - title.scrollWidth,
+            logo: logo.width,
+            names: header.querySelector('.status').getBoundingClientRect().left - logo.right,
             high: header.getBoundingClientRect().height,
             pressed: [...header.querySelectorAll('button, a')].map(e => e.getBoundingClientRect()).map(b => [b.width >= 44, b.height >= 44, b.right <= 320]),
         };
     }""")
-    assert sizes["across"] == 320 and sizes["title"] >= 0 and sizes["high"] <= 63
-    assert sizes["pressed"] == [[True, True, True]] * 3  # the menu, the search and adding
+    assert sizes["across"] == 320 and sizes["high"] <= 63
+    assert sizes["logo"] >= 96 and sizes["names"] >= 8  # the name of somebody is cut, never the logo
+    assert sizes["pressed"] == [[True, True, True]] * 2  # the search and adding
 
 
 async def test_a_picture_that_is_open_a_menu_and_a_form_follow_the_device_too(casa, bruno, new_page):

@@ -3,9 +3,10 @@ import { logIn, words } from "./api";
 import type { LoggedIn } from "./api-types";
 import { DevLogins } from "./dev";
 import { Field } from "./field";
-import { Art, Logo } from "./logo";
+import { Logo } from "./logo";
 import { sharedWaits } from "./kept";
 import { messageAt, SHARED } from "./place";
+import { ThemeSwitch } from "./theme-button";
 
 export function Login({ onDone }: { onDone: (person: LoggedIn) => void }) {
   const [login, setLogin] = useState("");
@@ -43,7 +44,10 @@ export function Login({ onDone }: { onDone: (person: LoggedIn) => void }) {
 
   return (
     <main class="login">
-      <Logo />
+      <div class="top">
+        <Logo />
+        <ThemeSwitch />
+      </div>
       <h1>Entrar no nheww</h1>
       {shared && <p class="shared">Entre para enviar o que você compartilhou.</p>}
       {/* "post", so that a password can never end up in an address */}
@@ -71,7 +75,6 @@ export function Login({ onDone }: { onDone: (person: LoggedIn) => void }) {
         </button>
         <DevLogins />
       </form>
-      <Art />
     </main>
   );
 }

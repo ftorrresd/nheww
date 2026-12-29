@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { hasCameraApp, takePicture, whyNoPicture } from "./camera";
 import type { Chat } from "./chat";
 import { size, Thumbnail } from "./attachments";
+import { Icon } from "./icons";
 import { isApple } from "./install";
 import type { Raw } from "./kept";
 import { prepare, Unusable } from "./picture";
@@ -97,9 +98,7 @@ export function Attach({ chat, onProblem }: Props) {
         aria-label="Anexar foto ou documento"
         onClick={() => choose(files.current!)}
       >
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21">
-          <path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
-        </svg>
+        <Icon of="clip" size={21} />
       </button>
       {hasCameraApp && (
         <input {...field} ref={photo} data-for="camera" accept={PICTURES} capture="environment" />
@@ -114,10 +113,7 @@ export function Attach({ chat, onProblem }: Props) {
           takePicture((picture) => void add(chat.kept.hold([picture])));
         }}
       >
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21">
-          <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
-          <circle cx="12" cy="13" r="3.6" />
-        </svg>
+        <Icon of="camera" size={21} />
       </button>
     </>
   );
@@ -155,9 +151,7 @@ export function Tray({ chat, onEmpty }: { chat: Chat; onEmpty: () => void }) {
                 <b>{what(n)}</b> <span>{size(file.blob.size)}</span>
               </span>
               <button type="button" aria-label={`Tirar ${what(n)}`} onClick={() => takeOut(n)}>
-                <svg aria-hidden="true" viewBox="0 0 20 20" width="14" height="14">
-                  <path d="M4 4l12 12M16 4L4 16" />
-                </svg>
+                <Icon of="close" size={14} />
               </button>
             </li>
           ))}

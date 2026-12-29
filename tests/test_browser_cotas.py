@@ -60,8 +60,8 @@ def box(page: Page, name: str) -> Locator:
 
 
 def ends(name: str) -> re.Pattern:
-    """In the rail the name of the Painel comes before it."""
-    return re.compile(f"(^|^Painel ){re.escape(name)}$")
+    """The whole of it, also where a space keeps two words together."""
+    return re.compile(f"^{re.escape(name)}$".replace("\\ ", r"\s"))
 
 
 async def opened(page: Page) -> None:
@@ -207,7 +207,7 @@ async def test_what_the_other_person_changes_meanwhile_is_asked_about(december, 
     await expect(limit).to_have_value("700,00")
     kept.remove(number, 3, 2)
     await expect(form.get_by_role("alert")).to_have_text("Esta cota não existe mais.")
-    await button(page, "Fechar").click()
+    await page.locator(".edit .main").click()
     await expect(heading(page, "Dezembro")).to_be_focused()
 
 
@@ -307,7 +307,7 @@ async def test_the_notification_opens_the_painel(december, new_page):
     await expect(heading(page, "Dezembro")).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_cotas_are_accessible(december, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)

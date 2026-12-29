@@ -123,18 +123,18 @@ async def test_money_goes_in_and_comes_out_and_is_not_spent(december, new_page):
     await expect(page.locator(".painel")).to_contain_text("Guardado na meta")
     await expect(page.get_by_role("list", name="Metas").locator(".saving")).to_have_count(2)
     amounts = page.get_by_role("list", name="Metas").locator(".amount")
-    assert [" ".join(one.split()) for one in await amounts.all_inner_texts()] == ["voltou, R$ +120,00", "R$ 300,00"]  # what comes out raises it
+    assert [" ".join(one.split()) for one in await amounts.all_inner_texts()] == ["voltou, +R$ 120,00", "R$ 300,00"]  # what comes out raises it
     await expect(page.get_by_role("list", name="Lançamentos").locator(".entry")).to_have_count(1)
-    await page.get_by_role("link", name="Painel", exact=True).click()
+    await page.locator(".back").click()
     await summary.locator(".saved a").click()
     await expect(page.locator(".painel .total")).to_have_text("R$ 180,00")
     await expect(page.locator(".painel")).to_contain_text("Dezembro. Não conta como gasto")
     assert "+" not in "".join(await page.locator(".painel .saving .amount").all_inner_texts())
-    await page.get_by_role("link", name="Painel", exact=True).click()
+    await page.locator(".back").click()
     fixo(december, RENT)  # so that something is still expected this month
     await page.locator(".until-the-end [data-of=still-left]").click()
     await expect(page.locator(".painel")).to_contain_text("Guardado na meta")
-    await expect(page.get_by_role("list", name="Metas")).to_contain_text("+120,00")
+    await expect(page.get_by_role("list", name="Metas")).to_contain_text("+R$ 120,00")
 
 
 async def test_one_that_looks_told_already_is_asked_about(december, new_page):
@@ -198,11 +198,11 @@ async def test_its_line_in_the_conversa_opens_is_corrected_and_excluded(december
     await expect(line).to_contain_text("atualizado")
     await expect(line.get_by_role("list", name="Histórico")).to_contain_text("Valor: de R$ 300,00 para R$ 200,00")
     await button(line, "Excluir").click()
-    await expect(line.get_by_role("alertdialog")).to_contain_text("O dinheiro sai da meta e volta a ficar livre no mês em que foi guardado. Dá para desfazer por 30 dias.")
+    await expect(line.get_by_role("alertdialog")).to_contain_text("O dinheiro sai da meta e volta a ficar livre no mês em que foi guardado. Dá para restaurar em até 30 dias.")
     await button(line, "Excluir").click()
-    await expect(button(line, "Desfazer a exclusão")).to_be_focused()
-    await expect(line).to_contain_text("excluído")
-    await button(line, "Desfazer a exclusão").click()
+    await expect(button(line, "Restaurar")).to_be_focused()
+    await expect(line).to_contain_text("Excluído")
+    await button(line, "Restaurar").click()
     await expect(button(line, "Excluir")).to_be_focused()
     [_, car] = Metas(december.store).all()
     assert car.saved == 20_000
@@ -282,13 +282,13 @@ async def test_the_page_of_one_has_what_went_in_and_out(december, new_page):
     await button(lines.first, "Excluir").click()
     await expect(page.locator(".painel .total")).to_have_text("R$ 300,00")
     await expect(lines).to_have_count(2)
-    await button(lines.first, "Desfazer a exclusão").click()
+    await button(lines.first, "Restaurar").click()
     await expect(page.locator(".painel .total")).to_have_text("R$ 250,00")
     await button(page, "Guardar na meta Viagem").click()
     await page.get_by_label("Valor em reais").fill("50")
     await button(page.get_by_role("dialog"), "Guardar").click()
     await expect(lines).to_have_count(3)
-    await page.get_by_role("link", name="Painel", exact=True).click()
+    await page.locator(".back").click()
     await expect(one_meta(page).get_by_role("link", name="Histórico da meta Viagem")).to_be_focused()
 
 
@@ -296,7 +296,7 @@ async def test_with_the_keyboard_alone(december, new_page):
     page = await new_page(**PHONE)
     await enter(page)
     keys = page.keyboard
-    await button(page, "Menu").focus()
+    await button(page, "Mais").focus()
     await keys.press("Enter")
     await keys.press("Tab")
     await keys.press("Tab")
@@ -307,6 +307,8 @@ async def test_with_the_keyboard_alone(december, new_page):
     dialog = page.get_by_role("dialog")
     await expect(dialog.get_by_role("heading", name="Nova meta")).to_be_focused()  # what it is comes before its fields
     await expect(dialog.get_by_label("Nome")).to_be_visible()  # until then there is only "Cancelar"
+    await keys.press("Tab")  # "Fechar"
+    await expect(button(dialog, "Fechar")).to_be_focused()
     await keys.press("Tab")
     await keys.type("5000")
     await keys.press("Enter")
@@ -320,6 +322,7 @@ async def test_with_the_keyboard_alone(december, new_page):
         await keys.press("Enter")
         await expect(dialog.get_by_role("heading", name=f"{opens} meta Viagem")).to_be_focused()
         await expect(dialog.get_by_label("Valor em reais")).to_be_visible()
+        await keys.press("Tab")
         await keys.press("Tab")
         await keys.type(amount)
         await keys.press("Enter")
@@ -400,7 +403,7 @@ async def test_reached_and_late_are_said(december, new_page):
     await expect(one_meta(page, "Reserva")).to_contain_text("O dia 20 de dezembro já passou, e faltam R$ 700,00.")
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_metas_are_accessible(december, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -479,6 +482,6 @@ async def test_metas_are_accessible(december, new_page, screen, scheme):
     await button(line, "Excluir").click()
     await check("conversa-excluding", line)
     await button(line, "Excluir").click()
-    await expect(button(line, "Desfazer a exclusão")).to_be_visible()
+    await expect(button(line, "Restaurar")).to_be_visible()
     await check("conversa-excluded", line)
     assert number

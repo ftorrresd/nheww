@@ -61,7 +61,7 @@ ENDS = """all => all.map(cell => { const range = document.createRange(); range.s
     return Math.round(range.getBoundingClientRect().right) })"""
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_amounts_end_at_the_same_place(casa, new_page, screen, scheme):
     await says(casa, SPENDING)

@@ -15,13 +15,21 @@
 //   "#/painel/fatura/3-2027-01" one fatura of a cartão, by the month it closes in: a notification
 //                               leads here
 //   "#/painel/meta/3"           what went into a meta, and came out of it
+//   "#/cotas", "#/metas",       one part of the Painel by itself, as it is now: they are places of the rail
+//   "#/fixos", "#/cartoes"
 import { useEffect, useState } from "preact/hooks";
+
+const PARTS = ["cotas", "metas", "fixos", "cartoes"] as const;
+/** What of the Painel is a place of its own too. */
+export type Part = (typeof PARTS)[number];
+export const isPart = (of: string | undefined): of is Part => PARTS.some((one) => one === of);
 
 /** What an address of the Painel says. It begins with "#/" so that nothing that reads the page takes
  * it for a link to a place further down in it. */
 export function parts(place: string): { painel: boolean; period: string; of?: string; query: string } {
   const [path = "", query = ""] = place.split("?");
   const [, name, period = "", of] = path.split("/");
+  if (isPart(name)) return { painel: true, period: "", of: name, query };
   return { painel: name === "painel", period, of, query };
 }
 

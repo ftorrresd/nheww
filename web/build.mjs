@@ -17,7 +17,7 @@ const out = path.resolve(process.argv[2] ?? path.join(here, "../src/nheww/web/st
 const TARGET = ["es2022", "safari16.4", "chrome111", "firefox114"];
 // "none" when the service worker itself is broken: see docs/DESIGN.md, "The app on a device".
 const WORKER = process.env.WORKER ?? "sw";
-const ICONS = ["icon-192", "icon-512", "maskable-192", "maskable-512", "iphone-180"]; // `make icons`
+const ICONS = ["icon-192", "icon-512", "maskable-192", "maskable-512", "iphone-180", "badge-96"]; // `make icons`
 
 await rm(out, { recursive: true, force: true });
 const files = {
@@ -35,7 +35,7 @@ const app = await build({
   entryPoints: {
     app: "src/main.tsx",
     samples: "src/samples.ts", // the browser loads it by itself (src/recorder.ts)
-    icon: "../assets/logo/nheww-mark.svg",
+    icon: "../assets/logo/app-icon.svg",
     ...Object.fromEntries(ICONS.map((name) => [name, `icons/${name}.png`])),
   },
   assetNames: "assets/[name]-[hash]",
@@ -86,6 +86,7 @@ const worker = await build({
     VERSION: JSON.stringify("%version%-%served%"),
     FILES: JSON.stringify(page.asked.filter((file) => !file.endsWith(".png"))),
     ICON: JSON.stringify(named("icon-192", "png")[0]),
+    BADGE: JSON.stringify(named("badge-96", "png")[0]),
   },
   write: false,
   logLevel: "warning",

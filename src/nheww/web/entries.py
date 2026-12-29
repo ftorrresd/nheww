@@ -68,7 +68,7 @@ from .wire import (
 )
 
 GONE = "Este lançamento não existe mais."
-EXCLUDED = "Este lançamento está excluído. Para mudar, desfaça antes a exclusão."
+EXCLUDED = "Este lançamento está excluído. Para mudar, restaure antes."
 NOT_DIVISIBLE = (
     "Não dá para mudar em quantas vezes foi. Se precisar, exclua e conte de novo na conversa."
 )

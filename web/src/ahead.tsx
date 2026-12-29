@@ -4,6 +4,7 @@
 // What is expected is in thinner figures, and its words say so. An amount that nobody knows yet has "cerca de"
 // in the name of its figure, so that the largest ones still fit on their line.
 import type { Amount, MonthShown, Painel, PeriodShown, Previsto } from "./api-types";
+import { REAIS } from "./amount";
 import { PrevistoLine } from "./fixos";
 import { cameBack, positive } from "./painel";
 import { fullMonth } from "./periods";
@@ -32,8 +33,8 @@ function Figure({ of, name, amount, period, largest = false }: FigureProps) {
     <li class={largest ? "spending" : ""}>
       <a href={`#/painel/${period.text}/${of}`} data-of={of}>
         <span>{name}</span>{" "}
-        <b class={largest ? "largest" : ""} style={{ "--letters": positive(amount).length }}>
-          <span class="hidden">R$ </span>
+        <b class={largest ? "largest" : ""} style={{ "--letters": positive(amount).length + REAIS.length }}>
+          {REAIS}
           {positive(amount)}
         </b>
       </a>
@@ -86,7 +87,9 @@ export function UntilTheEnd({ seen: { still, period } }: { seen: Painel }) {
   ];
   return (
     <section>
-      <h2>Até o fim do mês</h2>
+      <div class="head">
+        <h2>Até o fim do mês</h2>
+      </div>
       <ul class="summary until-the-end is-plan">
         {figures.map(({ of, name, is }) => (
           <Figure key={of} of={of} name={about(name, is.estimate)} amount={is.amount} period={period} />

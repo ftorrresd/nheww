@@ -7,7 +7,7 @@ import { type FaturaList, faturaAt, inFatura } from "./cartoes";
 import type { Chat } from "./chat";
 import type { Kept } from "./kept";
 import { inMeta, metaAt, type MetaList } from "./metas";
-import { parts } from "./place";
+import { isPart, parts } from "./place";
 import { ALL, wantedAt } from "./search";
 
 const FIRST = 100; // lançamentos of a list; each "show more" is MORE times as many
@@ -247,14 +247,14 @@ export class Panel {
       this.excluded = this.order = [];
     }
     this.of = here;
-    if (of) this.opened = of;
+    if (of && place.startsWith("#/painel")) this.opened = of;
     // A fatura and a meta are of no month. The figures of the list are most often there, asked for as "this month".
     if (all || inFatura(place) || inMeta(place)) this.figures.want(this.figures.wanted ?? "");
     else if (!of || this.figures.seen?.period.text !== period) this.figures.want(period);
     this.categories.want(of === CATEGORIES || all ? CATEGORIES : null);
     this.fixos.want(of === FIXOS ? of : null);
     this.list.want(
-      of && of !== CATEGORIES && of !== FIXOS
+      of && of !== CATEGORIES && !isPart(of)
         ? `${period}/${of}/${this.sizes.get(place) ?? FIRST}?${query}`
         : null,
     );

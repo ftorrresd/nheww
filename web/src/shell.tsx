@@ -1,88 +1,111 @@
-// What is around every place of the app: the rail, which on a narrow screen is a menu, and the header.
+// What is around every place of the app: the header, and the ways to the places. On a wide screen those are the rail;
+// on a narrow one three of them are tabs at the foot, and "Mais" opens the rail over the page.
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { Person } from "./api-types";
 import type { Chat } from "./chat";
 import { saysDoing } from "./doing";
 import { SearchButton } from "./finding";
-import { Art, Logo } from "./logo";
+import { Icon, type IconName } from "./icons";
+import { Avatar, Logo } from "./logo";
 import { overlay } from "./overlay";
-import type { Panel } from "./painel";
-import { MonthFigure, useFigures } from "./painel-line";
-import { backTo, parts, SEARCH, searchAt } from "./place";
+import { backTo, isPart, type Part, parts, SEARCH, searchAt } from "./place";
 import { ALL, placeOf } from "./search";
 import { ThemeSwitch } from "./theme-button";
 
-export type Where = "conversa" | "painel" | "entries" | "account";
+export type Where = "conversa" | "painel" | "entries" | "account" | Part;
 
 /** The place of the rail that an address is in. The search of the conversa is in the conversa. */
 export function whereIs(place: string): Where {
   const { painel, of } = parts(place);
-  if (painel) return of === ALL ? "entries" : "painel";
+  if (painel) return of === ALL ? "entries" : isPart(of) ? of : "painel";
   return place === "#conta" ? "account" : "conversa";
 }
 
-const PLACES: { is: Where; name: string; shape: string; href: string }[] = [
-  { is: "conversa", name: "Conversa", shape: "circle", href: "#" },
-  { is: "painel", name: "Painel", shape: "square", href: "#/painel" },
-  { is: "entries", name: "Lançamentos", shape: "triangle", href: placeOf({}) },
-  { is: "account", name: "Sua conta", shape: "half", href: "#conta" },
+interface Place {
+  is: Where;
+  name: string;
+  icon: IconName;
+  href: string;
+}
+const PLACES: readonly Place[] = [
+  { is: "conversa", name: "Conversa", icon: "conversa", href: "#" },
+  { is: "painel", name: "Painel", icon: "painel", href: "#/painel" },
+  { is: "entries", name: "Lançamentos", icon: "entries", href: placeOf({}) },
 ];
+const PARTS: readonly Place[] = [
+  { is: "cotas", name: "Cotas", icon: "cotas", href: "#/cotas" },
+  { is: "metas", name: "Metas", icon: "metas", href: "#/metas" },
+  { is: "fixos", name: "Fixos", icon: "fixos", href: "#/fixos" },
+  { is: "cartoes", name: "Cartões", icon: "cartoes", href: "#/cartoes" },
+];
+const ACCOUNT = "Sua conta";
+const nameOf = (where: Where) => [...PLACES, ...PARTS].find(({ is }) => is === where)?.name ?? ACCOUNT;
 
 interface PlacesProps {
-  panel: Panel;
+  me: Person;
   where: Where;
   onGo?: () => void;
 }
 
-function Places({ panel, where, onGo }: PlacesProps) {
-  useFigures(panel);
+const here = (is: Where, where: Where) => (is === where ? "page" : undefined);
+
+function PlaceLink({ of: { is, name, icon, href }, where, onGo }: Pick<PlacesProps, "where" | "onGo"> & { of: Place }) {
   return (
-    <nav class="places" aria-label="Menu principal">
-      <ul>
-        {PLACES.map(({ is, name, shape, href }) => (
-          <li key={is}>
-            <a
-              href={href}
-              aria-current={is === where ? "page" : undefined}
-              onClick={(event) => {
-                onGo?.(); // first: the focus is the place's then
-                if (is === "conversa") backTo(event, href);
-              }}
-            >
-              <span class={`shape ${shape}`} aria-hidden="true" />
-              <span>{name}</span> {is === "painel" && <MonthFigure panel={panel} />}
-            </a>
-          </li>
-        ))}
-      </ul>
+    <a
+      href={href}
+      aria-current={here(is, where)}
+      onClick={(event) => {
+        onGo?.(); // first: the focus is the place's then
+        if (is === "conversa") backTo(event, href);
+      }}
+    >
+      <Icon of={icon} size={19} />
+      <span>{name}</span>
+    </a>
+  );
+}
+
+const MAIN = "Menu principal"; // the rail or the tabs, whichever there is
+
+function Places({ me, where, onGo, name = MAIN }: PlacesProps & { name?: string }) {
+  return (
+    <nav class="places" aria-label={name}>
+      {[PLACES, PARTS].map((group, n) => (
+        <ul key={n}>
+          {group.map((one) => (
+            <li key={one.is}>
+              <PlaceLink of={one} {...{ where, onGo }} />
+            </li>
+          ))}
+        </ul>
+      ))}
+      <div class="lower">
+        <ThemeSwitch />
+        <a class="me" href="#conta" aria-current={here("account", where)} onClick={onGo}>
+          <Avatar of={me} />
+          <span>
+            <b>{me.name}</b> <span class="note">{ACCOUNT}</span>
+          </span>
+          <Icon of="right" size={16} />
+        </a>
+      </div>
     </nav>
   );
 }
 
-const PLUS = (
-  <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
-    <path d="M5 12h14M12 5v14" />
-  </svg>
-);
-
-/** From 851 px on, always there. */
-export function Rail({ panel, where, onAdd }: PlacesProps & { onAdd: () => void }) {
+/** From 941 px on, always there. */
+export function Rail(props: PlacesProps) {
   return (
     <div class="rail">
       <div class="brand">
         <Logo />
       </div>
-      <button type="button" class="main" onClick={onAdd}>
-        {PLUS}
-        Adicionar lançamento
-      </button>
-      <Places {...{ panel, where }} />
-      <Art />
+      <Places {...props} />
     </div>
   );
 }
 
-/** The same places on a narrow screen, with the choice of the mode, which has no room in the header there. */
-function openMenu(panel: Panel, where: Where) {
+function openMenu(props: PlacesProps) {
   overlay(
     "Menu",
     (close) => (
@@ -90,75 +113,66 @@ function openMenu(panel: Panel, where: Where) {
         <div class="brand">
           <Logo />
           <button type="button" class="icon" aria-label="Fechar o menu" onClick={close}>
-            <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
-              <path d="M4 4l12 12M16 4L4 16" />
-            </svg>
+            <Icon of="close" />
           </button>
         </div>
-        <Places {...{ panel, where }} onGo={close} />
-        <ThemeSwitch />
-        <Art />
+        <Places {...props} onGo={close} name="Todas as páginas" />
       </div>
     ),
     { look: "drawer" },
   );
 }
 
+/** At the foot of a narrow screen. A keyboard takes their room (screen.ts). */
+export function Tabs(props: PlacesProps) {
+  const { where } = props;
+  const other = !PLACES.some(({ is }) => is === where);
+  return (
+    <nav class="tabs" aria-label={MAIN}>
+      {PLACES.map((one) => (
+        <PlaceLink key={one.is} of={one} where={where} />
+      ))}
+      <button type="button" aria-haspopup="dialog" aria-current={other ? "true" : undefined} onClick={() => openMenu(props)}>
+        <Icon of="more" size={19} />
+        <span>Mais</span>
+      </button>
+    </nav>
+  );
+}
+
 interface HeaderProps {
   chat: Chat;
-  panel: Panel;
   rail: boolean;
   where: Where;
   place: string;
   onAdd: () => void;
 }
 
-/** The name of the place, and what is at hand in all of them. In the Painel the heading of the page is the period or
- * the list that is shown; everywhere else it is this name. */
-export function Header({ chat, panel, rail, where, place, onAdd }: HeaderProps) {
+/** What is at hand in all the places. Each has its name as the heading of its page, but the conversa, which is seen
+ * for what it is: its name is here, for a screen reader. */
+export function Header({ chat, rail, where, place, onAdd }: HeaderProps) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const { name } = PLACES.find(({ is }) => is === where)!;
   const searching = place === SEARCH;
-  const takes = !searching && (where === "conversa" || where === "account");
+  const name = searching ? "Buscar na conversa" : nameOf(where);
   useEffect(() => {
-    document.title = `${searching ? "Buscar na conversa" : name} · nheww`;
-    // So that a screen reader says where one is, and the next Tab starts there.
-    if (takes) heading.current?.focus();
-  }, [name, searching]);
+    document.title = `${name} · nheww`;
+    heading.current?.focus(); // so that it is said where one is, and the next Tab starts there
+  }, [name]);
   return (
     <header class="header">
-      {!rail && (
-        <button
-          type="button"
-          class="icon"
-          aria-label="Menu"
-          aria-haspopup="dialog"
-          onClick={() => openMenu(panel, where)}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22">
-            <path d="M4 7h16M4 12h16M4 17h10" />
-          </svg>
-        </button>
+      {!rail && <Logo />}
+      {where === "conversa" && !searching && (
+        <h1 class="hidden" ref={heading} tabIndex={-1}>
+          {name}
+        </h1>
       )}
-      <div class="name">
-        {where === "painel" ? (
-          <p class="where">{name}</p>
-        ) : (
-          <h1 ref={heading} tabIndex={-1}>
-            {searching ? "Buscar na conversa" : name}
-          </h1>
-        )}
-        {where === "conversa" && !searching && <Status chat={chat} />}
-      </div>
+      <Status chat={chat} faces={rail} />
       {/* Over a message that was found there is a line with the way back. */}
       {searchAt(place).found === null && <SearchButton {...{ where, searching }} />}
-      {rail ? (
-        <ThemeSwitch />
-      ) : (
-        <button type="button" class="main" aria-label="Adicionar lançamento" onClick={onAdd}>
-          {PLUS}
-        </button>
-      )}
+      <button type="button" class="main" aria-label="Adicionar lançamento" onClick={onAdd}>
+        <Icon of="plus" size={18} />
+        {rail && <span>Adicionar lançamento</span>}
+      </button>
     </header>
   );
 }
@@ -166,15 +180,24 @@ export function Header({ chat, panel, rail, where, place, onAdd }: HeaderProps) 
 const names = new Intl.ListFormat("pt-BR");
 
 /** Who is in the conversa, or what they are doing. */
-function Status({ chat }: { chat: Chat }) {
+function Status({ chat, faces }: { chat: Chat; faces: boolean }) {
   const [, render] = useState(0);
   useEffect(() => chat.watch(() => render((n) => n + 1)), [chat]);
   const { connected, offline, people, working } = chat;
   const doing = saysDoing(chat.doing, people, working); // empty without a connection
   const who = names.format(people.map((person) => person.name));
   return (
-    <p role="status" class={`status${doing ? " working" : ""}`}>
-      {doing || (connected ? who : offline ? "Sem conexão" : "Conectando…")}
-    </p>
+    <div class="here">
+      {faces && (
+        <span class="faces-of">
+          {people.map((one) => (
+            <Avatar key={one.id} of={one} />
+          ))}
+        </span>
+      )}
+      <p role="status" class={`status${doing ? " working" : ""}`}>
+        {doing || (connected ? who : offline ? "Sem conexão" : "Conectando…")}
+      </p>
+    </div>
   );
 }

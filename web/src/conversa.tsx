@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
 import { useGestures } from "./gestures";
+import { Icon } from "./icons";
 import { InstallHint } from "./install";
 import type { Editable } from "./entry";
 import { openMenu } from "./menu";
@@ -18,7 +19,6 @@ interface ConversaProps {
   chat: Chat;
   panel: Panel;
   covered: boolean;
-  rail: boolean; // it says how the month goes
   instead?: ComponentChildren; // of the line of the month
   onEdit: (what: Editable) => void; // of a lançamento
   onSaving: (what: Moving) => void; // of the money of a meta
@@ -26,7 +26,7 @@ interface ConversaProps {
 
 /** The conversa: the month, the messages, the text field. While it is under another place (`covered`)
  * it stays as it is, with its place and what is being written. */
-export function Conversa({ chat, panel, covered, rail, instead, onEdit, onSaving }: ConversaProps) {
+export function Conversa({ chat, panel, covered, instead, onEdit, onSaving }: ConversaProps) {
   useState(() => chat.resume()); // before the first render: what was read is known
   const [, render] = useState(0);
   const { list, away, look, toEnd } = useScroll(chat);
@@ -65,7 +65,7 @@ export function Conversa({ chat, panel, covered, rail, instead, onEdit, onSaving
   const empty = chat.open && !chat.items.length && !chat.waiting.length;
   return (
     <div class="conversa" inert={covered}>
-      {instead ?? (!rail && <MonthLine panel={panel} />)}
+      {instead ?? <MonthLine panel={panel} />}
       <main>
         <InstallHint kept={chat.kept}>
           <NotifyHint chat={chat} />
@@ -101,9 +101,7 @@ export function Conversa({ chat, panel, covered, rail, instead, onEdit, onSaving
           {away && (
             <button type="button" class="newest" aria-label={newest(unread)} onClick={toEnd}>
               {unread > 0 && <span>{unread}</span>}
-              <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
-                <path d="M4 7l6 6 6-6" />
-              </svg>
+              <Icon of="down" size={18} />
             </button>
           )}
           {chat.lost && (
@@ -138,5 +136,5 @@ function Empty({ onTry }: { onTry: (idea: string) => void }) {
 
 function newest(unread: number): string {
   if (unread === 0) return "Ir para a mensagem mais recente";
-  return unread === 1 ? "Ir para a mensagem nova" : `Ir para as ${unread} mensagens novas`;
+  return unread === 1 ? "Ver 1 mensagem nova" : `Ver as ${unread} mensagens novas`;
 }

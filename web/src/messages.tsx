@@ -1,4 +1,6 @@
-import { useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useRef, useState } from "preact/hooks";
+import { Amount, wayOf } from "./amount";
 import type { Entry, Item } from "./api-types";
 import { saysAudio, type Spoken, SpokenMark } from "./audio";
 import { Merge } from "./categories";
@@ -6,14 +8,15 @@ import type { Chat } from "./chat";
 import { dayOf, hourOf, really, useMidnight } from "./clock";
 import { Files, type Shown, waiting as notSent } from "./attachments";
 import { Arrow, type Editable, EntryDetails, Exclusion } from "./entry";
+import { Icon } from "./icons";
 import type { Waiting } from "./kept";
 import { Kind } from "./kind";
 import { inOnePiece } from "./links";
-import { Symbol } from "./logo";
+import { Avatar, Star } from "./logo";
 import { FixoOffer, PrevistoLine } from "./fixos";
 import { openFaces, Reactions } from "./menu";
 import { type Moving, movementOf, SavingLine } from "./metas";
-import { Meta } from "./meta";
+import { What } from "./meta";
 import { dayName, daySaid } from "./periods";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
 import { amountOf, type Brief, brief, DELETED, lookOf, otherDay, shorten, titleOf, withFiles } from "./quote";
@@ -95,7 +98,8 @@ export function Messages({ chat, onReply, onEdit, onSaving, onOptions }: Message
   let before: Message | undefined; // the message right above, with nothing in between
   let above: Message | undefined; // the item right above, whatever it is, on the same day
   let day = "";
-  for (const message of messages) {
+  for (const [n, message] of messages.entries()) {
+    const next = messages[n + 1];
     if (dayOf(message.at) !== day) {
       day = dayOf(message.at);
       before = above = undefined;
@@ -115,12 +119,16 @@ export function Messages({ chat, onReply, onEdit, onSaving, onOptions }: Message
     }
     const last = message.place === chat.items.at(-1)?.id;
     const near = before?.name === message.name || cameFrom(message, above);
+    const [joined, joins] = [oneReceipt(above, message), oneReceipt(message, next) && next!.place !== chat.mark];
+    const look = `${joined ? " joined" : ""}${joins ? " joins" : ""}`;
     above = message;
     if (message.entry) {
       before = undefined;
       const filled = chat.filled.has(message.place!);
       rows.push(
-        <Line key={message.key} {...{ chat, message, near, last, onReply, onEdit, filled }} entry={message.entry} />,
+        <Line key={message.key} {...{ chat, message, near, last, look, onReply, onEdit, filled }} entry={message.entry}>
+          {!(joined && titled(above!) === titled(message)) && titled(message, joins && titled(message) === titled(next!))}
+        </Line>,
       );
       continue;
     }
@@ -136,16 +144,18 @@ export function Messages({ chat, onReply, onEdit, onSaving, onOptions }: Message
     }
     if (message.item?.saving) {
       before = undefined;
-      rows.push(<Moved key={message.key} {...{ chat, near, last, onReply, onSaving }} item={message.item} />);
+      rows.push(<Moved key={message.key} {...{ chat, near, last, look, onReply, onSaving }} item={message.item} />);
       continue;
     }
     const first = before?.name !== message.name;
+    const ends = next?.name !== message.name || !!next.entry || dayOf(next.at) !== day || next.place === chat.mark;
     rows.push(
       <Bubble
         key={message.key}
         chat={chat}
         message={message}
         first={first}
+        ends={ends}
         near={near}
         last={last}
         onQuote={(place) => void chat.show(place)}
@@ -168,6 +178,24 @@ export function Messages({ chat, onReply, onEdit, onSaving, onOptions }: Message
  * What came from none (added by hand, expected on this day) stands by itself. */
 const cameFrom = ({ item }: Message, above: Message | undefined) =>
   !!item && !item.author && !item.by && !item.previsto && above?.item?.message_at === item.message_at;
+
+/** Two that nheww registered from the same message are in one receipt. */
+const oneReceipt = (one: Message | undefined, next: Message | undefined) =>
+  !!one && !!next && counts(one) && counts(next) && cameFrom(next, one) && !one.item?.reactions.length;
+const counts = ({ entry, item }: Message) => !!(entry ? !entry.excluded : item?.saving && !item.saving.excluded);
+
+const DONE: Record<Entry["kind"], [one: string, several: string]> = {
+  expense: ["Gasto registrado", "Gastos registrados"],
+  income: ["Receita registrada", "Receitas registradas"],
+  transfer: ["Transferência registrada", "Transferências registradas"],
+  refund: ["Estorno registrado", "Estornos registrados"],
+};
+
+/** What is over a receipt, or over the first of several. */
+function titled({ entry }: Message, several = false): string {
+  if (!entry) return "";
+  return entry.excluded ? "Excluído" : DONE[entry.kind][several ? 1 : 0];
+}
 
 export function audioOf({ files }: Waiting): Spoken | null {
   const seconds = files?.find(({ kind }) => kind === "voice")?.seconds;
@@ -259,7 +287,7 @@ function Expected({ chat, item, near, last, onReply }: AskedProps) {
 }
 
 /** Money put into a meta, or taken out of it. */
-function Moved({ chat, item, near, last, onReply, onSaving }: AskedProps & Pick<MessagesProps, "onSaving">) {
+function Moved({ chat, item, near, last, look, onReply, onSaving }: AskedProps & Pick<MessagesProps, "onSaving"> & { look: string }) {
   const one = item.saving!;
   const reply = () => onReply(item.id);
   return (
@@ -267,7 +295,7 @@ function Moved({ chat, item, near, last, onReply, onSaving }: AskedProps & Pick<
       one={one}
       by={item.by && (item.by.id === chat.person.id ? "Você" : item.by.name)}
       day={one.date === dayOf(item.message_at) ? null : daySaid(one.date, chat.day)}
-      look={`${room(item, near)}${chat.goal?.place === item.id ? " found" : ""}`}
+      look={`${look}${room(item, near)}${chat.goal?.place === item.id ? " found" : ""}`}
       place={item.id}
       onSaving={onSaving}
       reactions={<Reactions chat={chat} item={item} />}
@@ -282,6 +310,7 @@ interface BubbleProps {
   chat: Chat;
   message: Message;
   first: boolean; // the one above is from someone else, so the name is said
+  ends: boolean; // and so is the one below
   near: boolean;
   last: boolean;
   onQuote: (place: number) => void;
@@ -294,26 +323,30 @@ interface BubbleProps {
 const room = (item: Item | undefined, near: boolean) =>
   `${item?.reactions.length ? " reacted" : ""}${near ? " near" : ""}`;
 
-function Bubble({ chat, message, first, near, last, onQuote, onReply, onOptions }: BubbleProps) {
-  const { place, item, mine, name, text, at, quote, found, files, audio, progress } = message;
-  const isNheww = name === "nheww";
-  const kind = `message${mine ? " mine" : isNheww ? " nheww" : ""}${room(item, near)}${found ? " found" : ""}`;
+function Bubble({ chat, message, first, ends, near, last, onQuote, onReply, onOptions }: BubbleProps) {
+  const { place, item, mine, name: who, text, at, quote, found, files, audio, progress } = message;
+  const isNheww = who === "nheww";
+  const kind = `message ${mine ? "mine" : isNheww ? "nheww" : "others"}${room(item, near)}${found ? " found" : ""}`;
   const said = shorten(audio && !text ? saysAudio(audio) : withFiles(item ? inLine(item) : text, files), 60);
   const time = <time dateTime={at.toISOString()}>{hourOf(at)}</time>;
   // nheww's name is over every answer: there is no bubble that would tell where one begins.
-  // Of the others it is seen over the first of several, and heard with each.
-  const who = (
-    <span class={`who${mine || !(first || isNheww) ? " hidden" : ""}`}>
-      {isNheww && <Symbol />}
-      {name}
-      {isNheww && <span class="time">{time}</span>}
+  // Of the others it is seen in the first of several, and heard with each.
+  const name = isNheww ? (
+    <span class="who">
+      <Star />
+      {who}
+      <span class="time">{time}</span>
     </span>
+  ) : (
+    <span class={`who${mine || !first ? " hidden" : ""}`}>{who}</span>
   );
+  const face = !mine && !isNheww && ends && item?.author && <Avatar of={item.author} />;
   if (item?.deleted) {
     return (
       <li class={`${kind} deleted`} data-place={place} tabIndex={-1}>
-        {who}
+        {face}
         <div class="bubble">
+          {name}
           <span class="text">{DELETED}</span>
           <span class="time">{time}</span>
         </div>
@@ -322,15 +355,16 @@ function Bubble({ chat, message, first, near, last, onQuote, onReply, onOptions 
   }
   return (
     <li class={kind} data-place={place} data-sending={message.sending} tabIndex={-1}>
-      {who}
+      {isNheww ? name : face}
       <div class="bubble">
+        {!isNheww && name}
         {quote && (
           <button type="button" class={`quote${lookOf(quote)}`} onClick={() => onQuote(quote.place)}>
             <span class="hidden">Em resposta a </span>
             <b>{quote.name}</b> <span class="said">{inOnePiece(quote.text)}</span>
           </button>
         )}
-        {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${name}`} />}
+        {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${who}`} />}
         {audio && <SpokenMark audio={audio} />}
         {(text || !(files.length || audio)) && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
         {!isNheww && <span class="time">
@@ -347,18 +381,18 @@ function Bubble({ chat, message, first, near, last, onQuote, onReply, onOptions 
         {item?.fixo && <FixoOffer item={item} what={item.fixo} />}
         {item && <Reactions chat={chat} item={item} />}
         <Options
-          of={`${mine ? "da sua mensagem" : `da mensagem de ${name}`}: ${said}`}
+          of={`${mine ? "da sua mensagem" : `da mensagem de ${who}`}: ${said}`}
           {...{ last, onOptions }}
         />
       </div>
       {item && (
         <React
-          to={`${mine ? "à sua mensagem" : `à mensagem de ${name}`}: ${said}`}
+          to={`${mine ? "à sua mensagem" : `à mensagem de ${who}`}: ${said}`}
           {...{ chat, item, last }}
         />
       )}
       {place !== undefined && (
-        <Reply to={`a ${mine ? "você" : name}: ${said}`} last={last} onReply={() => onReply(place)} />
+        <Reply to={`a ${mine ? "você" : who}: ${said}`} last={last} onReply={() => onReply(place)} />
       )}
     </li>
   );
@@ -371,6 +405,8 @@ interface LineProps {
   near?: boolean;
   filled?: boolean; // it was pending until this moment
   last?: boolean;
+  look?: string; // is it in one receipt with the one above, or below?
+  children?: ComponentChildren; // what is over it
   onReply?: (place: number) => void;
   onEdit: (what: Editable) => void;
   onOpen?: (number: number) => void;
@@ -378,15 +414,15 @@ interface LineProps {
 
 /** A lançamento: one line, which opens to show the rest of it. */
 export function Line(props: LineProps) {
-  const { message, entry, near = false, filled = false, last = false, onReply, onEdit, onOpen } = props;
-  const { chat } = props;
+  const { message, entry, near = false, filled = false, last = false, look = "" } = props;
+  const { chat, onReply, onEdit, onOpen, children } = props;
   const { place, found, item } = message ?? {};
   const [open, setOpen] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
   const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
   // In the conversa what is hollow waits for a detail, or for somebody to confirm it.
   const coming = !message && entry.coming && !excluded;
-  const came = kind === "income" || kind === "refund";
-  const later = came ? "a receber" : "a vencer";
+  const later = wayOf(kind) === "in" ? "a receber" : "a vencer";
   const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
   // First, so that it is next to the name on any screen. The Painel lists them under their days.
   const day = chat && item && otherDay(item, chat.day);
@@ -395,42 +431,55 @@ export function Line(props: LineProps) {
     kind === "refund" && "Estorno",
     category,
     method,
+    !!message && entry.person,
     coming && later,
-    excluded ? "excluído" : told,
+    excluded ? !message && "excluído" : told,
   ];
+  // The newest thing in the conversa can be corrected at once; and what somebody is at does not go from under them.
+  const was = useRef(false);
+  const offered = !!message && !excluded && (last || (was.current && !!row.current?.contains(document.activeElement)));
+  was.current = offered;
   const toggle = () => {
     if (!open) onOpen?.(entry.number);
     setOpen(!open);
   };
-  const state = `message entry${excluded ? " excluded" : ""}${coming ? " ahead" : ""}${room(item, near)}${found ? " found" : ""}${filled ? " filled" : ""}`;
+  const state = `message entry${excluded ? " excluded" : ""}${coming ? " ahead" : ""}${look}${room(item, near)}${found ? " found" : ""}${filled ? " filled" : ""}`;
   return (
     <li class={state} data-place={place} tabIndex={-1}>
-      <div class="line">
-        {item?.by && (
-          <p class="by">{item.by.id === chat?.person.id ? "Você" : item.by.name} adicionou</p>
+      <div class="line" ref={row}>
+        {(children || item?.by) && (
+          <p class="happened">
+            {children && <b>{children}</b>}{" "}
+            {item?.by && <span class="by">{item.by.id === chat?.person.id ? "Você" : item.by.name} adicionou</span>}
+          </p>
         )}
         <button type="button" aria-expanded={open} onClick={toggle}>
           <Kind
             of={kind}
-            hollow={excluded || !!coming}
+            category={category}
+            state={excluded ? "out" : coming ? "ahead" : false}
             is={excluded ? "Excluído" : coming ? "Ainda não chegou" : "Registrado"}
           />
-          <span class="what">
-            <b>{counterparty}</b> <Meta day={day} rest={meta} />
-          </span>
-          <span class="amount">
-            <span class="hidden">
-              {kind === "income" ? "recebido, R$ " : kind === "refund" ? "devolvido, R$ " : "R$ "}
-            </span>
-            {came && <span aria-hidden="true">+</span>}
-            {amount}
-          </span>
+          <What name={counterparty} day={day} rest={meta} />
+          <Amount
+            of={amount}
+            way={wayOf(kind)}
+            says={kind === "income" ? "recebido" : kind === "refund" && "devolvido"}
+          />
           <Arrow />
         </button>
         {open ? (
           <EntryDetails entry={entry} onEdit={() => onEdit(entry)} />
         ) : (
-          done === "a excluir" && <Exclusion entry={entry} />
+          (done === "a excluir" || offered) && (
+            <Exclusion entry={entry}>
+              {offered && (
+                <button type="button" onClick={() => onEdit(entry)}>
+                  Editar
+                </button>
+              )}
+            </Exclusion>
+          )
         )}
         {chat && item && <Reactions chat={chat} item={item} />}
       </div>
@@ -463,9 +512,7 @@ function Options({ of, last, onOptions }: { of: string; last: boolean; onOptions
       aria-haspopup="dialog"
       onClick={(event) => onOptions(event.currentTarget.closest<HTMLElement>(".message")!)}
     >
-      <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
-        <path d="M5 8l5 5 5-5" />
-      </svg>
+      <Icon of="down" size={18} />
     </button>
   );
 }
@@ -488,10 +535,7 @@ function React({ to, chat, item, last }: ReactProps) {
       aria-haspopup="dialog"
       onClick={(event) => openFaces(chat, item, event.currentTarget)}
     >
-      <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
-        <circle cx="10" cy="10" r="8" />
-        <path d="M7.2 7.6v.6M12.8 7.6v.6M6.4 12a4.4 4.4 0 0 0 7.2 0" />
-      </svg>
+      <Icon of="smile" size={18} />
     </button>
   );
 }
@@ -506,9 +550,7 @@ function Reply({ to, last, onReply }: { to: string; last: boolean; onReply: () =
       aria-label={`Responder ${to}`}
       onClick={onReply}
     >
-      <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
-        <path d="M8 4L3 9l5 5M3 9h8a6 6 0 0 1 6 6v1" />
-      </svg>
+      <Icon of="reply" size={18} />
     </button>
   );
 }

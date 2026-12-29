@@ -8,8 +8,11 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { addCota, changeCota, cotaNow, removeCota, unfit, why } from "./api";
 import type { Cotas, CotaShown, CotaTerms, CotaUse, Painel } from "./api-types";
+import { REAIS } from "./amount";
 import { CHOOSE_FIRST, changedMeanwhile, lettersOf } from "./field";
 import { Frame, Gone, Loading, sameAmount, Theirs, useAsBegun, whyOf } from "./form";
+import { CategoryIcon, drawingOf } from "./icons";
+import { roomFor } from "./meta";
 import { cameBack, type Panel, positive } from "./painel";
 import { monthName } from "./periods";
 import { inTheMiddle } from "./update";
@@ -28,8 +31,6 @@ export function Meter({ use, gone }: { use: CotaUse; gone?: number }) {
   );
 }
 
-const Reais = () => <span class="hidden">R$ </span>;
-
 /** What is left of one, or how much it was exceeded by. */
 function Left({ use, running }: { use: CotaUse; running: boolean }) {
   const { left } = use;
@@ -37,14 +38,14 @@ function Left({ use, running }: { use: CotaUse; running: boolean }) {
   if (left.startsWith("-")) {
     return (
       <>
-        <Reais />
+        {REAIS}
         <span>{positive(left)}</span> acima da cota
       </>
     );
   }
   return (
     <>
-      {running ? "restam" : "sobraram"} <Reais />
+      {running ? "restam" : "sobraram"} {REAIS}
       <span>{left}</span>
     </>
   );
@@ -53,11 +54,12 @@ function Left({ use, running }: { use: CotaUse; running: boolean }) {
 interface CotaListProps {
   panel: Panel;
   seen: Painel;
+  title?: "h1" | "h2"; // the page is of the cotas alone, or not
   onEdit: (which: number | "new") => void;
 }
 
 /** The part of the Painel with the cotas of the month it shows. */
-export function CotaList({ panel, seen, onEdit }: CotaListProps) {
+export function CotaList({ panel, seen, title: Title = "h2", onEdit }: CotaListProps) {
   const { cotas, period, month_gone } = seen;
   const id = useId();
   if (!cotas) return null;
@@ -72,22 +74,25 @@ export function CotaList({ panel, seen, onEdit }: CotaListProps) {
     const open = panel.cota === one.id;
     const { state } = one;
     return (
-      <li key={one.id} class={running || state === "over" ? state : undefined}>
+      <li key={one.id} data-tint={drawingOf(one.name)[1]} class={running || state === "over" ? state : undefined}>
         <button
           type="button"
           class="cota"
           aria-expanded={open}
           onClick={() => panel.openCota(open ? null : one.id)}
         >
-          <span class="name">{one.name}</span>{" "}
+          <CategoryIcon of={one.name} />
+          <span class="name" style={{ "--room": roomFor(one.name) }}>
+            {one.name}
+          </span>{" "}
           <span class="left">
             <Left use={one} running={running} />
           </span>
           <Meter use={one} gone={running ? month_gone : undefined} />{" "}
           <span class="says">
             {cameBack(one.spent) && "voltou "}
-            <Reais />
-            {positive(one.spent)} de <Reais />
+            {REAIS}
+            {positive(one.spent)} de {REAIS}
             {round(one.limit)}
             {running && state === "near" && (
               <>
@@ -114,7 +119,9 @@ export function CotaList({ panel, seen, onEdit }: CotaListProps) {
   return (
     <section class="cotas" aria-labelledby={id}>
       <div class="head">
-        <h2 id={id}>Cotas</h2>
+        <Title id={id} tabIndex={-1}>
+          Cotas
+        </Title>
         {running && (
           <button type="button" class="link" onClick={() => edit("new")}>
             Nova cota
@@ -140,7 +147,7 @@ export function CotaList({ panel, seen, onEdit }: CotaListProps) {
           <span>Fora das cotas</span>{" "}
           <b>
             {cameBack(outside.amount) && "voltou "}
-            <Reais />
+            {REAIS}
             {positive(outside.amount)}
           </b>{" "}
           <span class="note">{outside.name}</span>

@@ -367,7 +367,7 @@ async def test_coming_to_the_conversa_takes_them_off_the_screen(casa, new_page):
 # --- how it looks -----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", ["phone", "computer"])
 async def test_they_are_accessible(casa, new_page, screen, scheme):
     size = {"phone": PHONE, "computer": COMPUTER}[screen]

@@ -11,6 +11,7 @@ import type { Entry, EntryDetail, Happened, Parcela } from "./api-types";
 import { Receipt } from "./attachments";
 import { faturaPlace } from "./cartoes";
 import { dayAndHour } from "./clock";
+import { Icon } from "./icons";
 import { inOnePiece } from "./links";
 import { fullDay } from "./periods";
 
@@ -37,13 +38,11 @@ export function roles(kind: Entry["kind"] | null) {
 }
 
 /** At the end of the button that is the line of a lançamento: it opens what is under the line. */
-export function Arrow() {
-  return (
-    <svg class="opens" aria-hidden="true" viewBox="1 1 18 18" width="14" height="14">
-      <path d="M5 7.5l5 5 5-5" />
-    </svg>
-  );
-}
+export const Arrow = () => (
+  <span class="opens">
+    <Icon of="down" size={16} />
+  </span>
+);
 
 /** `entry` is as the list has it. When that changes, so does what is shown here. */
 export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => void }) {
@@ -257,12 +256,12 @@ export function Excluding({ excluded, until, more = "", ask, onRestore, isGone, 
         <>
           <p class="note">
             {until
-              ? `Excluído. Dá para desfazer até ${fullDay(until)}.`
-              : "Excluído. Dá para desfazer por 30 dias."}
+              ? `Excluído. Dá para restaurar até ${fullDay(until)}.`
+              : "Excluído. Dá para restaurar em até 30 dias."}
             {more}
           </p>
           <button type="button" ref={undo} aria-disabled={busy} onClick={() => act(onRestore, "start")}>
-            Desfazer a exclusão
+            Restaurar
           </button>
         </>
       ) : (
@@ -307,6 +306,7 @@ function Asking({ entry, busy, onExclude, onStay }: AskingProps) {
     : choose
       ? "Excluir só esta parcela ou a compra toda?"
       : "Excluir este lançamento?";
+  const which = `${entry.counterparty}, R$\u00a0${entry.amount}`;
   const all = `As ${parcelas} parcelas saem das contas, até as dos meses que já passaram.`;
   return (
     <div
@@ -318,12 +318,13 @@ function Asking({ entry, busy, onExclude, onStay }: AskingProps) {
     >
       <strong>{title}</strong>
       <p id="excluding">
+        <b>{which}</b>.{" "}
         {whole ? all : choose ? `Se for a compra toda, ${all[0]!.toLowerCase()}${all.slice(1)}` : "Ele sai de todas as contas."}{" "}
-        Dá para desfazer por 30 dias.
+        Dá para restaurar em até 30 dias.
       </p>
       <div>
         <button type="button" class="main" ref={stay} onClick={onStay}>
-          Manter
+          Cancelar
         </button>
         <button type="button" class="danger" aria-disabled={busy} onClick={() => onExclude(whole)}>
           {choose ? "Excluir esta parcela" : "Excluir"}

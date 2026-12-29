@@ -481,10 +481,10 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
             <>
               <p>
                 {changer} excluiu este lançamento enquanto você editava. O que você escreveu continua
-                aqui. Para salvar, desfaça antes a exclusão.
+                aqui. Para salvar, restaure antes o lançamento.
               </p>
               <button type="button" onClick={undo}>
-                Desfazer a exclusão
+                Restaurar
               </button>
             </>
           ) : (

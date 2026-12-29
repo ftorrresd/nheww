@@ -157,7 +157,7 @@ async def test_without_a_connection_what_was_typed_stays(used, new_page):
     await expect(row(page, "Entregas")).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_list_is_accessible(used, new_page, screen, scheme):
     used.store.add_category("Uma categoria de nome comprido que não cabe em uma linha só", "Uma descrição que também ocupa mais de uma linha")

@@ -106,7 +106,7 @@ async def test_everything_else_with_a_day_or_an_hour_is_the_casas_too(casa, llm,
     # What was excluded can come back until a day of the casa.
     await item.get_by_role("button", name="Excluir").click()
     await item.get_by_role("alertdialog").get_by_role("button", name="Excluir").click()
-    await expect(item).to_contain_text("Dá para desfazer até 31 de dezembro de 2026.")
+    await expect(item).to_contain_text("Dá para restaurar até 31 de dezembro de 2026.")
     assert (await bruno.get(f"/api/entries/{number}")).json()["restorable_until"] == "2026-12-31"
 
     await go(page, "Sua conta")
@@ -210,13 +210,13 @@ async def wrong_clock(casa, new_page, wrong: timedelta) -> Page:
     page = await new_page(**PHONE)
     await page.clock.install(time=casa.now + wrong)
     await enter(page)
-    await shows(page, ["Ontem", "Hoje"], ["", "ontem, "])
+    await shows(page, ["Ontem", "Hoje"], ["", "ontem · "])
     return page
 
 
 async def shows(page: Page, days: list[str], lines: list[str]) -> None:
     await expect(page.locator(".conversa .day")).to_have_text(days)
-    await expect(page.locator(".conversa .entry .meta")).to_have_text([f"{day}Restaurantes, Pix" for day in lines])
+    await expect(page.locator(".conversa .entry .meta")).to_have_text([f"{day}Restaurantes · Pix · Ana" for day in lines])
 
 
 async def later(casa, page: Page, hours: int) -> None:
@@ -228,9 +228,9 @@ async def later(casa, page: Page, hours: int) -> None:
 async def test_a_device_with_a_wrong_clock_has_the_days_of_the_casa(casa, new_page, wrong):
     page = await wrong_clock(casa, new_page, wrong)
     await later(casa, page, 6)
-    await shows(page, ["Ontem", "Hoje"], ["", "ontem, "])
+    await shows(page, ["Ontem", "Hoje"], ["", "ontem · "])
     await later(casa, page, 1)  # 00:15 of the 2nd
-    await shows(page, ["30 de novembro", "Ontem"], ["", "segunda, "])
+    await shows(page, ["30 de novembro", "Ontem"], ["", "segunda · "])
 
 
 @WRONG
@@ -238,11 +238,11 @@ async def test_without_internet_its_days_go_on_from_what_the_program_told(casa, 
     page = await wrong_clock(casa, new_page, wrong)
     await page.context.set_offline(True)
     await expect(page.get_by_text("Sem conexão")).to_be_visible()
-    await shows(page, ["Ontem", "Hoje"], ["", "ontem, "])
+    await shows(page, ["Ontem", "Hoje"], ["", "ontem · "])
     await later(casa, page, 6)
-    await shows(page, ["Ontem", "Hoje"], ["", "ontem, "])
+    await shows(page, ["Ontem", "Hoje"], ["", "ontem · "])
     await later(casa, page, 1)
-    await shows(page, ["30 de novembro", "Ontem"], ["", "segunda, "])
+    await shows(page, ["30 de novembro", "Ontem"], ["", "segunda · "])
     # What is written meanwhile is under the day and hour that it is, before and after it goes.
     await page.get_by_role("textbox", name="Mensagem").fill("boa noite")
     await page.get_by_role("button", name="Enviar").click()
@@ -271,10 +271,10 @@ async def test_opened_without_internet_its_days_go_on_from_what_was_kept(casa, n
     await casa.stop()
     page = await opened_again(page)
     await expect(page.get_by_text("Sem conexão")).to_be_visible()
-    await shows(page, ["Ontem", "Hoje"], ["", "ontem, "])
+    await shows(page, ["Ontem", "Hoje"], ["", "ontem · "])
     await later(casa, page, 7)
     page = await opened_again(page)
-    await shows(page, ["30 de novembro", "Ontem"], ["", "segunda, "])
+    await shows(page, ["30 de novembro", "Ontem"], ["", "segunda · "])
     await casa.start()
 
 
@@ -293,22 +293,22 @@ async def test_a_line_says_its_day_when_it_is_not_the_one_of_its_message(casa, n
     await page.clock.install(time=casa.now)
     await enter(page)
     said_of = {
-        0: "", 1: "ontem, ", 2: "domingo, ", 6: "quarta, ", 7: "24 de novembro, ", 400: "27 de outubro de 2025, ",
-        -1: "amanhã, ", -45: "15 de janeiro de 2027, ",
+        0: "", 1: "ontem · ", 2: "domingo · ", 6: "quarta · ", 7: "24 de novembro · ", 400: "27 de outubro de 2025 · ",
+        -1: "amanhã · ", -45: "15 de janeiro de 2027 · ",
     }
     metas = page.locator(".entry .meta")
-    await expect(metas).to_have_text([f"{day}Restaurantes, Pix" for day in said_of.values()])
-    await expect(line(page, "Loja 1").first.get_by_role("button").first).to_have_accessible_name("Registrado Loja 1 ontem, Restaurantes, Pix R$ 45,00")
+    await expect(metas).to_have_text([f"{day}Restaurantes · Pix · Ana" for day in said_of.values()])
+    await expect(line(page, "Loja 1").first.get_by_role("button").first).to_have_accessible_name("Registrado Loja 1 ontem · Restaurantes · Pix · Ana R$ 45,00")
 
     # Read on another day the words are others, and still true.
     casa.pass_time(days=1)
     await page.clock.fast_forward("24:00:00")
-    said_of |= {1: "segunda, ", 6: "25 de novembro, ", -1: "hoje, "}
-    await expect(metas).to_have_text([f"{day}Restaurantes, Pix" for day in said_of.values()])
+    said_of |= {1: "segunda · ", 6: "25 de novembro · ", -1: "hoje · "}
+    await expect(metas).to_have_text([f"{day}Restaurantes · Pix · Ana" for day in said_of.values()])
     casa.pass_time(days=1)
     await page.clock.fast_forward("24:00:00")
-    said_of |= {-1: "ontem, "}
-    await expect(metas).to_have_text([f"{day}Restaurantes, Pix" for day in said_of.values()])
+    said_of |= {-1: "ontem · "}
+    await expect(metas).to_have_text([f"{day}Restaurantes · Pix · Ana" for day in said_of.values()])
 
 
 @FAR
@@ -318,7 +318,7 @@ async def test_the_day_of_a_line_is_compared_on_the_casas_clock(casa, new_page, 
     await recorded(casa, **days_ago(casa, 1))
     page = await far_away(casa, new_page, zone, moment)
     await enter(page)
-    await expect(page.locator(".entry .meta")).to_have_text(["Restaurantes, Pix", "ontem, Restaurantes, Pix"])
+    await expect(page.locator(".entry .meta")).to_have_text(["Restaurantes · Pix · Ana", "ontem · Restaurantes · Pix · Ana"])
 
 
 async def test_correcting_the_day_changes_what_the_line_says(casa, new_page):
@@ -327,15 +327,15 @@ async def test_correcting_the_day_changes_what_the_line_says(casa, new_page):
     page = await new_page(**PHONE)
     await page.clock.install(time=casa.now)
     await enter(page)
-    await expect(meta(page)).to_have_text("Restaurantes, Pix")
+    await expect(meta(page)).to_have_text("Restaurantes · Pix · Ana")
     await casa.store.update_transaction(number, {}, day=date(2026, 11, 30), by=1)
-    await expect(meta(page)).to_have_text("ontem, Restaurantes, Pix, atualizado")
+    await expect(meta(page)).to_have_text("ontem · Restaurantes · Pix · Ana · atualizado")
     # Among the figures it is under its day already.
     await page.get_by_role("link", name="Gastos em").click()
     await page.get_by_role("button", name="Novembro de 2026").click()
     await page.get_by_role("link", name="Saiu R$ 45,00").click()
     await expect(page.locator(".painel .day")).to_have_text("30 de novembro")
-    await expect(page.locator(".painel .entry .meta")).to_have_text("Restaurantes, Pix, atualizado")
+    await expect(page.locator(".painel .entry .meta")).to_have_text("Restaurantes · Pix · atualizado")
 
 
 async def test_what_is_announced_says_the_day_as_the_line_does(casa, bruno, new_page):
@@ -354,14 +354,14 @@ async def test_a_pending_line_says_its_day_until_and_after_it_is_recorded(casa, 
     await enter(page)
     known = {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix", "date": "2026-11-28"}
     await told(casa, llm, "sábado fiz um pix de 150 pra Ronalda", ("ask_question", {"question": "Foi referente a quê?", "options": ["Diarista"], "entry": known}))
-    await expect(meta(page, "Ronalda")).to_have_text("sábado, ainda não registrado")
+    await expect(meta(page, "Ronalda")).to_have_text("sábado · ainda não registrado")
     await expect(page.get_by_role("log")).to_contain_text("Ronalda, sábado, R$ 150,00, ainda não registrado.")
     llm.queue(use(("record_transaction", known | {"description": "Faxina", "category": "Diarista"})), say("-"))
     await line(page, "Ronalda").get_by_role("button", name="Diarista").click()
-    await expect(meta(page, "Ronalda")).to_have_text("sábado, Diarista, Pix")
+    await expect(meta(page, "Ronalda")).to_have_text("sábado · Diarista · Pix · Bruno")
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_lines_with_their_day_are_accessible_and_fit(casa, llm, bruno, new_page, screen, scheme):
     casa.now = datetime.fromisoformat("2026-12-01T15:00:00Z")
@@ -377,9 +377,9 @@ async def test_lines_with_their_day_are_accessible_and_fit(casa, llm, bruno, new
     page = await new_page(**screen, color_scheme=scheme)
     await page.clock.install(time=casa.now)
     await enter(page)
-    await expect(meta(page, "Loja Azul")).to_have_text("10 de outubro de 2025, Casa, Crédito em 10x de R$ 300,00")
-    await expect(meta(page, "Loja Nova")).to_have_text("sábado, Estorno, Roupas, Pix, atualizado")
-    await expect(meta(page, "Posto Sul")).to_have_text("22 de novembro, Transporte, Pix, excluído")
+    await expect(meta(page, "Loja Azul")).to_have_text("10 de outubro de 2025 · Casa · Crédito em 10x de R$ 300,00 · Ana")
+    await expect(meta(page, "Loja Nova")).to_have_text("sábado · Estorno · Roupas · Pix · Ana · atualizado")
+    await expect(meta(page, "Posto Sul")).to_have_text("22 de novembro · Transporte · Pix · Ana")
     await page.evaluate(AXE.read_text(encoding="utf-8"))
     found = await page.evaluate("axe.run()")
     assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == []
@@ -428,7 +428,7 @@ async def test_the_form_begins_with_the_day_of_the_casa_and_the_list_has_its_day
     await page.get_by_role("button", name="Filtros").click()
     await expect(page.get_by_label("Período").locator("option").nth(1)).to_have_text("Dezembro de 2026")
     await page.goto(f"{casa.site}/#")
-    await expect(page.locator(".conversa .entry .meta")).to_have_text(["Restaurantes", "ontem, Restaurantes"])
+    await expect(page.locator(".conversa .entry .meta")).to_have_text(["Restaurantes · Ana", "ontem · Restaurantes · Ana"])
     # Said when it is likely to be the same one again.
     await page.goto(f"{casa.site}/#/painel")
     form = await begun(page)

@@ -76,7 +76,7 @@ async def test_a_message_written_without_a_connection_counts_from_then(casa, llm
     await expect(page.locator(".entry")).to_have_count(1, timeout=10_000)
     assert await happened(casa) in about(written)
     # It arrived after midnight, and has the hour of its arrival: so its line says of which day it is (#45).
-    await expect(page.locator(".entry .meta")).to_have_text("ontem, Restaurantes, Pix")
+    await expect(page.locator(".entry .meta")).to_have_text("ontem · Restaurantes · Pix · Ana")
 
 
 async def test_an_option_tapped_without_a_connection_counts_from_then(casa, llm, bruno, new_page):

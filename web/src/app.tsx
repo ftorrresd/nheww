@@ -22,7 +22,7 @@ import { PainelPage } from "./painel-page";
 import { foundAt, messageAt, parts, searchAt, SHARED, swap, usePlace } from "./place";
 import { amountOf } from "./quote";
 import { useRail, useVisibleScreen } from "./screen";
-import { Header, Rail, whereIs } from "./shell";
+import { Header, Rail, Tabs, whereIs } from "./shell";
 
 type Who = { person: Person; kept: Kept } | "asking" | "nobody" | { problem: string };
 
@@ -182,13 +182,13 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const unsent = async () => Math.max(chat.waiting.length + chat.taps.length, await kept.countWaiting());
   return (
     <div class="casa" ref={app}>
-      {rail && <Rail {...{ panel, where }} onAdd={add} />}
-      <Header {...{ chat, panel, rail, where, place }} onAdd={add} />
+      {rail && <Rail me={person} where={where} />}
+      <Header {...{ chat, rail, where, place }} onAdd={add} />
       {/* In the conversa its line says it */}
       <Told {...{ panel }} quiet={!covered} />
       <div class="room">
         <Conversa
-          {...{ chat, panel, covered, rail }}
+          {...{ chat, panel, covered }}
           instead={found !== null ? <BackToSearch onClose={endSearch} /> : undefined}
           onEdit={setEditing}
           onSaving={setSaving}
@@ -208,6 +208,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
         )}
         {where === "account" && <Account name={person.name} unsent={unsent} kept={kept} />}
       </div>
+      {!rail && <Tabs me={person} where={where} />}
       {adding && (
         <AddEntry
           me={person.id}
