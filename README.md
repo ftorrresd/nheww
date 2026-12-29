@@ -82,10 +82,11 @@ nheww looks at what is in a file, and not at its name, to decide what to do with
 | A picture: JPEG, PNG, WebP, GIF, HEIC, AVIF, TIFF, BMP | Reads it. One in TIFF with several pages is refused |
 | A PDF | Reads its text, and its scanned pages as photos |
 | A statement from the bank or the card, exported as CSV or OFX, or any other table in CSV | Goes through it row by row. A CSV that is no table, or an OFX without a transaction that can be read, is read as text |
+| A spreadsheet from Excel, Google Sheets or LibreOffice: XLSX, XLS, ODS | Goes through it row by row, sheet by sheet, as its cells show. It does not read hidden sheets, and names them. What a bank calls `.xls` and is text inside is read as what it is |
 | A Word document: DOCX, or ODT, which LibreOffice and Google make | Reads its text and its tables, but not the pictures inside it: the reply says how many there are, so that you send a photo of one that matters |
 | An XML or a JSON, such as the XML of a nota fiscal or the purchases another program exports | Reads what is in it, whatever its layout, without the signatures and other long codes that only programs use. One that is damaged is read as text |
 | Text: a TXT, a web page | Reads it as it is written |
-| A spreadsheet, a document in the old format of Word (.doc), one with nothing but pictures, a video, an audio from another app, a compressed file, a program, a file with a password, an empty one, one over 25 MB, or anything else | Refuses it, says why and what to send instead, and keeps nothing of it. The other files and what you wrote stay ready to be sent |
+| A spreadsheet of another kind (XLSB), a document in the old format of Word (.doc), one with nothing but pictures, a video, an audio from another app, a compressed file, a program, a file with a password, an empty one, one over 25 MB, or anything else | Refuses it, says why and what to send instead, and keeps nothing of it. The other files and what you wrote stay ready to be sent |
 
 On an Android phone with the app installed, nheww is also in the Share menu of the other apps, such as
 the bank's. What you share waits above the text field, with what you were writing, until you send it.
@@ -132,7 +133,7 @@ the device.
 | Send a receipt as a photo, a PDF, a Word document or a text | Reads the receipt and records it, on the day and hour printed on it; the receipt stays linked to the entry |
 | "almoço de ontem", with a receipt of another day | Records nothing yet: it asks which day is right, with the two as buttons |
 | Send a scanned PDF | Reads its pages as it reads photos, up to 10 in one file, and names the others |
-| Send a statement in CSV or OFX, short or long | Records each row on its own day, recognises the ones that are recorded already (also when the days of two statements overlap), and leaves out balances and totals. Two equal purchases are two. A row it could not record is quoted with its number, "linha 12", as a spreadsheet program shows it; in an OFX it is the 12th transaction |
+| Send a statement in CSV or OFX, or a spreadsheet, short or long | Records each row on its own day, recognises the ones that are recorded already (also when the days of two statements overlap), and leaves out balances and totals. Two equal purchases are two. A row it could not record is quoted with its number, "linha 12", as a spreadsheet program shows it; in an OFX it is the 12th transaction, and in a spreadsheet the sheet is named too ("aba Dezembro, linha 12"). It also names the rows with a formula that was saved without its result |
 | Send the XML of a nota fiscal, or a JSON | Records a nota as one lançamento, with its total, day and hour, and a list of purchases as one for each. When the file is about something else, it says what it seems to be and records nothing. One it could not read to the end is told by the words where it stopped |
 | Send a long PDF, Word document or text, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages, or the line from which on, it did not read (past 60 pages, 1,500 lines or 150,000 characters, or that it could not read) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
@@ -672,8 +673,10 @@ src/nheww/
   documents.py   a document too long for one run: its parts, and what is said of it
   tables.py      rows of a table into lines, each cell under its heading; CSV
   ofx.py         the transactions of an OFX, as rows of a table
+  sheets.py      the sheets of an XLSX, an XLS or an ODS, as tables
   unfold.py      XML and JSON into lines, a record to each
-  places.py      where a line of a document is: its page, its number in the file, or what it stands in
+  places.py      where a line of a document is: its page, its number in the file (and its sheet), or what
+                 it stands in
   agent.py       the model loop          llm.py      DeepSeek client
   tools.py       what the model may do   prompts.py  what the model is told (in English)
   store.py       most of the SQL         db.py       SQLite: types, upgrades, the

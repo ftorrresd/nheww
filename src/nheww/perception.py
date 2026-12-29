@@ -140,16 +140,16 @@ async def _read_document(
         return Reading("\n".join(pages.texts.values()), pages.content)
     lines = [(Place(**place), line) for place, line in found["lines"]]
     stopped = found["stopped"] and Place(**found["stopped"])
-    return Reading(
-        found["text"],
-        Content(
-            lines,
-            stopped=stopped,
-            table=bool(FORMATS[format].rows),
-            room=FORMATS[format].room or PART_CHARS,
-            pictures=found.get("pictures", 0),
-        ),
+    content = Content(
+        lines,
+        stopped=stopped,
+        pictures=found.get("pictures", 0),
+        hidden=found.get("hidden", []),
+        unsolved=[Place(**place) for place in found.get("unsolved", ())],
+        table=bool(FORMATS[format].rows),
+        room=FORMATS[format].room or PART_CHARS,
     )
+    return Reading(found["text"], content)
 
 
 async def _read_pdf(

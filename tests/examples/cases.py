@@ -43,6 +43,7 @@ from tests.examples.example import (
     renamed,
     replied,
     sent_receipt,
+    spreadsheet,
     transfer,
 )
 from tests.made_by_programs import nota
@@ -767,7 +768,7 @@ LEGIBILITY: good"""),
     ),
     Example(
         "statements-in-csv",
-        "In the statement of an account a minus is money that went out, and in a card's it is a payment or an estorno. Equal rows are two, balances are none, and the payment that both have is one.",
+        "In the statement of an account a minus is money that went out, and in a card's it is a payment or an estorno. Equal rows are two, balances are none, and the payment that both have is one. What a spreadsheet plans did not happen.",
         ana(
             "extrato da minha conta, registra tudo",
             csv(
@@ -797,6 +798,18 @@ LEGIBILITY: good"""),
                 expense("96.50", has("Sabor Mineiro"), FOOD, "credit_card", date="2026-03-12", receipt=True),
                 expense("79.90", has("gina Clara"), "Educação", "credit_card", date="2026-03-13", receipt=True),
                 refund("79.90", has("gina Clara"), "Educação", "credit_card", date="2026-03-14", receipt=True),
+            ),
+            replied(),
+        ),
+        ana(
+            "e a planilha da casa, registra o que eu anotei, tudo no pix",
+            spreadsheet(
+                Planejado=[["Categoria", "Limite do mês"], ["Mercado", 1200], ["Farmácia", 150]],
+                Março=[["Data", "Onde", "Valor"], ["12/03/2026", "Padaria Estrela Dalva", 24.5], ["14/03/2026", "Farmácia Vida Nova", 63.2], ["Total", None, 87.7]],
+            ),
+            recorded(
+                expense("24.50", has("Estrela Dalva"), BREAD, "pix", date="2026-03-12", receipt=True),
+                expense("63.20", has("Vida Nova"), HEALTH, "pix", date="2026-03-14", receipt=True),
             ),
             replied(),
         ),

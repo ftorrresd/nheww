@@ -1103,7 +1103,7 @@ it is: only the program can tell.
 - **An audio is only one that was recorded in the app.** The app says which files were chosen (`?chosen`), because a WAV
   of another app can look the same.
 - **A picture of several pages** (TIFF, from a scanner or a fax) is refused: only its first page would be read.
-- **A table is read row by row** (next section), **and an XML or a JSON record by record** (the one after it).
+- **A table is read row by row** (next section), **and an XML or a JSON record by record** (after the one about spreadsheets).
 - **A file is refused when it is sent, not when it is chosen.** The message then goes back to the text field with the
   other files, and says which file it was. Of two that are refused, the second is told when the message is sent again.
 
@@ -1133,6 +1133,37 @@ only has to give its rows.
 - **OFX** is read tag by tag, so both its forms, and what is left of a damaged file, go the same way. Each row has the day, the amount,
   the type, `NAME` and `MEMO`, and the account. Its number is that of the transaction, because many of these files are a single line. `FITID` is not
   used: the check for repeated entries also finds what was told in the conversa. One with trades of investments is no table: it is read as the XML it is, or as text.
+
+### Spreadsheets
+
+`sheets.py` makes a `Table` of each visible sheet of an XLSX, an XLS or an ODS, and all of the section above holds for its rows. A
+`Place` then has the sheet beside the row ("aba Dezembro, linha 12"), and the model sees the name of the sheet over its rows.
+
+**What reads them.** An XLSX and an ODS are XML in a ZIP, and `sheets.py` reads that itself. An XLS is read by `xlrd` (BSD, Python
+only, no longer changing, as the format is not). `python-calamine`, one library for the three, was tried first, with files made by
+LibreOffice 26.8, openpyxl and xlwt:
+
+| | python-calamine 0.9.1 |
+|---|---|
+| Hidden sheets; days, hours and amounts; sheets with a password | Told, in the three formats |
+| A formula without a result, or with an error | An empty cell, like any other. nheww has to say that it was not read |
+| The format of a number: 12,5%, US$ | Not told: 0.125, 10.0 |
+| Merged cells | Told for XLSX and XLS, not for ODS |
+| Memory | Fills the whole area between the first cell and the last: one stray cell at the far end of an XLSX asked for 512 GB, and one in an XLS of 8 MB for more than the 640 MB there are |
+
+- **A cell is what it shows, and never less than its cents.** A number has the decimals of its format, at least two and at most
+  four; without a format, the ones it has. A day has its hour, also when the format leaves it out. An amount in
+  another currency says so. An error is given as it is shown ("#DIV/0!").
+- **A formula is never worked out.** Its last result is in the file. When a program saved it without one, the cell says "fórmula sem resultado" and the
+  reply names the rows. In an XLS only a zero marked to be calculated on opening tells this (as Apache POI writes it).
+- **What is merged** over several rows is repeated in each when it is a day or a word. An amount is not, or it would count once for every
+  row: the others say where it is ("na linha 5"). A heading over several columns is that of each.
+- **Rows and columns without anything in them** cost nothing, however many there are. An ODS writes equal rows once, with how many they are: they are
+  that many again.
+- **Hidden sheets are not read, and the reply names them.** Rows and columns that are hidden or filtered out in a visible sheet are read like the others.
+- **It is read whole when it arrives,** and again when its turn comes: so one that takes too much memory or time is refused before it is
+  kept. 200,000 rows take 0.5 s as XLSX and 5 s as ODS, 780,000 cells 1.7 s as XLS, with less than 100 MB.
+- `documents.hidden` and `documents.unsolved` keep what the reply says of it.
 
 ### XML and JSON
 
@@ -2195,7 +2226,7 @@ a border, and a dashed one when it is only expected.
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
 | `attachments` | For each file of a message, what it is (a document has a format), its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay), and when it was sent and when its 6 months ended; of an audio, its seconds and what became of it. Not the file. |
 | `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
-| `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was, and how many pictures in it. |
+| `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was, and how many pictures in it. Of a spreadsheet also its hidden sheets, and the rows with a formula without its result. |
 | `pages_read` | What the model read of the scanned pages of a PDF, until all the files of its message are read. |
 | `document_lines` | The lines of a document too long for one run: place, text, what became of each, and the entry it is. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
@@ -3164,6 +3195,10 @@ Verified here, with the automated tests and manual runs:
 - **XML and JSON:** an invented nota of 80 items and a JSON of 200 purchases, on one line and indented; five ways to write the letters, against what the XML declares; lists within
   lists, names that come twice, empty values; codes left out, and names, days and numbers that look like them kept; damaged ones, entities that grow or point outside, and files of
   25 MB with millions of values. With a scripted model: no real nota has been tried.
+- **Spreadsheets:** one table as LibreOffice saved it in the three formats, with the same rows from each; written by hand: 20 formats of
+  number and day, formulas without a result, merged cells and headings, a cell in the last row and column, repeated rows, hidden sheets, the limits
+  across sheets, a stop in the middle, passwords, damaged files and one that unpacks into 400 MB. Tried by hand: files with a password from
+  LibreOffice, and one of 4 MB with 500 million empty rows, stopped after 60 s. None from Excel, Google Sheets or a bank has been tried.
 - **Asking before recording:** a run that only asks ends at the question, with one call to the
   model, the question as the only message and nothing in the ledger; the turns a model would have
   taken after it (a record on a guess, a remark about the question) are never requested;
@@ -3407,6 +3442,8 @@ Not verified:
   give its dates, shops and amounts far apart, and then the model has to match them.
 - The hour of a CSV or an OFX that a bank fills with anything but midnight or noon, in a file of one or two rows, is taken for a real one.
 - A code of an XML or a JSON that looks like a word, or is shorter than 24 characters, is read with the rest: it costs a little and loses nothing.
+- In an XLS, a formula that was saved without its result and without the mark for it is read as zero or as empty. So is one whose result is a text
+  or an error, when LibreOffice saved the XLS: it writes a zero there itself.
 - One line of a long document makes one entry. A second purchase printed on the same line is refused.
 - While a long document is worked through, the same person's next messages wait.
 - A fixo is monthly. What is paid every week, every two months or once a year is not one.
