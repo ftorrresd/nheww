@@ -746,7 +746,7 @@ async def test_going_to_the_account_and_back_loses_nothing(casa, bruno, new_page
     await field(page).fill("rascunho")
     await go(page, "Sua conta")
     await write(bruno, "oi", "1")
-    await expect(page.get_by_role("listitem")).to_have_count(1)
+    await expect(page.get_by_role("list", name="Aparelhos conectados").get_by_role("listitem")).to_have_count(1)
     await go(page, "Conversa")
     await expect(bubbles(page)).to_have_text(["oi"])
     await expect(field(page)).to_have_value("rascunho")
