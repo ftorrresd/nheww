@@ -26,6 +26,7 @@ from tests.test_browser import (  # noqa: F401
     dev,
     enter,
     field,
+    go,
     new_page,
     playwright,
     said,
@@ -231,7 +232,7 @@ async def test_what_was_shared_goes_when_the_person_logs_out(casa, bruno, new_pa
     await installed(page)
     await share(page, file("um.pdf", PIX), text="segredo")
     await expect(tray(page)).to_have_count(1)
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await page.get_by_role("button", name="Sair neste aparelho").click()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     assert await on_the_device(page) == "[]"
@@ -308,7 +309,7 @@ async def test_the_browser_takes_the_manifest(casa, new_page):
     assert read["errors"] == [] and target["action"] == "/compartilhar"
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_what_sharing_shows_is_accessible(casa, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)

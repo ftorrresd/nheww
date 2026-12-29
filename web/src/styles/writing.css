@@ -1,0 +1,318 @@
+/* The text field and its buttons, at the foot of the conversa */
+.bottom {
+  position: relative;
+  flex: none;
+}
+.newest {
+  position: absolute;
+  right: var(--gutter);
+  bottom: calc(100% + 12px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 22px;
+  padding: 0 13px;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+/* What floats over the messages */
+:is(.newest, .calling, .talk .lock, .acts, .faces, .menu.who .choices) {
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  box-shadow: 0 6px 24px var(--shadow);
+}
+.writing {
+  gap: 8px;
+  padding: 0 var(--gutter) calc(16px + env(safe-area-inset-bottom));
+}
+@media (min-width: 851px) {
+  .writing {
+    padding-bottom: 24px;
+  }
+}
+[data-keyboard] .writing {
+  padding-bottom: 8px;
+}
+.from-outside,
+.hint {
+  font-size: 0.875rem;
+  color: var(--dim);
+}
+.lost {
+  padding: 8px var(--gutter);
+}
+.box {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 17px;
+  padding: 8px;
+  background: var(--paper);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--shadow) 30%, transparent);
+}
+.box:focus-within {
+  border-color: var(--dim);
+}
+.box textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: min(40vh, 170px);
+  border: 0;
+  padding: 9px 9px 8px;
+  background: none;
+  line-height: 1.5;
+  resize: none;
+  outline: none; /* the box has the edge */
+}
+.box textarea[hidden] {
+  display: none;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.attaching {
+  display: flex;
+}
+.attaching[hidden] {
+  display: none;
+}
+.attaching .icon {
+  border-radius: 50%;
+}
+.tools > :nth-child(2) {
+  margin-left: auto;
+}
+@media (min-width: 551px) {
+  .box {
+    padding: 12px;
+  }
+  .box textarea {
+    min-height: 56px;
+  }
+}
+/* Drawn a little smaller than what can be pressed */
+.round {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+.round.sends {
+  background: var(--ink) padding-box;
+  color: var(--bg);
+}
+@media (hover: hover) {
+  .round:not(.sends):hover {
+    background: var(--active) padding-box;
+  }
+  .round.sends:not([aria-disabled="true"]):hover {
+    background: var(--hot) padding-box;
+    color: var(--on-hot);
+  }
+}
+.round.out {
+  visibility: hidden; /* the other one is being held, and stays where the finger is */
+}
+.talk {
+  position: relative;
+  flex: none;
+}
+.talk .round {
+  touch-action: none; /* a finger that slides on it does not scroll */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.round.held {
+  translate: calc(var(--slid) * 1px);
+  scale: 1.35;
+  background: var(--ink) padding-box;
+  color: var(--bg);
+  transition: scale 0.15s ease;
+}
+.talk .lock {
+  position: absolute;
+  left: 0;
+  bottom: 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 44px;
+  height: 72px;
+  border-radius: 22px;
+}
+.recording {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  min-height: 44px;
+  padding: 0 9px;
+}
+.recording .clock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+.recording .dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.recording .dot.on {
+  background: var(--wrong);
+  animation: listening 1.2s ease-in-out infinite alternate;
+}
+@keyframes listening {
+  to {
+    opacity: 0.35;
+  }
+}
+.recording .slide {
+  font-size: 0.875rem;
+  color: var(--dim);
+}
+.replying {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  margin-bottom: 4px;
+  padding-left: 12px;
+}
+.replying p {
+  padding: 6px 0;
+}
+.replying button {
+  display: grid;
+  place-items: center;
+}
+.replying :is(strong, span) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 34vh;
+  overflow-y: auto;
+  padding: 2px 2px 6px;
+}
+.tray li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 76px;
+  overflow: hidden;
+  border: 1px solid var(--edge); /* a white receipt on white paper has none */
+  border-radius: 8px;
+  background: var(--bg);
+}
+.tray .image {
+  width: 76px;
+  height: 76px;
+}
+.tray .pdf {
+  flex: 1 1 100%;
+  gap: 10px;
+  padding-right: 48px;
+}
+.tray img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tray .paper {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.tray .what {
+  min-width: 0;
+  font-size: 0.875rem;
+}
+.tray .what > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tray .what span {
+  color: var(--dim);
+}
+.tray button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+}
+.tray svg {
+  box-sizing: content-box;
+  border-radius: 50%;
+  padding: 5px;
+  background: var(--paper);
+  stroke-width: 2.4;
+}
+/* Who can be called with "@" (calling.tsx), over the messages and what is on their edges */
+.calling {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 6px);
+  left: var(--gutter);
+  right: var(--gutter);
+  max-width: 340px;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 14px;
+}
+.calling li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: 7px;
+  padding: 0 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.calling .symbol {
+  width: 16px;
+  height: 16px;
+}
+.calling li[aria-selected="true"] {
+  background: var(--active);
+}
+/* The keyboard of a small phone, also of one that makes the page itself smaller, leaves so little that most of it should be the messages. */
+[data-low]:has(.box textarea:focus) :is(.header, .this-month, .install) {
+  display: none;
+}
+[data-low]:has(.box textarea:focus) .box {
+  padding: 2px 6px;
+}
+[data-low]:has(.box textarea:focus) .writing {
+  padding-bottom: 4px;
+}
+[data-low]:has(.box textarea:focus) .box textarea {
+  min-height: 40px;
+  padding-bottom: 6px;
+}

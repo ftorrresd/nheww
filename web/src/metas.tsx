@@ -25,8 +25,9 @@ import {
 import type { Behind, MetaBehind, Metas, MetaShown, Painel, SavingDetail, SavingShown } from "./api-types";
 import { dayAndHour, hourOf, really } from "./clock";
 import { useAttention } from "./edit";
-import { Arrow, by, Excluding, HistoryItem, State } from "./entry";
+import { Arrow, by, Excluding, HistoryItem } from "./entry";
 import { CHOOSE_FIRST, Chips, changedMeanwhile, Field } from "./field";
+import { Kind } from "./kind";
 import { inOnePiece } from "./links";
 import { Meta } from "./meta";
 import type { Panel } from "./painel";
@@ -167,7 +168,7 @@ export function MetaList({ panel, seen: { metas, today }, onEdit, onSaving }: Me
   );
 }
 
-/** Green, for it is money. All it says is in words beside it. */
+/** All it says is in words beside it. */
 const Progress = ({ one }: { one: MetaShown }) => (
   <span class="meter" aria-hidden="true">
     <span class="used" style={{ width: `${one.size / 10}%` }} />
@@ -318,7 +319,7 @@ export function SavingLine(props: SavingLineProps) {
           </p>
         )}
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <State is={excluded ? "Excluído" : "Registrado"} />
+          <Kind of="saving" hollow={excluded} is={excluded ? "Excluído" : "Registrado"} />
           <span class="what">
             <b>{alone ? (what === "in" ? "Guardado" : "Tirado") : name}</b>{" "}
             <Meta day={day} rest={[alone ? person : day ? lower(movedSaid(one)) : movedSaid(one), state]} />
@@ -587,7 +588,7 @@ function AmountField({ plan = false, children, ...given }: AmountFieldProps) {
       <Field
         {...given}
         input={input}
-        look={`amount-field${plan ? " is-plan" : ""}`}
+        look="amount-field"
         inputMode="decimal"
         placeholder="0,00"
         autocomplete="off"
@@ -1055,7 +1056,7 @@ function MoveForm({ meta, into, today, onDone, onAlready, onCancel }: MoveFormPr
       )}
       {alike.length > 0 && <AlikeOnes {...{ alike, busy }} onAnyway={anyway} onNone={onCancel} />}
       <div class="buttons">
-        <button type="submit" class="money" aria-disabled={busy}>
+        <button type="submit" class="main" aria-disabled={busy}>
           {busy ? "Salvando…" : verb}
         </button>
         <button type="button" onClick={onCancel}>
@@ -1184,7 +1185,7 @@ function CorrectForm({ base, first, metas, before, onLearn, onDone }: CorrectFor
         </p>
       )}
       <div class="buttons">
-        <button type="submit" class="money" aria-disabled={busy || over}>
+        <button type="submit" class="main" aria-disabled={busy || over}>
           {busy ? "Salvando…" : "Salvar"}
         </button>
         <button type="button" onClick={onDone}>

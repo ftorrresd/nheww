@@ -7,8 +7,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#2a323c",
-  "theme_color": "#2a323c",
+  "background_color": "#fcfbf7",
+  "theme_color": "#fcfbf7",
   "share_target": {
     "action": "/compartilhar",
     "method": "POST",

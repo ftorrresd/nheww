@@ -122,7 +122,7 @@ async def test_holding_does_not_get_in_the_way_of_scrolling_or_sliding(casa, bru
     await said(casa, 2, *many(1, 40))
     page = await new_page()
     await enter(page)
-    await scroll(page, "600")
+    await scroll(page, "800")
     finger, message = Finger(page), bubble(page, "mensagem 20")
     await finger.down(message)
     await finger.move(3, 60)
@@ -370,7 +370,7 @@ async def test_the_sending_of_one_that_waits_is_cancelled_also_when_it_had_arriv
 # --- how it looks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_menu_and_the_reactions_are_accessible(casa, llm, bruno, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -383,7 +383,7 @@ async def test_the_menu_and_the_reactions_are_accessible(casa, llm, bruno, new_p
 
     async def fits() -> None:
         await page.evaluate("document.activeElement.blur()")
-        await accessible(page, "Casa", screen, scheme)
+        await accessible(page, "Conversa", screen, scheme)
 
     llm.route('{"kind": "talk"}')
     first = (await write(bruno, "Alguém busca as crianças hoje? A escola fecha às 17h30 e eu só saio às 18h.", "a")).json()["id"]

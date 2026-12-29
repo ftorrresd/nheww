@@ -9,7 +9,7 @@ import { choices } from "./api";
 import type { Behind, Choices, Search } from "./api-types";
 import type { Editable } from "./entry";
 import { cameBack, type Panel, positive } from "./painel";
-import { Add, Dates, howMany, Lines, Problem, taken } from "./painel-page";
+import { Dates, howMany, Lines, Problem, taken } from "./painel-page";
 import { fullMonth, periodName } from "./periods";
 import { parts, swap } from "./place";
 
@@ -56,10 +56,9 @@ export function wantedAt(address: string, query: string): Partial<Search> {
 interface FullListProps {
   panel: Panel;
   onEdit: (what: Editable) => void;
-  onAdd: () => void;
 }
 
-export function FullList({ panel, onEdit, onAdd }: FullListProps) {
+export function FullList({ panel, onEdit }: FullListProps) {
   const { period, query } = parts(panel.place);
   const filters = filtersAt(period, query);
   const { list } = panel;
@@ -68,8 +67,6 @@ export function FullList({ panel, onEdit, onAdd }: FullListProps) {
   const some = Object.values(filters).some(Boolean);
   return (
     <>
-      <h1 tabIndex={-1}>Lançamentos</h1>
-      <Add panel={panel} onAdd={onAdd} />
       <Looking {...{ panel, filters }} />
       <Problem of={list} />
       {!seen && !list.problem && <p class="note">Carregando…</p>}
@@ -139,7 +136,7 @@ function Waiting({ places }: { places: number[] }) {
       {places.length === 1
         ? "1 lançamento ainda espera um detalhe. Ele não está nesta lista nem no total."
         : `${places.length} lançamentos ainda esperam um detalhe. Eles não estão nesta lista nem no total.`}{" "}
-      <a href={`#/mensagem/${places[0]}`}>Ver na conversa</a>
+      <a class="link" href={`#/mensagem/${places[0]}`}>Ver na conversa</a>
     </p>
   );
 }

@@ -37,7 +37,7 @@ const GONE = 409; // the program no longer has a file that was sent
 const TOO_LATE = 409; // someone else answered before
 const NOT_RECEIVED =
   "Não recebi o que você compartilhou. Compartilhe de novo. Pode ser foto, PDF ou texto.";
-const FILLING = 1000; // longer than the card takes to fill (style.css)
+const FILLING = 1000; // longer than the row takes to fill (styles/lancamento.css)
 
 /** The pause before trying again, longer every time. It can be cut short. */
 class Pause {

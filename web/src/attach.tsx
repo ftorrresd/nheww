@@ -16,11 +16,10 @@ const PICTURES = isApple ? "image/jpeg,image/png,image/webp" : "image/*";
 
 interface Props {
   chat: Chat;
-  camera: boolean; // there is room for its button
   onProblem: (why: string) => void;
 }
 
-export function Attach({ chat, camera, onProblem }: Props) {
+export function Attach({ chat, onProblem }: Props) {
   const files = useRef<HTMLInputElement>(null);
   const photo = useRef<HTMLInputElement>(null);
   const leftTheScreen = useRef(false);
@@ -94,34 +93,32 @@ export function Attach({ chat, camera, onProblem }: Props) {
       />
       <button
         type="button"
-        class="icon attach"
+        class="icon"
         aria-label="Anexar foto ou documento"
         onClick={() => choose(files.current!)}
       >
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21">
           <path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
         </svg>
       </button>
       {hasCameraApp && (
         <input {...field} ref={photo} data-for="camera" accept={PICTURES} capture="environment" />
       )}
-      {camera && (
-        <button
-          type="button"
-          class="icon attach"
-          aria-label="Fotografar um comprovante"
-          onClick={() => {
-            if (photo.current) return choose(photo.current);
-            onProblem("");
-            takePicture((picture) => void add(chat.kept.hold([picture])));
-          }}
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24">
-            <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
-            <circle cx="12" cy="13" r="3.6" />
-          </svg>
-        </button>
-      )}
+      <button
+        type="button"
+        class="icon"
+        aria-label="Fotografar um comprovante"
+        onClick={() => {
+          if (photo.current) return choose(photo.current);
+          onProblem("");
+          takePicture((picture) => void add(chat.kept.hold([picture])));
+        }}
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21">
+          <path d="M3 8h4l2-3h6l2 3h4v11H3z" />
+          <circle cx="12" cy="13" r="3.6" />
+        </svg>
+      </button>
     </>
   );
 }

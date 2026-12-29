@@ -22,6 +22,7 @@ from tests.test_browser import (  # noqa: F401
     chromium,
     dev,
     enter,
+    go,
     line,
     llm,
     new_page,
@@ -32,12 +33,13 @@ from tests.test_browser import (  # noqa: F401
     scroll,
     stored,
     told,
+    top,
 )
 from tests.test_browser_cotas import made, row, top
 from tests.test_browser_fixos import RENT, fixo
 from tests.test_browser_list import begun, fill, save
 from tests.test_installed import installed, opened_again
-from tests.test_painel_page import figure, opened
+from tests.test_painel_page import opened
 
 pytestmark = pytest.mark.browser
 
@@ -107,7 +109,7 @@ async def test_everything_else_with_a_day_or_an_hour_is_the_casas_too(casa, llm,
     await expect(item).to_contain_text("Dá para desfazer até 31 de dezembro de 2026.")
     assert (await bruno.get(f"/api/entries/{number}")).json()["restorable_until"] == "2026-12-31"
 
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await casa.logged_in("Ana")
     await page.reload()
     await expect(page.get_by_role("list", name="Aparelhos conectados")).to_contain_text(f"Último uso em 01/12/2026, {hour}")
@@ -175,7 +177,7 @@ async def test_another_clock_reaches_the_apps_that_are_open(casa, bruno, new_pag
     await enter(page)
     shown = page.locator(".message time")
     if place == "conta":
-        await page.get_by_role("link", name="Ana, sua conta").click()
+        await go(page, "Sua conta")
         shown = page.get_by_text("Último uso em")
     await expect(shown).to_contain_text("17:15")
     casa.timezone = "America/Manaus"
@@ -254,10 +256,10 @@ async def test_without_internet_its_days_go_on_from_what_the_program_told(casa, 
 @WRONG
 async def test_the_figures_of_the_painel_say_when_they_are_from_by_the_clock_of_the_casa(casa, new_page, wrong):
     page = await wrong_clock(casa, new_page, wrong)
-    await expect(page.locator(".month-line")).to_contain_text("Gastos em dezembro")
+    await expect(top(page)).to_contain_text("Gastos em dezembro")
     await page.context.set_offline(True)
     await expect(page.get_by_text("Sem conexão")).to_be_visible()
-    await page.locator(".month-line").click()
+    await top(page).click()
     await expect(page.get_by_text(re.compile("Valores de 01/12/2026, 17:1[4-9]"))).to_be_visible()
 
 
@@ -359,7 +361,7 @@ async def test_a_pending_line_says_its_day_until_and_after_it_is_recorded(casa, 
     await expect(meta(page, "Ronalda")).to_have_text("sábado, Diarista, Pix")
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_lines_with_their_day_are_accessible_and_fit(casa, llm, bruno, new_page, screen, scheme):
     casa.now = datetime.fromisoformat("2026-12-01T15:00:00Z")
@@ -421,7 +423,7 @@ async def test_the_form_begins_with_the_day_of_the_casa_and_the_list_has_its_day
         await form.get_by_label("Data").fill(day)
         await save(form).click()
         await expect(form).to_have_count(0)
-    await figure(page, "Buscar lançamentos").click()
+    await page.locator("header").get_by_role("link", name="Buscar lançamentos").click()
     await expect(page.locator(".painel .day")).to_have_text(["1º de dezembro", "30 de novembro"])
     await page.get_by_role("button", name="Filtros").click()
     await expect(page.get_by_label("Período").locator("option").nth(1)).to_have_text("Dezembro de 2026")

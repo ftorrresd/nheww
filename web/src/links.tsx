@@ -17,6 +17,14 @@ function ending(address: string): number {
   }
 }
 
+const SUM = /((?:[+\-−])?R\$\u00a0[+\-−]?\d[\d.]*(?:,\d+)?)/;
+
+/** What nheww writes, with the amounts in bold. */
+export const withSums = (parts: ComponentChildren[]): ComponentChildren[] =>
+  parts.map((part) =>
+    typeof part === "string" ? part.split(SUM).map((one, n) => (n % 2 ? <strong>{one}</strong> : one)) : part,
+  );
+
 /** Text as it was typed, with its addresses as links. They open outside the app. */
 export function withLinks(text: string): ComponentChildren[] {
   const parts: ComponentChildren[] = [];

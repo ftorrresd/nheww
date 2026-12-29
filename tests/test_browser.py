@@ -21,6 +21,7 @@ from tests.phones import PASSWORD, ServedCasa, write
 
 pytestmark = pytest.mark.browser
 
+GROUND = {"light": "rgb(252, 251, 247)", "dim": "rgb(197, 184, 167)", "dark": "rgb(32, 32, 31)"}
 AXE = Path(__file__).parents[1] / "web" / "node_modules" / "axe-core" / "axe.min.js"
 PHONE = {"viewport": {"width": 390, "height": 844}, "has_touch": True, "is_mobile": True}
 COMPUTER = {"viewport": {"width": 1280, "height": 800}}
@@ -63,8 +64,12 @@ async def new_page(chromium, casa):
     contexts, asked, broken = [], [], []
 
     async def open_page(**options) -> Page:
+        dim = options.get("color_scheme") == "dim"  # which no device is set to: it was chosen in the app
+        options |= {"color_scheme": "light"} if dim else {}
         context = await chromium.new_context(**{"base_url": casa.site, "locale": "pt-BR", "timezone_id": "America/Manaus"} | (options or PHONE))
         contexts.append(context)
+        if dim:
+            await context.add_init_script("origin !== 'null' && localStorage.setItem('nheww-theme', 'dim')")
         page = await context.new_page()
         page.set_default_timeout(5000)
         page.on("request", lambda request: asked.append(request.url))
@@ -94,7 +99,7 @@ async def test_a_person_is_still_logged_in_after_closing_the_browser_and_a_serve
     page = first.pages[0]
     await page.goto("/")
     await log_in(page)
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_visible()
     assert await page.evaluate("document.cookie") == ""  # out of reach of the page's scripts
     await first.close()
     await casa.restart()
@@ -102,7 +107,7 @@ async def test_a_person_is_still_logged_in_after_closing_the_browser_and_a_serve
     second = await browser()
     page = second.pages[0]
     await page.goto("/")
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_visible()
     await second.close()
 
 
@@ -121,26 +126,30 @@ async def test_with_the_keyboard_only(new_page):
     await page.keyboard.press("Enter")
 
     # Each page says where one is: its heading has the focus, and the tab its name.
-    await expect(page.get_by_role("heading", name="Casa")).to_be_focused()
-    await expect(page).to_have_title("Casa · nheww")
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_focused()
+    await expect(page).to_have_title("Conversa · nheww")
     await page.keyboard.press("Tab")
     await expect(page.get_by_role("link", name="Buscar na conversa")).to_be_focused()
-    await page.keyboard.press("Tab")
-    await expect(page.get_by_role("button", name=re.compile("^Mudar para o modo"))).to_be_focused()
-    await page.keyboard.press("Tab")
-    await expect(page.get_by_role("link", name="Ana, sua conta")).to_be_focused()
+    for name in ("Claro", "Meia-luz", "Escuro"):
+        await page.keyboard.press("Tab")
+        await expect(page.get_by_role("button", name=name)).to_be_focused()
+    # The rail comes before the page: the places are one Tab from each other.
+    await page.get_by_role("button", name="Adicionar lançamento").focus()
+    for name in ("Conversa", "Painel", "Lançamentos", "Sua conta"):
+        await page.keyboard.press("Tab")
+        await expect(page.locator(".rail").get_by_role("link", name=re.compile(f"^{name}"))).to_be_focused()
     await page.keyboard.press("Enter")
     await expect(page.get_by_role("heading", name="Sua conta")).to_be_focused()
     await page.go_back()
-    await expect(page.get_by_role("heading", name="Casa")).to_be_focused()
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_focused()
 
 
 async def test_disconnecting_another_device_and_then_this_one(casa, new_page):
     lost, page = await new_page(), await new_page()
     await log_in(lost)
-    await expect(lost.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(lost.get_by_role("heading", name="Conversa")).to_be_visible()
     await log_in(page)
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     devices = page.get_by_role("list", name="Aparelhos conectados").get_by_role("listitem")
     await expect(devices).to_have_count(2)
     await expect(devices.first).to_contain_text("Este aparelho")
@@ -152,7 +161,7 @@ async def test_disconnecting_another_device_and_then_this_one(casa, new_page):
     await expect(page.get_by_role("heading", name="Aparelhos conectados")).to_be_focused()
 
     # The lost one is sent to the login page by the first thing it asks.
-    await lost.get_by_role("link", name="Ana, sua conta").click()
+    await go(lost, "Sua conta")
     await expect(lost.get_by_role("button", name="Entrar")).to_be_visible()
 
     await devices.first.get_by_role("button", name="Sair").click()
@@ -164,7 +173,7 @@ async def test_disconnecting_another_device_and_then_this_one(casa, new_page):
 async def test_changing_the_password(new_page):
     page = await new_page()
     await log_in(page)
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await page.get_by_label("Senha atual").fill("não é esta")
     await page.get_by_label("Senha nova").fill("margarida branca")
     await page.get_by_role("button", name="Trocar a senha").click()
@@ -177,7 +186,7 @@ async def test_changing_the_password(new_page):
 
     other = await new_page()
     await log_in(other, "margarida branca")
-    await expect(other.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(other.get_by_role("heading", name="Conversa")).to_be_visible()
 
 
 async def test_without_a_connection_it_says_so_and_tries_again(casa, new_page):
@@ -195,7 +204,7 @@ async def test_who_is_logged_in_is_asked_once_and_before_the_app_has_arrived(cas
     """On a slow phone the app takes longest to arrive, and nothing can be shown before this is known."""
     page = await new_page(**PHONE, service_workers="block")
     await log_in(page)
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_visible()
     asked = []
     page.on("request", lambda request: asked.append(request.url) if request.url.endswith("/api/me") else None)
 
@@ -209,7 +218,7 @@ async def test_who_is_logged_in_is_asked_once_and_before_the_app_has_arrived(cas
 
     await page.context.route("**/assets/app-*.js", app_arrives)
     await page.reload()
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_visible()
     assert asked == [f"{casa.site}/api/me", "app"]
 
 
@@ -219,9 +228,8 @@ async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
     await page.evaluate(AXE.read_text(encoding="utf-8"))
     found = await page.evaluate("axe.run()")
     assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == [], name
-    ground = await page.evaluate("getComputedStyle(document.body).backgroundColor")
-    assert ground == {"light": "rgb(255, 255, 255)", "dark": "rgb(20, 25, 31)"}[scheme]
-    assert await page.evaluate("document.fonts.check('17px Figtree')")
+    assert await page.evaluate("getComputedStyle(document.body).backgroundColor") == GROUND[scheme]
+    assert await page.evaluate("document.fonts.check('16px \"Public Sans\"')")
     # Touch targets, and nothing wider than the screen, even a narrow one.
     small = """[...document.querySelectorAll('a, button, input:not([hidden])')]
         .map(e => e.type === 'checkbox' ? e.closest('label') : e)
@@ -232,7 +240,7 @@ async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
     await page.set_viewport_size(screen["viewport"])
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_every_page_is_accessible_in_light_and_dark(new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -245,14 +253,14 @@ async def test_every_page_is_accessible_in_light_and_dark(new_page, screen, sche
     await expect(page.get_by_role("alert")).to_be_visible()
     await check("Entrar no nheww")
     await log_in(page)
-    await check("Casa")
-    await page.get_by_role("link", name="Ana, sua conta").click()
-    await expect(page.get_by_role("listitem")).to_have_count(1)
+    await check("Conversa")
+    await go(page, "Sua conta")
+    await expect(page.locator(".account").get_by_role("listitem")).to_have_count(1)
     await check("Sua conta")
 
 
 @pytest.mark.parametrize("dev", [DevMode(logins=["Ana", "Bruno"], password=PASSWORD, assistant=False)], ids=["without-the-key"])
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_dev_mode_shows_on_every_page_and_says_who_can_log_in(casa, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -268,10 +276,10 @@ async def test_dev_mode_shows_on_every_page_and_says_who_can_log_in(casa, new_pa
     await check("Entrar no nheww")
     await expect(page.get_by_text(f"Entre como Ana ou Bruno, com a senha {PASSWORD}.")).to_be_visible()
     await log_in(page)
-    await check("Casa")
+    await check("Conversa")
     await casa.restart()
     await page.reload()
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await check("Sua conta")
 
 
@@ -290,6 +298,18 @@ async def bruno(casa):
     """Bruno's phone, without a screen."""
     await casa.identity.set_login("Bruno", PASSWORD)
     return await casa.logged_in("Bruno")
+
+
+def top(page: Page) -> Locator:
+    """The way to the Painel: the line of the month on a phone, and its place in the rail on a computer."""
+    return page.locator(".this-month a, .rail a[href='#/painel']")
+
+
+async def go(page: Page, place: str) -> None:
+    """To a place, as a person does it: from the rail or, on a phone, from the menu."""
+    if await page.evaluate("innerWidth") < 851:
+        await page.get_by_role("button", name="Menu", exact=True).click()
+    await page.locator(".rail").get_by_role("link", name=re.compile(f"^{place}")).click()
 
 
 async def enter(page: Page, *, connected: bool = True) -> None:
@@ -349,7 +369,7 @@ async def scroll(page: Page, top: str) -> None:
 async def test_two_people_write_to_each_other(casa, bruno, new_page):
     page = await new_page()
     await enter(page)
-    await expect(page.get_by_text("Nenhuma mensagem ainda.")).to_be_visible()
+    await expect(page.get_by_text("Conte o que entrou e o que saiu")).to_be_visible()
     await expect(page.get_by_text("Ana e Bruno")).to_be_visible()
     await field(page).fill("mercado 120\n  farmácia 30\n<b>oi</b> 👩🏽‍👩🏽‍👧🏽 🇧🇷")
     await page.get_by_role("button", name="Enviar").click()
@@ -360,8 +380,9 @@ async def test_two_people_write_to_each_other(casa, bruno, new_page):
     await expect(bubbles(page)).to_have_count(3)
     # As typed: every line, and nothing taken for markup.
     assert await bubbles(page).first.inner_text() == "mercado 120\n  farmácia 30\n<b>oi</b> 👩🏽‍👩🏽‍👧🏽 🇧🇷"
-    # A name where the person changes, and not on the next line.
-    assert await page.locator(".message .who").all_inner_texts() == ["Ana", "Bruno"]
+    # Each has its name for who hears them. It is seen where the person changes, and never over one's own.
+    assert await page.locator(".message .who").all_inner_texts() == ["Ana", "Bruno", "Bruno"]
+    assert await page.locator(".message .who:not(.hidden)").all_inner_texts() == ["Bruno"]
     mine, other = await page.locator(".bubble").nth(0).bounding_box(), await page.locator(".bubble").nth(1).bounding_box()
     assert mine["x"] + mine["width"] > 370 and other["x"] < 20
     await expect(page.get_by_role("log")).to_have_text("Bruno: e a luz?")
@@ -400,7 +421,7 @@ async def test_a_connection_that_went_silent_is_given_up_and_made_again(casa, br
 
     await page.route("**/api/conversa/live*", swallowed)
     await enter(page, connected=False)
-    await expect(page.get_by_text("Nenhuma mensagem ainda.")).to_be_visible()
+    await expect(page.get_by_text("Conte o que entrou e o que saiu")).to_be_visible()
     await said(casa, 2, "oi")
     await page.clock.run_for(30_000)
     assert len(asked) == 1 and await bubbles(page).count() == 0
@@ -443,7 +464,7 @@ async def test_a_message_whose_answer_was_lost_is_sent_again_and_appears_once(ca
     page = await new_page()
     await page.route("**/api/conversa/live*", lambda route: route.abort())  # nothing else tells
     await enter(page, connected=False)
-    await expect(page.get_by_text("Nenhuma mensagem ainda.")).to_be_visible()
+    await expect(page.get_by_text("Conte o que entrou e o que saiu")).to_be_visible()
     sent = []
 
     async def lose_the_answer(route) -> None:
@@ -718,10 +739,10 @@ async def test_going_to_the_account_and_back_loses_nothing(casa, bruno, new_page
     page = await new_page()
     await enter(page)
     await field(page).fill("rascunho")
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await write(bruno, "oi", "1")
     await expect(page.get_by_role("listitem")).to_have_count(1)
-    await page.get_by_role("link", name="Conversa").click()
+    await go(page, "Conversa")
     await expect(bubbles(page)).to_have_text(["oi"])
     await expect(field(page)).to_have_value("rascunho")
 
@@ -1082,7 +1103,7 @@ async def test_the_keyboard_covers_neither_the_text_bar_nor_the_last_message(cas
         visualViewport.dispatchEvent(new Event('resize'));
     }""")
     await _above_the_keyboard(page, 540)
-    top = await page.locator(".conversa").evaluate("e => e.getBoundingClientRect().top")
+    top = await page.locator(".casa").evaluate("e => e.getBoundingClientRect().top")
     assert top == 60
     # A text of many lines makes the bar higher, and the last message moves with it.
     await field(page).fill("\n".join("linha" for _ in range(12)))
@@ -1091,7 +1112,7 @@ async def test_the_keyboard_covers_neither_the_text_bar_nor_the_last_message(cas
         delete visualViewport.height; delete visualViewport.offsetTop;
         visualViewport.dispatchEvent(new Event('resize'));
     }""")
-    await expect(page.locator(".conversa")).to_have_css("height", "844px")
+    await expect(page.locator(".casa")).to_have_css("height", "844px")
 
 
 # --- lançamentos, and nheww at work ---------------------------------------------------------------
@@ -1172,7 +1193,7 @@ async def test_nheww_at_work_is_seen_at_the_top_and_ends_with_it(casa, new_page)
     await expect(status).to_have_text("Ana", timeout=10_000)
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_lancamentos_are_accessible(casa, bruno, new_page, screen, scheme):
     await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro, pix")
@@ -1443,7 +1464,7 @@ async def test_without_a_connection_it_says_so_and_keeps_what_was_typed(casa, ne
 SHOTS = os.environ.get("NHEWW_SHOTS")  # a folder, to look at what these tests see
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, screen, scheme):
     await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro, pix")
@@ -1527,7 +1548,7 @@ async def test_a_pending_lancamento_is_answered_with_a_tap_and_its_card_fills(ca
     await expect(waits.get_by_role("group", name="Respostas").get_by_role("button")).to_have_text(["Diarista", "Jardim", "Outra resposta"])
     await expect(page.get_by_role("log")).to_have_text("Ronalda, R$ 150,00, ainda não registrado. Foi referente a quê?")
     paper = "getComputedStyle(document.querySelector('.entry .line')).backgroundColor"
-    assert await page.evaluate(paper) == "rgb(227, 247, 237)"
+    assert await page.evaluate(paper) == GROUND["light"]  # it has no fill yet
     place = await waits.get_attribute("data-place")
 
     # While nheww is at work on the answer, the line says who gave it.
@@ -1550,7 +1571,7 @@ async def test_a_pending_lancamento_is_answered_with_a_tap_and_its_card_fills(ca
     await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Ronalda, R$ 150,00, Diarista")
     await expect(page.locator(".filled")).to_have_count(0)
     assert await page.evaluate("window.filled.filter((name) => name === 'fill').length") == 1
-    assert await page.evaluate(paper) == "rgb(165, 236, 202)"
+    assert await page.evaluate(paper) == "rgb(251, 236, 197)"
     # It fills once: not when the conversa is opened again.
     await page.reload()
     await expect(line(page, "Ronalda").get_by_role("img", name="Registrado")).to_be_visible()
@@ -1687,7 +1708,7 @@ async def test_any_question_is_answered_with_a_tap(casa, llm, bruno, new_page):
     await expect(line(page, "Ronalda").first).to_contain_text("Diarista, Pix")
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_pending_lancamentos_are_accessible(casa, llm, bruno, new_page, screen, scheme):
     salary = {"kind": "income", "amount": 5200, "category": "Salário"}
@@ -1726,7 +1747,7 @@ async def test_pending_lancamentos_are_accessible(casa, llm, bruno, new_page, sc
 # --- how it looks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_conversa_is_accessible(casa, bruno, new_page, screen, scheme):
     casa.now = datetime.fromisoformat("2026-11-30T15:00:00Z")

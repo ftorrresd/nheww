@@ -154,7 +154,7 @@ async def test_one_parcela_or_the_purchase_is_excluded_and_brought_back(casa, ne
     assert (await casa.store.get_transaction(number, whole=True))["amount"] == "3000.00"
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_parcelas_are_accessible(casa, new_page, screen, scheme):
     await fridge(casa)

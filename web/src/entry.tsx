@@ -36,9 +36,6 @@ export function roles(kind: Entry["kind"] | null) {
     : { person: "Quem pagou", counterparty: "Quem recebeu" };
 }
 
-/** What the ground of the card says, filled or pale, for who does not see it. */
-export const State = ({ is }: { is: string }) => <span class="hidden" role="img" aria-label={is} />;
-
 /** At the end of the button that is the line of a lançamento: it opens what is under the line. */
 export function Arrow() {
   return (

@@ -175,7 +175,7 @@ async def test_a_pending_one_opens_by_its_arrow_too(casa, llm, bruno, new_page):
     await expect(item.get_by_role("button", name="Opções")).to_have_count(0)
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, NARROW, COMPUTER, {"viewport": {"width": 400, "height": 700}}], ids=["phone", "narrow", "computer", "narrow-window"])
 async def test_the_amounts_form_a_column_whatever_shows_beside_them(casa, llm, bruno, new_page, screen, scheme):
     await recorded(casa)
@@ -227,7 +227,7 @@ async def test_the_amounts_form_a_column_whatever_shows_beside_them(casa, llm, b
         await page.keyboard.press("Enter")
         row = await drawn(page)
         assert row["x"] >= 0 and row["x"] + row["width"] <= screen["viewport"]["width"] and row["y"] >= 0
-        await accessible(page, "Casa", screen, scheme)
+        await accessible(page, "Conversa", screen, scheme)
 
 
 async def test_the_lines_of_the_painel_open_the_same_way(casa, bruno, new_page):

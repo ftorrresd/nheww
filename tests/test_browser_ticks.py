@@ -23,6 +23,7 @@ from tests.test_browser import (  # noqa: F401
     edit,
     enter,
     field,
+    go,
     many,
     new_page,
     playwright,
@@ -131,7 +132,7 @@ async def test_a_message_is_read_when_it_was_on_the_screen_and_not_before(casa, 
     await said(casa, 1, "um")
     await until_far(casa, his, 1, 1, person=2)
     # Somewhere else in the app, under the Painel, with the app in the background, further up in the conversa.
-    await his.get_by_role("link", name="Bruno, sua conta").click()
+    await go(his, "Sua conta")
     await expect(his.get_by_role("heading", name="Sua conta")).to_be_visible()
     await said(casa, 1, "dois")
     await until_far(casa, his, 2, 1, person=2)
@@ -266,7 +267,7 @@ async def test_who_is_writing_is_seen_at_the_top_until_they_stop(casa, new_page)
 # --- how it looks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_ticks_are_accessible(casa, bruno, new_page, screen, scheme):
     await said(casa, 1, "você busca na escola hoje?")

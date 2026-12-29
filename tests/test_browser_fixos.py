@@ -26,8 +26,9 @@ from tests.test_browser import (  # noqa: F401
     enter,
     new_page,
     playwright,
+    top,
 )
-from tests.test_painel_page import figure, heading, top
+from tests.test_painel_page import figure, heading
 
 pytestmark = pytest.mark.browser
 
@@ -79,6 +80,7 @@ async def test_one_tap_confirms_and_the_line_is_the_lancamento_on_every_device(d
     await page.keyboard.press("Enter")
     await expect(item(page, "Energia do Vale")).to_contain_text("198,75")
     # The other one, in the Painel, sees both there and in the figures.
+    await top(other).click()
     await expect(figure(other, "Saiu")).to_contain_text("2.598,75")
 
 
@@ -165,7 +167,7 @@ async def test_the_buttons_nheww_places(due, new_page):
     await expect(page.get_by_role("alertdialog")).to_have_count(0)
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_three_that_are_only_expected_are_told_apart_and_all_is_accessible(due, new_page, screen, scheme):
     """A previsto, a pending lançamento and a parcela to come."""
@@ -197,9 +199,8 @@ async def test_the_three_that_are_only_expected_are_told_apart_and_all_is_access
     await button(item(page, "Luz"), "Já paguei").click()
     await button(item(page, "Salário"), "Não teve este mês").click()
     await expect(item(page, "Salário")).to_contain_text("Não teve em dezembro")
-    await seen("conversa", "Casa")
-    if screen is PHONE:
-        await top(page).click()
+    await seen("conversa", "Conversa")
+    await top(page).click()
     expected = page.get_by_role("list", name="Fixos")
     await expect(expected.get_by_role("button", name="Salário")).to_contain_text("Não teve em dezembro")
     await expected.get_by_role("button", name="Aluguel").click()

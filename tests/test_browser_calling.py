@@ -224,7 +224,7 @@ async def test_a_screen_reader_hears_of_the_list(casa_of_five, new_page):
     assert await field(page).get_attribute("aria-activedescendant") is None
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_list_is_whole_and_accessible(casa_of_five, new_page, screen, scheme):
     await said(casa_of_five, 2, *many(1, 30))
@@ -243,7 +243,7 @@ async def test_the_list_is_whole_and_accessible(casa_of_five, new_page, screen, 
 
     await whole()
     await shot("list")
-    await accessible(page, "Casa", screen, scheme)
+    await accessible(page, "Conversa", screen, scheme)
     # With a reply and a file waiting, and the keyboard of a phone.
     await page.locator(".message").last.locator(".reply").evaluate("e => e.click()")
     async with page.expect_file_chooser() as chooser:

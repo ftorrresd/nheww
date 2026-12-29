@@ -383,7 +383,7 @@ function CotaForm({ list, base, begun, onLearn, onDone, onCancel, children }: Fo
           {changedMeanwhile(base.changed_by, "esta cota")}
         </p>
       )}
-      <div class="field amount-field is-plan" style={{ "--letters": lettersOf(value.limit) }}>
+      <div class="field amount-field" style={{ "--letters": lettersOf(value.limit) }}>
         <label for={id}>Limite por mês em reais</label>
         <input
           id={id}

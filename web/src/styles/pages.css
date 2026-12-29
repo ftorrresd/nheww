@@ -1,0 +1,136 @@
+/* --- One's account, and logging in --------------------------------------------------------------------- */
+.account section {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 36px;
+  border-top: 1px solid var(--ink);
+  padding-top: 14px;
+}
+.account section > :is(ul, form, .leaving) {
+  width: 100%;
+}
+.account form {
+  max-width: 420px;
+}
+.account li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  min-height: 60px;
+  border-top: 1px solid var(--edge);
+}
+.account li:first-child {
+  border-top: 0;
+}
+.account li strong {
+  display: block;
+  font-weight: 550;
+}
+.account li .danger {
+  flex: none;
+}
+.account form .main {
+  justify-self: start;
+}
+.account .steps li {
+  display: list-item;
+  border: 0;
+}
+.account .steps strong {
+  display: inline;
+  font-weight: 700;
+}
+
+/* A page before there is a casa to show */
+.alone {
+  padding: 24px;
+}
+.login {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  overflow: hidden;
+  padding: calc(32px + env(safe-area-inset-top)) 24px 0;
+}
+.dev-mode .login {
+  min-height: 100%;
+}
+.login > * {
+  width: 100%;
+  max-width: 340px;
+  margin-right: auto;
+  margin-left: auto;
+}
+.login .logo {
+  display: block;
+  margin-top: min(7vh, 60px);
+}
+.login .logo path,
+.login .logo circle {
+  transform-box: view-box;
+}
+.login h1 {
+  margin-top: 40px;
+  margin-bottom: 24px;
+}
+.login .shared {
+  margin-top: -12px;
+  margin-bottom: 20px;
+}
+.login .art {
+  margin-top: auto;
+  padding-top: 48px;
+}
+
+/* --- The forms -------------------------------------------------------------------------------------
+   The whole screen of a phone, and a box on a computer */
+.edit {
+  width: min(480px, 100%);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 auto;
+  border: 0;
+  padding: calc(20px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+  background: var(--bg);
+  color: var(--ink);
+}
+.edit::backdrop {
+  background: var(--veil);
+}
+.edit > h2 {
+  margin-bottom: 20px;
+  font-size: min(1.75rem, 11vw);
+  font-weight: 630;
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+}
+.edit > :is(p, .buttons) {
+  margin-bottom: 14px;
+}
+@media (min-width: 600px) {
+  .edit {
+    height: fit-content;
+    max-height: calc(100dvh - 48px);
+    margin: auto;
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    padding: 28px;
+    box-shadow: 0 8px 36px var(--shadow);
+  }
+}
+.when-it-was {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: 20px 10px;
+}
+.varies {
+  margin-top: -14px;
+}
+.leave {
+  display: grid;
+  gap: 16px;
+}

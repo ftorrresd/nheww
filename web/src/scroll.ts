@@ -9,7 +9,7 @@ const ABOVE_THE_GOAL = 160; // pixels, so that what came before it is seen as we
 /** Where what a row says begins. The name above it goes away when the message before it, by the same
  * person, arrives, and what is being read has to stay. */
 function topOf(row: HTMLElement): number {
-  const said = row.querySelector(".bubble > :not(.who)");
+  const said = row.querySelector(".bubble");
   if (!said) return row.offsetTop;
   return row.offsetTop + said.getBoundingClientRect().top - row.getBoundingClientRect().top;
 }

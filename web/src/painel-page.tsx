@@ -14,26 +14,21 @@ import { CATEGORIES, cameBack, FIXOS, type Panel, positive } from "./painel";
 import { useFigures } from "./painel-line";
 import { dayName, fullMonth, periodName, shortMonth } from "./periods";
 import { backTo, parts, swap } from "./place";
-import { ALL, FullList, placeOf } from "./search";
+import { ALL, FullList } from "./search";
 
 interface PainelPageProps {
   panel: Panel;
-  wide: boolean;
-  quiet?: boolean; // it opens again where it was, and leaves the focus where that is
-  onClose?: () => void; // on a wide screen
   onEdit: (what: Editable) => void; // of a lançamento
   onCota: (which: number | "new") => void;
   onCartao: (which: number | "new") => void;
   onMeta: (which: number | "new") => void;
   onSaving: (what: Moving) => void; // money of a meta
-  onAdd: () => void; // one more
 }
 
 /** The Painel, the lançamentos behind one of its figures, or the list of categorias
- * or of fixos: the page of one address. On a computer
- * (`wide`) it is beside the conversa, which keeps the focus and the title of the page. */
+ * or of fixos: the page of one address. */
 export function PainelPage(props: PainelPageProps) {
-  const { panel, wide, quiet = false, onClose, onEdit, onSaving, onAdd } = props;
+  const { panel, onEdit, onSaving } = props;
   useFigures(panel);
   const { of: here } = panel;
   const page = useRef<HTMLDivElement>(null);
@@ -53,50 +48,39 @@ export function PainelPage(props: PainelPageProps) {
     if (there) page.current!.scrollTop = panel.scrolls.get(here) ?? 0;
   }, [there]);
   useEffect(() => {
-    if (!wide) document.title = "Painel · nheww";
     const of = !listing && panel.opened;
     if (of) panel.opened = null;
-    if (quiet) return;
     const figure = of && page.current!.querySelector<HTMLElement>(`[data-of="${of}"]`);
-    if (figure) figure.focus({ preventScroll: true });
-    else if (!wide || listing) page.current!.querySelector("h1")?.focus({ preventScroll: true });
+    (figure || heading())?.focus({ preventScroll: true });
   }, []);
 
   // What had the focus may go with a change, such as a lançamento that is now of another category.
   const inside = page.current?.contains(document.activeElement);
   useLayoutEffect(() => {
     if (inside && !page.current!.contains(document.activeElement)) {
-      page.current!.querySelector("h1")?.focus({ preventScroll: true });
+      heading()?.focus({ preventScroll: true });
     }
   });
 
   const all = parts(here).of === ALL;
-  const back = all || inFatura(here) || inMeta(here) ? "#/painel" : listing ? `#/painel/${parts(here).period}` : "#";
+  const back = inFatura(here) || inMeta(here) ? "#/painel" : `#/painel/${parts(here).period}`;
   return (
     <div
-      class="painel"
+      class="page painel"
       ref={page}
-      role={wide ? "region" : "main"} // the same element, so that turning a tablet loses nothing
-      aria-label={wide ? "Painel" : undefined}
+      role="main"
       tabIndex={-1}
       onScroll={() => {
         // One can still come when the page is gone: it says nothing of where the person was.
         if (page.current) panel.scrolls.set(here, page.current.scrollTop);
       }}
     >
-      {onClose && (
-        <button type="button" class="close icon" aria-label="Fechar o Painel" title="Fechar o Painel" onClick={onClose}>
-          <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
-            <path d="M4 4l12 12M16 4L4 16" />
-          </svg>
-        </button>
-      )}
-      {(listing || !wide) && (
+      {listing && !all && (
         <a class="back" href={back} onClick={(event) => backTo(event, back)}>
           <svg aria-hidden="true" viewBox="0 0 18 18" width="18" height="18">
             <path d="M11.5 3.5L6 9l5.5 5.5" />
           </svg>
-          {listing ? "Painel" : "Conversa"}
+          Painel
         </a>
       )}
       {managed ? (
@@ -105,7 +89,7 @@ export function PainelPage(props: PainelPageProps) {
           <Problem of={managed} />
         </>
       ) : all ? (
-        <FullList {...{ panel, onEdit, onAdd }} />
+        <FullList {...{ panel, onEdit }} />
       ) : inFatura(here) ? (
         <FaturaPage panel={panel} onEdit={onEdit} />
       ) : inMeta(here) ? (
@@ -136,15 +120,20 @@ export function Problem({ of }: { of: Panel["figures" | "list" | "categories" | 
   );
 }
 
+/** Of the page or, in the full list, of the header. */
+const heading = () => document.querySelector<HTMLElement>("h1");
+
 // --- the figures -----------------------------------------------------------------------------------
 
-function Figures({ panel, onCota, onCartao, onMeta, onSaving, onAdd }: PainelPageProps) {
+function Figures({ panel, onCota, onCartao, onMeta, onSaving }: PainelPageProps) {
   const { figures, chat } = panel;
   const { seen } = figures;
   if (!seen) {
     return (
       <>
-        <h1 tabIndex={-1}>Painel</h1>
+        <h1 class="hidden" tabIndex={-1}>
+          Painel
+        </h1>
         {figures.problem ? <Problem of={figures} /> : <p class="note">Carregando…</p>}
       </>
     );
@@ -175,12 +164,6 @@ function Figures({ panel, onCota, onCartao, onMeta, onSaving, onAdd }: PainelPag
           <Empty period={period} />
         )}
         <UntilTheEnd seen={seen} />
-        <div class="ledger">
-          <Add panel={panel} onAdd={onAdd} />
-          <a class="quiet" href={placeOf({})} data-of={ALL} aria-label="Buscar lançamentos">
-            Buscar
-          </a>
-        </div>
         <CotaList panel={panel} seen={seen} onEdit={onCota} />
         <section>
           <div class="head">
@@ -210,24 +193,6 @@ function Figures({ panel, onCota, onCartao, onMeta, onSaving, onAdd }: PainelPag
 
 /** Is there anything recorded or expected in it? */
 const holds = ({ entries, income, spending }: Painel) => entries > 0 || income !== "0,00" || spending !== "0,00";
-
-/** The button that adds a lançamento, and what became of it. */
-export function Add({ panel, onAdd }: { panel: Panel; onAdd: () => void }) {
-  const add = () => {
-    panel.tell("");
-    onAdd();
-  };
-  return (
-    <>
-      <p class="done" role="status">
-        {panel.told}
-      </p>
-      <button type="button" class="main" onClick={add}>
-        Adicionar lançamento
-      </button>
-    </>
-  );
-}
 
 const goTo = (period: string) => swap(`#/painel/${period}`);
 const listOf = (period: PeriodShown, of: string) => `#/painel/${period.text}/${of}`;
@@ -457,7 +422,7 @@ function Summary({ seen: { period, today, income, spending, left, saved, coming 
   ];
   const untilToday = period.state === "running" && period.first !== period.last;
   return (
-    <ul class="card summary">
+    <ul class="summary">
       {rows.map(({ of, name, amount }) => (
         <li key={of} class={of}>
           <a href={listOf(period, of)} data-of={of}>

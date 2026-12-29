@@ -25,7 +25,7 @@ export const changedMeanwhile = (who: string | null | undefined, what: string) =
 /** Asked to save it before choosing between both. */
 export const CHOOSE_FIRST = "Escolha primeiro entre o seu e o que a outra pessoa mudou.";
 
-/** How long an amount is, for its field to have it whole (style.css): with room for a few more. */
+/** How long an amount is, for its field to have it whole (styles/base.css): with room for a few more. */
 export const lettersOf = (amount: string) => Math.max(amount.length + 1, 7);
 
 /** A labelled text field, with what is wrong with it said under it. */

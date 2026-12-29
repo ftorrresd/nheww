@@ -163,12 +163,11 @@ export function CartaoList({ panel, seen, onEdit }: CartaoListProps) {
   );
 }
 
-/** Pale while there is something to pay, as all that is not settled yet, and filled once it is paid. */
 function FaturaLink({ cartao, one, today }: { cartao: number; one: FaturaShown; today: string }) {
   const { month, total, entries } = one;
   return (
     <a
-      class={`fatura is-entry${isPaid(one) ? "" : " is-pale"}`}
+      class="fatura"
       href={faturaPlace(cartao, month)}
       data-of={nameOf(cartao, month)}
     >

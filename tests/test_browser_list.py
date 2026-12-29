@@ -45,7 +45,7 @@ def sums(page: Page) -> Locator:
 
 async def to_the_list(page: Page) -> None:
     await opened(page)
-    await figure(page, "Buscar lançamentos").click()
+    await page.locator("header").get_by_role("link", name="Buscar lançamentos").click()
     await expect(heading(page, "Lançamentos")).to_be_focused()
 
 
@@ -105,7 +105,7 @@ async def test_a_purchase_found_shows_its_months_and_what_is_to_come_after_them(
     casa.now = today
     page = await new_page(**PHONE)
     await opened(page)
-    await figure(page, "Buscar lançamentos").click()
+    await page.locator("header").get_by_role("link", name="Buscar lançamentos").click()
     await search(page).fill("geladeira")
     await expect(sums(page)).to_have_text(["SaiuR$ 300,00", "A vencerR$ 700,00"])
     days = await page.locator(".entries .day").all_text_contents()
@@ -274,7 +274,7 @@ async def test_an_estorno_is_told_in_words(casa, new_page):
     await form.get_by_label("Descrição").fill("Casaco")
     await save(form).click()
     await expect(page.get_by_text("Registrado: Loja Azul, R$ 120,00 de estorno.")).to_be_visible()
-    await figure(page, "Buscar lançamentos").click()
+    await page.locator("header").get_by_role("link", name="Buscar lançamentos").click()
     await expect(sums(page)).to_have_text(["VoltouR$ 120,00"])
     await expect(page.get_by_text("1 lançamento. Os estornos (+) passaram do que foi gasto")).to_be_visible()
 
@@ -412,7 +412,7 @@ async def shot(page: Page, name: str, screen: dict, scheme: str) -> None:
         await page.screenshot(path=f"{SHOTS}/{name}-{'phone' if screen is PHONE else 'computer'}-{scheme}.png")
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_list_and_the_form_are_accessible(december, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -427,9 +427,9 @@ async def test_the_list_and_the_form_are_accessible(december, new_page, screen, 
     await december.tick()
     await enter(page)
     await page.goto(page.url.split("#")[0] + "#/painel")
-    await expect(figure(page, "Buscar lançamentos")).to_be_visible()
+    await expect(page.locator("header").get_by_role("link", name="Buscar lançamentos")).to_be_visible()
     await check("painel", "Dezembro")
-    await figure(page, "Buscar lançamentos").click()
+    await page.locator("header").get_by_role("link", name="Buscar lançamentos").click()
     await expect(amounts(page)).to_have_count(10)
     await check("many")
     await page.get_by_role("button", name="Filtros").click()

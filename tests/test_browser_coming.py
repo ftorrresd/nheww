@@ -19,6 +19,7 @@ from tests.test_browser import (  # noqa: F401
     chromium,
     dev,
     enter,
+    go,
     new_page,
     playwright,
 )
@@ -65,14 +66,12 @@ async def test_a_coming_month_says_what_is_free_and_each_figure_opens(planned, n
     await expect(page.get_by_text("Janeiro de 2027, 2 lançamentos, 2 previstos")).to_be_visible()
     await expect(page.get_by_role("list", name="Previstos").locator("b")).to_have_text(["Aluguel", "Luz"])
     await expect(page.get_by_role("list", name="Lançamentos").locator(".amount")).to_have_count(2)
-    # It is as pale as all that is only expected.
+    # What is expected is written thinner than what is known.
     await go(page, "2027-01")
-    pale = await page.locator(".summary").evaluate("e => getComputedStyle(e).backgroundColor")
+    await expect(page.locator(".summary b").first).to_have_css("font-weight", "500")
     await go(page, "2026-12")
-    filled = page.locator(".summary:not(.is-pale)")
-    await expect(filled).to_be_visible()
-    assert pale != await filled.evaluate("e => getComputedStyle(e).backgroundColor")
-    assert pale == await page.locator(".until-the-end").evaluate("e => getComputedStyle(e).backgroundColor")
+    await expect(page.locator(".summary .spending b")).to_have_css("font-weight", "700")
+    await expect(page.locator(".until-the-end b").first).to_have_css("font-weight", "500")
     await go(page, "2027-01/spending")
     # One can be paid ahead from here, and no longer waits.
     await page.get_by_role("button", name="Aluguel").click()
@@ -83,6 +82,7 @@ async def test_a_coming_month_says_what_is_free_and_each_figure_opens(planned, n
 async def test_this_month_says_apart_what_it_still_expects(planned, new_page):
     page = await new_page(**COMPUTER)
     await enter(page)
+    await go(page, "2026-12")
     await expect(figure(page, "Saiu até hoje, 1º de dezembro R$ 760,50")).to_be_visible()
     await expect(page.get_by_role("heading", name="Até o fim do mês")).to_be_visible()
     await expect(figure(page, "Ainda deve entrar R$ 5.200,00")).to_be_visible()
@@ -114,7 +114,7 @@ async def test_a_month_with_nothing_and_one_with_nothing_expected_in(casa, bruno
     await expect(figure(page, "Vai faltar R$ 2.400,00")).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("width", [320, 390, 1280])
 async def test_it_fits_and_can_be_read_at_every_width(planned, new_page, width, scheme):
     page = await new_page(viewport={"width": width, "height": 844 if width < 1000 else 900}, color_scheme=scheme)

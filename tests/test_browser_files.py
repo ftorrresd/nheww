@@ -357,7 +357,7 @@ async def test_a_computer_takes_a_picture_in_the_page(casa, new_page):
     await page.get_by_role("button", name="Fotografar um comprovante").click()
     await page.get_by_role("button", name="Tirar foto").click()
     await expect(page.get_by_role("dialog")).to_have_count(0)
-    assert await page.evaluate("window.camera.getTracks()[0].readyState") == "ended"  # its light is off
+    await page.wait_for_function("window.camera.getTracks()[0].readyState === 'ended'")  # its light is off
     await expect(tray(page)).to_have_count(1)
     await send(page)
     await expect(page.get_by_role("button", name="Foto sua, abrir")).to_be_visible()
@@ -398,7 +398,7 @@ async def test_a_phone_uses_its_camera_app_and_says_how_to_allow_it(casa, new_pa
 # --- how it looks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_files_are_accessible(casa, bruno, new_page, screen, scheme):
     casa.llm = FakeLLM()

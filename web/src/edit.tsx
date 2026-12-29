@@ -723,7 +723,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
         {over && `Os gastos de ${over} também vão mudar.`}
       </p>
       <div class="buttons">
-        <button type="submit" class="money" aria-disabled={busy || base.entry.excluded}>
+        <button type="submit" class="main" aria-disabled={busy || base.entry.excluded}>
           {busy ? "Salvando…" : "Salvar"}
         </button>
         <button type="button" onClick={onDone}>

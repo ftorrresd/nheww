@@ -1,0 +1,63 @@
+/* The three modes. theme.ts says in data-theme which one it is, before anything is drawn. The first names are the
+   guide's; the others were measured against the grounds they are used on (test_browser_look.py). */
+:root {
+  color-scheme: light;
+  --bg: #fcfbf7; /* the page */
+  --side: #f1efe8; /* the rail, one's own messages, the track of a choice */
+  --paper: #ffffff; /* what lies on the page: the text field, the others' messages, menus */
+  --ink: #191916;
+  --dim: #696862; /* small print */
+  --edge: #dcdad2;
+  --active: #e3e0d7; /* what is chosen, and what the mouse is on */
+  --red: #e83d20; /* nheww */
+
+  --blue: #244fba; /* links, focus, the names of people */
+  --yellow: #f5bb27; /* money: the column of the month that is shown */
+  --entry: #fbecc5; /* the ground of a lançamento that is registered */
+  --entry-rule: #e3cb8b; /* between two of them, and around one that is only expected */
+  --wrong: #b3260c; /* errors, and what removes */
+  --rim: #8a887f; /* the edge of a field in a form */
+  --hot: #cb3418; /* the main button under the mouse */
+  --on-hot: #ffffff;
+  --shadow: rgb(53 38 18 / 0.13);
+  --veil: rgb(25 25 22 / 0.45);
+}
+:root[data-theme="dim"] {
+  --bg: #c5b8a7;
+  --side: #b5a795;
+  --paper: #d5cabb;
+  --ink: #201c18;
+  --dim: #3d362e;
+  --edge: #a09180;
+  --active: #a99a87;
+  --red: #b7301a;
+
+  --blue: #173070;
+  --entry: #e2c67c;
+  --entry-rule: #a8883a;
+  --wrong: #651203;
+  --rim: #6f6354;
+  --hot: #a92b15;
+  --shadow: rgb(32 28 24 / 0.22);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #20201f;
+  --side: #292927;
+  --paper: #30302e;
+  --ink: #f7f5ee;
+  --dim: #c3bfb6;
+  --edge: #52524d;
+  --active: #41413d;
+  --red: #ff6347;
+
+  --blue: #9ab4ff;
+  --entry: #453a1f;
+  --entry-rule: #77642f;
+  --wrong: #ff9b85;
+  --rim: #8d8b83;
+  --hot: #ff6347;
+  --on-hot: #211d19;
+  --shadow: rgb(0 0 0 / 0.4);
+  --veil: rgb(0 0 0 / 0.6);
+}

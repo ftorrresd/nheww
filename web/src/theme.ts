@@ -1,11 +1,12 @@
-// Light or dark: the device's own setting, until the person chooses one on this device. The choice is of the
+// Light, dim or dark: the device's own setting, light or dark, until the person chooses one on this device. The choice is of the
 // device and not of a login, so it is there at the login page too, and is in localStorage, the one place
 // that can be read before anything is drawn (early.ts). The page says which it is in `data-theme`, and
-// style.css has the colours of each once.
+// styles/tokens.css has the colours of each once.
 //
 // It is in the early script too, so it asks for nothing: the parts that are seen are in theme-button.tsx.
 
-export type Theme = "light" | "dark";
+export type Theme = "light" | "dim" | "dark";
+export const THEMES: readonly Theme[] = ["light", "dim", "dark"];
 
 const KEPT = "nheww-theme";
 const dark = matchMedia("(prefers-color-scheme: dark)");
@@ -15,7 +16,7 @@ let choice = kept();
 function kept(): Theme | null {
   try {
     const found = localStorage.getItem(KEPT);
-    return found === "light" || found === "dark" ? found : null;
+    return THEMES.find((one) => one === found) ?? null;
   } catch {
     return null; // this browser keeps nothing: the choice lasts as long as the page
   }
@@ -38,20 +39,17 @@ export function choose(one: Theme | null) {
   apply();
 }
 
-/** Put the page in it: all at once, with nothing that fades from one to the other. */
+/** Put the page in it: all at once, for no colour of the style sheet fades. */
 export function apply() {
   const now = theme();
   const root = document.documentElement;
   if (root.dataset.theme !== now) {
-    root.dataset.changing = "";
     root.dataset.theme = now;
     for (const bar of document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")) {
       bar.media = bar.dataset.of === now ? "all" : "not all";
     }
     // What the browser draws before it has the style sheet.
-    document.querySelector<HTMLMetaElement>("meta[name=color-scheme]")!.content = now;
-    if (document.body) void document.body.offsetHeight; // the new colours, before things may fade again
-    delete root.dataset.changing;
+    document.querySelector<HTMLMetaElement>("meta[name=color-scheme]")!.content = now === "dark" ? "dark" : "light";
   }
   for (const watcher of watchers) watcher();
 }

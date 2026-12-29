@@ -25,6 +25,7 @@ from tests.test_browser import (  # noqa: F401
     enter,
     new_page,
     playwright,
+    top,
 )
 from tests.test_browser_notifications import pushed, tapped, with_worker
 from tests.test_painel import entry
@@ -46,11 +47,6 @@ async def made(casa, limit: int, *names: str) -> int:
     return kept.terms()[-1].id
 
 
-def top(page: Page) -> Locator:
-    """A link on a phone, a button on a computer."""
-    return page.locator(".month-line")
-
-
 def row(page: Page, name: str) -> Locator:
     return page.get_by_role("list", name="Cotas").locator(".cota").filter(has_text=name)
 
@@ -61,6 +57,11 @@ def button(page: Page, name: str) -> Locator:
 
 def box(page: Page, name: str) -> Locator:
     return page.get_by_role("dialog").get_by_role("checkbox", name=re.compile(f"^{name}"))
+
+
+def ends(name: str) -> re.Pattern:
+    """In the rail the name of the Painel comes before it."""
+    return re.compile(f"(^|^Painel ){re.escape(name)}$")
 
 
 async def opened(page: Page) -> None:
@@ -75,7 +76,7 @@ async def test_one_is_made_and_the_top_of_the_conversa_sums_the_cotas_from_then_
     page, other = await new_page(**PHONE), await new_page(**COMPUTER)
     await enter(other)
     await opened(page)
-    await expect(top(other)).to_have_accessible_name("Gastos em dezembro R$ 546,50")
+    await expect(top(other)).to_have_accessible_name(ends("Gastos em dezembro R$ 546,50"))
     await expect(page.get_by_text("Escolha quanto vocês querem gastar por mês")).to_be_visible()
     await button(page, "Nova cota").click()
     form = page.get_by_role("dialog", name="Nova cota")
@@ -93,7 +94,7 @@ async def test_one_is_made_and_the_top_of_the_conversa_sums_the_cotas_from_then_
     await expect(page.locator(".cotas [role=status]")).to_have_text("Cota criada.")
     await expect(row(page, "Restaurantes")).to_have_accessible_name("Restaurantes e Delivery restam R$ 753,50 R$ 146,50 de R$ 900")
     await expect(page.get_by_role("link", name="Fora das cotas")).to_have_accessible_name("Fora das cotas R$ 400,00 Mercado")
-    await expect(top(other)).to_have_accessible_name("Cotas de dezembro R$ 146,50 de R$ 900")
+    await expect(top(other)).to_have_accessible_name(ends("Cotas de dezembro R$ 146,50 de R$ 900"))
 
 
 async def test_a_cota_opens_its_lancamentos_and_back_returns_to_it(december, new_page):
@@ -259,7 +260,7 @@ async def test_removing_asks_first_and_touches_no_lancamento(december, new_page)
     await expect(page.locator(".cotas [role=status]")).to_have_text("Você removeu a cota de Restaurantes.")
     await expect(page.locator(".summary .spending")).to_have_text("Saiu até hoje, 18 de dezembro R$ 50,00")
     await page.go_back()
-    await expect(top(page)).to_have_accessible_name("Gastos em dezembro R$ 50,00")
+    await expect(top(page)).to_have_accessible_name(ends("Gastos em dezembro R$ 50,00"))
 
 
 async def test_without_a_connection_what_was_typed_stays(december, new_page):
@@ -306,7 +307,7 @@ async def test_the_notification_opens_the_painel(december, new_page):
     await expect(heading(page, "Dezembro")).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_cotas_are_accessible(december, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -334,24 +335,24 @@ async def test_cotas_are_accessible(december, new_page, screen, scheme):
 
     await entry(december, "4200", kind="income", category=None)
     await entry(december, "500", "2026-11-12", category="Casa")
-    await expect(top(page)).to_have_accessible_name("Gastos em dezembro R$ 0,00")
+    await expect(top(page)).to_have_accessible_name(ends("Gastos em dezembro R$ 0,00"))
     await check("none")
     await check("top-none", "#")
     await made(december, 900, "Restaurantes", "Delivery")
     await entry(december, "346.10", category="Restaurantes")
-    await expect(top(page)).to_have_accessible_name("Cotas de dezembro R$ 346,10 de R$ 900")
+    await expect(top(page)).to_have_accessible_name(ends("Cotas de dezembro R$ 346,10 de R$ 900"))
     await check("one-under")
     await check("top-under", "#")
     await entry(december, "400", category="Delivery")
-    await expect(top(page)).to_have_accessible_name("Cotas de dezembro, perto do limite R$ 746,10 de R$ 900")
+    await expect(top(page)).to_have_accessible_name(ends("Cotas de dezembro, perto do limite R$ 746,10 de R$ 900"))
     await check("one-near")
     await check("top-near", "#")
     await entry(december, "200", category="Delivery")
-    await expect(top(page)).to_have_accessible_name("Cotas de dezembro, acima do limite R$ 946,10 de R$ 900")
+    await expect(top(page)).to_have_accessible_name(ends("Cotas de dezembro, acima do limite R$ 946,10 de R$ 900"))
     await check("one-over")
     await check("top-over", "#")
     await entry(december, "1000", kind="refund", category="Delivery")
-    await expect(top(page)).to_have_accessible_name("Cotas de dezembro voltou R$ 53,90")
+    await expect(top(page)).to_have_accessible_name(ends("Cotas de dezembro voltou R$ 53,90"))
     await check("one-below-zero")
     await check("top-below-zero", "#")
     await entry(december, "1000", category="Delivery")

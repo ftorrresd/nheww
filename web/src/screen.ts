@@ -19,6 +19,8 @@ export function useVisibleScreen(element: RefObject<HTMLElement | null>) {
       else delete dataset.zoomed;
       if (covered) dataset.keyboard = "";
       else delete dataset.keyboard;
+      if (visible.scale < 1.01 && visible.height < 340) dataset.low = "";
+      else delete dataset.low;
     };
     fit();
     visible.addEventListener("resize", fit);
@@ -30,17 +32,17 @@ export function useVisibleScreen(element: RefObject<HTMLElement | null>) {
   }, [element]);
 }
 
-// The same width is in style.css.
-const both = matchMedia("(min-width: 1000px)");
+// The same width is in styles/shell.css.
+const broad = matchMedia("(min-width: 851px)");
 
-/** Is there room for the conversa and the Painel side by side? */
-export function useWide(): boolean {
-  const [wide, setWide] = useState(both.matches);
+/** Is there room for the rail? Without it, what is in it is a menu (shell.tsx). */
+export function useRail(): boolean {
+  const [there, setThere] = useState(broad.matches);
   useEffect(() => {
-    const changed = () => setWide(both.matches);
+    const changed = () => setThere(broad.matches);
     changed();
-    both.addEventListener("change", changed);
-    return () => both.removeEventListener("change", changed);
+    broad.addEventListener("change", changed);
+    return () => broad.removeEventListener("change", changed);
   }, []);
-  return wide;
+  return there;
 }

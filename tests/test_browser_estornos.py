@@ -24,6 +24,7 @@ from tests.test_browser import (  # noqa: F401
     open_line,
     playwright,
     recorded,
+    top,
 )
 from tests.test_painel import entry
 from tests.test_painel_page import figure, heading, month
@@ -61,11 +62,10 @@ async def test_more_back_than_spent_is_said_in_words(casa, new_page):
     await entry(casa, "200", kind="refund", shop=SHOP, category="Roupas")
     page = await new_page(**PHONE)
     await enter(page)
-    top = page.get_by_role("navigation", name="Painel").get_by_role("link")
-    await expect(top).to_have_accessible_name("De volta em dezembro R$ 120,00")
+    await expect(top(page)).to_have_accessible_name("De volta em dezembro R$ 120,00")
     if SHOTS:
         await page.screenshot(path=f"{SHOTS}/top-phone-light.png")
-    await top.click()
+    await top(page).click()
     await expect(page.locator(".summary .spending")).to_have_text("Voltou até hoje, 1º de dezembro R$ 120,00")
     await expect(figure(page, "Roupas")).to_be_visible()
     await expect(figure(page, "Sobra até agora R$ 120,00")).to_be_visible()
@@ -89,7 +89,7 @@ async def test_a_list_with_an_estorno_says_that_it_is_taken_off(casa, new_page):
     await expect(page.get_by_text("Dezembro, 2 lançamentos. Os estornos (+) já estão descontados")).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_estornos_are_accessible(casa, bruno, new_page, screen, scheme):
     for when, amount in (("2026-07-10", "220"), ("2026-08-10", "310"), ("2026-09-10", "150"), ("2026-11-10", "300")):

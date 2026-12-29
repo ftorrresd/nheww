@@ -1,5 +1,4 @@
-"""The Painel in a real browser, like test_browser.py: beside the conversa on a computer, over it on
-a phone. What its figures are is in test_painel.py."""
+"""The Painel in a real browser, like test_browser.py: over the conversa, which stays as it was. What its figures are is in test_painel.py."""
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -22,6 +21,7 @@ from tests.test_browser import (  # noqa: F401
     dev,
     enter,
     field,
+    go,
     many,
     new_page,
     on_screen,
@@ -30,6 +30,7 @@ from tests.test_browser import (  # noqa: F401
     said,
     scroll,
     stored,
+    top,
 )
 from tests.test_installed import installed, on_the_device, opened_again
 from tests.test_painel import a_month, entry
@@ -46,11 +47,6 @@ async def december(casa, bruno):
     await entry(casa, "100", "2026-03-31")
     await entry(casa, "900", "2027-01-05", category="Casa")
     return casa
-
-
-def top(page: Page) -> Locator:
-    """The line of the month: a link on a phone, a button on a computer."""
-    return page.locator(".month-line")
 
 
 def heading(page: Page, name: str) -> Locator:
@@ -70,7 +66,6 @@ def amounts(page: Page) -> Locator:
 
 
 async def opened(page: Page) -> None:
-    """The Painel, on a phone."""
     await enter(page)
     await top(page).click()
     await expect(heading(page, "Dezembro")).to_be_focused()
@@ -97,9 +92,9 @@ async def test_on_a_phone_it_opens_over_the_conversa_which_keeps_its_place(decem
 
     await page.go_back()
     await expect(figure(page, "Restaurantes")).to_be_focused()
-    await page.get_by_role("link", name="Conversa").click()
-    await expect(page.get_by_role("heading", name="Casa")).to_be_focused()
-    await expect(page).to_have_title("Casa · nheww")
+    await go(page, "Conversa")
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_focused()
+    await expect(page).to_have_title("Conversa · nheww")
     await expect(field(page)).to_have_value("mercado 1")
     assert await on_screen(message) == pytest.approx(before, abs=1)
     # The way back was "back": the history did not grow.
@@ -117,26 +112,70 @@ async def test_what_arrives_behind_the_painel_is_not_read(december, new_page):
     assert await on_screen(page.locator(".unread")) is not None
 
 
-async def test_on_a_computer_they_are_side_by_side(december, new_page):
+async def test_on_a_computer_one_place_is_shown_at_a_time_beside_the_rail(december, new_page):
     page = await new_page(**COMPUTER)
     await enter(page)
-    pane = page.get_by_role("region", name="Painel")
-    await expect(pane.get_by_role("heading", name="Dezembro")).to_be_visible()
+    rail = page.get_by_role("navigation", name="Lugares do app")
+    now = rail.locator("[aria-current=page]")
+    await expect(now).to_have_text("Conversa")
+    await expect(rail.get_by_role("link", name="Painel")).to_have_accessible_name("Painel Gastos em dezembro R$ 760,50")
+    await expect(page.locator(".this-month")).to_have_count(0)  # the rail says it
     await field(page).fill("mercado 1")
+    await top(page).click()
+    await expect(heading(page, "Dezembro")).to_be_focused()
+    await expect(page).to_have_title("Painel · nheww")
+    await expect(now).to_contain_text("Painel")
+    await expect(field(page)).to_have_count(0)
     await figure(page, "Restaurantes").click()
     await expect(heading(page, "Restaurantes")).to_be_focused()
-    await expect(field(page)).to_have_value("mercado 1")
-    await expect(page).to_have_title("Casa · nheww")
-    boxes = [await page.locator(which).bounding_box() for which in (".conversa", ".painel")]
-    assert boxes[0]["x"] + boxes[0]["width"] == pytest.approx(boxes[1]["x"], abs=1)
-    # Through the account and back, and as the window gets narrow.
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await expect(now).to_contain_text("Painel")
+    # Through the others and back, and as the window gets narrow.
+    await go(page, "Lançamentos")
+    await expect(heading(page, "Lançamentos")).to_be_focused()
+    await expect(now).to_have_text("Lançamentos")
+    await go(page, "Sua conta")
+    await expect(heading(page, "Sua conta")).to_be_focused()
+    await expect(now).to_have_text("Sua conta")
+    await page.go_back()
     await page.go_back()
     await expect(heading(page, "Restaurantes")).to_be_visible()
-    await expect(field(page)).to_have_value("mercado 1")
     await page.set_viewport_size(PHONE["viewport"])
     await expect(heading(page, "Restaurantes")).to_be_visible()
     await expect(page.get_by_role("main")).to_have_count(1)
+    await go(page, "Conversa")
+    await expect(field(page)).to_have_value("mercado 1")
+
+
+async def test_the_menu_of_a_phone_has_the_places_and_the_modes(december, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    way = page.get_by_role("button", name="Menu", exact=True)
+    menu = page.get_by_role("dialog", name="Menu")
+    await way.click()
+    await expect(menu.get_by_role("link")).to_have_count(4)
+    await expect(menu.locator("[aria-current=page]")).to_have_text("Conversa")
+    await expect(menu.get_by_role("link", name="Painel")).to_have_accessible_name("Painel Gastos em dezembro R$ 760,50")
+    await menu.get_by_role("button", name="Meia-luz").click()
+    await expect(page.locator("html")).to_have_attribute("data-theme", "dim")
+    # Three ways out of it, which leave the focus where it was; the last is beside it.
+    await menu.get_by_role("button", name="Fechar o menu").click()
+    await expect(way).to_be_focused()
+    await way.click()
+    await page.keyboard.press("Escape")
+    await expect(menu).to_have_count(0)
+    await expect(way).to_be_focused()
+    await way.click()
+    await page.mouse.click(380, 400)
+    await expect(menu).to_have_count(0)
+    # The place one is at only closes it, and another one is gone to.
+    await go(page, "Conversa")
+    await expect(menu).to_have_count(0)
+    await expect(field(page)).to_be_visible()
+    await go(page, "Lançamentos")
+    await expect(menu).to_have_count(0)
+    await expect(heading(page, "Lançamentos")).to_be_focused()
+    await page.go_back()
+    await expect(field(page)).to_be_visible()
 
 
 async def test_a_month_a_week_a_year_and_two_dates(december, new_page):
@@ -214,7 +253,7 @@ async def test_every_device_follows_the_ledger_by_itself(december, new_page):
     phone, computer = await new_page(**PHONE), await new_page(**COMPUTER)
     await opened(phone)
     await figure(phone, "Restaurantes").click()
-    await enter(computer)
+    await opened(computer)
     await expect(figure(computer, "Saiu")).to_have_accessible_name("Saiu até hoje, 18 de dezembro R$ 760,50")
     number = await entry(december, "40", "2026-12-18", shop="Sabor Mineiro", category="Restaurantes")
     for total, change in (("191,40", {"amount": 50}), ("201,40", None), ("151,40", None)):
@@ -255,8 +294,7 @@ async def corrected(page: Page, item: Locator, field: str, value: str) -> None:
 async def test_one_excluded_in_a_list_stays_there_to_be_undone(december, new_page, screen):
     page = await new_page(**screen)
     await enter(page)
-    if screen is PHONE:
-        await top(page).click()
+    await top(page).click()
     await figure(page, "Saiu").click()
     await expect(amounts(page)).to_have_count(4)
     before = await page.locator(".entries b").all_text_contents()
@@ -321,13 +359,13 @@ async def test_one_corrected_in_a_list_changes_the_figure_or_leaves_it(december,
 
 async def test_what_is_being_corrected_is_not_lost_when_the_tablet_is_turned(december, new_page):
     page = await new_page(**COMPUTER)
-    await enter(page)
+    await opened(page)
     await figure(page, "Energia").click()
     await (await open_entry(page, "Energia do Vale")).get_by_role("button", name="Editar").click()
     form = page.get_by_role("dialog", name="Editar lançamento")
     await form.get_by_label("Valor em reais").fill("300")
     await page.set_viewport_size(PHONE["viewport"])
-    await expect(page.locator(".painel[role=main]")).to_have_count(1)  # over the conversa now
+    await expect(page.locator(".rail")).to_have_count(0)  # that of a phone now
     await expect(form.get_by_label("Valor em reais")).to_have_value("300")
     await form.get_by_role("button", name="Salvar").click()
     await expect(page.locator(".total")).to_have_text("R$ 300,00")
@@ -348,7 +386,7 @@ async def test_the_month_is_the_casas_whatever_the_time_zone_of_the_device(casa,
 
 async def test_the_months_with_the_keyboard_and_as_text(december, new_page):
     page = await new_page(**COMPUTER)
-    await enter(page)
+    await opened(page)
     now = month(page, "Dezembro de 2026")
     await expect(now).to_have_accessible_name("Dezembro de 2026: R$ 760,50 gastos até agora")
     await expect(month(page, "Janeiro de 2027")).to_have_accessible_name("Janeiro de 2027: R$ 900,00 já comprometidos")
@@ -375,7 +413,7 @@ async def test_an_empty_month_says_so_and_what_to_do(casa, bruno, new_page):
     page = await new_page(**PHONE)
     await opened(page)
     await expect(page.get_by_text("Nenhum lançamento neste mês.")).to_be_visible()
-    await expect(page.get_by_text("mercado 120 no débito")).to_be_visible()
+    await expect(page.locator(".painel").get_by_text("mercado 120 no débito")).to_be_visible()
     # No title stands over nothing.
     await expect(page.get_by_role("heading", name="Gastos por")).to_have_count(0)
     await expect(page.get_by_role("heading", name="Categorias")).to_be_visible()
@@ -408,20 +446,19 @@ async def test_without_internet_the_last_painel_is_there_until_logging_out(decem
     await expect(page.get_by_text("Sem conexão. Valores de")).to_have_count(0)
 
     await page.go_back()
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await page.get_by_role("button", name="Sair neste aparelho").click()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     assert await on_the_device(page) == "[]"
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_painel_is_accessible(december, new_page, screen, scheme):
     await entry(december, "12.30", category="Uma categoria de nome comprido que não cabe em uma linha só", shop="Um lugar de nome comprido que também não cabe")
     page = await new_page(**screen, color_scheme=scheme)
     await enter(page)
-    if screen is PHONE:
-        await top(page).click()
+    await top(page).click()
 
     async def check(name: str) -> None:
         await accessible(page, name, screen, scheme)
@@ -430,9 +467,6 @@ async def test_the_painel_is_accessible(december, new_page, screen, scheme):
         await page.set_viewport_size(screen["viewport"])
 
     await expect(figure(page, "Saiu")).to_be_visible()
-    if screen is COMPUTER:
-        await figure(page, "Saiu").click()  # so that the address is the Painel's when it gets narrow
-        await page.get_by_role("link", name="Painel", exact=True).click()
     await check("Dezembro")
     await figure(page, "Uma categoria de nome").click()
     await open_entry(page, "Um lugar de nome comprido")
@@ -450,3 +484,32 @@ async def test_the_painel_is_accessible(december, new_page, screen, scheme):
     await page.get_by_role("button", name="Ver", exact=True).click()
     await expect(page.get_by_role("alert")).to_have_text("Escolha as duas datas.")
     await check("27 de dezembro de 2026 a 2 de janeiro de 2027")
+
+
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_back_and_forward_change_the_address_and_the_page_together(december, new_page, screen):
+    page = await new_page(**screen)
+    await opened(page)
+    await figure(page, "Energia").click()
+    await expect(heading(page, "Energia")).to_be_focused()
+    await page.locator(".painel").get_by_role("link", name="Painel", exact=True).click()
+    await figure(page, "Editar categorias").click()
+    await expect(heading(page, "Categorias")).to_be_focused()
+    await go(page, "Lançamentos")
+    await expect(heading(page, "Lançamentos")).to_be_focused()
+    await go(page, "Sua conta")
+    way = [("", "Conversa"), ("#/painel", "Dezembro"), ("/categorias", "Categorias"), ("/lancamentos", "Lançamentos"), ("#conta", "Sua conta")]
+
+    async def at(place: int) -> None:
+        end, name = way[place]
+        await expect(heading(page, name)).to_be_visible()
+        await expect(page.locator("h1")).to_have_count(1)
+        assert (await page.evaluate("location.hash")).endswith(end)
+
+    await at(4)
+    for place in (3, 2, 1, 0):
+        await page.go_back()
+        await at(place)
+    for place in (1, 2, 3, 4):
+        await page.go_forward()
+        await at(place)

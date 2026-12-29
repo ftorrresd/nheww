@@ -6,11 +6,11 @@
     <clipPath id="x-height"><rect x="300" y="-9.5" width="300" height="119"/></clipPath>
   </defs>
   <g transform="scale(0.3125)">
-    <circle cx="256" cy="256" r="256" fill="#20262E"/>
-    <path d="M152 388V124M152 260A104 104 0 0 1 360 260V388" fill="none" stroke="#F7F7F2" stroke-width="64"/>
-    <circle cx="256" cy="344" r="44" fill="#35D49A"/>
+    <circle cx="256" cy="256" r="256" fill="#191916"/>
+    <path d="M152 388V124M152 260A104 104 0 0 1 360 260V388" fill="none" stroke="#FCFBF7" stroke-width="64"/>
+    <circle cx="256" cy="344" r="44" fill="#E83D20"/>
   </g>
-  <g transform="translate(200 49) scale(0.62)" fill="none" stroke="#20262E" stroke-width="19" stroke-miterlimit="6">
+  <g transform="translate(200 49) scale(0.62)" fill="none" stroke="#191916" stroke-width="19" stroke-miterlimit="6">
     <path d="M0 109.5V-9.5M0 34A34 34 0 0 1 68 34V109.5"/>
     <path d="M116 109.5V-58M116 34A34 34 0 0 1 184 34V109.5"/>
     <path d="M226 50H302A38 50 0 1 0 293.1 82.1"/>

@@ -1,5 +1,4 @@
-// The page that searches the conversa: over it on a phone, and beside it, in the place of the Painel,
-// where there is room. The search of the lançamentos alone, with filters and a total, is in search.tsx.
+// The page that searches the conversa, over it. The search of the lançamentos alone, with filters and a total, is in search.tsx.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Result, Span } from "./api-types";
 import type { Chat } from "./chat";
@@ -8,27 +7,26 @@ import { type Finder, keyOf, rangesIn } from "./finder";
 import { inOnePiece } from "./links";
 import { daySaid } from "./periods";
 import { backTo, SEARCH } from "./place";
-import { useVisibleScreen } from "./screen";
+import { placeOf } from "./search";
+import type { Where } from "./shell";
 
 const NEAR = 1; // screens from the end of the list, where the next round is asked for
 const NAME = "Buscar na conversa";
-const FIELD = ".finding input";
 
-/** In the bar at the top of the conversa. */
-export function SearchButton({ open }: { open: boolean }) {
+/** In the header: the conversa is searched from the conversa, and the lançamentos from the Painel. In the search it
+ * is the way out of it, and where one can already search there is none. */
+export function SearchButton({ where, searching }: { where: Where; searching: boolean }) {
+  if (searching) {
+    return (
+      <a class="icon" href="#" aria-label={CLOSE} title={CLOSE} onClick={(event) => backTo(event, "#")}>
+        <Cross />
+      </a>
+    );
+  }
+  if (where === "entries") return null;
+  const [name, href] = where === "painel" ? ["Buscar lançamentos", placeOf({})] : [NAME, SEARCH];
   return (
-    <a
-      class="icon"
-      href={SEARCH}
-      aria-label={NAME}
-      title={NAME}
-      onClick={(event) => {
-        if (open) {
-          event.preventDefault(); // it is beside the conversa already
-          document.querySelector<HTMLElement>(FIELD)?.focus();
-        } else backTo(event, SEARCH);
-      }}
-    >
+    <a class="icon" href={href} aria-label={name} title={name} onClick={(event) => backTo(event, href)}>
       <Glass />
     </a>
   );
@@ -41,7 +39,7 @@ const Glass = () => (
   </svg>
 );
 
-/** On a phone, over a message the person went to from the list: the way back to it. */
+/** Over a message the person went to from the list: the way back to it. */
 export function BackToSearch({ onClose }: { onClose: () => void }) {
   return (
     <nav class="back-to-search" aria-label="Busca">
@@ -56,12 +54,18 @@ export function BackToSearch({ onClose }: { onClose: () => void }) {
   );
 }
 
+const CLOSE = "Fechar a busca";
+
+const Cross = () => (
+  <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
+    <path d="M4 4l12 12M16 4L4 16" />
+  </svg>
+);
+
 function Close({ onClose }: { onClose: () => void }) {
   return (
-    <button type="button" class="close icon" aria-label="Fechar a busca" title="Fechar a busca" onClick={onClose}>
-      <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
-        <path d="M4 4l12 12M16 4L4 16" />
-      </svg>
+    <button type="button" class="icon" aria-label={CLOSE} title={CLOSE} onClick={onClose}>
+      <Cross />
     </button>
   );
 }
@@ -69,17 +73,13 @@ function Close({ onClose }: { onClose: () => void }) {
 interface FindingProps {
   chat: Chat;
   finder: Finder;
-  wide: boolean;
-  shown: number | null; // the message that was gone to, which is beside the list on a wide screen
   onOpen: (place: number) => void;
-  onClose: () => void;
 }
 
-export function Finding({ chat, finder, wide, shown, onOpen, onClose }: FindingProps) {
+export function Finding({ chat, finder, onOpen }: FindingProps) {
   const [, render] = useState(0);
   const page = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  useVisibleScreen(page);
   useEffect(() => finder.watch(() => render((n) => n + 1)), [finder]);
   useEffect(() => chat.watch(() => render((n) => n + 1)), [chat]);
   const { typed, results, count, asked, problem, withoutConnection } = finder;
@@ -90,9 +90,6 @@ export function Finding({ chat, finder, wide, shown, onOpen, onClose }: FindingP
     const last = finder.opened && page.current!.querySelector<HTMLElement>(`[data-result="${finder.opened}"]`);
     (last || field.current)?.focus({ preventScroll: true });
   }, []);
-  useEffect(() => {
-    if (!wide) document.title = `${NAME} · nheww`;
-  }, [wide]);
   // What was typed without a connection, or got no answer, is looked for once there is one.
   useEffect(() => {
     if (chat.connected && (finder.waits || problem)) finder.retry();
@@ -112,10 +109,9 @@ export function Finding({ chat, finder, wide, shown, onOpen, onClose }: FindingP
 
   return (
     <div
-      class="painel finding"
+      class="page finding"
       ref={page}
-      role={wide ? "region" : "main"}
-      aria-label={wide ? "Busca na conversa" : undefined}
+      role="main"
       tabIndex={-1}
       onScroll={() => {
         if (!page.current) return;
@@ -124,24 +120,12 @@ export function Finding({ chat, finder, wide, shown, onOpen, onClose }: FindingP
       }}
     >
       <div class="top">
-        {!wide && (
-          <a class="back" href="#" onClick={(event) => backTo(event, "#")}>
-            <svg aria-hidden="true" viewBox="0 0 18 18" width="18" height="18">
-              <path d="M11.5 3.5L6 9l5.5 5.5" />
-            </svg>
-            Conversa
-          </a>
-        )}
-        <div class="head">
-          <h1>{NAME}</h1>
-          {wide && <Close onClose={onClose} />}
-        </div>
         <form
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
             finder.look();
-            if (!wide) field.current!.blur(); // the keyboard goes, and the list is seen
+            field.current!.blur(); // the keyboard goes, and the list is seen
           }}
         >
           <label class="field">
@@ -190,7 +174,6 @@ export function Finding({ chat, finder, wide, shown, onOpen, onClose }: FindingP
               <Found
                 one={one}
                 chat={chat}
-                current={wide && one.place === shown && keyOf(one) === finder.opened}
                 onOpen={() => {
                   finder.opened = keyOf(one);
                   onOpen(one.place);
@@ -219,7 +202,7 @@ export function Finding({ chat, finder, wide, shown, onOpen, onClose }: FindingP
 const STATES = { excluded: "excluído", pending: "ainda não registrado", discarded: "descartado" };
 const LOOKS = { excluded: " is-out", pending: " is-pale", discarded: " is-out" };
 
-function Found({ one, chat, current, onOpen }: { one: Result; chat: Chat; current: boolean; onOpen: () => void }) {
+function Found({ one, chat, onOpen }: { one: Result; chat: Chat; onOpen: () => void }) {
   const { kind, file_kind, author, at, title, amount, text, state } = one;
   const who = author ? (author.id === chat.person.id ? "Você" : author.name) : "nheww";
   const when = `${daySaid(dayOf(at), chat.day)}, ${hourOf(at)}`;
@@ -229,7 +212,6 @@ function Found({ one, chat, current, onOpen }: { one: Result; chat: Chat; curren
       type="button"
       class={`result${entry ? ` is-entry${state ? LOOKS[state] : ""}` : ""}`}
       data-result={keyOf(one)}
-      aria-current={current ? "true" : undefined}
       onClick={onOpen}
     >
       {entry ? (
