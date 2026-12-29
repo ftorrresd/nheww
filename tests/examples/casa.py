@@ -120,15 +120,19 @@ class Casa:
         when = datetime.fromisoformat(f"{entry.date or now.date()} {entry.time or '12:00'}")
         category = (await self.store.resolve_category(entry.category))[0] if entry.category else None
         person = people[entry.person or ANA.name]
+        # When it was recorded is the clock's to say: as a rule, when it happened.
+        recorded = when if entry.recorded is None else datetime.fromisoformat(f"{entry.recorded} 12:00")
+        self._clock[0] = min(recorded.replace(tzinfo=self.tz), now)
         saved = await self.store.insert_transaction(
             kind=entry.kind, amount=entry.amount, currency="BRL",
-            occurred_at=when.replace(tzinfo=self.tz), input_at=when.replace(tzinfo=self.tz),
+            occurred_at=when.replace(tzinfo=self.tz),
             description=entry.description or entry.counterparty, counterparty=entry.counterparty,
             method=entry.method, user_id=person, category_id=category,
             installments=None if entry.installment else entry.installments,
             plan=plan(int(entry.amount * 100), entry.installments, which=entry.installment, day=when.date()) if entry.installment else None,
             notes=entry.notes, created_by=person,
         )
+        self._clock[0] = now
         self._places[saved["id"]] = await self.store.add_message(
             kind="entry", transaction_id=saved["id"], whole=not entry.installment, done="registrado", user_id=person
         )

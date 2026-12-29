@@ -5,7 +5,7 @@ import pytest
 
 from nheww.models import Attachment, Inbound
 from nheww.store import StoreError, TooLate
-from tests.helpers import ANA, BRUNO, ago, excluded, let_in, wall_clock
+from tests.helpers import ANA, BRUNO, excluded, let_in, wall_clock
 
 NOW = dt.datetime.now(dt.UTC)
 SOON, PAST = NOW + dt.timedelta(minutes=10), NOW - dt.timedelta(seconds=1)
@@ -81,28 +81,24 @@ async def test_update_changes_only_what_is_given(store):
         await store.update_transaction(tx["id"], {"status": "void"})
 
 
-async def test_an_entry_keeps_when_it_happened_and_when_it_was_reported(store, db):
+async def test_an_entry_keeps_the_households_day_and_hour_it_happened_at(store, db):
     late = dt.datetime(2026, 11, 30, 23, 50, tzinfo=store.tz)  # already 1 December in UTC
-    reported = dt.datetime(2026, 12, 2, 15, 30, tzinfo=store.tz)
-    tx = await _tx(store, occurred_at=late, input_at=reported)
-    # Out of the store both are local: the entry's day is the household's, not the server's.
-    assert (tx["date"], tx["time"], tx["input_at"]) == ("2026-11-30", "23:50", "2026-12-02 15:30")
+    tx = await _tx(store, occurred_at=late)
+    # The entry's day is the household's, not the server's.
+    assert (tx["date"], tx["time"]) == ("2026-11-30", "23:50")
     # Stored as the household's wall clock, which is what the model's queries read.
-    row = await db.fetchrow("SELECT occurred_on, occurred_at, input_at FROM transactions")
-    assert (row["occurred_on"], row["occurred_at"], row["input_at"]) == (dt.date(2026, 11, 30), "2026-11-30 23:50:00", "2026-12-02 15:30:00")
-    assert (wall_clock(row["occurred_at"], store.tz), wall_clock(row["input_at"], store.tz)) == (late, reported)
+    row = await db.fetchrow("SELECT occurred_on, occurred_at FROM transactions")
+    assert (row["occurred_on"], row["occurred_at"]) == (dt.date(2026, 11, 30), "2026-11-30 23:50:00")
+    assert wall_clock(row["occurred_at"], store.tz) == late
 
     # Moving the day keeps the hour; moving the hour keeps the day.
     moved = await store.update_transaction(tx["id"], {}, day=dt.date(2026, 11, 28))
     assert (moved["date"], moved["time"]) == ("2026-11-28", "23:50")
     moved = await store.update_transaction(tx["id"], {}, time=dt.time(8, 5))
-    assert (moved["date"], moved["time"], moved["input_at"]) == ("2026-11-28", "08:05", "2026-12-02 15:30")
+    assert (moved["date"], moved["time"]) == ("2026-11-28", "08:05")
     assert await db.fetchval("SELECT occurred_on FROM transactions") == dt.date(2026, 11, 28)
 
-    # Without an input time the entry is stamped with the moment it is stored.
     now = await _tx(store, description="Outra")
-    stamped = wall_clock(await db.fetchval("SELECT input_at FROM transactions WHERE id = ?1", now["id"]), store.tz)
-    assert dt.timedelta(0) <= ago(seconds=0) - stamped < dt.timedelta(minutes=1)
     # The most recent entry comes first, by when it happened.
     assert [t["id"] for t in await store.find_transactions()] == [tx["id"], now["id"]]
 

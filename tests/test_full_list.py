@@ -141,9 +141,9 @@ async def many(casa, count: int) -> None:
     await entry(casa, "10", shop="Açaí na Praça")
     casa.db.run(
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)"
-        " INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, input_at, description, counterparty_id, search, user_id)"
+        " INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, recorded_at, description, counterparty_id, search, user_id)"
         " SELECT 'expense', 100, date('2026-12-01', '-' || (i / 10) || ' days') || ' 10:00:00', date('2026-12-01', '-' || (i / 10) || ' days'),"
-        " '2026-12-01 10:00:00', 'Compra', 1, 'compra ' || i, 1 FROM n",
+        " now(), 'Compra', 1, 'compra ' || i, 1 FROM n",
         count,
     )
     casa.db.run("INSERT INTO entry_changes (transaction_id, done, at) SELECT id, 'registrado', now() FROM transactions WHERE id > 1")

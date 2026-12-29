@@ -83,27 +83,22 @@ async def test_record_defaults_to_the_sender(toolbox, store, bruno):
 NO_DATE = {k: v for k, v in BASE.items() if k != "date"}
 
 
-async def test_when_it_happened_defaults_to_when_it_was_reported(toolbox, db):
-    async def stored(result: dict) -> tuple[str, str, bool]:
-        row = await db.fetchrow(
-            "SELECT occurred_at = input_at AS same FROM transactions WHERE id = ?1", result["transaction"]["id"]
-        )
-        return result["transaction"]["date"], result["transaction"]["time"], row["same"]
+async def test_when_it_happened_defaults_to_the_moment_of_the_message(toolbox, db):
+    def stored(result: dict) -> tuple[str, str]:
+        return result["transaction"]["date"], result["transaction"]["time"]
 
-    # Nothing said about when: both timestamps are the moment the message was sent.
+    # Nothing said about when: the moment of the message.
     unknown = await call(toolbox, "record_transaction", **NO_DATE)
-    assert await stored(unknown) == ("2026-12-02", "15:30", True)
-    assert unknown["transaction"]["input_at"] == "2026-12-02 15:30"
+    assert stored(unknown) == ("2026-12-02", "15:30")
     # Only the day is known ("ontem"): that day, at the hour of the message.
     yesterday = await call(toolbox, "record_transaction", **NO_DATE | {"date": "2026-12-01", "amount": 2})
-    assert await stored(yesterday) == ("2026-12-01", "15:30", False)
+    assert stored(yesterday) == ("2026-12-01", "15:30")
     # Only the hour is known ("às 8 da manhã"): today, at that hour.
     morning = await call(toolbox, "record_transaction", **NO_DATE | {"time": "08:05", "amount": 3})
-    assert await stored(morning) == ("2026-12-02", "08:05", False)
+    assert stored(morning) == ("2026-12-02", "08:05")
     # A receipt gives both.
     receipt = await call(toolbox, "record_transaction", **NO_DATE | {"date": "2026-11-30", "time": "23:50:41", "amount": 4})
-    assert await stored(receipt) == ("2026-11-30", "23:50", False)
-    assert await db.fetchval("SELECT count(DISTINCT input_at) FROM transactions") == 1
+    assert stored(receipt) == ("2026-11-30", "23:50")
 
 
 async def test_duplicate_is_refused_until_explicitly_allowed(toolbox, store):
@@ -174,10 +169,10 @@ async def test_update_and_restore_change_the_ledger_at_once(toolbox, store):
     updated = await call(toolbox, "update_transaction", transaction_id=1, amount=120.5, category="Transporte", date="2026-11-30", person="Bruno")
     tx = updated["transaction"]
     assert (tx["amount"], tx["category"], tx["date"], tx["person"]) == ("120.50", "Transporte", "2026-11-30", "Bruno")
-    # A new day keeps the hour, a new hour keeps the day, and neither touches the input time.
+    # A new day keeps the hour, a new hour keeps the day, and neither touches when it was recorded.
     assert tx["time"] == "15:30"
     later = (await call(toolbox, "update_transaction", transaction_id=1, time="20:15"))["transaction"]
-    assert (later["date"], later["time"], later["input_at"]) == ("2026-11-30", "20:15", "2026-12-02 15:30")
+    assert (later["date"], later["time"], later["recorded_at"]) == ("2026-11-30", "20:15", tx["recorded_at"])
 
     # Bringing an excluded entry back destroys nothing, so it is done at once.
     await excluded(store, 1)
@@ -350,7 +345,7 @@ async def test_a_question_next_to_a_receipt_does_not_end_the_run(toolbox, store)
     receipt = (await store.attachments(photo.message_id))[0]["id"]
     category, _, _ = await store.resolve_category("Saúde", None)
     entry = await store.insert_transaction(
-        kind="expense", amount=Decimal("100"), currency="BRL", occurred_at=toolbox.run.input_at,
+        kind="expense", amount=Decimal("100"), currency="BRL", occurred_at=toolbox.run.written_at,
         description="Farmácia", method="pix", category_id=category, counterparty="Drogasil", attachment_id=receipt,
     )
     assert (await call(toolbox, "send_receipt", transaction_id=entry["id"]))["ok"] is True

@@ -333,7 +333,7 @@ async def test_a_reply_to_something_outside_an_open_thread_brings_its_text_along
     assert (await store.get_transaction(1))["method"] == "credit_card"
 
 
-async def test_entries_carry_when_they_happened_and_when_they_were_reported(engine, llm, conversa, store, db, ana):
+async def test_entries_carry_the_day_and_hour_said_or_those_of_the_message(engine, llm, conversa, store, db, ana):
     lunch = {k: v for k, v in LUNCH.items() if k != "date"}
     llm.queue(
         use(
@@ -344,12 +344,12 @@ async def test_entries_carry_when_they_happened_and_when_they_were_reported(engi
     )
     await engine.handle(text(10, "paguei 45 no almoço; e 30 na pizza de segunda, 21h10"))
 
-    # The model was told the moment of the message, and both entries carry it as their input time.
+    # The model was told the moment of the message, which stands in for what was not said.
     assert "# Now\nWednesday, 2026-12-02, 15:30 local time." in llm.last_context
-    rows = await db.fetch("SELECT CAST(occurred_on AS TEXT) AS day, occurred_at, input_at FROM transactions ORDER BY id")
-    assert [(r["day"], wall_clock(r["occurred_at"], store.tz), wall_clock(r["input_at"], store.tz)) for r in rows] == [
-        ("2026-12-02", SENT, SENT),  # in doubt: one timestamp for both
-        ("2026-11-30", SENT.replace(month=11, day=30, hour=21, minute=10), SENT),
+    rows = await db.fetch("SELECT CAST(occurred_on AS TEXT) AS day, occurred_at FROM transactions ORDER BY id")
+    assert [(r["day"], wall_clock(r["occurred_at"], store.tz)) for r in rows] == [
+        ("2026-12-02", SENT),
+        ("2026-11-30", SENT.replace(month=11, day=30, hour=21, minute=10)),
     ]
     first, second = (r["transaction"] for r in llm.tool_results())
     assert (first["date"], first["time"], second["date"], second["time"]) == ("2026-12-02", "15:30", "2026-11-30", "21:10")

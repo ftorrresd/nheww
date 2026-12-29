@@ -897,7 +897,7 @@ class Engine:
         toolbox = Toolbox(
             self.store,
             self.settings,
-            RunState(thread_id=thread_id, user=user, input_at=moment, document=document.id),
+            RunState(thread_id=thread_id, user=user, written_at=moment, document=document.id),
             users,
         )
         words = "\n".join([ev.text, *(line.text for line in part)])
@@ -997,11 +997,11 @@ class Engine:
 
         # The moment of the input: when the message was written or the option tapped, by what
         # the device says; when it arrived, if that is not known. It is what "hoje" and "ontem" are
-        # counted from, and the input timestamp of whatever this run records, however long the
+        # counted from, and when whatever this run records happened, if nobody says, however long the
         # message waited on the phone or in the queue.
         moment = (ev.sent_at or job["received_at"]).astimezone(self.settings.tz)
         run = RunState(
-            thread_id=thread_id, user=user, input_at=moment, called=called, before=list(before),
+            thread_id=thread_id, user=user, written_at=moment, called=called, before=list(before),
             awaited=not tapped and (called or job["route"] == "continuation"),
             answering=tapped or job["route"] == "continuation",
             message_id=job["message_id"], target=target,
@@ -1318,7 +1318,7 @@ class Engine:
                 show=item.transaction_id not in shown,
                 draft=item.entry,
                 pending=item.pending,
-                told_at=run.input_at,
+                told_at=run.written_at,
                 # Asked again of an entry whose line may be far above: seen under the answer too,
                 # when that was written. Whoever tapped is looking at the line.
                 reply_to=reply_to if item.pending or not said else None,

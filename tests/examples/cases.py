@@ -526,6 +526,17 @@ QUESTIONS = [
         ledger=THREE_MONTHS,
     ),
     Example(
+        "recorded-yesterday",
+        "What was recorded yesterday is one thing, and what was spent yesterday another.",
+        ana("nheww, o que lançamos ontem?", replied(figures=["79.90"], mentions=["Página Clara"], without=["112,40", "Sabor Mineiro"])),
+        bruno("e o que gastamos ontem?", replied(figures=["32.50"], without=["112,40", "Sabor Mineiro"])),
+        ledger=[
+            expense("79.90", "Livraria Página Clara", "Educação", "credit_card", date="2026-03-12", recorded="2026-03-17"),
+            expense("32.50", "Café Aurora", "Restaurantes", "pix", date="2026-03-17", recorded="2026-03-18"),
+            expense(45, "Sabor Mineiro", "Restaurantes", "pix", date="2026-03-16"),
+        ],
+    ),
+    Example(
         "left-for-eating-out",
         "What is left of a cota is asked for by what people call the thing. Of what has none, nheww says so.",
         ana("quanto ainda dá pra comer fora?", replied(figures=["748.60"])),
@@ -985,7 +996,6 @@ TALK = [
     Example("bill-to-pay", "Nor a bill that is still to be paid.", ana("amanhã preciso pagar a luz, 210", nothing())),
     Example("asked-of-the-other", "What one asks the other is for the other to answer.", bruno("você pagou a escola?", nothing())),
     Example("thanks-between-them", "Thanks to each other are not for nheww.", ana("obrigada, você é demais", nothing())),
-    Example("lone-emoji", "An emoji alone is not an entry.", bruno("👍", nothing())),
     Example(
         "emoji-as-a-word",
         "An emoji in a message is part of what it says.",

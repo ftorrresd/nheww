@@ -156,6 +156,7 @@ def routes(store: Store) -> list[Route]:
             method_code=entry["method"],
             installments=entry["installments"],
             person_id=people.get(entry["person"]),
+            recorded_at=marks["recorded_at"],
             restorable_until=exclusion.last_day(excluded, store.tz).isoformat()
             if excluded
             else None,

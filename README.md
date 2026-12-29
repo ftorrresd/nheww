@@ -128,6 +128,7 @@ device only; "Aparência", under your name, goes back to following the device.
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
 | "apaga o almoço de ontem" | Shows it with an "Excluir" button. nheww excludes nothing itself: a person taps and confirms |
 | Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures and points to the Painel |
+| "o que lançamos ontem?" | Lists what was recorded yesterday, whatever day it happened. "O que gastamos ontem?" goes by when it happened, like every figure |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |
 | "anota no #41 que foi presente da mãe" | Adds a note to the entry; notes are searchable later |
 | Write to each other about anything else: "busco às 17h", "o encanador cobra 200", "te devo 50" | Nothing. It stays out of it |
@@ -252,7 +253,8 @@ not make anyone else wait. Your own messages are worked one after the other, in 
 sent them.
 
 **Editing and excluding.** Tap an entry to see all of it: who recorded, edited or excluded it, when,
-and what changed. "Editar" opens a form. If someone else changes the same entry while you type,
+and what changed. "Data" is the day it happened, which you can correct and which every figure goes by;
+"Registrado em" is when nheww put it in the ledger, which nobody can change. "Editar" opens a form. If someone else changes the same entry while you type,
 the form shows what they changed, keeps what you wrote and lets you choose. Of a purchase in
 parcelas you choose between one parcela and all of it, and the form says which months that are over
 would change too. "Excluir" asks once more and leaves the entry out of every answer and total. For

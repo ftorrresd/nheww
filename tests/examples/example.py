@@ -62,6 +62,7 @@ class Entry:
     method: Any = "unknown"
     date: Any = None  # "2026-03-17"; None is the day of the message (or of the example)
     time: Any = None  # "20:00"
+    recorded: Any = None  # in the ledger, "2026-03-17": the day it was recorded, when not the day it happened
     person: Any = None  # "Bruno"; None is the sender (in the ledger, Ana)
     description: Any = None  # in the ledger, the name of the counterparty when left out
     notes: Any = None

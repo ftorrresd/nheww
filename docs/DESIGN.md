@@ -954,7 +954,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 |---|---|---|
 | "Now" in the context, and so "hoje", "ontem", "sexta" | Written | It is what the person meant |
 | `today()` in the model's queries; what is running, over or `coming` in `get_figures`; which parcela stands for a purchase in a search | Written | They have to agree with "now", or "este mês" would be one month in the question and another in the answer |
-| The day and hour of an entry, `input_at`, and when a pending entry was told | Written | Also when a detail comes days later, or the program stopped in the middle: the event is still there with its time |
+| The day and hour an entry happened, when nobody says them, and when a pending entry was told | Written | Also when a detail comes days later, or the program stopped in the middle: the event is still there with its time |
 | Which previstos are late or near, as the model is told, and the month a new fixo it offers begins in | Written | The same as "now" |
 | The cotas in `get_figures`: which month has begun and shows its own, and the note that there is none | Written | The same: "quanto ainda dá este mês" is about that month, with the limit it had |
 | Every part of a long PDF | Written | It is one message |
@@ -966,6 +966,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 | Which of two answers was first | Arrival | The entry is recorded by then |
 | Its place, its hour in the conversa (`created_at`), ticks and notifications | Arrival | They tell what happened in the conversa. Sorted in later, a message would be missed |
 | The limit of runs a day, credits, tries of an audio, how long an exclusion can be undone | Now | They are about nheww's work, not about what was said |
+| When an entry was recorded (`recorded_at`) | Now | It is when nheww put it in the ledger, which is after the message was written |
 | Confirming a previsto with its button, and adding an entry with the form | Now | The app does not keep either when there is no connection: it says at once that it did not work |
 | The cotas in the Painel and above the conversa, and who is told that one reached 80% or 100% | Now | People see them as they are. A late purchase of a month that is over counts in that month's cota, and tells nobody |
 | The Painel, and whether a correction changes months that are over (`months_over`) | Now | Both are for whoever reads them now |
@@ -1404,7 +1405,8 @@ are shown the entry, by the program; the model takes no part. In the conversa it
 (see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
 struck through once excluded, with the word; hollow and followed by the question while it is
 pending), who was paid, category and method, and the amount
-at the right, with an arrow after it. After the name comes its day, when that is not the day of the message it came from (below). Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
+at the right, with an arrow after it. After the name comes its day, when that is not the day of the message it came from (below).
+Tapped, it opens and shows the date, the payment, the person, the number, when it was recorded, its receipt and its
 history, with the buttons to edit and exclude it. It is
 replied to and slid like a message, and changes when the entry does. A pending one's coin fills
 when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none
@@ -1774,7 +1776,7 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
   from a column declared `TIMESTAMP` as an aware datetime; a date as `'YYYY-MM-DD'`; a dict
   or list as JSON text, read back parsed from a column declared `JSON`. Money is integer
   cents. When an entry happened and was reported are the household's wall clock as text
-  (see "Two timestamps per entry").
+  (see "When it happened, and when it was recorded").
 - **Numbered parameters.** The SQL numbers its parameters (`?1`, `?2`, `?1` again); Python
   binds a sequence only to plain `?` (numbered ones with a sequence stop working in Python
   3.14), so each statement is rewritten once, `?n` to `?`, with the values put in that order.
@@ -1814,35 +1816,49 @@ To add one, put the next number in that folder; the notes for writing it are at 
 `src/nheww/migrations/__init__.py`. Databases from before migrations are not imported. Until
 December 2026 the schema was one file, and any change to it meant a new, empty database.
 
-### Two timestamps per entry
+### When it happened, and when it was recorded
 
 | Column | Meaning |
 |---|---|
 | `occurred_at` (text, household time) | When the expense or income happened: `'2026-11-30 21:10:00'`. |
-| `input_at` (text, household time) | When the message that reported it was written: see "When a message was written" in section 2. |
 | `occurred_on` (`DATE`) | The calendar day of `occurred_at`, `'2026-11-30'`. Reports filter and group on it. |
+| `recorded_at` (`TIMESTAMP`, UTC) | When nheww put it in the ledger, by the server's clock. Nothing but the model's queries and the details read it. |
 
 The model passes a day and a time of day only when the receipt or the message gives them.
-Whatever is missing is copied from `input_at`:
+Whatever is missing is that of the moment the message was written (see "When a message was written" in section 2):
 
 | Known | Example | `occurred_at` |
 |---|---|---|
-| Nothing | "paguei 45 no almoço" | exactly `input_at` |
-| The day | "ontem paguei 45 no almoço" | that day, at the time of day of `input_at` |
-| The time | "paguei 45 no almoço às 13h" | the day of `input_at`, at that time |
+| Nothing | "paguei 45 no almoço" | exactly that moment |
+| The day | "ontem paguei 45 no almoço" | that day, at the time of day the message was written |
+| The time | "paguei 45 no almoço às 13h" | the day the message was written, at that time |
 | Both | a receipt printed 30/11 21:10 | as printed |
 
-A correction moves only what it names: "foi ontem" keeps the time, "foi às 20h" keeps the day,
-and neither touches `input_at`. Because `input_at` is when the message was written, one that waited for
-hours, on a phone without a signal or in a held queue, still records "hoje" as the day it was written.
+A correction moves only what it names: "foi ontem" keeps the time, "foi às 20h" keeps the day. A
+message that waited for hours, on a phone without a signal or in a held queue, still records "hoje" as
+the day it was written.
 
-These two are stored as the household's wall clock (`NHEWW_TIMEZONE`), not as moments in UTC
+**When it happened** is stored as the household's wall clock (`NHEWW_TIMEZONE`), not as a moment in UTC
 like the program's own timestamps. "The day" of an entry depends on the time zone (23:50 on
-the 30th in Brazil is already the 1st in UTC), and they are what the model's queries read:
+the 30th in Brazil is already the 1st in UTC), and it is what the model's queries read:
 stored local, `strftime('%H', occurred_at)` is the hour at home and `occurred_on` the day at
 home, with no time-zone arithmetic in SQL, which SQLite does not do. The price is that changing
 `NHEWW_TIMEZONE` later does not move the entries already recorded; it never should for a
 household that stays put.
+
+**When it was recorded** is a moment like the program's others.
+
+- *Nobody gives it.* `Store.insert_transaction` reads the clock, and has no argument for it; no tool, form
+  or request has a field for it, and an unknown field is refused. Nothing updates the column. So a pending
+  entry happened when it was told and is recorded when it is completed.
+- *A purchase in parcelas has one.* Parcelas that a correction adds get that of the others, and so does a
+  parcela that joins its purchase later, from the next fatura. The history says when that one came.
+- *No figure uses it.* The details show it as "Registrado em", apart from "Data".
+- *In the model's queries* it has the same name and is on the household's clock, like the other times there:
+  the copy of the ledger they run on converts it (`Database._read_only`). Whoever opens the file and
+  reads the view `ledger` sees UTC.
+- *Entries from before it* (migration 0019) have the moment of the first change in their history and, without
+  one, the time that was kept until then, which was that of the message. No day moved.
 
 `occurred_on` repeats the first ten characters of `occurred_at` on purpose: a plain date
 column is what the report indexes below are built on. The store writes both from one value,
@@ -1895,7 +1911,7 @@ indexes are chosen.
   queued rows, a handful at most. A partial index on open `questions`,
   `messages (thread_id, turn)` for rebuilding a thread, and `messages (changed)`, unique, for
   what is new in the conversa.
-- No index on `occurred_at` or `input_at`: nothing filters on them. Periods go through
+- No index on `occurred_at` or `recorded_at`: only the model's queries filter on them, on a copy. Periods go through
   `occurred_on`.
 
 **No partitioning, and none needed.** SQLite has no partitioning, and a household does not
@@ -2106,7 +2122,7 @@ read-only for the copy and detached before the query runs. What people wrote, th
 files, the audit log and the excluded entries are not in it, so no subquery, join or `WITH` can
 get to them. An authorizer then lets the query read the ledger, call functions and select, and
 refuses anything else (SQLite's own catalogue, writing, `ATTACH` of another file, `PRAGMA`,
-loading an extension) before the statement runs. The copy costs about 20 ms for 30,000 entries.
+loading an extension) before the statement runs. The copy costs some 0.2 s for 30,000 entries, more than half of it to put `recorded_at` on the household's clock.
 Letting the query read the household's file through a list of allowed tables was the
 alternative: it would have left the excluded entries readable in `transactions`, and SQLite
 reports counting a `WITH` as reading a table of that name, so the list would have refused
@@ -2459,6 +2475,9 @@ Verified here, with the automated tests and manual runs:
   middle of it; the order and hours of the conversa. In Chromium: a message, a tap and an audio
   made without a connection or sent later. **Not verified:** how the
   real model reads a "now" in the past: there are two examples (`late-purchase`, `late-question-this-month`), not run yet.
+- When it was recorded, over HTTP: every way in, every correction, parcelas, a message that comes late, the two answers
+  about yesterday; and the upgrade. The real model tells "o que lançamos ontem" from "o que gastamos
+  ontem" (`recorded-yesterday`) since the ledger's description names the verbs people use for it.
 - **nheww in the conversa:** a talk that leaves no trace; a run that stays out, also of a thread
   with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
   a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen

@@ -13,7 +13,6 @@ from nheww import cli, exclusion
 from nheww.db import FOLDER, Database, MigrationFailed, SchemaMismatch, backup_now
 from nheww.models import User
 from nheww.store import Store
-from tests.helpers import excluded
 
 PEOPLE = "-- People.\nCREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nINSERT INTO people (name) VALUES ('Ana');\n"
 CITY = "ALTER TABLE people ADD COLUMN city TEXT;\nUPDATE people SET city = 'Manaus';\n"
@@ -471,29 +470,79 @@ async def test_the_ledger_takes_estornos_and_loses_nothing_of_what_it_had(db_pat
     [estornos] = [n for n, file in enumerate(sorted(FOLDER.glob("*.sql"))) if file.stem.endswith("_estornos")]
     before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:estornos]}
     await start(db_path, release(**before))
-    db = Database(db_path)
-    await db.connect()
-    store = Store(db)
-    await store.add_person("Ana")
-    when = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
-    told = {"kind": "expense", "currency": "BRL", "occurred_at": when, "counterparty": "Loja Azul", "method": "credit_card", "user_id": 1, "created_by": 1}
-    await store.insert_transaction(**told, amount=300, description="Geladeira", installments=3)
-    await store.insert_transaction(**told, amount=80, description="Camisa", notes="presente")
-    last = await store.insert_transaction(**told, amount=10, description="Meia")
-    await excluded(store, 4)
-    db.run("DELETE FROM transactions WHERE id = ?1", last["id"])  # erased for good
-    kept, history = await db.fetch("SELECT * FROM transactions ORDER BY id"), await store.history(4)
-    await db.close()
+    conn = sqlite3.connect(db_path)
+    row = "'expense', '2026-{}-01 12:00:00', '2026-{}-01', '2026-12-01 12:00:00', 1, 'credit_card', 1, 1"
+    conn.executescript(f"""
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
+        INSERT INTO counterparties (name, slug) VALUES ('Loja Azul', 'loja azul');
+        INSERT INTO purchases (parcelas, month, day_of_month) VALUES (3, '2026-10', 1);
+        INSERT INTO transactions (kind, occurred_at, occurred_on, input_at, counterparty_id, method, user_id, created_by, amount_cents, description, search, purchase_id, parcela) VALUES
+            ({row.format(10, 10)}, 10000, 'Geladeira', 'geladeira', 1, 1), ({row.format(11, 11)}, 10000, 'Geladeira', 'geladeira', 1, 2), ({row.format(12, 12)}, 10000, 'Geladeira', 'geladeira', 1, 3);
+        INSERT INTO transactions (kind, occurred_at, occurred_on, input_at, counterparty_id, method, user_id, created_by, amount_cents, description, search, notes, status, excluded_at, excluded_in) VALUES
+            ({row.format(12, 12)}, 8000, 'Camisa', 'camisa', 'presente', 'void', '2026-12-01 16:00:00.000000', 3), ({row.format(12, 12)}, 1000, 'Meia', 'meia', NULL, 'confirmed', NULL, NULL);
+        INSERT INTO entry_changes (id, transaction_id, purchase_id, done, user_id, at) VALUES
+            (1, NULL, 1, 'registrado', 1, '2026-12-01 15:00:00.000000'), (2, 4, NULL, 'registrado', 1, '2026-12-01 15:00:00.000000'), (3, 4, NULL, 'excluído', 1, '2026-12-01 16:00:00.000000');
+        DELETE FROM transactions WHERE id = 5;  -- erased for good
+    """)
+    conn.close()
+    columns = "id, kind, amount_cents, occurred_at, occurred_on, description, counterparty_id, method, user_id, notes, status, search, created_by, updated_at, excluded_at, purchase_id, parcela, excluded_in"
+    kept = ask(db_path, f"SELECT {columns} FROM transactions ORDER BY id")
 
     db = Database(db_path)
     await db.connect()
     assert any(name.endswith("_estornos") for name in await db.initialize())
     store = Store(db)
-    assert [dict(row) for row in await db.fetch("SELECT * FROM transactions ORDER BY id")] == [dict(row) for row in kept]
-    assert await store.history(4) == history and len(history) == 2
+    assert ask(db_path, f"SELECT {columns} FROM transactions ORDER BY id") == kept and len(kept) == 4
+    assert [one["done"] for one in await store.history(4)] == ["registrado", "excluído"]
     assert len(await store.parcelas(1)) == 3
     assert (await store.restore_transaction(4))["notes"] == "presente"
     # A number that was somebody's is nobody else's.
-    refund = await store.insert_transaction(**told | {"kind": "refund"}, amount=80, description="Camisa")
-    assert (refund["id"], refund["kind"]) == (last["id"] + 1, "refund")
+    refund = await store.insert_transaction(
+        kind="refund", currency="BRL", occurred_at=datetime(2026, 12, 1, 12, 0, tzinfo=UTC), counterparty="Loja Azul",
+        method="credit_card", user_id=1, created_by=1, amount=80, description="Camisa",
+    )
+    assert (refund["id"], refund["kind"]) == (6, "refund")
+    await db.close()
+
+
+async def test_what_is_in_the_ledger_gets_its_moment_of_recording_and_keeps_its_days(db_path, release):
+    """0019 (#46), on a casa in Manaus: from the history of each, or else from the time that was kept."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:18]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    first = "INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, input_at, description, search, counterparty_id, purchase_id, parcela, status) VALUES"
+    conn.executescript(f"""
+        INSERT INTO counterparties (name, slug) VALUES ('Loja Azul', 'loja azul');
+        INSERT INTO purchases (parcelas, month, day_of_month) VALUES (2, '2026-11', 5), (2, '2026-11', 6);
+        {first}
+            ('expense', 1000, '2026-11-30 23:50:00', '2026-11-30', '2026-12-01 09:00:00', 'Corrigido', 'x', 1, NULL, NULL, 'confirmed'),
+            ('expense', 2000, '2026-11-30 21:00:00', '2026-11-30', '2026-11-30 21:30:00', 'Sem histórico', 'x', 1, NULL, NULL, 'confirmed'),
+            ('expense', 3000, '2026-11-05 12:00:00', '2026-11-05', '2026-11-05 12:00:00', 'Em parcelas', 'x', 1, 1, 1, 'confirmed'),
+            ('expense', 3000, '2026-12-05 12:00:00', '2026-12-05', '2026-11-05 12:00:00', 'Em parcelas', 'x', 1, 1, 2, 'confirmed'),
+            ('expense', 4000, '2026-11-06 12:00:00', '2026-11-06', '2026-11-06 12:00:00', 'Linhas de faturas', 'x', 1, 2, 1, 'confirmed'),
+            ('expense', 4000, '2026-12-06 12:00:00', '2026-12-06', '2026-12-06 12:00:00', 'Linhas de faturas', 'x', 1, 2, 2, 'confirmed'),
+            ('expense', 5000, '2026-11-07 12:00:00', '2026-11-07', '2026-11-07 12:00:00', 'Excluído', 'x', 1, NULL, NULL, 'void');
+        INSERT INTO entry_changes (transaction_id, purchase_id, done, at) VALUES
+            (1, NULL, 'registrado', '2026-12-01 13:05:00.000000'), (1, NULL, 'atualizado', '2026-12-04 13:00:00.000000'),
+            (4, NULL, 'atualizado', '2026-11-20 13:00:00.000000'), (NULL, 1, 'atualizado', '2026-11-21 13:00:00.000000'),
+            (7, NULL, 'registrado', '2026-11-07 16:01:00.000000'), (7, NULL, 'excluído', '2026-11-08 16:00:00.000000');
+        UPDATE entry_changes SET transaction_id = NULL, purchase_id = 1, parcela = 2, done = 'registrado' WHERE id = 3;
+    """)
+    conn.close()
+    days = "SELECT id, amount_cents, occurred_at, occurred_on, status FROM transactions ORDER BY id"
+    months = "SELECT strftime('%Y-%m', occurred_on), sum(amount) FROM ledger GROUP BY 1"
+    was = ask(db_path, days), ask(db_path, months)
+
+    db = Database(db_path, "America/Manaus")
+    await db.connect()
+    assert "0019_recorded_at" in await db.initialize()
+    assert (ask(db_path, days), ask(db_path, months)) == was
+    store = Store(db)
+    assert [(await store.get_transaction(number))["recorded_at"] for number in range(1, 8)] == [
+        "2026-12-01 09:05",  # the first change, not the correction, nor when the message was sent
+        "2026-11-30 21:30",  # what was kept, which was on the casa's clock already
+        "2026-11-20 09:00", "2026-11-20 09:00",  # one for the purchase, whatever each change was about
+        "2026-11-06 12:00", "2026-11-06 12:00",
+        "2026-11-07 12:01",
+    ]
     await db.close()
