@@ -7,6 +7,7 @@ Nothing here destroys anything. An entry is excluded by a person, in the app (ex
 nothing here imports): offer_exclusion only puts the entry in the conversa with the button.
 Two categories are merged by a person too (categories.py): offer_merge puts the button there. And only
 a person adds a category to the list: a name that is not on it is refused unless one of them chose it.
+A meta is removed, and what was put in one is excluded, by a person too (exclusion.py again).
 A fixo is created, changed and ended by a person as well (fixos.py): offer_fixo puts the button there.
 Forgetting a note cannot be done yet, and the prompt has the model say so.
 
@@ -28,7 +29,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, WithJsonSchema
 
-from . import previstos
+from . import metas, previstos
 from .ahead import Ahead, InMonth, Outlook
 from .cartoes import Cartao, Cartoes, Fatura
 from .config import Settings
@@ -119,6 +120,11 @@ PrevistoKey = Annotated[
     tuple[int, str], BeforeValidator(_previsto), WithJsonSchema({"type": "string"})
 ]
 FixoNumber = Annotated[int, BeforeValidator(lambda value: str(value).strip().lstrip("Ff") or value)]
+SavingNumber = Annotated[
+    int,
+    BeforeValidator(lambda value: str(value).strip().lstrip("Ss") or value),
+    WithJsonSchema({"type": "string"}),
+]  # "S3" is 3
 NewTime = Annotated[dt.time | Literal["none"], WithJsonSchema({"type": "string"})]
 Lines = Annotated[list[int], BeforeValidator(_line_numbers), WithJsonSchema({"type": "string"})]
 
@@ -211,7 +217,7 @@ saved) when there is an equal one."""
         "money came in, also a friend's share, cashback, or what an employer or a health plan pays "
         "back; refund = whoever had been paid for a purchase gave money back; transfer = it only changed place: from one person of the household to "
         "another, between accounts of theirs, paying the credit card bill, into or out of an "
-        "investment."
+        "investment. Money put into a meta of theirs is no entry: move_meta_money."
     )
     amount: Amount
     date: dt.date | None = Field(
@@ -597,6 +603,56 @@ class DismissPrevisto(_Args):
     previsto: PrevistoKey = Field(description='"F2 2026-12".')
 
 
+class SaveMeta(_Args):
+    """Creates a meta, what they save money for, or changes the name, the amount or the date of one. Only when somebody asks for it or says that they mean to save an amount for something."""
+
+    meta: str | None = Field(
+        None, description="The one to change, as it is listed. Empty = a new one."
+    )
+    name: str | None = Field(
+        None,
+        min_length=1,
+        max_length=metas.MAX_NAME,
+        description="What it is for, short, in Portuguese.",
+    )
+    amount: Amount | None = Field(None, description="All that is to be saved.")
+    until: Annotated[dt.date | Literal["none"], WithJsonSchema({"type": "string"})] | None = Field(
+        None,
+        description="The day it is for, YYYY-MM-DD, only if they said when; of a month alone, its last "
+        'day. "none" = it is for no day any more.',
+    )
+
+
+class MoveMetaMoney(_Args):
+    """Puts money into a meta, or takes it out. It is no entry of the ledger, and is not recorded as one too. Returns possible_duplicate (nothing saved) when there is an equal one."""
+
+    meta: str = Field(
+        description="As it is listed, and only when their words tell which one it is."
+    )
+    what: Literal["in", "out"]
+    amount: Amount
+    date: dt.date | None = Field(
+        None, description="YYYY-MM-DD, only when they say a day. Empty = when they told of it."
+    )
+    time: dt.time | None = Field(None, description="HH:MM (24h), only when they say it.")
+    person: str | None = Field(
+        None, description="Who put it in or took it out. Empty = whoever told of it."
+    )
+    allow_duplicate: bool = Field(
+        False, description="Only after possible_duplicate, when it is another one."
+    )
+
+
+class CorrectMetaMoney(_Args):
+    """Corrects money that was put into a meta or taken out of it. Pass only what changes."""
+
+    saving: SavingNumber = Field(description='Its number in the context: "S3".')
+    meta: str | None = Field(None, description="The meta it was for, as it is listed.")
+    amount: Amount | None = None
+    date: dt.date | None = Field(None, description="YYYY-MM-DD")
+    time: NewTime | None = Field(None, description='HH:MM (24h), or "none" when it is not known.')
+
+
 class Remember(_Args):
     """Keeps a lasting fact or preference that saves questions later ("a Netflix e no credito da \
 Ana"), only when a person asks you to remember it or says, answering you, that it holds from now on."""
@@ -653,6 +709,9 @@ class RunState:
     # What an earlier attempt at this message recorded before the program stopped. Each of them
     # stands for one entry that this run would record again.
     before: list[dict[str, Any]] = field(default_factory=list)
+    # Likewise what it had put into metas or taken out, whose lines are in the conversa already.
+    moved_before: list[metas.Saving] = field(default_factory=list)
+    moved: list[metas.Saving] = field(default_factory=list)  # what this run put in or took out
     message_id: int | None = None  # the message being answered: what settles a pending entry
     # The pending entries this message may settle (pending.py), and the one it certainly is
     # about: a tap on its question, or a reply to it.
@@ -712,6 +771,9 @@ _TOOLS: dict[str, type[_Args]] = {
     "offer_merge": OfferMerge,
     "offer_fixo": OfferFixo,
     "dismiss_previsto": DismissPrevisto,
+    "save_meta": SaveMeta,
+    "move_meta_money": MoveMetaMoney,
+    "correct_meta_money": CorrectMetaMoney,
     "remember": Remember,
     "stay_quiet": StayQuiet,
 }
@@ -729,6 +791,9 @@ _ORDERS = (
     "offer_merge",
     "offer_fixo",
     "dismiss_previsto",
+    "save_meta",
+    "move_meta_money",
+    "correct_meta_money",
     "remember",
 )
 
@@ -912,6 +977,8 @@ def _three(seen: Outlook | InMonth, state: str) -> dict[str, Any]:
     told: dict[str, Any] = {name: _reais(one.cents) for name, one in sums.items()}
     if estimates := [name for name, one in sums.items() if one.estimate]:
         told["estimates"] = estimates
+    if seen.saved:
+        told["put_into_metas"] = _reais(seen.saved)
     return told
 
 
@@ -923,6 +990,34 @@ def _expected(found: Sequence[Previsto]) -> list[dict[str, Any]]:
         for one in found
     ]
 
+
+def _of_meta(one: metas.Meta, today: dt.date) -> dict[str, Any]:
+    """How a meta is now, as the model is told of it."""
+    told: dict[str, Any] = {
+        "name": one.name,
+        "amount": _reais(one.amount),
+        "saved": _reais(one.saved),
+        "missing": _reais(one.missing),
+        "state": one.state(today),
+    }
+    if one.until:
+        told["until"] = str(one.until)
+    if plan := one.plan(today):
+        told["needed_a_month" if plan.this_month else "needed_a_month_from_next_month_on"] = _reais(plan.each)  # fmt: skip
+        if plan.this_month:
+            told["still_needed_this_month"] = _reais(plan.this_month)
+    return told
+
+
+# Said after money was put into a meta or taken out, when somebody waits for a word.
+MOVED = (
+    'One short sentence with "✅" that says which meta it was, and how much is missing if any is: its line in the '
+    "chat has the amount, the day and the person."
+)
+IN_A_META = (
+    "Nothing was saved: this money is already in the meta {name}, as {number}, and is no entry too. Only if this "
+    "clearly is other money, call again with allow_duplicate=true."
+)
 
 ESTIMATES_NOTE = (
     "Each figure named in `estimates` has an amount in it that nobody knows yet, so the total is not "
@@ -971,6 +1066,7 @@ class Toolbox:
         self.run = run
         self.users = users
         self.ahead, self.cotas, self.cartoes = Ahead(store), Cotas(store), Cartoes(store)
+        self.metas = metas.Metas(store)
         self.calls = 0
         self.refused = 0  # entries that were not recorded: the model was told what is wrong
 
@@ -1415,6 +1511,7 @@ class Toolbox:
         # Checking for an equal entry and saving are one step: runs of different people happen
         # at the same time, and two of them may be reporting the same purchase.
         async with self.store.recording:
+            self._refuse_in_a_meta(a, amount, when.day)
             expected = self._expected(a, amount, chosen, when.day, divided)
             settles = expected.surely
             if expected.perhaps:
@@ -1493,6 +1590,19 @@ class Toolbox:
             ),
             "your_reply": self._reply_to_recorded(expected=settles is not None),
         }
+
+    def _refuse_in_a_meta(self, a: RecordTransaction, amount: Decimal, day: dt.date) -> None:
+        """The same money is not told twice: what this run has just put into a meta, whatever the model
+        calls it now, and a transfer that is the bank's word for it, such as its receipt. A transfer that
+        pays a fatura is another thing."""
+        if a.allow_duplicate:
+            return
+        cents = int(amount * 100)
+        there = [one for one in self.run.moved if one.cents == cents]
+        if not there and a.kind == "transfer" and not a.card:
+            there = metas.equal(self.store.db, cents, day, signed=False)
+        if there:
+            raise StoreError(IN_A_META.format(name=repr(there[0].name), number=f"S{there[0].id}"))
 
     def _hint_of_repeated(self, a: RecordTransaction) -> str:
         if self.run.document is not None:
@@ -1748,6 +1858,13 @@ class Toolbox:
                 ],
                 "what": _expected(still.previstos),
             }
+        if seen.saved:
+            self.run.found = True
+            told["note_on_metas"] = (
+                "`put_into_metas` is what they put into metas less what they took out (below zero: more came "
+                "out). It is no spending and no income, and is already taken off `left`: say it when you "
+                "explain what is left."
+            )
         if kept := self.cotas.of(period, today=today):
             told["cotas"] = [
                 {
@@ -2059,7 +2176,9 @@ class Toolbox:
     async def _stay_quiet(self, a: StayQuiet) -> dict:
         if self.run.called:
             raise StoreError("They called you or replied to you: answer, in one short line.")
-        if self.run.changes or self.run.outbox or self.run.before:
+        if (
+            self.run.changes or self.run.outbox or self.run.before or self.run.moved_before
+        ):  # fmt: skip
             raise StoreError("You have already acted on this message: end your turn as usual.")
         self.run.quiet = True
         return {"ok": True}
@@ -2187,6 +2306,187 @@ class Toolbox:
             "status": "The system says so in the chat.",
             "your_reply": "One short sentence that says so." if self.run.awaited else '"-"',
         }
+
+    # --- metas -------------------------------------------------------------------------------------
+
+    def _meta(self, name: str) -> metas.Meta:
+        if (found := metas.named(self.store.db, name)) is not None:
+            return found
+        known = ", ".join(repr(one.name) for one in self.metas.all())
+        if not known:
+            raise StoreError("Nothing was done: they have no meta yet. save_meta creates one.")
+        raise StoreError(
+            f"Nothing was done: there is no meta {name!r}. They are: {known}. If their words do not tell "
+            "which, ask with ask_question, with these names as options."
+        )
+
+    async def _save_meta(self, a: SaveMeta) -> dict:
+        today = self.run.written_at.date()
+        if a.until not in (None, "none") and a.until < today:
+            raise StoreError("Nothing was saved: that day has passed. Ask for when it is.")
+        cents = int(a.amount * 100) if a.amount is not None else None
+        until = None if a.until == "none" else a.until
+        try:
+            if a.meta is None:
+                if a.name is None or cents is None:
+                    raise StoreError(
+                        "Nothing was saved: a new meta needs a name and an amount. Ask with ask_question for "
+                        "what they did not say, without `entry`. The date is not needed."
+                    )
+                if self.run.asked_first:
+                    raise StoreError("You have just asked: end your turn, and act on the answer.")
+                one = self.metas.create(a.name, cents, until, self.run.user.id)
+                did = "criada"
+            else:
+                fields: dict[str, Any] = {"name": a.name} if a.name else {}
+                fields |= {"amount": cents} if cents is not None else {}
+                fields |= {"until": until} if a.until is not None else {}
+                if not fields:
+                    raise StoreError("Nothing to change was given.")
+                now = self._meta(a.meta)
+                one = self.metas.change(now.id, None, self.run.user.id, **fields)
+                did = "alterada"
+        except metas.NameTaken as exc:
+            raise StoreError(
+                f"Nothing was saved: there is a meta called {a.name!r} already. To change it, pass it in `meta`."
+            ) from exc
+        self.run.changes.append(
+            Change(f"Meta {did}: {metas.goal_said(one.name, one.amount, one.until)}.")
+        )
+        return {
+            "ok": True,
+            "meta": _of_meta(one, today),
+            "status": "The system says in the chat what it is now, with the amount and the date.",
+            "your_reply": "One short sentence with how much a month it needs, if it has a date. Otherwise "
+            + ('"✅" and that it is done.' if self.run.awaited else '"-".'),
+        }
+
+    async def _move_meta_money(self, a: MoveMetaMoney) -> dict:
+        if self.run.asked_first:
+            raise StoreError(
+                "You have just asked the person about something that is not recorded yet. End your turn "
+                "now, and record when the answer arrives."
+            )
+        meta, today = self._meta(a.meta), self.run.written_at.date()
+        cents = int(a.amount * 100) * (1 if a.what == "in" else -1)
+        for one in self.run.moved_before:
+            if (one.meta, one.signed) == (meta.id, cents):
+                self.run.moved_before.remove(one)
+                self._log_moved(one, "registrado")
+                return {"ok": True, "saving": f"S{one.id}", "status": "You had already recorded this one, before you were interrupted.", "your_reply": self._reply_to_moved()}  # fmt: skip
+        told = self.run.written_at
+        if self.run.answering and (first := metas.begun(self.store.db, self.run.thread_id)):
+            told = first.astimezone(self.settings.tz)
+        hour = a.time.replace(tzinfo=None) if a.time else None
+        when = self._when(Happened(a.date, hour), told, read=False)
+        assert when.day is not None  # noqa: S101 - _when gives one
+        async with self.store.recording:
+            try:
+                one, _ = self.metas.put(
+                    meta.id,
+                    cents,
+                    when.day,
+                    when.hour,
+                    person=self._person(a.person).id,
+                    by=self.run.user.id,
+                    thread_id=self.run.thread_id,
+                    told_in=self.run.message_id,
+                    seen=None if a.allow_duplicate else (),
+                )
+            except metas.Alike as exc:
+                return {
+                    "ok": False,
+                    "status": "possible_duplicate",
+                    "candidates": [
+                        {"saving": f"S{one.id}", "day": str(one.day), "person": one.person}
+                        for one in exc.savings
+                    ],
+                    "hint": "Nothing was saved. Only a person can say whether it is the same money, told twice, "
+                    "or more of it: ask with ask_question, without `entry`, with the two answers as options. If they "
+                    "have answered that it is more, call again with allow_duplicate=true.",
+                }
+            except metas.NotEnough as exc:
+                raise self._too_much(meta.name, exc) from exc
+            except metas.NotYet as exc:
+                raise StoreError(
+                    "Nothing was saved: that has not come yet. Money is put in when it is."
+                ) from exc
+        self.run.moved.append(one)
+        self._log_moved(one, "registrado")
+        now = self.metas.one(meta.id)
+        return {
+            "ok": True,
+            "saving": f"S{one.id}",
+            "meta": _of_meta(now, today),
+            **(
+                {"status": "The system has announced in the chat that the amount was reached."}
+                if metas.reached_by(self.store.db, one)
+                else {}
+            ),
+            "your_reply": self._reply_to_moved(),
+        }
+
+    async def _correct_meta_money(self, a: CorrectMetaMoney) -> dict:
+        fields: dict[str, Any] = {}
+        if a.meta is not None:
+            fields["meta"] = self._meta(a.meta).id
+        if a.amount is not None:
+            fields["cents"] = int(a.amount * 100)
+        if a.date is not None:
+            fields["day"] = a.date
+        if a.time is not None:
+            fields["hour"] = None if a.time == "none" else a.time.replace(tzinfo=None)
+        if not fields:
+            raise StoreError("Nothing to change was given.")
+        try:
+            one = self.metas.correct(
+                a.saving, None, self.run.user.id, thread_id=self.run.thread_id, **fields
+            )
+        except metas.Gone as exc:
+            raise StoreError(f"There is no S{a.saving}.") from exc
+        except metas.Closed as exc:
+            raise StoreError(
+                f"Nothing was changed: the meta {exc.name!r} was removed, and what was in it does not change."
+            ) from exc
+        except metas.Excluded as exc:
+            raise StoreError(
+                f"Nothing was changed: S{a.saving} is excluded. A person brings it back in the app, on its line."
+            ) from exc
+        except metas.AlreadyOut as exc:
+            raise StoreError(
+                "Nothing was changed: some of that money was taken out of the meta since, and the meta "
+                "would have less than nothing. Tell them so."
+            ) from exc
+        except metas.NotEnough as exc:
+            raise StoreError(
+                f"Nothing was changed: at most {_reais(exc.there)} could have been taken out. Tell them so."
+            ) from exc
+        except metas.NotYet as exc:
+            raise StoreError("Nothing was changed: that has not come yet.") from exc
+        self._log_moved(one, "atualizado")
+        now = self.metas.one(one.meta)
+        return {
+            "ok": True,
+            "saving": f"S{one.id}",
+            "meta": _of_meta(now, self.run.written_at.date()),
+            "your_reply": 'One short sentence with "✅" that says what changed, with the new value.',
+        }
+
+    def _too_much(self, name: str, exc: metas.NotEnough) -> StoreError:
+        return StoreError(
+            f"Nothing was saved: the meta {name!r} has {_reais(exc.there)}, and no more than that can "
+            "be taken out. Tell them how much there is."
+        )
+
+    def _reply_to_moved(self) -> str:
+        return MOVED if self.run.awaited else '"-"'
+
+    def _log_moved(self, one: metas.Saving, done: str) -> None:
+        """In a line without the amount, which would stay there when it is excluded and erased."""
+        where = "guardado na" if one.what == "in" else "tirado da"
+        again = ", corrigido" if done == "atualizado" else ""
+        line = f"Dinheiro {where} meta {one.name}{again}"
+        self.run.changes.append(Change(line, done=done, shown=True))
 
     async def _remember(self, a: Remember) -> dict:
         note_id = await self.store.add_note(a.text, self.run.user.id)

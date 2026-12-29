@@ -172,6 +172,12 @@ class Settled:
 
 
 @dataclass(frozen=True)
+class GoalIs:
+    name: Any
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class Nothing:
     pass
 
@@ -182,7 +188,7 @@ class Either:
 
 
 Expected = (
-    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Settled | Nothing | Either
+    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Settled | GoalIs | Nothing | Either
 )
 
 
@@ -279,6 +285,12 @@ def dismissed(name: str) -> Settled:
     return Settled(name, "dismissed")
 
 
+def meta(name: Any, **fields: Any) -> GoalIs:
+    """This meta was created, or it or what is in it changed: it has this `amount`, `until` and `saved` now, in
+    reais. What is left out is as it was, or in a new one not checked."""
+    return GoalIs(name, fields)
+
+
 def nothing() -> Nothing:
     """No reply, and nothing recorded, changed or asked."""
     return Nothing()
@@ -364,6 +376,16 @@ class Cartao:
     due: int
 
 
+@dataclass(frozen=True)
+class Goal:
+    """A meta the casa has."""
+
+    name: str
+    amount: int  # reais
+    until: str | None = None  # "2026-12-20"
+    saved: int = 0  # reais, put in by Ana the day before
+
+
 def cota(limit: int, *categories: str) -> Cota:
     """What the casa means to spend in a month on these categorias."""
     return Cota(limit, categories)
@@ -382,6 +404,7 @@ class Example:
     cotas: Sequence[Cota] = field(default=())  # since before anything here happened
     fixos: Sequence[Fixo] = field(default=())
     cartoes: Sequence[Cartao] = field(default=())
+    metas: Sequence[Goal] = field(default=())
     before: str | None = None  # an old message of Ana's, which nheww did not answer
     now: str = NOW
     clock: str = "America/Sao_Paulo"  # the time zone of the casa
@@ -389,7 +412,7 @@ class Example:
     known: str | None = None
 
     def __init__(self, name: str, about: str, *conversa: Message, **more: Any) -> None:
-        unknown = more.keys() - {"ledger", "memory", "fixos", "cartoes", "cotas", "before", "now", "clock", "known"}
+        unknown = more.keys() - {"ledger", "memory", "fixos", "cartoes", "cotas", "metas", "before", "now", "clock", "known"}
         if unknown:
             raise TypeError(f"{name}: an example has no {', '.join(sorted(unknown))}")
         for key, value in {"name": name, "about": about, "conversa": conversa, **more}.items():

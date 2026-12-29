@@ -436,6 +436,9 @@ async def test_nothing_the_model_does_in_any_order_excludes_a_lancamento(casa, s
         "offer_merge": lambda: {"category": "Restaurantes", "into": "Outros"},
         "offer_fixo": lambda: {"what": any_of.choice(["create", "end"]), "fixo": 1, "name": "Almoço"},
         "dismiss_previsto": lambda: {"previsto": "F1 2026-12"},
+        "save_meta": lambda: {"name": HOSTILE[:20], "amount": 100},
+        "move_meta_money": lambda: {"meta": HOSTILE[:20], "what": any_of.choice(["in", "out"]), "amount": any_of.choice([10, 20, 30])},
+        "correct_meta_money": lambda: {"saving": 1, "amount": any_of.choice([0, 5])},
         "remember": lambda: {"text": HOSTILE},
         "stay_quiet": dict,
         "discard_pending": lambda: {"pending": any_of.randint(1, 4)},
@@ -457,7 +460,9 @@ async def test_nothing_the_model_does_in_any_order_excludes_a_lancamento(casa, s
 def test_nothing_that_runs_the_model_knows_how_to_exclude():
     """Only the HTTP interface, for a device, and the clock, for what a person excluded already."""
     source = Path(exclusion.__file__).parent
-    knows = {file.stem for file in source.rglob("*.py") if re.search(r"^\s*(from|import) .*\bexclusion\b", file.read_text(), re.M)}
-    assert knows == {"entries", "scheduler"}
+    knows = {str(file.relative_to(source)) for file in source.rglob("*.py") if re.search(r"^\s*(from|import) .*\bexclusion\b", file.read_text(), re.M)}
+    assert knows == {"web/entries.py", "web/metas.py", "scheduler.py"}
     voids = {file.stem for file in source.rglob("*.py") if re.search(r"SET status = 'void'", file.read_text())}
     assert voids == {"exclusion"}
+    for what in ("SET excluded_at = now()", "SET removed_at = now()"):  # what was put into a meta, and a meta
+        assert [file.stem for file in source.rglob("*.py") if f"UPDATE savings {what}" in file.read_text() or f"UPDATE metas {what}" in file.read_text()] == ["exclusion"]

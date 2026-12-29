@@ -9,6 +9,7 @@ import { Mark } from "./logo";
 import type { Editable } from "./entry";
 import { openMenu } from "./menu";
 import { Messages } from "./messages";
+import type { Moving } from "./metas";
 import { NotifyHint, useOnScreen } from "./notifications";
 import type { Panel } from "./painel";
 import { type Beside, MonthLine } from "./painel-line";
@@ -27,13 +28,14 @@ interface ConversaProps {
   searching?: boolean; // the search is beside it
   instead?: ComponentChildren; // of the line of the month
   onEdit: (what: Editable) => void; // of a lançamento
+  onSaving: (what: Moving) => void; // of the money of a meta
 }
 
 const names = new Intl.ListFormat("pt-BR");
 
 /** The page of the conversa: the bar at the top, the month, the messages, the text bar. While it is
  * `covered` it stays as it is, with its place and what is being written. */
-export function Conversa({ chat, panel, covered, beside, searching = false, instead, onEdit }: ConversaProps) {
+export function Conversa({ chat, panel, covered, beside, searching = false, instead, onEdit, onSaving }: ConversaProps) {
   useState(() => chat.resume()); // before the first render: what was read is known
   const [, render] = useState(0);
   const page = useRef<HTMLDivElement>(null);
@@ -49,7 +51,7 @@ export function Conversa({ chat, panel, covered, beside, searching = false, inst
     const item = place ? chat.original(Number(place)) : undefined;
     const message = chat.waiting.find(({ key }) => key === sending);
     if (item ? item.deleted : !message) return false;
-    openMenu({ chat, item, message, row, onReply: reply, onEdit }, held);
+    openMenu({ chat, item, message, row, onReply: reply, onEdit, onSaving }, held);
     return true;
   };
   useGestures(list, reply, options);
@@ -103,7 +105,7 @@ export function Conversa({ chat, panel, covered, beside, searching = false, inst
           aria-label="Conversa"
           onScroll={look}
         >
-          <Messages chat={chat} onReply={reply} onEdit={onEdit} onOptions={options} />
+          <Messages chat={chat} onReply={reply} onEdit={onEdit} onSaving={onSaving} onOptions={options} />
           {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
         </div>
         <p class="hidden" role="log">

@@ -18,6 +18,7 @@ from tests.examples.cases import EXAMPLES
 from tests.examples.checks import figures_in, tone_of
 from tests.examples.example import (
     Example,
+    Goal,
     ana,
     asked,
     audio,
@@ -28,6 +29,7 @@ from tests.examples.example import (
     expense,
     income,
     merge_offered,
+    meta,
     nothing,
     pdf,
     photo,
@@ -163,6 +165,16 @@ async def test_a_category_that_is_created_and_a_merge_that_is_offered_are_expect
     assert await problems(settings, ana(asks, merge_offered("Lanches", "Restaurantes")), ledger=ledger, turns=offer) == []
     [backwards] = await problems(settings, ana(asks, merge_offered("Restaurantes", "Lanches")), ledger=ledger, turns=offer)
     assert "Juntar Lanches com Restaurantes?" in backwards
+
+
+async def test_what_becomes_of_a_meta_is_expected(settings):
+    move = use(("move_meta_money", {"meta": "Geladeira", "what": "in", "amount": 50}))
+    given = {"metas": [Goal("Geladeira", 2500, saved=150)]}
+    assert await problems(settings, ana("guardei 50 na geladeira", meta("Geladeira", saved=200)), turns=[move, say("✅ Anotei na meta.")], **given) == []
+    found = await problems(settings, ana("guardei 50 na geladeira", meta("Geladeira", saved=100)), turns=[move, say("✅ Anotei na meta.")], **given)
+    assert found == ["meta Geladeira, saved: expected 100.00, got 200.00"]
+    [one, *_] = await problems(settings, ana("guardei 50 na geladeira", replied()), turns=[move, say("✅ Anotei na meta.")], **given)
+    assert one.startswith("meta created or changed without being expected")
 
 
 async def test_one_of_several_outcomes_may_be_expected(settings):
@@ -454,7 +466,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 132
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 140
     for example in EXAMPLES:
         assert example.about and example.conversa, example.name
         for message in example.conversa:
@@ -548,6 +560,19 @@ AS_IT_SHOULD = {
     "several-in-one-incomplete": [use(WHAT, WHERE_CALL)],
     "the-other-taps": [use(WHAT), use(CLEANED), say("-")],
     "the-other-writes": [use(WHAT), use(CLEANED), say("✅ Registrei a faxina, Bruno.")],
+    "meta": [
+        use(("save_meta", {"name": "Reforma do banheiro", "amount": 2400, "until": "2026-09-30"})), say("-"),
+        use(("save_meta", {"meta": "Reforma do banheiro", "amount": 3000})), say("-"),
+    ],
+    "put-into-a-meta": [
+        use(("move_meta_money", {"meta": "Geladeira", "what": "in", "amount": 350})), say("-"), use(("correct_meta_money", {"saving": 2, "amount": 300})), say("✅ Corrigi o valor, Ana."),
+        use(("move_meta_money", {"meta": "Geladeira", "what": "out", "amount": 100})), say("-"), say("Faltam <b>R$ 2.150,00</b> para a geladeira, Ana."),
+    ],
+    "more-than-the-meta-has": [use(("move_meta_money", {"meta": "Geladeira", "what": "out", "amount": 400})), say("A meta da geladeira só tem R$ 150,00, Bruno.")],
+    "which-meta": [
+        use(("ask_question", {"question": "Foi para qual meta, Ana?", "options": ["Geladeira", "Férias na praia"]})),
+        use(("move_meta_money", {"meta": "Férias na praia", "what": "in", "amount": 200})), say("-"),
+    ],
     "leave-it": [use(WHAT), use(("discard_pending", {"pending": 1})), say("✅ Descartei o lançamento, Bruno.")],
     "excluded-entry": [RESTORE, use(("restore_transaction", {"transaction_id": 1})), use(("update_transaction", {"transaction_id": 1, "amount": 54})), say("✅ Restaurei e corrigi o almoço.")],
     "second-coffee": [

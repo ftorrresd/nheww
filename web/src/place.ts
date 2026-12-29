@@ -14,6 +14,7 @@
 //   "#/painel/2026-03/fixos"    the list of fixos, likewise
 //   "#/painel/fatura/3-2027-01" one fatura of a cartão, by the month it closes in: a notification
 //                               leads here
+//   "#/painel/meta/3"           what went into a meta, and came out of it
 import { useEffect, useState } from "preact/hooks";
 
 /** What an address of the Painel says. It begins with "#/" so that nothing that reads the page takes

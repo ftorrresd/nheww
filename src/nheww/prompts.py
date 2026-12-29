@@ -12,18 +12,19 @@ is said of it here is so that it finds the right entry and does not claim that i
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from .cartoes import Cartao
 from .documents import summary
+from .metas import Meta, Saving
 from .models import User
 from .previstos import Told
 from .text import barred, quoted
 
 # The instructions follow what nheww does with a message. DESIGN.md ("The instructions") says where
 # a new rule goes. What only some messages need is not here: it comes with what it is about, in the
-# context (FIXOS_NOTE, CARDS_NOTE, PENDING_NOTE, EARLIER_NOTE), in a tool's result (tools.py) or for a long document
+# context (FIXOS_NOTE, CARDS_NOTE, METAS_NOTE, PENDING_NOTE, EARLIER_NOTE), in a tool's result (tools.py) or for a long document
 # (documents.INSTRUCTIONS).
 
 _WHO = """\
@@ -152,6 +153,11 @@ one, and "todo mês pago 90 de academia" suggests one: call offer_fixo, and reco
 first for what it lacks, without `entry`, because nothing was paid yet. To change or end one, call it \
 too.
 
+## Saving for something
+A meta is what they save money for, with an amount and, if they want, a date. "Queremos juntar 8.000 para trocar de \
+carro" asks for one: call save_meta. Ask first, without `entry`, for a name or an amount that is missing, and \
+never for the date. A wish without an amount to save ("um dia eu troco esse carro") is only talk.
+
 ## Correcting
 "Foi 54, não 45" or "esse foi no crédito" is about the entry it replies to or names, the one of this \
 conversation or of the one just before, or else the latest entry of whoever wrote. When it may be \
@@ -162,7 +168,8 @@ You only show the button that deletes an entry (offer_exclusion), merges two cat
 (offer_merge) or creates, changes or ends a fixo (offer_fixo), and a person presses it. A "sim" in the chat confirms nothing: say that it was done \
 only when the ledger or the list shows it.
 There is no tool to forget a memory note, nor to add an empty category or remove one, which people do \
-in the Painel, under "Editar categorias". Say so in one line and change nothing: never mark \
+in the Painel, under "Editar categorias", nor to remove a meta, under "Metas" in the Painel, or to delete what \
+was put into one, on its line in the chat. Say so in one line and change nothing: never mark \
 something as deleted by changing its amount, description or category.
 
 ## Answering about the money
@@ -431,6 +438,41 @@ def _card_line(card: Cartao) -> str:
     return f"- {quoted(card.name)} · closes on day {card.now.closes} · due on day {card.now.due}"
 
 
+METAS_HEADING = "# Metas: what they save money for"
+
+METAS_NOTE = """\
+Money put into a meta, or taken out, is no entry: it is neither spent nor received, and only changes what \
+is left of its month. When they say that they put some aside for one, or took some back, call move_meta_money, and \
+correct_meta_money when that was told wrong (S3). When they do not say for what they saved, and it may be for one of \
+these, ask which, with the metas as options and without `entry`. Money put into savings or an investment that is \
+for none of these, and a receipt of it that names none, is a transfer. The figures here are exact and of \
+now: answer with them."""
+
+
+def _meta_line(one: Meta, today: date) -> str:
+    state = one.state(today)
+    parts = [f"- {quoted(one.name)}", f"to save: {one.amount / 100:.2f}"]
+    parts += [f"saved: {one.saved / 100:.2f}", f"missing: {one.missing / 100:.2f}"]
+    if one.until:
+        parts.append(f"until {one.until}")
+    if state != "going":
+        parts.append({"late": "the date has passed, and it was not reached"}.get(state, "reached"))
+    if plan := one.plan(today):
+        if plan.this_month:
+            parts.append(f"needs {plan.each / 100:.2f} a month")
+            if plan.this_month != plan.each:
+                parts.append(f"still {plan.this_month / 100:.2f} of it this month")
+        else:
+            parts.append(f"has its share of this month, then needs {plan.each / 100:.2f} a month")
+    return " · ".join(parts)
+
+
+def _saving_line(one: Saving) -> str:
+    way = "put into" if one.what == "in" else "taken out of"
+    at = f" {one.hour}" if one.hour else ""
+    return f"- S{one.id} · {one.day}{at} · {one.cents / 100:.2f} {way} {quoted(one.name)} · {one.person}"
+
+
 PENDING_HEADING = "# Pending entries (not in the ledger: a detail is missing)"
 PENDING_NOTE = """\
 Each waits until somebody answers its question, which stays in sight of everyone, and counts in no \
@@ -607,6 +649,8 @@ def build_context(
     tapped: bool = False,
     fixos: Sequence[Told] = (),
     cards: Sequence[Cartao] = (),
+    goals: Sequence[Meta] = (),
+    savings: Sequence[Saving] = (),
 ) -> str:
     """Everything the agent needs for one run, rebuilt from the database each time. Text from
     outside goes in only through `quoted` and `barred`; people's names (one line, checked when
@@ -625,7 +669,8 @@ def build_context(
     the `pending_count` there are, `thread_id` tells the ones of this conversation, and `answers`
     is the one that the new message certainly answers. `tapped`: it is a tap on an option.
     `fixos` are what the casa pays or receives every month, with what is expected (previstos.told).
-    `cards` are the credit cards the casa registered.
+    `cards` are the credit cards the casa registered. `goals` are its metas, and `savings` the latest
+    money put into them or taken out.
     """
     out = [
         "# Now",
@@ -669,6 +714,12 @@ def build_context(
 
     if cards:
         out += ["", CARDS_HEADING, CARDS_NOTE, *map(_card_line, cards)]
+
+    if goals:
+        out += ["", METAS_HEADING, METAS_NOTE, *(_meta_line(one, now.date()) for one in goals)]
+        if savings:
+            out += ["The latest that was put in or taken out, the newest first:"]
+            out += map(_saving_line, savings)
 
     if pending:
         out += ["", PENDING_HEADING, PENDING_NOTE]

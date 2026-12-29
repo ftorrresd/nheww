@@ -11,6 +11,7 @@ import { inOnePiece } from "./links";
 import { Mark } from "./logo";
 import { FixoOffer, PrevistoLine } from "./fixos";
 import { openFaces, Reactions } from "./menu";
+import { type Moving, movementOf, SavingLine } from "./metas";
 import { Meta } from "./meta";
 import { dayName, daySaid } from "./periods";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
@@ -45,12 +46,13 @@ interface MessagesProps {
   chat: Chat;
   onReply: (place: number) => void;
   onEdit: (what: Editable) => void; // of a lançamento
+  onSaving: (what: Moving) => void; // of the money of a meta
   onOptions: (row: HTMLElement) => void; // of the item in this <li>
 }
 
 /** Everything in the conversa, one <li> each: the days, the mark of what is unread, and the items.
  * Another kind of item gets a component of its own next to Bubble and Line. */
-export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
+export function Messages({ chat, onReply, onEdit, onSaving, onOptions }: MessagesProps) {
   useMidnight();
   useFocusOnItem();
   const me = chat.person;
@@ -129,6 +131,11 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
     if (message.item?.previsto) {
       before = undefined;
       rows.push(<Expected key={message.key} {...{ chat, near, last, onReply }} item={message.item} />);
+      continue;
+    }
+    if (message.item?.saving) {
+      before = undefined;
+      rows.push(<Moved key={message.key} {...{ chat, near, last, onReply, onSaving }} item={message.item} />);
       continue;
     }
     const first = before?.name !== message.name;
@@ -247,6 +254,26 @@ function Expected({ chat, item, near, last, onReply }: AskedProps) {
       <React to={`ao previsto ${one.name}`} {...{ chat, item, last }} />
       <Reply to={`ao previsto ${one.name}`} last={last} onReply={reply} />
     </li>
+  );
+}
+
+/** Money put into a meta, or taken out of it. */
+function Moved({ chat, item, near, last, onReply, onSaving }: AskedProps & Pick<MessagesProps, "onSaving">) {
+  const one = item.saving!;
+  const reply = () => onReply(item.id);
+  return (
+    <SavingLine
+      one={one}
+      by={item.by && (item.by.id === chat.person.id ? "Você" : item.by.name)}
+      day={one.date === dayOf(item.message_at) ? null : daySaid(one.date, chat.day)}
+      look={`${room(item, near)}${chat.goal?.place === item.id ? " found" : ""}`}
+      place={item.id}
+      onSaving={onSaving}
+      reactions={<Reactions chat={chat} item={item} />}
+    >
+      <React to={`ao ${movementOf(one)}`} {...{ chat, item, last }} />
+      <Reply to={`ao ${movementOf(one)}`} last={last} onReply={reply} />
+    </SavingLine>
   );
 }
 

@@ -14,7 +14,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import previstos
+from .. import metas, previstos
 from ..ahead import Ahead, Column, Still, Sum
 from ..cartoes import Cartoes
 from ..cotas import Cotas, Use, named
@@ -24,6 +24,7 @@ from ..store import Store
 from ..text import fmt_cents
 from .cartoes import cartao_shown
 from .entries import entry_shown, previsto_shown
+from .metas import meta_shown, saving_shown
 from .wire import (
     Amount,
     Behind,
@@ -95,6 +96,7 @@ def routes(store: Store) -> list[Route]:
                 income=fmt_cents(seen.income.cents),
                 spending=fmt_cents(seen.spending.cents),
                 left=fmt_cents(seen.left.cents),
+                saved=fmt_cents(seen.saved) if seen.saved else None,
                 coming=fmt_cents(seen.coming.cents) if seen.coming.cents else None,
                 estimates=[name for name, one in sums.items() if one.estimate],  # type: ignore[misc]
                 still=_still(seen.still),
@@ -104,6 +106,9 @@ def routes(store: Store) -> list[Route]:
                 methods=_shares(figures.methods) if begun else [],
                 previstos=expected(period),
                 cartoes=[cartao_shown(cartoes, one) for one in cartoes.all()]
+                if period == this
+                else None,
+                metas=[meta_shown(one, db.today()) for one in metas.metas(db)]
                 if period == this
                 else None,
                 loose=cartoes.loose(),
@@ -136,6 +141,7 @@ def routes(store: Store) -> list[Route]:
                 count=found.count,
                 entries=await lines(found.entries),
                 previstos=[previsto_shown(one, db.today()) for one in found.previstos],
+                savings=[saving_shown(one) for one in found.savings],
             )
         )
 
@@ -177,6 +183,7 @@ def routes(store: Store) -> list[Route]:
                 count=found.count,
                 entries=await lines(found.entries),
                 previstos=[],
+                savings=[],
             )
         )
 

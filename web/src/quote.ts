@@ -6,6 +6,7 @@ import { saysAudio } from "./audio";
 import type { Chat } from "./chat";
 import { dayOf } from "./clock";
 import { previstoSaid } from "./fixos";
+import { savingSaid } from "./metas";
 import { daySaid } from "./periods";
 import { inLine } from "./tables";
 
@@ -35,6 +36,7 @@ export function brief(chat: Chat, place: number): Brief {
     const entry = { waiting: "pale", confirmed: "filled", dismissed: "out" } as const;
     return { name: item.previsto.name, text: previstoSaid(item.previsto, chat), entry: entry[item.previsto.state] };
   }
+  if (item.saving) return { name: item.saving.name, text: savingSaid(item.saving), entry: item.saving.excluded ? "out" : "filled" };
   return { name: chat.mine(item) ? "Você" : (item.author?.name ?? "nheww"), text: says(item) };
 }
 
@@ -96,6 +98,7 @@ export function announce(item: Item, today: string): string {
   const when = day ? `, ${day}` : "";
   if (pending) return `${titleOf(pending)}${when}, ${amountAndState(pending)}. ${text}`.trim();
   if (item.previsto) return `${text}.`;
+  if (item.saving) return text;
   if (audio) return `${author?.name ?? "nheww"}: ${text || saysAudio(audio)}`;
   if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(inLine(item), files)}`;
   const done = entry.done === "a excluir" ? "para excluir" : entry.done;

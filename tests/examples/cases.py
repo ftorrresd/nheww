@@ -12,6 +12,7 @@ from tests.examples.example import (
     Cartao,
     Example,
     Fixo,
+    Goal,
     ana,
     asked,
     audio,
@@ -28,6 +29,7 @@ from tests.examples.example import (
     has,
     income,
     merge_offered,
+    meta,
     nothing,
     offered,
     pdf,
@@ -581,6 +583,45 @@ QUESTIONS = [
     ),
 ]
 
+GOALS = [Goal("Geladeira", 2500, saved=150), Goal("Férias na praia", 6000, until="2026-12-20")]
+
+METAS = [
+    Example(
+        "meta",
+        "What the casa wants to save for is a meta: its name and its amount are needed, and the day is not asked for. A new amount changes it.",
+        ana("queremos juntar 2.400 pra reforma do banheiro até setembro", meta(has("banheiro"), amount=2400, until="2026-09-30")),
+        bruno("a reforma do banheiro vai ser 3.000", meta(has("banheiro"), amount=3000)),
+    ),
+    Example(
+        "put-into-a-meta",
+        "Money put into a meta is no lançamento, and neither is what comes out. A wrong amount is corrected, and what is missing is told.",
+        ana("guardei 350 pra geladeira", meta("Geladeira", saved=500)),
+        ana("na verdade foram 300", meta("Geladeira", saved=450)),
+        bruno("tirei 100 da meta da geladeira, precisei", meta("Geladeira", saved=350)),
+        ana("nheww, quanto falta pra geladeira?", replied(figures=[2150])),
+        metas=GOALS,
+    ),
+    Example(
+        "more-than-the-meta-has",
+        "Nobody takes out more than there is: nheww says how much that is.",
+        bruno("tirei 400 da meta da geladeira", either([replied(figures=[150])], [asked(mentions=["150"])])),
+        metas=GOALS,
+    ),
+    Example(
+        "which-meta",
+        "When it is not said for what they saved, nheww asks which meta, and a tap answers.",
+        ana("guardei 200 este mês", asked(offers=["Geladeira", "Férias na praia"])),
+        bruno.taps("Férias na praia", meta("Férias na praia", saved=200)),
+        metas=GOALS,
+    ),
+    Example(
+        "invested-without-a-meta",
+        "Money that goes to an investment that is for none of the metas is a transfer, as it is in a casa without any.",
+        ana("apliquei 800 no CDB do Banco Lua, pix, é a aposentadoria", recorded(transfer(800, has("Banco Lua"), method="pix"))),
+        metas=GOALS,
+    ),
+]
+
 FILES = [
     Example(
         "pix-receipt",
@@ -1107,6 +1148,6 @@ TALK = [
 ]
 
 EXAMPLES: list[Example] = [
-    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *CANNOT, *OTHER,
+    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *METAS, *CANNOT, *OTHER,
     *WHOSE_WORDS, *TALK,
 ]

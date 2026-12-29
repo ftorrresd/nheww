@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from . import metas
 from .store import Store, StoreError
 
 OFFER_GONE = "A mensagem foi apagada, e o que propus sobre o fixo saiu com ela."
@@ -29,10 +30,10 @@ class NotTheirs(Exception):
     """Somebody else wrote it."""
 
 
-def came_of(store: Store, place: int, person: int) -> tuple[int, int]:
+def came_of(store: Store, place: int, person: int) -> tuple[int, int, int]:
     """What stays when this message is deleted: how many lançamentos were recorded from it, not
-    counting excluded ones and a purchase in parcelas as one, and how many pending entries it began
-    that still wait."""
+    counting excluded ones and a purchase in parcelas as one, how many pending entries it began
+    that still wait, and how many times money was put into a meta or taken out."""
     db = store.db
     _own(store, place, person)
     entries = db.value(
@@ -50,7 +51,7 @@ def came_of(store: Store, place: int, person: int) -> tuple[int, int]:
         f" WHERE p.status = 'open' AND line.created_at {_WHILE_AT_IT}",
         place,
     )
-    return entries, pending
+    return entries, pending, len(metas.told_in(db, place))
 
 
 def delete(store: Store, place: int, person: int) -> dict | None:
@@ -170,7 +171,8 @@ def _told_as_message(store: Store, event: dict) -> bool:
         return False
     ended: datetime | None = event["finished_at"]
     return not store.db.value(
-        "SELECT 1 FROM entry_changes WHERE thread_id = ?1 AND at BETWEEN ?2 AND ?3",
+        "SELECT 1 FROM (SELECT thread_id, at FROM entry_changes UNION ALL"
+        " SELECT thread_id, at FROM saving_changes) WHERE thread_id = ?1 AND at BETWEEN ?2 AND ?3",
         event["thread_id"],
         event["received_at"],
         ended or store.db.clock(),
