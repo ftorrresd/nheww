@@ -110,7 +110,7 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    **new thread** or the **continuation** of one. Most messages end here: see "The first step" below.
 3. **Perception.** Each attachment becomes text before the agent sees it:
    - **Photo or screenshot** → sent to `deepseek-flash` (vision) with instructions to
-     transcribe the receipt into labelled lines: type, total, date, who paid, who received,
+     transcribe the receipt into labelled lines: type, total, date, time zone if printed, who paid, who received,
      method, items. No separate OCR engine.
    - **Audio** → DeepSeek speech-to-text (up to 2 minutes). It comes before the first step, and its
      words take the place of the text of the message: see "Audio" below.
@@ -1736,7 +1736,8 @@ December 2026 the schema was one file, and any change to it meant a new, empty d
 | `input_at` (text, household time) | When the message that reported it was written: see "When a message was written" in section 2. |
 | `occurred_on` (`DATE`) | The calendar day of `occurred_at`, `'2026-11-30'`. Reports filter and group on it. |
 
-The model passes a day and a time of day only when the receipt or the message gives them.
+The model passes a day and a time of day only when the receipt or the message gives them (see "The day and hour
+of a receipt").
 Whatever is missing is copied from `input_at`:
 
 | Known | Example | `occurred_at` |
@@ -1744,7 +1745,7 @@ Whatever is missing is copied from `input_at`:
 | Nothing | "paguei 45 no almoço" | exactly `input_at` |
 | The day | "ontem paguei 45 no almoço" | that day, at the time of day of `input_at` |
 | The time | "paguei 45 no almoço às 13h" | the day of `input_at`, at that time |
-| Both | a receipt printed 30/11 21:10 | as printed |
+| Both | a receipt printed 30/11 21:10 | as printed, on the household's clock |
 
 A correction moves only what it names: "foi ontem" keeps the time, "foi às 20h" keeps the day,
 and neither touches `input_at`. Because `input_at` is when the message was written, one that waited for
@@ -1767,6 +1768,45 @@ in Brazil it is already tomorrow, so the model is told not to use it.
 `notes` is free text for whatever has no column of its own ("presente da mãe", "a empresa
 reembolsa"). It is filled when recording, replaced or removed on request, and included in the
 accent-free search text.
+
+### The day and hour of a receipt
+
+The model passes what a person says (`date`, `time`) apart from what a document prints (`printed_date`,
+`printed_time`, `printed_zone`), as it is printed. `happened.py` makes one day and hour of the two. It is the
+only place that reads the hour of a receipt, and the model converts and compares nothing.
+
+**On the household's clock.** A time is taken as printed, except when
+
+- the document prints its zone or offset ("horário de Brasília", "GMT-3"). It is converted;
+- it prints none, and the time is later than the message the document came with, by no more than Brasília is ahead
+  of the household. Then it is Brasília's, because nobody sends a receipt before the payment. A receipt with only
+  a day follows the same rule: a day that had begun in Brasília and not at home is today at home.
+
+Both differences come from the time zone database, for that moment. In a household on Brasília time, or ahead of
+it, the second rule never applies. "The message" is when it was written, however late it arrived. A zone
+nobody can read is refused, and the model passes the hour without it.
+
+**What is said and what is printed:**
+
+| | What counts |
+|---|---|
+| Only one gives the day, or the hour | That one |
+| The same day (as printed, or at home) | The day at home |
+| Another hour | The one the person says |
+| Another day | Nothing is recorded: `days_differ`, and nheww asks |
+| A correction of an entry that is recorded | The person's, always |
+| A file without a word | All is taken as printed, whatever fields the model used |
+
+**When the days differ** the entry waits like any other pending one. Its `draft` has both days in `days`, each with
+its hour, and the program, not the model, writes the two options. A tap settles it by itself, whatever
+days the model passes again. An answer in words is read by the model, which may pass one of the two or yet
+another day; until it passes one, nothing is recorded. The hour of the receipt goes with the receipt's day only.
+Meanwhile the line shows no day. `days` stays in the draft, empty, once it is settled, so that the same
+receipt does not raise the question again. In a long document nobody can be asked: the line is set aside for the
+person, and the answer counts in the same way.
+
+**What this cannot see:** a receipt in Brasília time that does not say so and is sent later than the difference.
+It stays an hour ahead.
 
 ### Indexing and partitioning
 
@@ -2368,6 +2408,12 @@ Verified here, with the automated tests and manual runs:
   middle of it; the order and hours of the conversa. In Chromium: a message, a tap and an audio
   made without a connection or sent later. On 28 December 2026
   the real model read a "now" in the past as it should: the examples `late-purchase` and `late-question-this-month` held 3 of 3.
+- **The day and hour of a receipt:** over HTTP, in a casa in Manaus and one on Brasília time: a picture and a PDF, with words
+  and without (as another app shares it); the ways a zone is written; the minutes around the difference, also in a
+  message that comes days later; near midnight; words that agree, complete and disagree; the choice by a tap, in words
+  and of neither day; a correction; a long document. **Not verified:** that the real model keeps what is said apart
+  from what is printed: the examples are `receipt-of-another-day`, `receipt-completes-the-words` and
+  `receipt-in-brasilia-time`, not run yet.
 - **nheww in the conversa:** a talk that leaves no trace; a run that stays out, also of a thread
   with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
   a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen

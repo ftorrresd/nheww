@@ -258,7 +258,10 @@ def entry_card(entry: Mapping[str, Any]) -> str:
             AMOUNT_LABEL,
             shown(fmt_money(amount, entry.get("currency") or "BRL") if amount is not None else ""),
         ),
-        (DATE_LABEL, shown(fmt_day(entry["date"]) if entry.get("date") else "")),
+        (
+            DATE_LABEL,
+            shown(fmt_day(entry["date"]) if entry.get("date") and not entry.get("days") else ""),
+        ),
         (
             CATEGORY_LABEL,
             shown(entry.get("category"))

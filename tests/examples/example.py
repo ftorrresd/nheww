@@ -371,11 +371,12 @@ class Example:
     fixos: Sequence[Fixo] = field(default=())
     before: str | None = None  # an old message of Ana's, which nheww did not answer
     now: str = NOW
+    clock: str = "America/Sao_Paulo"  # the time zone of the casa
     # Why it is known not to hold yet, with the ticket that will see to it.
     known: str | None = None
 
     def __init__(self, name: str, about: str, *conversa: Message, **more: Any) -> None:
-        unknown = more.keys() - {"ledger", "memory", "fixos", "cotas", "before", "now", "known"}
+        unknown = more.keys() - {"ledger", "memory", "fixos", "cotas", "before", "now", "clock", "known"}
         if unknown:
             raise TypeError(f"{name}: an example has no {', '.join(sorted(unknown))}")
         for key, value in {"name": name, "about": about, "conversa": conversa, **more}.items():

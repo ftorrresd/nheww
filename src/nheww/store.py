@@ -2310,6 +2310,25 @@ class Store:
         )
         return dict(row) if row else None
 
+    async def answered_by(self, message_id: int | None) -> list[dict]:
+        """The questions a message was taken for the answer of: their options, and what it said."""
+        rows = self.db.rows(
+            "SELECT options, answer FROM questions WHERE answered_in = ?1", message_id
+        )
+        return [{"options": _json(row["options"]) or [], "answer": row["answer"]} for row in rows]
+
+    async def came_with(self, thread_id: int, attachment_id: int | None = None) -> datetime | None:
+        """When the message with a file was written: with this one, or else with the last of a thread."""
+        moment = self.db.value(
+            "SELECT written(i.payload, m.created_at) FROM attachments a"
+            " JOIN messages m ON m.id = a.message_id LEFT JOIN inbox i ON i.message_id = m.id"
+            " WHERE a.kind <> 'voice' AND CASE WHEN ?2 IS NULL THEN m.thread_id = ?1 ELSE a.id = ?2 END"
+            " ORDER BY a.id DESC LIMIT 1",
+            thread_id,
+            attachment_id,
+        )
+        return parse_utc(moment) if moment else None
+
     async def receipt(self, entry: Mapping[str, Any]) -> dict | None:
         """What an entry was read from, as the conversa shows it."""
         return next(iter(self._files("a.id = ?1", entry["receipt"])), None)

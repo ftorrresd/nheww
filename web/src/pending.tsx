@@ -90,7 +90,7 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
   const state = by ? `Descartado por ${by}` : "Ainda não registrado";
   const details = [
     ["Descrição", description],
-    ["Data", longDate.format(new Date(`${pending.date}T12:00`))],
+    ["Data", pending.date ? longDate.format(new Date(`${pending.date}T12:00`)) : "Falta informar"],
     ["Categoria", category ?? "Falta informar"],
     ["Pagamento", method ?? "Não informado"],
     [roles(kind).person, person ?? "Não informado"],

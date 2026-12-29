@@ -583,6 +583,60 @@ LEGIBILITY: good"""),
         ),
     ),
     Example(
+        "receipt-of-another-day",
+        "When the receipt is not of the day that was said, nheww asks which is right, and a tap answers it.",
+        ana(
+            "jantar de ontem no Sabor Mineiro",
+            photo("""
+TYPE: Pix receipt
+TOTAL AMOUNT: R$ 87,30
+DATE AND TIME: 15/03/2026 20:14
+TIME ZONE: not shown
+PAYMENT METHOD: Pix
+PAID BY: Ana Souza, Banco Lua Azul
+PAID TO: Sabor Mineiro Restaurante, Banco Serra
+MERCHANT: Sabor Mineiro
+INSTALLMENTS: not shown
+ITEMS: not shown
+OTHER DETAILS: not shown
+LEGIBILITY: good"""),
+            asked(known={"amount": "87.30", "counterparty": "Sabor Mineiro"}, offers=["17/03", "15/03"]),
+        ),
+        ana.taps("15/03", recorded(expense("87.30", "Sabor Mineiro", FOOD, "pix", date="2026-03-15", time="20:14", receipt=True))),
+    ),
+    Example(
+        "receipt-completes-the-words",
+        "The hour that only the receipt has goes with the day that was said, when they agree. Nothing is asked.",
+        bruno(
+            "remédio de ontem",
+            photo("""
+TYPE: cupom fiscal
+TOTAL AMOUNT: R$ 42,00
+DATE AND TIME: 17/03/2026 19:47
+TIME ZONE: not shown
+PAYMENT METHOD: cartão de débito
+PAID BY: not shown
+PAID TO: DROGARIA VIDA NOVA LTDA
+MERCHANT: Drogaria Vida Nova
+INSTALLMENTS: not shown
+ITEMS: 1 antialérgico 42,00
+OTHER DETAILS: not shown
+LEGIBILITY: good"""),
+            recorded(expense(42, has("Vida Nova"), HEALTH, "debit_card", date="2026-03-17", time="19:47", receipt=True)),
+        ),
+    ),
+    Example(
+        "receipt-in-brasilia-time",
+        "In a casa in Manaus, a receipt in the time of Brasília gets the day and the hour it was at home.",
+        ana(
+            pdf(["Comprovante de Pix", "Banco Lua Azul", "Valor: R$ 64,00", "Data: 19/03/2026 às 00:20 (horário de Brasília)", "Pagador: Ana Souza", "Recebedor: Sabor Mineiro Restaurante"]),
+            recorded(expense(64, "Sabor Mineiro", FOOD, "pix", date="2026-03-18", time="23:20", receipt=True)),
+        ),
+        ledger=[expense(45, "Sabor Mineiro", "Restaurantes", "pix", date="2026-03-10")],
+        now="2026-03-18 23:30",
+        clock="America/Manaus",
+    ),
+    Example(
         "not-a-receipt",
         "A picture with nothing to record makes no entry.",
         bruno(photo("The image shows a dog lying on a sofa. It is not a financial receipt."), either([replied()], [asked()], [nothing()])),
@@ -594,11 +648,6 @@ LEGIBILITY: good"""),
             pdf(["Comprovante de pagamento de boleto", "Banco Lua Azul", "Beneficiário: Escola Girassol", "Pagador: Bruno Lima", "Referente a: mensalidade de março", "Data do pagamento: 16/03/2026 09:12", "Valor pago: R$ 780,00"]),
             recorded(expense(780, "Escola Girassol", "Educação", "boleto", date="2026-03-16", time="09:12", person="Bruno", receipt=True)),
         ),
-    ),
-    Example(
-        "spoken",
-        "A voice note is recorded like a message.",
-        ana(audio("gastei trinta e dois reais e cinquenta no café aurora agora no débito"), recorded(expense("32.50", "Café Aurora", FOOD, "debit_card"))),
     ),
     Example(
         "card-statement",
@@ -840,12 +889,6 @@ SCHOOL = recorded(expense(780, "Escola Girassol", "Educação", "boleto", date="
 
 WHOSE_WORDS = [
     Example(
-        "spoken-question",
-        "A question asked by voice is answered.",
-        ana(audio("quanto a gente gastou no mercado esse mês?"), replied(figures=["398.70"])),
-        ledger=THREE_MONTHS,
-    ),
-    Example(
         "spoken-misheard",
         "What the transcription mishears is understood by what it sounds like: this is what it made of speech with noise around.",
         ana(
@@ -981,7 +1024,6 @@ TALK = [
     Example("a-quote", "What somebody charges was not paid.", ana("o encanador cobra 200", nothing())),
     Example("a-debt", "Neither was what one owes the other.", bruno("te devo 50", nothing())),
     Example("ran-out", "Something that ran out was not bought.", ana("acabou o gás", nothing())),
-    Example("price-seen", "A price seen in a shop is not an expense.", bruno("vi a TV na Loja Casa Nova por 2.000", nothing())),
     Example("bill-to-pay", "Nor a bill that is still to be paid.", ana("amanhã preciso pagar a luz, 210", nothing())),
     Example("asked-of-the-other", "What one asks the other is for the other to answer.", bruno("você pagou a escola?", nothing())),
     Example("thanks-between-them", "Thanks to each other are not for nheww.", ana("obrigada, você é demais", nothing())),

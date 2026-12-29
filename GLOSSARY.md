@@ -40,8 +40,14 @@ One item of the household's ledger: an amount on a day, with its contraparte, ca
 method and the person it belongs to. "Entry" is its English rendering.
 _Avoid_: transaction (ambiguous between lançamento and movimento), record
 
+**Comprovante**:
+A picture or a PDF that shows a payment. Its day and hour are those of the lançamento, on the casa's clock,
+unless a person says another. "Receipt" is its English rendering.
+_Avoid_: nota, anexo (any file somebody sends)
+
 **Lançamento pendente**:
-What somebody told and cannot be a lançamento yet, because a detail is missing. It is in no total. It
+What somebody told and cannot be a lançamento yet, because a detail is missing or because what they said
+and the comprovante give different days. It is in no total. It
 waits until someone gives the detail, and becomes a lançamento, or until someone discards it.
 "Pending entry" is its English rendering.
 _Avoid_: draft, previsto (that one has not happened yet), pending movimento

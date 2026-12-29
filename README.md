@@ -112,7 +112,8 @@ device only; "Aparência", under your name, goes back to following the device.
 | You do | nheww does |
 |---|---|
 | Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer. An amount in another currency is asked for in reais |
-| Send a receipt photo or PDF | Reads the receipt and records it; the receipt stays linked to the entry |
+| Send a receipt photo or PDF | Reads the receipt and records it, on the day and hour printed on it; the receipt stays linked to the entry |
+| "almoço de ontem", with a receipt of another day | Records nothing yet: it asks which day is right, with the two as buttons |
 | Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or scanned) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
 | "geladeira 3.000 em 10x no cartão", "10x de 300", "faltam 4 de 10" | Records one lançamento a month, each in its month, and shows the purchase as one line. Months to come are outlined in the Painel: committed, not spent |
@@ -278,6 +279,11 @@ the rest of the queue is worked from where it stopped.
 **Timestamps.** Every entry keeps two: when it happened and when you reported it. nheww takes
 the day and the time from the receipt or from what you say ("ontem", "às 20h"); whatever it
 does not know is copied from the moment you sent the message.
+
+**The clock of a receipt.** Banks often print Brasília time. A receipt that says so ("horário de Brasília",
+"-03:00") is put on your clock (`NHEWW_TIMEZONE`), and so is one that seems to be from after the message it came
+with, by no more than the difference to Brasília. One that does not say it and is sent later than that is
+taken as printed, so it may be an hour ahead: "foi às 13h35" corrects it.
 
 Categories can also be renamed by asking. Audios can be up to 2 minutes.
 
@@ -583,6 +589,7 @@ src/nheww/
   engine.py      the queue (people in parallel, each person in order) -> the first step -> one
                  agent run -> the reply, the entries, the question
   router.py      the first step: is a message for nheww, and which thread does it continue?
+  happened.py    the day and hour of an entry, from what is said and what a receipt prints
   perception.py  receipt photo / voice note / PDF -> text
   pending.py     which pending entry a message may settle
   documents.py   a PDF too long for one run: its parts, and what is said of it

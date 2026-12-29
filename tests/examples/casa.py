@@ -29,8 +29,6 @@ from nheww.text import normalize, to_plain
 from tests.examples.example import Entry, Example, Message
 from tests.helpers import ANA, BRUNO, FakeFiles, excluded, let_in
 
-TIMEZONE = "America/Sao_Paulo"
-
 
 @dataclass
 class Seen:
@@ -81,13 +79,13 @@ class Casa:
             path = Path(folder) / "nheww.db"
             settings = settings.model_copy(
                 update={
-                    "database": path, "timezone": TIMEZONE, "currency": "BRL", "backup": False,
+                    "database": path, "timezone": example.clock, "currency": "BRL", "backup": False,
                     "thread_minutes": 10, "daily_run_limit": 100_000,
                 }
             )
             settings.__dict__.pop("tz", None)  # it is worked out once and copied along
             clock = [datetime.fromisoformat(example.now).replace(tzinfo=settings.tz)]
-            db = Database(path, TIMEZONE, clock=lambda: clock[0])
+            db = Database(path, example.clock, clock=lambda: clock[0])
             await db.connect()
             try:
                 await db.initialize()

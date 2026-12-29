@@ -345,7 +345,7 @@ class Pending(Wire):
     description: str | None
     category: str | None
     method: str | None
-    date: str
+    date: str | None  # None: a person has to say which of two days it was
     person: str | None
     discarded_by: str | None  # who gave it up; None: it waits
 
