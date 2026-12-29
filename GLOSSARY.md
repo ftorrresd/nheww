@@ -110,6 +110,17 @@ One amount the casa expects on a day and that has not happened yet. It becomes a
 when someone confirms it, with the amount that was really paid.
 _Avoid_: future lançamento, scheduled entry
 
+**Comprometido**:
+What a month that did not begin already has to pay: its previstos, its parcelas and whatever else is
+recorded for it, less the estornos. A fatura is not part of it, because its purchases already are.
+"Committed" is its English rendering.
+_Avoid_: gasto (that one happened), cota (a limit, which commits nothing)
+
+**Livre**:
+What is expected to come in during a month that did not begin, less what is committed. "Free" is its English
+rendering.
+_Avoid_: sobra (of a month that is over, or will be), saldo
+
 **Meta**:
 Something the casa is saving for: a name, an amount and perhaps a date. Money put into a meta is
 not spending, but it is no longer free to spend that month.

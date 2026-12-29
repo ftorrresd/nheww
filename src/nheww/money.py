@@ -15,6 +15,9 @@ A parcela belongs to its month, whichever the day: it counts from the first of t
 on a day of a later month is known, and not spent yet. A period that has not begun shows it, as what
 is already committed. One that has begun and goes on after this month, such as the year, leaves it out
 of its figures and says apart how much is `coming`.
+
+All of this is of lançamentos. What the casa expects besides them is added in ahead.py, which is what
+the Painel and `get_figures` ask for the figures of a period.
 """
 
 from __future__ import annotations
@@ -22,12 +25,13 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Literal
 
 from .db import COUNTS, RECEIVED, SPENT
+from .previstos import Previsto
 from .store import Store
 from .text import METHOD_NAMES, normalize
 
@@ -138,6 +142,9 @@ class Part:
     name: str | None
     spending: int
     entries: int
+    # In a period that has not begun: how many previstos are in it, and is one of them an estimate?
+    previstos: int = 0
+    estimate: bool = False
 
 
 @dataclass(frozen=True)
@@ -178,6 +185,7 @@ class Listed:
     amount: int
     count: int
     entries: list[dict[str, Any]]
+    previstos: Sequence[Previsto] = ()  # all that are in the amount, by day (ahead.py)
 
 
 @dataclass(frozen=True)
