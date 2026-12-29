@@ -80,6 +80,29 @@ FORMATS = {
             "log": "text/plain",
         },
     ),
+    # Of Word and of whatever else saves as it does. A template (dotx, ott) is one too, and so is one with macros:
+    # it keeps its ending, or Word would not open it, and Word asks before it runs any.
+    "docx": Format(
+        "documento do Word",
+        "o",
+        "Word document",
+        "its text and its tables",
+        {
+            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+            "docm": "application/vnd.ms-word.document.macroEnabled.12",
+        },
+    ),
+    "odt": Format(
+        "documento ODT",
+        "o",
+        "ODT document",
+        "its text and its tables",
+        {
+            "odt": "application/vnd.oasis.opendocument.text",
+            "ott": "application/vnd.oasis.opendocument.text-template",
+        },
+    ),
 }
 
 
@@ -183,7 +206,7 @@ def identify(data: bytes) -> str:
                 return found
         return "unknown"
     if data.startswith(b"{\\rtf"):
-        return "word"
+        return "rtf"
     text = decoded(data)
     if text is None:
         return "unknown"
@@ -202,12 +225,16 @@ def _packed(data: bytes) -> str:
     except Exception:  # damaged, or locked
         return "compressed"
     if "[Content_Types].xml" in names:
-        for folder, found in (("word/", "word"), ("xl/", "sheet")):
+        for folder, found in (("word/", "docx"), ("xl/", "sheet")):
             if any(name.startswith(folder) for name in names):
                 return found
         return "unknown"
     if declared:
-        for ending, found in ((b".text", "word"), (b".spreadsheet", "sheet")):
+        for ending, found in (
+            (b".text", "odt"),
+            (b".text-template", "odt"),
+            (b".spreadsheet", "sheet"),
+        ):
             if declared.strip().endswith(b"opendocument" + ending):
                 return found
         return "unknown"
@@ -267,8 +294,8 @@ REFUSED = {
     "audio": "Não escuto áudios de outros apps. Grave aqui, pelo microfone, ou escreva.",
     "compressed": "Não abro arquivos compactados. Descompacte e envie o que está dentro.",
     "program": "Isto é um programa, e eu não abro programas. Envie uma foto ou um PDF.",
-    "doc": "Não leio o formato antigo do Word (.doc). Salve como PDF e envie de novo.",
-    "word": "Ainda não leio documentos do Word. Salve como PDF e envie de novo.",
+    "doc": "Não leio o formato antigo do Word (.doc). Salve como DOCX ou PDF e envie de novo.",
+    "rtf": "Não leio arquivos RTF. Salve como DOCX ou PDF e envie de novo.",
     "sheet": "Ainda não leio planilhas. Salve como PDF e envie de novo.",
     "unknown": "Não consigo ler este tipo de arquivo. Salve como PDF ou envie uma foto.",
 }
@@ -279,6 +306,7 @@ TOO_LARGE = (
 _NOT_OPENED = {
     "broken": "Não consegui abrir este arquivo. Salve como PDF ou envie uma foto.",
     "password": "Este arquivo tem senha. Salve uma cópia sem senha, em PDF, e envie de novo.",
+    "pictures": "Este documento só tem imagens, e não leio imagens que estão dentro dele. Envie cada uma como foto.",
     "stopped": "Este arquivo é pesado demais para mim. Envie só a parte que importa, em PDF ou foto.",
     ("image", "broken"): "Não consegui abrir esta imagem. Tire outra foto ou envie outro arquivo.",
     ("image", "large"): "Esta imagem é grande demais. Envie uma com menos resolução.",
