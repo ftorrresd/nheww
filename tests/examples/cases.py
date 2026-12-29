@@ -528,8 +528,8 @@ QUESTIONS = [
     Example(
         "recorded-yesterday",
         "What was recorded yesterday is one thing, and what was spent yesterday another.",
-        ana("nheww, o que lançamos ontem?", replied(figures=["79.90"], mentions=["Página Clara"], without=["Café Aurora", "Sabor Mineiro"])),
-        bruno("e o que gastamos ontem?", replied(figures=["32.50"], without=["Página Clara", "Sabor Mineiro"])),
+        ana("nheww, o que lançamos ontem?", replied(figures=["79.90"], mentions=["Página Clara"], without=["112,40", "Sabor Mineiro"])),
+        bruno("e o que gastamos ontem?", replied(figures=["32.50"], without=["112,40", "Sabor Mineiro"])),
         ledger=[
             expense("79.90", "Livraria Página Clara", "Educação", "credit_card", date="2026-03-12", recorded="2026-03-17"),
             expense("32.50", "Café Aurora", "Restaurantes", "pix", date="2026-03-17", recorded="2026-03-18"),
