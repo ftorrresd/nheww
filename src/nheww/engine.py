@@ -46,7 +46,7 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from . import deletion, previstos
+from . import deletion, metas, previstos
 from .agent import run_agent
 from .config import Settings
 from .confirming import said_of
@@ -118,10 +118,13 @@ MSG_NO_MODEL = (
 )
 MSG_DOCUMENT_READ = "✅ Terminei de ler o PDF."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
+MSG_MOVED = "✅ Anotei na meta."
 MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
 MSG_MERGE = "Para juntar, toque em Juntar e confirme."
 MSG_FIXO = "Para confirmar, use o botão abaixo."
 MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta solicitação."
+
+SAVINGS_SHOWN = 10  # of what was put into metas or taken out, the latest, in the context
 
 # How many pending entries a run is shown, whatever it is about. The others are only counted.
 PENDING_SHOWN = 10
@@ -201,7 +204,7 @@ def answered_before(person: str, pending: Mapping[str, Any]) -> str:
 # Said to the model when the program had stopped in the middle of a run.
 INTERRUPTED = (
     "You were interrupted while you worked on the new message. The entries made in this "
-    "conversation that it reports are already recorded from it, and people have not been told yet: "
+    "conversation that it reports, and what was put into metas, are already recorded from it, and people have not been told yet: "
     "do not record them again. Do only what is left of the message."
 )
 
@@ -1008,6 +1011,11 @@ class Engine:
             message_id=job["message_id"], target=target,
             wordless=bool(ev.attachments) and not ev.text.strip() and not tapped and job["route"] != "continuation",
         )  # fmt: skip
+        # An attempt that was interrupted had put these into metas, and shown it.
+        run.moved_before = metas.told_in(self.store.db, job["message_id"])
+        if run.moved_before and INTERRUPTED not in hints:
+            hints = [*hints, INTERRUPTED]
+        moved_before = bool(run.moved_before)
         toolbox = Toolbox(self.store, self.settings, run, users)
         transcript = await self.store.thread_transcript(thread_id)
         # What this message may be a follow-up of: the subjects settled in the last few minutes,
@@ -1073,6 +1081,8 @@ class Engine:
             answers=target,
             tapped=tapped,
             fixos=previstos.told(self.store.db, moment.date()),
+            goals=metas.metas(self.store.db, moment.date()),
+            savings=metas.latest(self.store.db, SAVINGS_SHOWN),
             cards=toolbox.cartoes.all(),
         )
 
@@ -1095,12 +1105,12 @@ class Engine:
             try:
                 result = await run_agent(
                     self.llm, SYSTEM_PROMPT, context, toolbox, max_steps=self.settings.max_steps,
-                    saved=bool(before) or in_parts,
+                    saved=bool(before) or moved_before or in_parts,
                 )  # fmt: skip
             finally:
                 await self._working(user.id, False)
         except OutOfCredits:
-            if not run.changes and not before:
+            if not run.changes and not before and not moved_before:
                 raise  # nothing happened: the event waits and is run again when credits return
             # Something was saved before the credits ended. Running the event again would
             # save it twice, so it ends here and the person is told what was done.
@@ -1161,6 +1171,8 @@ class Engine:
             seen = [tapped and await self.store.was_waiting(entry["id"]) for entry in entries]
             if (called and not all(seen)) or any(e["done"] != "registrado" for e in entries):
                 text = _saved(entries)
+        elif not text and called and any(c.shown for c in run.changes) and not result.asked:
+            text = MSG_MOVED
         elif not text and run.discarded and not tapped:
             text = MSG_DISCARDED
         numbers = {entry["id"] for entry in entries if entry["done"] == "registrado"}
@@ -1179,7 +1191,11 @@ class Engine:
                 others=expected
                 if result.exhausted
                 else [
-                    *(c for c in run.changes if c.entry is None and c.done != "descartado"),
+                    *(
+                        c
+                        for c in run.changes
+                        if c.entry is None and c.done != "descartado" and not c.shown
+                    ),
                     *expected,
                 ],
             )
@@ -1282,7 +1298,8 @@ class Engine:
         fixos = [item for item in run.outbox if isinstance(item, OutFixo)]
         if fixos and not text:
             text = MSG_FIXO
-        if not (text or entries or others or about_pdfs or files or questions or run.discarded):
+        moved = run.moved_before or any(change.shown for change in run.changes)
+        if not (text or entries or others or about_pdfs or files or questions or run.discarded or moved):  # fmt: skip
             text = MSG_EMPTY
         if text:
             await self.conversa.say(text, **to, reply_to=reply_to)

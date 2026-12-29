@@ -8,8 +8,10 @@ import itertools
 
 import pytest
 
-from tests.helpers import FakeLLM, rows_with
-from tests.phones import PASSWORD, Casa
+from tests.helpers import FakeLLM, rows_with, say, use
+from tests.phones import PASSWORD, Casa, write
+from tests.pictures import receipt
+from tests.test_files import send
 from tests.test_fixos import RENT, SALARY, go_to, make, month
 from tests.test_painel import behind, entry
 
@@ -452,3 +454,220 @@ async def test_the_other_person_is_told_once(casa, ana):
     ]
     assert hers.told == []
     assert his.got[0]["place"] == (await ana.get("/api/conversa")).json()["items"][1]["id"]
+
+
+# --- told in the conversa -------------------------------------------------------------------------------
+
+PUT = {"meta": "Viagem", "what": "in", "amount": 300}
+
+
+async def told(casa, phone, text: str, *turns) -> int:
+    """A message, and what the model does with it. -> its place."""
+    casa.llm.queue(*turns)
+    answer = await write(phone, text, f"{next(KEYS):05d}")
+    assert answer.status_code == 201, answer.text
+    await casa.engine.idle()
+    assert not casa.llm.script
+    return answer.json()["id"]
+
+
+async def said(phone) -> list:
+    """The conversa without what people wrote."""
+    items = (await phone.get("/api/conversa")).json()["items"]
+    return [(one["name"], one["what"], one["amount"], one["person"]) if (one := item["saving"]) else item["text"] for item in items if item["author"] is None]
+
+
+async def test_what_was_told_goes_into_the_meta_and_not_into_the_ledger(casa, ana, bruno):
+    _, his = await casa.notified_phone("Bruno")
+    await create(ana)
+    place = await told(casa, ana, "guardei 300 pra viagem", use(("move_meta_money", PUT)), say("-"))
+    assert await said(ana) == [("Viagem", "in", "300,00", "Ana")]
+    assert (await the(ana))["saved"] == "300,00" and await casa.store.find_transactions() == []
+    result = casa.llm.tool_results()[-1]
+    assert (result["meta"]["missing"], result["meta"]["still_needed_this_month"], result["your_reply"]) == ("4700.00", "325.00", '"-"')
+    await casa.notify()
+    assert his.told == [("Ana", "Guardou R$ 300,00 na meta Viagem")]
+    seen = (await ana.get("/api/savings/1")).json()
+    assert (seen["date"], seen["time"], seen["history"][0]["by_nheww"]) == ("2026-12-01", "12:00", True)
+    # Its message can be deleted, and what it came to stays.
+    assert (await ana.get(f"/api/conversa/came?place={place}")).json() == {"entries": 0, "pending": 0, "savings": 1}
+    await ana.post("/api/conversa/delete", json={"place": place})
+    assert (await the(ana))["saved"] == "300,00"
+    assert rows_with(casa.db, "guardei 300") == []
+
+
+async def test_whoever_calls_nheww_gets_a_word(casa, ana):
+    await create(ana)
+    await told(casa, ana, "nheww, guardei 300 pra viagem", use(("move_meta_money", PUT)), say(""))
+    assert await said(ana) == [("Viagem", "in", "300,00", "Ana"), "✅ Anotei na meta."]
+
+
+async def test_money_comes_back_out_but_never_more_than_there_is(casa, ana):
+    await moved(ana, await create(ana), "300")
+    out = PUT | {"what": "out", "date": "2026-11-30", "person": "Bruno"}
+    await told(casa, ana, "tiramos 500 da viagem ontem", use(("move_meta_money", out | {"amount": 500})), say("Não dá, Ana: a meta tem R$ 300,00."))
+    assert "has 300.00" in casa.llm.tool_results()[-1]["error"]
+    await told(casa, ana, "então o Bruno tirou 300", use(("move_meta_money", out)), say("-"))
+    assert (await said(ana))[-1] == ("Viagem", "out", "300,00", "Bruno")
+    assert (await the(ana))["saved"] == "0,00"
+
+
+async def test_which_meta_it_was_is_asked_and_it_was_put_in_when_it_was_told(casa, ana, bruno):
+    await create(ana)
+    await create(ana, name="Carro")
+    wrong = use(("move_meta_money", PUT | {"meta": "poupança"}))
+    asks = use(("ask_question", {"question": "Foi para qual meta, Ana?", "options": ["Viagem", "Carro"]}))
+    await told(casa, ana, "guardei 300", wrong, asks)
+    assert "They are: 'Viagem', 'Carro'" in casa.llm.tool_results()[-1]["error"]
+    assert [one["saved"] for one in await listed(ana)] == ["0,00", "0,00"]
+    casa.pass_time(minutes=7)
+    [asked] = [one for one in (await ana.get("/api/conversa")).json()["items"] if one["question"]]
+    casa.llm.queue(use(("move_meta_money", PUT | {"meta": "Carro"})), say("-"))
+    await bruno.post("/api/conversa/answer", json={"question": asked["question"]["id"], "option": 1})
+    await casa.engine.idle()
+    assert (await the(ana, "Carro"))["saved"] == "300,00"
+    assert (await ana.get("/api/savings/1")).json()["time"] == "12:00"
+
+
+async def test_the_same_money_is_not_told_twice(casa, ana):
+    await create(ana)
+    lunch = {"kind": "transfer", "amount": 300, "description": "Aplicação", "counterparty": "Banco Aurora"}
+    # The model calls it an entry too, or the bank's receipt comes later.
+    await told(casa, ana, "guardei 300 pra viagem", use(("move_meta_money", PUT)), use(("record_transaction", lunch | {"kind": "expense", "category": "Outros"})), say("-"))
+    assert "already in the meta 'Viagem', as S1" in casa.llm.tool_results()[-1]["error"]
+    await told(casa, ana, "olha o comprovante da aplicação de 300", use(("record_transaction", lunch)), say("Já está na meta."))
+    assert "already in the meta" in casa.llm.tool_results()[-1]["error"]
+    assert await casa.store.find_transactions() == []
+    # Told again, a person says whether it is more of it.
+    await told(casa, ana, "guardei 300 pra viagem", use(("move_meta_money", PUT)), say("-"))
+    assert casa.llm.tool_results()[-1]["status"] == "possible_duplicate"
+    assert (await the(ana))["saved"] == "300,00"
+    await told(casa, ana, "sim, são outros 300", use(("move_meta_money", PUT | {"allow_duplicate": True})), say("-"))
+    assert (await the(ana))["saved"] == "600,00"
+    # A fatura of the same amount is another thing, and so is a transfer of another day.
+    await ana.post("/api/cartoes", json={"name": "Aurora", "closes": 10, "due": 17})
+    await told(casa, ana, "paguei a fatura de 300", use(("record_transaction", lunch | {"card": "Aurora"})), say("-"))
+    await told(casa, ana, "apliquei 300 dia 20", use(("record_transaction", lunch | {"date": "2026-11-20"})), say("-"))
+    assert len(await casa.store.find_transactions()) == 2
+
+
+async def test_what_was_told_wrong_is_corrected_by_telling(casa, ana, bruno):
+    await create(ana)
+    await create(ana, name="Carro")
+    await told(casa, ana, "guardei 3000 pra viagem", use(("move_meta_money", PUT | {"amount": 3000})), say("-"))
+    await told(casa, ana, "nheww, foram 300, e pro carro", use(("correct_meta_money", {"saving": "S1", "amount": 300, "meta": "carro"})), say("✅ Pronto, Ana: são R$ 300,00 na meta Carro."))
+    assert await said(ana) == [("Carro", "in", "300,00", "Ana"), "✅ Pronto, Ana: são R$ 300,00 na meta Carro."]
+    # A reply to its line is not a call to nheww, and nheww knows what it is about.
+    [line] = [one["id"] for one in (await ana.get("/api/conversa")).json()["items"] if one["saving"]]
+    casa.llm.queue(use(("stay_quiet", {})), say("-"))
+    await bruno.post("/api/conversa", json={"key": "a-reply-1", "text": "boa!", "reply_to": line})
+    await casa.engine.idle()
+    assert "(S1)" in casa.llm.last_context and "The new message does not call you." in casa.llm.last_context
+    assert len(await said(ana)) == 2
+
+
+async def test_a_meta_is_created_and_changed_by_asking(casa, ana):
+    new = {"name": "Viagem", "amount": 5000, "until": "2027-07-31"}
+    await told(casa, ana, "nheww, queremos guardar 5 mil até julho para viajar", use(("save_meta", new)), say("São R$ 625,00 por mês até julho, Ana."))
+    assert casa.llm.tool_results()[-1]["meta"]["needed_a_month"] == "625.00"
+    assert await said(ana) == ["São R$ 625,00 por mês até julho, Ana.", "✅ Meta criada: Viagem, R$ 5.000,00 até 31/07/2027."]
+    await told(casa, ana, "nheww, muda pra 6 mil, sem data", use(("save_meta", {"meta": "viagem", "amount": 6000, "until": "none"})), say("-"))
+    seen = await the(ana)
+    assert (seen["amount"], seen["until"]) == ("6.000,00", None)
+    await told(casa, ana, "nheww, cria a meta viagem", use(("save_meta", {"name": "viagem", "amount": 100})), say("Já existe, Ana."))
+    assert "already" in casa.llm.tool_results()[-1]["error"]
+
+
+async def test_a_file_without_a_word_moves_nothing(casa, ana):
+    await create(ana)
+    casa.llm.queue(use(("move_meta_money", PUT)), say("-"))
+    await send(ana, receipt(), key="a-file-1")
+    await casa.engine.idle()
+    assert "Nothing was done: the new message is a file" in casa.llm.tool_results()[-1]["error"]
+    assert (await the(ana))["saved"] == "0,00"
+
+
+async def test_no_tool_removes_a_meta_or_excludes_what_is_in_it(casa, ana):
+    await moved(ana, await create(ana), "300")
+    await told(casa, ana, "nheww, apaga a meta da viagem", say("Isso é com vocês, Ana: toque em Metas, no Painel."))
+    names = {one["function"]["name"] for one in casa.llm.tools}
+    assert {name for name in names if "meta" in name} == {"save_meta", "move_meta_money", "correct_meta_money"}
+
+
+async def test_nheww_knows_the_metas_and_what_was_put_in_them(casa, ana):
+    await told(casa, ana, "nheww, bom dia", say("Bom dia, Ana."))
+    assert "# Metas" not in casa.llm.last_context
+    await moved(ana, await create(ana), "200")
+    await entry(casa, "1000", kind="income")
+    await told(casa, ana, "nheww, quanto sobrou?", use(("get_figures", {"period": "2026-12"})), say("Sobraram R$ 800,00."))
+    assert '- "Viagem" · to save: 5000.00 · saved: 200.00 · missing: 4800.00 · until 2027-07-31 · needs 625.00 a month · still 425.00 of it this month' in casa.llm.last_context
+    assert '- S1 · 2026-12-01 12:00 · 200.00 put into "Viagem" · Ana' in casa.llm.last_context
+    result = casa.llm.tool_results()[-1]
+    assert (result["income"], result["left"], result["put_into_metas"]) == ("1000.00", "800.00", "200.00")
+    await told(casa, ana, "nheww, e com mercado?", use(("get_figures", {"period": "2026-12", "category": "Mercado"})), say("Nada."))
+    assert "put_into_metas" not in casa.llm.tool_results()[-1]
+    # Of a year, in the month it happened.
+    await told(casa, ana, "nheww, e no ano?", use(("get_figures", {"period": "2026"})), say("R$ 800,00."))
+    assert casa.llm.tool_results()[-1]["by_month"][-1]["put_into_metas"] == "200.00"
+
+
+async def test_one_person_s_money_in_the_metas_is_theirs(casa, ana, bruno):
+    trip = await create(ana)
+    await moved(ana, trip, "200")
+    await moved(bruno, trip, "50")
+    await told(casa, ana, "nheww, e o Bruno?", use(("get_figures", {"period": "2026-12", "person": "Bruno"})), say("R$ 50,00."))
+    assert casa.llm.tool_results()[-1]["put_into_metas"] == "50.00"
+
+
+async def test_what_was_put_in_is_found_in_the_conversa(casa, ana):
+    trip = await create(ana, name="Viagem à praia")
+    await told(casa, ana, "guardei uma grana pra praia, 300", use(("move_meta_money", PUT | {"meta": "praia"})), say("-"))
+    await moved(ana, trip, "40", "out")
+
+    async def found(words: str) -> list[tuple]:
+        results = (await ana.post("/api/conversa/search", json={"words": words})).json()["results"]
+        return [tuple("".join(span["text"] for span in one[name]) for name in ("title", "amount")) + (one["state"],) for one in results]
+
+    # One result for it and the message it came from.
+    assert await found("praia") == [("Viagem à praia", "R$ 40,00", None), ("Viagem à praia", "R$ 300,00", None)]
+    assert await found("grana") == [("", "", None)]
+    assert await found("300") == [("Viagem à praia", "R$ 300,00", None)]
+    await change(ana, trip, name="Verão")
+    assert await found("verao 40") == [("Verão", "R$ 40,00", None)]
+    seen = (await ana.get("/api/savings/1")).json()
+    out = (await ana.get("/api/savings/2")).json()
+    await ana.post("/api/savings/2/exclude", json={"revision": out["revision"]})
+    await ana.post("/api/savings/1/exclude", json={"revision": seen["revision"]})
+    assert await found("300") == [("Verão", "R$ 300,00", "excluded")]
+
+
+async def test_what_was_excluded_leaves_nothing_of_what_the_model_was_told(casa, ana):
+    await create(ana)
+    await told(casa, ana, "guardei um dinheiro pra viagem", use(("move_meta_money", PUT | {"amount": 347.19})), use(("get_figures", {"period": "2026-12"})), say("-"))
+    await told(casa, ana, "nheww, foi ontem", use(("correct_meta_money", {"saving": "S1", "amount": 347.18})), say("✅ Pronto, Ana."))
+    seen = (await ana.get("/api/savings/1")).json()
+    await ana.post("/api/savings/1/exclude", json={"revision": seen["revision"]})
+    await go_to(casa, "2027-01-01")
+    assert rows_with(casa.db, "347.1", "347,1", "3471") == []
+
+
+async def test_what_was_recorded_before_a_stop_is_not_recorded_again(casa, ana):
+    await create(ana)
+    turns, recorded = [use(("move_meta_money", PUT))], asyncio.Event()
+
+    async def stops(messages):
+        if turns:
+            return turns.pop()
+        recorded.set()
+        await asyncio.Event().wait()  # the program stops here
+
+    casa.llm.respond = stops
+    await write(ana, "guardei 300 pra viagem", "before-stop")
+    await asyncio.wait_for(recorded.wait(), 5)
+    casa.llm.respond = None
+    await casa.restart()
+    casa.llm.queue(use(("move_meta_money", PUT)), say("-"))
+    await casa.engine.start()
+    await casa.engine.idle()
+    assert "already recorded this one" in casa.llm.tool_results()[-1]["status"]
+    assert (await the(ana))["saved"] == "300,00" and len(await said(ana)) == 1

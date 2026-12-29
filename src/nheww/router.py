@@ -45,7 +45,8 @@ before it tells you what it means.
 The kinds:
 - "money": money changed hands. Somebody paid, bought, spent, received, sent or got back money: \
 "paguei 45 no almoço", "80 de gasolina no débito", "🍕 45 no Sabor Mineiro, pix", "caiu o \
-salário", "a loja devolveu os 90 do sapato", a list of purchases. The amount may be missing ("comprei gás"), and it may be said to \
+salário", "a loja devolveu os 90 do sapato", a list of purchases. So is money put aside for something, or taken back from \
+there ("coloquei 200 na reserva"). The amount may be missing ("comprei gás"), and it may be said to \
 the other person. So is a purchase in installments that is still being paid, told by what is left of \
 it ("a TV é 200 por mês, faltam 4 de 10").
 - "unsure": money may have changed hands, and the message does not settle it ("200 do encanador", \
@@ -55,7 +56,8 @@ no mercado?", "quanto ainda dá pra gastar com roupa?"), a correction or a detai
 "o #31 foi do Bruno"), deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), the \
 receipt of an entry ("me mostra o comprovante do #31"), a change to a category, something paid or received every month to be expected, changed or \
 ended ("a academia é 90 todo dia 10", "todo mês pago 90 de academia"), or that there was none of it \
-this month ("este mês não teve aula de violão"). Or it goes on from what nheww has just answered, whoever asked: \
+this month ("este mês não teve aula de violão"), a meta, which is an amount to save for something, to be created or \
+changed ("queremos juntar 8 mil para o carro", "a meta do carro agora é 9 mil"), or how far it is. Or it goes on from what nheww has just answered, whoever asked: \
 after an answer of nheww's, a question about the household's money is to nheww, from either of them ("e em outubro?", \
 "e o que gastamos no sábado?", "e o Bruno?").
 - "answer": it answers one of the open questions of nheww, or corrects or adds to what that \

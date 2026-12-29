@@ -48,6 +48,7 @@ export async function faturaAt(name: string): Promise<FaturaList> {
   return {
     ...{ ledger, today, entries, name: named, fatura: found },
     ...{ period: null, of: FATURA, amount: found.fatura.total, totals: null, pending: [], count: entries.length },
+    ...{ previstos: [], savings: [] },
   };
 }
 

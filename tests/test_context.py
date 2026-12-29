@@ -16,6 +16,7 @@ import pytest
 from nheww.cartoes import Cartao
 from nheww.cartoes import Terms as CardTerms
 from nheww.documents import Document, Line, part_context
+from nheww.metas import Meta, Saving
 from nheww.models import Inbound, User
 from nheww.previstos import Fixo, Previsto, Terms, Told
 from nheww.prompts import build_context
@@ -71,6 +72,8 @@ def context(text: str) -> str:
         ] + [{"person": None, "text": text, "at": NOW, "state": None}],
         part=part_context(long, lines[2:]), pending=[pending, pending], pending_count=9, thread_id=1, answers=5,
         fixos=[Told(fixo, "2026-12", terms, ((waits, False), (waits, True)))], cards=[Cartao(1, text, 1, "Ana", (CardTerms("1900-01", 10, 17),))],
+        goals=[Meta(1, 1, text, 500000, dt.date(2027, 7, 31), 30000, 30000, "Ana"), Meta(2, 1, text, 500000, dt.date(2026, 7, 31), 0, 0, None)],
+        savings=[Saving(1, 1, text, False, 30000, dt.date(2026, 12, 1), "12:30", 1, "Ana", 1, False, False, None, NOW, 1, False, 9)],
     )
 
 

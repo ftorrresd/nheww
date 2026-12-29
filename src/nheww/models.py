@@ -160,3 +160,4 @@ class Change:
     line: str
     entry: dict[str, Any] | None = None
     done: str = ""
+    shown: bool = False  # its own line is in the conversa already, as that of a meta's money is

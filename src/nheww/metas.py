@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
-from .db import Database
+from .db import Database, parse_utc
 from .text import day_in_words, fmt_cents, normalize
 
 if TYPE_CHECKING:
@@ -305,6 +305,17 @@ def net(db: Database, first: date, last: date, person: int | None = None) -> int
         last,
         person,
     )
+
+
+def begun(db: Database, thread_id: int) -> datetime | None:
+    """When what is talked about in a thread was first told: money that somebody asked "for which one?"
+    about was put in then, and not when the answer came."""
+    moment = db.value(
+        "SELECT written(i.payload, m.created_at) FROM messages m LEFT JOIN inbox i ON i.message_id = m.id"
+        " WHERE m.thread_id = ?1 AND m.direction = 'in' ORDER BY m.id LIMIT 1",
+        thread_id,
+    )
+    return parse_utc(moment) if moment else None
 
 
 def equal(
