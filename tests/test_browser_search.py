@@ -12,7 +12,7 @@ import pytest
 from playwright.async_api import Locator, Page, expect
 
 from nheww.models import Inbound
-from tests.helpers import excluded
+from tests.helpers import excluded, say, use
 from tests.test_browser import (  # noqa: F401
     COMPUTER,
     PHONE,
@@ -24,6 +24,7 @@ from tests.test_browser import (  # noqa: F401
     dev,
     enter,
     field,
+    llm,
     many,
     new_page,
     on_screen,
@@ -32,7 +33,7 @@ from tests.test_browser import (  # noqa: F401
     said,
     stored,
 )
-from tests.test_browser_look import right
+from tests.test_browser_look import RECORD, right
 from tests.test_painel_page import december, heading  # noqa: F401 - a fixture too
 from tests.test_search import sent_file
 
@@ -199,8 +200,35 @@ async def test_a_late_answer_never_replaces_a_newer_one(casa, new_page):
     await expect(results(page)).to_contain_text("farmácia")
 
 
-async def test_a_lancamento_shows_its_contraparte_and_amount_and_whether_it_counts(casa, bruno, new_page):
-    await recorded(casa, 2)
+LUNCH = "paguei 45 no almoço no Sabor Mineiro, pix"
+
+
+async def lunch(casa, llm, person: int = 1) -> None:
+    """Someone tells of a lunch, and nheww records it from that message."""
+    llm.queue(use(("record_transaction", RECORD)), say("-"))
+    await said(casa, person, LUNCH)
+    await casa.engine.drain()
+
+
+async def test_a_message_and_the_lancamento_it_became_are_one_result(casa, llm, new_page):
+    await lunch(casa, llm)
+    page = await new_page(**PHONE)
+    await enter(page)
+    await expect(bubble(page, LUNCH)).to_be_visible()  # the conversa shows both
+    await expect(page.locator(".entry")).to_have_count(1)
+    for words in ("almoço", "45", "sabor", "paguei restaurantes"):  # the last: a word of each
+        await look_for(page, words, "1 resultado")
+        await expect(results(page)).to_contain_text(re.compile(r"^Sabor Mineiro R\$\s45,00"))
+    await results(page).click()
+    await expect(page.locator(".entry")).to_be_in_viewport()
+    await page.go_back()
+    # What only the message says finds the message, and that is one result too.
+    await look_for(page, "paguei", "1 resultado")
+    await expect(results(page)).to_have_text(re.compile(f"^Você hoje, 12:00 +{LUNCH}"))
+
+
+async def test_a_lancamento_shows_its_contraparte_and_amount_and_whether_it_counts(casa, bruno, llm, new_page):
+    await lunch(casa, llm, person=2)
     gone = await recorded(casa, counterparty="Café Aurora", amount=8)
     await excluded(casa.store, gone)
     page = await new_page(**PHONE)
@@ -246,6 +274,22 @@ async def test_what_is_typed_is_only_text_and_nothing_found_says_the_words(casa,
     await expect(page.locator(".finding img")).to_have_count(0)
     await box(page).fill("   ")
     await expect(status(page)).to_contain_text("Encontre o que vocês escreveram")
+
+
+SIGNS = "-/.,;:!?'\"()[]{}+*=_@#$%&|\\^~`"
+
+
+async def test_every_sign_of_a_keyboard_can_be_in_the_words(casa, new_page):
+    """Going to the result marks the words with a rule made of them, where a sign could mean something."""
+    await said(casa, 1, *[f"antes q{sign}w depois" for sign in SIGNS], "segunda-feira")
+    page = await new_page(**PHONE)  # at the end it looks for errors on the page
+    await enter(page)
+    for words in (*(f"q{sign}w" for sign in SIGNS), "segunda-feira"):
+        await look_for(page, words, "1 resultado")
+        await expect(results(page).locator("mark")).to_have_text(words)
+        await results(page).click()
+        await marks(page, words)
+        await page.go_back()
 
 
 async def test_without_a_connection_it_says_so_and_looks_once_there_is_one(casa, new_page):
