@@ -14,9 +14,12 @@ from nheww import exclusion
 from nheww.conversa import StoredConversa
 from nheww.parcelas import plan, split
 from nheww.tools import RunState, Toolbox
-from tests.helpers import FakeLLM, say, use
-from tests.phones import PASSWORD, Casa, write
+from tests.helpers import say, use
+from tests.over_http import casa  # noqa: F401 - fixtures
+from tests.phones import write
 from tests.test_entries import lines, opened
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 # --- dividing --------------------------------------------------------------------------------------
 
@@ -74,17 +77,6 @@ def test_what_cannot_be_is_refused(wrong):
 
 
 # --- told to nheww ---------------------------------------------------------------------------------
-
-
-@pytest.fixture
-async def casa(tmp_path):
-    casa = Casa(tmp_path / "nheww.db")  # it is 1 December 2026
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
 
 
 FRIDGE = {"kind": "expense", "amount": 3000, "installments": 10, "description": "Geladeira", "category": "Casa", "method": "credit_card", "counterparty": "Loja Azul"}

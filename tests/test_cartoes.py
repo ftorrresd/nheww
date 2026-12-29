@@ -8,34 +8,15 @@ from datetime import date
 import pytest
 
 from nheww.parcelas import plan
-from tests.helpers import FakeLLM, excluded, say, use
-from tests.phones import PASSWORD, Casa, write
+from tests.helpers import excluded, say, use
+from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
+from tests.phones import write
 from tests.test_adding import added, sent
 from tests.test_entries import opened
 from tests.test_fixos import POWER, confirm, go_to, make
 from tests.test_painel import painel
 
-
-@pytest.fixture
-async def casa(tmp_path):
-    """It is 12:00 of 1 December 2026."""
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
-
-
-@pytest.fixture
-async def bruno(casa):
-    return await casa.logged_in("Bruno")
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 
 async def cartoes(phone) -> dict:

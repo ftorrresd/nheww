@@ -15,26 +15,18 @@ from nheww.models import Attachment, Inbound
 from nheww.push import Unreachable
 from nheww.scheduler import Scheduler
 from nheww.web.wire import CLOCK, MADE_AT
-from tests.helpers import FakeFiles, FakeLLM, say, use
+from tests.helpers import FakeFiles, say, use
+from tests.over_http import casa  # noqa: F401 - fixtures
 from tests.pdfs import pdf
-from tests.phones import PASSWORD, Browser, Casa, claims_of, log_in, turn_on, write
+from tests.phones import Browser, claims_of, log_in, turn_on, write
 from tests.pictures import receipt
 from tests.sounds import wav
 from tests.test_files import send
 
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
+
 LUNCH = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix"}
 QUIET = '{"kind": "talk"}'
-
-
-@pytest.fixture
-async def casa(tmp_path):
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
 
 
 async def records(casa, phone, *entries: dict, text: str = "paguei 45 no almoço", key: str = "a") -> None:

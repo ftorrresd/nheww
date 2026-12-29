@@ -12,8 +12,11 @@ from nheww.conversa import StoredConversa
 from nheww.models import Attachment, Inbound
 from nheww.search import Search
 from tests.helpers import FakeLLM, excluded, rows_with, say, use
+from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.phones import PASSWORD, Casa, write
 from tests.test_entries import corrected, lunch, midnight, opened
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 ASKED: set[str] = set()  # the words of these tests
 QUIET = '{"kind": "talk"}'
@@ -33,16 +36,6 @@ async def casa(tmp_path):
     for words in ASKED:
         assert await kept.find(words) == await Search(casa.store).find(words), words
     await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
-
-
-@pytest.fixture
-async def bruno(casa):
-    return await casa.logged_in("Bruno")
 
 
 async def said(casa, phone, text: str, *turns) -> int:

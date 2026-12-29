@@ -11,39 +11,21 @@ import pytest
 from nheww import exclusion
 from nheww.llm import OutOfCredits
 from nheww.push import Unreachable
-from tests.helpers import FakeLLM, excluded, rows_with, say, use
+from tests.helpers import excluded, rows_with, say, use
+from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.pdfs import pdf
-from tests.phones import PASSWORD, Casa, write
+from tests.phones import write
 from tests.pictures import receipt
 from tests.sounds import wav
 from tests.test_entries import midnight, opened
 from tests.test_files import on_disk, send
 from tests.test_reactions import react
 
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
+
 QUIET = '{"kind": "talk"}'
 LUNCH = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix"}
 ASKS = use(("ask_question", {"question": "Qual foi o valor?", "options": ["45", "54"], "entry": {"kind": "expense", "counterparty": "Sabor Mineiro"}}))
-
-
-@pytest.fixture
-async def casa(tmp_path):
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
-
-
-@pytest.fixture
-async def bruno(casa):
-    return await casa.logged_in("Bruno")
 
 
 async def said(casa, phone, text: str, key: str, *turns) -> int:

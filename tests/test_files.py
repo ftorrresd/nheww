@@ -14,9 +14,12 @@ from nheww import exclusion
 from nheww.files import LARGEST_FILE
 from nheww.scheduler import Scheduler
 from tests.helpers import FakeLLM, rows_with, say, use
+from tests.over_http import ana  # noqa: F401 - fixtures
 from tests.pdfs import pdf
 from tests.phones import PASSWORD, Casa, write
 from tests.pictures import GPS, drawn, opened, receipt, saved, upright
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 
 @pytest.fixture
@@ -27,11 +30,6 @@ async def casa(tmp_path):
     await casa.identity.set_login("Ana", PASSWORD)
     yield casa
     await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in()
 
 
 async def upload(phone: httpx.AsyncClient, data: bytes) -> httpx.Response:

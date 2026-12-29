@@ -13,8 +13,9 @@ from nheww import documents
 from nheww.conversa import StoredConversa
 from nheww.tools import RunState, Toolbox
 from tests.helpers import FakeLLM, excluded, say, use
+from tests.over_http import ana  # noqa: F401 - a fixture
 from tests.phones import PASSWORD, Casa, write
-from tests.test_painel import ana, ask, behind, casa, cents, entry, painel, query, said, shares  # noqa: F401
+from tests.test_painel import ask, behind, casa, cents, entry, painel, query, said, shares  # noqa: F401
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 

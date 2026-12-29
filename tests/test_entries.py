@@ -16,19 +16,11 @@ from nheww import documents, exclusion
 from nheww.conversa import StoredConversa
 from nheww.models import Attachment, Inbound
 from nheww.scheduler import Scheduler
-from tests.helpers import FakeFiles, FakeLLM, excluded, rows_with, say, use
-from tests.phones import PASSWORD, Casa, write
+from tests.helpers import FakeFiles, excluded, rows_with, say, use
+from tests.over_http import casa  # noqa: F401 - fixtures
+from tests.phones import write
 
-
-@pytest.fixture
-async def casa(tmp_path):
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 
 async def lunch(casa, person: int = 1, *, shown: bool = True, **fields) -> int:

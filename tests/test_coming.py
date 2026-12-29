@@ -3,31 +3,14 @@ expects until its end, what is behind each figure, and that nheww is told the sa
 
 from __future__ import annotations
 
-import pytest
-
-from tests.helpers import FakeLLM, excluded
-from tests.phones import PASSWORD, Casa
+from tests.helpers import excluded
+from tests.over_http import ana, casa  # noqa: F401 - fixtures
 from tests.test_adding import added
 from tests.test_cartoes import bought, fatura, made
 from tests.test_fixos import POWER, SALARY, confirm, dismiss, end, go_to, make, month
 from tests.test_painel import ask, behind, entry
 
-
-@pytest.fixture
-async def casa(tmp_path):
-    """It is 12:00 of 1 December 2026."""
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 
 def three(seen: dict) -> tuple[str, str, str]:

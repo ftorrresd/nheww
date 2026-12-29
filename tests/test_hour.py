@@ -9,14 +9,15 @@ from __future__ import annotations
 import pytest
 
 from tests.helpers import say, use
+from tests.over_http import ana, casa  # noqa: F401 - fixtures
 from tests.pdfs import pdf
 from tests.test_adding import added, sent
 from tests.test_documents import PURCHASE, statement
 from tests.test_entries import corrected, opened
 from tests.test_files import send
 from tests.test_fixos import confirm, go_to, make
-from tests.test_parcelas import FRIDGE, casa, tool  # noqa: F401 - the fixture too
-from tests.test_recorded import LUNCH, ana, tells  # noqa: F401 - a fixture too
+from tests.test_parcelas import FRIDGE, tool
+from tests.test_recorded import LUNCH, tells
 
 
 async def happened(phone, number: int = 1) -> tuple[str, str | None]:

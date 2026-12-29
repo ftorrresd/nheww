@@ -15,10 +15,11 @@ from nheww import exclusion
 from nheww.llm import OutOfCredits
 from tests import test_fixos as fixos
 from tests.helpers import FakeLLM, excluded, rows_with, say, use
+from tests.over_http import ana  # noqa: F401 - a fixture
 from tests.phones import write
 from tests.test_entries import opened
 from tests.test_full_list import found, shops
-from tests.test_painel import ana, casa, entry, painel  # noqa: F401 - fixtures too
+from tests.test_painel import casa, entry, painel  # noqa: F401 - a fixture too
 
 LUNCH = {
     "kind": "expense", "amount": "45", "date": "2026-12-01", "description": "Almoço", "counterparty": "Sabor Mineiro",

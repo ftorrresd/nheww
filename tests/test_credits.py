@@ -13,25 +13,17 @@ import pytest
 from nheww.config import Settings
 from nheww.engine import MSG_CREDITS_BACK, MSG_NO_CREDITS
 from nheww.llm import OutOfCredits
-from tests.helpers import FakeLLM, left
+from tests.helpers import left
+from tests.over_http import casa  # noqa: F401 - fixtures
 from tests.phones import PASSWORD, Casa, write
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 QUIET = '{"kind": "talk"}'
 LOW = "⚠️ Meus créditos estão acabando: restam US$ 0,80. Para eu não parar de ler a conversa, coloquem mais em https://provider.example/add"
 TOLD_LOW = ("nheww", "Meus créditos estão acabando: restam US$ 0,80.")
 TOLD_OUT = ("nheww", "Meus créditos acabaram e parei de ler a conversa.")
 HOUR = 3600
-
-
-@pytest.fixture
-async def casa(tmp_path):
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
 
 
 async def said(phone) -> list[str]:

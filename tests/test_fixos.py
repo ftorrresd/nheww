@@ -11,9 +11,12 @@ from pathlib import Path
 import pytest
 
 from nheww.models import Attachment, Inbound
-from tests.helpers import FakeFiles, FakeLLM, excluded, rows_with, say, use
+from tests.helpers import FakeFiles, excluded, rows_with, say, use
+from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.pdfs import pdf
-from tests.phones import PASSWORD, Casa, write
+from tests.phones import write
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 RENT = {
     "kind": "expense", "name": "Aluguel", "counterparty": "Imobiliária Sol", "category": "Casa",
@@ -21,28 +24,6 @@ RENT = {
 }  # fmt: skip
 POWER = RENT | {"name": "Luz", "counterparty": "Energia do Vale", "category": "Contas", "day": 10, "amount": "210,00", "varies": True}
 SALARY = RENT | {"kind": "income", "name": "Salário", "counterparty": "Horizonte Azul", "category": "", "amount": "5.200,00"}
-
-
-@pytest.fixture
-async def casa(tmp_path):
-    """It is 12:00 of 1 December 2026."""
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
-
-
-@pytest.fixture
-async def bruno(casa):
-    return await casa.logged_in("Bruno")
 
 
 async def go_to(casa, day: str, hour: int = 12) -> None:

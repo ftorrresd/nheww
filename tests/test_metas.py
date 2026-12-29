@@ -8,37 +8,18 @@ import itertools
 
 import pytest
 
-from tests.helpers import FakeLLM, rows_with, say, use
-from tests.phones import PASSWORD, Casa, write
+from tests.helpers import rows_with, say, use
+from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
+from tests.phones import write
 from tests.pictures import receipt
 from tests.test_files import send
 from tests.test_fixos import RENT, SALARY, go_to, make, month
 from tests.test_painel import behind, entry
 
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
+
 KEYS = itertools.count(1)
 TRIP = {"name": "Viagem", "amount": "5.000,00", "until": "2027-07-31"}
-
-
-@pytest.fixture
-async def casa(tmp_path):
-    """It is 12:00 of 1 December 2026."""
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
-
-
-@pytest.fixture
-async def bruno(casa):
-    return await casa.logged_in("Bruno")
 
 
 async def listed(phone) -> list[dict]:
