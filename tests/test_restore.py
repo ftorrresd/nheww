@@ -90,7 +90,7 @@ async def casa(tmp_path):
     await record(casa, "45.90", "Sabor Mineiro")
     await record(casa, "1200", "Mercado Bom Cesto")
     await with_receipt(ana, receipt("JPEG"), "b")
-    await with_receipt(ana, receipt("JPEG", lines=["OUTRO", "TOTAL R$ 9,90"]), "c")
+    await with_receipt(ana, "OUTRO\nTOTAL R$ 9,90, à vista".encode("cp1252"), "c")
     yield casa
     await casa.stop()
 
@@ -220,7 +220,7 @@ async def test_over_a_server_in_use_what_was_there_goes_aside_whole(casa, key, g
 
     await casa.start()
     assert await as_seen(casa) == at_the_copy
-    assert len(list(settings.files.iterdir())) == 4 and {p.name for p in settings.files.glob("*.small.jpg")} < smalls
+    assert len(list(settings.files.iterdir())) == 3 and {p.name for p in settings.files.glob("*.small.jpg")} < smalls
     old = await started(aside / "nheww.db")
     assert await as_seen(old) == later
     await old.stop()
@@ -605,11 +605,11 @@ async def test_a_restore_leaves_none_on_the_server_either_nor_later_in_what_it_p
         [name] = records(await source.names())
         await prepare(settings, source, key, name)
         aside = await swap(settings, casa.now)
-    assert len(list((aside / "files").glob("*"))) == 6
+    assert len(list((aside / "files").glob("*"))) == 5
     casa.now = days(settings, "2027-06-01")
     await casa.start()
     await casa.tick()
-    assert len(list((aside / "files").glob("*"))) == 6  # the last day of the first two
+    assert len(list((aside / "files").glob("*"))) == 5  # the last day of the first two
     casa.now = days(settings, "2027-06-02")
     await casa.tick()
     assert list(settings.files.iterdir()) == [] and len(list((aside / "files").glob("*"))) == 2

@@ -222,16 +222,17 @@ def routes(
             return await one(known)
         attachments = []
         for file in {file.file: file for file in sent.files}.values():
-            kind = await store.kind_of_file(file.file)
-            if kind is None:
+            found = await store.file(file.file)
+            if found is None:
                 raise HTTPException(409, "O arquivo não chegou. Envie de novo.")
             attachments.append(
                 Attachment(
-                    cast(AttachmentKind, kind),
+                    cast(AttachmentKind, found["kind"]),
                     file.file,
-                    duration=await store.seconds_of_file(file.file),
-                    name=harmless(file.name, kind),
+                    duration=found["seconds"],
+                    name=harmless(file.name, found["format"]),
                     original=file.original,
+                    format=found["format"],
                 )
             )
         if any(file.kind == "voice" for file in attachments) and (

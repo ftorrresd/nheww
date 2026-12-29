@@ -9,7 +9,9 @@ import pytest
 
 from nheww import exclusion
 from nheww.conversa import StoredConversa
+from nheww.documents import Content
 from nheww.models import Attachment, Inbound
+from nheww.places import Place
 from nheww.search import Search
 from tests.helpers import FakeLLM, excluded, rows_with, say, use
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
@@ -73,13 +75,13 @@ def marked(spans: list[dict]) -> str:
     return "".join(f"[{one['text']}]" if one["match"] else one["text"] for one in spans)
 
 
-async def sent_file(casa, name: str | None, read: str, text: str = "", kind: str = "pdf", lines=()) -> int:
+async def sent_file(casa, name: str | None, read: str, text: str = "", kind: str = "document", lines=()) -> int:
     """Ana sends a file, and nheww reads it. -> the place of its message."""
     file = f"file-{await casa.store.conversa_end()}"
-    message = await casa.store.receive(Inbound(1, key=f"key-{file}", text=text, attachments=(Attachment(kind, file, name=name),)))
+    message = await casa.store.receive(Inbound(1, key=f"key-{file}", text=text, attachments=(Attachment(kind, file, name=name, format="pdf" if kind == "document" else None),)))
     [kept] = await casa.store.attachments(message.message_id)
-    pdf = {"pages": 1, "beyond": [], "blank": [], "lines": [(1, line) for line in lines]} if kind == "pdf" else None
-    await casa.store.keep_readings([(kept["id"], read, pdf)])
+    read_from = vars(Content([(Place(page=1), line) for line in lines], pages=1)) if kind == "document" else None
+    await casa.store.keep_readings([(kept["id"], read, read_from)])
     return message.message_id
 
 
@@ -180,7 +182,7 @@ async def test_a_file_is_one_result_with_the_line_that_matched(casa, ana):
     lines = ["Fatura de novembro", "10/11 PADARIA ESTRELA 12,00", "12/11 PADARIA ESTRELA PÃES 31,00"]
     place = await sent_file(casa, "fatura.pdf", "\n".join(lines), text="a do cartão", lines=lines)
     [one] = await results(ana, "padaria paes")
-    assert (one["place"], one["file_kind"], marked(one["title"])) == (place, "pdf", "fatura.pdf")
+    assert (one["place"], one["file_kind"], marked(one["title"])) == (place, "document", "fatura.pdf")
     assert marked(one["text"]) == "12/11 [PADARIA] ESTRELA [PÃES] 31,00"
     [named] = await results(ana, "fatura")
     assert marked(named["title"]) == "[fatura].pdf" and marked(named["text"]) == "[Fatura] de novembro"
@@ -282,7 +284,7 @@ async def test_a_previsto_is_found_and_then_its_lancamento_in_the_same_place(cas
 
 async def test_two_files_of_a_message_are_two_results_and_never_in_two_rounds(casa, ana):
     for n in range(20):
-        files = tuple(Attachment("pdf", f"file-{n}-{one}", name=f"conta {one}.pdf") for one in range(3))
+        files = tuple(Attachment("document", f"file-{n}-{one}", name=f"conta {one}.pdf", format="pdf") for one in range(3))
         await casa.store.receive(Inbound(1, key=f"key-files-{n}", text="as contas", attachments=files))
     first = await found(ana, "conta")
     assert (len(first["results"]), first["count"]) == (30, 60)

@@ -2,7 +2,7 @@
 its lançamento, or says that there was none that month.
 
 One previsto comes to one lançamento, however it is told: by a tap of either person, by a message, a
-receipt or a PDF, or by a message that was written without a connection and arrives after the tap.
+receipt or another document, or by a message that was written without a connection and arrives after the tap.
 
 - Two taps: whether it still waits is looked at in the transaction that records it. The second person is
   told who was first.

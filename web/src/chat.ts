@@ -35,8 +35,7 @@ const NEVER_ACCEPTED = [413, 415, 422];
 const OWN = 10; // pictures of some 1 MB each, and as many as one message can have
 const GONE = 409; // the program no longer has a file that was sent
 const TOO_LATE = 409; // someone else answered before
-const NOT_RECEIVED =
-  "Não recebi o que você compartilhou. Compartilhe de novo. Pode ser foto, PDF ou texto.";
+const NOT_RECEIVED = "Não recebi o que você compartilhou. Compartilhe de novo.";
 const FILLING = 1000; // longer than the row takes to fill (styles/lancamento.css)
 
 /** The pause before trying again, longer every time. It can be cut short. */
@@ -823,7 +822,7 @@ export class Chat {
       this.changed();
     };
     tell(0);
-    file.sent = (await upload(file.blob, tell)).file;
+    file.sent = (await upload(file.blob, file.kind !== "voice", tell)).file;
     tell(file.blob.size);
     if (this.waiting.includes(message)) this.kept.wait(message);
   }

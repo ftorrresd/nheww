@@ -102,7 +102,7 @@ class Uploaded(Wire):
 
 
 class SentFile(Wire):
-    file: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}\.[a-z]{3}$")]  # Uploaded.file
+    file: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}\.[a-z]{3,4}$")]  # Uploaded.file
     name: Annotated[str, StringConstraints(max_length=300)] | None = None  # the device's
     # The SHA-256 of what the device reduced it from, by which the same picture is recognised.
     original: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
@@ -128,7 +128,8 @@ class File(Wire):
     picture as small as the conversa shows it."""
 
     id: int
-    kind: Literal["image", "pdf"]
+    kind: Literal["image", "document"]
+    what: str | None  # what a document is, as it stands alone: "PDF", "Arquivo de texto"
     name: str | None  # of a document
     size: int | None  # bytes
     width: int | None  # of a picture
@@ -512,7 +513,7 @@ class Result(Wire):
     place: int
     file: int | None  # with `place`, what tells this result from the others
     kind: Literal["message", "entry", "file"]
-    file_kind: Literal["image", "pdf"] | None
+    file_kind: Literal["image", "document"] | None
     author: Person | None  # None is nheww. Of an "entry": who told it
     at: datetime
     title: list[Span]  # the contraparte, or what a file is called; empty when it has no name

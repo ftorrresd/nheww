@@ -117,6 +117,17 @@ async def test_the_message_and_the_lancamento_stay_and_a_device_that_was_away_le
     assert {**after, "receipt": None} == {**before, "receipt": None}
 
 
+async def test_a_document_of_another_format_has_its_months_too(casa, ana):
+    message = await sent_on(casa, ana, "2026-12-31", b"loja;valor\nZebra Azul;87,13\n", name="extrato.csv")
+    [file] = message["files"]
+    assert (file["kind"], file["until"]) == ("document", "2027-06-30") and len(on_disk(casa)) == 1
+    await go_to(casa, ana, noon("2027-07-01"))
+    [file] = (await item(ana, message["id"]))["files"]
+    assert file["expired"] and file["name"] == "extrato.csv" and on_disk(casa) == []
+    found = (await ana.post("/api/conversa/search", json={"words": "zebra"})).json()["results"]
+    assert [(one["kind"], one["gone"]) for one in found] == [("file", "expired")]
+
+
 async def test_a_lancamento_is_corrected_excluded_and_restored_without_its_file(casa, ana):
     await go_to(casa, ana, noon("2026-12-31"))
     await recorded(casa, ana, receipt())

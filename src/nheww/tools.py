@@ -278,9 +278,9 @@ saved) when there is an equal one."""
     )
     lines: Lines | None = Field(
         None,
-        description="Only for an entry read from a PDF whose lines are numbered in the context: "
+        description="Only for an entry read from a document whose lines are numbered in the context: "
         'the numbers of the lines it is written on, such as "12" or "12-14, 16". With it, '
-        "receipt is the attachment number of that PDF.",
+        "receipt is the attachment number of that document.",
     )
     allow_duplicate: bool = Field(
         False, description="Only after possible_duplicate, when it is another one."
@@ -522,7 +522,7 @@ ledger already has it."""
 
 
 class SendReceipt(_Args):
-    """Shows again, in the conversation, the receipt (photo or PDF) of an entry. Files are erased \
+    """Shows again, in the conversation, the receipt (photo or document) of an entry. Files are erased \
 after 6 months: only this tool knows whether one is still there."""
 
     transaction_id: int
@@ -698,9 +698,9 @@ class RunState:
     # The line of an entry it recorded is enough for everyone else.
     awaited: bool = True
     answering: bool = False  # the message goes on from a question, which it may have answered
-    # The message is a picture or a PDF and nothing else: nobody said anything with it.
+    # The message is a picture or a document and nothing else: nobody said anything with it.
     wordless: bool = False
-    # The message brings a picture or a PDF, with words or without: what is written in it may pass
+    # The message brings a picture or a document, with words or without: what is written in it may pass
     # for theirs. And the entries the message itself is about: those of its thread, the ones it quotes,
     # and those whose number the person wrote.
     with_file: bool = False

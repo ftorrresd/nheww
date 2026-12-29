@@ -27,6 +27,7 @@ from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .models import Activity, Device, Inbound, User
 from .parcelas import Plan, begun, day_of, each_of, plan, split
+from .places import Place
 from .text import entry_card, normalize, shortened, to_plain
 
 # The shape of a transaction everywhere outside this module (tool results, prompts). The two
@@ -1542,7 +1543,7 @@ class Store:
 
     async def unshown_entries(self, thread_id: int) -> list[dict]:
         """The entries recorded in a thread that the conversa does not show: the program stopped
-        between recording them and saying so. (Those of a long PDF are told of in its report.)"""
+        between recording them and saying so. (Those of a long document are told of in its report.)"""
         rows = self.db.rows(
             _TX_SELECT + f" WHERE t.thread_id = ?1 AND t.status = 'confirmed' AND {_FIRST}"
             " AND NOT EXISTS (SELECT 1 FROM messages m"
@@ -1649,15 +1650,16 @@ class Store:
         )
         for attachment in ev.attachments:
             self.db.run(
-                "INSERT INTO attachments (message_id, kind, file, name, original, seconds, sent_at)"
+                "INSERT INTO attachments (message_id, kind, file, name, original, seconds, format, sent_at)"
                 # Never before what was sent earlier: a clock that is behind must not make it old.
-                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, (SELECT max(created_at) FROM messages))",
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, (SELECT max(created_at) FROM messages))",
                 message_id,
                 attachment.kind,
                 attachment.file,
                 attachment.name,
                 attachment.original,
                 attachment.duration,
+                attachment.format,
             )
             # The other messages with the same file have it for as long as this one.
             others = "file = ?1 AND message_id <> ?2 AND erased_at IS NULL"
@@ -2384,7 +2386,7 @@ class Store:
         return [
             dict(r)
             for r in self.db.rows(
-                "SELECT id, kind, file, original, extracted, erased_at FROM attachments"
+                "SELECT id, kind, format, file, original, extracted, erased_at FROM attachments"
                 " WHERE message_id = ?1"
                 " ORDER BY id",
                 message_id,
@@ -2393,34 +2395,35 @@ class Store:
 
     async def keep_readings(self, readings: Sequence[tuple[int, str, dict | None]]) -> None:
         """Keep what was read of the attachments of a message, all of them or none: (its
-        number, the text, and for a PDF its `pages`, the pages that gave nothing (`beyond`,
-        `blank`, `unread`, `skipped`: see Document) and its `lines` (page, text) when it is too long for one run: then each line
-        is accounted for)."""
+        number, the text, and for a document how many `pages` it has, the ones that gave nothing (`beyond`,
+        `blank`, `unread`, `skipped`: see Document), the place from which nothing was read (`stopped`), and
+        its `lines` (Place, text) when it is too long for one run: then each line is accounted for)."""
         with self.db.transaction():
-            for attachment_id, extracted, pdf in readings:
+            for attachment_id, extracted, read in readings:
                 self.db.run(
                     "UPDATE attachments SET extracted = ?2 WHERE id = ?1", attachment_id, extracted
                 )
                 self.db.run("DELETE FROM pages_read WHERE attachment_id = ?1", attachment_id)
-                if pdf is None:
+                if read is None:
                     continue
                 self.db.run(
-                    "INSERT INTO documents (attachment_id, pages, beyond, blank, unread, skipped)"
-                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    "INSERT INTO documents (attachment_id, pages, beyond, blank, unread, skipped, stopped)"
+                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     attachment_id,
-                    pdf["pages"],
-                    list(pdf["beyond"]),
-                    list(pdf["blank"]),
-                    list(pdf.get("unread", [])),
-                    list(pdf.get("skipped", [])),
+                    read["pages"],
+                    list(read["beyond"]),
+                    list(read["blank"]),
+                    list(read["unread"]),
+                    list(read["skipped"]),
+                    read["stopped"] and read["stopped"].kept(),
                 )
-                for number, (page, text) in enumerate(pdf["lines"], start=1):
+                for number, (place, text) in enumerate(read["lines"], start=1):
                     self.db.run(
-                        "INSERT INTO document_lines (attachment_id, line, page, text)"
+                        "INSERT INTO document_lines (attachment_id, line, place, text)"
                         " VALUES (?1, ?2, ?3, ?4)",
                         attachment_id,
                         number,
-                        page,
+                        place.kept(),
                         text,
                     )
 
@@ -2477,7 +2480,7 @@ class Store:
 
     async def get_attachment(self, attachment_id: int) -> dict | None:
         row = self.db.row(
-            "SELECT a.id, a.kind, a.file, a.name, a.erased_at, a.expired_at, m.thread_id,"
+            "SELECT a.id, a.kind, a.format, a.file, a.name, a.erased_at, a.expired_at, m.thread_id,"
             " f.file IS NOT NULL AS there FROM attachments a JOIN messages m ON m.id = a.message_id"
             " LEFT JOIN files f ON f.file = a.file WHERE a.id = ?1",
             attachment_id,
@@ -2515,7 +2518,7 @@ class Store:
         be on the disk, because it was sent twice or is about to go, and it is not shown any more."""
         found = []
         for r in self.db.rows(
-            "SELECT a.id, a.kind, a.file, a.name, a.seconds, a.heard, f.size, f.width, f.height,"
+            "SELECT a.id, a.kind, a.format, a.file, a.name, a.seconds, a.heard, f.size, f.width, f.height,"
             " f.file IS NOT NULL AS kept, a.expired_at IS NOT NULL AS expired,"
             " a.erased_at IS NOT NULL AND a.expired_at IS NULL AS erased,"
             " (SELECT CASE WHEN count(*) = count(b.sent_at) THEN CAST(max(b.sent_at) AS TEXT) END"
@@ -2540,28 +2543,28 @@ class Store:
         file: str,
         kind: str,
         size: int,
-        width: int | None,
-        height: int | None,
+        format: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
         seconds: int | None = None,
     ) -> None:
         self.db.run(
-            "INSERT INTO files (file, kind, size, width, height, seconds, kept_at)"
-            " VALUES (?1, ?2, ?3, ?4, ?5, ?6, now())"
+            "INSERT INTO files (file, kind, size, format, width, height, seconds, kept_at)"
+            " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, now())"
             " ON CONFLICT (file) DO UPDATE SET kept_at = excluded.kept_at",
             file,
             kind,
             size,
+            format,
             width,
             height,
             seconds,
         )
 
-    async def kind_of_file(self, file: str) -> str | None:
-        """None: there is no such file."""
-        return self.db.value("SELECT kind FROM files WHERE file = ?1", file)
-
-    async def seconds_of_file(self, file: str) -> int | None:
-        return self.db.value("SELECT seconds FROM files WHERE file = ?1", file)
+    async def file(self, file: str) -> dict | None:
+        """Its `kind`, the `format` of a document and the `seconds` of an audio. None: there is no such file."""
+        row = self.db.row("SELECT kind, format, seconds FROM files WHERE file = ?1", file)
+        return dict(row) if row else None
 
     async def files(self) -> list[str]:
         """The files that stay, which the copy on a person's computer has too. An audio only waits for its words, and
@@ -2617,31 +2620,33 @@ class Store:
             )
         )
 
-    # --- documents: the PDFs, and the lines of the long ones --------------------------------------
+    # --- documents, and the lines of the long ones ------------------------------------------------
 
     async def documents(
         self, *, message_id: int | None = None, thread_id: int | None = None
     ) -> list[Document]:
-        """The PDFs of a message, or of a whole thread, oldest first."""
+        """The documents of a message, or of a whole thread, oldest first."""
         return [
             Document(
                 id=r["attachment_id"],
                 pages=r["pages"],
+                format=r["format"],
                 beyond=r["beyond"],
                 blank=r["blank"],
                 unread=r["unread"],
                 skipped=r["skipped"],
+                stopped=r["stopped"] and Place(**r["stopped"]),
                 lines=[
-                    Line(**dict(line))
+                    Line(**dict(line) | {"place": Place(**line["place"])})
                     for line in self.db.rows(
-                        "SELECT line AS number, page, text, outcome, transaction_id AS entry, note"
+                        "SELECT line AS number, place, text, outcome, transaction_id AS entry, note"
                         " FROM document_lines WHERE attachment_id = ?1 ORDER BY line",
                         r["attachment_id"],
                     )
                 ],
             )
             for r in self.db.rows(
-                "SELECT d.* FROM documents d JOIN attachments a ON a.id = d.attachment_id"
+                "SELECT d.*, a.format FROM documents d JOIN attachments a ON a.id = d.attachment_id"
                 " JOIN messages m ON m.id = a.message_id"
                 " WHERE m.id = ?1 OR m.thread_id = ?2 ORDER BY d.attachment_id",
                 message_id,
@@ -2753,9 +2758,9 @@ class Store:
             limit,
         )
         attachments = self.db.rows(
-            "SELECT a.id, a.message_id, a.kind, a.extracted, a.erased_at, a.expired_at,"
-            " f.file IS NOT NULL AS there FROM attachments a JOIN messages m ON m.id = a.message_id"
-            " LEFT JOIN files f ON f.file = a.file WHERE m.thread_id = ?1 ORDER BY a.id",
+            "SELECT a.id, a.message_id, a.kind, a.format, a.extracted, a.erased_at, a.expired_at"
+            " FROM attachments a JOIN messages m ON m.id = a.message_id"
+            " WHERE m.thread_id = ?1 ORDER BY a.id",
             thread_id,
         )
         # The words of an audio are the text of its message.

@@ -330,7 +330,7 @@ def _erase_receipt(store: Store, attachment_id: int) -> None:
 
 
 def _erase_from_lists(store: Store, number: int) -> None:
-    """The lists the program writes have one line for each entry: the report of a long PDF
+    """The lists the program writes have one line for each entry: the report of a long document
     (documents.entry_line), and what was done before something failed (engine._with_changes)."""
     listed = re.compile(rf"^• (?:<b>#{number}</b> |Lançamento #{number} ).*$", re.M)
     for row in store.db.rows(

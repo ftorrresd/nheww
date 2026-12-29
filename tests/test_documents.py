@@ -34,7 +34,7 @@ def statement(purchases: int, per_page: int = 30) -> list[list[str]]:
 def sent(data: bytes, files, message_id: int = 10, body: str = "") -> Inbound:
     files[f"file-{message_id}"] = data
     return Inbound(
-        ANA.id, key=str(message_id), text=body, sent_at=SENT, attachments=[Attachment("pdf", f"file-{message_id}")],
+        ANA.id, key=str(message_id), text=body, sent_at=SENT, attachments=[Attachment("document", f"file-{message_id}", format="pdf")],
     )
 
 

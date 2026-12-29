@@ -76,7 +76,8 @@ abra o nheww de novo:
    "almoço de domingo".
 4. Toque em **Enviar**. Antes disso, nada é enviado.
 
-Funciona também com fotos da galeria, PDFs e textos, um ou vários de uma vez.
+Funciona também com fotos da galeria, PDFs, textos e qualquer outro arquivo, um ou vários de uma vez. O que
+o nheww não consegue ler ele avisa quando você envia, e diz o que mandar no lugar.
 
 **O nheww não está na lista?** Ele só aparece se foi instalado como app, pelos passos de
 [Instalar](#instalar). Se você instalou o nheww antes de essa opção existir, o celular pode levar alguns dias

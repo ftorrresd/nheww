@@ -27,6 +27,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from .formats import FORMATS
 from .llm import LLM, OutOfCredits
 from .models import Inbound, User
 from .pending import listed, may_settle, names
@@ -130,7 +131,10 @@ class Route:
 def _describe(ev: Inbound) -> str:
     parts = [quoted(ev.text) if ev.text else "(no text)"]
     if ev.attachments:
-        parts.append("with " + ", ".join(a.kind for a in ev.attachments))
+        parts.append(
+            "with "
+            + ", ".join(FORMATS[a.format].model if a.format else a.kind for a in ev.attachments)
+        )
     return " ".join(parts)
 
 

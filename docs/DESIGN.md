@@ -10,7 +10,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
  (one chat everyone shares;     │ engine.py     the queue: one line per person   │
   over HTTP, for devices        │      │                                         │
   that are logged in            │ router.py     for nheww? which thread?         │
-                                │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
+                                │ perception.py photo/voice/document → text      │──▶ DeepSeek API
                                 │ agent.py      model loop with its tools        │    (chat, vision,
                                 │ money.py      every figure: Painel and answers │     speech-to-text)
                                 │ conversa.py   the one way nheww writes         │
@@ -19,7 +19,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
                                 │      │                                         │
                                 │ /data/nheww.db  SQLite: all state, the conversa│
                                 │      and the queue too (a volume), backups/ and│
-                                │      files/, the pictures and PDFs people sent │
+                                │      files/, the pictures and documents sent   │
                                 └────────────────────────────────────────────────┘
 ```
 
@@ -119,8 +119,11 @@ The path is fixed by the program: **conversa and queue → first step → one ag
      words take the place of the text of the message: see "Audio" below.
    - **PDF** → text extracted locally with `pypdf`, no model call, page by page and line by
      line, in the document's order. A page without text is drawn and read as a photo is, one call
-     to the model each: see "Scanned pages" below. A PDF too long for one run is worked
-     through in parts before the message is answered: see "Long documents" below.
+     to the model each: see "Scanned pages" below.
+   - **Text** → read as it is written, line by line (see "Files of every kind" below).
+
+   A document too long for one run is worked through in parts before the message is answered: see
+   "Long documents" below.
 
    The reading is stored next to the attachment, so every entry can be traced back to what the
    model saw. A file is known by its content, so one that is sent again is recognised.
@@ -138,7 +141,7 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    (`Conversa.working`), and told that it is not before anything is written. It is also shown the
    pending entries (see "Pending entries").
 5. **Delivery.** In this order: the text of the answer, as a reply to the message; every entry
-   the run recorded, changed or restored; what became of a long PDF; one notice with whatever
+   the run recorded, changed or restored; what became of a long document; one notice with whatever
    else the run changed; the files asked for; and the question, with its options (several only when a
    message told of several entries that cannot be recorded yet, one for each). An
    entry is shown whatever the model wrote: nothing reaches the ledger without people being
@@ -246,7 +249,7 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
 | `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows. A `text` may have the button that merges two categories, for as long as that can be done |
 | `entry` | A lançamento, with what was done to it ("registrado", "atualizado", "restaurado") and by whom; or with the button that excludes it ("a excluir", and "excluído" once somebody did) |
 | `question` | A question of nheww's, with its options and, later, its answer. The first one about an entry that cannot be recorded yet is the line of that pending entry, and later of the lançamento |
-| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long PDF, a category renamed or created, a note remembered. The line of what was put into a meta or taken out is one too (`savings.message_id`) |
+| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long document, a category renamed or created, a note remembered. The line of what was put into a meta or taken out is one too (`savings.message_id`) |
 | `button` | A tapped option, kept for the thread's transcript. The question shows the answer, so it is not an item of its own |
 
 - **An item belongs to the conversa and to a person**: who wrote it, whom it answers, or who did
@@ -514,7 +517,7 @@ full list of the Painel, which has filters and a total and only lançamentos.
   conversa meanwhile. Escape goes one step back.
 - **The words in the message** are marked by the browser over the text (CSS Custom Highlight API), by the same rule as on
   the server, for as long as the search is there. No kind of item knows of it. When the word is only in the details of a
-  lançamento, such as its description, the line opens. A word inside a picture or a PDF is marked in the list only.
+  lançamento, such as its description, the line opens. A word inside a picture or a document is marked in the list only.
   A browser without this API still shows which message it is.
 
 With two years of an invented casa (15,600 items, 1,000 of them files with 2.9 million characters) a search takes 3 to
@@ -553,16 +556,26 @@ the server writes in words is on it already; this is about the app.
 - A picture is drawn again on a canvas: at most 5 million points, upright, as a JPEG. Nothing the phone
   noted in the file survives that. A photo of 12 million points becomes about 1 MB. The limit is on the points
   and not on the longer side, so a long receipt stays as wide as it can.
-- HEIC opens only in Safari. An iPhone is asked for JPEG and PNG, and then gives its HEIC pictures as
-  JPEG. On Android every picture can be chosen; a HEIC one cannot be opened by the browser and goes as
-  it is, with Exif and XMP emptied on the device, and the program opens it.
+- **The clip asks for nothing** (no `accept`), so every file can be chosen on every device. The camera button asks for
+  pictures only.
+- HEIC opens only in Safari. With no `accept`, an iPhone may give a picture as the HEIC it is: Safari draws it on the canvas
+  like any other, and where it does not (before Safari 17) it goes as on Android: as it is, with Exif and XMP emptied on
+  the device, and the program opens it. The camera button asks an iPhone for JPEG and PNG, and it then gives JPEG.
+- **Why the clip does not ask an iPhone for JPEG "and everything else".** Read in WebKit's source in December 2026
+  ([`WebPageProxy.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/WebPageProxy.cpp),
+  [`ImageUtilitiesCG.cpp`](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/platform/graphics/cg/ImageUtilitiesCG.cpp)):
+  with a list that has `image/jpeg`, it turns whatever is not on the list, by the ending of its name, and the system can
+  open as a picture, into a JPEG. That is what does it for HEIC. It would do the same to a picture with several pages, and
+  probably to a PDF whose name has another ending, and nobody would notice the pages that were lost. Not tried on a real iPhone.
+- What the device cannot draw as a picture goes as it is, whatever it is. Only the size is looked at there; the
+  program says what it is. A picture in TIFF goes as it is too, because it can have several pages.
 - A phone takes pictures with its own camera app (`capture`), which takes better ones than a page can. A
   computer has none, so there the page shows the camera. Android does not tell the page that the
   camera was refused, only that no picture came. If the page never left the screen, the camera app
   never opened, and the app says how to allow it.
 - What was chosen is only in memory. Sent, it is in the device's storage until the program has it.
-- An installed app on an iPhone would show a downloaded PDF in its own place with no way back
-  ([WebKit 290847](https://bugs.webkit.org/show_bug.cgi?id=290847)), so there the PDF goes to the
+- An installed app on an iPhone would show a downloaded file in its own place with no way back
+  ([WebKit 290847](https://bugs.webkit.org/show_bug.cgi?id=290847)), so there the document goes to the
   system's share sheet.
 
 **On the way.** Each file is sent by itself (`POST /api/files`), as its bytes, and gets a name; then
@@ -732,7 +745,7 @@ same rule as two columns, `spent` and `received`.
 **Live.** The live feed says two more things: `ledger`, a number that grows with every change that can
 move a figure (triggers on the connection, `Database._watch_ledger`, so no way of writing is
 forgotten), and `today`. A device asks again for what it is showing when either has moved past what it
-has, one request at a time and at most once a second, so a long PDF being recorded does not become a
+has, one request at a time and at most once a second, so a long document being recorded does not become a
 request per line. What a device has is kept in `web/src/painel.ts`, which lives as long as the conversa.
 
 **The full list** (`web/src/search.tsx`, `Money.search`) is the list behind a figure, of everything that is
@@ -864,7 +877,7 @@ notifications on asks for one that does nothing else (`/sw.js?dev`): it keeps no
 ### Sharing from another app
 
 On Android the installed app is in the Share menu of the others (`share_target` in
-`web/manifest.json`), for pictures, PDFs and text. An iPhone does not offer this to web apps
+`web/manifest.json`), for text and every kind of file. An iPhone does not offer this to web apps
 ([WebKit bug 194593](https://bugs.webkit.org/show_bug.cgi?id=194593)), so there a receipt is saved
 and attached.
 
@@ -896,7 +909,12 @@ questions, and text goes after what is written. "Veio de outro app. Confira ante
 [`WebApkShareTargetUtil.java`](https://github.com/chromium/chromium/blob/main/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebApkShareTargetUtil.java)):
 
 - Files need `POST` and `multipart/form-data`. A file whose type is not in `accept` is left out in
-  silence, so a form can arrive empty. That is why the message says what can be shared.
+  silence, so a form can arrive empty. `accept` is `*/*`, which the manifest's parser allows
+  ([`manifest_parser.cc`](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/modules/manifest/manifest_parser.cc))
+  and which takes every type
+  ([`MimeTypeFilter.java`](https://github.com/chromium/chromium/blob/main/net/android/java/src/org/chromium/net/MimeTypeFilter.java)).
+  Only a file of which the other app tells no type or no name is still left out. Text that is shared as text goes on arriving in
+  `text`; a text file, which came there before, is a file now.
 - `url` is always empty on Android: a link comes in `text`. The title is used only when there is
   nothing else, because apps put there what the text or the file says already.
 - No limit on size was found there. The app has its own.
@@ -995,10 +1013,10 @@ What the services and browsers ask for, as read in December 2026:
 
 A card statement can have hundreds of lines. One run cannot take them: the model writes a
 limited amount per answer, a run has a limited number of steps, and nothing would show which
-lines it skipped. So a PDF of more than 50 lines or 6,000 characters is handled as follows
+lines it skipped. So a document of more than 50 lines or 6,000 characters is handled as follows
 (`documents.py`, and `_read_in_parts` in `engine.py`).
 
-- **Every line is a row** in `document_lines`, with its number, its page and its outcome:
+- **Every line is a row** in `document_lines`, with its number, its place (its page, or its number in a file without pages) and its outcome:
   recorded as an entry, already in the ledger, no entry in it, waiting for something only the
   person knows, or not dealt with.
 - **A part is the first 50 lines without an outcome.** Each part is one run, with the lines
@@ -1025,9 +1043,39 @@ document is written by the program,** from the rows, under what the model wrote:
 items of the conversa up to 8, one line each beyond that), how many lines had none, and, quoted
 or named, the lines not recorded and the pages not read.
 
-At most 60 pages, 1,500 lines and 150,000 characters are read of a file. The page that would
+At most 60 pages, 1,500 lines and 150,000 characters are read of a file. The page, or the line of a text, that would
 pass a limit is left out whole, with those after it. The daily limit of runs is checked before
 the first part only: a document is not left halfway.
+
+### Files of every kind
+
+Any file can be sent, and the program decides what to do with it: it reads it, or refuses it, says why and what to send
+instead. The model is not asked, so it costs nothing and the same file always gets the same answer.
+
+**Each question has one place**, so that a new format is added there:
+
+| | Where |
+|---|---|
+| What a file is, what it is called (in the app, in notifications, to the model), its endings, and the reasons for refusing one | `formats.py` |
+| How a document is opened and read into lines | `READERS` in `apart.py`. Only a PDF needs more: its scanned pages (above) |
+| Where a line of it is, in words | `places.py` |
+
+An attachment is an `image`, a `voice` or a `document`, and a document has a format. The app gets that in words (`what`:
+"PDF", "Arquivo de texto") and knows no list of them. Before a document is sent the app shows its name and its size, and not what
+it is: only the program can tell.
+
+- **How it begins says what most files are**, and what is refused for that is not even received whole. ZIP and the
+  old Office format hold many things, and text has no mark, so those are looked at whole, in the separate process.
+- **Text** is what decodes as UTF-8, UTF-16 or Windows-1252 and has next to no control characters. Lines are numbered as an editor
+  numbers them, with the empty ones, so "linha 12" can be found. A line of more than 1,000 characters is taken as several with
+  the same number: the XML of a nota fiscal is often a single one.
+- **A page or a script is text too**, and is read as such. It is given back with ".txt" after its name, so that no
+  computer runs it when it is opened. Endings such as `.xml` and `.csv` stay.
+- **An audio is only one that was recorded in the app.** The app says which files were chosen (`?chosen`), because a WAV
+  of another app can look the same.
+- **A picture of several pages** (TIFF, from a scanner or a fax) is refused: only its first page would be read.
+- **A file is refused when it is sent, not when it is chosen.** The message then goes back to the text field with the
+  other files, and says which file it was. Of two that are refused, the second is told when the message is sent again.
 
 ### When a message was written
 
@@ -1064,7 +1112,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 | Which previstos are late or near, as the model is told, and the month a new fixo it offers begins in | Written | The same as "now" |
 | The cotas in `get_figures`: which month has begun and shows its own, and the note that there is none | Written | The same: "quanto ainda dá este mês" is about that month, with the limit it had |
 | Which faturas `get_faturas` shows as open and next | Written | The same as "now" |
-| Every part of a long PDF | Written | It is one message |
+| Every part of a long document | Written | It is one message |
 | When an earlier subject or this conversation began, as the model reads it | Its first message written | What was said then counts its days from then |
 | What else had been said (`Store.talk`), and when | Written, of both | Whoever wrote it had not read what others said while it waited, so it cannot be about that |
 | The subjects it may follow | Settled up to 10 minutes before it was written, or since, if they had begun before it | The person goes on from what they had just read. Two late messages in a row arrive together, and the second follows the first |
@@ -1344,7 +1392,7 @@ receipt that asks for it gets, at worst, a button nobody presses.
 **After the 30 days** the scheduler erases the entry, its history and its receipt
 (`exclusion.erase_final`). What pointed at them stays and says so: the items that showed it are a
 notice, with their place and the quotes of them; its line in a report says that it was erased; the
-lines of a long PDF have the outcome `erased`, without their text. What was known of it while it was
+lines of a long document have the outcome `erased`, without their text. What was known of it while it was
 pending goes too, with nheww's questions about it, wherever it asked them. The audit log keeps that a tool
 was called and loses what the entry was. A receipt goes with the last entry it documents, and the
 hashes of its file stay, so that the same file is recognised if it is sent again. From that
@@ -1466,7 +1514,7 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
 - **What people tell** is compared before it is recorded (`confirming.match`). The same counterparty, expected once around that day
   (10 days), with that amount, or up to double or half of an estimate: it is the previsto, and nheww says so. Another amount, a
   day further away, two that fit, or only the same name in the description: nothing is recorded, and nheww asks. The model
-  can settle a doubt only after a question was answered in that thread. In a long PDF the line is set aside for the person.
+  can settle a doubt only after a question was answered in that thread. In a long document the line is set aside for the person.
   A payment told after somebody confirmed the previsto is compared with its lançamento, as a probable duplicate.
 - **A change counts from a month on** (`fixo_terms` has one row for each), and replaces what was to count from later ones. A previsto
   that waits in one of those months follows it, in the conversa too, even if it was late; those of the months before stay as they
@@ -1686,7 +1734,7 @@ the parcelas ("Crédito em 10x de R$ 300,00", or "Crédito, parcela 2 de 10" for
 | An entry recorded without its payment method | The same; the question about it follows, without showing the entry again |
 | An entry that cannot be recorded yet (who was paid, what it was for or the amount is missing) | The model passes what it already knows in `ask_question(entry=...)`; it becomes a pending entry, whose line shows it with the question |
 | A question about an entry recorded earlier, which the run did not touch | The question refers to that entry |
-| More than 8 entries came from a PDF of the message | One line each, in the report of the document (see "Long documents") |
+| More than 8 entries came from a document of the message | One line each, in the report of the document (see "Long documents") |
 | An error, or a run that used up its steps, after saving something | The error message lists what was already done, one line per change, and the entries follow as usual |
 
 The model is told not to repeat what is shown, and the result of every tool that saves an entry says
@@ -1751,7 +1799,7 @@ has that name and either the word "categoria" or an answer to a question that of
 new one is told to everyone by a notice. An income or a transfer that fits nowhere is recorded without
 a category and nobody is asked: spending is what the categories are for.
 
-**In a long PDF** nobody could answer a question for each line. A line that fits nowhere is set aside
+**In a long document** nobody could answer a question for each line. A line that fits nowhere is set aside
 as `needs_person`, with a note, and the rest go on. The report quotes those lines, and the run that
 answers asks about them once, together. "Outros" is not used to get past the question, there or
 anywhere: it is for what the household puts in it.
@@ -1888,7 +1936,7 @@ done because a person asked: changing what an entry already has, restoring, the 
 can be recorded, and can complete an entry (its receipt, a payment method that was missing).
 
 **And with words beside the file,** or as the answer to a question, the tools cannot tell whose wish it is. So a message
-that brings a picture or a PDF never makes nheww remember something, rename a categoria or say that a previsto did not
+that brings a picture or a document never makes nheww remember something, rename a categoria or say that a previsto did not
 happen: the first lasts and is told to every later run, and nobody sees the other two on a line of their own. It changes only the
 entries it is about: those it recorded itself, those of its thread, those of the message it quotes, and those whose number the person
 wrote ("#31", "lançamento 31"). Of another entry it can still complete what was missing. For the rest nheww asks for a
@@ -2059,11 +2107,11 @@ a border, and a dashed one when it is only expected.
 | `reactions` | The reaction of each person to an item, and whether its writer was told. It stays without its emoji once it is taken back. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
-| `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay), and when it was sent and when its 6 months ended; of an audio, its seconds and what became of it. Not the file. |
+| `attachments` | For each file of a message, what it is (a document has a format), its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay), and when it was sent and when its 6 months ended; of an audio, its seconds and what became of it. Not the file. |
 | `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
-| `documents` | For each PDF, its number of pages and which gave nothing: past the limits, empty, unreadable, or scanned and past the tenth. |
+| `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was. |
 | `pages_read` | What the model read of the scanned pages of a PDF, until all the files of its message are read. |
-| `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
+| `document_lines` | The lines of a document too long for one run: place, text, what became of each, and the entry it is. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
 | `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. |
 | `notes` | Things you asked it to remember. |
@@ -2442,8 +2490,8 @@ it does over IPv6 was not tried.
 
 **Files from outside** are taken for hostile until proven otherwise.
 
-- What a file is, is decided by how it begins, never by its name or by what the sender says it is.
-  Only JPEG, PNG, WebP, GIF, HEIC and PDF are taken, up to 25 MB, counted while it arrives.
+- What a file is, is decided by what is in it, never by its name or by what the sender says it is (see "Files of
+  every kind"). It has at most 25 MB, counted while it arrives. What is refused is erased before the answer.
 - nheww never opens one in its own process. `apart.py` starts another for one file, one at a time,
   without the keys, without permission to write, with a limit of 640 MB of addresses and 60 seconds.
   A file that breaks it, or makes it use all the memory, costs that process and an answer to the
@@ -2451,7 +2499,7 @@ it does over IPv6 was not tried.
 - **Memory.** The container has 512 MB and nheww uses some 110 of them, or 140 with ten years of data, so at least 370 are left for that
   process, and because there is only ever one, however many files arrive or are read for the model,
   that is all they take together. The others wait on the disk, but for a
-  PDF to be read for the model, which waits in nheww's memory (25 MB at most, one for each person). It needs up to 350 MB for the largest picture
+  document to be read for the model, which waits in nheww's memory (25 MB at most, one for each person). It needs up to 350 MB for the largest picture
   that is accepted (50 million points, looked at before opening it). The limit of 640 MB is of
   addresses, of which it uses about half, so a hostile file can still reach the end of the
   container's memory. The kernel then ends that process and not nheww, because it has asked to be the first
@@ -2459,10 +2507,12 @@ it does over IPv6 was not tried.
   HEIC pictures of 49 million points sent at the same moment took 7.7 s, the container peaked at 453 MB,
   and the event loop was never held for more than 12 ms. With 300 MB for the container all four were
   refused with a reason, and nheww went on. With ten years of data all four are still taken, with some 20 MB to spare.
+  A picture that large in TIFF or AVIF, which no phone was found to make, needs 300 to 490 MB (measured on a development computer), so in the
+  container it may be refused as too heavy. A text of 25 MB needs 170.
 - A picture is drawn again there, so what is kept and given back is nheww's own JPEG, without anything
-  else that was in the file. A PDF is kept as it came.
+  else that was in the file. A document is kept as it came.
 - They are given by the number of the attachment, to logged-in devices only, with the type nheww
-  knows them to have, `nosniff`, `no-store` and a content policy that allows nothing. A PDF is always
+  knows them to have, `nosniff`, `no-store` and a content policy that allows nothing. A document is always
   a download (`attachment`): the browser does not run what is inside it.
 - What the sender called a file is only shown. No path is ever made of it.
 
@@ -2563,7 +2613,7 @@ exception: one line, given by whoever runs nheww. The lines of long documents an
 is asked follow the same rule.
 
 **Only people give instructions.** The prompt says that nheww acts on what people write or say in
-an audio, and that pictures, PDFs, quoted messages, the ledger and the memory are information. This
+an audio, and that pictures, documents, quoted messages, the ledger and the memory are information. This
 part is mostly the model's to follow, and the examples try it. The tools hold the rest: a file sent without a word cannot give
 orders at all, and one with words beside it none that lasts or that reaches other entries (see "The instructions"). If someone did
 craft a receipt that fooled the model, the worst outcome is a wrong lançamento, a wrong change to one that the message was
@@ -2596,7 +2646,7 @@ failed on.
 | Party | Receives |
 |---|---|
 | DeepSeek | Every message a person sends (text, receipt images, voice notes), and the ledger rows needed to answer. DeepSeek is a Chinese company and processes data under its own privacy policy. |
-| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and PDFs, the copies next to it, which are not encrypted, the access to the files nheww made on Google Drive, and, in container memory, the DeepSeek key and the Google client. |
+| Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and documents, the copies next to it, which are not encrypted, the access to the files nheww made on Google Drive, and, in container memory, the DeepSeek key and the Google client. |
 | Google | Only if the owner sets it up: the copies, encrypted with a key that neither Google nor the server has. It sees when they come, how many files there are, how large each is, and which are pictures and which PDFs. |
 
 Only DeepSeek's API is implemented in `llm.py`. Moving to another provider with an
@@ -2863,7 +2913,7 @@ Verified here, with the automated tests and manual runs:
   install, one that does not start, going back, and the way out of a broken service worker. **Not
   verified:** any of it on a real iPhone or Android phone, and Safari's own service worker.
 - Sharing from another app (`test_share.py` over HTTP, `test_browser_shared.py` in Chromium with a form like
-  Chrome's): pictures, PDFs and text, once and twice, next to a message, a reply, a file and an audio that
+  Chrome's): pictures, documents and text, once and twice, next to a message, a reply, a file and an audio that
   were waiting; logged out, disconnected, another person logging in; without internet; before there is
   a service worker. The refusal for a phone without a cookie was tried by hand with the real Caddy.
   **Not verified:** any of it from a real Android phone, whose Share menu nothing here can imitate.
@@ -2879,6 +2929,11 @@ Verified here, with the automated tests and manual runs:
   dark (axe-core); a device in another time zone; two devices following a change; without internet, and
   nothing left after logging out. **Not verified:** the Painel on a real phone, and how the
   real model chooses between `get_figures` and `query_ledger`: there are examples, which held, and no months of real use.
+- **Files of every kind**, over HTTP: one of each kind that is refused, with its reason and nothing left on the disk
+  or in the database; wrong names; texts that begin like something else; accents and line breaks in each encoding; long texts,
+  their report and their limits; a text as a receipt, found, recognised, copied, erased. In Chromium: choosing,
+  sharing, refusing one of several, saving. **Not verified:** choosing and sharing files on real phones, above all HEIC pictures
+  chosen with the clip of an iPhone.
 - Replying, over HTTP and in Chromium: the slide with simulated touches, and that scrolling, selecting
   text and the edge of the screen come before it; the mouse and the keyboard; the quote read from the
   original as it is now, also through a reload and when the original is thousands of messages back.
@@ -2915,7 +2970,7 @@ Verified here, with the automated tests and manual runs:
   while it is open, an exclusion meanwhile, no connection, the keyboard, light and dark.
 - **Categories:** over HTTP with two people: the starting list, adding, renaming, two spellings of one
   name, merging with the number the person was told and with another, a stop at every statement of a
-  merge, removing; a name that nobody chose refused, in a long PDF too, and the same one taken once a
+  merge, removing; a name that nobody chose refused, in a long document too, and the same one taken once a
   person tapped or wrote it. In Chromium: the list and its form, the button in the conversa, a number
   that changes while the person reads, no connection, the keyboard, light and dark. **Not verified:**
   how often the real model asks; the examples about categories are there to show it.
@@ -3258,8 +3313,8 @@ Not verified:
   not drawn and only that text is read. So is one with a layer of badly recognised text.
 - The text of a PDF comes in the order the file stores it. A statement laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.
-- One line of a long PDF makes one entry. A second purchase printed on the same line is refused.
-- While a long PDF is worked through, the same person's next messages wait.
+- One line of a long document makes one entry. A second purchase printed on the same line is refused.
+- While a long document is worked through, the same person's next messages wait.
 - A fixo is monthly. What is paid every week, every two months or once a year is not one.
 - A previsto whose message names neither the counterparty nor the name of the fixo, and has another amount, is not
   recognised: it is recorded, and the previsto goes on waiting until somebody says "Não teve este mês".

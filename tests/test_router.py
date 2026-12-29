@@ -184,9 +184,9 @@ async def test_attachments_are_described_to_the_model(router, store, llm, ana):
     llm.route('{"kind": "money"}', '{"kind": "money"}')
     await router.route(ana, message("", attachments=[Attachment("image", "f1")]), datetime.now(UTC))
     assert llm.routed[0].endswith("Ana: (no text) with image")
-    receipt = message("o comprovante", attachments=[Attachment("pdf", "f2"), Attachment("image", "f3")])
+    receipt = message("o comprovante", attachments=[Attachment("document", "f2", format="pdf"), Attachment("image", "f3")])
     await router.route(ana, receipt, datetime.now(UTC))
-    assert llm.routed[1].endswith('Ana: "o comprovante" with pdf, image')
+    assert llm.routed[1].endswith('Ana: "o comprovante" with PDF, image')
 
 
 @pytest.mark.parametrize("answer", ["não sei", '{"kind": "answer", "thread": 999}', '{"kind": "answer"}', '{"kind": "answer", "thread": true}', "{nope"])
