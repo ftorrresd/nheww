@@ -672,6 +672,25 @@ async def test_the_pdfs_there_are_become_documents_with_all_that_was_read_of_the
     await db.close()
 
 
+@pytest.mark.parametrize("left", ["(4), (9)", "(12)"], ids=["some left", "none left"])
+async def test_the_number_of_an_attachment_that_is_gone_is_not_given_again(db_path, release, left):
+    files = sorted(FOLDER.glob("*.sql"))
+    [this] = [n for n, file in enumerate(files) if file.stem.endswith("_documents_of_every_format")]
+    await start(db_path, release(**{f"m{file.stem}": file.read_text() for file in files[:this]}))
+    conn = sqlite3.connect(db_path)
+    conn.executescript(f"""
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
+        INSERT INTO messages (changed, turn, direction, user_id, kind) VALUES (1, 1, 'in', 1, 'media');
+        WITH a (id) AS (VALUES {left}, (12)) INSERT INTO attachments (id, message_id, kind, file) SELECT DISTINCT id, 1, 'image', 'a' FROM a;
+        DELETE FROM attachments WHERE id = 12;
+    """)
+    conn.close()
+    await start(db_path)
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("INSERT INTO attachments (message_id, kind, file) VALUES (1, 'image', 'b') RETURNING id").fetchone() == (13,)
+    conn.close()
+
+
 async def test_pages_without_text_that_nobody_had_looked_at_are_pages_not_read(db_path, release):
     """0026 (#64). `blank` meant scanned or empty; now it is only what is known to be empty."""
     before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:25]}

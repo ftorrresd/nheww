@@ -18,6 +18,9 @@ INSERT INTO new_attachments (id, message_id, kind, format, file, extracted, eras
 SELECT id, message_id, CASE kind WHEN 'pdf' THEN 'document' ELSE kind END, CASE kind WHEN 'pdf' THEN 'pdf' END,
        file, extracted, erased_at, name, original, seconds, heard
 FROM attachments;
+-- A number is never given twice (0001), also not that of the last one when it is gone.
+DELETE FROM sqlite_sequence WHERE name = 'new_attachments';
+INSERT INTO sqlite_sequence (name, seq) SELECT 'new_attachments', seq FROM sqlite_sequence WHERE name = 'attachments';
 DROP TABLE attachments;
 ALTER TABLE new_attachments RENAME TO attachments;
 CREATE INDEX attachments_message_idx ON attachments (message_id);

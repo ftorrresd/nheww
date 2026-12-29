@@ -14,6 +14,8 @@ and records the new version (Database.initialize). What to know when writing one
     CREATE TABLE new_x; INSERT INTO new_x (...) SELECT ... FROM x; DROP TABLE x;
     ALTER TABLE new_x RENAME TO x; then create x's indexes and the views again. Never rename
     the old table out of the way instead: the tables that point at it would follow it.
+    With AUTOINCREMENT, before DROP TABLE x carry over the number it had reached, or those of
+    rows that are gone are given again: see `sqlite_sequence` in 0027.
 """
 
 from __future__ import annotations

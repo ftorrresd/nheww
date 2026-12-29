@@ -55,6 +55,13 @@ function LogOut({ name, unsent }: { name: string; unsent: () => Promise<number> 
     setBusy(true);
     setError("");
     try {
+      // Another tab may have written one since it was asked.
+      const now = await unsent();
+      if (now > lost!) {
+        setLost(now);
+        setBusy(false);
+        return;
+      }
       await logOut();
       dispatchEvent(new Event(LOGGED_OUT));
     } catch (problem) {
@@ -82,7 +89,7 @@ function LogOut({ name, unsent }: { name: string; unsent: () => Promise<number> 
           onKeyDown={(event) => event.key === "Escape" && cancel()}
         >
           <h2 id="leaving">Sair da conta?</h2>
-          <p id="lost">
+          <p id="lost" aria-live="polite">
             {lost === 1 && "1 mensagem ainda não foi enviada e vai se perder. "}
             {lost > 1 && `${lost} mensagens ainda não foram enviadas e vão se perder. `}
             Para entrar de novo neste aparelho, você vai precisar da sua senha.

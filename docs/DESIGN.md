@@ -2882,7 +2882,9 @@ off is told at the next start, if that is after 06:00; a start before that is st
 
 If anything is there, even one login, it goes on only when the owner types `restore`. What was put aside is a copy like
 any other and goes after 30 days; its files go sooner if their 6 months end, by the days its own database has
-(`KeptFiles._tidy_asides`). The restored conversa says in it from when it is. Passwords and devices are
+(`KeptFiles._tidy_asides`), also one that nheww had not read yet. What was got ready and not put in place goes too, with the nightly
+copy after a day in which nothing in it changed, and so do copies that arrived over SSH for a restore that was not made: they
+have files whose months would end there unseen (`Backup._drop_unfinished`). The restored conversa says in it from when it is. Passwords and devices are
 the copy's too, so a device disconnected since then is connected again; docs/SERVER.md says to look.
 Copies on the owner's computer (`make backup-pull`) go back the same way: they travel over SSH as a tar, of
 which only files with the name of a copy are taken.

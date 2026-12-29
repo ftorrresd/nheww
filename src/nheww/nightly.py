@@ -41,6 +41,7 @@ log = logging.getLogger(__name__)
 
 AGAIN = timedelta(hours=1)
 NIGHT = timedelta(hours=3)  # one that nobody even tried a copy in was a night without one
+UNFINISHED = timedelta(days=1)  # without a change, after which nobody goes on with a restore
 LATE = 60.0  # seconds after which it should have woken by now
 LONGEST_SLEEP = 3600.0  # the clock of the household can change, and that of the server be put right
 
@@ -128,6 +129,7 @@ class Backup:
             if anew or here is None or await self.store.job_key("backup") != night:
                 here = await backup_now(self.store.db, folder, self.settings.backup_keep_days, now)
                 self._drop_old_asides(now)
+                self._drop_unfinished(now)
                 if counts:
                     await self.store.set_job_key("backup", night)
                 log.info("backup written: %s", here)
@@ -166,6 +168,32 @@ class Backup:
                 continue
             if put < self._oldest(now):
                 shutil.rmtree(aside, ignore_errors=True)
+
+    def _drop_unfinished(self, now: datetime) -> None:
+        """What a restore got ready and nobody put in place, and copies that arrived for one that was not made.
+        They have files that would stay after their 6 months. One that is under way changes something in its
+        folder all the time, and `swap` waits for `alone`."""
+        for folder in (self.settings.restoring, self.settings.incoming):
+            if not folder.is_dir():
+                continue
+            changed = max(path.stat().st_mtime for path in (folder, *folder.iterdir()))
+            if now.timestamp() - changed <= UNFINISHED.total_seconds():
+                continue
+            if folder == self.settings.restoring:
+                self._drop_strays()  # before it, so that a stop here leaves it for the next night
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def _drop_strays(self) -> None:
+        """Files the database does not know, which a swap that was stopped can leave: `tidy` never finds them.
+        Every other one is in the database before it has its name (files.py)."""
+        there = list(self.settings.files.glob("*")) if self.settings.files.is_dir() else []
+        known = {
+            row["file"].partition(".")[0] for row in self.store.db.rows("SELECT file FROM files")
+        }
+        for path in there:
+            stem, _, ending = path.name.partition(".")  # a small picture goes with its large one
+            if ending != "part" and stem not in known:
+                path.unlink(missing_ok=True)
 
     def _oldest(self, now: datetime) -> date:
         """The first day whose copies are kept."""
