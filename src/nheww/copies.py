@@ -3,7 +3,8 @@ known here: Google Drive (drive.py) is one place.
 
 A copy of the records is the whole database, compressed with gzip and closed with age
 (https://age-encryption.org): `nheww-2026-12-02_0300.db.gz.age`, by the household's clock. Each
-receipt is a file of its own, closed with age: it never changes, so it has to travel only once.
+picture or document ("receipt" in the names here) is a file of its own, closed with age: it never
+changes, so it has to travel only once. They go to the owner's computer, and not to Google Drive.
 Nothing in this is nheww's own, so `age -d` and `gunzip` open a copy without it (docs/SERVER.md).
 
 There are two halves of a key. The server has the public one, which only closes. The other one, the

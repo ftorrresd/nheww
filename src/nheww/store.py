@@ -2515,7 +2515,7 @@ class Store:
         return dict(row) if row else None
 
     async def files(self) -> list[str]:
-        """The files that stay, which a copy has to have. An audio only waits for its words, and
+        """The files that stay, which the copy on a person's computer has too. An audio only waits for its words, and
         would live on in the copies after it was erased here."""
         rows = self.db.rows("SELECT file FROM files WHERE kind <> 'voice' ORDER BY file")
         return [row["file"] for row in rows]
