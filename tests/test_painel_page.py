@@ -25,6 +25,7 @@ from tests.test_browser import (  # noqa: F401
     many,
     new_page,
     on_screen,
+    pick,
     playwright,
     said,
     scroll,
@@ -145,7 +146,7 @@ async def test_a_month_a_week_a_year_and_two_dates(december, new_page):
     await expect(heading(page, "Março")).to_be_visible()
     await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 100,00")
     await expect(month(page, "Março de 2026")).to_have_attribute("aria-pressed", "true")
-    await expect(page.get_by_text("Até hoje")).to_have_count(0)
+    await expect(page.get_by_text("até hoje")).to_have_count(0)
 
     await page.get_by_role("button", name="Semana", exact=True).click()
     await expect(heading(page, "1 a 7 de março")).to_be_visible()
@@ -155,8 +156,7 @@ async def test_a_month_a_week_a_year_and_two_dates(december, new_page):
     await expect(heading(page, "1 a 7 de março")).to_be_visible()
     await page.get_by_role("button", name="Ano", exact=True).click()
     await expect(heading(page, "2026")).to_be_visible()
-    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 1.180,50")
-    await expect(page.get_by_text("Até hoje, 18 de dezembro.")).to_be_visible()
+    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu até hoje, 18 de dezembro R$ 1.180,50")
 
     await page.get_by_role("button", name="Datas").click()
     await page.get_by_label("De", exact=True).fill("2026-11-10")
@@ -188,7 +188,8 @@ async def test_a_month_a_week_a_year_and_two_dates(december, new_page):
 async def test_a_figure_opens_the_lancamentos_that_add_up_to_it(december, new_page, name, shown, total):
     page = await new_page(**PHONE)
     await opened(page)
-    await expect(figure(page, name)).to_have_accessible_name(f"{name} R$ {total}")
+    says = "Saiu até hoje, 18 de dezembro" if name == "Saiu" else name
+    await expect(figure(page, name)).to_have_accessible_name(f"{says} R$ {total}")
     await figure(page, name).click()
     await expect(page.locator(".total")).to_have_text(f"R$ {total}")
     await expect(amounts(page)).to_have_count(len(shown))
@@ -214,7 +215,7 @@ async def test_every_device_follows_the_ledger_by_itself(december, new_page):
     await opened(phone)
     await figure(phone, "Restaurantes").click()
     await enter(computer)
-    await expect(figure(computer, "Saiu")).to_have_accessible_name("Saiu R$ 760,50")
+    await expect(figure(computer, "Saiu")).to_have_accessible_name("Saiu até hoje, 18 de dezembro R$ 760,50")
     number = await entry(december, "40", "2026-12-18", shop="Sabor Mineiro", category="Restaurantes")
     for total, change in (("191,40", {"amount": 50}), ("201,40", None), ("151,40", None)):
         await expect(phone.locator(".total")).to_have_text(f"R$ {total}")
@@ -233,7 +234,7 @@ def entry_line(page: Page, name: str) -> Locator:
 async def open_entry(page: Page, name: str) -> Locator:
     item = entry_line(page, name)
     await item.get_by_role("button", expanded=False).click()
-    await expect(item.get_by_role("list", name="Histórico")).to_be_visible()
+    await expect(item.get_by_text(re.compile("^Registrado (por|em)"))).to_be_visible()
     return item
 
 
@@ -245,8 +246,7 @@ async def exclude(item: Locator) -> None:
 async def corrected(page: Page, item: Locator, field: str, value: str) -> None:
     await item.get_by_role("button", name="Editar").click()
     form = page.get_by_role("dialog", name="Editar lançamento")
-    box = form.get_by_label(field)
-    await (box.select_option(value) if field == "Categoria" else box.fill(value))
+    await (pick(form, field, value) if field == "Categoria" else form.get_by_label(field).fill(value))
     await form.get_by_role("button", name="Salvar").click()
     await expect(form).to_have_count(0)
 
@@ -282,7 +282,7 @@ async def test_one_excluded_in_a_list_stays_there_to_be_undone(december, new_pag
     await exclude(item)
     await expect(page.locator(".total")).to_have_text("R$ 560,10")
     await page.locator(".painel").get_by_role("link", name="Painel", exact=True).click()
-    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 560,10")
+    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu até hoje, 18 de dezembro R$ 560,10")
     await figure(page, "Saiu").click()
     await expect(amounts(page)).to_have_count(4)
     await expect(entry_line(page, "Energia do Vale")).to_have_count(0)
@@ -341,7 +341,7 @@ async def test_the_month_is_the_casas_whatever_the_time_zone_of_the_device(casa,
     page = await new_page(**PHONE, timezone_id="Asia/Tokyo")
     await opened(page)
     assert await page.evaluate("new Date(2026, 0, 1).getTimezoneOffset()") == -540
-    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 70,00")
+    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu até hoje, 31 de dezembro R$ 70,00")
     await figure(page, "Saiu").click()
     await expect(page.locator(".entries .day")).to_have_text("31 de dezembro")
 
@@ -354,7 +354,9 @@ async def test_the_months_with_the_keyboard_and_as_text(december, new_page):
     await expect(month(page, "Janeiro de 2027")).to_have_accessible_name("Janeiro de 2027: R$ 900,00 já comprometidos")
     # One stop of the Tab key for all of them, at the month that is shown.
     await page.get_by_role("button", name="Datas").focus()
-    await page.keyboard.press("Tab")
+    months = page.get_by_role("group", name="Gastos por mês")
+    while not await months.evaluate("e => e.contains(document.activeElement)"):
+        await page.keyboard.press("Tab")
     await expect(now).to_be_focused()
     await page.keyboard.press("ArrowLeft")
     await expect(month(page, "Novembro de 2026")).to_be_focused()
@@ -363,10 +365,10 @@ async def test_the_months_with_the_keyboard_and_as_text(december, new_page):
     await expect(heading(page, "Novembro")).to_be_visible()
     await expect(month(page, "Novembro de 2026")).to_be_focused()
     await page.keyboard.press("Tab")
-    await expect(figure(page, "Entrou")).to_be_focused()
+    await expect(figure(page, "Editar categorias")).to_be_focused()
     # A month to come is outlined, not only of another colour.
-    style = "e => getComputedStyle(e).backgroundColor"
-    assert await month(page, "Janeiro de 2027").locator(".column > span").evaluate(style) == "rgba(0, 0, 0, 0)"
+    await expect(month(page, "Janeiro de 2027").locator(".grown")).to_have_css("box-shadow", re.compile("inset"))
+    await expect(month(page, "Novembro de 2026").locator(".grown")).to_have_css("box-shadow", "none")
 
 
 async def test_an_empty_month_says_so_and_what_to_do(casa, bruno, new_page):

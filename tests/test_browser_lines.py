@@ -198,15 +198,16 @@ async def test_the_amounts_form_a_column_whatever_shows_beside_them(casa, llm, b
         if mouse:
             await item.hover()
         assert await page.evaluate(ends) == before
-        around = [await one.bounding_box() for one in (item.locator(".amount"), arrow(item), item.locator(".react"), item.locator(".reply"))]
-        if not mouse:  # beside the amount, in the margin of the line
-            around = around[:2]
+        around = [await one.bounding_box() for one in (item.locator(".react"), item.locator(".reply"), item.locator(".amount"), arrow(item))]
+        if not mouse or screen["viewport"]["width"] < 600:  # they are not in a row with the amount
+            around = around[2:]
+        if not mouse:
             await expect(arrow(item)).to_have_css("opacity", "1")
         for left, right in zip(around, around[1:], strict=False):
             assert left["x"] + left["width"] <= right["x"] + 0.5
         assert around[-1]["x"] + around[-1]["width"] <= box["x"] + box["width"]
-        # Drawn on the colour of the line, both of them, without a disc of the messages' colour.
-        for one in (".react", ".reply"):
+        # Drawn on the colour of the card, both of them, where they are inside it.
+        for one in (".react", ".reply") if screen["viewport"]["width"] >= 600 else ():
             await expect(item.locator(f"{one} svg")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     if SHOTS:
         name = f"{SHOTS}/lines-{screen['viewport']['width']}-{'mouse' if mouse else 'touch'}-{scheme}"

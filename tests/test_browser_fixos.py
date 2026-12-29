@@ -167,7 +167,7 @@ async def test_the_buttons_nheww_places(due, new_page):
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
-async def test_the_three_hollow_coins_are_told_apart_and_all_is_accessible(due, new_page, screen, scheme):
+async def test_the_three_that_are_only_expected_are_told_apart_and_all_is_accessible(due, new_page, screen, scheme):
     """A previsto, a pending lançamento and a parcela to come."""
     casa = due
     store = casa.store

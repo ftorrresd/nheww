@@ -103,14 +103,14 @@ export function InstallHint({ kept, children }: { kept: Kept; children?: Compone
         {way === "explain" && " No iPhone, as notificações só chegam com ele instalado."}
       </p>
       {open && <Steps />}
-      <div>
+      <div class="buttons">
         {way === "ask" ? (
-          <button type="button" onClick={ask}>
+          <button type="button" class="main" onClick={ask}>
             Instalar
           </button>
         ) : (
           !open && (
-            <button type="button" onClick={() => setOpen(true)}>
+            <button type="button" class="main" onClick={() => setOpen(true)}>
               Como instalar
             </button>
           )

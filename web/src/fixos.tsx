@@ -1,6 +1,6 @@
 // The fixos of the casa, and what each month expects of them: a previsto, which is no lançamento and in
-// no figure until somebody says that it was paid. Its coin is hollow like the one of a lançamento that
-// waits for a detail and of a parcela to come: its words tell which it is ("Previsto para…").
+// no figure until somebody says that it was paid. It is pale like a lançamento that waits for a detail
+// and a parcela to come: its words tell which it is ("Previsto para…").
 //
 // Whoever confirms one sends the amount they had before them: when it is another one by then nothing
 // is recorded, and they look again.
@@ -20,7 +20,7 @@ import {
 import type { Choices, Fixo, FixoGiven, Fixos, Item, Previsto } from "./api-types";
 import { why } from "./categories";
 import type { Chat } from "./chat";
-import { Arrow } from "./entry";
+import { Arrow, State } from "./entry";
 import { Field } from "./field";
 import type { Panel } from "./painel";
 import { dayName, fullMonth, monthName, monthsBetween } from "./periods";
@@ -46,7 +46,7 @@ const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 export const amountSaid = ({ amount, estimate }: Previsto) =>
   `${estimate ? "cerca de " : ""}R$ ${amount}`;
 
-const COINS = { waiting: "Previsto", confirmed: "Registrado", dismissed: "Não teve" };
+const STATES = { waiting: "Previsto", confirmed: "Registrado", dismissed: "Não teve" };
 
 interface PrevistoLineProps {
   one: Previsto;
@@ -61,13 +61,13 @@ export function PrevistoLine({ one, today, folded = false, children }: PrevistoL
   const can = one.state === "dismissed" || (one.state === "waiting" && one.soon);
   const line = (
     <>
-      <span class={`coin is-${one.state}`} role="img" aria-label={COINS[one.state]} />
-      <span>
+      <State is={STATES[one.state]} />
+      <span class="what">
         <b>{one.name}</b> <span class="meta">{stateOf(one, today)}</span>
       </span>
       {one.state !== "dismissed" && (
         <span class="amount">
-          {one.estimate && <span class="about">cerca de </span>}
+          {one.estimate && "cerca de "}
           <span class="hidden">{one.kind === "income" ? "a receber, R$ " : "R$ "}</span>
           {one.kind === "income" && <span aria-hidden="true">+</span>}
           {one.amount}
@@ -130,7 +130,7 @@ function Actions({ one, today }: Pick<PrevistoLineProps, "one" | "today">) {
     return (
       <div class="asks">
         <div class="answers">
-          <button type="button" class="other" aria-disabled={busy} onClick={() => act(() => expectPrevisto(which))}>
+          <button type="button" aria-disabled={busy} onClick={() => act(() => expectPrevisto(which))}>
             Desfazer
           </button>
         </div>
@@ -141,7 +141,7 @@ function Actions({ one, today }: Pick<PrevistoLineProps, "one" | "today">) {
   if (asking) {
     return (
       <form
-        class="asks real"
+        class="asks"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
@@ -155,17 +155,17 @@ function Actions({ one, today }: Pick<PrevistoLineProps, "one" | "today">) {
           input={input}
           maxLength={30}
           inputMode="decimal"
+          placeholder="0,00"
           error={wrong?.field ? wrong.error : undefined}
           autocomplete="off"
         />
         {problem}
         <div class="answers">
-          <button type="submit" class="yes" aria-disabled={busy}>
+          <button type="submit" class="money" aria-disabled={busy}>
             Registrar
           </button>
           <button
             type="button"
-            class="other"
             onClick={() => {
               setAsking(false);
               setWrong(undefined);
@@ -183,14 +183,14 @@ function Actions({ one, today }: Pick<PrevistoLineProps, "one" | "today">) {
       <div class="answers" role="group" aria-label={one.name}>
         <button
           type="button"
-          class="yes"
+          class="money"
           ref={start}
           aria-disabled={busy}
           onClick={() => (one.estimate ? setAsking(true) : void record())}
         >
           {came ? "Já caiu" : "Já paguei"}
         </button>
-        <button type="button" class="other" aria-disabled={busy} onClick={() => act(() => dismissPrevisto(which))}>
+        <button type="button" aria-disabled={busy} onClick={() => act(() => dismissPrevisto(which))}>
           {one.month === today.slice(0, 7) ? "Não teve este mês" : `Não teve em ${monthName(one.month)}`}
         </button>
       </div>
@@ -199,6 +199,8 @@ function Actions({ one, today }: Pick<PrevistoLineProps, "one" | "today">) {
   );
 }
 
+const LOOKS = { waiting: " expects", confirmed: "", dismissed: " excluded" };
+
 // --- in the Painel ---------------------------------------------------------------------------------
 
 /** What the fixos give in a month, and in this one what is late from the ones before. */
@@ -206,13 +208,12 @@ export function Expected({ previstos, today }: { previstos: Previsto[]; today: s
   if (!previstos.length) return null;
   return (
     <>
-      <h2>Fixos</h2>
       {previstos.some(({ state }) => state === "waiting") && (
         <p class="note">O que está previsto só entra nas contas depois que alguém confirma.</p>
       )}
-      <ul class="entries expected" aria-label="Fixos">
+      <ul class="entries expected-ones" aria-label="Fixos">
         {previstos.map((one) => (
-          <li key={`${one.fixo} ${one.month}`} class={`message entry${one.state === "dismissed" ? " excluded" : ""}`}>
+          <li key={`${one.fixo} ${one.month}`} class={`message entry${LOOKS[one.state]}`}>
             <PrevistoLine {...{ one, today }} folded />
           </li>
         ))}
@@ -261,11 +262,11 @@ export function FixoList({ panel }: { panel: Panel }) {
       </p>
       {seen ? (
         <>
-          <button type="button" class="new" onClick={() => show("new")}>
+          <button type="button" class="main" onClick={() => show("new")}>
             Novo fixo
           </button>
           {seen.fixos.length > 0 && (
-            <ul class="categories" aria-label="Fixos">
+            <ul class="kept-list" aria-label="Fixos">
               {seen.fixos.map((one) => (
                 <li key={one.id}>
                   <button type="button" onClick={() => show(one.id)}>
@@ -458,35 +459,16 @@ function FixoForm({ one, today, onDone, onCancel, children }: FormProps) {
 
   return (
     <form method="post" noValidate ref={form} onSubmit={save}>
-      {!one && (
-        <fieldset class="scope">
-          <legend>O que é</legend>
-          {(["expense", "income"] as const).map((which) => (
-            <label key={which}>
-              <input type="radio" name={id} checked={kind === which} onChange={() => setKind(which)} />
-              {which === "expense" ? "Um gasto" : "Uma receita"}
-            </label>
-          ))}
-        </fieldset>
-      )}
-      <Field
-        label="Nome"
-        hint={income ? "Como “Salário”." : "Como “Aluguel” ou “Luz”."}
-        value={value.name}
-        onValue={(name) => set({ name })}
-        input={fields.name}
-        maxLength={LONGEST_NAME}
-        error={errorOf("name")}
-        autocomplete="off"
-      />
       <Field
         label="Valor"
+        look="amount-field is-plan"
         hint={value.varies ? "Mais ou menos quanto é." : undefined}
         value={value.amount}
         onValue={(amount) => set({ amount })}
         input={fields.amount}
         maxLength={30}
         inputMode="decimal"
+        placeholder="0,00"
         error={errorOf("amount")}
         autocomplete="off"
       />
@@ -500,6 +482,29 @@ function FixoForm({ one, today, onDone, onCancel, children }: FormProps) {
           O valor muda todo mês
         </label>
       </div>
+      {!one && (
+        <fieldset class="scope">
+          <legend>O que é</legend>
+          <div class="ones">
+            {(["expense", "income"] as const).map((which) => (
+              <label key={which}>
+                <input type="radio" name={id} checked={kind === which} onChange={() => setKind(which)} />
+                {which === "expense" ? "Um gasto" : "Uma receita"}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <Field
+        label="Nome"
+        hint={income ? "Como “Salário”." : "Como “Aluguel” ou “Luz”."}
+        value={value.name}
+        onValue={(name) => set({ name })}
+        input={fields.name}
+        maxLength={LONGEST_NAME}
+        error={errorOf("name")}
+        autocomplete="off"
+      />
       <Field
         label={income ? "Quem paga" : "Quem recebe"}
         value={value.counterparty}
@@ -688,13 +693,14 @@ export function FixoOffer({ item, what }: { item: Item; what: NonNullable<Item["
     <div class="answers">
       <button
         type="button"
+        class="main"
         ref={start}
         aria-disabled={busy}
         onClick={() => (what === "end" ? setAsking(true) : void take(true))}
       >
         {VERBS[what]}
       </button>
-      <button type="button" class="other" aria-disabled={busy} onClick={() => take(false)}>
+      <button type="button" aria-disabled={busy} onClick={() => take(false)}>
         Agora não
       </button>
       {problem}

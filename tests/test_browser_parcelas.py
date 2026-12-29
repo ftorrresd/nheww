@@ -5,6 +5,8 @@ to all of them. How it is divided and counted is in test_parcelas.py."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.async_api import Locator, Page, expect
 
@@ -38,7 +40,7 @@ def listed(page: Page) -> Locator:
 
 async def opened(item: Locator) -> Locator:
     await item.get_by_role("button", expanded=False).click()
-    await expect(item.get_by_role("list", name="Histórico")).to_be_visible()
+    await expect(item.get_by_text(re.compile("^Registrado (por|em)"))).to_be_visible()
     return item
 
 
@@ -76,7 +78,7 @@ async def test_a_running_year_says_apart_what_is_still_to_come(casa, new_page):
     page = await new_page(**PHONE)
     await enter(page)
     await page.goto(page.url.split("#")[0] + "#/painel/2027")
-    await expect(figure(page, "Saiu R$ 300,00")).to_be_visible()
+    await expect(figure(page, "Saiu até hoje, 1 de janeiro R$ 300,00")).to_be_visible()
     await figure(page, "Próximos meses R$ 1.800,00").click()
     await expect(heading(page, "Próximos meses")).to_be_focused()
     await expect(listed(page)).to_have_count(6)

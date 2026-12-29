@@ -94,7 +94,7 @@ export function Attach({ chat, camera, onProblem }: Props) {
       />
       <button
         type="button"
-        class="attach"
+        class="icon attach"
         aria-label="Anexar foto ou documento"
         onClick={() => choose(files.current!)}
       >
@@ -108,7 +108,7 @@ export function Attach({ chat, camera, onProblem }: Props) {
       {camera && (
         <button
           type="button"
-          class="attach"
+          class="icon attach"
           aria-label="Fotografar um comprovante"
           onClick={() => {
             if (photo.current) return choose(photo.current);

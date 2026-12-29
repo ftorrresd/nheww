@@ -4,7 +4,8 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { Item, Pending, Question } from "./api-types";
 import type { Chat } from "./chat";
-import { Arrow, roles } from "./entry";
+import { Arrow, roles, State } from "./entry";
+import { inOnePiece } from "./links";
 import { Meta } from "./meta";
 import { fullDay } from "./periods";
 import { otherDay, shorten, titleOf } from "./quote";
@@ -64,7 +65,7 @@ export function Answers({ chat, item, question, onReply }: AnswersProps) {
           ),
       )}
       {onReply && (
-        <button type="button" class="other" onClick={onReply}>
+        <button type="button" class={question.options.length ? "bare" : ""} onClick={onReply}>
           {question.options.length ? "Outra resposta" : "Responder"}
         </button>
       )}
@@ -100,8 +101,8 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
   return (
     <div class="line">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span class="coin" role="img" aria-label={by ? "Descartado" : "Falta uma informação"} />
-        <span>
+        <State is={by ? "Descartado" : "Falta uma informação"} />
+        <span class="what">
           <b>{titleOf(pending)}</b>{" "}
           <Meta
             day={day}
@@ -119,7 +120,7 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
       </button>
       {question && (
         <div class="asks">
-          <p>{item.text}</p>
+          <p>{inOnePiece(item.text)}</p>
           <Answers {...{ chat, item, question, onReply }} />
         </div>
       )}
@@ -137,7 +138,7 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
       )}
       {open && waits && (
         <div class="asks">
-          <button type="button" class="discard" onClick={() => chat.choose(item, question.id, null)}>
+          <button type="button" class="danger" onClick={() => chat.choose(item, question.id, null)}>
             Descartar
           </button>
         </div>

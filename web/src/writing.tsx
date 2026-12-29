@@ -4,7 +4,7 @@ import { Attach, Tray } from "./attach";
 import { RecordingBar, RecordingSaid, Talk, useRecorder } from "./audio";
 import { Calling, useCalling } from "./calling";
 import type { Chat } from "./chat";
-import { brief } from "./quote";
+import { brief, lookOf } from "./quote";
 
 const LONGEST = 10_000; // LONGEST_MESSAGE in web/wire.py
 
@@ -103,12 +103,12 @@ export function Writing({ chat, field, onWrite }: Props) {
       )}
       <Calling of={calling} />
       <RecordingSaid recorder={recorder} />
-      <p class="outside" aria-live="polite">
+      <p class="from-outside" aria-live="polite">
         {chat.fromOutside && something && "Veio de outro app. Confira antes de enviar."}
       </p>
       <div class="box">
         {quoted && (
-          <div class={`replying${quoted.entry ? " is-entry" : ""}`} role="group" aria-label="Respondendo a">
+          <div class={`replying${lookOf(quoted)}`} role="group" aria-label="Respondendo a">
             <p id="replying">
               <strong>{quoted.name}</strong> <span>{quoted.text}</span>
             </p>
@@ -149,11 +149,12 @@ export function Writing({ chat, field, onWrite }: Props) {
         // Pressing it leaves the focus, and so the keyboard, where they are.
         <button
           type="submit"
+          class="round"
           aria-label="Enviar"
           aria-disabled={!ready}
           onMouseDown={(event) => event.preventDefault()}
         >
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" class="full">
             <path d="M3.5 20.5L21.5 12 3.5 3.5v6.6L15 12 3.5 13.9z" />
           </svg>
         </button>

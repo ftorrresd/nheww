@@ -313,7 +313,7 @@ async def test_the_confirmation_says_that_the_lancamento_stays(casa, llm, bruno,
     await expect(bubble(page, "Mensagem apagada")).to_have_count(1)
     # The line of the lançamento has its own actions, and is never excluded from here.
     await hold(page, page.locator(".line"))
-    assert await menu(page).locator(".actions button").all_text_contents() == ["Responder", "Editar"]
+    assert await menu(page).locator(".acts button").all_text_contents() == ["Responder", "Editar"]
     await action(page, "Reagir com 😮").tap()
     await expect(page.locator(".entry .pill")).to_have_text("😮")
     await hold(page, page.locator(".line"))
@@ -357,7 +357,7 @@ async def test_the_sending_of_one_that_waits_is_cancelled_also_when_it_had_arriv
         while not await casa.store.conversa():
             await page.wait_for_timeout(50)
     await hold(page, bubble(page, "mandei sem querer"))
-    assert await menu(page).locator(".actions button").all_text_contents() == ["Copiar", "Cancelar envio"]
+    assert await menu(page).locator(".acts button").all_text_contents() == ["Copiar", "Cancelar envio"]
     await action(page, "Cancelar envio").tap()
     await expect(field(page)).to_have_value("mandei sem querer")
     await expect(bubbles(page)).to_have_count(0)

@@ -12,7 +12,7 @@ import type { Waiting } from "./kept";
 import type { Editable } from "./entry";
 import { audioOf } from "./messages";
 import { overlay } from "./overlay";
-import { brief } from "./quote";
+import { brief, lookOf } from "./quote";
 import { Words } from "./tables";
 
 const FACES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
@@ -113,7 +113,7 @@ function Menu({ held, close, ...subject }: Subject & { held: boolean; close: () 
         />
       )}
       <Preview {...{ chat, item, message }} />
-      <div class="actions" role="group" aria-label="Ações">
+      <div class="acts" role="group" aria-label="Ações">
         {place && (
           <button type="button" onClick={then(() => onReply(place))}>
             Responder
@@ -296,9 +296,10 @@ function isEmoji(text: string): boolean {
  * phone has for links: on the page both are the menu's. */
 function Preview({ chat, item, message }: Pick<Subject, "chat" | "item" | "message">) {
   if (item && (item.entry || item.pending || item.previsto)) {
-    const { name, text } = brief(chat, item.id);
+    const said = brief(chat, item.id);
+    const { name, text } = said;
     return (
-      <p class="bubble is-entry">
+      <p class={`bubble${lookOf(said)}`}>
         <b>{name}</b> {text}
       </p>
     );
@@ -416,7 +417,7 @@ function Who({ chat, reactions, place, close }: WhoProps) {
           <li key={one.person.id}>
             <span>{one.emoji}</span> {nameOf(chat, one)}
             {one.person.id === chat.person.id && (
-              <button type="button" onClick={takeBack}>
+              <button type="button" class="link" onClick={takeBack}>
                 Tirar
               </button>
             )}

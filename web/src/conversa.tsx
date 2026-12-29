@@ -80,8 +80,8 @@ export function Conversa({ chat, panel, covered, beside, onEdit }: ConversaProps
           </p>
         </div>
         <ThemeButton />
-        <a href="#conta" aria-label={`${chat.person.name}, sua conta`}>
-          {chat.person.name}
+        <a class="icon me" href="#conta" aria-label={`${chat.person.name}, sua conta`}>
+          <span aria-hidden="true">{[...chat.person.name][0]?.toUpperCase()}</span>
         </a>
       </header>
       <MonthLine {...{ panel, beside }} />

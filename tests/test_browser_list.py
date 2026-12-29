@@ -23,6 +23,8 @@ from tests.test_browser import (  # noqa: F401
     field,
     line,
     new_page,
+    pick,
+    picked,
     playwright,
 )
 from tests.test_browser_fixos import POWER, RENT, fixo
@@ -151,7 +153,7 @@ def form_of(page: Page) -> Locator:
 async def fill(form: Locator, amount: str = "45") -> None:
     await form.get_by_label("Valor em reais").fill(amount)
     await form.get_by_label("Quem recebeu").fill("Sabor Mineiro")
-    await form.get_by_label("Categoria").select_option("Restaurantes")
+    await pick(form, "Categoria", "Restaurantes")
     await form.get_by_label("Descrição").fill("Almoço")
 
 
@@ -171,21 +173,21 @@ async def test_the_form_says_what_is_missing_and_the_line_says_who_added_it(casa
     await opened(page)
     form = await begun(page)
     await expect(form.get_by_label("Data")).to_have_value("2026-12-01")
-    await expect(form.get_by_label("Quem pagou")).to_have_value("1")
+    await expect(picked(form, "Quem pagou")).to_have_text("Ana")
     await save(form).click()
     amount = form.get_by_label("Valor em reais")
     await expect(form.get_by_role("alert")).to_have_text("Escreva o valor assim: 1.234,56.")
     await expect(amount).to_be_focused()
     await fill(form, "1.234,56")
-    await form.get_by_label("Categoria").select_option("")
+    await picked(form, "Categoria").click()  # pressed again, none is chosen
     await save(form).click()
     await expect(form.get_by_role("alert")).to_have_text("Escolha uma categoria.")
-    await form.get_by_label("Categoria").select_option("Restaurantes")
+    await pick(form, "Categoria", "Restaurantes")
     await save(form).click()
     await expect(form).to_have_count(0)
     await expect(page.get_by_text("Registrado: Sabor Mineiro, R$ 1.234,56.")).to_be_visible()
     await expect(page.get_by_role("button", name="Adicionar lançamento")).to_be_focused()
-    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 1.234,56")
+    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu até hoje, 1 de dezembro R$ 1.234,56")
     await page.go_back()
     await expect(line(page, "Sabor Mineiro").locator(".by")).to_have_text("Você adicionou")
     await expect(page.locator(".unread")).to_have_count(0)  # it is no news to who added it
@@ -198,14 +200,14 @@ async def test_money_that_came_in_and_a_purchase_with_four_of_ten_to_pay(casa, n
     await opened(page)
     form = await begun(page)
     await fill(form, "300")
-    await form.get_by_label("Pagamento").select_option("Crédito")
+    await pick(form, "Pagamento", "Crédito")
     await form.get_by_label("Parcelas").select_option("10x")
-    await form.get_by_label("O valor é").select_option("de cada parcela")
+    await pick(form, "O valor é", "de cada parcela")
     await form.get_by_label("Quanto falta pagar").select_option("Faltam 4 de 10")
     await form.get_by_label("Data da próxima parcela").fill("2026-12-10")
     await save(form).click()
     await expect(page.get_by_text("Registrado: Sabor Mineiro, R$ 1.200,00.")).to_be_visible()
-    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 300,00")
+    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu até hoje, 1 de dezembro R$ 300,00")
 
     form = await begun(page)
     await form.get_by_role("button", name="Receita").click()
@@ -223,7 +225,7 @@ async def test_an_estorno_is_told_in_words(casa, new_page):
     await form.get_by_role("button", name="Estorno").click()
     await form.get_by_label("Valor em reais").fill("120")
     await form.get_by_label("Quem devolveu").fill("Loja Azul")
-    await form.get_by_label("Categoria").select_option("Casa")
+    await pick(form, "Categoria", "Casa")
     await form.get_by_label("Descrição").fill("Casaco")
     await save(form).click()
     await expect(page.get_by_text("Registrado: Loja Azul, R$ 120,00 de estorno.")).to_be_visible()
@@ -249,7 +251,7 @@ async def test_a_probable_duplicate_is_shown_and_the_person_decides(casa, bruno,
     await fill(form)
     await save(form).click()
     await form.get_by_role("button", name="É outro, registrar também").click()
-    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 90,00")
+    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu até hoje, 1 de dezembro R$ 90,00")
 
 
 async def test_without_a_connection_it_says_so_and_keeps_what_was_typed(casa, new_page):
@@ -308,7 +310,7 @@ async def test_and_what_was_changed_after_it_becomes_a_correction(casa, new_page
     await expect(form.get_by_label("Valor em reais")).to_have_value("54")
     await save(form).click()
     await expect(form).to_have_count(0)
-    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 54,00")
+    await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu até hoje, 1 de dezembro R$ 54,00")
     assert casa.db.value("SELECT count(*) FROM transactions") == 1
 
 
@@ -322,7 +324,7 @@ async def rent(casa) -> None:
 async def pay(form: Locator, amount: str) -> None:
     await fill(form, amount)
     await form.get_by_label("Quem recebeu").fill("Imobiliária Sol")
-    await form.get_by_label("Categoria").select_option("Casa")
+    await pick(form, "Categoria", "Casa")
 
 
 async def test_the_form_settles_what_was_expected(casa, new_page):
@@ -395,7 +397,7 @@ async def test_the_list_and_the_form_are_accessible(december, new_page, screen, 
     form = await begun(page)
     await check("form-empty", "Adicionar lançamento")
     await fill(form, "86,50")
-    await form.get_by_label("Pagamento").select_option("Crédito")
+    await pick(form, "Pagamento", "Crédito")
     await form.get_by_label("Parcelas").select_option("10x")
     await check("form-parcelas", "Adicionar lançamento")
     await form.get_by_label("Parcelas").select_option("À vista")

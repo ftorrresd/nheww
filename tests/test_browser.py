@@ -196,7 +196,7 @@ async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
     found = await page.evaluate("axe.run()")
     assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == [], name
     ground = await page.evaluate("getComputedStyle(document.body).backgroundColor")
-    assert ground == {"light": "rgb(255, 255, 255)", "dark": "rgb(20, 24, 29)"}[scheme]
+    assert ground == {"light": "rgb(255, 255, 255)", "dark": "rgb(20, 25, 31)"}[scheme]
     assert await page.evaluate("document.fonts.check('17px Figtree')")
     # Touch targets, and nothing wider than the screen, even a narrow one.
     small = """[...document.querySelectorAll('a, button, input:not([hidden])')]
@@ -337,7 +337,7 @@ async def test_two_people_write_to_each_other(casa, bruno, new_page):
     # As typed: every line, and nothing taken for markup.
     assert await bubbles(page).first.inner_text() == "mercado 120\n  farmácia 30\n<b>oi</b> 👩🏽‍👩🏽‍👧🏽 🇧🇷"
     # A name where the person changes, and not on the next line.
-    assert await page.locator(".message strong").all_inner_texts() == ["Ana", "Bruno"]
+    assert await page.locator(".message .who").all_inner_texts() == ["Ana", "Bruno"]
     mine, other = await page.locator(".bubble").nth(0).bounding_box(), await page.locator(".bubble").nth(1).bounding_box()
     assert mine["x"] + mine["width"] > 370 and other["x"] < 20
     await expect(page.get_by_role("log")).to_have_text("Bruno: e a luz?")
@@ -1101,8 +1101,10 @@ async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
     await button.click()
     await expect(page.locator("dl div")).to_have_text([
         "Data1 de dezembro de 2026", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}", "DescriçãoAlmoço",
-        "Registrado em01/12/2026, 12:00",
+        "Registrado por Ana01/12/2026, 12:00",
     ])
+    # Said once: there is a history when something came after that.
+    await expect(page.get_by_role("list", name="Histórico")).to_have_count(0)
     # It follows the entry, and stays open.
     await casa.store.update_transaction(number, {"amount": 54, "method": "credit_card", "installments": 3})
     await expect(line(page, "Sabor Mineiro").locator(".amount")).to_contain_text("54,00")
@@ -1176,8 +1178,24 @@ async def open_line(page: Page, name: str = "Sabor Mineiro") -> Locator:
     """Open the line of a lançamento. -> its item, for what is in it."""
     item = line(page, name)
     await item.get_by_role("button", expanded=False).click()
-    await expect(item.get_by_role("list", name="Histórico")).to_be_visible()
+    await expect(item.get_by_text(re.compile("^Registrado (por|em)"))).to_be_visible()
     return item
+
+
+async def pick(form: Locator, name: str, option: str) -> None:
+    """Choose with the button of the option, or in the list behind the last button when it is not one of the few."""
+    group = form.get_by_role("group", name=name, exact=True)
+    await expect(group).to_be_visible()
+    button = group.get_by_role("button", name=option, exact=True)
+    if await button.count():
+        return await button.click()
+    if not await group.get_by_role("combobox").count():
+        await group.get_by_role("button", name=re.compile("^Outr[ao]$")).click()
+    await group.get_by_role("combobox").select_option(option)
+
+
+def picked(form: Locator, name: str) -> Locator:
+    return form.get_by_role("group", name=name, exact=True).get_by_role("button", pressed=True)
 
 
 async def edit(page: Page, name: str = "Sabor Mineiro") -> Locator:
@@ -1211,24 +1229,24 @@ async def test_a_lancamento_is_corrected_from_its_line(casa, bruno, new_page):
     await expect(form.get_by_label("Valor em reais")).to_be_focused()
     await form.get_by_label("Valor em reais").fill("1054,30")
     await form.get_by_label("Data").fill("2026-11-30")
-    await form.get_by_label("Categoria").select_option("Nova categoria…")
+    await pick(form, "Categoria", "Nova categoria…")
     await form.get_by_label("Nome da nova categoria").fill("Comer fora")
-    await form.get_by_label("Pagamento").select_option("Crédito")
+    await pick(form, "Pagamento", "Crédito")
     await form.get_by_label("Parcelas").select_option("3x")
-    await form.get_by_label("Quem pagou").select_option("Bruno")
+    await pick(form, "Quem pagou", "Bruno")
     await form.get_by_role("button", name="Salvar").click()
     await expect(form).to_have_count(0)
     await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("ontem, Comer fora, Crédito em 3x de R$ 351,43, atualizado")
     await expect(line(page, "Sabor Mineiro").locator(".amount")).to_contain_text("1.054,30")
     await expect(line(page, "Sabor Mineiro").get_by_role("button", name="Editar")).to_be_focused()
     history = page.get_by_role("list", name="Histórico").get_by_role("listitem")
-    await expect(history).to_have_count(2)
+    await expect(history).to_have_count(1)
     await expect(history.last).to_contain_text("Atualizado por Ana")
     await expect(history.last).to_contain_text("Valor: de R$ 45,00 para R$ 1.054,30")
     # Paid another way and at once.
     await page.get_by_role("button", name="Editar a compra").click()
     form = page.get_by_role("dialog", name="Editar a compra")
-    await form.get_by_label("Pagamento").select_option("Pix")
+    await pick(form, "Pagamento", "Pix")
     await form.get_by_label("Parcelas").select_option("À vista")
     await form.get_by_role("button", name="Salvar").click()
     await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("ontem, Comer fora, Pix, atualizado")
@@ -1246,7 +1264,7 @@ async def test_what_somebody_changes_while_the_form_is_open_is_seen_and_decided(
     await change(casa, number, amount=54, method="cash", description="Almoço com a Ana")
     # What was typed stays, the rest follows, and each dispute shows the other side.
     await expect(form.get_by_text("Bruno mudou este lançamento enquanto você editava")).to_be_visible()
-    await expect(form.get_by_label("Pagamento")).to_have_value("cash")
+    await expect(picked(form, "Pagamento")).to_have_text("Dinheiro")
     await expect(amount).to_have_value("50")
     await expect(form.get_by_text("Mudou para R$ 54,00")).to_be_visible()
     await form.get_by_role("button", name="Salvar").click()
@@ -1316,7 +1334,7 @@ async def test_excluding_takes_a_tap_and_a_confirmation_and_can_be_undone(casa, 
     await expect(undo).to_be_focused()
     await undo.click()
     await expect(item.get_by_role("img", name="Registrado")).to_be_visible()
-    await expect(item.get_by_role("listitem")).to_have_count(3)
+    await expect(item.get_by_role("listitem")).to_have_count(2)
     assert (await casa.store.get_transaction(number))["status"] == "confirmed"
 
 
@@ -1395,7 +1413,7 @@ async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, sc
 
     await change(casa, number, method="credit_card")
     item = await open_line(page)
-    await expect(item.get_by_role("listitem")).to_have_count(2)
+    await expect(item.get_by_role("listitem")).to_have_count(1)
     await check("details")
     await item.get_by_role("button", name="Excluir").click()
     await check("asking")
@@ -1403,7 +1421,7 @@ async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, sc
     await item.get_by_role("button", name="Editar").click()
     form = page.get_by_role("dialog")
     await form.get_by_label("Valor em reais", exact=True).fill("quase 50")
-    await form.get_by_label("Categoria").select_option("Nova categoria…")
+    await pick(form, "Categoria", "Nova categoria…")
     await check("form")
     await form.get_by_role("button", name="Salvar").click()
     await expect(form.get_by_role("alert")).to_be_visible()
@@ -1440,7 +1458,7 @@ async def told(casa, llm, words: str = "pix de 150 pra Ronalda", *asks: tuple[st
     await casa.engine.drain()
 
 
-async def test_a_pending_lancamento_is_answered_with_a_tap_and_its_coin_fills(casa, llm, bruno, new_page):
+async def test_a_pending_lancamento_is_answered_with_a_tap_and_its_card_fills(casa, llm, bruno, new_page):
     page = await new_page(**PHONE)
     await enter(page)
     await told(casa, llm)
@@ -1450,8 +1468,8 @@ async def test_a_pending_lancamento_is_answered_with_a_tap_and_its_coin_fills(ca
     await expect(waits).to_contain_text("Foi referente a quê?")
     await expect(waits.get_by_role("group", name="Respostas").get_by_role("button")).to_have_text(["Diarista", "Jardim", "Outra resposta"])
     await expect(page.get_by_role("log")).to_have_text("Ronalda, R$ 150,00, ainda não registrado. Foi referente a quê?")
-    hollow = "getComputedStyle(document.querySelector('.line .coin')).backgroundColor"
-    assert await page.evaluate(hollow) == "rgba(0, 0, 0, 0)"
+    paper = "getComputedStyle(document.querySelector('.entry .line')).backgroundColor"
+    assert await page.evaluate(paper) == "rgb(227, 247, 237)"
     place = await waits.get_attribute("data-place")
 
     # While nheww is at work on the answer, the line says who gave it.
@@ -1474,21 +1492,21 @@ async def test_a_pending_lancamento_is_answered_with_a_tap_and_its_coin_fills(ca
     await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Ronalda, R$ 150,00, Diarista")
     await expect(page.locator(".filled")).to_have_count(0)
     assert await page.evaluate("window.filled.filter((name) => name === 'fill').length") == 1
-    assert await page.evaluate(hollow) == "rgb(53, 212, 154)"
+    assert await page.evaluate(paper) == "rgb(165, 236, 202)"
     # It fills once: not when the conversa is opened again.
     await page.reload()
     await expect(line(page, "Ronalda").get_by_role("img", name="Registrado")).to_be_visible()
     await expect(page.locator(".filled")).to_have_count(0)
 
 
-async def test_with_less_motion_the_coin_is_full_at_once(casa, llm, bruno, new_page):
+async def test_with_less_motion_the_card_is_full_at_once(casa, llm, bruno, new_page):
     await told(casa, llm)
     page = await new_page(**PHONE, reduced_motion="reduce")
     await enter(page)
     await page.evaluate("addEventListener('animationstart', () => (window.moved = true))")
     llm.queue(CLEANING, say("-"))
     await page.get_by_role("button", name="Diarista").click()
-    await expect(page.locator(".filled .coin")).to_have_css("animation-name", "none")
+    await expect(page.locator(".filled .line")).to_have_css("animation-name", "none")
     await expect(page.locator(".filled")).to_have_count(0)
     assert await page.evaluate("window.moved") is None
 

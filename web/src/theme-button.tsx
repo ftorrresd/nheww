@@ -21,7 +21,7 @@ export function ThemeButton() {
   };
   return (
     <>
-      <button type="button" class="in-bar" aria-label={name} title={name} onClick={press}>
+      <button type="button" class="icon" aria-label={name} title={name} onClick={press}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22">
           {other === "dark" ? (
             <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" />
@@ -55,7 +55,7 @@ export function ThemeSection() {
       <p class="note" id="looks" aria-live="polite">
         Em uso: {NAMES[theme]}, {chosen ? "só neste aparelho" : "como está no aparelho"}.
       </p>
-      <div class="choice" role="group" aria-labelledby="look">
+      <div class="chips" role="group" aria-labelledby="look">
         {CHOICES.map(([one, name]) => (
           <button key={name} type="button" aria-pressed={chosen === one} onClick={() => choose(one)}>
             {name}

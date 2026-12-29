@@ -30,7 +30,7 @@ from tests.test_painel_page import figure, top
 
 pytestmark = pytest.mark.browser
 
-GROUND = {"light": "rgb(255, 255, 255)", "dark": "rgb(20, 24, 29)"}
+GROUND = {"light": "rgb(255, 255, 255)", "dark": "rgb(20, 25, 31)"}
 OTHER = {"light": "dark", "dark": "light"}
 
 

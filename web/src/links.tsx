@@ -1,5 +1,8 @@
 import type { ComponentChildren } from "preact";
 
+/** An amount never breaks over two lines: nothing comes between "R$" and its figures. */
+export const inOnePiece = (text: string) => text.replace(/(R\$) (?=[+\-−]?\d)/g, "$1\u00a0");
+
 const ADDRESS = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
 
 /** What is written after an address and not part of it: "(veja https://a.br/b)." */
