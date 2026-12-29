@@ -14,6 +14,7 @@ import { BackToSearch, Finding, MarkFound } from "./finding";
 import { isInstalled } from "./install";
 import { forget, Kept, whenForgotten } from "./kept";
 import { Login } from "./login";
+import { MetaDialog, type Moving, SavingDialog } from "./metas";
 import { forgetNotifications, resumeNotifications } from "./notifications";
 import { Panel } from "./painel";
 import { useFigures } from "./painel-line";
@@ -105,6 +106,8 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const [editing, setEditing] = useState<Editable>(); // a lançamento
   const [cota, setCota] = useState<number | "new">(); // in its form
   const [cartao, setCartao] = useState<number | "new">(); // likewise
+  const [meta, setMeta] = useState<number | "new">();
+  const [saving, setSaving] = useState<Moving>(); // money of a meta
   const [adding, setAdding] = useState(false);
   const open = parts(place).painel;
   if (open) panel.go(place);
@@ -205,6 +208,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
           searching={wide && searching}
           instead={!wide && found !== null ? <BackToSearch onClose={endSearch} /> : undefined}
           onEdit={setEditing}
+          onSaving={setSaving}
         />
         {searching && (wide || found === null) && (
           <Finding {...{ chat, finder, wide }} shown={found} onOpen={visit} onClose={endSearch} />
@@ -220,6 +224,8 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
             onEdit={setEditing}
             onCota={setCota}
             onCartao={setCartao}
+            onMeta={setMeta}
+            onSaving={setSaving}
             onAdd={() => setAdding(true)}
           />
         )}
@@ -248,6 +254,16 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
         {cota !== undefined && <EditingCota panel={panel} which={cota} onClose={() => setCota(undefined)} />}
         {cartao !== undefined && (
           <EditingCartao panel={panel} which={cartao} onClose={() => setCartao(undefined)} />
+        )}
+        {meta !== undefined && <EditingMeta panel={panel} which={meta} onClose={() => setMeta(undefined)} />}
+        {saving && (
+          <EditingSaving
+            key={"number" in saving ? saving.number : "new"}
+            {...{ chat, panel }}
+            what={saving}
+            onAlready={setSaving}
+            onClose={() => setSaving((now) => (now === saving ? undefined : now))}
+          />
         )}
       </div>
     );
@@ -284,6 +300,32 @@ function EditingCota({ panel, which, onClose }: { panel: Panel; which: number | 
 function EditingCartao({ panel, which, onClose }: { panel: Panel; which: number | "new"; onClose: () => void }) {
   useFigures(panel);
   return <CartaoDialog panel={panel} which={which} onClose={(gone) => closed(onClose, gone)} />;
+}
+
+/** The one of a meta. */
+function EditingMeta({ panel, which, onClose }: { panel: Panel; which: number | "new"; onClose: () => void }) {
+  useFigures(panel);
+  return <MetaDialog panel={panel} which={which} onClose={(gone) => closed(onClose, gone)} />;
+}
+
+interface EditingSavingProps {
+  chat: Chat;
+  panel: Panel;
+  what: Moving;
+  onAlready: (what: Moving) => void;
+  onClose: () => void;
+}
+
+/** And the one of the money put into it or taken out. */
+function EditingSaving({ chat, panel, what, onAlready, onClose }: EditingSavingProps) {
+  const [, render] = useState(0);
+  useEffect(() => chat.watch(() => render((n) => n + 1)), [chat]);
+  useFigures(panel);
+  const heard =
+    "number" in what
+      ? Math.max(chat.savingRevision(what.number) ?? 0, panel.savingRevision(what.number) ?? 0)
+      : 0;
+  return <SavingDialog {...{ panel, what, onAlready }} revision={heard} onClose={() => closed(onClose)} />;
 }
 
 function closed(onClose: () => void, gone = false) {

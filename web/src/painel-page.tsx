@@ -9,6 +9,7 @@ import { CotaList } from "./cotas";
 import type { Editable } from "./entry";
 import { Expected, FixoList } from "./fixos";
 import { Line } from "./messages";
+import { inMeta, MetaList, MetaPage, type Moving, SavingLines } from "./metas";
 import { CATEGORIES, cameBack, FIXOS, type Panel, positive } from "./painel";
 import { useFigures } from "./painel-line";
 import { dayName, fullMonth, periodName, shortMonth } from "./periods";
@@ -23,13 +24,16 @@ interface PainelPageProps {
   onEdit: (what: Editable) => void; // of a lançamento
   onCota: (which: number | "new") => void;
   onCartao: (which: number | "new") => void;
+  onMeta: (which: number | "new") => void;
+  onSaving: (what: Moving) => void; // money of a meta
   onAdd: () => void; // one more
 }
 
 /** The Painel, the lançamentos behind one of its figures, or the list of categorias
  * or of fixos: the page of one address. On a computer
  * (`wide`) it is beside the conversa, which keeps the focus and the title of the page. */
-export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota, onCartao, onAdd }: PainelPageProps) {
+export function PainelPage(props: PainelPageProps) {
+  const { panel, wide, quiet = false, onClose, onEdit, onSaving, onAdd } = props;
   useFigures(panel);
   const { of: here } = panel;
   const page = useRef<HTMLDivElement>(null);
@@ -67,7 +71,7 @@ export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota
   });
 
   const all = parts(here).of === ALL;
-  const back = all || inFatura(here) ? "#/painel" : listing ? `#/painel/${parts(here).period}` : "#";
+  const back = all || inFatura(here) || inMeta(here) ? "#/painel" : listing ? `#/painel/${parts(here).period}` : "#";
   return (
     <div
       class="painel"
@@ -104,10 +108,12 @@ export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota
         <FullList {...{ panel, onEdit, onAdd }} />
       ) : inFatura(here) ? (
         <FaturaPage panel={panel} onEdit={onEdit} />
+      ) : inMeta(here) ? (
+        <MetaPage {...{ panel, onSaving }} />
       ) : listing ? (
-        <List panel={panel} onEdit={onEdit} />
+        <List {...{ panel, onEdit, onSaving }} />
       ) : (
-        <Figures {...{ panel, onCota, onCartao, onAdd }} />
+        <Figures {...props} />
       )}
       {!chat.connected && chat.offline && there && !managed && (
         <p class="note offline">Sem conexão. Valores de {dayAndHour(really(panel.at))}.</p>
@@ -132,12 +138,7 @@ export function Problem({ of }: { of: Panel["figures" | "list" | "categories" | 
 
 // --- the figures -----------------------------------------------------------------------------------
 
-function Figures({
-  panel,
-  onCota,
-  onCartao,
-  onAdd,
-}: Pick<PainelPageProps, "panel" | "onCota" | "onCartao" | "onAdd">) {
+function Figures({ panel, onCota, onCartao, onMeta, onSaving, onAdd }: PainelPageProps) {
   const { figures, chat } = panel;
   const { seen } = figures;
   if (!seen) {
@@ -168,7 +169,7 @@ function Figures({
       <div class={other ? "waiting" : ""} aria-busy={other && !figures.problem}>
         {period.state === "coming" && holds(seen) ? (
           <Plan seen={seen} />
-        ) : seen.entries || seen.coming ? (
+        ) : seen.entries || seen.coming || seen.saved ? (
           <Summary seen={seen} />
         ) : (
           <Empty period={period} />
@@ -191,6 +192,7 @@ function Figures({
           <Expected previstos={seen.previstos ?? []} today={today} />
         </section>
         <CartaoList panel={panel} seen={seen} onEdit={onCartao} />
+        <MetaList panel={panel} seen={seen} onEdit={onMeta} onSaving={onSaving} />
         <Months months={seen.months} period={period} />
         <Shares title={period.state === "coming" ? "Por categoria" : "Gastos por categoria"} parts={seen.categories} period={period}>
           <a class="link" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
@@ -436,8 +438,9 @@ const WORDS = {
 };
 
 const COMING = "Próximos meses";
+const savedName = (saved: string) => (saved.startsWith("-") ? "Tirado de metas" : "Guardado em metas");
 
-function Summary({ seen: { period, today, income, spending, left, coming } }: { seen: Painel }) {
+function Summary({ seen: { period, today, income, spending, left, saved, coming } }: { seen: Painel }) {
   const words = WORDS[period.state];
   const rows = [
     {
@@ -446,6 +449,7 @@ function Summary({ seen: { period, today, income, spending, left, coming } }: { 
       amount: positive(spending),
     },
     { of: "income", name: words.income, amount: income },
+    ...(saved ? [{ of: "saved", name: savedName(saved), amount: positive(saved) }] : []),
     { of: "left", name: left.startsWith("-") ? words.short : words.left, amount: positive(left) },
     ...(coming ? [{ of: "coming", name: COMING, amount: coming }] : []),
   ];
@@ -527,7 +531,7 @@ function Shares({ title, parts, period, children }: SharesProps) {
 
 // --- the lançamentos behind one ----------------------------------------------------------------------
 
-function List({ panel, onEdit }: Pick<PainelPageProps, "panel" | "onEdit">) {
+function List({ panel, onEdit, onSaving }: Pick<PainelPageProps, "panel" | "onEdit" | "onSaving">) {
   const seen = panel.listed;
   const { list } = panel;
   if (!seen) {
@@ -538,7 +542,7 @@ function List({ panel, onEdit }: Pick<PainelPageProps, "panel" | "onEdit">) {
       </>
     );
   }
-  const { entries, count, today, of, previstos } = seen;
+  const { entries, count, today, of, previstos, savings } = seen;
   const [amount, period] = [seen.amount!, seen.period!]; // a figure has them
   const { name, note } = figureName(seen);
   const estornos = entries.some(({ kind }) => kind === "refund");
@@ -559,9 +563,11 @@ function List({ panel, onEdit }: Pick<PainelPageProps, "panel" | "onEdit">) {
       </p>
       <p class="note">
         {periodName(period, today)}
-        {(count > 0 || !previstos.length) &&
+        {(count > 0 || !(previstos.length || savings.length || of === "saved")) &&
           `, ${howMany(count, spendings || (of === "coming" && !estornos) ? "gasto" : "lançamento")}`}
         {previstos.length > 0 && `, ${howMany(previstos.length, "previsto")}`}
+        {(savings.length > 0 || of === "saved") &&
+          `, ${howMany(savings.length, "movimento")}${of === "saved" ? "" : " de metas"}`}
         {note && `. ${note}`}
         {estornos &&
           of !== "left" &&
@@ -569,7 +575,8 @@ function List({ panel, onEdit }: Pick<PainelPageProps, "panel" | "onEdit">) {
       </p>
       {panel.chat.connected && <Problem of={list} />}
       <Foreseen {...{ previstos, today }} />
-      {previstos.length > 0 && count > 0 && <h2 class="recorded">Registrados</h2>}
+      <SavingLines {...{ savings, today, onSaving }} title={of === "saved" ? undefined : "Metas"} />
+      {(previstos.length > 0 || savings.length > 0) && count > 0 && <h2 class="recorded">Registrados</h2>}
       <Lines {...{ panel, seen, onEdit }} />
     </>
   );
@@ -638,9 +645,13 @@ export function howMany(count: number, what: string): string {
   return `${count.toLocaleString("pt-BR")} ${what}${count === 1 ? "" : "s"}`;
 }
 
-function figureName({ of, name, amount, period, entries }: Behind): { name: string; note?: string } {
+const SAVED_NOTE = "O que foi guardado menos o que foi tirado. Não conta como gasto";
+
+function figureName({ of, name, amount, period, entries, savings }: Behind): { name: string; note?: string } {
   const words = WORDS[period!.state];
-  const ahead = aheadName(of, amount!, period!.state);
+  const saved = savings.length ? " e o que foi guardado em metas" : "";
+  const ahead = aheadName(of, amount!, period!.state, saved);
+  if (of === "saved") return { name: savedName(amount!), note: SAVED_NOTE };
   if (ahead) return ahead;
   if (of === "income") return { name: words.income };
   if (of === "spending") return { name: cameBack(amount!) ? words.back : words.spending };
@@ -649,7 +660,7 @@ function figureName({ of, name, amount, period, entries }: Behind): { name: stri
   }
   if (of === "left") {
     const back = entries.some(({ kind }) => kind === "refund") ? " ou voltou" : "";
-    const less = `O que entrou${back} (+) menos o que saiu`;
+    const less = `O que entrou${back} (+) menos o que saiu${saved}`;
     return { name: amount!.startsWith("-") ? words.short : words.left, note: less };
   }
   return { name: name! };

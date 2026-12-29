@@ -35,12 +35,19 @@ import type {
   LoggedIn,
   LogIn,
   Merging,
+  MetaBehind,
+  MetaChange,
+  MetaOutdated,
+  Metas,
+  MetaSeen,
   NewCartao,
   NewEntry,
   Newer,
   NewFixo,
   NewMessage,
+  NewMeta,
   NewPassword,
+  NewSaving,
   News,
   OfferTaken,
   OnScreen,
@@ -53,6 +60,11 @@ import type {
   PushKey,
   Reach,
   React,
+  SavingCorrection,
+  SavingDetail,
+  SavingOutdated,
+  SavingsAlike,
+  SavingSeen,
   Search,
   Seen,
   Tap,
@@ -65,7 +77,7 @@ export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly answer?: Partial<Outdated & CotaOutdated & CartaoOutdated & Unfit & Alike>, // what else the program said
+    readonly answer?: Partial<Outdated & CotaOutdated & CartaoOutdated & MetaOutdated & Unfit & Alike>, // what else the program said
   ) {
     super(message);
   }
@@ -105,7 +117,7 @@ async function ask(
 
 function refused(status: number, answer: string): Refused {
   if (status === 401) dispatchEvent(new Event(LOGGED_OUT));
-  let said: Problem & Partial<Outdated & CotaOutdated & CartaoOutdated & Unfit & Alike> = {
+  let said: Problem & Partial<Outdated & CotaOutdated & CartaoOutdated & MetaOutdated & Unfit & Alike> = {
     error: "O nheww teve um problema. Tente de novo em alguns instantes.",
   };
   try {
@@ -271,6 +283,36 @@ export const cartaoNow = (problem: unknown) =>
 /** How the cota is, when somebody changed it meanwhile and so nothing was done to it. */
 export const cotaNow = (problem: unknown) =>
   problem instanceof Refused ? problem.answer?.cota : undefined;
+
+/** What the casa saves for. Whatever is done to a meta is answered with all of them. */
+export const metas = () => read<Metas>(ask("GET", "/api/metas", undefined, soon()));
+export const addMeta = (sent: NewMeta) => read<Metas>(ask("POST", "/api/metas", sent, soon()));
+export const changeMeta = (id: number, sent: MetaChange) =>
+  read<Metas>(ask("PATCH", `/api/metas/${id}`, sent, soon()));
+export const removeMeta = (id: number, sent: MetaSeen) =>
+  read<Metas>(ask("POST", `/api/metas/${id}/remove`, sent, soon()));
+export const metaDetail = (id: string) =>
+  read<MetaBehind>(ask("GET", `/api/metas/${id}`, undefined, soon()));
+/** How the meta is, when it changed meanwhile and so nothing was done to it. */
+export const metaNow = (problem: unknown) =>
+  problem instanceof Refused ? problem.answer?.meta : undefined;
+
+/** Money put into a meta or taken out of it. Whatever is done to it is answered with how it is then. */
+export const addSaving = (meta: number, sent: NewSaving) =>
+  read<SavingDetail>(ask("POST", `/api/metas/${meta}/savings`, sent, soon()));
+export const savingDetail = (number: number) =>
+  read<SavingDetail>(ask("GET", `/api/savings/${number}`, undefined, soon()));
+export const correctSaving = (number: number, sent: SavingCorrection) =>
+  read<SavingDetail>(ask("PATCH", `/api/savings/${number}`, sent, soon()));
+export const excludeSaving = (number: number, sent: SavingSeen) =>
+  read<SavingDetail>(ask("POST", `/api/savings/${number}/exclude`, sent, soon()));
+export const restoreSaving = (number: number) =>
+  read<SavingDetail>(ask("POST", `/api/savings/${number}/restore`, undefined, soon()));
+/** As `now` and `alikeOf`, of one of these. */
+export const savingNow = (problem: unknown) =>
+  problem instanceof Refused ? (problem.answer as Partial<SavingOutdated> | undefined)?.now : undefined;
+export const savingsAlike = (problem: unknown) =>
+  problem instanceof Refused ? (problem.answer as Partial<SavingsAlike> | undefined)?.alike : undefined;
 
 /** What the casa pays or receives every month. Whatever is done to one is answered with the list. */
 export const fixos = () => read<Fixos>(ask("GET", "/api/fixos", undefined, soon()));

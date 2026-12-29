@@ -1,11 +1,12 @@
 // The figures of the Painel as this device has them. The program works all of them out (money.py);
 // here they are asked for again when the live feed says that the ledger changed or the day did.
 // It lives as long as the conversa, so that both know the same, whichever is on the screen.
-import { behind, cartoes, categories, cotas, entryDetail, fixos, painel, Refused, search } from "./api";
-import type { Behind, Cartoes, Categories, Cotas, Entry, Fixos, Fresh, Painel } from "./api-types";
+import { behind, cartoes, categories, cotas, entryDetail, fixos, metas, painel, Refused, search } from "./api";
+import type { Behind, Cartoes, Categories, Cotas, Entry, Fixos, Fresh, Metas, Painel } from "./api-types";
 import { type FaturaList, faturaAt, inFatura } from "./cartoes";
 import type { Chat } from "./chat";
 import type { Kept } from "./kept";
+import { inMeta, metaAt, type MetaList } from "./metas";
 import { parts } from "./place";
 import { ALL, wantedAt } from "./search";
 
@@ -96,11 +97,14 @@ class Current<T extends Fresh> {
   }
 }
 
+/** What a list of the Painel can be of. */
+type Listed = Behind | FaturaList | MetaList;
+
 export class Panel {
   /** The Painel's own address, also while only the conversa is on the screen. */
   place = "#/painel";
   readonly figures: Current<Painel>;
-  readonly list: Current<Behind | FaturaList>;
+  readonly list: Current<Listed>;
   readonly categories: Current<Categories>;
   /** For the form of one, while it is open. */
   readonly cotas: Current<Cotas>;
@@ -111,6 +115,9 @@ export class Panel {
   /** For the form of a cartão, while it is open, and what was just done to one. */
   readonly cartoes: Current<Cartoes>;
   cartaoSaid = "";
+  /** The same of the metas. */
+  readonly metas: Current<Metas>;
+  metaSaid = "";
   /** When what is shown was up to date, by this device's clock. */
   at = 0;
   /** The page one is at: "" is the figures, whatever their period, and otherwise the list of one,
@@ -150,6 +157,8 @@ export class Panel {
         const [period, of, size] = path!.split("/");
         const answer = inFatura(path!)
           ? await faturaAt(of!)
+          : inMeta(path!)
+            ? await metaAt(of!)
           : of === ALL
             ? await search({ ...wantedAt(period!, query!), size: Number(size) })
             : await behind(period!, of!, Number(size));
@@ -164,6 +173,7 @@ export class Panel {
     this.cotas = new Current(chat, cotas, changed);
     this.fixos = new Current(chat, fixos, changed);
     this.cartoes = new Current(chat, cartoes, changed);
+    this.metas = new Current(chat, metas, changed);
     this.place = kept.painelClosed ?? this.place; // it opens again where it was
     if (kept.painel) {
       this.figures.seen = kept.painel.answer;
@@ -182,7 +192,7 @@ export class Panel {
     const stop = this.chat.watch(() => {
       if (this.chat.connected && !connected) {
         this.figures.problem = this.list.problem = this.categories.problem = null;
-        this.fixos.problem = this.cotas.problem = this.cartoes.problem = null;
+        this.fixos.problem = this.cotas.problem = this.cartoes.problem = this.metas.problem = null;
       }
       connected = this.chat.connected;
       void this.figures.refresh();
@@ -191,6 +201,7 @@ export class Panel {
       void this.cotas.refresh();
       void this.fixos.refresh();
       void this.cartoes.refresh();
+      void this.metas.refresh();
     });
     this.go(this.place);
     return () => {
@@ -201,6 +212,7 @@ export class Panel {
       this.cotas.stop();
       this.fixos.stop();
       this.cartoes.stop();
+      this.metas.stop();
     };
   }
 
@@ -226,6 +238,12 @@ export class Panel {
     this.changed();
   }
 
+  /** And to a meta, or to what is in one. */
+  tellOfMeta(said: string) {
+    this.metaSaid = said;
+    this.changed();
+  }
+
   /** Have what an address of the Painel shows. */
   go(place: string) {
     const { period, of, query } = parts(place);
@@ -233,7 +251,7 @@ export class Panel {
     // The full list is one page, whatever its filters.
     const here = all ? `#/painel//${ALL}` : of ? place : "";
     const other = here !== this.of || (all && place !== this.place);
-    if (other) this.told = this.said = this.cartaoSaid = "";
+    if (other) this.told = this.said = this.cartaoSaid = this.metaSaid = "";
     this.place = place;
     if (other) {
       this.held.clear();
@@ -241,8 +259,8 @@ export class Panel {
     }
     this.of = here;
     if (of) this.opened = of;
-    // A fatura is of no month. The figures of the list are most often there, asked for as "this month".
-    if (all || inFatura(place)) this.figures.want(this.figures.wanted ?? "");
+    // A fatura and a meta are of no month. The figures of the list are most often there, asked for as "this month".
+    if (all || inFatura(place) || inMeta(place)) this.figures.want(this.figures.wanted ?? "");
     else if (!of || this.figures.seen?.period.text !== period) this.figures.want(period);
     this.categories.want(of === CATEGORIES || all ? CATEGORIES : null);
     this.fixos.want(of === FIXOS ? of : null);
@@ -306,9 +324,14 @@ export class Panel {
     return all.find((entry) => entry.number === number)?.revision;
   }
 
+  /** The same of what was put into a meta. */
+  savingRevision(number: number): number | undefined {
+    return this.listed?.savings.find((one) => one.number === number)?.revision;
+  }
+
   /** The list of the address one is at, once there is one. The full list stays as it was until what
    * was just asked for is there. */
-  get listed(): Behind | FaturaList | null {
+  get listed(): Listed | null {
     const { period, of } = parts(this.place);
     const { seen, answers } = this.list;
     const one = of === ALL ? answers?.split("/")[1] === ALL : answers?.startsWith(`${period}/${of}/`);
