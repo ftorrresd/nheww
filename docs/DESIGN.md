@@ -488,6 +488,28 @@ full list of the Painel, which has filters and a total and only lançamentos.
   the place of the last, so what is said meanwhile moves nothing. The answer has the count of all, and the words in every
   way they were looked for, for the app to mark them in the conversa.
 
+**On the screen** (`finder.ts` has the state, `finding.tsx` the page). The magnifying glass in the top bar opens it.
+
+- **Two searches, two names.** This one is "Buscar na conversa", in the button, the heading and the field. The one of the
+  Painel is "Buscar lançamentos". The word is the same, and what it looks in is always said.
+- **Where it is.** On a phone it covers the conversa. On a wide screen it is beside it, in the place of the Painel, and
+  leaves `closed` alone, so the Painel comes back open or closed as it was. The line of the month opens the Painel
+  in its place.
+- **Addresses.** "#/busca" is the list and "#/busca/123" a message reached from it. The words are in neither: they are
+  in memory, and gone when the search closes or the page is loaded again. An app that has words in the search
+  therefore waits to change to a new version (`inTheMiddle`).
+- **While one types** it asks 200 ms after the last key. An answer to anything but the latest question is dropped, and
+  the results that are there stay until the next ones come.
+- **Rounds.** The next one is asked for when the end of the list is less than a screen away. One that fails says so and is asked for
+  again with a button.
+- **Going to a message and back.** On a phone it is a step of the history: "back" finds the list with its words, where it
+  was, and the focus on the result. "Voltar para a busca" is in the place of the line of the month meanwhile. On a wide
+  screen the list stays beside the message, and the result one went to has a blue edge. Escape goes one step back.
+- **The words in the message** are marked by the browser over the text (CSS Custom Highlight API), by the same rule as on
+  the server, for as long as the search is there. No kind of item knows of it. When the word is only in the details of a
+  lançamento, such as its description, the line opens. A word inside a picture or a PDF is marked in the list only.
+  A browser without this API still shows which message it is.
+
 With two years of an invented casa (15,600 items, 1,000 of them files with 2.9 million characters) a search takes 3 to
 30 ms on a Ryzen 5 5600GT that was busy with other work, and 70 ms with 34 words of one letter. Reading it all at
 the start takes 0.6 s, in pieces that let everything else go on, and 7 MB of memory.
@@ -1841,7 +1863,8 @@ grounds" in `style.css`). So what is new only has to choose its ground:
 - *A form* begins with its amount, if it has one (`.amount-field`): on green for a lançamento, on grey for what is only a plan
   (a cota, a fixo). A choice among a few is made with buttons (`Chips`); of many, the ones used most are buttons and the
   others are behind "Outra".
-- *The top bar* has room for one more button of 44 px, before the moon, also at 320 px (tested): the search of #54.
+- *The top bar* holds four things of 44 px beside the name, also at 320 px (tested): the search of the conversa, the moon and
+  the person, after the mark.
 
 **Measured** in light and dark (`test_browser_look.py`, `test_browser_colours.py`): text 4.5:1 and drawings 3:1; that a lançamento
 is far from everything a message can be for three kinds of eyes, in lightness as well as in hue, and that filled is far from
