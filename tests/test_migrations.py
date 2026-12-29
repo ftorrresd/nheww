@@ -630,3 +630,22 @@ async def test_what_was_bought_by_credit_card_before_there_were_cartoes_is_of_no
     kept.add("Lua Azul", 10, 17, 1, take=True)
     assert ask(db_path, "SELECT id, card FROM ledger ORDER BY id") == [(1, "Lua Azul"), (2, None)]
     await db.close()
+
+
+async def test_pages_without_text_that_nobody_had_looked_at_are_pages_not_read(db_path, release):
+    """0026 (#64). `blank` meant scanned or empty; now it is only what is known to be empty."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:25]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        INSERT INTO messages (changed, turn, direction, kind) VALUES (1, 1, 'in', 'media');
+        INSERT INTO attachments (id, message_id, kind, file) VALUES (1, 1, 'pdf', 'a');
+        INSERT INTO documents (attachment_id, pages, beyond, blank) VALUES (1, 64, '[61, 62]', '[2, 5]');
+    """)
+    conn.close()
+    db = Database(db_path, "America/Manaus")
+    await db.connect()
+    await db.initialize()
+    [document] = await Store(db).documents(message_id=1)
+    assert (document.beyond, document.unread, document.blank, document.skipped) == ([61, 62], [2, 5], [], [])
+    await db.close()

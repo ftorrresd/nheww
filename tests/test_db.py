@@ -23,7 +23,7 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
     tables = {r["name"] for r in await db.fetch("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")}
     assert tables == {
         "users", "categories", "counterparties", "threads", "messages", "inbox", "attachments", "transactions",
-        "questions", "notes", "audit_log", "runs", "jobs", "documents", "document_lines", "entry_changes",
+        "questions", "notes", "audit_log", "runs", "jobs", "documents", "document_lines", "pages_read", "entry_changes",
         "devices", "files", "pending_entries", "former_categories", "merge_offers", "push_key", "push_subscriptions", "purchases",
         "reactions", "cotas", "cota_terms", "cota_categories", "cota_alerts",
         "fixos", "fixo_terms", "previstos", "fixo_offers",

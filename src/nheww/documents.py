@@ -27,6 +27,7 @@ from .text import KINDS, fmt_day, fmt_money, parcelas_shown, quoted
 MAX_PAGES = 60
 MAX_LINES = 1500
 MAX_CHARS = 150_000
+MAX_SCANNED = 10  # pages without text: each is a picture, and a call to the model of its own
 
 # One run's share. A line may take a tool call of its own, and all of them have to fit in what
 # the model can write in one answer (llm.py, max_tokens). A PDF within it is not divided.
@@ -60,7 +61,9 @@ class Document:
     id: int  # the attachment's number
     pages: int
     beyond: list[int] = field(default_factory=list)
-    blank: list[int] = field(default_factory=list)
+    blank: list[int] = field(default_factory=list)  # empty paper
+    unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
+    skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     lines: list[Line] = field(default_factory=list)
 
     @property
@@ -231,8 +234,15 @@ def summary(document: Document) -> list[str]:
             out.append(f"Lines that could not be handled: {len(failed)}.")
     if document.beyond:
         out.append(f"Pages not read, past the limit of one file: {ranges(document.beyond)}.")
+    if document.unread:
+        out.append(f"Pages that could not be read: {ranges(document.unread)}.")
+    if document.skipped:
+        out.append(
+            f"Scanned pages not read, past the first {MAX_SCANNED} of the file: "
+            f"{ranges(document.skipped)}."
+        )
     if document.blank:
-        out.append(f"Pages with no readable text (scanned or empty): {ranges(document.blank)}.")
+        out.append(f"Pages with nothing on them: {ranges(document.blank)}.")
     return out
 
 
@@ -342,12 +352,16 @@ def report(document: Document, entries: Sequence[Mapping[str, Any]], name: str =
             f"⚠️ Não li {_pages(document.beyond)} do {name}: leio até {MAX_PAGES} páginas ou "
             f"{MAX_LINES} linhas por arquivo. Envie o resto em outro arquivo, por favor."
         )
-    if document.blank:
-        which = _pages(document.blank)
-        one = len(document.blank) == 1
+    if document.skipped:
+        one = len(document.skipped) == 1
         blocks.append(
-            f"⚠️ {which[0].upper()}{which[1:]} do {name} não {'tem' if one else 'têm'} texto "
-            f"que eu consiga ler ({'parece ser uma foto, ou está' if one else 'parecem ser fotos, ou estão'} em branco). "
-            "Se tiver algo para registrar, envie uma foto, por favor."
+            f"⚠️ Não li {_pages(document.skipped)} do {name}: {'é' if one else 'são'} só imagem, e "
+            f"leio até {MAX_SCANNED} páginas assim por arquivo. Envie o resto em outro arquivo, por favor."
+        )
+    if document.unread:
+        one = len(document.unread) == 1
+        blocks.append(
+            f"⚠️ Não consegui ler {_pages(document.unread)} do {name}. Se tiver algo para registrar, "
+            f"envie uma foto {'dela' if one else 'delas'}, por favor."
         )
     return "\n\n".join(blocks)
