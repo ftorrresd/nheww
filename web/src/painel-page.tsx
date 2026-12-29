@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./api-types";
+import { CartaoList, FaturaPage, inFatura } from "./cartoes";
 import { CategoryList } from "./categories";
 import { dayAndHour, really } from "./clock";
 import { CotaList } from "./cotas";
@@ -20,13 +21,14 @@ interface PainelPageProps {
   onClose?: () => void; // on a wide screen
   onEdit: (what: Editable) => void; // of a lançamento
   onCota: (which: number | "new") => void;
+  onCartao: (which: number | "new") => void;
   onAdd: () => void; // one more
 }
 
 /** The Painel, the lançamentos behind one of its figures, or the list of categorias
  * or of fixos: the page of one address. On a computer
  * (`wide`) it is beside the conversa, which keeps the focus and the title of the page. */
-export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota, onAdd }: PainelPageProps) {
+export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota, onCartao, onAdd }: PainelPageProps) {
   useFigures(panel);
   const { of: here } = panel;
   const page = useRef<HTMLDivElement>(null);
@@ -64,7 +66,7 @@ export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota
   });
 
   const all = parts(here).of === ALL;
-  const back = all ? "#/painel" : listing ? `#/painel/${parts(here).period}` : "#";
+  const back = all || inFatura(here) ? "#/painel" : listing ? `#/painel/${parts(here).period}` : "#";
   return (
     <div
       class="painel"
@@ -99,10 +101,12 @@ export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota
         </>
       ) : all ? (
         <FullList {...{ panel, onEdit, onAdd }} />
+      ) : inFatura(here) ? (
+        <FaturaPage panel={panel} onEdit={onEdit} />
       ) : listing ? (
         <List panel={panel} onEdit={onEdit} />
       ) : (
-        <Figures panel={panel} onCota={onCota} onAdd={onAdd} />
+        <Figures {...{ panel, onCota, onCartao, onAdd }} />
       )}
       {!chat.connected && chat.offline && there && !managed && (
         <p class="note offline">Sem conexão. Valores de {dayAndHour(really(panel.at))}.</p>
@@ -127,7 +131,12 @@ export function Problem({ of }: { of: Panel["figures" | "list" | "categories" | 
 
 // --- the figures -----------------------------------------------------------------------------------
 
-function Figures({ panel, onCota, onAdd }: Pick<PainelPageProps, "panel" | "onCota" | "onAdd">) {
+function Figures({
+  panel,
+  onCota,
+  onCartao,
+  onAdd,
+}: Pick<PainelPageProps, "panel" | "onCota" | "onCartao" | "onAdd">) {
   const { figures, chat } = panel;
   const { seen } = figures;
   if (!seen) {
@@ -174,6 +183,7 @@ function Figures({ panel, onCota, onAdd }: Pick<PainelPageProps, "panel" | "onCo
           </div>
           <Expected previstos={seen.previstos ?? []} today={today} />
         </section>
+        <CartaoList panel={panel} seen={seen} onEdit={onCartao} />
         <Months months={seen.months} period={period} />
         <Shares title="Gastos por categoria" parts={seen.categories} period={period}>
           <a class="link" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>

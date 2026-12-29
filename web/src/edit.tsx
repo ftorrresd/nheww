@@ -8,6 +8,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { addEntry, alikeOf, choices, correct, entryDetail, now, Refused, restore, unfit } from "./api";
 import type { Added, Choices, Entry, EntryCorrection, EntryDetail, NewEntry, Previsto } from "./api-types";
+import { cartaoChoices, OTHER, onCartao, sentCartao } from "./cartoes";
 import { type Editable, roles, whyNot } from "./entry";
 import { Chips, lettersOf } from "./field";
 import { stateOf } from "./fixos";
@@ -20,6 +21,7 @@ type Name =
   | "counterparty"
   | "category"
   | "method"
+  | "cartao"
   | "installments"
   | "person"
   | "description";
@@ -37,6 +39,7 @@ const values = (detail: EntryDetail): Values => ({
   counterparty: detail.entry.counterparty,
   category: detail.entry.category ?? "",
   method: detail.method_code,
+  cartao: String(detail.cartao_id ?? ""),
   installments: String(detail.installments ?? ""),
   person: String(detail.person_id ?? ""),
   description: detail.description,
@@ -318,6 +321,15 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
   const value = { ...is, ...typed };
   // The hour of now is no hour of another day: that one nobody said yet.
   if (adding && typed.time === undefined && value.date !== is.date) value.time = "";
+  // Which cartão: of what is by credit card, and of a transfer that pays a fatura. The only one there is
+  // is the one, of what was not by credit card until now.
+  const cards = cartaoChoices(offer.cartoes, base);
+  const hasCartao = onCartao(kind, value.method) && cards.length > 0;
+  const fresh = kind !== "transfer" && (!!adding || is.method !== "credit_card");
+  if (hasCartao && fresh && typed.cartao === undefined && offer.cartoes.length === 1) {
+    value.cartao = String(offer.cartoes[0]!.id);
+  }
+  const unsaid = hasCartao && fresh && !value.cartao;
   const names = Object.keys(is) as Name[];
   // How a purchase is divided can be corrected when all of it is there; and only of all of it.
   const inParts = base.purchase.length > 0;
@@ -329,7 +341,9 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
   const toSave = (now: Values) =>
     names.filter(
       (name) =>
-        (name !== "installments" || divided) && !same(name, typed[name] ?? now[name], now[name]),
+        (name !== "installments" || divided) &&
+        (name !== "cartao" || hasCartao) &&
+        !same(name, typed[name] ?? now[name], now[name]),
     );
   /** Typed here, and changed by someone else to something else. */
   const disputed = toSave(is).filter((name) => is[name] !== was[name] && kept[name] !== is[name]);
@@ -348,6 +362,11 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
   async function save(event: Event) {
     event.preventDefault();
     if (busy || base.entry.excluded) return;
+    if (unsaid) {
+      setWrong({ field: "cartao", error: "Escolha o cartão." });
+      form.current!.querySelector<HTMLElement>("[name=cartao]")?.focus();
+      return;
+    }
     if (adding) return add(adding);
     if (disputed.length) {
       setWrong({ error: "Escolha antes o que fica em cada campo que também mudou." });
@@ -389,12 +408,13 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
   }
 
   async function add({ key, onAdded, onAlready }: Adding) {
-    const { installments, person, method, ...texts } = value;
+    const { installments, person, method, cartao, ...texts } = value;
     const sent: Omit<NewEntry, "seen"> = {
       ...texts,
       key,
       kind,
       method: method as NewEntry["method"],
+      ...(hasCartao && { cartao: sentCartao(cartao) }),
       person: Number(person),
       installments: inParcelas ? Number(installments) : null,
       left: remaining ? Number(remaining) : null,
@@ -614,6 +634,19 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
           />
         )}
       </Labelled>
+      {hasCartao && (
+        <Labelled {...field("cartao", kind === "transfer" ? "Paga a fatura de qual cartão? (opcional)" : "Cartão")} group>
+          {() => (
+            <Chips
+              name="cartao"
+              value={value.cartao}
+              options={kind === "transfer" ? cards : [...cards, [OTHER, "Outro cartão"]]}
+              none={kind === "transfer" ? "" : undefined}
+              onChoose={type("cartao")}
+            />
+          )}
+        </Labelled>
+      )}
       {divided && (
         <Labelled {...field("installments", "Parcelas")}>
           {(more) => (
@@ -825,10 +858,11 @@ const options = (usual: string[], own: string) =>
   !own || usual.includes(own) ? usual : [own, ...usual];
 
 function correction(revision: number, value: Values, changed: Name[]): EntryCorrection {
-  const { installments, person, method, ...texts } = value;
+  const { installments, person, method, cartao, ...texts } = value;
   const all = {
     ...texts,
     method: method as EntryCorrection["method"],
+    cartao: sentCartao(cartao),
     installments: installments ? Number(installments) : null,
     person: Number(person),
   };
@@ -836,12 +870,13 @@ function correction(revision: number, value: Values, changed: Name[]): EntryCorr
 }
 
 /** What a field of the lançamento says, for people. */
-function said(name: Name, now: Values, { methods, people }: Choices): string {
+function said(name: Name, now: Values, { methods, people, cartoes }: Choices): string {
   const text = now[name];
   if (name === "amount") return `R$ ${text}`;
   if (name === "date") return text.split("-").reverse().join("/");
   if (name === "method") return methods.find(({ code }) => code === text)?.name ?? text;
   if (name === "person") return people.find(({ id }) => String(id) === text)?.name ?? "não informado";
+  if (name === "cartao") return cartoes.find(({ id }) => String(id) === text)?.name ?? "outro cartão";
   if (name === "time") return text || "não informada";
   if (name === "installments") return text ? `${text}x` : "à vista";
   return text;
