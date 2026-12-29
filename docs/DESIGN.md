@@ -626,10 +626,18 @@ the last 100 points of the one before, all in the same question (`apart.pieces`)
 ### Scanned pages
 
 A scanner or a scanning app makes PDFs whose pages are pictures. Such a page has no text to take out,
-so it is drawn and the model reads it (`_read_pdf` in `perception.py`). **Only pages without text are
+so it is drawn and the model reads it (`_read_pdf` in `perception.py`). **Only scanned pages are
 drawn:** the text of the others is exact and costs nothing. What was read of each takes its place among them,
 so from there on, the limits, the parts of a long document and its lines are the same for all.
 
+- **A page is a scan** when it has no text, or when pictures cover at least half of it and its text is at most
+  300 letters: the footer of a scanning app, a page number, a watermark, the line of an electronic signature. A
+  page to which the app gave a whole layer of recognised text has more, and is read from it. A receipt with a logo
+  is not half covered. One with a picture behind all of it is drawn too, which costs a call and loses
+  nothing: **the lines of its own text that the reading lacks stay**, under a line that says where they are from
+  (`perception.LAYER`). The reading has a line when all its words are in one line there; equal
+  lines are counted, because they may be as many purchases. When such a page cannot be read, or is past the tenth, its
+  text is used and the page is named all the same. An empty page with a footer costs no call.
 - **Drawing** is done by `pypdfium2` (PDFium, the one in Chrome) in the separate process, one process for
   each page (`apart.pdf_page`). A page gets the 5 million points a photo is kept with, and is cut into
   pieces like one. A long, narrow one gets more, up to 20 million, so that it is at least 700 points wide:
@@ -651,6 +659,9 @@ so from there on, the limits, the parts of a long document and its lines are the
 - **Paid for once.** Each page is written down when it is read (`pages_read`), and is not asked for again when
   the message waited for credits or nheww was restarted. The rows go when all the files of the message are read,
   when it fails and when it is deleted.
+- **Tried with the real model on 29 December 2026**, on invented scans: statements of 44 lines, of 74 and a second
+  page of 30, with all 148 lines right and in order; a receipt with its day and hour; one of 90 items, whole.
+  (The pages with a footer came after that.)
 
 ### Audio
 
@@ -3390,8 +3401,8 @@ Not verified:
   by the parcela: a line joins the older one that lacks it.
 - A parcela that the shop charges with other cents than the program's division joins its purchase all the
   same; the amount of the line is the one kept.
-- A scanned page on which the scanning app wrote some text of its own (a line at the foot, a name) has text, so it is
-  not drawn and only that text is read. So is one with a layer of badly recognised text.
+- A scanned page with a whole layer of text that was recognised badly is read from that text, mistakes included. One with a
+  picture on less than half of it, such as a small receipt in the middle of a page, and a footer, is not drawn.
 - The text of a PDF comes in the order the file stores it. A statement laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.
 - The hour of a CSV or an OFX that a bank fills with anything but midnight or noon, in a file of one or two rows, is taken for a real one.

@@ -18,9 +18,10 @@ from pypdf import PdfReader, PdfWriter
 from nheww.apart import NotOpened
 from nheww.engine import Engine
 from nheww.llm import NotWhole, OutOfCredits
+from nheww.perception import LAYER
 from tests.helpers import rows_with, say, use
 from tests.over_http import casa  # noqa: F401 - fixtures
-from tests.pdfs import pdf, scanned
+from tests.pdfs import pdf, scanned, with_text
 from tests.pictures import drawn, opened, upright
 from tests.test_deletion import delete, said
 from tests.test_documents import careful, sent, shops, statement
@@ -144,6 +145,79 @@ async def test_a_scanned_pdf_of_which_nothing_can_be_read_says_so(engine, llm, f
         "❌ Este PDF está em branco. Confira se é o arquivo certo.",
     ]
     assert await db.fetchval("SELECT count(*) FROM pages_read") == 0
+
+
+# --- pages with a little text next to the picture --------------------------------------------------
+
+FOOTER = "Digitalizado com ScanFácil"
+
+
+def extracted(llm) -> list[str]:
+    read = llm.last_context.split("which nobody said to you):")[1].split("  ↑")[0]
+    return re.findall(r"\| (.*)", read)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+async def test_a_scan_with_the_footer_of_its_app_is_read_and_the_footer_stays(engine, llm, files, conversa, ana, nested):
+    llm.pages = ["Sabor Mineiro\nTotal 70,50"]
+    llm.queue(say("Li."))
+    await engine.handle(sent(with_text(drawn(827, 1169), [FOOTER, "1"], nested=nested), files))
+    assert len(llm.looked) == 1
+    assert extracted(llm) == ["Sabor Mineiro", "Total 70,50", LAYER, FOOTER, "1"]
+    assert conversa.texts == ["Li."]
+
+
+async def test_text_that_the_model_read_too_is_not_there_twice(engine, llm, files, conversa, ana):
+    llm.pages = ["MERCHANT: Sabor Mineiro\nOTHER DETAILS: Digitalizado com SCANFACIL\n30/11 Suco 12,50\nTotal 125,00"]
+    llm.queue(say("Li."))
+    # Two equal lines are two purchases, and 2,50 is not in 12,50.
+    lines = ["SABOR MINEIRO", FOOTER, "30/11 Suco 12,50", "30/11 Suco 12,50", "Gorjeta 2,50"]
+    await engine.handle(sent(with_text(drawn(827, 1169), lines), files))
+    assert extracted(llm)[4:] == [LAYER, "30/11 Suco 12,50", "Gorjeta 2,50"]
+
+
+@pytest.mark.parametrize(
+    ("covers", "letters", "drawn_too"),
+    [(0.55, 300, True), (0.45, 300, False), (0.55, 301, False), (1.0, 301, False), (0.1, 60, False)],
+)
+async def test_a_page_is_a_scan_when_pictures_cover_most_of_it_and_it_has_little_text(engine, llm, files, conversa, ana, covers, letters, drawn_too):
+    llm.queue(say("Li."))
+    line = "Pix enviado para a Padaria Pão Quente, R$ 45,00 em 30/11".ljust(60, ".")
+    lines = [line] * (letters // 60) + ["x"] * (letters % 60)
+    await engine.handle(sent(with_text(drawn(827, 1169), lines, covers=covers), files))
+    assert len(llm.looked) == drawn_too
+    read = extracted(llm)
+    assert read[-len(lines):] == lines and (LAYER in read) == drawn_too
+
+
+async def test_an_empty_page_with_a_footer_is_known_without_the_model(engine, llm, files, conversa, ana):
+    llm.queue(say("Li."))
+    await engine.handle(sent(with_text(paper(), [FOOTER]), files))
+    assert llm.looked == [] and extracted(llm) == [FOOTER] and conversa.texts == ["Li."]
+
+
+async def test_a_scan_that_cannot_be_read_keeps_its_text_and_is_named(engine, llm, files, conversa, ana):
+    llm.pages = [RuntimeError("503")]
+    llm.queue(say("Li."))
+    await engine.handle(sent(with_text(drawn(827, 1169), ["Pix de 45,00"]), files))
+    assert extracted(llm) == ["Pix de 45,00"]
+    assert "a página 1 do PDF" in conversa.texts[1]
+
+
+async def test_scans_with_a_footer_count_towards_the_ten_and_are_paid_for_once(engine, llm, files, conversa, ana):
+    whole = PdfWriter()
+    for n in range(1, 12):
+        whole.append(io.BytesIO(with_text(drawn(400, 500), [f"Folha {n}"])))
+    out = io.BytesIO()
+    whole.write(out)
+    llm.pages = ["Recibo 1", OutOfCredits("402")]
+    await engine.handle(sent(out.getvalue(), files))
+    llm.pages = [f"Recibo {n}" for n in range(2, 11)]
+    llm.queue(say("Li."))
+    await engine.drain()
+    assert len(llm.looked) == 11 and llm.pages == []
+    assert extracted(llm)[:3] == ["Recibo 1", LAYER, "Folha 1"] and extracted(llm)[-1] == "Folha 11"
+    assert "Não li a página 11 do PDF" in conversa.texts[-1]
 
 
 # --- how a page is drawn ---------------------------------------------------------------------------
