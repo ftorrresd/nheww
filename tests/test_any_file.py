@@ -11,7 +11,7 @@ from PIL import Image
 
 from nheww.formats import LARGEST_FILE
 from tests.helpers import rows_with, say, use
-from tests.office import MP3, OGG, PROGRAM, RAR, VIDEO, office, old_office, opendocument, packed
+from tests.office import MP3, OGG, PROGRAM, RAR, VIDEO, office, old_office, packed
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.pdfs import pdf
 from tests.pictures import drawn, receipt
@@ -51,10 +51,8 @@ def refused(why: str) -> dict:
         (RAR, "Não abro arquivos compactados. Descompacte e envie o que está dentro."),
         (PROGRAM, "Isto é um programa, e eu não abro programas. Envie uma foto ou um PDF."),
         (packed(AndroidManifest_xml="x"), "Isto é um programa, e eu não abro programas. Envie uma foto ou um PDF."),
-        (old_office("WordDocument"), "Não leio o formato antigo do Word (.doc). Salve como PDF e envie de novo."),
-        (office("word"), "Ainda não leio documentos do Word. Salve como PDF e envie de novo."),
-        (opendocument("text"), "Ainda não leio documentos do Word. Salve como PDF e envie de novo."),
-        (b"{\\rtf1\\ansi Aluguel}", "Ainda não leio documentos do Word. Salve como PDF e envie de novo."),
+        (old_office("WordDocument"), "Não leio o formato antigo do Word (.doc). Salve como DOCX ou PDF e envie de novo."),
+        (b"{\\rtf1\\ansi Aluguel}", "Não leio arquivos RTF. Salve como DOCX ou PDF e envie de novo."),
         (office("xl"), "Não leio este tipo de planilha. Salve como XLSX e envie de novo."),  # XLSB
         (old_office("EncryptedPackage"), "Este arquivo tem senha. Salve uma cópia sem senha, em PDF, e envie de novo."),
         (office("ppt"), "Não consigo ler este tipo de arquivo. Salve como PDF ou envie uma foto."),

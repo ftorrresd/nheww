@@ -273,7 +273,7 @@ def locked_xls() -> bytes:
         (xlsx({"Um": []}, more={"xl/worksheets/sheet1.xml": b"<worksheet><sheetData><row>"}), "Não consegui abrir esta planilha. Salve de novo, como XLSX, ou envie um PDF."),
         (old_office("Workbook"), "Não consegui abrir esta planilha. Salve de novo, como XLSX, ou envie um PDF."),
         # One text that unpacks into 400 MB.
-        (lambda: xlsx({"Um": [["oi"]]}, more={"xl/worksheets/sheet1.xml": b"<worksheet><sheetData><row><c t='str'><v>" + b"a" * 400_000_000}), HEAVY),
+        (lambda: xlsx({"Um": [["oi"]]}, more={"xl/worksheets/sheet1.xml": b"<worksheet><sheetData><row><c t='str'><v>" + b"a" * 400_000_000 + b"</v></c></row></sheetData></worksheet>"}), HEAVY),
         (xlsx({"Um": [["oi"]]}, more={"xl/worksheets/sheet1.xml": GROWING}), "Não consegui abrir esta planilha. Salve de novo, como XLSX, ou envie um PDF."),
     ],
     ids=["xls with a password", "ods with a password", "empty", "only hidden", "damaged xlsx", "damaged xls", "bomb", "entities"],

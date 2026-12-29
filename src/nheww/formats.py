@@ -139,10 +139,40 @@ FORMATS = {
         {
             "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+            "xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
         },
     ),
     "xls": _spreadsheet("XLS", {"xls": "application/vnd.ms-excel"}),
-    "ods": _spreadsheet("ODS", {"ods": "application/vnd.oasis.opendocument.spreadsheet"}),
+    "ods": _spreadsheet(
+        "ODS",
+        {
+            "ods": "application/vnd.oasis.opendocument.spreadsheet",
+            "ots": "application/vnd.oasis.opendocument.spreadsheet-template",
+        },
+    ),
+    # Of Word and of whatever else saves as it does. A template (dotx, ott) is one too, and so is one with macros:
+    # it keeps its ending, or Word would not open it, and Word asks before it runs any.
+    "docx": Format(
+        "documento do Word",
+        "o",
+        "Word document",
+        "its text and its tables",
+        {
+            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+            "docm": "application/vnd.ms-word.document.macroEnabled.12",
+        },
+    ),
+    "odt": Format(
+        "documento ODT",
+        "o",
+        "ODT document",
+        "its text and its tables",
+        {
+            "odt": "application/vnd.oasis.opendocument.text",
+            "ott": "application/vnd.oasis.opendocument.text-template",
+        },
+    ),
 }
 
 
@@ -247,7 +277,7 @@ def identify(data: bytes) -> str:
                 return found
         return "unknown"
     if data.startswith(b"{\\rtf"):
-        return "word"
+        return "rtf"
     from .ofx import is_ofx  # these two need `blanked`
     from .tables import csv_separator
 
@@ -274,12 +304,17 @@ def _packed(data: bytes) -> str:
         return "compressed"
     if "[Content_Types].xml" in names:
         inside = [name.replace("\\", "/").lower() for name in names]
-        for begins, found in (("word/", "word"), ("xl/workbook", "xlsx"), ("xl/", "sheet")):
+        for begins, found in (("word/", "docx"), ("xl/workbook", "xlsx"), ("xl/", "sheet")):
             if any(name.startswith(begins) and not name.endswith(".bin") for name in inside):
                 return found
         return "unknown"
     if declared:
-        for ending, found in ((b".text", "word"), (b".spreadsheet", "ods")):
+        for ending, found in (
+            (b".text", "odt"),
+            (b".text-template", "odt"),
+            (b".spreadsheet", "ods"),
+            (b".spreadsheet-template", "ods"),
+        ):
             if declared.strip().endswith(b"opendocument" + ending):
                 return found
         return "unknown"
@@ -339,8 +374,8 @@ REFUSED = {
     "audio": "Não escuto áudios de outros apps. Grave aqui, pelo microfone, ou escreva.",
     "compressed": "Não abro arquivos compactados. Descompacte e envie o que está dentro.",
     "program": "Isto é um programa, e eu não abro programas. Envie uma foto ou um PDF.",
-    "doc": "Não leio o formato antigo do Word (.doc). Salve como PDF e envie de novo.",
-    "word": "Ainda não leio documentos do Word. Salve como PDF e envie de novo.",
+    "doc": "Não leio o formato antigo do Word (.doc). Salve como DOCX ou PDF e envie de novo.",
+    "rtf": "Não leio arquivos RTF. Salve como DOCX ou PDF e envie de novo.",
     "sheet": "Não leio este tipo de planilha. Salve como XLSX e envie de novo.",
     "hidden": "As abas visíveis desta planilha estão vazias, e as ocultas eu não leio. Deixe visível a que importa e envie de novo.",
     "unknown": "Não consigo ler este tipo de arquivo. Salve como PDF ou envie uma foto.",
@@ -352,6 +387,7 @@ TOO_LARGE = (
 _NOT_OPENED = {
     "broken": "Não consegui abrir este arquivo. Salve como PDF ou envie uma foto.",
     "password": "Este arquivo tem senha. Salve uma cópia sem senha, em PDF, e envie de novo.",
+    "pictures": "Este documento só tem imagens, e não leio imagens que estão dentro dele. Envie cada uma como foto.",
     "stopped": "Este arquivo é pesado demais para mim. Envie só a parte que importa, em PDF ou foto.",
     ("image", "broken"): "Não consegui abrir esta imagem. Tire outra foto ou envie outro arquivo.",
     ("image", "large"): "Esta imagem é grande demais. Envie uma com menos resolução.",

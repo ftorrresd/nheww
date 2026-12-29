@@ -68,10 +68,9 @@ class Content:
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
     skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     stopped: Place | None = None  # from here on nothing was read, past the limits
+    pictures: int = 0  # in it, and not read; those of a PDF are not counted
     hidden: list[str] = field(default_factory=list)  # sheets that are not shown, and were not read
-    unsolved: list[Place] = field(
-        default_factory=list
-    )  # rows with a formula saved without its result
+    unsolved: list[Place] = field(default_factory=list)  # rows with a formula that has no result
     table: bool = False  # its lines are rows (tables.py)
 
     def kept(self) -> dict[str, Any]:
@@ -93,10 +92,9 @@ class Document:
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
     skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     stopped: Place | None = None
+    pictures: int = 0
     hidden: list[str] = field(default_factory=list)  # sheets that are not shown, and were not read
-    unsolved: list[Place] = field(
-        default_factory=list
-    )  # rows with a formula saved without its result
+    unsolved: list[Place] = field(default_factory=list)  # rows with a formula that has no result
     lines: list[Line] = field(default_factory=list)
 
     @property
@@ -306,6 +304,8 @@ def summary(document: Document) -> list[str]:
             f"Scanned pages not read, past the first {MAX_SCANNED} of the file: "
             f"{ranges(document.skipped)}."
         )
+    if document.pictures:
+        out.append(f"Pictures inside it, which nobody read: {document.pictures}.")
     if document.blank:
         out.append(f"Pages with nothing on them: {ranges(document.blank)}.")
     return out
@@ -347,9 +347,8 @@ def _quoted(lines: Sequence[Line]) -> str:
     out = []
     for line in lines[:QUOTED_LINES]:
         note = f" ({html.escape(line.note, quote=False)})" if line.note else ""
-        out.append(
-            f"• {html.escape(str(line.place), quote=False)}: {html.escape(line.text[:200], quote=False)}{note}"
-        )
+        where = html.escape(f"{line.place}: " if str(line.place) else "", quote=False)
+        out.append(f"• {where}{html.escape(line.text[:200], quote=False)}{note}")
     if rest := lines[QUOTED_LINES:]:
         where = places.lines_at([line.place for line in rest])
         out.append(f"• e mais {html.escape(where, quote=False)}")
@@ -397,8 +396,7 @@ def report(
         )
     if document.stopped:
         blocks.append(
-            f"⚠️ Não li {document.words.the}{of.removeprefix(document.words.of)} "
-            f"{html.escape(document.stopped.onwards, quote=False)}: "
+            f"⚠️ Não li {document.words.the}{of.removeprefix(document.words.of)} {html.escape(document.stopped.onward, quote=False)}: "
             f"leio até {MAX_LINES} linhas ou {MAX_CHARS // 1000} mil letras por arquivo. "
             "Envie o resto em outro arquivo, por favor."
         )
@@ -433,5 +431,12 @@ def report(
         blocks.append(
             f"⚠️ Não consegui ler {places.pages(document.unread)} {of}. Se tiver algo para registrar, "
             f"envie uma foto {'dela' if one else 'delas'}, por favor."
+        )
+    if document.pictures:
+        one = document.pictures == 1
+        blocks.append(
+            f"⚠️ Não li {'a imagem' if one else f'as {document.pictures} imagens'} que "
+            f"{'está' if one else 'estão'} dentro {of}. Se tiver algo para registrar "
+            f"{'nela' if one else 'nelas'}, envie uma foto, por favor."
         )
     return "\n\n".join(blocks)

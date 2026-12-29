@@ -136,6 +136,7 @@ async def _read_document(
     content = Content(
         lines,
         stopped=stopped,
+        pictures=found.get("pictures", 0),
         hidden=found.get("hidden", []),
         unsolved=[Place(**place) for place in found.get("unsolved", ())],
         table=bool(FORMATS[format].rows),
