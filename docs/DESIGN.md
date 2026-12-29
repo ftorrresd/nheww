@@ -2552,8 +2552,8 @@ Verified here, with the automated tests and manual runs:
   ontem" (`recorded-yesterday`) since the ledger's description names the verbs people use for it.
 - **The hour, when it is known:** over HTTP (`test_hour.py`): told, pending, in a document, in parcelas, of a previsto, corrected by
   nheww and in the form, asked about; and the upgrade. In Chromium: the details and both forms with and without one.
-  On 28 December 2026 the real model held `yesterday-evening` and `hour-corrected` 8 of 8, and `by-the-hour`, which
-  says how many entries have none, 16 of 16.
+  On 28 December 2026 the real model held `yesterday-evening` 22 of 22, `hour-corrected` 18 of 18 and `by-the-hour`, which
+  says how many entries have none, 22 of 22.
 - **nheww in the conversa:** a talk that leaves no trace; a run that stays out, also of a thread
   with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
   a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen

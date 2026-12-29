@@ -37,6 +37,27 @@ CREATE TABLE new_transactions (
     excluded_in     INTEGER,         -- the number of the change that excluded it (0014)
     CHECK (occurred_at IS NULL OR occurred_on = substr(occurred_at, 1, 10))
 );
+-- Each of these is found once, and not again for every lançamento.
+WITH lines (id) AS (   -- made from the lines of a document read in parts
+    SELECT transaction_id FROM document_lines WHERE outcome = 'recorded'
+    UNION
+    SELECT other.id
+    FROM document_lines l
+    JOIN transactions made ON made.id = l.transaction_id
+    JOIN transactions other ON other.purchase_id = made.purchase_id AND other.attachment_id = l.attachment_id
+    WHERE l.outcome = 'recorded'
+), alike (attachment_id, hour) AS (   -- an hour that different lançamentos of one file share
+    SELECT attachment_id, substr(occurred_at, 12) FROM transactions WHERE attachment_id IS NOT NULL
+    GROUP BY 1, 2 HAVING count(DISTINCT COALESCE(-purchase_id, id)) > 1
+), changed (transaction_id, purchase_id, parcela) AS (
+    SELECT h.transaction_id, h.purchase_id, h.parcela FROM entry_changes h, json_each(h.fields) f
+    WHERE f.value ->> 'field' = 'time'
+), corrected (id) AS (   -- a person said the hour
+    SELECT transaction_id FROM changed WHERE transaction_id IS NOT NULL
+    UNION
+    SELECT o.id FROM changed c JOIN transactions o
+    ON o.purchase_id = c.purchase_id AND o.parcela = COALESCE(c.parcela, o.parcela)
+)
 INSERT INTO new_transactions (
     id, kind, amount_cents, currency, occurred_at, occurred_on, recorded_at, description, counterparty_id, method,
     user_id, category_id, installments, notes, status, search, thread_id, attachment_id, created_by, updated_at,
@@ -44,19 +65,10 @@ INSERT INTO new_transactions (
 )
 SELECT
     id, kind, amount_cents, currency,
-    CASE WHEN (
-        EXISTS (SELECT 1 FROM document_lines l JOIN transactions o ON o.id = l.transaction_id
-                WHERE l.outcome = 'recorded'
-                  AND (o.id = t.id OR (o.purchase_id = t.purchase_id AND l.attachment_id = t.attachment_id)))
-        OR EXISTS (SELECT 1 FROM transactions o
-                   WHERE o.attachment_id = t.attachment_id AND o.id <> t.id
-                     AND COALESCE(-o.purchase_id, o.id) <> COALESCE(-t.purchase_id, t.id)
-                     AND substr(o.occurred_at, 12) = substr(t.occurred_at, 12))
-    ) AND NOT EXISTS (
-        SELECT 1 FROM entry_changes h, json_each(h.fields) f
-        WHERE (h.transaction_id = t.id OR (h.purchase_id = t.purchase_id AND COALESCE(h.parcela, t.parcela) = t.parcela))
-          AND f.value ->> 'field' = 'time'
-    ) THEN NULL ELSE occurred_at END,
+    CASE WHEN (id IN (SELECT id FROM lines)
+               OR (attachment_id, substr(occurred_at, 12)) IN (SELECT attachment_id, hour FROM alike))
+              AND id NOT IN (SELECT id FROM corrected)
+         THEN NULL ELSE occurred_at END,
     occurred_on, recorded_at, description, counterparty_id, method,
     user_id, category_id, installments, notes, status, search, thread_id, attachment_id, created_by, updated_at,
     excluded_at, purchase_id, parcela, excluded_in

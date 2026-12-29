@@ -559,7 +559,7 @@ async def test_the_hours_there_are_stay_except_those_of_the_lines_of_documents(d
         INSERT INTO counterparties (name, slug) VALUES ('Loja Azul', 'loja azul');
         INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
         INSERT INTO messages (changed, turn, direction, kind) VALUES (1, 1, 'in', 'media');
-        INSERT INTO purchases (parcelas, month, day_of_month) VALUES (2, '2026-11', 5), (2, '2026-11', 6);
+        INSERT INTO purchases (parcelas, month, day_of_month) VALUES (2, '2026-11', 5), (2, '2026-11', 6), (2, '2026-11', 14);
         INSERT INTO attachments (id, message_id, kind, file) VALUES (1, 1, 'pdf', 'a'), (2, 1, 'pdf', 'b'), (3, 1, 'image', 'c');
         INSERT INTO documents (attachment_id, pages) VALUES (1, 2);
         {row}
@@ -574,10 +574,14 @@ async def test_the_hours_there_are_stay_except_those_of_the_lines_of_documents(d
             (9, {made}, 2, 'Fatura curta', '2026-11-11', '2026-11-11 09:30:11', NULL, NULL, 'confirmed'),
             (10, {made}, 2, 'Fatura curta, com hora impressa', '2026-11-12', '2026-11-12 18:45:00', NULL, NULL, 'confirmed'),
             (11, {made}, 3, 'Foto de um comprovante, em parcelas', '2026-11-13', '2026-11-13 14:35:00', 2, 1, 'confirmed'),
-            (12, {made}, 3, 'Foto de um comprovante, em parcelas', '2026-12-13', '2026-12-13 14:35:00', 2, 2, 'confirmed');
+            (12, {made}, 3, 'Foto de um comprovante, em parcelas', '2026-12-13', '2026-12-13 14:35:00', 2, 2, 'confirmed'),
+            (13, {made}, 1, 'Linha em parcelas, corrigida toda', '2026-11-14', '2026-11-14 19:00:00', 3, 1, 'confirmed'),
+            (14, {made}, 1, 'Linha em parcelas, corrigida toda', '2026-12-14', '2026-12-14 19:00:00', 3, 2, 'confirmed');
         INSERT INTO document_lines (attachment_id, line, page, text, outcome, transaction_id) VALUES
             (1, 1, 1, 'x', 'recorded', 2), (1, 2, 1, 'x', 'recorded', 3), (1, 3, 1, 'x', 'existing', 5), (1, 4, 1, 'x', 'recorded', 6),
-            (1, 5, 1, 'x', 'recorded', 7), (1, 6, 1, 'x', 'nothing', NULL);
+            (1, 5, 1, 'x', 'recorded', 7), (1, 6, 1, 'x', 'nothing', NULL), (1, 7, 1, 'x', 'recorded', 13);
+        INSERT INTO entry_changes (purchase_id, done, fields, at) VALUES
+            (3, 'atualizado', '[{{"field": "time", "before": "09:00", "after": "19:00"}}]', '2026-12-02 13:00:00.000000');
         INSERT INTO entry_changes (transaction_id, done, fields, at) VALUES
             (2, 'atualizado', '[{{"field": "amount", "before": "9.00", "after": "10.00"}}]', '2026-12-02 13:00:00.000000'),
             (6, 'atualizado', '[{{"field": "time", "before": "09:00", "after": "20:00"}}]', '2026-12-02 13:00:00.000000');
@@ -592,10 +596,10 @@ async def test_the_hours_there_are_stay_except_those_of_the_lines_of_documents(d
     assert "0020_hour" in await db.initialize()
     assert (ask(db_path, others), ask(db_path, months)) == was
     store = Store(db)
-    hours = {number: (await store.get_transaction(number))["time"] for number in range(1, 13)}
+    hours = {number: (await store.get_transaction(number))["time"] for number in range(1, 15)}
     assert hours == {
         1: "21:10", 2: None, 3: None, 4: None, 5: "12:00", 6: "20:00", 7: None, 8: None, 9: None, 10: "18:45",
-        11: "14:35", 12: "14:35",
+        11: "14:35", 12: "14:35", 13: "19:00", 14: "19:00",
     }  # fmt: skip
     assert ask(db_path, "SELECT occurred_at FROM transactions WHERE id = 1") == [("2026-11-30 21:10:09",)]
     await db.close()
