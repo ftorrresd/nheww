@@ -12,6 +12,11 @@ export interface Alike {
   previstos: Array<Previsto>;
 }
 
+export interface Amount {
+  amount: string;
+  estimate: boolean;
+}
+
 export interface Around {
   items: Array<Item>;
   quoted: Array<Item>;
@@ -35,6 +40,7 @@ export interface Behind {
   pending: Array<number>;
   count: number;
   entries: Array<Entry>;
+  previstos: Array<Previsto>;
 }
 
 export interface Came {
@@ -432,6 +438,9 @@ export interface MonthShown {
   spending: string;
   size: number;
   state: "over" | "running" | "coming";
+  still: string | null;
+  still_size: number;
+  estimate: boolean;
 }
 
 export interface NewCartao {
@@ -555,6 +564,8 @@ export interface Painel {
   spending: string;
   left: string;
   coming: string | null;
+  estimates: Array<"income" | "spending" | "left" | "coming">;
+  still: Still | null;
   entries: number;
   categories: Array<Share>;
   people: Array<Share>;
@@ -710,6 +721,14 @@ export interface Share {
   amount: string;
   size: number;
   entries: number;
+  previstos: number;
+  estimate: boolean;
+}
+
+export interface Still {
+  income: Amount;
+  spending: Amount;
+  left: Amount;
 }
 
 export interface Span {

@@ -104,6 +104,11 @@ method or kind, or several of them, and see what it all adds up to. An entry tha
 waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone, and
 every day and hour in the app is in it too, also on a phone that is travelling. It
 changes by itself when an entry does, on every device, and nheww's answers give the same figures.
+**The coming months.** Go on past this month and the Painel shows what should come in, what is already committed and what is
+free. Committed is what the fixos will ask for, the parcelas, and anything else recorded for that month. Amounts that vary are marked
+"cerca de". This month shows what happened and, apart from it, what is still expected until its end. Tap a figure
+to see what it is made of. The faturas of your cartões are never added to it, because their purchases already are.
+
 On a computer the conversa and the Painel are side by side, until you close the Painel with its × or with
 the line of the month, which opens it again; on a phone "back" returns to the conversa
 where you left it. Without internet it shows the last figures seen and when they are from.
@@ -128,6 +133,7 @@ device only; "Aparência", under your name, goes back to following the device.
 | Say any of this in a voice note | The same as in writing |
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
 | "apaga o almoço de ontem" | Shows it with an "Excluir" button. nheww excludes nothing itself: a person taps and confirms |
+| "como fica janeiro?", "quanto deve sobrar este mês?" | Says what should come in, what is already committed (fixos, parcelas and what is recorded for that month) and what is free, as the Painel shows them |
 | Ask anything: "quanto gastamos em outubro?", "compara com setembro", "manda o comprovante do #41" | Answers from the ledger, in text. It does not send charts: asked for one, it gives the figures and points to the Painel |
 | "o que lançamos ontem?" | Lists what was recorded yesterday, whatever day it happened. "O que gastamos ontem?" goes by when it happened, like every figure |
 | "lembra que mercado é sempre no crédito do Bruno" | Remembers it for next time |
@@ -612,6 +618,7 @@ src/nheww/
   restore.py     putting a copy back         backup_commands.py  the commands about copies
   health.py      what Docker asks to know whether nheww works
   previstos.py   what the fixos make each month expect   confirming.py  what becomes of it
+  ahead.py       what the coming months have committed and free, and what this one still expects
   fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
   cartoes.py     the credit cards, and what is on each fatura
   exclusion.py   what a person excludes, and what is erased 30 days later

@@ -251,7 +251,7 @@ async def test_nheww_is_told_what_is_coming_apart(casa):
     assert (year["spending"], year["coming"]) == ("300.00", "2400.00")
     assert [one.get("state") for one in year["by_month"]] == [None, *["coming"] * 8]
     ahead = await tool(casa, "get_figures", period="2027-02")
-    assert (ahead["state"], ahead["spending"]) == ("coming", "300.00") and "coming" not in ahead
+    assert (ahead["state"], ahead["committed"]) == ("coming", "300.00") and "coming" not in ahead
     asked = await tool(casa, "query_ledger", sql="SELECT sum(spent), sum(coming), count(DISTINCT purchase), max(installment), max(installments) FROM ledger")
     assert list(asked["rows"][0].values() if isinstance(asked["rows"][0], dict) else asked["rows"][0]) == [600.0, 2400.0, 1, 10, 10]
 

@@ -652,6 +652,7 @@ same rule as two columns, `spent` and `received`.
   says apart what is still to come ("Próximos meses", `Figures.coming`), with a list of its own: so the
   spending of a year is never more than was spent. In the model's `ledger` the same rule is the
   column `coming`: `spent` and `received` are 0 after this month.
+- **What is expected** is added to all this in one other place (`ahead.py`, see "The coming months").
 - **A month that is not over** says "Saiu até hoje, 5 de dezembro" and "Sobra até agora", and is compared with nothing.
   For a comparison in words, nheww is told to take the same days of the other month.
 
@@ -1376,8 +1377,8 @@ that is exact or an estimate. Each month it gives one previsto (#26).
 
 **Nothing is stored for a month before something happens in it.** `previstos.py` works out what any month expects from
 the fixos; a row of `previstos` appears when one is shown, notified, confirmed or dismissed. `of_month` is
-what a month to come expects, for whoever shows the months ahead (#28). A previsto is not in `transactions` nor in `ledger`,
-so no figure can count it: `coming` is what is recorded for later months, and this is not.
+what a month to come expects. A previsto is not in `transactions` nor in `ledger`, so nothing that happened
+can count it. What waits is added to the lançamentos in one place ("The coming months").
 
 **Its state is derived.** One is confirmed while its lançamento counts. So excluding that lançamento makes it wait again, in
 the Painel (its line in the conversa is the lançamento's, where the exclusion is undone), and bringing it back settles it,
@@ -1405,6 +1406,33 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
   the button away that it had led to; a fixo that a person created and a previsto that was confirmed stay.
 - **Three that are only expected.** A pending lançamento says "Ainda não registrado", a parcela to come "a vencer", and a previsto
   "Previsto para", "Atrasado" or "Ainda não caiu". They look the same, pale and with an edge, because all three are money that is not in the figures.
+
+### The coming months
+
+`ahead.py` puts together the lançamentos (`money.py`) and the previstos that wait (`previstos.py`). The Painel and
+`get_figures` both ask it, so "como fica janeiro?" gets the numbers of the Painel (#28). It stores nothing.
+
+- **A period that has not begun** has three figures. What is expected in: the fixos of income, and any income recorded
+  for it. **Committed**: the previstos to pay, plus everything recorded for it, which is the parcelas and
+  whatever else has a day in it, less the estornos. **Free**: the first less the second, below zero too.
+- **This month** keeps its figures of what happened and says apart what it still expects until its end (`still`): what
+  comes in, what goes out, and what is then left. What is late from the months before is in it too, and only in
+  it, so a late rent is not lost and not in two months.
+- **Nothing twice.** An amount waits as a previsto or is a lançamento, never both, because the state of a previsto is
+  derived from its lançamento. One paid ahead in December counts in December, and January no longer expects it.
+  **Faturas are never added**: their purchases and parcelas count by their own day, and paying one is a transfer.
+  The model is told so too, and that the bill of a card is no fixo. A cota is a limit and commits nothing.
+- **Estimates.** A figure with an amount in it that nobody knows yet is marked (`estimates`), and so is what is
+  worked out from it. The program says which; the app and nheww put it in words.
+- **Behind a figure** are its lançamentos and its previstos, and the amount is of both. `count` is of the lançamentos,
+  of which more can be asked for; the previstos are all there.
+- **By categoria** the previstos are counted. By person and payment method a period that has not begun shows nothing,
+  because nobody knows who will pay the rent, or how: the parts would not add up to the figure. nheww can
+  still ask for one person or method, and is told that the fixos are left out.
+- **The columns** go to the last month with something recorded, and to at least the third from now when fixos
+  expect something in it. A fixo has no end, so its months are not all there, but any can be opened.
+- **Longer periods** add up their months: `coming` of a year is what its next months have committed.
+- **Metas (#29)** make money no longer free. `Outlook.left` and `Still` are the only places that say what is free or left.
 
 ### Cotas
 

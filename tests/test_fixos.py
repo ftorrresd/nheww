@@ -163,11 +163,11 @@ async def test_one_that_varies_is_estimated_by_the_last_one_and_asks_for_the_rea
     assert (await items(ana))[-1]["previsto"]["amount"] == "300,00"
 
 
-async def test_no_total_has_one_that_nobody_confirmed(casa, ana):
+async def test_nothing_that_happened_has_one_that_nobody_confirmed(casa, ana):
     await make(ana)
     await make(ana, SALARY)
     await go_to(casa, "2026-12-20")
-    for text in ("2026-12", "2027-01", "2026"):
+    for text in ("2026-12", "2026"):
         painel = await month(ana, text)
         assert (painel["income"], painel["spending"], painel["left"], painel["coming"], painel["entries"]) == ("0,00", "0,00", "0,00", None, 0)
     assert (await casa.db.query_readonly("SELECT count(*) FROM ledger"))["rows"] == [[0]]
