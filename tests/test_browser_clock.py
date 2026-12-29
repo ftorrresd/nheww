@@ -76,8 +76,10 @@ async def test_messages_have_the_hours_and_days_of_the_casa_which_turn_at_its_mi
     # The app stays open: past the midnight of the device nothing changes, and past the casa's it does.
     now = await page.evaluate("Date.now()")
     midnight = datetime.fromisoformat("2026-12-02T03:00:00Z").timestamp() * 1000
+    casa.now = datetime.fromisoformat("2026-12-02T02:59:00Z")
     await page.clock.fast_forward(int(midnight - now - 60_000))
     await expect(days).to_have_text(["29 de novembro", "Ontem", "Hoje"])
+    casa.pass_time(minutes=2)
     await page.clock.fast_forward(120_000)
     await expect(days).to_have_text(["29 de novembro", "30 de novembro", "Ontem"])
 
@@ -188,6 +190,81 @@ async def test_another_clock_reaches_the_apps_that_are_open(casa, bruno, new_pag
     await casa.start()
 
 
+# --- a device whose clock is wrong -----------------------------------------------------------------------
+
+WRONG = pytest.mark.parametrize("wrong", [timedelta(days=-365), timedelta(hours=-20), timedelta(days=1), timedelta(days=365)], ids=["a year behind", "hours behind", "a day ahead", "a year ahead"])
+
+
+async def wrong_clock(casa, new_page, wrong: timedelta) -> Page:
+    """The conversa on it at 17:15 of the 1st, with a message and a lançamento of each of two days."""
+    casa.now = datetime.fromisoformat("2026-12-01T20:15:00Z")
+    for days in (1, 0):
+        casa.now -= timedelta(days=days)
+        await said(casa, 1, "oi")
+        casa.now += timedelta(days=days)
+    await recorded(casa)
+    await recorded(casa, **days_ago(casa, 1))
+    page = await new_page(**PHONE)
+    await page.clock.install(time=casa.now + wrong)
+    await enter(page)
+    await shows(page, ["Ontem", "Hoje"], ["", "ontem, "])
+    return page
+
+
+async def shows(page: Page, days: list[str], lines: list[str]) -> None:
+    await expect(page.locator(".conversa .day")).to_have_text(days)
+    await expect(page.locator(".conversa .entry .meta")).to_have_text([f"{day}Restaurantes, Pix" for day in lines])
+
+
+async def later(casa, page: Page, hours: int) -> None:
+    casa.pass_time(hours=hours)
+    await page.clock.fast_forward(hours * 3_600_000)
+
+
+@WRONG
+async def test_a_device_with_a_wrong_clock_has_the_days_of_the_casa(casa, new_page, wrong):
+    page = await wrong_clock(casa, new_page, wrong)
+    await later(casa, page, 6)
+    await shows(page, ["Ontem", "Hoje"], ["", "ontem, "])
+    await later(casa, page, 1)  # 00:15 of the 2nd
+    await shows(page, ["30 de novembro", "Ontem"], ["", "segunda, "])
+
+
+@WRONG
+async def test_without_internet_its_days_go_on_from_what_the_program_told(casa, new_page, wrong):
+    page = await wrong_clock(casa, new_page, wrong)
+    await page.context.set_offline(True)
+    await expect(page.get_by_text("Sem conexão")).to_be_visible()
+    await shows(page, ["Ontem", "Hoje"], ["", "ontem, "])
+    await later(casa, page, 6)
+    await shows(page, ["Ontem", "Hoje"], ["", "ontem, "])
+    await later(casa, page, 1)
+    await shows(page, ["30 de novembro", "Ontem"], ["", "segunda, "])
+    # What is written meanwhile is under the day and hour that it is, before and after it goes.
+    await page.get_by_role("textbox", name="Mensagem").fill("boa noite")
+    await page.get_by_role("button", name="Enviar").click()
+    for offline in (True, False):
+        await page.context.set_offline(offline)
+        await expect(page.get_by_role("img", name="Esperando para enviar")).to_have_count(int(offline))
+        await expect(page.locator(".conversa .day")).to_have_text(["30 de novembro", "Ontem", "Hoje"])
+        await expect(page.locator(".message time").last).to_have_text("00:15")
+
+
+@WRONG
+async def test_opened_without_internet_its_days_go_on_from_what_was_kept(casa, new_page, wrong):
+    page = await wrong_clock(casa, new_page, wrong)
+    await installed(page)
+    await stored(page)
+    await casa.stop()
+    page = await opened_again(page)
+    await expect(page.get_by_text("Sem conexão")).to_be_visible()
+    await shows(page, ["Ontem", "Hoje"], ["", "ontem, "])
+    await later(casa, page, 7)
+    page = await opened_again(page)
+    await shows(page, ["30 de novembro", "Ontem"], ["", "segunda, "])
+    await casa.start()
+
+
 # --- the line of a lançamento of another day -------------------------------------------------------------
 
 
@@ -211,9 +288,11 @@ async def test_a_line_says_its_day_when_it_is_not_the_one_of_its_message(casa, n
     await expect(line(page, "Loja 1").first.get_by_role("button").first).to_have_accessible_name("Registrado Loja 1 ontem, Restaurantes, Pix R$ 45,00")
 
     # Read on another day the words are others, and still true.
+    casa.pass_time(days=1)
     await page.clock.fast_forward("24:00:00")
     said_of |= {1: "segunda, ", 6: "25 de novembro, ", -1: "hoje, "}
     await expect(metas).to_have_text([f"{day}Restaurantes, Pix" for day in said_of.values()])
+    casa.pass_time(days=1)
     await page.clock.fast_forward("24:00:00")
     said_of |= {-1: "ontem, "}
     await expect(metas).to_have_text([f"{day}Restaurantes, Pix" for day in said_of.values()])

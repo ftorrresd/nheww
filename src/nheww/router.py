@@ -55,8 +55,9 @@ no mercado?", "quanto ainda dá pra gastar com roupa?"), a correction or a detai
 "o #31 foi do Bruno"), deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), a \
 receipt, a change to a category, something paid or received every month to be expected, changed or \
 ended ("a academia é 90 todo dia 10", "todo mês pago 90 de academia"), or that there was none of it \
-this month ("este mês não teve aula de violão"). Or it goes on from what nheww has just answered, whoever asked \
-("e em outubro?").
+this month ("este mês não teve aula de violão"). Or it goes on from what nheww has just answered, whoever asked: \
+after an answer of nheww's, a question about the household's money is to nheww, from either of them ("e em outubro?", \
+"e o que gastamos no sábado?", "e o Bruno?").
 - "answer": it answers one of the open questions of nheww, or corrects or adds to what that \
 conversation is about, also to leave it ("deixa pra lá"). Anyone may answer. A short message that \
 only makes sense as an answer ("pix", "250", "sim", "era \

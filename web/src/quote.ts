@@ -4,7 +4,7 @@
 import type { Entry, File, Item, Pending } from "./api-types";
 import { saysAudio } from "./audio";
 import type { Chat } from "./chat";
-import { dayOf, today } from "./clock";
+import { dayOf } from "./clock";
 import { previstoSaid } from "./fixos";
 import { daySaid } from "./periods";
 import { inLine } from "./tables";
@@ -65,9 +65,9 @@ function amountAndCategory(entry: Entry): string {
 
 /** The day of a lançamento, pending or not, when it is not the one of the message it came from: one that
  * was misunderstood is then noticed at once. In words of today, for the line and for who listens. */
-export function otherDay(item: Item): string | null {
+export function otherDay(item: Item, today: string): string | null {
   const date = (item.entry ?? item.pending)?.date;
-  return date && date !== dayOf(item.message_at) ? daySaid(date, today()) : null;
+  return date && date !== dayOf(item.message_at) ? daySaid(date, today) : null;
 }
 
 /** What a pending lançamento is called with what is known of it. */
@@ -82,10 +82,10 @@ function amountAndState(pending: Pending): string {
 
 /** What a screen reader says of an item that arrives, of a pending lançamento that is settled, and
  * of an audio that has its words. */
-export function announce(item: Item): string {
+export function announce(item: Item, today: string): string {
   const { author, entry, pending, text, files, audio, deleted } = item;
   if (deleted) return `${author?.name}: ${DELETED}`;
-  const day = otherDay(item);
+  const day = otherDay(item, today);
   const when = day ? `, ${day}` : "";
   if (pending) return `${titleOf(pending)}${when}, ${amountAndState(pending)}. ${text}`.trim();
   if (item.previsto) return `${text}.`;

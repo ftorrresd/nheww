@@ -88,7 +88,7 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
   const waits = question?.waits && !chat.taps.some((tap) => tap.place === item.id);
   const came = kind === "income" || kind === "refund";
   const state = by ? `Descartado por ${by}` : "Ainda não registrado";
-  const day = otherDay(item);
+  const day = otherDay(item, chat.day);
   const begins = !day && kind !== "refund";
   const details = [
     ["Descrição", description],

@@ -79,7 +79,7 @@ interface Owner {
 // a later one left (`open`).
 const VERSION = 3;
 const STORES: Record<string, IDBObjectStoreParameters> = {
-  kept: {}, // "owner", "last", "painel", "draft", "attached", "audio", "reply", "read", "reached", "installRefused", "notify", "calledBack", "timezone", "painelClosed"
+  kept: {}, // "owner", "last", "painel", "draft", "attached", "audio", "reply", "read", "reached", "installRefused", "notify", "calledBack", "timezone", "ahead", "painelClosed"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
   taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
   chosen: { keyPath: "original" }, // the files of the message being written; "attached" is their order (3)
@@ -272,6 +272,7 @@ export class Kept {
   private wantsNotices: boolean | null = null;
   private answered: number | null = null;
   private closedAt: string | null = null;
+  private offBy = 0;
   /** The files of the message being written. */
   attached: Chosen[] = [];
   private text = "";
@@ -338,6 +339,7 @@ export class Kept {
       if (version === PAINEL) this.painel = painel;
     });
     get("timezone", (zone) => (this.zone = zone));
+    get("ahead", (ahead) => (this.offBy = ahead));
     get("draft", (draft) => (this.text = draft));
     let order: string[] = [];
     get("attached", (found) => (order = found));
@@ -412,6 +414,16 @@ export class Kept {
     if (!zone || zone === this.zone) return;
     this.zone = zone;
     this.put("timezone", zone);
+  }
+
+  /** How far the program's clock was ahead of this device's when they were last compared (clock.ts). */
+  get ahead(): number {
+    return this.offBy;
+  }
+
+  set ahead(milliseconds: number) {
+    this.offBy = milliseconds;
+    this.put("ahead", milliseconds);
   }
 
   get draft(): string {
