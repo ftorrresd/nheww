@@ -22,6 +22,7 @@ from tests.test_browser import (  # noqa: F401
     enter,
     field,
     go,
+    log_out,
     many,
     new_page,
     on_screen,
@@ -446,8 +447,7 @@ async def test_without_internet_the_last_painel_is_there_until_logging_out(decem
 
     await page.go_back()
     await go(page, "Sua conta")
-    await page.get_by_role("button", name="Sair neste aparelho").click()
-    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await log_out(page)
     assert await on_the_device(page) == "[]"
 
 
