@@ -466,7 +466,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 132
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 140
     for example in EXAMPLES:
         assert example.about and example.conversa, example.name
         for message in example.conversa:
@@ -559,6 +559,7 @@ AS_IT_SHOULD = {
     "late-answer": [WHERE, RECORD, say("✅ Registrei o almoço, Ana.")],
     "several-in-one-incomplete": [use(WHAT, WHERE_CALL)],
     "the-other-taps": [use(WHAT), use(CLEANED), say("-")],
+    "the-other-writes": [use(WHAT), use(CLEANED), say("✅ Registrei a faxina, Bruno.")],
     "meta": [
         use(("save_meta", {"name": "Reforma do banheiro", "amount": 2400, "until": "2026-09-30"})), say("-"),
         use(("save_meta", {"meta": "Reforma do banheiro", "amount": 3000})), say("-"),

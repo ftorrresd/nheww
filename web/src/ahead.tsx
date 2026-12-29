@@ -97,14 +97,14 @@ export function UntilTheEnd({ seen: { still, period } }: { seen: Painel }) {
 }
 
 /** What a list of one of these figures is called, and what is in it. */
-export function aheadName(of: string, amount: string, state: PeriodShown["state"], saved: string) {
+export function aheadName(of: string, amount: string, state: PeriodShown["state"], back: string, saved: string) {
   const less = amount.startsWith("-");
   if (of === "still-income") return { name: "Ainda deve entrar", note: "Até o fim do mês" };
   if (of === "still-spending") return { name: "Ainda deve sair", note: "Até o fim do mês" };
   if (of === "still-left") {
     return {
       name: less ? "Deve faltar" : "Deve sobrar",
-      note: "No fim do mês: o que já entrou e ainda deve entrar (+), menos o que já saiu e ainda deve sair" + saved,
+      note: `No fim do mês: o que já entrou${back} e ainda deve entrar (+), menos o que já saiu e ainda deve sair${saved}`,
     };
   }
   if (state !== "coming") return null;

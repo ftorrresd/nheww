@@ -2673,6 +2673,9 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 - They spend credits, so they never run with the tests. The run stops when the credits end or the
   key is refused, and the key is never written out.
 
+There are 137 examples, and the test allows 140 (`tests/test_examples.py`). Each covers something that nothing else does, so
+one is replaced only when another says the same.
+
 They replace the tests that looked for sentences in the instructions and the tool descriptions.
 Those said nothing about how nheww behaves, and got in the way of improving the text.
 

@@ -117,13 +117,20 @@ async def test_money_goes_in_and_comes_out_and_is_not_spent(december, new_page):
 
     # What is left opens into both, and what was saved into it alone.
     await summary.locator(".left a").click()
-    await expect(page.locator(".painel")).to_contain_text("O que entrou (+) menos o que saiu e o que foi guardado em metas")
+    await expect(page.locator(".painel")).to_contain_text("O que entrou ou voltou (+) menos o que saiu e o que foi guardado em metas")
     await expect(page.get_by_role("list", name="Metas").locator(".saving")).to_have_count(2)
+    amounts = page.get_by_role("list", name="Metas").locator(".amount")
+    assert [" ".join(one.split()) for one in await amounts.all_inner_texts()] == ["voltou, R$ +120,00", "R$ 300,00"]  # what comes out raises it
     await expect(page.get_by_role("list", name="Lançamentos").locator(".entry")).to_have_count(1)
     await page.get_by_role("link", name="Painel", exact=True).click()
     await summary.locator(".saved a").click()
     await expect(page.locator(".painel .total")).to_have_text("R$ 180,00")
     await expect(page.locator(".painel")).to_contain_text("Dezembro, 2 movimentos")
+    assert "+" not in "".join(await page.locator(".painel .saving .amount").all_inner_texts())
+    await page.get_by_role("link", name="Painel", exact=True).click()
+    await page.locator(".until-the-end [data-of=still-left]").click()
+    await expect(page.locator(".painel")).to_contain_text("o que já entrou ou voltou e ainda deve entrar (+)")
+    await expect(page.get_by_role("list", name="Metas")).to_contain_text("+120,00")
 
 
 async def test_one_that_looks_told_already_is_asked_about(december, new_page):

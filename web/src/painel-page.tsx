@@ -575,7 +575,7 @@ function List({ panel, onEdit, onSaving }: Pick<PainelPageProps, "panel" | "onEd
       </p>
       {panel.chat.connected && <Problem of={list} />}
       <Foreseen {...{ previstos, today }} />
-      <SavingLines {...{ savings, today, onSaving }} title={of === "saved" ? undefined : "Metas"} />
+      <SavingLines {...{ savings, today, onSaving }} title={of === "saved" ? undefined : "Metas"} signed={of !== "saved"} />
       {(previstos.length > 0 || savings.length > 0) && count > 0 && <h2 class="recorded">Registrados</h2>}
       <Lines {...{ panel, seen, onEdit }} />
     </>
@@ -649,8 +649,9 @@ const SAVED_NOTE = "O que foi guardado menos o que foi tirado. Não conta como g
 
 function figureName({ of, name, amount, period, entries, savings }: Behind): { name: string; note?: string } {
   const words = WORDS[period!.state];
-  const saved = savings.length ? " e o que foi guardado em metas" : "";
-  const ahead = aheadName(of, amount!, period!.state, saved);
+  const saved = savings.some(({ what }) => what === "in") ? " e o que foi guardado em metas" : "";
+  const freed = savings.some(({ what }) => what === "out");
+  const ahead = aheadName(of, amount!, period!.state, freed ? " ou voltou" : "", saved);
   if (of === "saved") return { name: savedName(amount!), note: SAVED_NOTE };
   if (ahead) return ahead;
   if (of === "income") return { name: words.income };
@@ -659,7 +660,7 @@ function figureName({ of, name, amount, period, entries, savings }: Behind): { n
     return { name: COMING, note: "O que já está comprometido para depois deste mês. Não entra no que saiu até agora" };
   }
   if (of === "left") {
-    const back = entries.some(({ kind }) => kind === "refund") ? " ou voltou" : "";
+    const back = freed || entries.some(({ kind }) => kind === "refund") ? " ou voltou" : "";
     const less = `O que entrou${back} (+) menos o que saiu${saved}`;
     return { name: amount!.startsWith("-") ? words.short : words.left, note: less };
   }

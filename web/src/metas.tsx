@@ -246,11 +246,12 @@ interface SavingLinesProps {
   today: string;
   title?: string; // when there is something else on the page
   alone?: boolean; // all of one meta, which is named above
+  signed?: boolean; // behind what is left, which grows with what was taken out: that has a "+" there
   onSaving: (what: Moving) => void;
 }
 
 /** In a list of the Painel, by day. One that is excluded there stays, so that it can be undone. */
-export function SavingLines({ savings, today, title, alone = false, onSaving }: SavingLinesProps) {
+export function SavingLines({ savings, today, title, alone = false, signed = false, onSaving }: SavingLinesProps) {
   const [gone, setGone] = useState<SavingShown[]>([]);
   const lines = [...savings];
   for (const one of gone) {
@@ -271,7 +272,7 @@ export function SavingLines({ savings, today, title, alone = false, onSaving }: 
         ),
         <SavingLine
           key={one.number}
-          {...{ one, alone, onSaving }}
+          {...{ one, alone, signed, onSaving }}
           onExclude={(now) => setGone((had) => [...had.filter(({ number }) => number !== now.number), now])}
         />,
       ])}
@@ -289,6 +290,7 @@ export function SavingLines({ savings, today, title, alone = false, onSaving }: 
 interface SavingLineProps {
   one: SavingShown;
   alone?: boolean;
+  signed?: boolean;
   by?: string | null; // who did it in the app: "Você", "Ana"
   day?: string | null; // when it is not the one it was told on
   look?: string;
@@ -301,9 +303,10 @@ interface SavingLineProps {
 
 /** One line, which opens to show the rest of it, as that of a lançamento does. */
 export function SavingLine(props: SavingLineProps) {
-  const { one, alone, by, day, look = "", place, reactions, onSaving, onExclude, children } = props;
+  const { one, alone, signed, by, day, look = "", place, reactions, onSaving, onExclude, children } = props;
   const [open, setOpen] = useState(false);
   const { name, what, amount, person, excluded, edited, closing } = one;
+  const adds = signed && what === "out";
   const did = closing ? "removeu" : what === "in" ? "guardou" : "tirou";
   const state = excluded ? "excluído" : edited && "atualizado";
   return (
@@ -321,7 +324,8 @@ export function SavingLine(props: SavingLineProps) {
             <Meta day={day} rest={[alone ? person : day ? lower(movedSaid(one)) : movedSaid(one), state]} />
           </span>
           <span class="amount">
-            <span class="hidden">R$ </span>
+            <span class="hidden">{adds && "voltou, "}R$ </span>
+            {adds && <span aria-hidden="true">+</span>}
             {amount}
           </span>
           <Arrow />
