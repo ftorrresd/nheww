@@ -9,6 +9,7 @@ import pytest
 
 from nheww import exclusion
 from nheww.conversa import StoredConversa
+from nheww.documents import Content
 from nheww.models import Attachment, Inbound
 from nheww.places import Place
 from nheww.search import Search
@@ -79,7 +80,7 @@ async def sent_file(casa, name: str | None, read: str, text: str = "", kind: str
     file = f"file-{await casa.store.conversa_end()}"
     message = await casa.store.receive(Inbound(1, key=f"key-{file}", text=text, attachments=(Attachment(kind, file, name=name, format="pdf" if kind == "document" else None),)))
     [kept] = await casa.store.attachments(message.message_id)
-    read_from = {"pages": 1, "beyond": [], "blank": [], "stopped": None, "lines": [(Place(page=1), line) for line in lines]} if kind == "document" else None
+    read_from = vars(Content([(Place(page=1), line) for line in lines], pages=1)) if kind == "document" else None
     await casa.store.keep_readings([(kept["id"], read, read_from)])
     return message.message_id
 

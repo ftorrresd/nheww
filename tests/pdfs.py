@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import io
 from collections.abc import Sequence
+
+from PIL import Image
+from pypdf import PdfWriter
 
 
 def pdf(pages: Sequence[Sequence[str]]) -> bytes:
@@ -34,3 +38,19 @@ def pdf(pages: Sequence[Sequence[str]]) -> bytes:
     out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
     out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
     return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, start)
+
+
+def scanned(*pages: Image.Image | Sequence[str]) -> bytes:
+    """A PDF as a scanner or a scanning app makes it: a page for each picture, with nothing on it but
+    that. Lines instead of a picture are a page with text, as in `pdf`."""
+    whole = PdfWriter()
+    for page in pages:
+        out = io.BytesIO()
+        if isinstance(page, Image.Image):
+            page.save(out, "PDF", resolution=100)
+        else:
+            out.write(pdf([page]))
+        whole.append(out)
+    out = io.BytesIO()
+    whole.write(out)
+    return out.getvalue()

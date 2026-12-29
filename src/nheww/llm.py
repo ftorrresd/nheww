@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 PAYMENT_REQUIRED = 402  # what DeepSeek answers when the balance is used up
 NOT_THIS_AUDIO = (400, 413, 415, 422)  # another try with the same one ends the same way
 TOP_UP = "https://platform.deepseek.com/top_up"  # where its error page sends whoever has none left
+PAGE_TOKENS = 8000  # a page of a statement in small print has some 100 lines, of 30 to 40 each
 BALANCE_SECONDS = 20  # the longest that reading the balance may take
 
 
@@ -38,6 +39,10 @@ class OutOfCredits(Exception):
 
 class Unacceptable(Exception):
     """The provider does not take this audio, however often it is sent."""
+
+
+class NotWhole(Exception):
+    """The answer reached its longest and broke off, where all of it was needed."""
 
 
 class UnexpectedAnswer(Exception):
@@ -90,8 +95,11 @@ class LLM(Protocol):
         """A short, cheap answer in JSON (no tools, no reasoning). Used by the first step."""
         ...
 
-    async def read_image(self, pieces: Sequence[bytes], instructions: str) -> str:
-        """`pieces`: one picture, whole or cut from top to bottom."""
+    async def read_image(
+        self, pieces: Sequence[bytes], instructions: str, *, whole: bool = False
+    ) -> str:
+        """`pieces`: one picture, whole or cut from top to bottom. `whole`: it may be a page full of
+        lines, and a reading without the last ones is none. Raises NotWhole then."""
         ...
 
     async def transcribe(self, audio: bytes) -> str:
@@ -251,7 +259,9 @@ class DeepSeek:
             cached_tokens=_cached(usage),
         )
 
-    async def read_image(self, pieces: Sequence[bytes], instructions: str) -> str:
+    async def read_image(
+        self, pieces: Sequence[bytes], instructions: str, *, whole: bool = False
+    ) -> str:
         """Read a receipt photo with the vision model and return its faithful description."""
         images = [
             f"data:{_image_mime(piece)};base64,{base64.b64encode(piece).decode('ascii')}"
@@ -269,10 +279,12 @@ class DeepSeek:
                         ],
                     }
                 ],
-                max_tokens=2000,
+                max_tokens=PAGE_TOKENS if whole else 2000,
                 extra_body={"thinking": {"type": "disabled"}},  # pure perception, no reasoning
             )
         )
+        if whole and response.choices[0].finish_reason == "length":
+            raise NotWhole
         return (response.choices[0].message.content or "").strip()
 
     async def transcribe(self, audio: bytes) -> str:

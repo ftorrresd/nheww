@@ -52,6 +52,10 @@ class Files(Protocol):
         """A picture as the model reads it: in one piece, or in several from top to bottom."""
         ...
 
+    async def page(self, file: str, number: int) -> list[bytes] | None:
+        """A page of a PDF (from 1) drawn as the model reads it, like `pieces`. None: it is empty."""
+        ...
+
     async def tidy(self) -> object:
         """Erase what nobody has any more."""
         ...
@@ -77,6 +81,11 @@ class Kept:
 
 
 TOO_LONG = f"O áudio passa de {audio.LONGEST // 60} minutos, que é o máximo. Grave um mais curto."
+
+
+async def page_of(data: bytes | Path, number: int) -> list[bytes] | None:
+    pieces = (await apart("pdf_page", data, number))["pieces"]
+    return None if pieces is None else [base64.b64decode(piece) for piece in pieces]
 
 
 class KeptFiles:
@@ -207,6 +216,9 @@ class KeptFiles:
     async def pieces(self, file: str) -> list[bytes]:
         found = await apart("pieces", self.path(file))
         return [base64.b64decode(piece) for piece in found["pieces"]]
+
+    async def page(self, file: str, number: int) -> list[bytes] | None:
+        return await page_of(self.path(file), number)
 
     # --- all of them -----------------------------------------------------------------------------
 

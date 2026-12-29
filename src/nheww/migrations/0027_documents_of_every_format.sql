@@ -34,10 +34,12 @@ CREATE TABLE new_documents (
     pages         INTEGER,
     beyond        JSON NOT NULL DEFAULT '[]',
     blank         JSON NOT NULL DEFAULT '[]',
+    unread        JSON NOT NULL DEFAULT '[]',   -- this and `skipped`: 0026
+    skipped       JSON NOT NULL DEFAULT '[]',
     stopped       JSON
 );
-INSERT INTO new_documents (attachment_id, pages, beyond, blank)
-SELECT attachment_id, pages, beyond, blank FROM documents;
+INSERT INTO new_documents (attachment_id, pages, beyond, blank, unread, skipped)
+SELECT attachment_id, pages, beyond, blank, unread, skipped FROM documents;
 DROP TABLE documents;
 ALTER TABLE new_documents RENAME TO documents;
 

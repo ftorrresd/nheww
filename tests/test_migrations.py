@@ -648,7 +648,8 @@ async def test_the_pdfs_there_are_become_documents_with_all_that_was_read_of_the
         INSERT INTO files (file, kind, size, kept_at) VALUES ('a', 'pdf', 9, '2026-12-01 13:00:00.000000'), ('b', 'image', 9, '2026-12-01 13:00:00.000000');
         INSERT INTO attachments (id, message_id, kind, file, name, original, extracted) VALUES
             (4, 1, 'pdf', 'a', 'fatura.pdf', 'x', 'linhas'), (5, 1, 'image', 'b', NULL, NULL, 'TOTAL: 9'), (9, 2, 'pdf', 'c', NULL, NULL, NULL);
-        INSERT INTO documents (attachment_id, pages, beyond, blank) VALUES (4, 70, '[61, 62]', '[2]');
+        INSERT INTO documents (attachment_id, pages, beyond, blank, unread, skipped) VALUES (4, 70, '[61, 62]', '[2]', '[5]', '[7, 8]');
+        INSERT INTO pages_read (attachment_id, page, text) VALUES (9, 1, 'Recibo'), (9, 2, NULL);
         INSERT INTO document_lines (attachment_id, line, page, text, outcome) VALUES (4, 1, 1, 'Fatura', 'nothing'), (4, 2, 3, 'Total', NULL);
     """)
     conn.execute("INSERT INTO inbox (user_id, message_id, payload, received_at) VALUES (1, 2, ?, '2026-12-01 13:00:00.000000')", (payload,))
@@ -664,6 +665,27 @@ async def test_the_pdfs_there_are_become_documents_with_all_that_was_read_of_the
     [document] = await store.documents(message_id=1)
     assert (document.id, document.pages, document.format, document.beyond, document.blank, document.stopped) == (4, 70, "pdf", [61, 62], [2], None)
     assert [(line.number, line.place, line.text, line.outcome) for line in document.lines] == [(1, Place(page=1), "Fatura", "nothing"), (2, Place(page=3), "Total", None)]
+    assert (document.unread, document.skipped) == ([5], [7, 8])
+    assert await store.pages_read(9) == {1: "Recibo", 2: None}
     waits = Inbound.from_queue(await store.next_queued())
     assert waits.text == said and waits.attachments == [Attachment("document", "c", format="pdf")]
+    await db.close()
+
+
+async def test_pages_without_text_that_nobody_had_looked_at_are_pages_not_read(db_path, release):
+    """0026 (#64). `blank` meant scanned or empty; now it is only what is known to be empty."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:25]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        INSERT INTO messages (changed, turn, direction, kind) VALUES (1, 1, 'in', 'media');
+        INSERT INTO attachments (id, message_id, kind, file) VALUES (1, 1, 'pdf', 'a');
+        INSERT INTO documents (attachment_id, pages, beyond, blank) VALUES (1, 64, '[61, 62]', '[2, 5]');
+    """)
+    conn.close()
+    db = Database(db_path, "America/Manaus")
+    await db.connect()
+    await db.initialize()
+    [document] = await Store(db).documents(message_id=1)
+    assert (document.beyond, document.unread, document.blank, document.skipped) == ([61, 62], [2, 5], [], [])
     await db.close()

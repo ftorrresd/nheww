@@ -30,6 +30,7 @@ from .text import KINDS, fmt_day, fmt_money, parcelas_shown, quoted
 MAX_PAGES = 60
 MAX_LINES = 1500
 MAX_CHARS = 150_000
+MAX_SCANNED = 10  # pages without text: each is a picture, and a call to the model of its own
 
 # One run's share. A line may take a tool call of its own, and all of them have to fit in what
 # the model can write in one answer (llm.py, max_tokens). A document within it is not divided.
@@ -63,7 +64,9 @@ class Content:
     lines: list[tuple[Place, str]]  # the ones that have something in them
     pages: int | None = None  # how many it has; None: it has none
     beyond: list[int] = field(default_factory=list)  # pages not read, past the limits
-    blank: list[int] = field(default_factory=list)  # pages without text: scanned, or empty
+    blank: list[int] = field(default_factory=list)  # empty paper
+    unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
+    skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     stopped: Place | None = None  # from here on nothing was read, past the limits
 
     def kept(self) -> dict[str, Any]:
@@ -80,7 +83,9 @@ class Document:
     pages: int | None
     format: str  # one of formats.FORMATS
     beyond: list[int] = field(default_factory=list)
-    blank: list[int] = field(default_factory=list)
+    blank: list[int] = field(default_factory=list)  # empty paper
+    unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
+    skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     stopped: Place | None = None
     lines: list[Line] = field(default_factory=list)
 
@@ -259,8 +264,15 @@ def summary(document: Document) -> list[str]:
         out.append(
             f"Not read, past the limit of one file: from {document.stopped.for_model} to the end."
         )
+    if document.unread:
+        out.append(f"Pages that could not be read: {ranges(document.unread)}.")
+    if document.skipped:
+        out.append(
+            f"Scanned pages not read, past the first {MAX_SCANNED} of the file: "
+            f"{ranges(document.skipped)}."
+        )
     if document.blank:
-        out.append(f"Pages with no readable text (scanned or empty): {ranges(document.blank)}.")
+        out.append(f"Pages with nothing on them: {ranges(document.blank)}.")
     return out
 
 
@@ -351,12 +363,16 @@ def report(
             f"leio até {MAX_LINES} linhas ou {MAX_CHARS // 1000} mil letras por arquivo. "
             "Envie o resto em outro arquivo, por favor."
         )
-    if document.blank:
-        which = places.pages(document.blank)
-        one = len(document.blank) == 1
+    if document.skipped:
+        one = len(document.skipped) == 1
         blocks.append(
-            f"⚠️ {which[0].upper()}{which[1:]} {of} não {'tem' if one else 'têm'} texto "
-            f"que eu consiga ler ({'parece ser uma foto, ou está' if one else 'parecem ser fotos, ou estão'} em branco). "
-            "Se tiver algo para registrar, envie uma foto, por favor."
+            f"⚠️ Não li {places.pages(document.skipped)} {of}: {'é' if one else 'são'} só imagem, e "
+            f"leio até {MAX_SCANNED} páginas assim por arquivo. Envie o resto em outro arquivo, por favor."
+        )
+    if document.unread:
+        one = len(document.unread) == 1
+        blocks.append(
+            f"⚠️ Não consegui ler {places.pages(document.unread)} {of}. Se tiver algo para registrar, "
+            f"envie uma foto {'dela' if one else 'delas'}, por favor."
         )
     return "\n\n".join(blocks)

@@ -44,6 +44,7 @@ from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
@@ -75,7 +76,14 @@ from .models import (
     User,
 )
 from .pending import listed, may_settle
-from .perception import NOT_HEARD, NOT_TRANSCRIBED, PerceptionError, hear, perceive
+from .perception import (
+    NOT_HEARD,
+    NOT_TRANSCRIBED,
+    PerceptionError,
+    ReadBefore,
+    hear,
+    perceive,
+)
 from .prompts import DOCUMENT_PROMPT, SYSTEM_PROMPT, build_context, said_by_people
 from .router import TALK, Router
 from .store import Queued, Store, TooLate
@@ -604,6 +612,7 @@ class Engine:
         """An event that comes to nothing: people are told why, and shown what it had recorded."""
         thread_id, user_id = job["thread_id"], job["user_id"]
         async with self._ending(job, "failed"):
+            await self.store.forget_pages(job["message_id"])
             place = None if job["routed_by"] == "button" else job["message_id"]
             await self._say(message, person=user_id, thread_id=thread_id, reply_to=place)
             if thread_id is not None:
@@ -803,7 +812,11 @@ class Engine:
                 zip(attachments, ev.attachments, strict=True), start=1
             ):
                 try:
-                    reading = await perceive(self.llm, self.files, attachment, names)
+                    before = ReadBefore(
+                        await self.store.pages_read(kept["id"]),
+                        partial(self.store.keep_page, kept["id"]),
+                    )
+                    reading = await perceive(self.llm, self.files, attachment, names, before)
                 except PerceptionError as exc:
                     if len(attachments) == 1:
                         raise

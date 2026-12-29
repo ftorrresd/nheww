@@ -45,6 +45,17 @@ SMALL = (520, 780)  # what the conversa shows: twice as wide as on the screen, a
 PIECE_POINTS = 1300 * 1300
 OVERLAP = 100  # points of height two pieces share, so that no line is cut in both
 
+# A page of a PDF is drawn with the points of a kept picture. One that is long and narrow gets more:
+# at this width the print of a till receipt is still readable, whatever its length.
+NARROWEST = 700
+LARGEST_DRAWING = 20_000_000
+LARGEST_PAGE = 14_400  # a side, in points of 1/72 inch: the most that PDF programs make (5 m)
+# What counts as print on a drawn page: points this much darker or lighter than what is around them,
+# so many of them close together. Dust is in more than one place; a single digit in small print has 30.
+CONTRAST = 20
+PRINT = 24
+NEAR = 15  # to each side
+
 
 class NotOpened(Exception):
     """`why`: "broken", "large" (too many points), "pages" (a picture of several), "password", "stopped" (time
@@ -95,10 +106,11 @@ async def run_apart(module: str, *args: str, given: bytes | Path, seconds: float
     return said
 
 
-async def apart(work: str, data: bytes | Path) -> dict[str, Any]:
-    """Do one of WORKS on a file, given as its bytes or as where it is. Raises NotOpened."""
+async def apart(work: str, data: bytes | Path, *which: int) -> dict[str, Any]:
+    """Do one of WORKS on a file, given as its bytes or as where it is; `which` part of it, for the
+    works that ask. Raises NotOpened."""
     try:
-        said = await run_apart(__name__, work, given=data, seconds=SECONDS)
+        said = await run_apart(__name__, work, *map(str, which), given=data, seconds=SECONDS)
     except Stopped as exc:
         log.warning("%s of a file did not end well: %s", work, exc)
         raise NotOpened("stopped") from None
@@ -189,14 +201,20 @@ def picture(data: bytes) -> dict[str, Any]:
 def pieces(data: bytes) -> dict[str, Any]:
     """The picture from the top to the bottom, in pieces the model sees without losing detail."""
     image = _open_picture(data)
+    if image.width * image.height <= PIECE_POINTS:
+        return {"pieces": [base64.b64encode(data).decode()]}
+    return {"pieces": _cut(image)}
+
+
+def _cut(image: Any) -> list[str]:
     width, height = image.size
     if width * height <= PIECE_POINTS:
-        return {"pieces": [base64.b64encode(data).decode()]}
+        return [base64.b64encode(_jpeg(image, 90)).decode()]
     tall = PIECE_POINTS // width
     count = math.ceil((height - OVERLAP) / (tall - OVERLAP))
     tops = [round(n * (height - tall) / max(1, count - 1)) for n in range(count)]
     cut = [image.crop((0, top, width, min(height, top + tall))) for top in tops]
-    return {"pieces": [base64.b64encode(_jpeg(piece, 90)).decode() for piece in cut]}
+    return [base64.b64encode(_jpeg(piece, 90)).decode() for piece in cut]
 
 
 # --- documents: a reader for each format ------------------------------------------------------------
@@ -219,13 +237,14 @@ def pdf(data: bytes) -> dict[str, Any]:
 
 
 def pdf_pages(data: bytes) -> dict[str, Any]:
-    """Read the pages in order, whole, until one would pass a limit: from that page on none is
-    read, so that what was read is always the beginning of the document without a gap.
-    -> the fields of perception.PdfPages."""
+    """Read the text of the pages in order, whole, until one would pass a limit: from that page on
+    none is read, so that what was read is always the beginning of the document without a gap.
+    -> how many there are in all (`total`), the `texts`, the pages that have none (`scanned`: made
+    of pictures, or empty) and the ones past the limit (`beyond`)."""
     reader = _open_pdf(data)
     total = len(reader.pages)
     texts: dict[int, str] = {}
-    blank: list[int] = []
+    scanned: list[int] = []
     beyond: list[int] = []
     lines = chars = 0
     for number in range(1, total + 1):
@@ -239,7 +258,7 @@ def pdf_pages(data: bytes) -> dict[str, Any]:
         kept = [line.rstrip() for line in text.splitlines()]
         filled = [line for line in kept if line]
         if not filled:
-            blank.append(number)
+            scanned.append(number)
             continue
         lines += len(filled)
         chars += sum(len(line) for line in filled)
@@ -247,7 +266,47 @@ def pdf_pages(data: bytes) -> dict[str, Any]:
             beyond = list(range(number, total + 1))
             break
         texts[number] = "\n".join(kept)
-    return {"total": total, "texts": texts, "blank": blank, "beyond": beyond}
+    return {"total": total, "texts": texts, "scanned": scanned, "beyond": beyond}
+
+
+def pdf_page(data: bytes, number: int) -> dict[str, Any]:
+    """One page (from 1) drawn, in pieces as those of a picture. None when nothing is on it."""
+    import pypdfium2
+
+    page = pypdfium2.PdfDocument(data)[number - 1]
+    width, height = page.get_size()
+    if not (0 < width <= LARGEST_PAGE and 0 < height <= LARGEST_PAGE):
+        raise NotOpened("large")
+    points = width * height
+    scale = max(math.sqrt(KEPT_POINTS / points), NARROWEST / width)
+    scale = min(scale, math.sqrt(LARGEST_DRAWING / points), LONGEST_SIDE / width)
+    image = page.render(scale=scale).to_pil().convert("RGB")
+    if _nothing_on(image):
+        _check_pictures(page)
+        return {"pieces": None}
+    return {"pieces": _cut(image)}
+
+
+def _nothing_on(image: Any) -> bool:
+    """Is it empty paper? Its shade, a shadow over it and some dust do not count."""
+    from PIL import ImageChops, ImageFilter
+
+    grey = image.convert("L").reduce(2)
+    x, y = grey.width // 50, grey.height // 50  # the edge of the paper, seen by the scanner
+    grey = grey.crop((x, y, grey.width - x, grey.height - y))
+    around = grey.filter(ImageFilter.BoxBlur(12))
+    marks = ImageChops.difference(grey, around).point(lambda by: 255 if by >= CONTRAST else 0)
+    densest = marks.filter(ImageFilter.BoxBlur(NEAR)).getextrema()[1] / 255
+    return densest * (2 * NEAR + 1) ** 2 < PRINT
+
+
+def _check_pictures(page: Any) -> None:
+    """A picture that cannot be opened is left out of the drawing without a word: such a page is
+    not empty, it is one that was not read."""
+    from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE
+
+    for picture in page.get_objects(filter=[FPDF_PAGEOBJ_IMAGE]):
+        picture.get_bitmap()  # raises
 
 
 def text(data: bytes) -> dict[str, Any]:
@@ -275,7 +334,7 @@ def text_lines(data: bytes) -> dict[str, Any]:
                 whole.append("")
             continue
         whole.append(line)
-        for piece in _cut(line):
+        for piece in _divided(line):
             chars += len(piece)
             if len(lines) == MAX_LINES or chars > MAX_CHARS:
                 return {"text": "\n".join(whole[:-1]), "lines": lines, "stopped": {"row": row}}
@@ -283,7 +342,7 @@ def text_lines(data: bytes) -> dict[str, Any]:
     return {"text": "\n".join(whole), "lines": lines, "stopped": None}
 
 
-def _cut(line: str) -> list[str]:
+def _divided(line: str) -> list[str]:
     """In pieces of at most LONGEST_LINE, between two tags or two words if there are any."""
     pieces = []
     while len(line) > LONGEST_LINE:
@@ -318,18 +377,19 @@ def document(data: bytes) -> dict[str, Any]:
     return {"format": format}
 
 
-WORKS: dict[str, Callable[[bytes], dict[str, Any]]] = {
+WORKS: dict[str, Callable[..., dict[str, Any]]] = {
     "picture": picture,
     "pieces": pieces,
     "document": document,
     **{f"read {format}": read for format, (_, read) in READERS.items()},
+    "pdf_page": pdf_page,
 }
 
 
 def main() -> None:
     confine(MEMORY, SECONDS)
     try:
-        answer = WORKS[sys.argv[1]](sys.stdin.buffer.read())
+        answer = WORKS[sys.argv[1]](sys.stdin.buffer.read(), *map(int, sys.argv[2:]))
     except NotOpened as exc:
         answer = {"why": exc.why, "format": exc.format}
     except MemoryError:
