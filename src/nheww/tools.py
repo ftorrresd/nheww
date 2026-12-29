@@ -2304,7 +2304,7 @@ class Toolbox:
             begins = max(a.from_month or (month if waits else following), fixo.first)
             if fixo.last is not None and begins > fixo.last:
                 raise StoreError(f"F{fixo.id} ends in {fixo.last}, before that month.")
-            kind, terms = fixo.kind, replace(fixo.in_month(begins), **said)
+            kind, terms = fixo.kind, replace(previstos.about(self.store.db, fixo, begins), **said)
             if a.what == "change" and not said and a.category is None:
                 raise StoreError("Nothing to change was given.")
         if begins < month:

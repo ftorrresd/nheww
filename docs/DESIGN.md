@@ -1414,7 +1414,8 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
   month's. One that was late counts in the month in which somebody confirmed it, and it is the previsto of its own month
   that stops waiting. Whoever paid on another day says so, or edits the lançamento. Its line
   becomes the lançamento's. The request carries the amount the person saw; with another one nothing is done (409).
-  Of one that varies the real amount is asked for; what is shown is what the last one came to.
+  Of one that varies the real amount is asked for; what is shown is what the last one came to, since somebody
+  last said an amount (`fixo_terms.said_in`). The form shows that one too, and sending it back unchanged with another day, name or categoria says no new amount.
 - **What people tell** is compared before it is recorded (`confirming.match`). The same counterparty, expected once around that day
   (10 days), with that amount, or up to double or half of an estimate: it is the previsto, and nheww says so. Another amount, a
   day further away, two that fit, or only the same name in the description: nothing is recorded, and nheww asks. The model

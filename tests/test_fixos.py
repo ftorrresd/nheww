@@ -164,6 +164,30 @@ async def test_one_that_varies_is_estimated_by_the_last_one_and_asks_for_the_rea
     assert (await items(ana))[-1]["previsto"]["amount"] == "300,00"
 
 
+async def test_one_that_varies_is_still_estimated_by_the_last_one_after_it_is_changed(casa, ana):
+    power = await make(ana, POWER)
+    await go_to(casa, "2026-12-10")
+    await confirm(ana, power, seen="210,00", amount="198,75")
+    # The form shows what it is about now, and sends that back with what was changed.
+    [shown] = await listed(ana)
+    assert shown["amount"] == "198,75"
+    changed = await change(ana, power, POWER, month="2027-01", amount="198,75", day=12, name="Conta de luz")
+    assert changed.json()["fixos"][0]["amount"] == "198,75"
+    assert await expected(ana, "2027-01") == [("Conta de luz", "waiting", "2027-01-12", "198,75")]
+    # It is not the amount somebody said: corrected, the last one is followed.
+    await casa.store.update_transaction(1, {"amount": "205.10"}, by=1)
+    assert await expected(ana, "2027-01") == [("Conta de luz", "waiting", "2027-01-12", "205,10")]
+    # Nor when nheww is asked for the change.
+    await told(casa, ana, "a luz agora vence dia 14", use(("offer_fixo", {"what": "change", "fixo": power, "day": 14})), say("-"))
+    offer = (await items(ana))[-1]
+    assert "205,10" in offer["text"]
+    await take(ana)
+    assert await expected(ana, "2027-01") == [("Conta de luz", "waiting", "2027-01-14", "205,10")]
+    # What somebody says it is about counts until one was paid.
+    await change(ana, power, POWER, month="2027-01", amount="300,00")
+    assert (await expected(ana, "2027-01"))[0][3] == "300,00"
+
+
 async def test_nothing_that_happened_has_one_that_nobody_confirmed(casa, ana):
     await make(ana)
     await make(ana, SALARY)
