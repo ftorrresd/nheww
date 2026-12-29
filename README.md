@@ -254,7 +254,8 @@ not make anyone else wait. Your own messages are worked one after the other, in 
 sent them.
 
 **Editing and excluding.** Tap an entry to see all of it: who recorded, edited or excluded it, when,
-and what changed. "Data" is the day it happened, which you can correct and which every figure goes by;
+and what changed. "Data" is the day it happened, which you can correct and which every figure goes by; "Hora" is there when it is
+known, and the form can change it or leave it empty;
 "Registrado em" is when nheww put it in the ledger, which nobody can change. "Editar" opens a form. If someone else changes the same entry while you type,
 the form shows what they changed, keeps what you wrote and lets you choose. Of a purchase in
 parcelas you choose between one parcela and all of it, and the form says which months that are over
@@ -280,9 +281,11 @@ People go on writing; messages are kept in a queue, in order, and whoever calls 
 nheww tries one of them; once credits are added that one goes through, nheww says it is back, and
 the rest of the queue is worked from where it stopped.
 
-**Timestamps.** Every entry keeps two: when it happened and when you reported it. nheww takes
-the day and the time from the receipt or from what you say ("ontem", "às 20h"); whatever it
-does not know is copied from the moment you sent the message.
+**When it happened.** Every entry has its day, and an hour only when it is known. nheww takes them from the
+receipt or from what you say ("ontem", "às 20h"). With nothing said, it happened when you wrote the
+message. Of another day without an hour ("ontem paguei 45 no almoço"), and of a line of a card statement, the hour
+stays empty: nheww never makes one up. Asked about hours, it counts the entries that have one and says
+how many have none. When each was recorded is kept apart.
 
 **The clock of a receipt.** Banks often print Brasília time. A receipt that says so ("horário de Brasília",
 "-03:00") is put on your clock (`NHEWW_TIMEZONE`), and so is one that seems to be from after the message it came

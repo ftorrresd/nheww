@@ -96,6 +96,21 @@ async def test_the_lines_of_a_statement_have_their_day_and_no_hour_unless_one_is
     assert entries[6] == ("2026-12-08", "08:15") and entries[3] == ("2026-12-05", None)
 
 
+async def test_a_line_whose_day_the_model_leaves_out_does_not_get_that_of_the_message(casa, ana):
+    async def reads(messages):
+        if len(messages) > 2 and '"ok": true' in messages[-1]["content"]:
+            return say("✅ Registrei.")
+        lines = [found[1] for found in map(PURCHASE.match, messages[1]["content"].splitlines()) if found]
+        of = {"kind": "expense", "category": "Mercado", "method": "credit_card"}
+        day = {"printed_date": "2026-11-03"} if len(messages) > 2 else {}
+        return use(*(("record_transaction", of | day | {"lines": one, "amount": one, "description": f"Loja {one}", "counterparty": f"Loja {one}"}) for one in lines))
+
+    casa.llm.respond = reads
+    await send(ana, pdf(statement(60)), text="@nheww fatura")
+    await casa.engine.idle()
+    assert {await happened(ana, number) for number in range(1, 61)} == {("2026-11-03", None)}
+
+
 # --- in parcelas -----------------------------------------------------------------------------------
 
 

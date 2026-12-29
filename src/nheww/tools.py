@@ -1224,6 +1224,11 @@ class Toolbox:
             receipt = await self.store.receipt_of_pending(pending["id"])
         if a.lines and receipt is None:
             raise StoreError("Pass in `receipt` the attachment those lines belong to.")
+        if a.lines and pending is None and not (a.printed_date or a.date or a.purchase_date):
+            raise StoreError(
+                "Nothing was saved: the day is missing. Pass in printed_date the one the document "
+                "prints for these lines or, if it prints none, pass the day of the message in date."
+            )
         chosen = a.category or draft.get("category")
         if chosen is None and a.kind in IN_CATEGORIES:
             raise StoreError(
