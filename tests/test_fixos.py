@@ -772,7 +772,7 @@ async def test_a_receipt_and_a_statement_are_matched_too(casa, ana):
         )
 
     casa.llm.respond = respond
-    await casa.engine.receive(Inbound(1, key="pdf", text="@nheww registra", attachments=(Attachment("pdf", "fatura", "application/pdf"),)))
+    await casa.engine.receive(Inbound(1, key="pdf", text="@nheww registra", attachments=(Attachment("document", "fatura", format="pdf"),)))
     await casa.engine.idle()
     assert await ledger(casa) == [("Imobiliária Sol", "2400.00", "2026-12-05")]
     assert [one[:2] for one in await expected(ana, "2026-12")] == [("Aluguel", "confirmed"), ("Luz", "waiting")]

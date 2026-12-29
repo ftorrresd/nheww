@@ -52,7 +52,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
-from . import metas
+from . import formats, metas
 from .cartoes import Cartoes, Fatura
 from .confirming import take_due
 from .cotas import Cota, Cotas
@@ -91,8 +91,6 @@ _DID = {
     "restaurado": "Restaurou",
 }
 DELETED = "Mensagem apagada"
-_REACTED_TO = {"image": "à sua foto", "pdf": "ao seu PDF", "voice": "ao seu áudio"}
-_FILES = {"image": "Enviou uma foto", "pdf": "Enviou um PDF", "voice": "Enviou um áudio"}
 
 
 @dataclass(frozen=True)
@@ -467,7 +465,8 @@ class Notifications:
         body = shortened(event["text"] or "", LONGEST)
         if not body:
             files = await self._store.attachments(event["place"])
-            body = _FILES[files[0]["kind"]] if len(files) == 1 else f"Enviou {len(files)} arquivos"
+            sent = [formats.one(file["kind"], file["format"]) for file in files]
+            body = f"Enviou {sent[0] if len(sent) == 1 else f'{len(sent)} arquivos'}"
         return Notice(event["person"], body, at, event["place"], _tag_of(event["place"]))
 
     async def _of_reaction(self, row: Mapping[str, Any]) -> Notice:
@@ -476,7 +475,7 @@ class Notifications:
         else:
             files = await self._store.attachments(row["place"])
             to = (
-                _REACTED_TO[files[0]["kind"]]
+                formats.to_yours(files[0]["kind"], files[0]["format"])
                 if len(files) == 1
                 else f"aos seus {len(files)} arquivos"
             )

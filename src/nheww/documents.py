@@ -1,4 +1,4 @@
-"""PDFs too long for one run: how they are divided, and what is said about them.
+"""Documents too long for one run: how they are divided, and what is said about them.
 
 A document is worked through before the message it came with is answered. Its lines are
 numbered and each one is accounted for in the database: recorded as an entry, or set aside for
@@ -20,16 +20,19 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import places
+from .formats import FORMATS, Format
+from .places import Place, count, ranges
 from .text import KINDS, fmt_day, fmt_money, parcelas_shown, quoted
 
-# The most that is read of one file. A page that would pass a limit is left out whole, with the
-# ones after it, and the person is told which pages those are.
+# The most that is read of one file. What would pass a limit, a page of a PDF or a line of any other, is left
+# out whole, with what comes after it, and the person is told from where on.
 MAX_PAGES = 60
 MAX_LINES = 1500
 MAX_CHARS = 150_000
 
 # One run's share. A line may take a tool call of its own, and all of them have to fit in what
-# the model can write in one answer (llm.py, max_tokens). A PDF within it is not divided.
+# the model can write in one answer (llm.py, max_tokens). A document within it is not divided.
 PART_LINES = 50
 PART_CHARS = 6000
 
@@ -45,8 +48,8 @@ QUOTED_LINES = 20  # lines quoted to the person under each kind of problem
 
 @dataclass
 class Line:
-    number: int
-    page: int
+    number: int  # from 1, through all that has something in it
+    place: Place
     text: str
     outcome: str | None = None  # see migrations/0002; None = still to be handled
     entry: int | None = None
@@ -54,14 +57,36 @@ class Line:
 
 
 @dataclass
+class Content:
+    """What was read of a document, whatever its format. The words of its format are in formats.py."""
+
+    lines: list[tuple[Place, str]]  # the ones that have something in them
+    pages: int | None = None  # how many it has; None: it has none
+    beyond: list[int] = field(default_factory=list)  # pages not read, past the limits
+    blank: list[int] = field(default_factory=list)  # pages without text: scanned, or empty
+    stopped: Place | None = None  # from here on nothing was read, past the limits
+
+    def kept(self) -> dict[str, Any]:
+        """As Store.keep_readings takes it: the lines only of one too long for one run."""
+        return vars(self) | {"lines": [] if fits_one_run(self.lines) else self.lines}
+
+
+@dataclass
 class Document:
-    """A PDF as the database keeps it. Only one too long for one run has `lines`."""
+    """A document as the database keeps it. Only one too long for one run has `lines`. The rest is as in
+    Content."""
 
     id: int  # the attachment's number
-    pages: int
+    pages: int | None
+    format: str  # one of formats.FORMATS
     beyond: list[int] = field(default_factory=list)
     blank: list[int] = field(default_factory=list)
+    stopped: Place | None = None
     lines: list[Line] = field(default_factory=list)
+
+    @property
+    def words(self) -> Format:
+        return FORMATS[self.format]
 
     @property
     def open(self) -> list[Line]:
@@ -75,12 +100,7 @@ class Document:
         return sorted({line.entry for line in self.having(outcome) if line.entry is not None})
 
 
-def lines_of(pages: Mapping[int, str]) -> list[tuple[int, str]]:
-    """The lines that have something in them, each with its page."""
-    return [(page, line) for page, text in pages.items() for line in text.splitlines() if line]
-
-
-def fits_one_run(lines: Sequence[tuple[int, str]]) -> bool:
+def fits_one_run(lines: Sequence[tuple[Place, str]]) -> bool:
     return len(lines) <= PART_LINES and sum(len(text) for _, text in lines) <= PART_CHARS
 
 
@@ -115,7 +135,7 @@ def next_part(document: Document) -> list[Line]:
 
 INSTRUCTIONS = """
 # Now: a long document, part by part
-The person sent a PDF too long to be read at once, and you work through it one part at a time. In \
+The person sent a document too long to be read at once, and you work through it one part at a time. In \
 this run there is nobody to talk to: nothing you write is shown, and the person is answered after \
 the last part.
 
@@ -158,8 +178,7 @@ def part_context(document: Document, part: Sequence[Line]) -> str:
         if line.number not in own and line.outcome is not None
     }
     out = [
-        f"# The document: attachment #{document.id}, a PDF of {document.pages} pages and "
-        f"{len(document.lines)} lines"
+        f"# The document: attachment #{document.id} ({document.words.model}), {_measured(document)}"
     ]
     if reference:
         out += ["", "# Lines for reference (already accounted for: do not handle them again)"]
@@ -178,13 +197,18 @@ def part_context(document: Document, part: Sequence[Line]) -> str:
     return "\n".join(out + _numbered(part))
 
 
+def _measured(document: Document) -> str:
+    pages = f"{document.pages} pages, " if document.pages else ""
+    return f"{pages}{len(document.lines)} lines"
+
+
 def _numbered(lines: Iterable[Line]) -> list[str]:
     out: list[str] = []
-    page = None
+    heading = None
     for line in lines:
-        if line.page != page:
-            page = line.page
-            out.append(f"[page {page}]")
+        if line.place.heading != heading:
+            heading = line.place.heading
+            out.append(f"[{heading}]")
         # A line of its own, and one only, with its number where other texts have just a bar.
         out.append(f"{line.number}| {' '.join(line.text.splitlines())}")
     return out
@@ -192,12 +216,12 @@ def _numbered(lines: Iterable[Line]) -> list[str]:
 
 def summary(document: Document) -> list[str]:
     """What the model knows of a document in the runs that converse with the person: for a
-    long one, what became of its lines instead of the lines; for any, the pages not read."""
+    long one, what became of its lines instead of the lines; for any, what was not read."""
     out = []
     if document.lines:
         made, had = document.entries(), document.entries("existing")
         out.append(
-            f"{document.pages} pages, {len(document.lines)} lines: too long to show here. It has "
+            f"{_measured(document)}: too long to show here. It has "
             "been worked through line by line for this message; record nothing more from it on your "
             "own."
         )
@@ -220,7 +244,7 @@ def summary(document: Document) -> list[str]:
                 f"number in `lines` and receipt {document.id}):"
             )
             out += [
-                f"line {line.number} (page {line.page}): {quoted(line.text)}: {quoted(line.note or '')}"
+                f"line {line.number} ({line.place.for_model}): {quoted(line.text)}: {quoted(line.note or '')}"
                 for line in pending[:QUOTED_LINES]
             ]
             if len(pending) > QUOTED_LINES:
@@ -231,6 +255,10 @@ def summary(document: Document) -> list[str]:
             out.append(f"Lines that could not be handled: {len(failed)}.")
     if document.beyond:
         out.append(f"Pages not read, past the limit of one file: {ranges(document.beyond)}.")
+    if document.stopped:
+        out.append(
+            f"Not read, past the limit of one file: from {document.stopped.for_model} to the end."
+        )
     if document.blank:
         out.append(f"Pages with no readable text (scanned or empty): {ranges(document.blank)}.")
     return out
@@ -241,39 +269,13 @@ def _some(numbers: Sequence[int], limit: int = 20) -> str:
     return ", ".join(f"#{number}" for number in numbers[:limit]) + more
 
 
-def ranges(numbers: Iterable[int], last: str = ", ") -> str:
-    """[3, 5, 6, 7] -> "3, 5-7" for the model; with last=" e " as people read it: "3 e 5 a 7"."""
-    runs: list[list[int]] = []
-    for number in sorted(set(numbers)):
-        if runs and number == runs[-1][-1] + 1:
-            runs[-1].append(number)
-        else:
-            runs.append([number])
-    dash = "-" if last == ", " else " a "
-    parts = []
-    for run in runs:
-        if len(run) == 2 and dash != "-":
-            parts += [str(run[0]), str(run[1])]
-        else:
-            parts.append(str(run[0]) if len(run) == 1 else f"{run[0]}{dash}{run[-1]}")
-    return last.join([", ".join(parts[:-1]), parts[-1]]) if len(parts) > 1 else "".join(parts)
-
-
 # --- what people read (pt-BR, light HTML) -------------------------------------------------------
 
 
-def _pages(numbers: Iterable[int]) -> str:
-    listed = ranges(numbers, " e ")
-    return f"a página {listed}" if listed.isdigit() else f"as páginas {listed}"
-
-
-def _count(number: int, one: str, many: str) -> str:
-    return f"{number} {one if number == 1 else many}"
-
-
 def reading_in_parts(document: Document) -> str:
+    pages = f"{count(document.pages, 'página', 'páginas')} e " if document.pages else ""
     return (
-        f"Recebi um PDF longo, com {_count(document.pages, 'página', 'páginas')} e "
+        f"Recebi {document.words.one} {document.words.long}, com {pages}"
         f"{len(document.lines)} linhas. Vou ler em partes e respondo quando terminar."
     )
 
@@ -298,55 +300,62 @@ def _quoted(lines: Sequence[Line]) -> str:
     out = []
     for line in lines[:QUOTED_LINES]:
         note = f" ({html.escape(line.note, quote=False)})" if line.note else ""
-        out.append(f"• página {line.page}: {html.escape(line.text[:200], quote=False)}{note}")
+        out.append(f"• {line.place}: {html.escape(line.text[:200], quote=False)}{note}")
     if rest := lines[QUOTED_LINES:]:
-        out.append(
-            f"• e mais {_count(len(rest), 'linha', 'linhas')}, n{_pages(line.page for line in rest)}"
-        )
+        out.append(f"• e mais {places.lines_at([line.place for line in rest])}")
     return "\n".join(out)
 
 
-def report(document: Document, entries: Sequence[Mapping[str, Any]], name: str = "PDF") -> str:
+def report(
+    document: Document, entries: Sequence[Mapping[str, Any]], number: int | None = None
+) -> str:
     """What became of a document, whatever the model writes about it: the entries made from it
-    (when they have no line each in the conversa), and everything in it that was not read or recorded."""
+    (when they have no line each in the conversa), and everything in it that was not read or recorded. `number`: which one it is, of several in one message."""
+    of = document.words.of + (f" {number}" if number else "")
     blocks = []
     if entries:
         blocks.append(
-            f"Lançamentos registrados do {name}: {len(entries)}\n"
+            f"Lançamentos registrados {of}: {len(entries)}\n"
             + "\n".join(entry_line(entry) for entry in entries)
         )
     if existing := document.having("existing"):
         numbers = document.entries("existing")
         listed = ", ".join(f"#{number}" for number in numbers)
         blocks.append(
-            f"{_count(len(existing), 'linha', 'linhas')} do {name} já "
+            f"{count(len(existing), 'linha', 'linhas')} {of} já "
             f"{'estava registrada' if len(existing) == 1 else 'estavam registradas'}: {listed}."
         )
     if nothing := document.having("nothing"):
         blocks.append(
-            f"{_count(len(nothing), 'linha', 'linhas')} do {name} sem lançamento "
+            f"{count(len(nothing), 'linha', 'linhas')} {of} sem lançamento "
             "(cabeçalhos, totais e saldos)."
         )
     if pending := document.having("pending"):
         blocks.append(
-            f"⚠️ Não registrei {_count(len(pending), 'linha', 'linhas')} do {name}, porque falta "
+            f"⚠️ Não registrei {count(len(pending), 'linha', 'linhas')} {of}, porque falta "
             f"informação:\n{_quoted(pending)}"
         )
     if failed := document.having("failed") + document.open:
         blocks.append(
-            f"⚠️ Não consegui entender {_count(len(failed), 'linha', 'linhas')} do {name}. "
+            f"⚠️ Não consegui entender {count(len(failed), 'linha', 'linhas')} {of}. "
             f"Confira, por favor:\n{_quoted(failed)}"
         )
     if document.beyond:
         blocks.append(
-            f"⚠️ Não li {_pages(document.beyond)} do {name}: leio até {MAX_PAGES} páginas ou "
+            f"⚠️ Não li {places.pages(document.beyond)} {of}: leio até {MAX_PAGES} páginas ou "
             f"{MAX_LINES} linhas por arquivo. Envie o resto em outro arquivo, por favor."
         )
+    if document.stopped:
+        blocks.append(
+            f"⚠️ Não li {document.words.the}{of.removeprefix(document.words.of)} da {document.stopped} em diante: "
+            f"leio até {MAX_LINES} linhas ou {MAX_CHARS // 1000} mil letras por arquivo. "
+            "Envie o resto em outro arquivo, por favor."
+        )
     if document.blank:
-        which = _pages(document.blank)
+        which = places.pages(document.blank)
         one = len(document.blank) == 1
         blocks.append(
-            f"⚠️ {which[0].upper()}{which[1:]} do {name} não {'tem' if one else 'têm'} texto "
+            f"⚠️ {which[0].upper()}{which[1:]} {of} não {'tem' if one else 'têm'} texto "
             f"que eu consiga ler ({'parece ser uma foto, ou está' if one else 'parecem ser fotos, ou estão'} em branco). "
             "Se tiver algo para registrar, envie uma foto, por favor."
         )

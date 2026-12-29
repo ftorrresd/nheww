@@ -47,7 +47,7 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from . import deletion, metas, previstos
+from . import deletion, formats, metas, previstos
 from .agent import run_agent
 from .config import Settings
 from .confirming import said_of
@@ -57,8 +57,6 @@ from .documents import (
     INSTRUCTIONS,
     Document,
     Line,
-    fits_one_run,
-    lines_of,
     next_part,
     part_context,
     reading_in_parts,
@@ -77,7 +75,7 @@ from .models import (
     User,
 )
 from .pending import listed, may_settle
-from .perception import NOT_HEARD, NOT_TRANSCRIBED, PerceptionError, Reading, hear, perceive
+from .perception import NOT_HEARD, NOT_TRANSCRIBED, PerceptionError, hear, perceive
 from .prompts import DOCUMENT_PROMPT, SYSTEM_PROMPT, build_context, said_by_people
 from .router import TALK, Router
 from .store import Queued, Store, TooLate
@@ -119,7 +117,7 @@ MSG_NO_MODEL = (
     "⚠️ Não consigo ler nem responder: falta a chave do DeepSeek no servidor. "
     "Vocês podem continuar conversando."
 )
-MSG_DOCUMENT_READ = "✅ Terminei de ler o PDF."
+MSG_DOCUMENT_READ = "✅ Terminei de ler {the}."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
 MSG_MOVED = "✅ Anotei na meta."
 MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
@@ -193,10 +191,6 @@ def _only_a_remark(text: str, entries: Iterable[Mapping[str, Any]]) -> str:
     return "\n\n".join(filter(None, paragraphs))
 
 
-# An answer without words, as people are told of it: "Ana respondeu: com uma foto".
-_AS_ANSWER = {"image": "com uma foto", "pdf": "com um documento"}
-
-
 def answered_before(person: str, pending: Mapping[str, Any]) -> str:
     """For whoever answered a question that was settled by the time nheww got to the answer."""
     first = pending["settled_by"]
@@ -223,19 +217,6 @@ PROBE = 'Answer with the JSON object {"ok": true} and nothing else.'
 
 class _CutShort(OutOfCredits):
     """Credits ended after the run had saved something: the event is finished, not run again."""
-
-
-def _pdf(reading: Reading) -> dict[str, Any] | None:
-    """What the store keeps of a PDF besides its text."""
-    if (pdf := reading.pdf) is None:
-        return None
-    lines = lines_of(pdf.texts)
-    return {
-        "pages": pdf.total,
-        "beyond": pdf.beyond,
-        "blank": pdf.blank,
-        "lines": [] if fits_one_run(lines) else lines,
-    }
 
 
 def _with_changes(message: str, changes: Sequence[Change]) -> str:
@@ -828,7 +809,8 @@ class Engine:
                         raise
                     which = f"(Arquivo {number} de {len(attachments)}; não registrei nenhum deles.)"
                     raise PerceptionError(f"{exc} {which}") from exc
-                readings.append((kept["id"], reading.text, _pdf(reading)))
+                document = reading.document and reading.document.kept()
+                readings.append((kept["id"], reading.text, document))
             await self.store.keep_readings(readings)
             attachments = await self.store.attachments(message_id)
 
@@ -852,9 +834,10 @@ class Engine:
         if job["route"] == "continuation":
             # A new message in a thread answers (or supersedes) the question open in it.
             # What was read of a receipt is the model's, and is never shown as somebody's answer.
+            # An answer without words is told as "Ana respondeu: com uma foto".
             answer = ev.text.strip() or " ".join(
                 dict.fromkeys(
-                    _AS_ANSWER.get(kept["kind"]) or kept["extracted"][:500] for kept in attachments
+                    f"com {formats.one(kept['kind'], kept['format'])}" for kept in attachments
                 )
             )
             target = await self.store.answer_in_words(message_id, answer)
@@ -863,7 +846,7 @@ class Engine:
     async def _read_in_parts(
         self, job: dict, ev: Inbound, user: User, hints: Sequence[str]
     ) -> None:
-        """Work through the long PDFs of a message, before it is answered: one run per part,
+        """Work through the long documents of a message, before it is answered: one run per part,
         until every line is accounted for (see documents.py). What was done is in the database
         line by line, so after a stop or a credit hold this goes on from where it was, and
         nothing is recorded twice. Raises OutOfCredits: the event waits, whatever was saved."""
@@ -966,10 +949,10 @@ class Engine:
             error="step limit reached" if result.exhausted else None,
         )
 
-    async def _outcome(self, message_id: int | None) -> tuple[str, list[dict[str, Any]], bool]:
-        """What the PDFs of a message came to, from the database, so that it is said whole
+    async def _outcome(self, message_id: int | None) -> tuple[str, list[dict[str, Any]], str]:
+        """What the documents of a message came to, from the database, so that it is said whole
         even when the work was done before a restart: what is said of them, the entries shown
-        one by one instead (when they are few), and whether any was worked through in parts."""
+        one by one instead (when they are few), and which were worked through in parts: "o PDF", or ""."""
         blocks: list[str] = []
         shown: list[dict[str, Any]] = []
         documents = (
@@ -981,11 +964,11 @@ class Engine:
             few = len(entries) <= FEW
             if few:
                 shown += [entry | {"done": "registrado"} for entry in entries]
-            name = "PDF" if len(documents) == 1 else f"PDF {number}"
-            blocks.append(report(document, [] if few else entries, name))
+            which = number if len(documents) > 1 else None
+            blocks.append(report(document, [] if few else entries, which))
         said = "\n\n".join(block for block in blocks if block)
-        in_parts = any(len(document.open) < len(document.lines) for document in documents)
-        return said, shown, in_parts
+        in_parts = [one.words.the for one in documents if len(one.open) < len(one.lines)]
+        return said, shown, "os documentos" if len(in_parts) > 1 else "".join(in_parts)
 
     async def _button(self, job: dict, ev: Inbound, user: User) -> None:
         await self._working(user.id, True)
@@ -1020,7 +1003,7 @@ class Engine:
         message_id = reply_to = None if tapped else job["message_id"]
         now = self.store.db.clock().astimezone(self.settings.tz)
         users = await self.store.people()
-        about_pdfs, pdf_entries, in_parts = await self._outcome(message_id)
+        about_documents, document_entries, in_parts = await self._outcome(message_id)
         # A long document that was worked through is answered for, whatever its runs added up to.
         if not in_parts and not before and await self._over_the_limit():
             await self._working(user.id, False)
@@ -1148,7 +1131,9 @@ class Engine:
             # Something was saved before the credits ended. Running the event again would
             # save it twice, so it ends here and the person is told what was done.
             await record(0, 0, 0, "out of credits")
-            await self._after_failure(job, run, MSG_CUT_SHORT, reply_to, about_pdfs, pdf_entries)
+            await self._after_failure(
+                job, run, MSG_CUT_SHORT, reply_to, about_documents, document_entries
+            )
             raise _CutShort from None
         except Exception as exc:
             log.exception("agent run failed")
@@ -1162,7 +1147,9 @@ class Engine:
                     await self.store.leave(job["id"], "run", self._deadline())
                     return
                 self._told_unread = True
-            await self._after_failure(job, run, message, reply_to, about_pdfs, pdf_entries)
+            await self._after_failure(
+                job, run, message, reply_to, about_documents, document_entries
+            )
             return
 
         if attempt:
@@ -1188,7 +1175,7 @@ class Engine:
             return
         # What was recorded before an interruption is shown now, also when the model said no more
         # of it.
-        entries = [entry for entry in pdf_entries if entry["id"] not in run.entries]
+        entries = [entry for entry in document_entries if entry["id"] not in run.entries]
         entries += [entry | {"done": "registrado"} for entry in run.before]
         entries += run.entries.values()
         text = to_html(result.text)
@@ -1197,7 +1184,7 @@ class Engine:
         if result.exhausted:
             text = _with_changes(MSG_EMPTY, run.changes)
         elif not text and in_parts and not result.asked:
-            text = MSG_DOCUMENT_READ
+            text = MSG_DOCUMENT_READ.format(the=in_parts)
         elif not text and entries and not result.asked:
             # The line of a new entry says it all, unless they called and wait for a word. Whoever
             # tapped an answer sees what came of it on the line they tapped.
@@ -1219,7 +1206,7 @@ class Engine:
                 text,
                 reply_to,
                 entries=entries,
-                about_pdfs=about_pdfs,
+                about_documents=about_documents,
                 # The fixed message has already listed them.
                 others=expected
                 if result.exhausted
@@ -1246,15 +1233,15 @@ class Engine:
         run: RunState,
         message: str,
         reply_to: int | None,
-        about_pdfs: str = "",
-        pdf_entries: Sequence[Mapping[str, Any]] = (),
+        about_documents: str = "",
+        document_entries: Sequence[Mapping[str, Any]] = (),
     ) -> None:
-        # What was read of a PDF stays recorded, so it is shown even though the reply failed.
+        # What was read of a document stays recorded, so it is shown even though the reply failed.
         async with self._ending(job):
-            await self._show(run, pdf_entries)
-            if about_pdfs:
+            await self._show(run, document_entries)
+            if about_documents:
                 await self._say(
-                    about_pdfs,
+                    about_documents,
                     person=run.user.id,
                     thread_id=run.thread_id,
                     reply_to=reply_to,
@@ -1309,10 +1296,10 @@ class Engine:
         reply_to: int | None,
         *,
         entries: Sequence[Mapping[str, Any]] = (),
-        about_pdfs: str = "",
+        about_documents: str = "",
         others: Sequence[Change] = (),
     ) -> None:
-        """Say the answer, then show the `entries` the run saved, what became of the PDFs of
+        """Say the answer, then show the `entries` the run saved, what became of the documents of
         the message, its `others` changes and the files, then what a person may exclude or merge, each with
         its button, and last ask the question.
 
@@ -1332,14 +1319,14 @@ class Engine:
         if fixos and not text:
             text = MSG_FIXO
         moved = run.moved_before or any(change.shown for change in run.changes)
-        if not (text or entries or others or about_pdfs or files or questions or run.discarded or moved):  # fmt: skip
+        if not (text or entries or others or about_documents or files or questions or run.discarded or moved):  # fmt: skip
             text = MSG_EMPTY
         if text:
             await self.conversa.say(text, **to, reply_to=reply_to)
         await self._show(run, entries)
-        if about_pdfs:
+        if about_documents:
             await self.conversa.say(
-                about_pdfs, **to, reply_to=None if text else reply_to, notice=True
+                about_documents, **to, reply_to=None if text else reply_to, notice=True
             )
         if others:
             lines = "\n".join(f"✅ {html.escape(change.line, quote=False)}" for change in others)
@@ -1360,7 +1347,7 @@ class Engine:
         for offer in fixos:
             await self.conversa.offer_fixo(offer, **to)
         shown = {entry["id"] for entry in entries} | {o.transaction_id for o in offers}
-        said = bool(text or about_pdfs or files or offers or merges or fixos)
+        said = bool(text or about_documents or files or offers or merges or fixos)
         for item in questions:
             await self.conversa.ask(
                 to_html(item.text),

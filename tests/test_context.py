@@ -18,6 +18,7 @@ from nheww.cartoes import Terms as CardTerms
 from nheww.documents import Document, Line, part_context
 from nheww.metas import Meta, Saving
 from nheww.models import Inbound, User
+from nheww.places import Place
 from nheww.previstos import Fixo, Previsto, Terms, Told
 from nheww.prompts import build_context
 from nheww.router import Router
@@ -35,13 +36,14 @@ def context(text: str) -> str:
         "card": text, "installments": 2, "notes": text, "receipt": 3, "status": "confirmed",
     }
     lines = [
-        Line(1, 1, text, "nothing"), Line(2, 1, text, "pending", note=text), Line(3, 2, text), Line(4, 2, text),
+        Line(1, Place(page=1), text, "nothing"), Line(2, Place(page=1), text, "pending", note=text), Line(3, Place(page=2), text), Line(4, Place(page=2), text),
     ]
-    long = Document(5, 2, lines=lines)
+    long = Document(5, 2, "pdf", lines=lines)
     files = [
         {"id": 1, "kind": "image", "extracted": text},
-        {"id": 3, "kind": "pdf", "extracted": text, "document": Document(3, 2, blank=[2])},
-        {"id": 5, "kind": "pdf", "extracted": text, "document": long},
+        {"id": 3, "kind": "document", "format": "pdf", "extracted": text, "document": Document(3, 2, "pdf", blank=[2])},
+        {"id": 4, "kind": "document", "format": "text", "extracted": text, "document": Document(4, None, "text", stopped=Place(row=9))},
+        {"id": 5, "kind": "document", "format": "pdf", "extracted": text, "document": long},
         {"id": 6, "kind": "image", "extracted": None},
     ]
     transcript = [

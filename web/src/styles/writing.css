@@ -228,7 +228,7 @@
   width: 76px;
   height: 76px;
 }
-.tray .pdf {
+.tray .document {
   flex: 1 1 100%;
   gap: 10px;
   padding-right: 48px;
@@ -267,7 +267,7 @@
   display: grid;
   place-items: center;
 }
-.tray svg {
+.tray button svg {
   box-sizing: content-box;
   border-radius: 50%;
   padding: 5px;

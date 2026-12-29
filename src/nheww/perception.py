@@ -1,4 +1,4 @@
-"""Turning what people send (photo, audio, PDF) into text the agent can read."""
+"""Turning what people send (photo, audio, document) into text the agent can read."""
 
 from __future__ import annotations
 
@@ -7,15 +7,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from .apart import apart
-from .documents import MAX_LINES, MAX_PAGES
+from .documents import MAX_LINES, MAX_PAGES, Content
 from .files import Files
+from .formats import FORMATS
 from .llm import LLM, OutOfCredits, Unacceptable
 from .models import Attachment
+from .places import Place
 from .prompts import VISION_INSTRUCTIONS, VISION_PIECES
 
 log = logging.getLogger(__name__)
 
-MAX_EXTRACTED_CHARS = 6000  # of a photo or an audio; a PDF has the limits of documents.py
+MAX_EXTRACTED_CHARS = 6000  # of a photo or an audio; a document has the limits of documents.py
 
 
 class PerceptionError(Exception):
@@ -54,25 +56,31 @@ class PdfPages:
 @dataclass
 class Reading:
     text: str
-    pdf: PdfPages | None = None
+    document: Content | None = None  # None: a photo
 
 
 async def perceive(llm: LLM, files: Files, attachment: Attachment, names: Sequence[str]) -> Reading:
-    """Return the reading of one picture or PDF. (An audio is heard before: `hear`.)
+    """Return the reading of one picture or document. (An audio is heard before: `hear`.)
 
     `names` are the people of the household, so the reader can recognise them on a receipt.
     OutOfCredits is not a reading failure: it passes through, and the message waits in the queue.
     """
-    if attachment.kind == "pdf":
+    if attachment.format is not None:
         try:
-            found = await apart("pdf_pages", await files.read(attachment.file))
-            found["texts"] = {int(page): text for page, text in found["texts"].items()}
-            pages = PdfPages(**found)
+            data = await files.read(attachment.file)
+            found = await apart(f"read {attachment.format}", data)
         except Exception as exc:
-            log.exception("could not read pdf")
+            log.exception("could not read a document")
+            the = FORMATS[attachment.format].the
             raise PerceptionError(
-                "❌ Não consegui abrir o PDF. Envie uma foto do comprovante."
+                f"❌ Não consegui abrir {the}. Envie uma foto do comprovante."
             ) from exc
+        if attachment.format != "pdf":
+            lines = [(Place(**place), line) for place, line in found["lines"]]
+            stopped = found["stopped"] and Place(**found["stopped"])
+            return Reading(found["text"], Content(lines, stopped=stopped))
+        texts = {int(page): text for page, text in found.pop("texts").items()}
+        pages = PdfPages(texts=texts, **found)
         if not pages.texts and pages.beyond:
             raise PerceptionError(
                 f"❌ Não achei nada para ler nas primeiras páginas do PDF, e só leio até {MAX_PAGES} "
@@ -83,7 +91,14 @@ async def perceive(llm: LLM, files: Files, attachment: Attachment, names: Sequen
                 "❌ Não consegui ler este PDF: ele parece uma foto escaneada. "
                 "Envie uma foto do comprovante."
             )
-        return Reading("\n".join(pages.texts.values()), pages)
+        lines = [
+            (Place(page=page), line)
+            for page, text in pages.texts.items()
+            for line in text.splitlines()
+            if line
+        ]
+        content = Content(lines, pages.total, pages.beyond, pages.blank)
+        return Reading("\n".join(pages.texts.values()), content)
     else:
         people = ", ".join(names) or "not given"
         try:

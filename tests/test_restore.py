@@ -314,7 +314,7 @@ async def test_a_receipt_that_is_gone_or_damaged_does_not_keep_the_rest_from_com
     assert seen["figures"]["spending"] == "1.245,90" and seen["files"] == []
     assert [file["kept"] for item in seen["items"] for file in item["files"]] == [False, False]
     text = (await (await back.logged_in()).get("/api/conversa")).json()["items"][-1]["text"]
-    assert text.endswith("Não deu para recuperar 2 fotos ou PDFs.")
+    assert text.endswith("Não deu para recuperar 2 fotos ou documentos.")
     await back.stop()
 
 

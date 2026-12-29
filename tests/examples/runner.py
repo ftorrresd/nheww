@@ -12,6 +12,7 @@ from typing import Any
 from openai import AuthenticationError, PermissionDeniedError
 
 from nheww.config import Settings
+from nheww.formats import FORMATS
 from nheww.llm import LLM, OutOfCredits, Turn
 from tests.examples.casa import Casa
 from tests.examples.checks import describe_expected, describe_seen, judge, tone
@@ -166,9 +167,9 @@ async def _attempt(
 
 
 def _said(message: Message) -> str:
-    kinds = {"image": "photo", "voice": "audio", "pdf": "PDF"}
+    kinds = {"image": "photo", "voice": "audio"}
     files = [
-        f"[{kinds[file.kind]}]" if file.kind == "pdf" else f"[{kinds[file.kind]}: {file.data.decode()}]"
+        f"[{FORMATS[file.format].model}]" if file.format else f"[{kinds[file.kind]}: {file.data.decode()}]"
         for file in message.files
     ]
     return " ".join(filter(None, [message.text, *files]))

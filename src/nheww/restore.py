@@ -199,9 +199,9 @@ async def _make_usable(
             " O que veio depois não está mais aqui."
         )
         if missing == 1:
-            text += " Não deu para recuperar 1 foto ou PDF."
+            text += " Não deu para recuperar 1 foto ou documento."
         elif missing:
-            text += f" Não deu para recuperar {missing} fotos ou PDFs."
+            text += f" Não deu para recuperar {missing} fotos ou documentos."
         await StoredConversa(store).say(text, notice=True)
         return held, receipts, missing
     finally:

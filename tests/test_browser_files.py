@@ -13,8 +13,10 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Locator, Page, expect
 
+from nheww.formats import LARGEST_FILE
 from nheww.scheduler import Scheduler
 from tests.helpers import FakeLLM, say, use
+from tests.office import office
 from tests.pdfs import pdf
 from tests.pictures import opened, receipt, upright
 from tests.test_browser import (  # noqa: F401
@@ -71,7 +73,7 @@ def arrived(casa) -> list[bytes]:
     """The files as they left the device, byte by byte."""
     found, receive = [], casa.files.receive
 
-    async def noting(content):
+    async def noting(content, **more):
         async def noted():
             data = b""
             async for piece in content:
@@ -79,7 +81,7 @@ def arrived(casa) -> list[bytes]:
                 yield piece
             found.append(data)
 
-        return await receive(noted())
+        return await receive(noted(), **more)
 
     casa.files.receive = noting
     return found
@@ -100,7 +102,7 @@ async def test_pictures_and_a_pdf_chosen_together_are_one_message_with_its_note(
     await expect(page.locator("progress, .time [aria-label='Esperando para enviar']")).to_have_count(0)
     [item] = (await bruno.get("/api/conversa")).json()["items"]
     assert item["text"] == "mercado de ontem"
-    assert [(f["kind"], f["name"], f["width"]) for f in item["files"]] == [("image", None, 700), ("pdf", "fatura.pdf", None)]
+    assert [(f["kind"], f["name"], f["width"]) for f in item["files"]] == [("image", None, 700), ("document", "fatura.pdf", None)]
     await expect(page.get_by_role("button", name="Foto sua, abrir")).to_be_visible()
     await expect(page.get_by_role("link", name=re.compile("Documento fatura.pdf"))).to_be_visible()
 
@@ -111,7 +113,7 @@ async def test_a_picture_is_reduced_upright_and_without_its_place_before_it_leav
     photo = receipt(width=3000, height=4000, gps=True, orientation=6)
     await choose(page, file("IMG_1.jpg", photo))
     await expect(tray(page)).to_have_count(1)
-    async with page.expect_response("**/api/files"):
+    async with page.expect_response("**/api/files?chosen"):
         await send(page)
     [data] = arrived
     left = opened(data)
@@ -126,7 +128,7 @@ async def test_a_heic_picture_this_browser_cannot_open_is_sent_without_its_place
     assert b"Telefone Inventado" in photo
     await choose(page, file("20261201.heic", photo, "image/heic"))
     await expect(tray(page)).to_have_count(1)
-    async with page.expect_response("**/api/files"):
+    async with page.expect_response("**/api/files?chosen"):
         await send(page)
     [data] = arrived
     assert b"Telefone Inventado" not in data and not dict(opened(data).getexif()) and upright(opened(data))
@@ -137,19 +139,39 @@ async def test_a_heic_picture_this_browser_cannot_open_is_sent_without_its_place
 async def test_what_cannot_be_sent_is_said_and_the_rest_stays(casa, new_page):
     page = await new_page()
     await enter(page)
-    await choose(page, file("notas.docx", b"PK\x03\x04", "application/zip"), file("a.jpg", receipt()))
-    await expect(page.get_by_role("alert")).to_have_text("Não consigo ler “notas.docx”. Envie uma imagem ou um PDF.")
+    await choose(page, file("viagem.mp4", b"\0" * (LARGEST_FILE + 1), "video/mp4"), file("a.jpg", receipt()))
+    await expect(page.get_by_role("alert")).to_have_text("Não posso enviar “viagem.mp4”: passa de 25 MB. Envie só a parte que importa, em PDF ou foto.")
     await expect(tray(page)).to_have_count(1)
-    # Only the program finds out that this one is broken. The rest comes back to be sent without it.
-    await choose(page, file("conta.pdf", b"%PDF-1.4 nada"))
-    await expect(tray(page)).to_have_count(2)
+    # Only the program finds out what each of these is. The rest comes back to be sent without it.
+    await choose(page, file("notas.docx", office("word"), "text/plain"), file("conta.pdf", b"%PDF-1.4 nada"))
+    await expect(tray(page)).to_have_count(3)
     await field(page).fill("luz")
+    await send(page)
+    await expect(page.get_by_role("alert")).to_have_text("“notas.docx”: Ainda não leio documentos do Word. Salve como PDF e envie de novo.")
+    await expect(tray(page)).to_have_count(2)
+    await expect(field(page)).to_have_value("luz")
     await send(page)
     await expect(page.get_by_role("alert")).to_have_text("“conta.pdf”: Não consegui abrir este PDF. Envie outro arquivo ou uma foto.")
     await expect(tray(page)).to_have_count(1)
     await expect(field(page)).to_have_value("luz")
     await send(page)
     await expect(page.get_by_role("button", name="Foto sua, abrir")).to_be_visible()
+
+
+async def test_a_text_file_is_sent_shown_and_saved_as_what_it_is(casa, new_page):
+    page = await new_page()
+    await enter(page)
+    assert await page.locator("input[data-for=files]").get_attribute("accept") is None  # the clip offers every file
+    data = "Aluguel de dezembro\nR$ 1.200,00 à vista\n".encode("cp1252")
+    await choose(page, file("contrato.pdf", data))  # its name is wrong, and so is its type
+    await expect(page.get_by_role("button", name="Tirar contrato.pdf")).to_be_visible()
+    await send(page)
+    sent = page.get_by_role("link", name=re.compile("Documento contrato.txt"))
+    await expect(sent).to_contain_text("Arquivo de texto, 1 KB")
+    async with page.expect_download() as download:
+        await sent.click()
+    saved = await download.value
+    assert saved.suggested_filename == "contrato.txt" and Path(await saved.path()).read_bytes() == data
 
 
 async def test_what_was_sent_without_a_connection_survives_closing_the_app_and_arrives_once(casa, bruno, new_page):
@@ -198,7 +220,7 @@ async def test_how_much_was_sent_is_shown_and_a_file_that_arrived_is_not_sent_ag
             return await route.abort()
         await route.continue_()
 
-    await page.route("**/api/files", hold_the_second)
+    await page.route("**/api/files?chosen", hold_the_second)
     await choose(page, file("a.jpg", receipt()), file("b.jpg", receipt(width=500)))
     await expect(tray(page)).to_have_count(2)
     await send(page)
@@ -374,7 +396,7 @@ async def test_a_refused_camera_is_explained_and_the_rest_works(casa, new_page):
     await expect(tray(page)).to_have_count(1)
 
 
-async def test_a_phone_uses_its_camera_app_and_says_how_to_allow_it(casa, new_page):
+async def test_a_phone_uses_its_camera_app_for_pictures_only_and_says_how_to_allow_it(casa, new_page):
     android = "Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36"
     page = await new_page(**PHONE, user_agent=android)
     await page.add_init_script("Object.defineProperty(HTMLInputElement.prototype, 'capture', {value: ''})")
@@ -384,7 +406,7 @@ async def test_a_phone_uses_its_camera_app_and_says_how_to_allow_it(casa, new_pa
     async with page.expect_file_chooser() as chooser:
         await button.click()
     camera = await chooser.value
-    assert await camera.element.get_attribute("capture") == "environment"
+    assert await camera.element.get_attribute("capture") == "environment" and await camera.element.get_attribute("accept") == "image/*"
     # Android gave the page nothing, and the camera never covered it.
     await camera.element.evaluate("e => e.dispatchEvent(new Event('cancel'))")
     await expect(page.get_by_role("alert")).to_contain_text("abra as Configurações do Android")

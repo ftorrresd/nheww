@@ -27,6 +27,7 @@ from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .models import Activity, Device, Inbound, User
 from .parcelas import Plan, begun, day_of, each_of, plan, split
+from .places import Place
 from .text import entry_card, normalize, shortened, to_plain
 
 # The shape of a transaction everywhere outside this module (tool results, prompts). The two
@@ -1542,7 +1543,7 @@ class Store:
 
     async def unshown_entries(self, thread_id: int) -> list[dict]:
         """The entries recorded in a thread that the conversa does not show: the program stopped
-        between recording them and saying so. (Those of a long PDF are told of in its report.)"""
+        between recording them and saying so. (Those of a long document are told of in its report.)"""
         rows = self.db.rows(
             _TX_SELECT + f" WHERE t.thread_id = ?1 AND t.status = 'confirmed' AND {_FIRST}"
             " AND NOT EXISTS (SELECT 1 FROM messages m"
@@ -1649,14 +1650,15 @@ class Store:
         )
         for attachment in ev.attachments:
             self.db.run(
-                "INSERT INTO attachments (message_id, kind, file, name, original, seconds)"
-                " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO attachments (message_id, kind, file, name, original, seconds, format)"
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 message_id,
                 attachment.kind,
                 attachment.file,
                 attachment.name,
                 attachment.original,
                 attachment.duration,
+                attachment.format,
             )
         return message_id
 
@@ -2372,7 +2374,7 @@ class Store:
         return [
             dict(r)
             for r in self.db.rows(
-                "SELECT id, kind, file, original, extracted, erased_at FROM attachments"
+                "SELECT id, kind, format, file, original, extracted, erased_at FROM attachments"
                 " WHERE message_id = ?1"
                 " ORDER BY id",
                 message_id,
@@ -2381,31 +2383,32 @@ class Store:
 
     async def keep_readings(self, readings: Sequence[tuple[int, str, dict | None]]) -> None:
         """Keep what was read of the attachments of a message, all of them or none: (its
-        number, the text, and for a PDF its `pages`, the pages that were not read (`beyond`,
-        `blank`) and its `lines` (page, text) when it is too long for one run: then each line
-        is accounted for)."""
+        number, the text, and for a document how many `pages` it has, the ones that were not read (`beyond`,
+        `blank`), the place from which nothing was (`stopped`), and its `lines` (Place, text) when
+        it is too long for one run: then each line is accounted for)."""
         with self.db.transaction():
-            for attachment_id, extracted, pdf in readings:
+            for attachment_id, extracted, read in readings:
                 self.db.run(
                     "UPDATE attachments SET extracted = ?2 WHERE id = ?1", attachment_id, extracted
                 )
-                if pdf is None:
+                if read is None:
                     continue
                 self.db.run(
-                    "INSERT INTO documents (attachment_id, pages, beyond, blank)"
-                    " VALUES (?1, ?2, ?3, ?4)",
+                    "INSERT INTO documents (attachment_id, pages, beyond, blank, stopped)"
+                    " VALUES (?1, ?2, ?3, ?4, ?5)",
                     attachment_id,
-                    pdf["pages"],
-                    list(pdf["beyond"]),
-                    list(pdf["blank"]),
+                    read["pages"],
+                    list(read["beyond"]),
+                    list(read["blank"]),
+                    read["stopped"] and read["stopped"].kept(),
                 )
-                for number, (page, text) in enumerate(pdf["lines"], start=1):
+                for number, (place, text) in enumerate(read["lines"], start=1):
                     self.db.run(
-                        "INSERT INTO document_lines (attachment_id, line, page, text)"
+                        "INSERT INTO document_lines (attachment_id, line, place, text)"
                         " VALUES (?1, ?2, ?3, ?4)",
                         attachment_id,
                         number,
-                        page,
+                        place.kept(),
                         text,
                     )
 
@@ -2437,7 +2440,7 @@ class Store:
 
     async def get_attachment(self, attachment_id: int) -> dict | None:
         row = self.db.row(
-            "SELECT a.id, a.kind, a.file, a.name, a.erased_at, m.thread_id FROM attachments a"
+            "SELECT a.id, a.kind, a.format, a.file, a.name, a.erased_at, m.thread_id FROM attachments a"
             " JOIN messages m ON m.id = a.message_id WHERE a.id = ?1",
             attachment_id,
         )
@@ -2473,7 +2476,7 @@ class Store:
         return [
             dict(r) | {"kept": bool(r["kept"]), "erased": bool(r["erased"])}
             for r in self.db.rows(
-                "SELECT a.id, a.kind, a.file, a.name, a.seconds, a.heard, f.size, f.width, f.height,"
+                "SELECT a.id, a.kind, a.format, a.file, a.name, a.seconds, a.heard, f.size, f.width, f.height,"
                 " f.file IS NOT NULL AS kept, a.erased_at IS NOT NULL AS erased"
                 " FROM attachments a LEFT JOIN files f ON f.file = a.file AND a.erased_at IS NULL"
                 f" WHERE {which}",
@@ -2488,28 +2491,28 @@ class Store:
         file: str,
         kind: str,
         size: int,
-        width: int | None,
-        height: int | None,
+        format: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
         seconds: int | None = None,
     ) -> None:
         self.db.run(
-            "INSERT INTO files (file, kind, size, width, height, seconds, kept_at)"
-            " VALUES (?1, ?2, ?3, ?4, ?5, ?6, now())"
+            "INSERT INTO files (file, kind, size, format, width, height, seconds, kept_at)"
+            " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, now())"
             " ON CONFLICT (file) DO UPDATE SET kept_at = excluded.kept_at",
             file,
             kind,
             size,
+            format,
             width,
             height,
             seconds,
         )
 
-    async def kind_of_file(self, file: str) -> str | None:
-        """None: there is no such file."""
-        return self.db.value("SELECT kind FROM files WHERE file = ?1", file)
-
-    async def seconds_of_file(self, file: str) -> int | None:
-        return self.db.value("SELECT seconds FROM files WHERE file = ?1", file)
+    async def file(self, file: str) -> dict | None:
+        """Its `kind`, the `format` of a document and the `seconds` of an audio. None: there is no such file."""
+        row = self.db.row("SELECT kind, format, seconds FROM files WHERE file = ?1", file)
+        return dict(row) if row else None
 
     async def files(self) -> list[str]:
         """The files that stay, which a copy has to have. An audio only waits for its words, and
@@ -2540,29 +2543,31 @@ class Store:
             ):
                 self._changed(row["id"])
 
-    # --- documents: the PDFs, and the lines of the long ones --------------------------------------
+    # --- documents, and the lines of the long ones ------------------------------------------------
 
     async def documents(
         self, *, message_id: int | None = None, thread_id: int | None = None
     ) -> list[Document]:
-        """The PDFs of a message, or of a whole thread, oldest first."""
+        """The documents of a message, or of a whole thread, oldest first."""
         return [
             Document(
                 id=r["attachment_id"],
                 pages=r["pages"],
+                format=r["format"],
                 beyond=r["beyond"],
                 blank=r["blank"],
+                stopped=r["stopped"] and Place(**r["stopped"]),
                 lines=[
-                    Line(**dict(line))
+                    Line(**dict(line) | {"place": Place(**line["place"])})
                     for line in self.db.rows(
-                        "SELECT line AS number, page, text, outcome, transaction_id AS entry, note"
+                        "SELECT line AS number, place, text, outcome, transaction_id AS entry, note"
                         " FROM document_lines WHERE attachment_id = ?1 ORDER BY line",
                         r["attachment_id"],
                     )
                 ],
             )
             for r in self.db.rows(
-                "SELECT d.* FROM documents d JOIN attachments a ON a.id = d.attachment_id"
+                "SELECT d.*, a.format FROM documents d JOIN attachments a ON a.id = d.attachment_id"
                 " JOIN messages m ON m.id = a.message_id"
                 " WHERE m.id = ?1 OR m.thread_id = ?2 ORDER BY d.attachment_id",
                 message_id,
@@ -2674,7 +2679,7 @@ class Store:
             limit,
         )
         attachments = self.db.rows(
-            "SELECT a.id, a.message_id, a.kind, a.extracted, a.erased_at FROM attachments a"
+            "SELECT a.id, a.message_id, a.kind, a.format, a.extracted, a.erased_at FROM attachments a"
             " JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ?1 ORDER BY a.id",
             thread_id,
         )

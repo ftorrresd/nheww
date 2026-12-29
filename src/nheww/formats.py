@@ -1,0 +1,318 @@
+"""What a file is, what it is called, and why it is not taken: the one place for each.
+
+What is in a file decides, never its name or the type a device gives it, and no model is asked: the
+same file always gets the same answer. How a document is read into lines is in apart.py (READERS), and
+where a line of it is in places.py. A new format of document is an entry in FORMATS, the way it is
+recognised (`begins` or `identify`) and a reader.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+import zipfile
+from dataclasses import dataclass
+from typing import Literal
+
+HEAD = 512  # bytes: how much of a file `begins` looks at
+
+
+@dataclass(frozen=True)
+class Format:
+    """A kind of document, in the words people and the model know it by."""
+
+    name: str  # in the middle of a sentence (pt-BR)
+    article: Literal["o", "a"]
+    model: str  # for the model
+    reading: str  # what the model is shown of it
+    # Its endings, each with its type; the first is the one of its file on the disk, and of a name that has none of these.
+    endings: dict[str, str]
+
+    @property
+    def ending(self) -> str:
+        return next(iter(self.endings))
+
+    @property
+    def one(self) -> str:
+        """ "um PDF" """
+        return f"{'um' if self.article == 'o' else 'uma'} {self.name}"
+
+    @property
+    def the(self) -> str:
+        return f"{self.article} {self.name}"
+
+    @property
+    def of(self) -> str:
+        """ "do PDF" """
+        return f"d{self.the}"
+
+    @property
+    def to_yours(self) -> str:
+        """ "ao seu PDF" """
+        return f"{'ao seu' if self.article == 'o' else 'à sua'} {self.name}"
+
+    @property
+    def long(self) -> str:
+        return "longo" if self.article == "o" else "longa"
+
+    @property
+    def title(self) -> str:
+        """As it stands alone, next to the name of a file."""
+        return self.name[0].upper() + self.name[1:]
+
+
+FORMATS = {
+    "pdf": Format("PDF", "o", "PDF", "extracted text", {"pdf": "application/pdf"}),
+    "text": Format(
+        "arquivo de texto",
+        "o",
+        "text file",
+        "what is written in it",
+        # Endings that no computer runs when one is opened: a page or a script gets ".txt" after its own.
+        {
+            "txt": "text/plain",
+            "xml": "text/xml",
+            "csv": "text/csv",
+            "tsv": "text/tab-separated-values",
+            "ofx": "application/x-ofx",
+            "json": "application/json",
+            "md": "text/markdown",
+            "log": "text/plain",
+        },
+    ),
+}
+
+
+def one(kind: str, format: str | None) -> str:
+    """ "uma foto", "um PDF": what somebody sent, by its AttachmentKind."""
+    return FORMATS[format].one if format else {"image": "uma foto", "voice": "um áudio"}[kind]
+
+
+def to_yours(kind: str, format: str | None) -> str:
+    """ "à sua foto", "ao seu PDF" """
+    if format:
+        return FORMATS[format].to_yours
+    return {"image": "à sua foto", "voice": "ao seu áudio"}[kind]
+
+
+# --- what it is ------------------------------------------------------------------------------------
+
+_HEIF = (b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1")
+_AVIF = (b"avif", b"avis")
+_SPOKEN = (b"M4A ", b"M4B ", b"M4P ")
+_TIFF = (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+")
+_COMPRESSED = (
+    b"Rar!\x1a\x07",
+    b"7z\xbc\xaf\x27\x1c",
+    b"\x1f\x8b\x08",
+    b"\xfd7zXZ\0",
+    b"\x28\xb5\x2f\xfd",
+    b"MSCF\0",
+)
+_PROGRAMS = (
+    b"\x7fELF",
+    b"\xfe\xed\xfa\xce",
+    b"\xfe\xed\xfa\xcf",
+    b"\xce\xfa\xed\xfe",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+    b"dex\n03",
+)
+_VIDEOS = (b"\x1a\x45\xdf\xa3", b"FLV\x01", b"\0\0\x01\xba", b"\0\0\x01\xb3")
+_AUDIOS = (b"OggS\0", b"fLaC\0", b"#!AMR", b"MThd\0")
+_OLD_OFFICE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+
+def begins(head: bytes) -> str | None:
+    """What a file is, when its first HEAD bytes say so: "image", "voice" (audio.py), one of FORMATS or one
+    of REFUSED. None: the whole of it has to be looked at (`identify`).
+
+    A mark made of letters only counts with something after it that no text has: "MZ" and "BM" can be how a
+    shop's name begins."""
+    if head.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"GIF87a", b"GIF89a", *_TIFF)):
+        return "image"
+    if head[:4] == b"RIFF":
+        return {b"WEBP": "image", b"WAVE": "voice", b"AVI ": "video"}.get(head[8:12])
+    if head[4:8] == b"ftyp":
+        brand = head[8:12]
+        if brand in _HEIF or brand in _AVIF:
+            return "image"
+        return "audio" if brand in _SPOKEN else "video"
+    if head[4:8] in (b"moov", b"mdat", b"wide") and b"\0" in head[:16]:
+        return "video"  # an old one of QuickTime's
+    if head[:2] == b"BM" and head[6:10] == bytes(4) and head[15:18] == bytes(3):
+        return "image"
+    if head.startswith(b"%PDF-"):
+        return "pdf"
+    if head.startswith(_VIDEOS):
+        return "video"
+    is_mp3 = head[:1] == b"\xff" and head[1:2] in (
+        b"\xfb",
+        b"\xfa",
+        b"\xf3",
+        b"\xf2",
+        b"\xf1",
+        b"\xf9",
+    )
+    if head.startswith(_AUDIOS) or is_mp3 or (head[:3] == b"ID3" and head[3:4] < b"\x10"):
+        return "audio"
+    if head[:4] == b"FORM" and head[8:12] in (b"AIFF", b"AIFC"):
+        return "audio"
+    is_bzip2 = head[:3] == b"BZh" and head[4:10] == b"1AY&SY"
+    if head.startswith(_COMPRESSED) or is_bzip2 or head[257:262] == b"ustar":
+        return "compressed"
+    if head.startswith(_PROGRAMS) or (head[:2] == b"MZ" and b"\0" in head[:64]):
+        return "program"
+    return None
+
+
+def identify(data: bytes) -> str:
+    """What a whole file is: as `begins`, and never None. It opens what somebody sent, so it is only called in
+    the process of apart.py."""
+    if found := begins(data[:HEAD]):
+        return found
+    if data.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+        return _packed(data)
+    if data.startswith(_OLD_OFFICE):
+        for name, found in (
+            ("EncryptedPackage", "password"),  # one of today's, closed with a password
+            ("WordDocument", "doc"),
+            ("Workbook", "sheet"),
+        ):
+            if name.encode("utf-16-le") in data:
+                return found
+        return "unknown"
+    if data.startswith(b"{\\rtf"):
+        return "word"
+    text = decoded(data)
+    if text is None:
+        return "unknown"
+    return "text" if text.strip() else "empty"
+
+
+def _packed(data: bytes) -> str:
+    """Of a ZIP, which many programs keep their documents in."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as opened:
+            names = set(opened.namelist())
+            declared = b""
+            if "mimetype" in names:
+                with opened.open("mimetype") as inside:
+                    declared = inside.read(100)
+    except Exception:  # damaged, or locked
+        return "compressed"
+    if "[Content_Types].xml" in names:
+        for folder, found in (("word/", "word"), ("xl/", "sheet")):
+            if any(name.startswith(folder) for name in names):
+                return found
+        return "unknown"
+    if declared:
+        for ending, found in ((b".text", "word"), (b".spreadsheet", "sheet")):
+            if declared.strip().endswith(b"opendocument" + ending):
+                return found
+        return "unknown"
+    if names & {"AndroidManifest.xml", "META-INF/MANIFEST.MF"}:
+        return "program"
+    return "compressed"
+
+
+# What no text has, but for a few that printers and old systems leave in one. A form feed is common, and so
+# is the mark with which DOS ended a file.
+_STRANGE = "".join(chr(code) for code in range(32) if chr(code) not in "\t\n\r\f\x1a")
+_BLANKED = dict.fromkeys(map(ord, _STRANGE + "\f\x1a\x85\u2028\u2029"), " ")
+
+
+def decoded(data: bytes) -> str | None:
+    """The text of a file, with the accents right, whether it is UTF-8, UTF-16 or Windows-1252, which is also
+    what older Brazilian programs write. None: it is no text."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        codings = ["utf-16"]
+    elif 0 in data[:4000]:
+        # Without the mark at the start, the zeros tell: they are one of the two bytes of nearly every letter.
+        first, second = data[:4000:2], data[1:4000:2]
+        if first.count(0) and second.count(0):
+            return None
+        most = 0.9 * len(second)
+        if max(first.count(0), second.count(0)) < most:
+            return None
+        codings = ["utf-16-be" if first.count(0) else "utf-16-le"]
+    else:
+        codings = ["utf-8-sig", "cp1252"]
+    for coding in codings:
+        try:
+            text = data.decode(coding)
+        except UnicodeDecodeError:
+            continue
+        strange = sum(map(text.count, _STRANGE))
+        if "\0" in text or strange * 100 > len(text):
+            return None
+        return text
+    return None
+
+
+def blanked(line: str) -> str:
+    """A line of a text, without what would break it or cannot be shown."""
+    return line.translate(_BLANKED).rstrip()
+
+
+# --- why it is not taken ---------------------------------------------------------------------------
+
+LARGEST_FILE = 25 * 1024 * 1024  # the web app has the same number (web/src/picture.ts)
+
+# What a person reads (pt-BR), after the name of the file. What `begins` and `identify` find and nheww does
+# not read, and what goes wrong with something it does (apart.NotOpened): in general, or with one kind.
+REFUSED = {
+    "empty": "Este arquivo está vazio. Veja se é o certo e envie de novo.",
+    "video": "Não consigo ver vídeos. Envie uma foto do que importa ou escreva.",
+    "audio": "Não escuto áudios de outros apps. Grave aqui, pelo microfone, ou escreva.",
+    "compressed": "Não abro arquivos compactados. Descompacte e envie o que está dentro.",
+    "program": "Isto é um programa, e eu não abro programas. Envie uma foto ou um PDF.",
+    "doc": "Não leio o formato antigo do Word (.doc). Salve como PDF e envie de novo.",
+    "word": "Ainda não leio documentos do Word. Salve como PDF e envie de novo.",
+    "sheet": "Ainda não leio planilhas. Salve como PDF e envie de novo.",
+    "unknown": "Não consigo ler este tipo de arquivo. Salve como PDF ou envie uma foto.",
+}
+TOO_LARGE = (
+    f"O arquivo passa de {LARGEST_FILE // 1024**2} MB, o máximo que aceito. "
+    "Envie só a parte que importa, em PDF ou foto."
+)
+_NOT_OPENED = {
+    "broken": "Não consegui abrir este arquivo. Salve como PDF ou envie uma foto.",
+    "password": "Este arquivo tem senha. Salve uma cópia sem senha, em PDF, e envie de novo.",
+    "stopped": "Este arquivo é pesado demais para mim. Envie só a parte que importa, em PDF ou foto.",
+    ("image", "broken"): "Não consegui abrir esta imagem. Tire outra foto ou envie outro arquivo.",
+    ("image", "large"): "Esta imagem é grande demais. Envie uma com menos resolução.",
+    ("image", "pages"): "Esta imagem tem várias páginas. Envie uma foto de cada página.",
+    ("image", "stopped"): "Esta imagem é pesada demais para mim. Envie uma com menos resolução.",
+    ("voice", "broken"): "Não consegui abrir este áudio. Grave de novo.",
+    ("pdf", "broken"): "Não consegui abrir este PDF. Envie outro arquivo ou uma foto.",
+    ("pdf", "password"): "Este PDF tem senha. Envie uma cópia sem senha ou uma foto.",
+    ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida em partes ou envie uma foto.",
+}
+
+
+def refusal(why: str, what: str | None = None) -> str:
+    """Why a file is not taken, in words for the person. `what`: "image", "voice" or one of FORMATS, if it got that far."""
+    return REFUSED.get(why) or _NOT_OPENED.get((what, why)) or _NOT_OPENED[why]
+
+
+# --- what a person called it -----------------------------------------------------------------------
+
+
+def named(name: str, format: str) -> str:
+    """The name of a document with the right ending, whatever it was called."""
+    stem, dot, ending = name.rpartition(".")
+    ending = ending.lower()
+    if not dot or not any(ending in known.endings for known in FORMATS.values()):
+        stem, ending = name, ""
+    right = FORMATS[format]
+    return f"{stem[:100] or 'documento'}.{ending if ending in right.endings else right.ending}"
+
+
+def media_type(name: str, format: str) -> str:
+    return FORMATS[format].endings[name.rpartition(".")[2]]
+
+
+FILE_NAME = re.compile(  # of one on the disk (files.py)
+    rf"[0-9a-f]{{64}}\.(jpg|wav|{'|'.join(known.ending for known in FORMATS.values())})"
+)

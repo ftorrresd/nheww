@@ -209,7 +209,7 @@ Key = tuple[str, int]
 @dataclass(slots=True)
 class _File:
     id: int
-    kind: Literal["image", "pdf"]
+    kind: Literal["image", "document"]
     name: str
     text: str  # what was read from it, by lines
 
@@ -249,7 +249,7 @@ class Result:
     place: int
     file: int | None  # its number: with the place, what tells a result from the others
     kind: Literal["message", "entry", "file"]
-    file_kind: Literal["image", "pdf"] | None
+    file_kind: Literal["image", "document"] | None
     author: tuple[int, str] | None
     at: datetime
     title: list[Span]
@@ -583,7 +583,7 @@ class Search:
         )
 
     def _read_files(self, places: Collection[int]) -> dict[int, list[_File]]:
-        """The files of messages. Of a long PDF its lines are taken, because the ones of a lançamento
+        """The files of messages. Of a long document its lines are taken, because the ones of a lançamento
         that was erased have no text any more. What is said in an audio is the text of its message."""
         found: dict[int, list[_File]] = {}
         for row in self._db.rows(

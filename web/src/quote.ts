@@ -54,7 +54,7 @@ export function withFiles(text: string, files: Pick<File, "kind" | "name" | "era
   const there = files.filter(({ erased }) => !erased);
   const erased = files.length - there.length;
   const pictures = there.filter(({ kind }) => kind === "image").length;
-  const documents = there.filter(({ kind }) => kind === "pdf").map(({ name }) => name ?? "Documento");
+  const documents = there.filter(({ kind }) => kind === "document").map(({ name }) => name ?? "Documento");
   const what = [
     pictures === 1 ? "Foto" : pictures ? `${pictures} fotos` : "",
     ...documents,
