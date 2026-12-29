@@ -127,7 +127,6 @@ class OnDrive:
     id: str
     name: str
     size: int = 0
-    gone: str | None = None  # the day since when the casa does not have it any more
 
 
 class Drive:
@@ -231,16 +230,11 @@ class Drive:
         found: list[OnDrive] = []
         page: dict[str, str] = {}
         while True:
-            fields = "nextPageToken,files(id,name,size,appProperties)"
+            fields = "nextPageToken,files(id,name,size)"
             asked = {"q": query, "fields": fields, "pageSize": "1000", "orderBy": "createdTime"}
             said = (await self._send("GET", self._google.files, params=asked | page)).json()
             found += [
-                OnDrive(
-                    file["id"],
-                    file["name"],
-                    int(file.get("size", 0)),
-                    file.get("appProperties", {}).get("gone"),
-                )
+                OnDrive(file["id"], file["name"], int(file.get("size", 0)))
                 for file in said.get("files", [])
             ]
             if "nextPageToken" not in said:
@@ -255,11 +249,6 @@ class Drive:
             json={"name": name, "mimeType": FOLDER},
         )
         return made.json()["id"]
-
-    async def mark(self, file: OnDrive, gone: str | None) -> None:
-        """Write on a file since when the casa does not have it. Only nheww sees it."""
-        what = {"appProperties": {"gone": gone}}
-        await self._send("PATCH", f"{self._google.files}/{file.id}", json=what)
 
     async def delete(self, number: str) -> None:
         """A file, or a folder with all that is in it. It does not go to the trash."""

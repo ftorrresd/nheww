@@ -36,7 +36,7 @@ class Nights:
         self.start()
 
     def start(self) -> None:
-        self.backup = Backup(self.settings, self.store, self.files, self.drive)
+        self.backup = Backup(self.settings, self.store, self.drive)
         self.nightly = Nightly(self.backup, self.conversa)
 
     def drive(self) -> Drive:
@@ -64,10 +64,6 @@ class Nights:
         (self.files.folder / file).write_bytes(f"receipt {letter}".encode())
         await self.store.keep_file(file, "image", 9, 1, 1)
         return file
-
-    async def erase(self, file: str) -> None:
-        (self.files.folder / file).unlink()
-        await self.store.forget_file(file)
 
     def here(self) -> list[str]:
         return sorted(p.name for p in self.settings.backups.glob("nheww-*.db"))
@@ -102,71 +98,61 @@ async def test_without_google_the_database_is_copied_next_to_it_once_a_day_at_th
     assert nights.conversa.texts == [MSG_FAILED["here"], MSG_WORKS_AGAIN] and nights.google.requests == []
 
 
-async def test_the_records_go_every_night_and_a_receipt_once_and_nothing_can_be_read_there(nights, google, key):
+async def test_after_a_night_with_pictures_and_documents_drive_has_only_copies_of_the_database(nights, google, key):
     nights.set_up(key)
-    first = await nights.receipt("a")
+    await nights.receipt("a")
     assert await nights.pass_to("2026-12-02 03:00") == "2026-12-03 03:00"
     await nights.receipt("b")
-    google.requests.clear()
     await nights.pass_to("2026-12-03 03:00")
-    assert google.folders() == [folder_of(key)] and nights.records() == ["12-02", "12-03"]
-    assert len(google.names()) == 4
-    assert sum(path.startswith("/session/") for _, path in google.requests) == 2  # the records and the new receipt
+    assert google.folders() == [folder_of(key)]
+    assert google.names() == ["nheww-2026-12-02_0300.db.gz.age", "nheww-2026-12-03_0300.db.gz.age"]
     for file in google.files.values():
         assert file["content"].startswith(b"age-encryption.org/v1") or not file["content"]
-    assert first[:64] not in str(google.names())
     # Next to the database only the newest closed copy stays.
     assert [p.name for p in nights.settings.backups.glob("*.age")] == ["nheww-2026-12-03_0300.db.gz.age"]
-    assert nights.conversa.items == []
+    assert nights.conversa.items == [] and len(await nights.files.names()) == 2
 
 
-async def test_drive_keeps_thirty_days_and_what_was_erased_leaves_with_the_last_copy_that_shows_it(nights, google, key):
+async def test_files_that_an_earlier_nheww_sent_are_deleted_in_the_folders_of_all_keys_and_no_others(nights, google, key):
     nights.set_up(key)
-    file = await nights.receipt("a")
-    stays = await nights.receipt("b")
-    start = nights.at("2026-12-01 03:00")
-    await nights.nightly.tick(start)
-    await nights.erase(file)
-    for day in range(1, 31):
-        await nights.nightly.tick(start + timedelta(days=day))
-    # Thirty days: from the 2nd to the 31st. The copy that shows the receipt is gone, and with the next one so is it.
-    assert len(nights.records()) == 30 and nights.records()[0] == "12-02" and key.receipt_name(file) in google.names()
-    await nights.nightly.tick(start + timedelta(days=31))
-    assert len(nights.records()) == 30 and [n for n in google.names() if not taken(n)] == [key.receipt_name(stays)]
-
-
-async def test_an_audio_is_in_no_copy_because_it_is_erased_once_it_has_its_words(nights, google, key):
-    nights.set_up(key)
-    await nights.store.keep_file("a" * 64 + ".wav", "voice", 9, None, None, seconds=3)
-    await nights.receipt("b")
-    (nights.files.folder / ("a" * 64 + ".wav")).write_bytes(b"RIFF")
-    await nights.pass_to("2026-12-02 03:00")
-    assert len(google.names()) == 2  # the records and the receipt
-
-
-async def test_a_receipt_that_is_wanted_again_stays(nights, google, key):
-    nights.set_up(key)
-    file = await nights.receipt("a")
-    await nights.pass_to("2026-12-01 03:00")
-    await nights.erase(file)
-    await nights.pass_to("2026-12-02 03:00")
-    assert google.named(key.receipt_name(file))["appProperties"] == {"gone": "2026-12-02"}
-    await nights.receipt("a")
-    await nights.pass_to("2026-12-03 03:00")
-    assert google.named(key.receipt_name(file))["appProperties"] == {}
-
-
-async def test_after_a_new_key_the_copies_of_the_old_one_stay_their_thirty_days(nights, google, key):
-    nights.set_up(key)
-    await nights.receipt("a")
     await nights.pass_to("2026-12-01 03:00")
     new = RecoveryKey.new()
     new.save(nights.settings.backup_key)
     await nights.pass_to("2026-12-02 03:00")
-    assert google.folders() == sorted([folder_of(key), folder_of(new)])
-    assert len(google.names(folder_of(key))) == 2 == len(google.names(folder_of(new)))
+    google.page = 2  # the list comes in pieces
+    for made_for in (key, new):
+        for letter in "abc":
+            google.sent_before(made_for.receipt_name(letter * 64 + ".jpg"), folder_of(made_for))
+        google.by_hand(f"receipt-{made_for.name * 8}.pdf.age", folder_of(made_for))
+        google.by_hand(f"férias {made_for.name}.jpg", folder_of(made_for))
+    google.full = True  # with nothing deleted first there would never be room
+    google.freed_by_deleting = True
+    await nights.pass_to("2026-12-03 03:00")
+    assert nights.records(folder_of(key)) == ["12-01"] and nights.records(folder_of(new)) == ["12-02", "12-03"]
+    others = [name for name in google.names() if not taken(name)]
+    assert len(others) == 4 and all(google.is_by_hand(name) for name in others)
+    assert nights.conversa.texts == []
+
+
+async def test_drive_keeps_thirty_days(nights, google, key):
+    nights.set_up(key)
+    start = nights.at("2026-12-01 03:00")
+    for day in range(31):
+        await nights.nightly.tick(start + timedelta(days=day))
+    assert len(nights.records()) == 30 and nights.records()[0] == "12-02"
+
+
+async def test_after_a_new_key_the_copies_of_the_old_one_stay_their_thirty_days(nights, google, key):
+    nights.set_up(key)
+    await nights.pass_to("2026-12-01 03:00")
+    google.by_hand("férias.jpg", folder_of(key))
+    new = RecoveryKey.new()
+    new.save(nights.settings.backup_key)
+    await nights.pass_to("2026-12-02 03:00")
+    assert nights.records(folder_of(key)) == ["12-01"] and nights.records(folder_of(new)) == ["12-02"]
     await nights.pass_to("2026-12-31 03:00")
-    assert google.folders() == [folder_of(new)] and nights.records() == ["12-02", "12-31"]
+    # The folder stays: nheww cannot see whether somebody put something of their own in it.
+    assert google.names(folder_of(key)) == ["férias.jpg"] and nights.records(folder_of(new)) == ["12-02", "12-31"]
 
 
 async def test_a_failure_is_told_once_a_night_with_what_to_do_and_so_is_its_end(nights, google, key):
@@ -197,18 +183,25 @@ async def test_a_full_drive_and_a_lost_connection_are_told_too(nights, google, k
     assert nights.conversa.texts == [MSG_FAILED[why]] and nights.records() == []
 
 
-async def test_what_arrived_before_a_failure_does_not_go_again(nights, google, key):
+async def test_what_was_done_before_a_failure_is_not_done_again(nights, google, key):
     nights.set_up(key)
+    await nights.pass_to("2026-12-01 03:00")
     for letter in "abc":
-        await nights.receipt(letter)
-    new = google._new
-    google._new = lambda meta, content: httpx.Response(500) if len(google.names()) == 2 else new(meta, content)
+        google.sent_before(key.receipt_name(letter * 64 + ".jpg"), folder_of(key))
+    delete = google._delete
+
+    def one_and_no_more(number: str) -> None:
+        delete(number)
+        google.troubles = [httpx.Response(500)] * 20
+
+    google._delete = one_and_no_more
     await nights.pass_to("2026-12-02 03:00")
-    assert len(google.names()) == 2 and nights.conversa.texts == [MSG_FAILED["busy"]]
-    google._new = new
+    assert len(google.names()) == 3 and nights.conversa.texts == [MSG_FAILED["busy"]]
+    google._delete, google.troubles = delete, []
     google.requests.clear()
     await nights.pass_to("2026-12-02 04:00")
-    assert len(google.names()) == 4 and sum(path.startswith("/session/") for _, path in google.requests) == 2
+    assert nights.records() == ["12-01", "12-02"] and len(google.names()) == 2
+    assert sum(method == "DELETE" for method, _ in google.requests) == 2
 
 
 async def test_nights_nheww_was_off_are_told_once(nights, google, key):

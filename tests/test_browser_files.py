@@ -277,6 +277,28 @@ async def test_the_receipt_opens_from_the_lists_of_the_painel_too(casa, bruno, n
     await expect(picture).to_be_focused()  # still in the list
 
 
+async def test_after_a_restore_without_files_each_says_that_it_is_no_longer_there(casa, bruno, new_page):
+    casa.llm = FakeLLM()
+    await casa.restart()
+    bruno = await casa.logged_in("Bruno")
+    casa.llm.queue(use(("record_transaction", LUNCH)), say("-"), say("ok"))
+    await send_from(bruno, receipt())
+    await casa.engine.idle()
+    await send_from(bruno, pdf([["TOTAL 9,00"]]), key="2", name="fatura.pdf")
+    await casa.engine.idle()
+    for path in on_disk(casa):
+        path.unlink()
+        await casa.store.forget_file(path.name)  # what restore.py does with each that no copy has
+    page = await new_page()
+    await enter(page)
+    await expect(page.get_by_text("Esta foto não está mais no nheww")).to_have_count(1)
+    await expect(page.get_by_text("Este documento não está mais no nheww")).to_have_count(1)
+    await page.get_by_role("button", name="Registrado Sabor Mineiro").click()
+    await expect(page.get_by_text("Esta foto não está mais no nheww")).to_have_count(2)  # in its lançamento too
+    await expect(page.get_by_text("não carregou")).to_have_count(0)
+    await expect(page.get_by_role("alert")).to_have_count(0)
+
+
 async def test_a_receipt_that_was_erased_says_so_where_it_was_and_in_its_quote(casa, new_page):
     casa.llm = FakeLLM()
     await casa.restart()

@@ -1,20 +1,20 @@
 """The copy of every night: of the database next to it, and, once `nheww backup-setup` was done, of
-the records and the receipts on Google Drive, closed with a key the server cannot open (copies.py).
+the same database on Google Drive, closed with a key the server cannot open (copies.py).
 
 It is taken at 03:00 (BACKUP_HOUR in config.py) on the household's clock, or at the first start
 after that. What fails is tried again every hour, from where it was. The conversa is told once a
 night that it failed, once that it works again, and of nights that had no copy at all.
 
 **On Drive** there is one folder for each recovery key that was ever used, "nheww" and the key's
-name. What is there is asked of Drive every night and remembered nowhere, so a file somebody deleted
-goes again, and a database that was restored has nothing wrong to say about it:
+name, and in it the database of each night, kept NHEWW_BACKUP_KEEP_DAYS days. What is there is asked
+of Drive every night and remembered nowhere, so a file somebody deleted goes again, and a database
+that was restored has nothing wrong to say about it.
 
-- the records, every night whole, kept NHEWW_BACKUP_KEEP_DAYS days;
-- each receipt once. When the casa no longer has it, it is marked with that day, and goes when the
-  last copy of the records that may show it does.
+The pictures and documents do not go there. Earlier versions sent them, each as a file of its own:
+those are deleted by the first copy that finds them.
 
-It is a part of the program on its own, and not of the scheduler, because the first night can take
-hours.
+It is a part of the program on its own, and not of the scheduler, because sending can take long: a
+Google that is busy is waited for.
 """
 
 from __future__ import annotations
@@ -35,7 +35,6 @@ from .copies import Sealer, is_receipt, records_name, taken
 from .db import backup_now
 from .drive import Approval, Drive, DriveFailed, Google, OnDrive
 from .engine import STOPPED_AFTER
-from .files import KeptFiles
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -106,10 +105,9 @@ class Backup:
         self,
         settings: Settings,
         store: Store,
-        files: KeptFiles,
         open_drive: Callable[[], Drive] | None = None,
     ) -> None:
-        self.settings, self.store, self.files = settings, store, files
+        self.settings, self.store = settings, store
         self._open_drive = open_drive or (lambda: drive_of(settings, moved=self.moved))
         self.moved_at = time.monotonic()
 
@@ -177,70 +175,34 @@ class Backup:
     # --- on Google Drive -------------------------------------------------------------------------
 
     async def _send(self, drive: Drive, sealer: Sealer, closed: Path, now: datetime) -> None:
-        """The records go first: they are small, and worth the most."""
+        """What has to go is deleted first: a Drive that is full may have room again after it."""
         folders = await drive.folders()
         mine = next((f.id for f in folders if f.name == folder_of(sealer)), None)
         if mine is None:
             mine = await drive.new_folder(folder_of(sealer))
-        there = await self._without_old(drive, await drive.files(mine), now, spare=True)
+        for folder in folders:
+            # The folder of an earlier key stays when it is empty: deleting it would delete what
+            # somebody else put in it too, which nheww does not see.
+            if folder.id != mine and folder.name.startswith("nheww "):
+                await self._tidy(drive, await drive.files(folder.id), now, spare=False)
+        there = await self._tidy(drive, await drive.files(mine), now, spare=True)
         if closed.name not in {file.name for file in there}:
             await drive.upload(mine, closed, closed.name)
-            there.append(OnDrive("", closed.name))
-        await self._send_receipts(drive, sealer, mine, there, now)
-        await self._without_old(drive, [f for f in there if f.id], now, spare=False)
-        for folder in folders:
-            if folder.id != mine and folder.name.startswith("nheww "):
-                await self._empty(drive, folder, now)
+        await self._tidy(drive, there, now, spare=False)
 
-    async def _send_receipts(
-        self, drive: Drive, sealer: Sealer, folder: str, there: list[OnDrive], now: datetime
-    ) -> None:
-        receipts: dict[str, OnDrive] = {}
-        for file in there:
-            if is_receipt(file.name) and receipts.setdefault(file.name, file) is not file:
-                await drive.delete(file.id)  # the answer to its upload was lost, and it went twice
-        wanted = {sealer.receipt_name(file): file for file in await self.files.names()}
-        part = self.settings.backups / "receipt.age"
-        try:
-            for name, file in wanted.items():
-                if name in receipts:
-                    if receipts[name].gone:
-                        await drive.mark(receipts[name], None)
-                    continue
-                try:
-                    source = self.files.path(file)
-                    await asyncio.to_thread(sealer.seal_receipt, source, part)
-                except FileNotFoundError:  # erased since; or lost, and then no copy brings it back
-                    log.warning("a file is not on the disk, and is in no copy from now on")
-                    continue
-                await drive.upload(folder, part, name)
-        finally:
-            part.unlink(missing_ok=True)
-        for name, file in receipts.items():
-            if name in wanted:
-                continue
-            if file.gone is None:
-                await drive.mark(file, f"{now:%Y-%m-%d}")
-            elif file.gone < str(self._oldest(now)):  # a copy of that very day may still show it
-                await drive.delete(file.id)
-
-    async def _without_old(
+    async def _tidy(
         self, drive: Drive, files: list[OnDrive], now: datetime, *, spare: bool
     ) -> list[OnDrive]:
-        """Deletes the records that were kept long enough. -> the other files. `spare`: not the
-        newest, while it may be the only one."""
+        """Deletes the copies of the database that were kept long enough, and the pictures and
+        documents an earlier version sent. -> the other files. `spare`: not the newest copy, while
+        it may be the only one."""
         made = {file.id: at.date() for file in files if (at := taken(file.name))}
         newest = max(made, key=lambda number: made[number], default=None) if spare else None
         old = {number for number, day in made.items() if day < self._oldest(now)} - {newest}
+        old |= {file.id for file in files if is_receipt(file.name)}
         for number in old:
             await drive.delete(number)
         return [file for file in files if file.id not in old]
-
-    async def _empty(self, drive: Drive, folder: OnDrive, now: datetime) -> None:
-        """The folder of an earlier key: its receipts go with the last of its records."""
-        left = await self._without_old(drive, await drive.files(folder.id), now, spare=False)
-        if not any(taken(file.name) for file in left):
-            await drive.delete(folder.id)
 
 
 class Nightly:

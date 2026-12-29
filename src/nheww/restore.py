@@ -7,6 +7,10 @@ wrong key, a damaged copy or one from a newer nheww ends here.
 `swap` puts it in place, with nheww stopped. What was there goes aside, whole, into
 `before-restore-...`. It can be stopped at any moment: the database is the one from before or the
 restored one, never half of each, and `swap` again finishes it.
+
+**The pictures and documents** are in the copies on the owner's computer and in none on Google Drive.
+Those that are still on this server stay, wherever the copy comes from. Without the others the
+restored database is as whole as before, and the app says of each that it is no longer there.
 """
 
 from __future__ import annotations
@@ -50,8 +54,10 @@ class NotRestored(Exception):
 class Source(Protocol):
     """Where copies are."""
 
+    with_files: bool  # should the pictures and documents be there too?
+
     async def names(self) -> list[str]:
-        """All of them, records and receipts."""
+        """All of them: the databases, and the pictures and documents."""
         ...
 
     async def fetch(self, name: str, target: Path) -> None: ...
@@ -59,6 +65,8 @@ class Source(Protocol):
 
 class InFolder:
     """Copies in a folder of this computer."""
+
+    with_files = True
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -71,7 +79,10 @@ class InFolder:
 
 
 class InDrive:
-    """Those that were made for one recovery key."""
+    """Those that were made for one recovery key. Files that an earlier version sent are fetched
+    while they are there: the next copy deletes them."""
+
+    with_files = False
 
     def __init__(self, drive: Drive, key: Sealer) -> None:
         self.drive, self.folder = drive, folder_of(key)
@@ -107,8 +118,8 @@ class Ready:
 
     name: str
     held: Held
-    receipts: int
-    missing: int  # receipts that the copy should have and that could not be found or opened
+    receipts: int  # the pictures and documents it will have
+    missing: int  # those that neither the server nor the place of the copy has
 
 
 def records(names: list[str]) -> list[str]:
@@ -139,7 +150,8 @@ async def prepare(
         await asyncio.to_thread(_check, database)
         held, receipts, missing = await _make_usable(settings, source, key, name, database, say)
         ready = Ready(name, held, receipts, missing)
-        what = {"name": name, "public": key.public}
+        without = 0 if source.with_files else missing
+        what = {"name": name, "public": key.public, "without": without}
         write_private(folder / READY, json.dumps(what))
         return ready
     except BaseException:
@@ -155,6 +167,13 @@ def drop(settings: Settings) -> None:
 
 def is_ready(settings: Settings) -> bool:
     return (settings.restoring / READY).is_file()
+
+
+def without(settings: Settings) -> int:
+    """How many pictures and documents what is ready goes without, because they are in no copy on
+    Google Drive."""
+    what = json.loads((settings.restoring / READY).read_text(encoding="utf-8"))
+    return what.get("without", 0)
 
 
 def _check(database: Path) -> None:
@@ -198,10 +217,12 @@ async def _make_usable(
             f"A conversa e os lançamentos voltaram a ser como eram em {taken(name):%d/%m/%Y, às %H:%M}."
             " O que veio depois não está mais aqui."
         )
-        if missing == 1:
-            text += " Não deu para recuperar 1 foto ou PDF."
+        files = "1 foto ou documento" if missing == 1 else f"{missing} fotos ou documentos"
+        if missing and source.with_files:
+            text += f" Não deu para recuperar {files}."
         elif missing:
-            text += f" Não deu para recuperar {missing} fotos ou PDFs."
+            text += f" {files} não {'voltou' if missing == 1 else 'voltaram'}, porque o backup do"
+            text += " Google Drive não guarda arquivos."
         await StoredConversa(store).say(text, notice=True)
         return held, receipts, missing
     finally:
@@ -216,16 +237,15 @@ async def _receipts(
     say: Callable[[str], None],
 ) -> tuple[int, int]:
     """-> how many there are, and how many could not be had. Those the server still has are not
-    fetched: a file's name says what is in it."""
+    fetched, also when only an earlier restore put them aside: a file's name says what is in it."""
     folder, part = settings.restoring / "files", settings.restoring / "receipt.age"
     folder.mkdir()
+    places = [settings.files, *settings.database.parent.glob(f"{ASIDE}*/files")]
     wanted, there, missing = await store.files(), None, 0
     for number, file in enumerate(wanted, start=1):
         if number % 100 == 0:
-            say(f"{number} of {len(wanted)} receipts")
-        here = settings.files / file
-        if here.is_file() and await asyncio.to_thread(matches, here, file):
-            os.link(here, folder / file)
+            say(f"{number} of {len(wanted)} pictures and documents")
+        if await asyncio.to_thread(_have, [place / file for place in places], folder / file, file):
             continue
         if there is None:
             there = set(await source.names())
@@ -236,11 +256,21 @@ async def _receipts(
             await source.fetch(copy, part)
             await asyncio.to_thread(key.open_receipt, part, folder / file, file)
         except CannotOpen as exc:
-            say(f"A receipt cannot be had: {exc}")
+            if source.with_files:
+                say(f"A picture or document cannot be had: {exc}")
             missing += 1
             await store.forget_file(file)
     part.unlink(missing_ok=True)
     return len(wanted) - missing, missing
+
+
+def _have(places: list[Path], target: Path, file: str) -> bool:
+    """Is it on this server, whole? Then `target` is one more name for it."""
+    for path in places:
+        if path.is_file() and matches(path, file):
+            os.link(path, target)
+            return True
+    return False
 
 
 def _held(conn: sqlite3.Connection, tz: ZoneInfo) -> Held:
