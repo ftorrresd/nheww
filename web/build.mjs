@@ -1,11 +1,15 @@
 // Builds the web app into the files the Python program serves: src/nheww/web/static, or the
 // folder given. Every file has its content's hash in its name, but the three with a fixed address:
 // index.html, the manifest and the service worker.
+//
+// Next to each file of text is a smaller one of the same, compressed (".br"), which is what goes to the
+// phones: made here once, as small as it gets, so that the program has nothing to compress.
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync } from "node:zlib";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.resolve(process.argv[2] ?? path.join(here, "../src/nheww/web/static"));
@@ -86,6 +90,11 @@ const worker = await build({
   write: false,
   logLevel: "warning",
 });
+for (const file of built.filter((name) => /\.(js|css|svg)$/.test(name))) {
+  const at = path.join(out, file);
+  await writeFile(`${at}.br`, brotliCompressSync(await readFile(at)));
+}
+
 const code = worker.outputFiles[0].text;
 const version = createHash("sha256").update(code).update(page.text).digest("hex").slice(0, 12);
 await writeFile(path.join(out, "sw.js"), code.replace("%version%", version));

@@ -191,6 +191,28 @@ async def test_without_a_connection_it_says_so_and_tries_again(casa, new_page):
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
 
 
+async def test_who_is_logged_in_is_asked_once_and_before_the_app_has_arrived(casa, new_page):
+    """On a slow phone the app takes longest to arrive, and nothing can be shown before this is known."""
+    page = await new_page(**PHONE, service_workers="block")
+    await log_in(page)
+    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    asked = []
+    page.on("request", lambda request: asked.append(request.url) if request.url.endswith("/api/me") else None)
+
+    async def app_arrives(route) -> None:
+        for _ in range(100):
+            if asked:
+                break
+            await asyncio.sleep(0.05)
+        asked.append("app")
+        await route.continue_()
+
+    await page.context.route("**/assets/app-*.js", app_arrives)
+    await page.reload()
+    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    assert asked == [f"{casa.site}/api/me", "app"]
+
+
 async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
     """The page with this heading, as it is now, breaks no rule in this mode and at any width."""
     await expect(page.get_by_role("heading", name=name)).to_be_visible()
@@ -1279,6 +1301,40 @@ async def test_what_somebody_changes_while_the_form_is_open_is_seen_and_decided(
     await expect(form).to_have_count(0)
     entry = await casa.store.get_transaction(number)
     assert (entry["amount"], entry["method"], entry["description"]) == ("50.00", "cash", "Almoço com a Ana")
+
+
+async def answered_late(page: Page, address: str, news: str) -> list[str]:
+    """What is saved at `address` is answered only after the live feed told of it and the page asked for the
+    `news`. -> what was announced as an alert, which goes on being filled."""
+    alerts: list[str] = []
+    there = asyncio.Event()
+
+    async def late(route) -> None:
+        if route.request.method != "PATCH":
+            await route.fallback()
+            return
+        page.on("requestfinished", lambda request: there.set() if news in request.url and request.method == "GET" else None)
+        answer = await route.fetch()
+        await asyncio.wait_for(there.wait(), 5)
+        await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        alerts.extend(await page.get_by_role("alert").all_inner_texts())
+        await route.fulfill(response=answer)
+
+    await page.route(address, late)
+    return alerts
+
+
+async def test_nobody_is_told_that_they_changed_it_themselves(casa, bruno, new_page):
+    """The live feed may bring a correction before its own answer."""
+    number = await recorded(casa)
+    page = await new_page(**PHONE)
+    await enter(page)
+    form = await edit(page)
+    alerts = await answered_late(page, f"**/api/entries/{number}", f"/api/entries/{number}")
+    await form.get_by_label("Descrição", exact=True).fill("Almoço de sexta")
+    await form.get_by_role("button", name="Salvar").click()
+    await expect(form).to_have_count(0)
+    assert alerts == [] and (await casa.store.get_transaction(number))["description"] == "Almoço de sexta"
 
 
 async def test_what_the_feed_did_not_bring_is_learned_when_saving(casa, bruno, new_page):

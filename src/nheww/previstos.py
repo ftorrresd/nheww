@@ -18,10 +18,11 @@ What is done to one is in confirming.py, and to a fixo in fixos.py.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import json
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Literal
+from typing import Literal
 
 from .db import Database
 from .parcelas import day_of
@@ -42,6 +43,13 @@ def month_of(day: date) -> str:
 
 def months_after(month: str, count: int) -> str:
     return month_of(day_of(month, 1, count + 1))
+
+
+def _months(first: str, last: str) -> Iterator[str]:
+    """From one to the other. Without a date for each: a fixo of ten years has 120 of them."""
+    at, end = (int(month[:4]) * 12 + int(month[5:]) - 1 for month in (first, last))
+    for number in range(at, end + 1):
+        yield f"{number // 12:04}-{number % 12 + 1:02}"
 
 
 @dataclass(frozen=True)
@@ -134,7 +142,7 @@ def fixos(db: Database, which: int | None = None) -> list[Fixo]:
 
 def of_month(db: Database, month: str, which: int | None = None) -> list[Previsto]:
     """What a month expects or expected, by day."""
-    return _worked_out(db, fixos(db, which), lambda _: (month,))
+    return _worked_out(db, [(fixo, month) for fixo in fixos(db, which)])
 
 
 def one(db: Database, fixo: int, month: str) -> Previsto | None:
@@ -144,19 +152,27 @@ def one(db: Database, fixo: int, month: str) -> Previsto | None:
 def waiting(db: Database, until: date, since: date | None = None) -> list[Previsto]:
     """What is not settled, of every month so far (or only from a day on) and up to a day, by day."""
     end, begin = month_of(until), month_of(since) if since else ""
-
-    def months(fixo: Fixo) -> Iterable[str]:
-        month, last = max(fixo.first, begin), min(end, fixo.last or end)
-        while month <= last:
-            yield month
-            month = months_after(month, 1)
-
-    found = _worked_out(db, fixos(db), months)
-    return [
-        one
-        for one in found
-        if one.status == "waiting" and (since is None or since <= one.day) and one.day <= until
-    ]
+    # Of ten years of fixos nearly all is settled, and this is asked at every turn: those are passed over.
+    settled = {
+        (row["fixo_id"], row["month"])
+        for row in db.rows(
+            "SELECT p.fixo_id, p.month FROM previstos p LEFT JOIN transactions t"
+            " ON t.id = p.transaction_id"
+            " WHERE p.month BETWEEN ?1 AND ?2 AND (p.dismissed OR t.status = 'confirmed')",
+            begin,
+            end,
+        )
+    }
+    found = _worked_out(
+        db,
+        [
+            (fixo, month)
+            for fixo in fixos(db)
+            for month in _months(max(fixo.first, begin), min(end, fixo.last or end))
+            if (fixo.id, month) not in settled
+        ],
+    )
+    return [one for one in found if (since is None or since <= one.day) and one.day <= until]
 
 
 def of_transactions(db: Database, numbers: Iterable[int]) -> list[Previsto]:
@@ -167,60 +183,67 @@ def of_transactions(db: Database, numbers: Iterable[int]) -> list[Previsto]:
     return [found for key in keys if (found := one(db, *key))]
 
 
-def _worked_out(db: Database, of: list[Fixo], months: Any) -> list[Previsto]:
+def _worked_out(db: Database, of: Sequence[tuple[Fixo, str]]) -> list[Previsto]:
     rows = {
         (row["fixo_id"], row["month"]): row
         for row in db.rows(
-            "SELECT p.*, u.name AS person, t.amount_cents, t.status FROM previstos p"
+            "SELECT p.*, u.name AS person, t.amount_cents, t.status FROM json_each(?1) wanted"
+            " JOIN previstos p ON p.fixo_id = wanted.value ->> 0 AND p.month = wanted.value ->> 1"
             " LEFT JOIN users u ON u.id = p.settled_by"
-            " LEFT JOIN transactions t ON t.id = p.transaction_id ORDER BY p.month"
+            " LEFT JOIN transactions t ON t.id = p.transaction_id",
+            json.dumps([(fixo.id, month) for fixo, month in of]),
         )
     }
-    paid: dict[int, list[tuple[str, int]]] = {}
-    for (fixo_id, month), row in rows.items():
-        if row["status"] == "confirmed":
-            paid.setdefault(fixo_id, []).append((month, row["amount_cents"]))
     found = []
-    for fixo in of:
-        for month in months(fixo):
-            row = rows.get((fixo.id, month))
-            counts = row is not None and row["status"] == "confirmed"
-            # What was settled stays so, also when the fixo was ended from that month on.
-            if not fixo.gives(month) and not counts:
-                continue
-            terms = fixo.in_month(month)
-            cents = terms.cents
-            if terms.varies:
-                before = [c for m, c in paid.get(fixo.id, ()) if terms.month <= m < month]
-                cents = before[-1] if before else cents
-            status: Status = "waiting"
-            if counts:
-                status, cents = "confirmed", row["amount_cents"]
-            elif row is not None and row["dismissed"]:
-                status = "dismissed"
-            settled = row is not None and status != "waiting"
-            found.append(
-                Previsto(
-                    fixo=fixo.id,
-                    month=month,
-                    kind=fixo.kind,
-                    name=terms.name,
-                    counterparty=terms.counterparty,
-                    category=terms.category,
-                    category_id=terms.category_id,
-                    day=day_of(month, terms.day, 1),
-                    cents=cents,
-                    estimate=terms.varies and status != "confirmed",
-                    status=status,
-                    by=row["person"] if settled else None,
-                    by_id=row["settled_by"] if settled else None,
-                    transaction_id=row["transaction_id"] if counts else None,
-                    place=row["message_id"] if row is not None else None,
-                    shown=row is not None and bool(row["shown"]),
-                    notified=row is not None and bool(row["notified"]),
-                )
+    for fixo, month in of:
+        row = rows.get((fixo.id, month))
+        counts = row is not None and row["status"] == "confirmed"
+        # What was settled stays so, also when the fixo was ended from that month on.
+        if not fixo.gives(month) and not counts:
+            continue
+        terms = fixo.in_month(month)
+        cents = terms.cents
+        if terms.varies:
+            cents = _last_paid(db, fixo.id, terms.month, month) or cents
+        status: Status = "waiting"
+        if counts:
+            status, cents = "confirmed", row["amount_cents"]
+        elif row is not None and row["dismissed"]:
+            status = "dismissed"
+        settled = row is not None and status != "waiting"
+        found.append(
+            Previsto(
+                fixo=fixo.id,
+                month=month,
+                kind=fixo.kind,
+                name=terms.name,
+                counterparty=terms.counterparty,
+                category=terms.category,
+                category_id=terms.category_id,
+                day=day_of(month, terms.day, 1),
+                cents=cents,
+                estimate=terms.varies and status != "confirmed",
+                status=status,
+                by=row["person"] if settled else None,
+                by_id=row["settled_by"] if settled else None,
+                transaction_id=row["transaction_id"] if counts else None,
+                place=row["message_id"] if row is not None else None,
+                shown=row is not None and bool(row["shown"]),
+                notified=row is not None and bool(row["notified"]),
             )
+        )
     return sorted(found, key=lambda one: (one.day, one.fixo))
+
+
+def _last_paid(db: Database, fixo: int, since: str, before: str) -> int | None:
+    return db.value(
+        "SELECT t.amount_cents FROM previstos p JOIN transactions t ON t.id = p.transaction_id"
+        " WHERE p.fixo_id = ?1 AND p.month >= ?2 AND p.month < ?3 AND t.status = 'confirmed'"
+        " ORDER BY p.month DESC LIMIT 1",
+        fixo,
+        since,
+        before,
+    )
 
 
 def amount_said(one: Previsto) -> str:

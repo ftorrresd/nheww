@@ -66,6 +66,21 @@ async def test_what_one_person_writes_the_other_reads_as_it_was_typed(casa):
     assert (second["author"]["name"], second["text"]) == ("Bruno", "certo")
 
 
+async def test_a_long_answer_goes_compressed_to_whoever_can_open_it(casa):
+    ana = await casa.logged_in()
+    assert "content-encoding" not in (await ana.get("/api/me")).headers  # one packet either way
+    for number in range(20):
+        await write(ana, f"paguei {number} na padaria, pix", f"{number}")
+    sizes = {}
+    for asked in ("gzip, deflate, br", "br", ""):
+        async with ana.stream("GET", "/api/conversa", headers={"accept-encoding": asked}) as answer:
+            sent = b"".join([piece async for piece in answer.aiter_raw()])
+        assert int(answer.headers["content-length"]) == len(sent)
+        assert ("content-encoding" in answer.headers) == (b"padaria" not in sent) == asked.startswith("gzip")
+        sizes[asked] = len(sent)
+    assert sizes["gzip, deflate, br"] < sizes[""] / 5 and sizes["br"] == sizes[""]
+
+
 async def test_the_same_message_sent_again_is_one_message(casa):
     ana, bruno = await casa.logged_in(), await casa.logged_in("Bruno")
     first = await write(ana, "oi", "a")

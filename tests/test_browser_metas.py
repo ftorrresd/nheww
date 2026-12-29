@@ -18,6 +18,7 @@ from tests.test_browser import (  # noqa: F401
     PHONE,
     SHOTS,
     Finger,
+    answered_late,
     bruno,
     casa,
     chromium,
@@ -234,6 +235,30 @@ async def test_what_the_other_person_does_meanwhile_is_asked_about(december, new
     await button(dialog, "Usar R$ 400,00: Valor em reais").click()
     await button(dialog, "Salvar").click()
     await expect(page.locator(".painel .total")).to_have_text("R$ 400,00")
+
+
+async def test_nobody_is_told_that_they_changed_it_themselves(december, new_page):
+    trip = meta(december)
+    number = put(december, trip, 30_000)
+    page = await new_page(**PHONE)
+    await opened(page)
+    await button(goal(page), "Editar a meta Viagem").click()
+    dialog = page.get_by_role("dialog", name="Editar meta")
+    alerts = await answered_late(page, f"**/api/metas/{trip}", "/api/metas")
+    await dialog.get_by_label("Valor da meta em reais").fill("6000")
+    await button(dialog, "Salvar").click()
+    await expect(dialog).to_have_count(0)
+    await goal(page).get_by_role("link", name="Histórico da meta Viagem").click()
+    line = page.locator(".painel .saving")
+    await line.get_by_role("button", expanded=False).click()
+    await button(line, "Editar").click()
+    dialog = page.get_by_role("dialog")
+    more = await answered_late(page, f"**/api/savings/{number}", f"/api/savings/{number}")
+    await dialog.get_by_label("Valor em reais").fill("250")
+    await button(dialog, "Salvar").click()
+    await expect(dialog).to_have_count(0)
+    [one] = Metas(december.store).all()
+    assert alerts == more == [] and (one.amount, one.saved) == (600_000, 25_000)
 
 
 async def test_the_page_of_one_has_what_went_in_and_out(december, new_page):

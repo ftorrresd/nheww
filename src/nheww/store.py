@@ -649,14 +649,15 @@ class Store:
         used. Only confirmed entries count: a deleted entry is nobody's history.
         -> [{"name", "entries", "uses": [{"kind", "category", "entries"}, ...]}, ...]
         """
-        # Every entry has a counterparty, so this count is one pass over the confirmed entries.
+        # Every entry has a counterparty, so this count is one pass over the confirmed entries: in the
+        # order they are in, because an index leads to one at a time and takes twice as long.
         rows = self.db.rows(
             """
             SELECT p.id, p.name, p.slug, used.kind, c.name AS category, used.entries, used.latest
             FROM (
                 SELECT counterparty_id, kind, category_id, max(id) AS latest,
                        count(DISTINCT COALESCE(-purchase_id, id)) AS entries
-                FROM transactions
+                FROM transactions NOT INDEXED
                 WHERE status = 'confirmed'
                 GROUP BY counterparty_id, kind, category_id
             ) used
@@ -1373,9 +1374,10 @@ class Store:
         return [
             r["name"]
             for r in self.db.rows(
-                "SELECT p.name FROM counterparties p JOIN transactions t"
-                " ON t.counterparty_id = p.id AND t.status = 'confirmed'"
-                f" GROUP BY p.id ORDER BY {_USES} DESC, p.name"
+                "SELECT p.name FROM ("
+                f" SELECT t.counterparty_id AS id, {_USES} AS uses FROM transactions t NOT INDEXED"
+                " WHERE t.status = 'confirmed' GROUP BY t.counterparty_id"
+                ") used JOIN counterparties p ON p.id = used.id ORDER BY used.uses DESC, p.name"
             )
         ]
 

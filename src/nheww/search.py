@@ -25,6 +25,7 @@ import unicodedata
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from operator import itemgetter
 from typing import Any, Literal, NamedTuple
 
 from . import metas, previstos
@@ -279,6 +280,9 @@ class Search:
         self._key: dict[int, Key] = {}  # of the items that show one
         self._sent: dict[int, list[int]] = {}  # the files of each message
         self._sent_with: dict[int, int] = {}  # the message of each file
+        # Of each lançamento, its line and what it came from: worked out once, and again after a change.
+        # One letter alone finds tens of thousands of them.
+        self._traced: dict[Key, tuple[int, set[int], set[int]]] = {}
 
     async def refresh(self) -> None:
         """Read what is new. The first time that is everything, so nheww does it as it starts."""
@@ -304,7 +308,8 @@ class Search:
         if not words:
             return Found([], 0, None, ways)
         await self.refresh()
-        hits = sorted(self._hits(words), key=lambda hit: (-hit.place, hit.file or 0))
+        hits = sorted(self._hits(words), key=lambda hit: hit.file or 0)
+        hits.sort(key=itemgetter(0), reverse=True)  # by place, and the files of one stay in order
         left = [hit for hit in hits if before is None or hit.place < before]
         # The files of one message are never in two rounds.
         end = min(ROUND, len(left))
@@ -326,8 +331,8 @@ class Search:
         messages_told, files_told = set[int](), set[int]()
         whole = set.intersection(*entries)
         for key in whole:
-            hits.append(_Hit(self._line(key), entry=True))
-            sources, receipts = self._came_from(key)
+            line, sources, receipts = self._trace(key)
+            hits.append(_Hit(line, entry=True))
             messages_told |= sources
             files_told |= receipts
         with_files = set[int]()
@@ -344,15 +349,21 @@ class Search:
         messages_told |= with_files
         # Some of the words in the lançamento, and the others in what it came from.
         for key in set.union(*entries) - whole:
-            sources, receipts = self._came_from(key)
+            line, sources, receipts = self._trace(key)
             if sources & messages_told or receipts & files_told:
                 continue
             if all(
                 key in e or sources & t or receipts & f
                 for e, t, f in zip(entries, texts, files, strict=True)
             ):
-                hits.append(_Hit(self._line(key), entry=True))
+                hits.append(_Hit(line, entry=True))
         return hits
+
+    def _trace(self, key: Key) -> tuple[int, set[int], set[int]]:
+        found = self._traced.get(key)
+        if found is None:
+            found = self._traced[key] = (self._line(key), *self._came_from(key))
+        return found
 
     def _line(self, key: Key) -> int:
         """The item that stands for a lançamento: where it was recorded."""
@@ -419,6 +430,8 @@ class Search:
 
     def _keep(self, place: int, item: _Item | None) -> None:
         self._texts.pop(place, None)
+        if place in self._sent or (item is not None and item.files):
+            self._traced.clear()  # a file of a message is the receipt of what came from it
         for number in self._sent.pop(place, ()):
             del self._files[number], self._sent_with[number]
         before = self._key.pop(place, None)
@@ -439,6 +452,7 @@ class Search:
             self._keep_entry(item.entry.key)
 
     def _keep_entry(self, key: Key) -> None:
+        self._traced.pop(key, None)
         if not self._lines[key]:
             del self._lines[key], self._entries[key]
             return
