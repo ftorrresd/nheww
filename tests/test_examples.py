@@ -523,11 +523,11 @@ AS_IT_SHOULD = {
     ],
     "given-back": [
         use(record(200, "Loja Moda Clara", "credit_card", "Roupas", kind="refund")), say("-"),
-        use(("get_figures", {"period": "2026-03", "category": "Roupas"})), say("Em março, a loja devolveu <b>R$ 120,00</b> a mais do que gastamos em Roupas, Bruno."),
+        use(("get_figures", {"period": "2026-03", "category": "Roupas"})), say("Em março, a loja devolveu <b>R$ 120,00</b> a mais do que vocês gastaram em Roupas, Bruno."),
     ],
     "left-for-eating-out": [
         use(("get_figures", {"period": "2026-03", "category": "Restaurantes"})), say("Restam <b>R$ 748,60</b> da cota de Restaurantes e Delivery neste mês, Ana."),
-        use(("get_figures", {"period": "2026-03", "category": "Mercado"})), say("Não há cota para o mercado. Neste mês, gastamos <b>R$ 398,70</b> com ele."),
+        use(("get_figures", {"period": "2026-03", "category": "Mercado"})), say("Não há cota para o mercado. Neste mês, vocês gastaram <b>R$ 398,70</b> com ele."),
     ],
     "cotas-are-of-people": [say("Só vocês definem as cotas, Bruno: é no Painel, em Cotas, no botão Nova cota."), say("Os cartões são vocês que cadastram, Bruno: é no Painel, em Cartões.")],
     "which-card": [
