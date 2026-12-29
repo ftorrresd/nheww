@@ -4,6 +4,7 @@ and that one previsto comes to one lançamento. Over HTTP, as two phones would, 
 from __future__ import annotations
 
 import re
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -758,3 +759,35 @@ async def test_what_was_asked_about_is_erased_with_the_lancamento(casa, ana):
     await excluded(casa.store, casa.db.value("SELECT max(id) FROM transactions"))
     await go_to(casa, "2027-01-20")
     assert rows_with(casa.db, "2451.37", "245137", "multa") == []
+
+
+# --- after many years -----------------------------------------------------------------------------
+
+
+async def test_ten_years_of_fixos_are_worked_out_at_once(casa, ana):
+    """Twenty fixos since 2017, each confirmed every month but two of them once: only what still waits is
+    worked out, however much was settled before it."""
+    for number in range(20):
+        await make(ana, POWER, name=f"Conta {number}", day=1 + number)
+    casa.db.run("UPDATE fixos SET first = '2017-01'")
+    casa.db.run("UPDATE fixo_terms SET month = '2017-01'")
+    casa.db.run(
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 118)"
+        " INSERT INTO previstos (fixo_id, month, dismissed, settled_by)"
+        " SELECT f.id, strftime('%Y-%m', '2017-01-01', '+' || i || ' months'), 1, 1 FROM fixos f, n"
+        " WHERE NOT (f.id IN (3, 8) AND i = 30)"
+    )
+    # The last one that was paid is the estimate of the next, also when it was long ago.
+    [paid] = [casa.db.value(
+        "INSERT INTO transactions (kind, amount_cents, occurred_on, recorded_at, description, counterparty_id, search)"
+        " VALUES ('expense', 19990, '2018-02-10', now(), 'Luz', 1, 'luz') RETURNING id"
+    )]  # fmt: skip
+    casa.db.run("UPDATE previstos SET dismissed = 0, transaction_id = ?1 WHERE fixo_id = 1 AND month = '2018-02'", paid)
+    seen = await expected(ana, "2026-12")
+    assert seen[:2] == [("Conta 2", "waiting", "2019-07-03", "210,00"), ("Conta 7", "waiting", "2019-07-08", "210,00")]
+    assert seen[2] == ("Conta 0", "waiting", "2026-12-01", "199,90") and len(seen) == 22
+    assert (await expected(ana, "2018-01"))[0][3] == "210,00"
+    begun = time.process_time()
+    for _ in range(10):
+        await month(ana, "2026-12")
+    assert time.process_time() - begun < 0.6  # some 200 ms on a computer at rest
