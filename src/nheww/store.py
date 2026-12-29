@@ -20,7 +20,7 @@ from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
 from decimal import ROUND_HALF_UP, Decimal
 from math import inf
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from . import previstos
 from .db import Database, jsonable, parse_utc
@@ -30,7 +30,7 @@ from .parcelas import Plan, begun, day_of, each_of, plan, split
 from .text import entry_card, normalize, shortened, to_plain
 
 # The shape of a transaction everywhere outside this module (tool results, prompts). The two
-# timestamps leave here in local time: occurred_at as "date" + "time", recorded_at as one string.
+# timestamps leave here in local time: occurred_at as "time" (None when it is not known), recorded_at as one string.
 #
 # One in parcelas is the parcela `installment` of `installments`, with an amount and a day of its own.
 # Where a purchase is shown or changed as one thing (`whole`: Store._whole) the amount is that of all
@@ -111,6 +111,15 @@ class CategoryTaken(StoreError):
 
 class TooLate(Exception):
     """A tap that no longer counts: somebody was there before. The message is for the person."""
+
+
+def _moment(day: date, hour: dt_time | None) -> str | None:
+    """`occurred_at` of an entry: None when only its day is known."""
+    return f"{day} {hour:%H:%M:%S}" if hour is not None else None
+
+
+def _hour(occurred_at: str | None) -> dt_time | None:
+    return dt_time.fromisoformat(occurred_at[11:]) if occurred_at else None
 
 
 def _said(row: sqlite3.Row) -> dict[str, Any]:
@@ -277,7 +286,7 @@ class Store:
             if key == "amount":
                 out[key] = _reais(value)
             elif key == "occurred_at":
-                out["time"] = value[11:16]
+                out["time"] = value and value[11:16]
             elif key == "recorded_at":
                 out[key] = self._local(value)[:16]
             else:
@@ -680,22 +689,25 @@ class Store:
 
     async def insert_transaction(self, **f: Any) -> dict:
         """Add an entry. `occurred_at` is when it happened, and its day the household's calendar
-        day of it. When it was recorded is this moment, by the clock: nobody gives it.
+        day of it; or else `occurred_on` is the day, and `hour` the household's, None when it is not
+        known. When it was recorded is this moment, by the clock: nobody gives it.
         `counterparty` is a name: the known counterparty of that name, or a new one. Every
         entry has one. `document_lines` are the lines of the document `attachment_id` it was
         made from: they are marked as recorded in the same transaction. So is the `pending`
         entry this one was until now, which `settled_from` (a message) settled.
 
         A `plan` divides it into parcelas, all of them recorded here, with the hour of
-        `occurred_at` and the days and amounts of the plan. (`installments` alone divides the
+        the purchase and the days and amounts of the plan. (`installments` alone divides the
         `amount` into so many.) Parcelas that a purchase of the ledger lacks join that purchase: the
         line of a fatura after the one of the month before. They take its moment of recording too: a
         purchase has one."""
-        occurred_at = self._local(f["occurred_at"])
+        if (moment := f.get("occurred_at")) is not None:
+            moment = moment.astimezone(self.tz)
+            f |= {"occurred_on": moment.date(), "hour": moment.time()}
+        first_day, hour = f["occurred_on"], f.get("hour")
         divided: Plan | None = f.get("plan")
         if divided is None and (f.get("installments") or 1) > 1:
-            day = date.fromisoformat(occurred_at[:10])
-            divided = plan(_cents(f["amount"]), f["installments"], day=day)
+            divided = plan(_cents(f["amount"]), f["installments"], day=first_day)
         if divided is not None and divided.count == 1:
             f["amount"], divided = Decimal(divided.total) / 100, None
         with self.db.transaction():
@@ -725,17 +737,20 @@ class Store:
                     columns
                     | {
                         "amount_cents": _cents(f["amount"]),
-                        "occurred_at": occurred_at,
-                        "occurred_on": occurred_at[:10],
+                        "occurred_at": _moment(first_day, hour),
+                        "occurred_on": first_day,
                     }
                 )
             else:
                 joined = self._lacking(divided, f["kind"], counterparty_id)
                 if joined is not None:
-                    columns["recorded_at"] = self.db.row(
-                        "SELECT recorded_at FROM transactions WHERE purchase_id = ?1 LIMIT 1",
+                    there = self.db.row(
+                        "SELECT recorded_at, occurred_at FROM transactions WHERE purchase_id = ?1"
+                        " ORDER BY parcela LIMIT 1",
                         joined,
-                    )["recorded_at"]
+                    )
+                    columns["recorded_at"] = there["recorded_at"]
+                    hour = hour or _hour(there["occurred_at"])
                 purchase = joined or self.db.value(
                     "INSERT INTO purchases (parcelas, month, day_of_month) VALUES (?1, ?2, ?3)"
                     " RETURNING id",
@@ -750,7 +765,7 @@ class Store:
                         | {
                             "parcela": one.number,
                             "amount_cents": one.cents,
-                            "occurred_at": f"{one.day}{occurred_at[10:]}",
+                            "occurred_at": _moment(one.day, hour),
                             "occurred_on": one.day,
                         }
                     )
@@ -894,7 +909,7 @@ class Store:
         changes: dict[str, Any],
         *,
         day: date | None = None,
-        time: dt_time | None = None,
+        time: dt_time | Literal["none"] | None = None,
         by: int | None = None,
         thread_id: int | None = None,
         revision: int | None = None,
@@ -906,7 +921,8 @@ class Store:
         raises Outdated if somebody changed it meanwhile.
 
         `day` and `time` (local) move when it happened; the one not given is kept, so "foi
-        ontem" keeps the hour and "foi às 20h" keeps the day.
+        ontem" keeps the hour and "foi às 20h" keeps the day. A `time` of "none" says that the hour is
+        not known.
         `counterparty` and `category` among the changes are names (looked up or created, the
         category with `category_description`); they can be changed but not taken away.
 
@@ -1102,15 +1118,19 @@ class Store:
         return [day_of(month, day_of_month, row["parcela"]) for row in rows]
 
     def _correct_row(
-        self, row: sqlite3.Row, changes: dict[str, Any], day: date, time: dt_time | None
+        self,
+        row: sqlite3.Row,
+        changes: dict[str, Any],
+        day: date,
+        time: dt_time | Literal["none"] | None,
     ) -> None:
-        moment = datetime.combine(day, time or datetime.fromisoformat(row["occurred_at"]).time())
+        hour = _hour(row["occurred_at"]) if time is None else None if time == "none" else time
         now = {**dict(row), **changes}
         counterparty = self.db.value(
             "SELECT name FROM counterparties WHERE id = ?1", now["counterparty_id"]
         )
         columns = changes | {
-            "occurred_at": f"{moment:%Y-%m-%d %H:%M:%S}",
+            "occurred_at": _moment(day, hour),
             "occurred_on": day,
             "search": _search_text(now["description"], counterparty, now["notes"]),
         }
@@ -1427,7 +1447,7 @@ class Store:
             " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
             + (" WHERE " + " AND ".join(where) if where else "")
             + f") {_TX_SELECT} WHERE t.id IN (SELECT id FROM found WHERE place = 1)"
-            f" ORDER BY t.occurred_at DESC, t.id DESC LIMIT ?{len(args) - 1}",
+            f" ORDER BY t.occurred_on DESC, t.occurred_at DESC, t.id DESC LIMIT ?{len(args) - 1}",
             *args,
         )
         return [self._tx(r) for r in rows]
@@ -2323,6 +2343,25 @@ class Store:
             attachment_id,
         )
         return dict(row) if row else None
+
+    async def answered_by(self, message_id: int | None) -> list[dict]:
+        """The questions a message was taken for the answer of: their options, and what it said."""
+        rows = self.db.rows(
+            "SELECT options, answer FROM questions WHERE answered_in = ?1", message_id
+        )
+        return [{"options": _json(row["options"]) or [], "answer": row["answer"]} for row in rows]
+
+    async def came_with(self, thread_id: int, attachment_id: int | None = None) -> datetime | None:
+        """When the message with a file was written: with this one, or else with the last of a thread."""
+        moment = self.db.value(
+            "SELECT written(i.payload, m.created_at) FROM attachments a"
+            " JOIN messages m ON m.id = a.message_id LEFT JOIN inbox i ON i.message_id = m.id"
+            " WHERE a.kind <> 'voice' AND CASE WHEN ?2 IS NULL THEN m.thread_id = ?1 ELSE a.id = ?2 END"
+            " ORDER BY a.id DESC LIMIT 1",
+            thread_id,
+            attachment_id,
+        )
+        return parse_utc(moment) if moment else None
 
     async def receipt(self, entry: Mapping[str, Any]) -> dict | None:
         """What an entry was read from, as the conversa shows it."""

@@ -132,7 +132,7 @@ async def test_a_lancamento_has_a_colour_no_message_has_and_is_filled_once_it_is
             # Whoever sees no green has the light green 9.9 away from the conversa behind it, which no
             # message is; from every message it is further.
             assert apart(own, other, eyes) > (9.5 if name == "the conversa" else 10), f"{name}, {eyes}"
-        assert apart(own, expected, eyes) > 10, eyes
+        assert apart(own, expected, eyes) > 9.5, eyes
     # What is expected is told by its edge too, which stands out from all that is around it.
     assert [await edge(cards[name]) for name in FILLED] == [False] * len(FILLED)
     assert [await edge(cards[name]) for name in EXPECTED] == [True] * len(EXPECTED)

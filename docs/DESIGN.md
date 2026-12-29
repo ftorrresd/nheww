@@ -110,7 +110,7 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    **new thread** or the **continuation** of one. Most messages end here: see "The first step" below.
 3. **Perception.** Each attachment becomes text before the agent sees it:
    - **Photo or screenshot** → sent to `deepseek-flash` (vision) with instructions to
-     transcribe the receipt into labelled lines: type, total, date, who paid, who received,
+     transcribe the receipt into labelled lines: type, total, date, time zone if printed, who paid, who received,
      method, items. No separate OCR engine.
    - **Audio** → DeepSeek speech-to-text (up to 2 minutes). It comes before the first step, and its
      words take the place of the text of the message: see "Audio" below.
@@ -614,7 +614,7 @@ same rule as two columns, `spent` and `received`.
   (`app.tsx`), so turning a tablet does not lose what was typed.
 - **A parcela counts in its month**, from the first day of it, whichever day it falls on. The same
   holds for anything recorded with a day of this month that did not come yet. A month that did not
-  begin shows what is recorded for it: outlined, "já comprometidos", never as spent. A period that began and
+  begin shows what is recorded for it: pale and with an edge, "já comprometidos", never as spent. A period that began and
   goes on into later months (a year, a week, two dates) counts up to the end of this month, and
   says apart what is still to come ("Próximos meses", `Figures.coming`), with a list of its own: so the
   spending of a year is never more than was spent. In the model's `ledger` the same rule is the
@@ -961,7 +961,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 |---|---|---|
 | "Now" in the context, and so "hoje", "ontem", "sexta" | Written | It is what the person meant |
 | `today()` in the model's queries; what is running, over or `coming` in `get_figures`; which parcela stands for a purchase in a search | Written | They have to agree with "now", or "este mês" would be one month in the question and another in the answer |
-| The day and hour an entry happened, when nobody says them, and when a pending entry was told | Written | Also when a detail comes days later, or the program stopped in the middle: the event is still there with its time |
+| The day an entry happened, when nobody says it, and its hour when it was that day; the same when a pending entry was told | Written | Also when a detail comes days later, or the program stopped in the middle: the event is still there with its time |
 | Which previstos are late or near, as the model is told, and the month a new fixo it offers begins in | Written | The same as "now" |
 | The cotas in `get_figures`: which month has begun and shows its own, and the note that there is none | Written | The same: "quanto ainda dá este mês" is about that month, with the limit it had |
 | Every part of a long PDF | Written | It is one message |
@@ -1413,8 +1413,8 @@ are shown the entry, by the program; the model takes no part. In the conversa it
 struck through once excluded, with the word; pale, with an edge and followed by the question while it is
 pending): who was paid, category and method, and the amount
 at the right, with an arrow after it. After the name comes its day, when that is not the day of the message it came from (below).
-Tapped, it opens and shows the date, the payment, the person, the number, when it was recorded, its receipt and its
-history, with the buttons to edit and exclude it. It is
+Tapped, it opens and shows the date, the payment, the person, the number, who recorded it and when, its receipt and, if
+something was done to it after that, its history, with the buttons to edit and exclude it. It is
 replied to and slid like a message, and changes when the entry does. A pending one's card fills
 when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none
 for whoever asked their device for less motion. The state is always said in words too ("Falta uma informação",
@@ -1873,28 +1873,48 @@ December 2026 the schema was one file, and any change to it meant a new, empty d
 
 | Column | Meaning |
 |---|---|
-| `occurred_at` (text, household time) | When the expense or income happened: `'2026-11-30 21:10:00'`. |
-| `occurred_on` (`DATE`) | The calendar day of `occurred_at`, `'2026-11-30'`. Reports filter and group on it. |
+| `occurred_on` (`DATE`) | The day the expense or income happened, `'2026-11-30'`, in household time. Always there. Reports filter and group on it. |
+| `occurred_at` (text, household time) | The same with the hour, `'2026-11-30 21:10:00'`. `NULL` when the hour is not known. |
 | `recorded_at` (`TIMESTAMP`, UTC) | When nheww put it in the ledger, by the server's clock. Nothing but the model's queries and the details read it. |
 
-The model passes a day and a time of day only when the receipt or the message gives them.
-Whatever is missing is that of the moment the message was written (see "When a message was written" in section 2):
+The model passes a day and a time of day only when the receipt or the message gives them (see "The day and hour
+of a receipt").
+The program fills in the rest, and decides when the hour is not known (`Toolbox._when`); the instructions do not.
+"The message" is when it was written (see "When a message was written" in section 2), and of a pending entry the one
+that told it:
 
-| Known | Example | `occurred_at` |
-|---|---|---|
-| Nothing | "paguei 45 no almoço" | exactly that moment |
-| The day | "ontem paguei 45 no almoço" | that day, at the time of day the message was written |
-| The time | "paguei 45 no almoço às 13h" | the day the message was written, at that time |
-| Both | a receipt printed 30/11 21:10 | as printed |
+| Known | Example | Day | Hour |
+|---|---|---|---|
+| Nothing | "paguei 45 no almoço" | the message's | the message's |
+| The day of the message | "hoje paguei 45 no almoço" | that one | the message's |
+| Another day | "ontem paguei 45 no almoço" | that one | not known |
+| The hour | "paguei 45 no almoço às 13h" | the message's | that one |
+| Both | a receipt printed 30/11 21:10 | as printed | as printed, on the household's clock |
+| Only the day a document prints | a line of a card statement, also of the day it was sent | as printed | not known |
+| A purchase in parcelas from before | "faltam 4 de 10", or the day it was bought | of each parcela | not known, unless given |
 
-A correction moves only what it names: "foi ontem" keeps the time, "foi às 20h" keeps the day. A
+A correction moves only what it names: "foi ontem" keeps the hour, or the lack of one, and "foi às 20h" keeps the day.
+`time: "none"` takes the hour away. The form does both, and an empty "Hora" is an hour that is not known. The form
+that adds begins with the day and hour of now; when the person picks another day and has not touched the hour, it
+becomes empty, where they see it. A previsto that is confirmed on its day, or before, has the hour of the tap. Confirmed
+later it is of the day it was expected, and has no hour.
+
+The parcelas of a purchase each have their day, and the hour of the purchase; one that joins it later gets that hour
+if its own is not known. On one day, entries with an hour come first in a search, the latest on top.
+
+**Hours from before migration 0020** stay, except those of the lines of documents, which had the hour of the message
+the document came with. Which those are, `document_lines` says for a document read in parts. A shorter one left no such
+list: there they are the entries one file made that have the very same hour, to the second. An hour that a
+person had corrected stays. No day moved.
+
+A
 message that waited for hours, on a phone without a signal or in a held queue, still records "hoje" as
 the day it was written.
 
 **When it happened** is stored as the household's wall clock (`NHEWW_TIMEZONE`), not as a moment in UTC
 like the program's own timestamps. "The day" of an entry depends on the time zone (23:50 on
 the 30th in Brazil is already the 1st in UTC), and it is what the model's queries read:
-stored local, `strftime('%H', occurred_at)` is the hour at home and `occurred_on` the day at
+stored local, `time` (`'21:10'`, or `NULL`) is the hour at home and `occurred_on` the day at
 home, with no time-zone arithmetic in SQL, which SQLite does not do. The price is that changing
 `NHEWW_TIMEZONE` later does not move the entries already recorded; it never should for a
 household that stays put.
@@ -1906,15 +1926,15 @@ household that stays put.
   entry happened when it was told and is recorded when it is completed.
 - *A purchase in parcelas has one.* Parcelas that a correction adds get that of the others, and so does a
   parcela that joins its purchase later, from the next fatura. The history says when that one came.
-- *No figure uses it.* The details show it as "Registrado em", apart from "Data".
+- *No figure uses it.* The details show it with who did it, "Registrado por Ana" ("Registrado em" when that is not known), apart from "Data" and "Hora".
 - *In the model's queries* it has the same name and is on the household's clock, like the other times there:
   the copy of the ledger they run on converts it (`Database._read_only`). Whoever opens the file and
   reads the view `ledger` sees UTC.
 - *Entries from before it* (migration 0019) have the moment of the first change in their history and, without
   one, the time that was kept until then, which was that of the message. No day moved.
 
-`occurred_on` repeats the first ten characters of `occurred_at` on purpose: a plain date
-column is what the report indexes below are built on. The store writes both from one value,
+Where there is an hour, `occurred_on` repeats the first ten characters of `occurred_at` on purpose: a plain date
+column is what the report indexes below are built on. The store writes both from the same day and hour,
 and a `CHECK` rejects a row where they differ. The model's queries get a `today()` function
 that returns the household's date when the message being answered was written; SQLite's own `date('now')` is UTC, and late in the evening
 in Brazil it is already tomorrow, so the model is told not to use it.
@@ -1922,6 +1942,52 @@ in Brazil it is already tomorrow, so the model is told not to use it.
 `notes` is free text for whatever has no column of its own ("presente da mãe", "a empresa
 reembolsa"). It is filled when recording, replaced or removed on request, and included in the
 accent-free search text.
+
+### The day and hour of a receipt
+
+The model passes what a person says (`date`, `time`) apart from what a document prints (`printed_date`,
+`printed_time`, `printed_zone`), as it is printed. `happened.py` makes one day and hour of the two. It is the
+only place that reads the hour of a receipt, and the model converts and compares nothing.
+
+**On the household's clock.** A time is taken as printed, except when
+
+- the document prints its zone or offset ("horário de Brasília", "GMT-3"). It is converted;
+- it prints none, and the time is later than the message the document came with, by no more than Brasília is ahead
+  of the household. Then it is Brasília's, because nobody sends a receipt before the payment. A receipt with only
+  a day follows the same rule: a day that had begun in Brasília and not at home is today at home.
+
+Both differences come from the time zone database, for that moment. In a household on Brasília time, or ahead of
+it, the second rule never applies. "The message" is when it was written, however late it arrived. A zone
+nobody can read is refused, and the model passes the hour without it.
+
+**What is said and what is printed:**
+
+| | What counts |
+|---|---|
+| Only one gives the day, or the hour | That one |
+| The same day (as printed, or at home) | The day at home |
+| Another hour | The one the person says |
+| Another day | Nothing is recorded: `days_differ`, and nheww asks |
+| A correction of an entry that is recorded | The person's, always |
+| A file without a word | All is taken as printed, whatever fields the model used |
+
+**When the days differ** the entry waits like any other pending one. Its `draft` has both days in `days`, each with
+its hour, and the program, not the model, writes the two options. A tap settles it by itself, whatever
+days the model passes again. An answer in words is read by the model, which may pass one of the two or yet
+another day; until it passes one, nothing is recorded. The hour of the receipt goes with the receipt's day only.
+Meanwhile the line shows no day. `days` stays in the draft, empty, once it is settled, so that the same
+receipt does not raise the question again. In a long document nobody can be asked: the line is set aside for the
+person, and the answer counts in the same way.
+
+**What the program notices.** Two calls are sent back once, each with a hint, and the model has the last word:
+
+- in a long document, an entry with no day, or with one that its own lines do not print (the day of the line above
+  or below), when they print one as dd/mm;
+- an installment after the first with only a printed day, when that may be the day of the purchase: counted from it,
+  this installment would not be later than the month of the message.
+
+**What this cannot see:** a receipt in Brasília time that does not say so and is sent later than the difference.
+It stays an hour ahead.
 
 ### Indexing and partitioning
 
@@ -2526,11 +2592,21 @@ Verified here, with the automated tests and manual runs:
   before the login; the same message and the same tap twice; a pending entry completed days later; an audio;
   what a late message is read with; a repeat that arrives days later; a program that stops before and in the
   middle of it; the order and hours of the conversa. In Chromium: a message, a tap and an audio
-  made without a connection or sent later. **Not verified:** how the
-  real model reads a "now" in the past: there are two examples (`late-purchase`, `late-question-this-month`), not run yet.
+  made without a connection or sent later. On 28 December 2026
+  the real model read a "now" in the past as it should: the examples `late-purchase` and `late-question-this-month` held 3 of 3.
+- **The day and hour of a receipt:** over HTTP, in a casa in Manaus and one on Brasília time: a picture and a PDF, with words
+  and without (as another app shares it); the ways a zone is written; the minutes around the difference, also in a
+  message that comes days later; near midnight; words that agree, complete and disagree; the choice by a tap, in words
+  and of neither day; a correction; a long document; the two calls that are sent back once. With the real model, on 28 December
+  2026: `receipt-of-another-day`, `receipt-completes-the-words` and `receipt-in-brasilia-time` held 20 of 20 times
+  each, `installment-on-a-bill` 14 of 14 and `card-statement` 19 of 20 (once it took two equal lines for one).
 - When it was recorded, over HTTP: every way in, every correction, parcelas, a message that comes late, the two answers
   about yesterday; and the upgrade. The real model tells "o que lançamos ontem" from "o que gastamos
   ontem" (`recorded-yesterday`) since the ledger's description names the verbs people use for it.
+- **The hour, when it is known:** over HTTP (`test_hour.py`): told, pending, in a document, in parcelas, of a previsto, corrected by
+  nheww and in the form, asked about; and the upgrade. In Chromium: the details and both forms with and without one.
+  On 28 December 2026 the real model held `yesterday-evening` 22 of 22, `hour-corrected` 18 of 18 and `by-the-hour`, which
+  says how many entries have none, 22 of 22.
 - **nheww in the conversa:** a talk that leaves no trace; a run that stays out, also of a thread
   with an open question; what each run is shown of the talk; the daily limit, missing credits, no key and
   a failing provider with people chatting meanwhile; who writes not waiting for a run; nheww seen

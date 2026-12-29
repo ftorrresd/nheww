@@ -33,7 +33,7 @@ from tests.examples.example import (
 )
 
 # What may not change in an entry without the example saying so.
-WATCHED = ("kind", "amount", "date", "counterparty", "category", "method", "person", "installments", "installment", "notes", "status")
+WATCHED = ("kind", "amount", "date", "time", "counterparty", "category", "method", "person", "installments", "installment", "notes", "status")
 
 
 # ---- values --------------------------------------------------------------------------------------
@@ -365,7 +365,9 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
     first = "" if seen.answered or _HABIT.search(reply) else reply.split("\n\n")[0]
     for entry in shown:
         year, month, day = str(entry["date"]).split("-")
-        if not news(entry, "date") and re.search(rf"\b{day}/{month}\b", reply):
+        # The day at home of a receipt in Brasília's time is not the one it prints: worth saying.
+        converted = "Brasília" in reply
+        if not news(entry, "date") and not converted and re.search(rf"\b{day}/{month}\b", reply):
             found.append(f"repeats the date: {day}/{month}")
         number = rf"#\s?{entry['id']}\b|\blançamento (?:número )?{entry['id']}\b"
         if re.search(number, reply, re.I) and not re.search(number, seen.said, re.I):

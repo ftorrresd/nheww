@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from datetime import date, datetime
+from datetime import date, time
 from decimal import Decimal
 from typing import Any
 
@@ -78,6 +78,7 @@ CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
 _AMOUNT = re.compile(
     r"(R\$\s*)?(\d{1,3}(\.\d{3}){1,3}(,\d{1,2})?|\d{1,10}([.,]\d{1,2})?)", re.I | re.ASCII
 )
+_HOUR = re.compile(r"([01]\d|2[0-3]):[0-5]\d", re.ASCII)
 _MISSING = {
     "description": "Escreva o que foi.",
     "counterparty": "Escreva quem recebeu ou pagou.",
@@ -156,6 +157,7 @@ def routes(store: Store) -> list[Route]:
             method_code=entry["method"],
             installments=entry["installments"],
             person_id=people.get(entry["person"]),
+            time=entry["time"],
             recorded_at=marks["recorded_at"],
             restorable_until=exclusion.last_day(excluded, store.tz).isoformat()
             if excluded
@@ -212,6 +214,7 @@ def routes(store: Store) -> list[Route]:
             if await store.person(fields["user_id"]) is None:
                 raise HTTPException(422, "Pedido inválido.")
         day = date.fromisoformat(fields.pop("date")) if "date" in fields else None
+        hour = (_hour(fields.pop("time")) or "none") if "time" in fields else None
         if before.entry.excluded and sent.revision == before.entry.revision:
             raise HTTPException(409, EXCLUDED)
         try:
@@ -219,6 +222,7 @@ def routes(store: Store) -> list[Route]:
                 number,
                 fields,
                 day=day,
+                time=hour,
                 by=request.state.device.person.id,
                 revision=sent.revision,
                 whole=whole,
@@ -235,7 +239,7 @@ def routes(store: Store) -> list[Route]:
         """One form is one lançamento, however often it is sent. What is like it in the ledger is
         looked for, and it is recorded, while nobody else records: nheww waits for the same lock."""
         sent, me = await read(request, NewEntry), request.state.device.person.id
-        fields = sent.model_dump(include={"amount", "date", "counterparty", "description"})
+        fields = sent.model_dump(include={"amount", "date", "time", "counterparty", "description"})
         if sent.category or sent.kind in IN_CATEGORIES:
             fields["category"] = sent.category
         if wrong := _wrong(fields):
@@ -278,14 +282,14 @@ def routes(store: Store) -> list[Route]:
             if any(one["id"] not in sent.seen for one in alike):
                 lines = [await line(one) for one in alike]
                 return answer(Alike(error=ALIKE, alike=lines, previstos=[]), 409)
-            now = store.db.clock().astimezone(store.tz)
             with store.db.transaction():
                 category = await store.resolve_category(sent.category) if sent.category else [None]
                 entry = await store.insert_transaction(
                     kind=sent.kind,
                     amount=amount,
                     currency="BRL",
-                    occurred_at=datetime.combine(day, now.timetz()),
+                    occurred_on=day,
+                    hour=_hour(sent.time),
                     plan=parcelas,
                     description=sent.description,
                     counterparty=sent.counterparty,
@@ -365,6 +369,7 @@ def routes(store: Store) -> list[Route]:
         return answer(await detail(number, whole))
 
     async def choices(request: Request) -> Response:
+        now = store.db.clock().astimezone(store.tz)
         return answer(
             Choices(
                 categories=[category["name"] for category in await store.list_categories()],
@@ -377,7 +382,8 @@ def routes(store: Store) -> list[Route]:
                     MethodName(code="unknown", name="Não informado"),
                 ],
                 people=[Person(id=p.id, name=p.name) for p in await store.people()],
-                today=str(store.db.today()),
+                today=str(now.date()),
+                now=f"{now:%H:%M}",
             )
         )
 
@@ -405,6 +411,11 @@ def amount_error(typed: str) -> str | None:
     return None
 
 
+def _hour(typed: str) -> time | None:
+    """The one that was typed. None when the field was left empty: nobody knows it."""
+    return time.fromisoformat(typed) if typed else None
+
+
 def _wrong(fields: Mapping[str, Any]) -> Unfit | None:
     if "amount" in fields and (error := amount_error(fields["amount"])):
         return Unfit(field="amount", error=error)
@@ -415,6 +426,8 @@ def _wrong(fields: Mapping[str, Any]) -> Unfit | None:
             return Unfit(field="date", error="Escolha o dia.")
         if not FIRST_YEAR <= year <= LAST_YEAR:
             return Unfit(field="date", error="Confira o ano.")
+    if fields.get("time") and not _HOUR.fullmatch(fields["time"]):
+        return Unfit(field="time", error="Confira a hora.")
     for name, error in _MISSING.items():
         if name in fields and not normalize(fields[name]):
             return Unfit(field=name, error=error)  # type: ignore[arg-type]

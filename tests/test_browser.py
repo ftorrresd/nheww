@@ -1100,7 +1100,7 @@ async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
     await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Sabor Mineiro, R$ 45,00, Restaurantes")
     await button.click()
     await expect(page.locator("dl div")).to_have_text([
-        "Data1 de dezembro de 2026", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}", "DescriçãoAlmoço",
+        "Data1 de dezembro de 2026", "Hora12:00", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}", "DescriçãoAlmoço",
         "Registrado por Ana01/12/2026, 12:00",
     ])
     # Said once: there is a history when something came after that.
@@ -1577,6 +1577,25 @@ async def test_it_is_answered_with_the_keyboard_and_the_focus_stays_on_it(casa, 
     await expect(now).to_be_focused()
     await page.keyboard.press("Enter")
     await expect(page.locator("dl")).to_contain_text("Quem pagouBruno")
+
+
+async def test_which_of_two_days_it_was_is_answered_with_a_tap(casa, llm, bruno, new_page):
+    days = {"date": "2026-11-29", "printed_date": "2026-11-28", "printed_time": "20:14"}
+    lunch = PIX | {"counterparty": "Sabor Mineiro", "category": "Restaurantes"} | days
+    question = "O comprovante é de 28/11, e não de ontem. Que dia está certo, Ana?"
+    await told(casa, llm, "almoço de ontem, 150", ("ask_question", {"question": question, "entry": lunch}))
+    page = await new_page(**PHONE)
+    await enter(page)
+    await line(page, "Sabor Mineiro").get_by_role("button", expanded=False).click()
+    await expect(page.locator("dl")).to_contain_text("DataFalta informar")
+    if SHOTS:
+        await page.screenshot(path=f"{SHOTS}/which-day.png")
+    llm.queue(use(("record_transaction", lunch | {"description": "Almoço"})), say("-"))
+    await line(page, "Sabor Mineiro").get_by_role("button", name="28/11").click()
+    await line(page, "Sabor Mineiro").get_by_role("button", name=re.compile("^Registrado")).click()
+    await expect(page.locator("dl")).to_contain_text("28 de novembro")
+    [entry] = await casa.store.find_transactions()
+    assert (entry["date"], entry["time"]) == ("2026-11-28", "20:14")
 
 
 async def test_it_is_given_up_from_its_line(casa, llm, bruno, new_page):

@@ -61,7 +61,7 @@ class Entry:
     category: Any = None
     method: Any = "unknown"
     date: Any = None  # "2026-03-17"; None is the day of the message (or of the example)
-    time: Any = None  # "20:00"
+    time: Any = None  # "20:00", or NO_HOUR; None is not checked (in the ledger, noon)
     recorded: Any = None  # in the ledger, "2026-03-17": the day it was recorded, when not the day it happened
     person: Any = None  # "Bruno"; None is the sender (in the ledger, Ana)
     description: Any = None  # in the ledger, the name of the counterparty when left out
@@ -70,6 +70,9 @@ class Entry:
     installment: Any = None  # it is this one alone
     receipt: bool = False  # expected: it has the file of the message as its receipt
     deleted: bool = False  # in the ledger: it was excluded
+
+
+NO_HOUR = (None,)  # the `time` of an entry of which nobody knows it
 
 
 def expense(amount: Any, counterparty: Any, category: Any = None, method: Any = "unknown", **more: Any) -> Entry:
@@ -372,11 +375,12 @@ class Example:
     fixos: Sequence[Fixo] = field(default=())
     before: str | None = None  # an old message of Ana's, which nheww did not answer
     now: str = NOW
+    clock: str = "America/Sao_Paulo"  # the time zone of the casa
     # Why it is known not to hold yet, with the ticket that will see to it.
     known: str | None = None
 
     def __init__(self, name: str, about: str, *conversa: Message, **more: Any) -> None:
-        unknown = more.keys() - {"ledger", "memory", "fixos", "cotas", "before", "now", "known"}
+        unknown = more.keys() - {"ledger", "memory", "fixos", "cotas", "before", "now", "clock", "known"}
         if unknown:
             raise TypeError(f"{name}: an example has no {', '.join(sorted(unknown))}")
         for key, value in {"name": name, "about": about, "conversa": conversa, **more}.items():

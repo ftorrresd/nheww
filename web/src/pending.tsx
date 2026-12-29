@@ -93,7 +93,7 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
   const begins = !day && kind !== "refund";
   const details = [
     ["Descrição", description],
-    ["Data", fullDay(pending.date)],
+    ["Data", pending.date ? fullDay(pending.date) : "Falta informar"],
     ["Categoria", category ?? "Falta informar"],
     ["Pagamento", method ?? "Não informado"],
     [roles(kind).person, person ?? "Não informado"],

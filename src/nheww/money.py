@@ -427,10 +427,13 @@ class Money:
         """Could a pending entry be one of those, once it is complete? What is not known of it yet
         does not say no."""
         draft = pending["draft"]
-        day = date.fromisoformat(draft["date"])
-        if isinstance(wanted.when, Period) and not wanted.when.first <= day <= wanted.when.last:
+        either = [one["date"] for one in draft.get("days") or ()] or [draft["date"]]
+        days = [date.fromisoformat(one) for one in either]
+        if isinstance(wanted.when, Period) and not any(
+            wanted.when.first <= day <= wanted.when.last for day in days
+        ):
             return False
-        if wanted.when == "coming" and day <= self._db.month_end():
+        if wanted.when == "coming" and max(days) <= self._db.month_end():
             return False
         said = " ".join(normalize(draft.get(one) or "") for one in ("description", "counterparty"))
         if any(word not in said for word in normalize(wanted.words).split()):

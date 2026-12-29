@@ -42,7 +42,7 @@ export const State = ({ is }: { is: string }) => <span class="hidden" role="img"
 export function Arrow() {
   return (
     <svg class="opens" aria-hidden="true" viewBox="1 1 18 18" width="14" height="14">
-      <path d="M4 7l6 6 6-6" />
+      <path d="M5 7.5l5 5 5-5" />
     </svg>
   );
 }
@@ -74,6 +74,7 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
   const history = recorded ? later : (detail?.history ?? []);
   const rows = [
     [whole ? "Começa em" : "Data", fullDay(entry.date)],
+    ...(detail?.time ? [["Hora", detail.time]] : []),
     ["Categoria", entry.category ?? "Sem categoria"],
     ["Pagamento", entry.method ?? "Não informado"],
     [roles(entry.kind).person, entry.person ?? "Não informado"],
@@ -152,7 +153,13 @@ function HistoryItem({ one }: { one: Happened }) {
       {one.person && ` ${by(one)}`} <time dateTime={one.at}>{dayAndHour(one.at)}</time>
       {one.changes.map(({ what, before, after }) => (
         <span key={what}>
-          {inOnePiece(`${what}: ${before === null ? after : `de ${before} para ${after ?? "nada"}`}`)}
+          {inOnePiece(
+            before === null
+              ? `${what}: ${after}`
+              : after === null
+                ? `${what}: era ${before}, agora está em branco`
+                : `${what}: de ${before} para ${after}`,
+          )}
         </span>
       ))}
     </li>

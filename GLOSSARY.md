@@ -47,8 +47,10 @@ method and the person it belongs to. "Entry" is its English rendering.
 _Avoid_: transaction (ambiguous between lançamento and movimento), record
 
 **When it happened**:
-The moment of the purchase, payment or receipt that a lançamento is about: a day, and its hour. Every
-figure, period and search goes by it, and people can correct it. "Data" in the app.
+The moment of the purchase, payment or receipt that a lançamento is about. It always has its day, by which every
+figure, period and search goes, and an hour only when it is known: somebody gave it, the comprovante prints it, or it
+happened on the day it was told, and then the hour is that of the message. People can correct both and take the hour
+away. "Data" and "Hora" in the app.
 _Avoid_: transaction date, when it was recorded
 
 **When it was recorded**:
@@ -56,8 +58,14 @@ The moment nheww put a lançamento in the ledger, by the server's clock. Nobody 
 figure uses it. All the parcelas of a purchase have the same one. "Registrado em" in the app.
 _Avoid_: input time, created at, when the message was written (that is about a message)
 
+**Comprovante**:
+A picture or a PDF that shows a payment. Its day, and its hour if it prints one, are those of the lançamento, on the casa's clock,
+unless a person says another. "Receipt" is its English rendering.
+_Avoid_: nota, anexo (any file somebody sends)
+
 **Lançamento pendente**:
-What somebody told and cannot be a lançamento yet, because a detail is missing. It is in no total. It
+What somebody told and cannot be a lançamento yet, because a detail is missing or because what they said
+and the comprovante give different days. It is in no total. It
 waits until someone gives the detail, and becomes a lançamento, or until someone discards it.
 "Pending entry" is its English rendering.
 _Avoid_: draft, previsto (that one has not happened yet), pending movimento

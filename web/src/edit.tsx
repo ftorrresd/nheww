@@ -16,6 +16,7 @@ import { fullDay, monthsBetween } from "./periods";
 type Name =
   | "amount"
   | "date"
+  | "time"
   | "counterparty"
   | "category"
   | "method"
@@ -32,6 +33,7 @@ const NEW = "+"; // the choice that is no category: a name of only this is not o
 const values = (detail: EntryDetail): Values => ({
   amount: detail.entry.amount,
   date: detail.entry.date,
+  time: detail.time ?? "",
   counterparty: detail.entry.counterparty,
   category: detail.entry.category ?? "",
   method: detail.method_code,
@@ -144,7 +146,7 @@ export function EditEntry({ number, whole: asked, typed, revision, onClose }: Pr
 }
 
 /** A lançamento that does not exist yet, for the form to begin with. */
-const blank = ({ today }: Choices, me: number): EntryDetail => ({
+const blank = ({ today, now }: Choices, me: number): EntryDetail => ({
   entry: {
     number: 0,
     kind: "expense",
@@ -168,6 +170,7 @@ const blank = ({ today }: Choices, me: number): EntryDetail => ({
   method_code: "unknown",
   installments: null,
   person_id: me,
+  time: now,
   recorded_at: "", // it will be when it is saved
   restorable_until: null,
   history: [],
@@ -310,6 +313,8 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
 
   const [is, was] = [values(base), values(begun)];
   const value = { ...is, ...typed };
+  // The hour of now is no hour of another day: that one nobody said yet.
+  if (adding && typed.time === undefined && value.date !== is.date) value.time = "";
   const names = Object.keys(is) as Name[];
   // How a purchase is divided can be corrected when all of it is there; and only of all of it.
   const inParts = base.purchase.length > 0;
@@ -453,7 +458,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
     setWrong(undefined);
     try {
       if (!(await onChoose!(other))) return;
-      setTyped(({ amount: _, date: __, installments: ___, ...rest }) => rest);
+      setTyped(({ amount: _, date: __, time: ___, installments: ____, ...rest }) => rest);
       setKept({});
     } catch (problem) {
       setWrong({ error: whyNot(problem) });
@@ -664,6 +669,9 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
         <Labelled {...field("date", inParts && whole ? firstDay(base) : remaining ? "Data da próxima parcela" : "Data")}>
           {(more) => <input {...more} {...input("date")} type="date" required />}
         </Labelled>
+        <Labelled {...field("time", "Hora (opcional)")}>
+          {(more) => <input {...more} {...input("time")} type="time" />}
+        </Labelled>
       </div>
       <Labelled {...field("description", "Descrição")}>
         {(more) => <input {...more} {...input("description")} maxLength={200} autocomplete="off" />}
@@ -831,6 +839,7 @@ function said(name: Name, now: Values, { methods, people }: Choices): string {
   if (name === "date") return text.split("-").reverse().join("/");
   if (name === "method") return methods.find(({ code }) => code === text)?.name ?? text;
   if (name === "person") return people.find(({ id }) => String(id) === text)?.name ?? "não informado";
+  if (name === "time") return text || "não informada";
   if (name === "installments") return text ? `${text}x` : "à vista";
   return text;
 }

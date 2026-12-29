@@ -195,6 +195,7 @@ class EntryDetail(Wire):
     method_code: str
     installments: int | None
     person_id: int | None
+    time: str | None  # the hour it happened, "20:14"; None when nobody knows it
     recorded_at: datetime  # when nheww put it in the ledger, whenever it happened
     restorable_until: str | None  # of an excluded one, the last day: "2026-12-31"
     history: list[Happened]
@@ -218,6 +219,7 @@ class EntryCorrection(Wire):
         ""  # as it was typed: "1.234,56"
     )
     date: Annotated[str, StringConstraints(max_length=20)] = ""
+    time: Annotated[str, StringConstraints(max_length=20)] = ""  # "20:14"; empty = not known
     description: Annotated[
         str, StringConstraints(max_length=MAX_DESCRIPTION, strip_whitespace=True)
     ] = ""
@@ -252,6 +254,7 @@ class NewEntry(Wire):
     kind: Literal["expense", "income", "transfer", "refund"]
     amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]
     date: Annotated[str, StringConstraints(max_length=20)]
+    time: Annotated[str, StringConstraints(max_length=20)] = ""  # empty = not known
     description: Annotated[
         str, StringConstraints(max_length=MAX_DESCRIPTION, strip_whitespace=True)
     ]
@@ -307,6 +310,7 @@ class Choices(Wire):
     methods: list[MethodName]
     people: list[Person]
     today: str  # in the casa
+    now: str  # there too, "20:14"
 
 
 class Unfit(Wire):
@@ -322,6 +326,7 @@ class Unfit(Wire):
         "limit",
         "categories",
         "date",
+        "time",
         "day",
     ]
 
@@ -352,7 +357,7 @@ class Pending(Wire):
     description: str | None
     category: str | None
     method: str | None
-    date: str
+    date: str | None  # None: a person has to say which of two days it was
     person: str | None
     discarded_by: str | None  # who gave it up; None: it waits
 

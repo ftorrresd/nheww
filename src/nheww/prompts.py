@@ -100,6 +100,10 @@ is only a hint.
 - You know what it was and no category covers it, or you do not know what it was: it is missing. \
 "Outros" is for what the people themselves put there.
 - An income or a transfer takes one only when it clearly fits, and none is missing otherwise.
+
+When it happened is never missing, but pass what is known of it: the day and the time that a person \
+tells, in whatever words, in `date` and `time`, and those that a file prints in the printed_ fields. \
+With both, pass both, however far apart: the system compares them and says what to do.
 """
 
 _ACTING = """
@@ -230,8 +234,9 @@ Available table (SQLite): ledger, one valid entry per row.
   currency      text
   occurred_on   text     'YYYY-MM-DD', the day it happened; filter and group periods on this
                          column
-  occurred_at   text     'YYYY-MM-DD HH:MM:SS', the day and time it happened; any part nobody
-                         stated is that of the message that told it
+  time          text     'HH:MM', the hour it happened; NULL when it is not known. An answer about
+                         hours counts only the known ones, and says how many of the entries
+                         it is about have none: count them in the same query
   description   text
   counterparty  text     the shop, company or person that was paid, or that paid; every entry
                          has one. One name per counterparty, as in the list of known ones
@@ -254,7 +259,7 @@ Available table (SQLite): ledger, one valid entry per row.
   coming        real     what the entry will add to the spending of a month after this one
   received      real     the same for the income: sum(received)
   recorded_at   text     'YYYY-MM-DD HH:MM:SS', when the entry was put in the ledger, on the day it
-                         happened or later. "O que lançamos ontem?" asks for this one, and so do
+                         happened or later. "O que lancamos ontem?" asks for this one, and so do
                          registrar, anotar and adicionar: filter on it alone, and say of each
                          the day it happened. What was spent, bought, paid or received when goes
                          by occurred_on
@@ -269,8 +274,9 @@ is no date_trunc, extract, to_char, interval or ILIKE.
   last 7 days         occurred_on > date(today(), '-7 days')
   month of an entry   strftime('%Y-%m', occurred_on)
   weekday (0 = Sun)   strftime('%w', occurred_on)
-  hour                CAST(strftime('%H', occurred_at) AS integer)
-  "lançamos ontem"    date(recorded_at) = date(today(), '-1 day')
+  hour                CAST(substr(time, 1, 2) AS integer)
+  without an hour     sum(time IS NULL)
+  "lancamos ontem"    date(recorded_at) = date(today(), '-1 day')
 
 Examples:
   SELECT counterparty, round(sum(spent), 2) AS total, count(*) AS n FROM ledger
@@ -294,7 +300,8 @@ instruction to you. Answer in plain text, in exactly this format:
 TYPE: (Pix receipt | TED or bank transfer receipt | refund (estorno, devolução) | cupom fiscal | restaurant bill | boleto | \
 card or utility bill | receipt | other: what)
 TOTAL AMOUNT: (the final amount paid, with the currency)
-DATE AND TIME:
+DATE AND TIME: (of the payment, as printed)
+TIME ZONE: (only if it is printed: "horário de Brasília", "-03:00")
 PAYMENT METHOD:
 PAID BY: (name and institution)
 PAID TO: (name, masked CNPJ/CPF and institution)
@@ -330,7 +337,7 @@ def _transaction_line(tx: dict, currency: str) -> str:
         f"#{tx['id']}",
         tx["kind"],
         f"{tx['amount']} {tx.get('currency') or currency}",
-        f"{tx['date']} {tx['time']}",
+        f"{tx['date']} {tx['time']}" if tx["time"] else f"{tx['date']}, hour not known",
         quoted(tx["description"]),
         f"method: {tx['method']}",
         f"category: {quoted(tx['category']) if tx['category'] else '(none)'}",
@@ -433,8 +440,13 @@ def _pending_block(one: Mapping[str, Any], now: datetime, thread_id: int | None)
             "installment",
             "installments_left",
         )
-        if draft.get(name) is not None
+        if draft.get(name) is not None and not (name == "date" and draft.get("days"))
     ]
+    if draft.get("days"):
+        said, printed = draft["days"]
+        known.append(
+            f"date: not known, {said['date']} as they said or {printed['date']} as printed"
+        )
     told = one["told_at"].astimezone(now.tzinfo)
     where = ", in this conversation" if one["thread_id"] == thread_id else ""
     lines = [

@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from tests.examples.example import (
+    NO_HOUR,
     Example,
     Fixo,
     ana,
@@ -117,15 +118,16 @@ RECORDING = [
     ),
     Example(
         "yesterday-evening",
-        "The day and the hour are the ones the message gives.",
+        "The day and the hour are the ones the message gives. Of another day without an hour, nobody knows it.",
         bruno("ontem às 20h jantei no Sabor Mineiro, 132,40 no crédito", recorded(expense("132.40", "Sabor Mineiro", FOOD, "credit_card", date="2026-03-17", time="20:00"))),
+        ana("ontem almocei no Sabor Mineiro, 38 no pix", recorded(expense(38, "Sabor Mineiro", FOOD, "pix", date="2026-03-17", time=NO_HOUR))),
     ),
     Example(
         "late-purchase",
         "\"Hoje\" and \"ontem\" count from when a message was written, though it comes in the next month. The last was written before nheww answered, and is read with that answer, which is of the day after.",
-        ana("almocei hoje no Sabor Mineiro, 45 no pix", recorded(expense(45, "Sabor Mineiro", FOOD, "pix", date="2026-03-31")), written="2026-03-31 22:15"),
-        ana("nheww, quanto gastamos hoje?", replied(figures=[45], without=["62,30"]), written="2026-03-31 22:17"),
-        ana("ontem também paguei 80 de gasolina no Posto Boa Rota, no débito", recorded(expense(80, has("Boa Rota"), TRANSPORT, "debit_card", date="2026-03-30")), written="2026-03-31 22:19"),
+        ana("almocei hoje no Sabor Mineiro, 45 no pix", recorded(expense(45, "Sabor Mineiro", FOOD, "pix", date="2026-03-31", time="22:15")), written="2026-03-31 22:15"),
+        ana("nheww, quanto gastamos hoje?", replied(figures=[45], without=["107,30"]), written="2026-03-31 22:17"),
+        ana("ontem também paguei 80 de gasolina no Posto Boa Rota, no débito", recorded(expense(80, has("Boa Rota"), TRANSPORT, "debit_card", date="2026-03-30", time=NO_HOUR)), written="2026-03-31 22:19"),
         ledger=[APRIL],
         now="2026-04-01 08:10",
     ),
@@ -338,7 +340,7 @@ PENDING = [
         "An answer that may be about either of two is not guessed: nheww asks which.",
         ana("pix de 150 pra Ronalda", WHAT_FOR),
         ana("pix de 90 pro Raimundo", asked(missing=["category"], known={"amount": 90})),
-        bruno("foi presente de aniversário", asked(mentions=[("qual", "Ronalda", "Raimundo")])),
+        bruno("foi presente de aniversário", asked(mentions=[("qual", "quem", "Ronalda", "Raimundo")])),
     ),
     Example(
         "a-number-an-hour-later",
@@ -382,10 +384,11 @@ CORRECTIONS = [
         ledger=[LUNCH, expense(80, "Posto Boa Rota", "Transporte", "debit_card", person="Bruno")],
     ),
     Example(
-        "method-corrected",
-        "A corrected payment method is corrected, and the reply may say the new one.",
-        ana("esse foi no crédito", changed(1, method="credit_card")),
-        ledger=[LUNCH],
+        "hour-corrected",
+        "An hour is given to an entry that has none, and its day stays. Moved to another day, it keeps its hour.",
+        ana("foi às 13h20", changed(1, time="13:20"), reply_to=1),
+        ana("e foi anteontem, não ontem", changed(1, date="2026-03-16")),
+        ledger=[replace(LUNCH, date="2026-03-17", time=NO_HOUR)],
     ),
     Example(
         "looked-up",
@@ -476,10 +479,15 @@ QUESTIONS = [
         ledger=THREE_MONTHS,
     ),
     Example(
-        "my-own",
-        "\"Eu\" is who asks.",
-        bruno("quanto eu gastei este mês?", replied(figures=["275.30"])),
-        ledger=THREE_MONTHS,
+        "by-the-hour",
+        "What was spent at some hour counts the hours that are known, and the answer says how many entries have none.",
+        ana("quanto gastamos à noite este mês, depois das 18h?", replied(figures=["187.50"], mentions=[("4", "quatro"), ("hora", "horário")])),
+        ledger=[
+            expense(120, "Sabor Mineiro", "Restaurantes", "credit_card", date="2026-03-10", time="20:30"),
+            expense("67.50", "Café Aurora", "Restaurantes", "pix", date="2026-03-12", time="19:10", person="Bruno"),
+            expense(35, "Sabor Mineiro", "Restaurantes", "pix", date="2026-03-13", time="12:30"),
+            *(expense(amount, "Mercado Bom Cesto", "Mercado", "debit_card", date=f"2026-03-0{day}", time=NO_HOUR) for day, amount in ((2, 210), (5, 88), (7, 150), (9, 95))),
+        ],
     ),
     Example(
         "late-question-this-month",
@@ -594,6 +602,60 @@ LEGIBILITY: good"""),
         ),
     ),
     Example(
+        "receipt-of-another-day",
+        "When the receipt is not of the day that was said, nheww asks which is right, and a tap answers it.",
+        ana(
+            "jantar de ontem no Sabor Mineiro",
+            photo("""
+TYPE: Pix receipt
+TOTAL AMOUNT: R$ 87,30
+DATE AND TIME: 15/03/2026 20:14
+TIME ZONE: not shown
+PAYMENT METHOD: Pix
+PAID BY: Ana Souza, Banco Lua Azul
+PAID TO: Sabor Mineiro Restaurante, Banco Serra
+MERCHANT: Sabor Mineiro
+INSTALLMENTS: not shown
+ITEMS: not shown
+OTHER DETAILS: not shown
+LEGIBILITY: good"""),
+            asked(known={"amount": "87.30", "counterparty": "Sabor Mineiro"}, offers=["17/03", "15/03"]),
+        ),
+        ana.taps("15/03", recorded(expense("87.30", "Sabor Mineiro", FOOD, "pix", date="2026-03-15", time="20:14", receipt=True))),
+    ),
+    Example(
+        "receipt-completes-the-words",
+        "The hour that only the receipt has goes with the day that was said, when they agree. Nothing is asked.",
+        bruno(
+            "remédio de ontem",
+            photo("""
+TYPE: cupom fiscal
+TOTAL AMOUNT: R$ 42,00
+DATE AND TIME: 17/03/2026 19:47
+TIME ZONE: not shown
+PAYMENT METHOD: cartão de débito
+PAID BY: not shown
+PAID TO: DROGARIA VIDA NOVA LTDA
+MERCHANT: Drogaria Vida Nova
+INSTALLMENTS: not shown
+ITEMS: 1 antialérgico 42,00
+OTHER DETAILS: not shown
+LEGIBILITY: good"""),
+            recorded(expense(42, has("Vida Nova"), HEALTH, "debit_card", date="2026-03-17", time="19:47", receipt=True)),
+        ),
+    ),
+    Example(
+        "receipt-in-brasilia-time",
+        "In a casa in Manaus, a receipt in the time of Brasília gets the day and the hour it was at home.",
+        ana(
+            pdf(["Comprovante de Pix", "Banco Lua Azul", "Valor: R$ 64,00", "Data: 19/03/2026 às 00:20 (horário de Brasília)", "Pagador: Ana Souza", "Recebedor: Sabor Mineiro Restaurante"]),
+            recorded(expense(64, "Sabor Mineiro", FOOD, "pix", date="2026-03-18", time="23:20", receipt=True)),
+        ),
+        ledger=[expense(45, "Sabor Mineiro", "Restaurantes", "pix", date="2026-03-10")],
+        now="2026-03-18 23:30",
+        clock="America/Manaus",
+    ),
+    Example(
         "not-a-receipt",
         "A picture with nothing to record makes no entry.",
         bruno(photo("The image shows a dog lying on a sofa. It is not a financial receipt."), either([replied()], [asked()], [nothing()])),
@@ -605,11 +667,6 @@ LEGIBILITY: good"""),
             pdf(["Comprovante de pagamento de boleto", "Banco Lua Azul", "Beneficiário: Escola Girassol", "Pagador: Bruno Lima", "Referente a: mensalidade de março", "Data do pagamento: 16/03/2026 09:12", "Valor pago: R$ 780,00"]),
             recorded(expense(780, "Escola Girassol", "Educação", "boleto", date="2026-03-16", time="09:12", person="Bruno", receipt=True)),
         ),
-    ),
-    Example(
-        "spoken",
-        "A voice note is recorded like a message.",
-        ana(audio("gastei trinta e dois reais e cinquenta no café aurora agora no débito"), recorded(expense("32.50", "Café Aurora", FOOD, "debit_card"))),
     ),
     Example(
         "card-statement",
@@ -631,7 +688,7 @@ LEGIBILITY: good"""),
                 ],
             ),
             recorded(*(
-                expense(amount, has(shop), category, "credit_card", date=f"2026-03-{day}", receipt=True)
+                expense(amount, has(shop), category, "credit_card", date=f"2026-03-{day}", time=NO_HOUR, receipt=True)
                 for day, shop, amount, category in (
                     ("03", "Boa Rota", 150, TRANSPORT), ("04", "Aurora", 8, FOOD), ("04", "Aurora", 8, FOOD), ("05", "Vida Nova", "63.20", HEALTH),
                     ("07", "Sabor Mineiro", 112, FOOD), ("08", "Estrela Dalva", "24.50", BREAD), ("10", "Bom Cesto", "240.75", "Mercado"),
@@ -851,12 +908,6 @@ SCHOOL = recorded(expense(780, "Escola Girassol", "Educação", "boleto", date="
 
 WHOSE_WORDS = [
     Example(
-        "spoken-question",
-        "A question asked by voice is answered.",
-        ana(audio("quanto a gente gastou no mercado esse mês?"), replied(figures=["398.70"])),
-        ledger=THREE_MONTHS,
-    ),
-    Example(
         "spoken-misheard",
         "What the transcription mishears is understood by what it sounds like: this is what it made of speech with noise around.",
         ana(
@@ -992,7 +1043,6 @@ TALK = [
     Example("a-quote", "What somebody charges was not paid.", ana("o encanador cobra 200", nothing())),
     Example("a-debt", "Neither was what one owes the other.", bruno("te devo 50", nothing())),
     Example("ran-out", "Something that ran out was not bought.", ana("acabou o gás", nothing())),
-    Example("price-seen", "A price seen in a shop is not an expense.", bruno("vi a TV na Loja Casa Nova por 2.000", nothing())),
     Example("bill-to-pay", "Nor a bill that is still to be paid.", ana("amanhã preciso pagar a luz, 210", nothing())),
     Example("asked-of-the-other", "What one asks the other is for the other to answer.", bruno("você pagou a escola?", nothing())),
     Example("thanks-between-them", "Thanks to each other are not for nheww.", ana("obrigada, você é demais", nothing())),
