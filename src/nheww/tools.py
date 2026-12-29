@@ -29,6 +29,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, WithJsonSchema
 
 from . import previstos
+from .cartoes import Cartao, Cartoes, Fatura
 from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
 from .cotas import Cotas
@@ -249,6 +250,13 @@ saved) when there is an equal one."""
         description="With a new category: what belongs in it, in one line, in Portuguese.",
     )
     method: Method = Field("unknown", description="Payment method; unknown if it cannot be told.")
+    card: str | None = Field(
+        None,
+        max_length=MAX_COUNTERPARTY,
+        description='Which of the cards listed under "# Cards", as they said it or a file shows it: the one '
+        'an expense or a refund by credit card is on, or whose bill a transfer paid. "other" = they '
+        "named one that is not listed. Empty = nobody said.",
+    )
     person: str | None = Field(
         None, description="Who paid or received. Empty = whoever sent the new message."
     )
@@ -305,6 +313,9 @@ class UpdateTransaction(_Read):
         None, max_length=MAX_CATEGORY_DESCRIPTION, description="Only with a new category."
     )
     method: Method | None = None
+    card: str | None = Field(
+        None, max_length=MAX_COUNTERPARTY, description='A card listed under "# Cards", or "other".'
+    )
     person: str | None = Field(None, description="Who paid or received.")
     counterparty: str | None = Field(
         None,
@@ -407,6 +418,19 @@ figures, so whatever is among them comes from here. Call it once for each period
     method: Method | None = Field(None, description="Only this payment method.")
 
 
+class GetFaturas(_Args):
+    """The bills ("faturas") of the cards listed under "# Cards", each with its total, its closing and due \
+days, what was paid of it and what is on it: the one to be paid now, the open one, on which goes what \
+is bought today, and the next. The app shows the same."""
+
+    card: str | None = Field(None, description="Only this card, as it is listed. Empty = all.")
+    due_in: str | None = Field(
+        None,
+        pattern=r"^2[01]\d\d-(0[1-9]|1[0-2])$",
+        description="Only the bill due in this month, YYYY-MM, past or to come.",
+    )
+
+
 class QueryLedger(_Args):
     __doc__ = (
         "Runs ONE read-only SQL query (SELECT) on the ledger and returns up to 200 rows: for what "
@@ -439,6 +463,7 @@ record_transaction; leave out what is not known."""
     counterparty: str | None = Field(None, max_length=MAX_COUNTERPARTY)
     category: str | None = Field(None, max_length=MAX_CATEGORY)
     method: Method | None = None
+    card: str | None = Field(None, max_length=MAX_COUNTERPARTY)
     notes: str | None = Field(None, max_length=500)
 
 
@@ -674,6 +699,7 @@ _TOOLS: dict[str, type[_Args]] = {
     "offer_exclusion": OfferExclusion,
     "find_transactions": FindTransactions,
     "get_figures": GetFigures,
+    "get_faturas": GetFaturas,
     "query_ledger": QueryLedger,
     "ask_question": AskQuestion,
     "discard_pending": DiscardPending,
@@ -778,6 +804,20 @@ DAYS_DIFFER_IN_DOCUMENT = (
 STILL_WHICH_DAY = (
     "Nothing was saved: which day it was, {days}, still waits for an answer. If the new message says it, "
     "call again with that day in `date`. If not, ask again with ask_question, with its number in `pending`."
+)
+
+OTHER_CARD = "other"  # what the model calls a card that is not registered
+FATURA_ENTRIES = 100  # of one fatura, shown to the model
+WHICH_CARD = (
+    "They have several credit cards and did not say which this was: until somebody does, it is on no bill. "
+    "Ask with ask_question, transaction_id {number} and the options {options}, unless a memory note or their "
+    "words already tell: then call update_transaction with it in card. For several entries of one "
+    "message, ask once for all of them, naming them."
+)
+FATURAS_NOTE = (
+    "A bill has what was bought between two closing days, so its total is not what was spent in a month: "
+    "never add or compare the two. If you give both, say that they cover different days. The totals are of "
+    "what is in the ledger: the bank's may have more."
 )
 
 WHICH_PARCELAS = (
@@ -908,7 +948,7 @@ class Toolbox:
         self.settings = settings
         self.run = run
         self.users = users
-        self.money, self.cotas = Money(store), Cotas(store)
+        self.money, self.cotas, self.cartoes = Money(store), Cotas(store), Cartoes(store)
         self.calls = 0
         self.refused = 0  # entries that were not recorded: the model was told what is wrong
 
@@ -1011,6 +1051,8 @@ class Toolbox:
             fills = {"transaction_id", "receipt", "whole"}
             if entry["method"] == "unknown":
                 fills.add("method")
+            if entry["card"] is None:
+                fills.add("card")
             if not entry["notes"]:
                 fills.add("notes")
             if args.model_fields_set <= fills:
@@ -1136,6 +1178,31 @@ class Toolbox:
             f"{f'the day {day:%d/%m}' if day else 'no day'}. If that is the day of the entry, call again with "
             "it in printed_date. If it is something else, call again as it was."
         )
+
+    def _card(self, said: str | None) -> dict[str, int | None]:
+        """Which cartão was said, as the store takes it: nothing when nobody said, or none is
+        registered."""
+        there = self.store.live_cartoes()
+        if said is None or not there:
+            return {}
+        if normalize(said) == OTHER_CARD:
+            return {"cartao_id": None}
+        if (cartao := self.cartoes.named(said)) is None:
+            raise StoreError(
+                f"Nothing was saved: {said!r} is none of the cards, or may be more than one. They are: "
+                f"{', '.join(there.values())}. When it certainly is a card that is not among them, pass "
+                f'"{OTHER_CARD}". When you cannot tell, leave it out: the system says what to do.'
+            )
+        return {"cartao_id": cartao.id}
+
+    def _which_card(self, tx: Mapping[str, Any], said: Mapping[str, Any]) -> dict[str, str]:
+        """What the model is told of an entry by credit card when nobody said which."""
+        there = self.store.live_cartoes()
+        unknown = tx["method"] == "credit_card" and tx["kind"] in IN_CATEGORIES
+        if not unknown or tx["cartao_id"] is not None or said or len(there) < 2:
+            return {}
+        options = ", ".join(f'"{name}"' for name in [*list(there.values())[:7], "Outro cartão"])
+        return {"which_card": WHICH_CARD.format(number=tx["id"], options=options)}
 
     async def _pending(self, number: int) -> dict[str, Any]:
         """The pending entry of a number the model gave, if the new message can be about it."""
@@ -1267,6 +1334,10 @@ class Toolbox:
             receipt = await self.store.receipt_of_pending(pending["id"])
         if a.lines and receipt is None:
             raise StoreError("Pass in `receipt` the attachment those lines belong to.")
+        card = self._card(a.card or draft.get("card"))
+        method = a.method
+        if card and method == "unknown" and a.kind in IN_CATEGORIES:
+            method = "credit_card"
         chosen = a.category or draft.get("category")
         if chosen is None and a.kind in IN_CATEGORIES:
             raise StoreError(
@@ -1369,7 +1440,8 @@ class Toolbox:
                     plan=divided,
                     description=a.description,
                     counterparty=a.counterparty,
-                    method=a.method,
+                    method=method,
+                    **card,
                     user_id=person.id,
                     category_id=category_id,
                     notes=a.notes or draft.get("notes"),
@@ -1391,6 +1463,7 @@ class Toolbox:
             "ok": True,
             "transaction": tx,
             "category": category,
+            **self._which_card(tx, card),
             **(
                 {"category_created": "The system tells everyone of it, so your reply does not."}
                 if created
@@ -1486,12 +1559,21 @@ class Toolbox:
             elif key == "category":
                 changes[key] = self._category(value)
                 created = self.store.find_category(value) is None
+            elif key == "card":
+                changes |= self._card(value)
             elif key == "notes":
                 changes[key] = value or None  # an empty string removes them
             else:
                 changes[key] = value
         if not changes.keys() - {"category_description"} and day is None and time is None:
             raise StoreError("No field to change was given.")
+        if "cartao_id" in changes and "method" not in changes and entry["kind"] in IN_CATEGORIES:
+            if entry["method"] not in ("unknown", "credit_card"):
+                raise StoreError(
+                    f"Nothing was changed: this entry was paid by {entry['method']}, and the cards are credit "
+                    "cards. If it was by credit card, pass method credit_card too."
+                )
+            changes["method"] = "credit_card"
         if a.kind in IN_CATEGORIES and "category" not in changes and entry["category"] is None:
             raise StoreError(f"This {a.kind} needs its category: give it too. {self._known()}")
         if several and whole is None:
@@ -1519,7 +1601,11 @@ class Toolbox:
         if created:
             self._new_category(tx["category"])
         self._log_change("atualizado", tx)
-        return {"ok": True, "transaction": tx, "your_reply": CORRECTED}
+        asks = self._which_card(tx, {"said": True} if "cartao_id" in changes else {})
+        # Of one that was by credit card already it was asked, or is in the Painel.
+        if entry["method"] == "credit_card":
+            asks = {}
+        return {"ok": True, "transaction": tx, **asks, "your_reply": CORRECTED}
 
     async def _restore_transaction(self, a: RestoreTransaction) -> dict:
         tx = await self.store.restore_transaction(
@@ -1672,6 +1758,58 @@ class Toolbox:
             for one in (told, *told.get("by_month", ())):
                 del one["left"]
         return {"ok": True, **told}
+
+    async def _get_faturas(self, a: GetFaturas) -> dict:
+        today = self.run.written_at.date()
+        if not (cartoes := self.cartoes.all()):
+            raise StoreError(
+                "No card is registered, so there are no bills to show. The people register one in the "
+                'Painel, under "Cartões": say so.'
+            )
+        if a.card is not None:
+            named = self.cartoes.named(a.card)
+            if named is None:
+                names = ", ".join(one.name for one in cartoes)
+                raise StoreError(f"There is no single card {a.card!r}. The cards: {names}.")
+            cartoes = [named]
+        self.run.found = True
+        return {
+            "ok": True,
+            "today": str(today),
+            "cards": [
+                {
+                    "card": one.name,
+                    "faturas": [self._told(each) for each in self._bills(one, a, today)],
+                }
+                for one in cartoes
+            ],
+            "note": FATURAS_NOTE,
+        }
+
+    def _bills(self, cartao: Cartao, a: GetFaturas, today: dt.date) -> list[Fatura]:
+        if a.due_in is None:
+            return self.cartoes.current(cartao, today)
+        months = [months_after(a.due_in, n) for n in (-2, -1, 0)]
+        found = self.cartoes.faturas(cartao, months, today)
+        return [one for one in found if month_of(one.due) == a.due_in]
+
+    def _told(self, one: Fatura) -> dict[str, Any]:
+        entries = self.store.entries(one.entries[-FATURA_ENTRIES:])
+        return {
+            "state": one.state,
+            "purchases_from": str(one.first),
+            "to": str(one.last),
+            "closes": str(one.closes),
+            "due": str(one.due),
+            "total": _reais(one.total),
+            **({"paid": _reais(one.paid), "left": _reais(one.left)} if one.paid else {}),
+            "count": len(one.entries),
+            "entries": [
+                {name: tx[name] for name in ("id", "date", "kind", "amount", "counterparty", "description")}
+                | ({"installment": f"{tx['installment']} of {tx['installments']}"} if tx["installment"] else {})
+                for tx in entries
+            ],
+        }  # fmt: skip
 
     async def _query_ledger(self, a: QueryLedger) -> dict:
         result = await self.store.db.query_readonly(a.sql, today=self.run.written_at.date())

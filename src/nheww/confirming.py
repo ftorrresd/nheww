@@ -139,7 +139,8 @@ async def confirm(
 
     It is of the day it was expected on, or of today if that is still to come. Its hour
     is the one of the tap, and of a day that is over nobody knows it. How it was paid is as it
-    was last time, and so is who received an income; an expense is of whoever confirms it."""
+    was last time, with the same cartão, and so is who received an income; an expense is of
+    whoever confirms it."""
     db = store.db
     with db.transaction():
         now = previstos.one(db, fixo, month)
@@ -157,7 +158,7 @@ async def confirm(
             amount = Decimal(one.cents) / 100
         at = db.clock().astimezone(store.tz)
         before = db.row(
-            "SELECT t.method, t.user_id FROM previstos p JOIN transactions t"
+            "SELECT t.method, t.cartao_id, t.user_id FROM previstos p JOIN transactions t"
             " ON t.id = p.transaction_id AND t.status = 'confirmed'"
             " WHERE p.fixo_id = ?1 ORDER BY p.month DESC LIMIT 1",
             fixo,
@@ -174,6 +175,11 @@ async def confirm(
             user_id=before["user_id"] if before and one.kind == "income" else person,
             category_id=one.category_id,
             created_by=person,
+            **(
+                {"cartao_id": before["cartao_id"]}
+                if before and before["cartao_id"] in store.live_cartoes()
+                else {}
+            ),
         )
         if not settle(store, one, entry["id"], person):
             await store.add_message(

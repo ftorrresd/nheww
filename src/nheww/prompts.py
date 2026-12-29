@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
+from .cartoes import Cartao
 from .documents import summary
 from .models import User
 from .previstos import Told
@@ -22,7 +23,7 @@ from .text import barred, quoted
 
 # The instructions follow what nheww does with a message. DESIGN.md ("The instructions") says where
 # a new rule goes. What only some messages need is not here: it comes with what it is about, in the
-# context (FIXOS_NOTE, PENDING_NOTE, EARLIER_NOTE), in a tool's result (tools.py) or for a long document
+# context (FIXOS_NOTE, CARDS_NOTE, PENDING_NOTE, EARLIER_NOTE), in a tool's result (tools.py) or for a long document
 # (documents.INSTRUCTIONS).
 
 _WHO = """\
@@ -174,8 +175,8 @@ one person's ("quanto eu gastei").
 - "Gastos" are the expenses, with the refunds already taken off, and "receitas" the income. \
 Transfers are neither.
 - What can still be spent on something ("quanto ainda dá para gastar com roupa?") is what is left of \
-its cota, in get_figures. The people set, change and remove cotas themselves, under "Cotas" in the \
-Painel: say so when they ask you to.
+its cota, in get_figures. The people set, change and remove cotas and credit cards themselves, under \
+"Cotas" and "Cartões" in the Painel: say so when they ask you to.
 - Asked for a chart, give the figures and say that you only answer in text, and that the Painel, \
 at the top of the conversa, draws the spending of each month.
 """
@@ -242,6 +243,8 @@ Available table (SQLite): ledger, one valid entry per row.
                          has one. One name per counterparty, as in the list of known ones
   method        text     pix, ted, bank_transfer, credit_card, debit_card, cash, boleto,
                          direct_debit, voucher, other, unknown
+  card          text     which credit card it was paid with, or whose bill a transfer paid; NULL when
+                         that is not known. What is on a bill comes from get_faturas
   person        text     name of who paid or received
   category      text     category name
   installments  integer  into how many the purchase was divided; NULL when it was not
@@ -332,7 +335,8 @@ _ATTACHMENT_LABELS = {
 }
 
 
-def _transaction_line(tx: dict, currency: str) -> str:
+def _transaction_line(tx: dict, currency: str, cards: bool = False) -> str:
+    """`cards`: the casa has cartões, so one that is not known is worth saying."""
     parts = [
         f"#{tx['id']}",
         tx["kind"],
@@ -343,6 +347,10 @@ def _transaction_line(tx: dict, currency: str) -> str:
         f"category: {quoted(tx['category']) if tx['category'] else '(none)'}",
         f"person: {tx['person'] or '(none)'}",
     ]
+    if tx.get("card"):
+        parts.append(f"card: {quoted(tx['card'])}")
+    elif cards and tx["method"] == "credit_card" and tx["kind"] in ("expense", "refund"):
+        parts.append("card: not known")
     if tx.get("counterparty"):
         parts.append(f"counterparty: {quoted(tx['counterparty'])}")
     if tx.get("installment"):
@@ -364,11 +372,11 @@ def _transaction_line(tx: dict, currency: str) -> str:
     return " · ".join(parts)
 
 
-def _entries(transactions: Sequence[dict], currency: str) -> list[str]:
+def _entries(transactions: Sequence[dict], currency: str, cards: bool = False) -> list[str]:
     """The entries of a conversation: all of them, or the latest when a document made hundreds."""
     left_out = len(transactions) - MAX_ENTRIES
     lines = [f"({left_out} earlier ones are not shown: look them up)"] if left_out > 0 else []
-    return lines + [_transaction_line(tx, currency) for tx in transactions[-MAX_ENTRIES:]]
+    return lines + [_transaction_line(tx, currency, cards) for tx in transactions[-MAX_ENTRIES:]]
 
 
 def _pending_name(msg: Mapping[str, Any]) -> str:
@@ -411,6 +419,18 @@ def _fixo_line(told: Told) -> str:
     return " · ".join(parts)
 
 
+CARDS_HEADING = "# Cards: the credit cards they registered"
+
+CARDS_NOTE = """\
+Each has a bill (fatura) a month. A purchase counts as spending on its own day and goes on a bill by itself; \
+paying a bill is a transfer, with its card in `card`, and spends nothing again. What a bill comes to, when \
+it is due and what is on it: get_faturas."""
+
+
+def _card_line(card: Cartao) -> str:
+    return f"- {quoted(card.name)} · closes on day {card.now.closes} · due on day {card.now.due}"
+
+
 PENDING_HEADING = "# Pending entries (not in the ledger: a detail is missing)"
 PENDING_NOTE = """\
 Each waits until somebody answers its question, which stays in sight of everyone, and counts in no \
@@ -426,14 +446,15 @@ known and its number in `pending`.
 
 def _pending_block(one: Mapping[str, Any], now: datetime, thread_id: int | None) -> list[str]:
     draft = one["draft"]
-    texts = ("counterparty", "category", "description")
+    texts = ("counterparty", "category", "description", "card")
     known = [
         f"{name}: {quoted(draft[name]) if name in texts else draft[name]}"
         for name in (
             "kind",
             "amount",
-            *texts,
+            *texts[:3],
             "method",
+            "card",
             "date",
             "time",
             "installments",
@@ -585,6 +606,7 @@ def build_context(
     answers: int | None = None,
     tapped: bool = False,
     fixos: Sequence[Told] = (),
+    cards: Sequence[Cartao] = (),
 ) -> str:
     """Everything the agent needs for one run, rebuilt from the database each time. Text from
     outside goes in only through `quoted` and `barred`; people's names (one line, checked when
@@ -603,6 +625,7 @@ def build_context(
     the `pending_count` there are, `thread_id` tells the ones of this conversation, and `answers`
     is the one that the new message certainly answers. `tapped`: it is a tap on an option.
     `fixos` are what the casa pays or receives every month, with what is expected (previstos.told).
+    `cards` are the credit cards the casa registered.
     """
     out = [
         "# Now",
@@ -636,13 +659,16 @@ def build_context(
     out += [f"- [note {n['id']}] {quoted(n['text'])}" for n in notes] or ["(empty)"]
 
     out += ["", "# Entries made in this conversation"]
-    out += _entries(transactions, currency) or ["(none)"]
+    out += _entries(transactions, currency, bool(cards)) or ["(none)"]
 
     out += ["", "# Latest entries of the ledger (most recent first, from any conversation)"]
-    out += [_transaction_line(tx, currency) for tx in latest] or ["(none)"]
+    out += [_transaction_line(tx, currency, bool(cards)) for tx in latest] or ["(none)"]
 
     if fixos:
         out += ["", FIXOS_HEADING, FIXOS_NOTE, *map(_fixo_line, fixos)]
+
+    if cards:
+        out += ["", CARDS_HEADING, CARDS_NOTE, *map(_card_line, cards)]
 
     if pending:
         out += ["", PENDING_HEADING, PENDING_NOTE]
@@ -665,7 +691,7 @@ def build_context(
             out += [_message_block(message, False) for message in before["messages"]]
             if before.get("entries"):
                 out += ["entries it recorded or changed, as they are now:"]
-                out += [f"  {line}" for line in _entries(before["entries"], currency)]
+                out += [f"  {line}" for line in _entries(before["entries"], currency, bool(cards))]
         out += ["--- end of the earlier conversations"]
 
     if talk:

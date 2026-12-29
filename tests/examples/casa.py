@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from nheww import previstos
+from nheww.cartoes import Cartoes
 from nheww.config import Settings
 from nheww.conversa import StoredConversa
 from nheww.cotas import Cotas
@@ -97,6 +98,8 @@ class Casa:
 
     async def _prepare(self, example: Example) -> None:
         people = {person.name: (await let_in(self.store, person)).id for person in (ANA, BRUNO)}
+        for cartao in example.cartoes:
+            Cartoes(self.store).add(cartao.name, cartao.closes, cartao.due, ANA.id)
         for entry in example.ledger:
             await self._insert(entry, people)
         for cota in example.cotas:
@@ -130,6 +133,7 @@ class Casa:
             installments=None if entry.installment else entry.installments,
             plan=plan(int(entry.amount * 100), entry.installments, which=entry.installment, day=when.date()) if entry.installment else None,
             notes=entry.notes, created_by=person,
+            **({"cartao_id": Cartoes(self.store).named(entry.card).id} if entry.card else {}),
         )
         self._clock[0] = now
         self._places[saved["id"]] = await self.store.add_message(

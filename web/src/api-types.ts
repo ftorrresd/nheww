@@ -42,6 +42,39 @@ export interface Came {
   pending: number;
 }
 
+export interface CartaoChange {
+  revision: number;
+  name?: string | null;
+  closes?: number | null;
+  due?: number | null;
+}
+
+export interface CartaoOutdated {
+  error: string;
+  cartao: CartaoShown;
+}
+
+export interface CartaoSeen {
+  revision: number;
+}
+
+export interface CartaoShown {
+  id: number;
+  revision: number;
+  name: string;
+  closes: number;
+  due: number;
+  changed_by: string | null;
+  faturas: Array<FaturaShown>;
+}
+
+export interface Cartoes {
+  ledger: number;
+  today: string;
+  cartoes: Array<CartaoShown>;
+  loose: number;
+}
+
 export interface Categories {
   ledger: number;
   today: string;
@@ -74,6 +107,7 @@ export interface Choices {
   counterparties: Array<string>;
   methods: Array<MethodName>;
   people: Array<Person>;
+  cartoes: Array<WhichCartao>;
   today: string;
   now: string;
 }
@@ -222,6 +256,7 @@ export interface EntryCorrection {
   counterparty?: string;
   category?: string;
   method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
+  cartao?: number | null;
   installments?: number | null;
   person?: number;
   whole?: boolean;
@@ -232,6 +267,9 @@ export interface EntryDetail {
   description: string;
   notes: string | null;
   method_code: string;
+  cartao: string | null;
+  cartao_id: number | null;
+  fatura: OnFatura | null;
   installments: number | null;
   person_id: number | null;
   time: string | null;
@@ -242,6 +280,29 @@ export interface EntryDetail {
   divisible: boolean;
   today: string;
   together: number;
+}
+
+export interface FaturaBehind {
+  ledger: number;
+  today: string;
+  cartao: string;
+  fatura: FaturaShown;
+  earlier: string;
+  later: string;
+  entries: Array<Entry>;
+}
+
+export interface FaturaShown {
+  month: string;
+  state: "closed" | "open" | "coming";
+  first: string;
+  last: string;
+  closes: string;
+  due: string;
+  total: string;
+  paid: string | null;
+  left: string;
+  entries: number;
 }
 
 export interface File {
@@ -361,6 +422,13 @@ export interface MonthShown {
   state: "over" | "running" | "coming";
 }
 
+export interface NewCartao {
+  name: string;
+  closes: number;
+  due: number;
+  take?: boolean;
+}
+
 export interface NewEntry {
   key: string;
   kind: "expense" | "income" | "transfer" | "refund";
@@ -371,6 +439,7 @@ export interface NewEntry {
   counterparty: string;
   category: string;
   method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
+  cartao?: number | null;
   person: number;
   installments?: number | null;
   left?: number | null;
@@ -429,6 +498,12 @@ export interface OfferTaken {
   accepted: boolean;
 }
 
+export interface OnFatura {
+  cartao: number;
+  month: string;
+  due: string;
+}
+
 export interface OnScreen {
   page: string;
   showing: boolean;
@@ -473,6 +548,7 @@ export interface Painel {
   people: Array<Share>;
   methods: Array<Share>;
   previstos: Array<Previsto> | null;
+  cartoes: Array<CartaoShown> | null;
 }
 
 export interface Parcela {
@@ -627,11 +703,16 @@ export interface Totals {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "time" | "day";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "time" | "day" | "cartao";
 }
 
 export interface Uploaded {
   file: string;
+}
+
+export interface WhichCartao {
+  id: number;
+  name: string;
 }
 
 export interface WhichPrevisto {

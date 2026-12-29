@@ -65,6 +65,7 @@ that must always hold are code, and the model is only told that they exist:
 | Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
 | Only a person creates, changes or ends a fixo | `fixos.py` does it, for a logged-in device; `web/fixos.py` is what calls it, and nothing that runs the model imports it. The model's `offer_fixo` puts a button in the conversa and no more |
 | Only a person creates, changes or removes a cota | `web/cotas.py`, for a logged-in device; no tool of the model does it |
+| Only a person registers, changes or removes a cartão | `web/cartoes.py`, for a logged-in device; no tool of the model does it |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
 | No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
@@ -835,10 +836,11 @@ While the queue is held for lack of credits, messages do not wait. Several lanç
 are one notification, with the first three. A tapped answer is told only for the lançamento it completes.
 
 **nheww's own words do not notify**: not its answers, nor its questions, nor that the credits are back.
-They follow from what a person did, and the others were told of that. There are four exceptions. A cota that reached 80% or 100% is
+They follow from what a person did, and the others were told of that. There are five exceptions. A cota that reached 80% or 100% is
 told to everyone, also where the conversa is on the screen, because nothing in it says so (see "Cotas"). An expense that is
 expected (a previsto) is told once, at 10:00 of the day before, to everyone, unless it was confirmed or dismissed by then; if nheww was off that
-morning, on the day itself, and not later. Several of one day are one notification. An income is not told. That
+morning, on the day itself, and not later. Several of one day are one notification. An income is not told. So is a fatura that is due, in the same way, unless it is empty or
+already paid (see "Cartões and faturas"). That
 the credits are running low, or ran out, goes to everyone, whoever's message met it: somebody has to add more. The
 second takes the place of the first on the screen. The other is a pending
 entry: a question that still holds one up is reminded of once, at 10:00 on the next calendar
@@ -858,7 +860,7 @@ changed at once is told as it ended or not at all; and once for each person and 
 change later. **A deleted message** that was not told yet is not told. If a notification with its words
 may still be on a screen, a silent one, "Mensagem apagada", takes its place: a push cannot take one away.
 
-**Another kind of notification** (the credits, the previstos, the cotas) has one way in:
+**Another kind of notification** (the credits, the previstos, the cotas, the faturas) has one way in:
 `Notifications.send(Notice(title, body, at, place, tag), to=…, but=…)`. With `address` a tap opens that
 page and not a place in the conversa, and with `anyway` it is shown whatever is on the screen. It returns at once and never
 raises. If telling it again after a restart would be wrong, the caller marks that it was told, first.
@@ -957,6 +959,7 @@ It is kept with the event, in `inbox.payload` (`sent_at`), and nothing there mea
 | The day an entry happened, when nobody says it, and its hour when it was that day; the same when a pending entry was told | Written | Also when a detail comes days later, or the program stopped in the middle: the event is still there with its time |
 | Which previstos are late or near, as the model is told, and the month a new fixo it offers begins in | Written | The same as "now" |
 | The cotas in `get_figures`: which month has begun and shows its own, and the note that there is none | Written | The same: "quanto ainda dá este mês" is about that month, with the limit it had |
+| Which faturas `get_faturas` shows as open and next | Written | The same as "now" |
 | Every part of a long PDF | Written | It is one message |
 | When an earlier subject or this conversation began, as the model reads it | Its first message written | What was said then counts its days from then |
 | What else had been said (`Store.talk`), and when | Written, of both | Whoever wrote it had not read what others said while it waited, so it cannot be about that |
@@ -1398,6 +1401,34 @@ fact, and only in the month that runs.
 | a lançamento in a month that is over | Nobody is told |
 | the month begins with parcelas that already cross it | It is told at 10:00 of day 1, not in the night |
 
+### Cartões and faturas
+
+A cartão is a name, a closing day and a due day (#27). `cartoes.py` keeps them, `web/cartoes.py` is what a person
+does to them, and nothing that runs the model changes one. **No fatura is stored**: which lançamentos are on
+one is worked out each time from their days, so a correction, an exclusion or a parcela that moves needs no
+second step. A fatura is called by the month it closes in.
+
+- **What goes where.** What was bought before the closing day is on the fatura that closes then; what was
+  bought on that day or after it is on the following one. The day is the one it happened on, by the casa's clock.
+  An estorno lowers the fatura of its own day. The parcelas go one to a fatura, from the one of the
+  purchase on; a parcela moved by itself to another day goes by that day.
+- **Days a month does not have** are its last day: closing on the 31st closes on the 28th of February. It is due
+  on the first due day after it closed, which may be in the next month, or in the next year.
+- **New days** (`cartao_terms`) count from the month after the last closed fatura that has something on it, so
+  no closed fatura changes. With none closed, they count for all, which is how a typing mistake is put right.
+- **Which cartão** is `transactions.cartao_id`. With one cartão the store fills it in. With several, a purchase
+  is recorded without it and nheww asks after, as it does for the payment method; until somebody answers, it
+  is on no fatura, and the Painel says how many are like that. An unregistered card stays without one as well.
+- **Paying a fatura is a transfer** that names the cartão. It spends nothing: the purchases already counted,
+  each on its own day. It pays the last fatura that had closed by its day, and part of it may be left.
+- **Faturas and months are different periods**, so their totals are never added or compared. The result of
+  `get_faturas` tells the model so.
+- **A cartão that is removed** leaves the lists, the choices and the notifications. Its row stays, and
+  its lançamentos keep its name. The name can be used again.
+
+At 10:00 of the day before a fatura is due, everyone is told, once for each (`fatura_notices`); those of one
+day are one notification. The amount is what the ledger has, and the text says so: the bank's may have more.
+
 ### How an entry is shown
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
@@ -1490,6 +1521,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
 | `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too. |
+| `get_faturas` | The faturas of the cartões: the one to be paid, the open one and the next, or the one due in a month, with total, days, what was paid and what is on it. |
 | `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
@@ -1616,7 +1648,7 @@ in five places, each read when it matters:
 |---|---|---|
 | `prompts.SYSTEM_PROMPT` | What every message may need, in the order of the work: reading the context, whether the message is for nheww, what an entry needs, acting, writing | Every run |
 | The tool descriptions and fields (`tools.py`) | What a tool is for, how each field is filled in, when it is the right one | Every run |
-| The context (`FIXOS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, pending entries, earlier conversations or a long document | The runs that have one |
+| The context (`FIXOS_NOTE`, `CARDS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, cartões, pending entries, earlier conversations or a long document | The runs that have one |
 | The results and errors of the tools (`tools.py`, `store.refuse_deleted`) | What to do next, at the moment it is known: an equal entry, a deleted one, a month that is over, what is left to say (`your_reply`) | The run it happened in |
 | `router.INSTRUCTIONS` | What a message is | The first step |
 
@@ -1710,8 +1742,10 @@ that repeated a known counterparty did not.
 | `fixo_offers` | The buttons in the conversa that create, change or end a fixo. A row is there for as long as its button. |
 | `cotas`, `cota_terms`, `cota_categories` | The cotas, and what each is (limit, categorias) from each month on that it changed. A limit of NULL: it ended. |
 | `cota_alerts` | Which thresholds of a cota were crossed in a month, and whether people were told. |
+| `cartoes`, `cartao_terms` | The cartões, and the closing and due day of each from each month on that they changed. One that was removed keeps its row. |
+| `fatura_notices` | Which faturas people were told are due. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
-| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
+| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
 | `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to, the entry it shows and when it was deleted. See "The conversa" in section 2. |

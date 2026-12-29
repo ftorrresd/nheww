@@ -426,6 +426,7 @@ async def test_nothing_the_model_does_in_any_order_excludes_a_lancamento(casa, s
         "restore_transaction": number,
         "offer_exclusion": lambda: number() | any_of.choice([{}, {}, {"confirmed": True}]),
         "find_transactions": lambda: {"text": "almoço"},
+        "get_faturas": lambda: {"card": HOSTILE},
         "query_ledger": lambda: {"sql": any_of.choice(sql)},
         "get_figures": lambda: {"period": any_of.choice(["2026-12", "2026", HOSTILE])},
         "ask_question": lambda: {"question": "Excluo?", "options": ["Sim, excluir"], **number()},

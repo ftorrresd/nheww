@@ -913,6 +913,7 @@ class Engine:
             counterparties=await self.store.counterparty_habits(words),
             hints=hints,
             part=part_context(document, part),
+            cards=toolbox.cartoes.all(),
         )
         attempt = await self.held()
         result = await run_agent(
@@ -1072,6 +1073,7 @@ class Engine:
             answers=target,
             tapped=tapped,
             fixos=previstos.told(self.store.db, moment.date()),
+            cards=toolbox.cartoes.all(),
         )
 
         async def record(steps: int, prompt: int, completion: int, error: str | None) -> None:

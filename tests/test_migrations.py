@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from nheww import cli, exclusion
+from nheww.cartoes import Cartoes
 from nheww.db import FOLDER, Database, MigrationFailed, SchemaMismatch, backup_now
 from nheww.models import User
 from nheww.store import Store
@@ -602,4 +603,30 @@ async def test_the_hours_there_are_stay_except_those_of_the_lines_of_documents(d
         11: "14:35", 12: "14:35", 13: "19:00", 14: "19:00",
     }  # fmt: skip
     assert ask(db_path, "SELECT occurred_at FROM transactions WHERE id = 1") == [("2026-11-30 21:10:09",)]
+    await db.close()
+
+
+async def test_what_was_bought_by_credit_card_before_there_were_cartoes_is_of_none(db_path, release):
+    """(#27): nothing in the ledger changes until a person registers a cartão, and says whether to take them."""
+    files = sorted(FOLDER.glob("*.sql"))
+    [cartoes] = [n for n, file in enumerate(files) if file.stem.endswith("_cartoes")]
+    await start(db_path, release(**{f"m{file.stem}": file.read_text() for file in files[:cartoes]}))
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
+        INSERT INTO counterparties (name, slug) VALUES ('Loja Azul', 'loja azul');
+        INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, recorded_at, description, search, counterparty_id, method) VALUES
+            ('expense', 1000, '2026-12-01 12:00:00', '2026-12-01', '2026-12-01 15:00:00.000000', 'Camisa', 'camisa', 1, 'credit_card'),
+            ('expense', 2000, '2026-12-01 12:00:00', '2026-12-01', '2026-12-01 15:00:00.000000', 'Meia', 'meia', 1, 'pix');
+    """)
+    conn.close()
+    was = ask(db_path, "SELECT id, amount, method, occurred_on FROM ledger ORDER BY id")
+    db = Database(db_path)
+    await db.connect()
+    assert any(name.endswith("_cartoes") for name in await db.initialize())
+    assert ask(db_path, "SELECT id, amount, method, occurred_on FROM ledger ORDER BY id") == was
+    kept = Cartoes(Store(db))
+    assert (kept.all(), kept.loose()) == ([], 1)
+    kept.add("Lua Azul", 10, 17, 1, take=True)
+    assert ask(db_path, "SELECT id, card FROM ledger ORDER BY id") == [(1, "Lua Azul"), (2, None)]
     await db.close()

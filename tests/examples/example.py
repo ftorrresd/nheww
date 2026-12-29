@@ -64,6 +64,7 @@ class Entry:
     time: Any = None  # "20:00", or NO_HOUR; None is not checked (in the ledger, noon)
     recorded: Any = None  # in the ledger, "2026-03-17": the day it was recorded, when not the day it happened
     person: Any = None  # "Bruno"; None is the sender (in the ledger, Ana)
+    card: Any = None  # the name of one of the example's cartões
     description: Any = None  # in the ledger, the name of the counterparty when left out
     notes: Any = None
     installments: Any = None  # with the `amount` of all that are recorded together
@@ -356,6 +357,13 @@ class Cota:
     categories: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class Cartao:
+    name: str
+    closes: int
+    due: int
+
+
 def cota(limit: int, *categories: str) -> Cota:
     """What the casa means to spend in a month on these categorias."""
     return Cota(limit, categories)
@@ -373,6 +381,7 @@ class Example:
     memory: Sequence[str] = field(default=())
     cotas: Sequence[Cota] = field(default=())  # since before anything here happened
     fixos: Sequence[Fixo] = field(default=())
+    cartoes: Sequence[Cartao] = field(default=())
     before: str | None = None  # an old message of Ana's, which nheww did not answer
     now: str = NOW
     clock: str = "America/Sao_Paulo"  # the time zone of the casa
@@ -380,7 +389,7 @@ class Example:
     known: str | None = None
 
     def __init__(self, name: str, about: str, *conversa: Message, **more: Any) -> None:
-        unknown = more.keys() - {"ledger", "memory", "fixos", "cotas", "before", "now", "clock", "known"}
+        unknown = more.keys() - {"ledger", "memory", "fixos", "cartoes", "cotas", "before", "now", "clock", "known"}
         if unknown:
             raise TypeError(f"{name}: an example has no {', '.join(sorted(unknown))}")
         for key, value in {"name": name, "about": about, "conversa": conversa, **more}.items():
