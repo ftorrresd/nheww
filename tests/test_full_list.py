@@ -163,15 +163,17 @@ async def test_the_whole_ledger_is_read_in_its_order_and_a_part_of_it_by_an_inde
 
     def plans() -> list[str]:
         """How SQLite went through the lançamentos, for each thing it was asked."""
-        steps = [casa.db.rows(f"EXPLAIN QUERY PLAN {sql}") for sql in asked if "ORDER BY" not in sql]
+        steps = [casa.db.rows(f"EXPLAIN QUERY PLAN {sql}") for sql in asked]
         return [step["detail"] for of in steps for step in of if step["detail"].split()[1] in ("t", "transactions")]
 
     await many(casa, 1000)
-    casa.db._conn.set_trace_callback(lambda sql: asked.append(sql) if "(SELECT" not in sql and "FROM transactions" in sql else None)
+    casa.db._conn.set_trace_callback(lambda sql: asked.append(sql) if "json_each" not in sql and "FROM transactions" in sql else None)
     await found(ana, words="acai")
     await ana.get("/api/cartoes")
+    await casa.store.counterparties()
+    await casa.store.counterparty_habits()
     casa.db._conn.set_trace_callback(None)
-    assert plans() == ["SCAN t", "SCAN transactions"]
+    assert set(plans()) == {"SCAN t", "SCAN transactions"}
     asked.clear()
     casa.db._conn.set_trace_callback(lambda sql: asked.append(sql) if "FROM transactions t" in sql else None)
     await found(ana, words="acai", period="2026-12")
