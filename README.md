@@ -120,7 +120,8 @@ the device.
 | Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer. An amount in another currency is asked for in reais |
 | Send a receipt photo or PDF | Reads the receipt and records it, on the day and hour printed on it; the receipt stays linked to the entry |
 | "almoço de ontem", with a receipt of another day | Records nothing yet: it asks which day is right, with the two as buttons |
-| Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or scanned) and quotes the lines it could not record |
+| Send a scanned PDF | Reads its pages as it reads photos, up to 10 in one file, and names the others |
+| Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or that it could not read) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
 | "geladeira 3.000 em 10x no cartão", "10x de 300", "faltam 4 de 10" | Records one lançamento a month, each in its month, and shows the purchase as one line. Months to come are outlined in the Painel: committed, not spent |
 | "a loja devolveu 200 do casaco", or an estorno on a statement | Records an estorno, in the category of the purchase when it finds it, and asks when it cannot tell. Money that somebody else pays back (a friend, your employer) is income |
@@ -595,7 +596,7 @@ The model cost is an estimate from DeepSeek's price list and the size of nheww's
 message is first read by a small call that decides whether it is for nheww, some 900 tokens,
 US$0.00014; a message people write to each other costs that and no more. It is not a run. A PDF of
 more than 50 lines costs one more run for every 50 lines or so, and a receipt photo or a voice note
-one more call, to read or hear it. The notices call no model; neither does the history of who was
+one more call, to read or hear it; so does each scanned page of a PDF, up to 10 in one file. The notices call no model; neither does the history of who was
 paid, which is a database query. `NHEWW_DAILY_RUN_LIMIT` (default 300) is the most runs in one day,
 everyone's together; past it nheww says that the daily limit was reached and answers again the
 next day. To see real usage:

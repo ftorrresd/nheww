@@ -338,6 +338,16 @@ VISION_PIECES = """
 The receipt comes as {count} images: one picture cut from top to bottom, in this order. Read them \
 as one receipt. Each begins with the end of the one before it, so what stands in both is there once."""
 
+# Added for a page of a PDF that is a picture. The fields above hold one receipt; the lines of a
+# statement are each accounted for later (documents.py), so every one has to be there.
+VISION_PAGE = """
+
+The image is page {page} of {pages} of a scanned document. When the page is, or continues, a \
+statement, a card bill or another list of purchases or payments, do not use the format above: write \
+every line of the page as printed, from top to bottom, one line each, with its date, its \
+description and its amount together, and leave none out, headings and totals included. When \
+nothing is written on the page, answer only "EMPTY"."""
+
 _WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 MAX_ENTRIES = 30  # of one conversation, shown to the model

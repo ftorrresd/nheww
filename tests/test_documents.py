@@ -152,23 +152,19 @@ async def test_a_page_that_would_pass_the_limit_of_lines_is_left_out_whole_and_n
     assert "⚠️ Não li as páginas 4 e 5 do PDF" in conversa.texts[-1]
 
 
-async def test_scanned_pages_are_named_and_the_others_are_read(engine, llm, conversa, files, db, ana):
+async def test_empty_pages_are_passed_over_and_the_others_are_read(engine, llm, conversa, files, db, ana):
     # In a short document, answered in one run...
     llm.queue(say("Li o documento."))
     await engine.handle(sent(pdf([["Conta de luz"], [], ["Total 89,90"]]), files))
     assert "Conta de luz\n  | Total 89,90" in llm.last_context
-    assert "Pages with no readable text (scanned or empty): 2." in llm.last_context
-    assert conversa.texts == [
-        "Li o documento.",
-        "⚠️ A página 2 do PDF não tem texto que eu consiga ler (parece ser uma foto, ou está em branco). "
-        "Se tiver algo para registrar, envie uma foto, por favor."
-    ]
+    assert "Pages with nothing on them: 2." in llm.last_context
+    assert conversa.texts == ["Li o documento."]
     # ...and in a long one.
     llm.respond = careful
     pages = statement(90)
     await engine.handle(sent(pdf([pages[0], [], pages[1], [], [], pages[2]]), files, 11))
     assert len(await shops(db)) == 90
-    assert "⚠️ As páginas 2, 4 e 5 do PDF não têm texto que eu consiga ler" in conversa.texts[-1]
+    assert llm.looked == [] and "⚠️" not in conversa.texts[-1]
 
 
 async def test_a_stop_in_the_middle_of_a_part_repeats_and_loses_nothing(engine, settings, store, llm, conversa, files, db, ana):
