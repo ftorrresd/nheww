@@ -58,6 +58,9 @@ export function daySaid(text: string, today: string): string {
 /** "1º de dezembro de 2026" */
 export const fullDay = (text: string) => dayAndYear.format(date(text));
 
+/** "01/12/2026", where there is little room */
+export const shortDay = (text: string) => text.split("-").reverse().join("/");
+
 /** What a period is called at the top of its page. */
 export function periodName({ kind, first, last }: PeriodShown, today: string): string {
   if (kind === "year") return first.slice(0, 4);
