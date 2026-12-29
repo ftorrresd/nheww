@@ -440,6 +440,7 @@ export interface MonthShown {
   state: "over" | "running" | "coming";
   still: string | null;
   still_size: number;
+  total: string;
   estimate: boolean;
 }
 
@@ -725,15 +726,15 @@ export interface Share {
   estimate: boolean;
 }
 
+export interface Span {
+  text: string;
+  match: boolean;
+}
+
 export interface Still {
   income: Amount;
   spending: Amount;
   left: Amount;
-}
-
-export interface Span {
-  text: string;
-  match: boolean;
 }
 
 export interface Tap {

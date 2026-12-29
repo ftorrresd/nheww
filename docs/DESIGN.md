@@ -1431,6 +1431,10 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
   still ask for one person or method, and is told that the fixos are left out.
 - **The columns** go to the last month with something recorded, and to at least the third from now when fixos
   expect something in it. A fixo has no end, so its months are not all there, but any can be opened.
+- **On the screen** (`web/src/ahead.tsx`) what is free is the largest figure of a coming month, or what is committed when
+  nothing is expected in. Its card is pale, and so is "Até o fim do mês", under what happened in the month that runs. The
+  column of that month has two parts, the filled one of what happened and a pale one on top; the amount over it is of both, as
+  its height is, and its name says each. "Cerca de" is in the name of a figure, so that the amount fits on its line.
 - **Longer periods** add up their months: `coming` of a year is what its next months have committed.
 - **Metas (#29)** make money no longer free. `Outlook.left` and `Still` are the only places that say what is free or left.
 

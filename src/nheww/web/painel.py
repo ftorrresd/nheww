@@ -234,6 +234,7 @@ def _months(months: Sequence[Column], today: date) -> list[MonthShown]:
             state=month.period.state(today),
             still=fmt_cents(month.still.cents) if month.still.cents else None,
             still_size=_size(month.still.cents, largest),
+            total=fmt_cents((month.spending + month.still).cents),
             estimate=(month.spending + month.still).estimate,
         )
         for month in months

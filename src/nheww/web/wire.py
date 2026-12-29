@@ -622,6 +622,7 @@ class MonthShown(Wire):
     state: State  # of a coming one, `spending` is what is committed: recorded for it, or expected
     still: str | None  # what this month still expects to spend until its end; None: nothing
     still_size: int  # of the same 1000, on top of the other
+    total: str  # the two together, which is how high the column is
     estimate: bool  # an amount that nobody knows yet is in one of the two
 
 
