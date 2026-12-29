@@ -16,7 +16,7 @@ from playwright.async_api import Locator, Page, expect
 from nheww.formats import LARGEST_FILE
 from nheww.scheduler import Scheduler
 from tests.helpers import FakeLLM, say, use
-from tests.office import office
+from tests.office import old_office
 from tests.pdfs import pdf
 from tests.pictures import opened, receipt, upright
 from tests.test_browser import (  # noqa: F401
@@ -143,11 +143,11 @@ async def test_what_cannot_be_sent_is_said_and_the_rest_stays(casa, new_page):
     await expect(page.get_by_role("alert")).to_have_text("Não posso enviar “viagem.mp4”: passa de 25 MB. Envie só a parte que importa, em PDF ou foto.")
     await expect(tray(page)).to_have_count(1)
     # Only the program finds out what each of these is. The rest comes back to be sent without it.
-    await choose(page, file("notas.docx", office("word"), "text/plain"), file("conta.pdf", b"%PDF-1.4 nada"))
+    await choose(page, file("notas.docx", old_office("WordDocument"), "text/plain"), file("conta.pdf", b"%PDF-1.4 nada"))
     await expect(tray(page)).to_have_count(3)
     await field(page).fill("luz")
     await send(page)
-    await expect(page.get_by_role("alert")).to_have_text("“notas.docx”: Ainda não leio documentos do Word. Salve como PDF e envie de novo.")
+    await expect(page.get_by_role("alert")).to_have_text("“notas.docx”: Não leio o formato antigo do Word (.doc). Salve como DOCX ou PDF e envie de novo.")
     await expect(tray(page)).to_have_count(2)
     await expect(field(page)).to_have_value("luz")
     await send(page)

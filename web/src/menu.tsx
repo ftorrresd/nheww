@@ -225,14 +225,19 @@ function Reacting({ chat, item, button, close }: ReactingProps) {
       const farthest = document.documentElement.clientWidth - width - MARGIN;
       const left = (at.left + at.right - width) / 2;
       style.left = `${Math.max(MARGIN, Math.min(left, farthest))}px`;
-      style.top = `${at.top - height >= MARGIN ? at.top - height : at.bottom}px`;
+      const top = at.top - height >= MARGIN ? at.top - height : at.bottom;
+      style.top = `${Math.max(MARGIN, Math.min(top, innerHeight - height - MARGIN))}px`;
     };
     put();
-    const sizes = new ResizeObserver(put); // words that did not fit
-    sizes.observe(box.current!);
+    // Words that did not fit, and the conversa, which moves the button when something arrives.
+    const list = button.closest(".messages")!;
+    const sizes = new ResizeObserver(put);
+    for (const one of [box.current!, list, ...list.children]) sizes.observe(one);
+    list.addEventListener("scroll", put, { passive: true });
     addEventListener("resize", put);
     return () => {
       sizes.disconnect();
+      list.removeEventListener("scroll", put);
       removeEventListener("resize", put);
     };
   }, [button]);
@@ -269,7 +274,7 @@ function Faces({ mine, onChoose }: { mine: string | null; onChoose: (emoji: stri
         <button
           key={face}
           type="button"
-          aria-label={face === mine ? `Tirar a reação ${face}` : `Reagir com ${face}`}
+          aria-label={face === mine ? `Remover a reação ${face}` : `Reagir com ${face}`}
           aria-pressed={face === mine}
           onClick={() => onChoose(face === mine ? null : face)}
         >
@@ -427,7 +432,7 @@ function Who({ chat, reactions, place, close }: WhoProps) {
             <span>{one.emoji}</span> {nameOf(chat, one)}
             {one.person.id === chat.person.id && (
               <button type="button" class="link" onClick={takeBack}>
-                Tirar
+                Remover
               </button>
             )}
           </li>
