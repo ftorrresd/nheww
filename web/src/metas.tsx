@@ -98,8 +98,12 @@ export function savingSaid(one: SavingShown): string {
   return `R$ ${one.amount}, ${lower(movedSaid(one))}${one.excluded ? ", excluído" : ""}`;
 }
 
+/** Which way the money went: "guardado na", and then the meta. */
+export const movedWay = ({ what }: SavingShown) => (what === "in" ? "guardado na" : "tirado da");
+
 /** In the names of its buttons. */
-export const movementOf = ({ name, amount }: SavingShown) => `registro da meta ${shorten(name, 60)}, R$ ${amount}`;
+export const movementOf = (one: SavingShown) =>
+  `que foi ${movedWay(one)} meta ${shorten(one.name, 60)}, R$ ${one.amount}`;
 
 // --- in the Painel ----------------------------------------------------------------------------------------------
 

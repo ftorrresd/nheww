@@ -375,7 +375,7 @@ async def test_the_menu_and_a_reply_know_it(december, new_page):
     await enter(page)
     finger = Finger(page)
     await finger.down(moved(page).locator(".amount"))
-    menu = page.get_by_role("dialog", name="Opções do registro da meta")
+    menu = page.get_by_role("dialog", name="Opções do que foi guardado na meta")
     await expect(menu).to_contain_text("Viagem R$ 300,00, guardado na meta")
     await finger.up()
     await page.wait_for_timeout(350)  # letting go presses nothing for this long
@@ -383,7 +383,7 @@ async def test_the_menu_and_a_reply_know_it(december, new_page):
     await button(menu, "Editar").click()
     await expect(page.get_by_label("Valor em reais")).to_have_value("300,00")
     await page.keyboard.press("Escape")
-    await button(page, "Responder ao registro da meta Viagem, R$ 300,00").focus()
+    await button(page, "Responder ao que foi guardado na meta Viagem, R$ 300,00").focus()
     await page.keyboard.press("Enter")
     await expect(replying(page)).to_contain_text("Viagem R$ 300,00, guardado na meta")
 

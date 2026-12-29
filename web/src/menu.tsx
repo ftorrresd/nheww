@@ -11,7 +11,7 @@ import type { Chat } from "./chat";
 import type { Waiting } from "./kept";
 import type { Editable } from "./entry";
 import { audioOf } from "./messages";
-import type { Moving } from "./metas";
+import { type Moving, movedWay } from "./metas";
 import { overlay } from "./overlay";
 import { brief, lookOf } from "./quote";
 import { Words } from "./tables";
@@ -35,7 +35,7 @@ export function openMenu(subject: Subject, held: boolean) {
   const { chat, item, row } = subject;
   if (held) ignoreLettingGo();
   overlay(
-    item?.saving ? "Opções do registro da meta" : item?.entry || item?.pending || item?.previsto ? "Opções do lançamento" : "Opções da mensagem",
+    item?.saving ? `Opções do que foi ${movedWay(item.saving)} meta` : item?.entry || item?.pending || item?.previsto ? "Opções do lançamento" : "Opções da mensagem",
     (close) => <Menu {...subject} held={held} close={close} />,
     { look: `menu${!item || chat.mine(item) ? " mine" : ""}`, shut: "Fechar as opções" },
   );
