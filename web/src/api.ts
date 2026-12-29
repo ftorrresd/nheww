@@ -89,15 +89,15 @@ const NO_CONNECTION = "Não deu para falar com o nheww. Veja se você está com 
 
 declare global {
   // The first question of all, which src/early.ts asks before the app is there. Taken once.
-  var asked: Promise<Response> | undefined;
+  var whoIsHere: Promise<Response> | undefined;
 }
 
 /** The answer to it, for as long as `fetch` would wait for one of its own. */
 function early(signal: AbortSignal): Promise<Response> | undefined {
-  const { asked } = globalThis;
-  globalThis.asked = undefined;
+  const { whoIsHere } = globalThis;
+  globalThis.whoIsHere = undefined;
   const late = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
-  return asked && Promise.race([asked, late]);
+  return whoIsHere && Promise.race([whoIsHere, late]);
 }
 
 async function ask(

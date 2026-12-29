@@ -6,5 +6,5 @@ apply();
 
 // Who is logged in, which everything waits for: asked here, it is known when the app arrives. On a slow
 // phone that is half a second of each opening (src/api.ts takes it).
-globalThis.asked = fetch("/api/me");
-globalThis.asked.catch(() => {}); // without internet; whoever takes it hears of that
+globalThis.whoIsHere = fetch("/api/me");
+globalThis.whoIsHere.catch(() => {}); // without internet; whoever takes it hears of that
