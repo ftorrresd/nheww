@@ -16,6 +16,7 @@ import {
   write,
 } from "./api";
 import type { Item, News, Person, PersonDoing, PersonReach, Piece } from "./api-types";
+import { setClock, today } from "./clock";
 import { Doing } from "./doing";
 import type { Chosen, Kept, Raw, Tap, Waiting } from "./kept";
 import { Telling } from "./reach";
@@ -192,6 +193,11 @@ export class Chat {
     }
   }
 
+  /** The day it is in the casa: by the program's clock, and without it by this device's. */
+  get day(): string {
+    return (this.connected && this.today) || today();
+  }
+
   /** -> what stops it. */
   start(): () => void {
     const back = () => {
@@ -327,12 +333,15 @@ export class Chat {
 
   private take(news: News, missed: boolean) {
     this.at = news.at;
+    this.kept.timezone = news.timezone;
+    setClock(news.timezone);
     const { working, ledger, today } = this;
     this.working = news.working;
     this.ledger = news.ledger;
     this.today = news.today;
-    const others = [this.doing, this.reached];
+    const others = [this.doing, this.reached, this.people];
     this.doing = news.doing;
+    this.people = news.people;
     this.hear(news.reached);
     const mine = this.reachOf(this.person.id);
     this.telling.heard(mine);
@@ -342,7 +351,7 @@ export class Chat {
         working === news.working &&
         ledger === news.ledger &&
         today === news.today &&
-        JSON.stringify(others) === JSON.stringify([this.doing, this.reached]);
+        JSON.stringify(others) === JSON.stringify([this.doing, this.reached, this.people]);
       if (!same) this.changed();
       this.telling.look(); // what could not be told before
       return;
@@ -451,20 +460,22 @@ export class Chat {
       return page;
     });
 
-  private async extend(load: (loaded: Stretch) => Promise<Piece | null>) {
+  /** -> whether it could be loaded; null when there was nothing to load, or it is on its way. */
+  private async extend(load: (loaded: Stretch) => Promise<Piece | null>): Promise<boolean | null> {
     const loaded = this.past ?? this.newest;
-    if (!this.open || loaded.loading) return;
+    if (!this.open || loaded.loading) return null;
     loaded.loading = true;
     try {
       const page = await load(loaded);
       // The person may have left it, or the conversa may be another one by now.
-      if (!page || (loaded !== this.past && loaded !== this.newest)) return;
+      if (!page || (loaded !== this.past && loaded !== this.newest)) return null;
       this.join();
       this.merge(page);
       this.changed();
+      return true;
     } catch (problem) {
       if (!(problem instanceof Refused)) throw problem;
-      // Scrolling asks again.
+      return false;
     } finally {
       loaded.loading = false;
     }

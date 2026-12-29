@@ -195,9 +195,48 @@ def strip_tags(text: str) -> str:
     return re.sub(r"</?[a-zA-Z][^>]*>", "", text)
 
 
+def laid_out(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """Light HTML -> plain text, and which of its lines were in a <pre>: the first and the last of
+    each, counted from 0. A block has lines of its own, also when they were not broken around it."""
+    lines, blocks = [""], []
+    for number, piece in enumerate(re.split(r"</?pre>", text)):
+        plain = html.unescape(strip_tags(piece))
+        if number % 2 == 0:  # outside
+            if blocks and blocks[-1][1] == len(lines) - 1 and plain:
+                if not plain.startswith("\n"):
+                    lines.append("")
+            first, *more = plain.split("\n")
+            lines[-1] += first
+            lines += more
+            continue
+        block = plain.strip("\n").split("\n")
+        if not plain.strip():
+            continue
+        if lines[-1].strip():
+            lines[-1] = lines[-1].rstrip()
+            lines.append("")
+        lines[-1:] = block
+        blocks.append((len(lines) - len(block), len(lines) - 1))
+    return "\n".join(lines), blocks
+
+
 def to_plain(text: str) -> str:
     """Light HTML -> plain text."""
-    return html.unescape(strip_tags(text))
+    return laid_out(text)[0]
+
+
+def in_one_line(text: str) -> str:
+    """Light HTML -> plain text on one line, with the rows of a table set apart. A minus that was
+    lined up apart from its amount goes back to it, as in the app (web/src/tables.tsx)."""
+    plain, blocks = laid_out(text)
+    plain = re.sub(r"(R\$|US\$|€)[ \t]*([+\-−])[ \t]+(?=\d)", r"\1 \2", plain)
+    plain = re.sub(r"([ \t]{2,}|\t)([+\-−]) (?=R\$|US\$|€)", r"\1\2", plain)
+    lines = plain.split("\n")
+    for first, last in blocks:
+        rows = [line for line in lines[first : last + 1] if re.search(r"\w", line)]
+        end = "." if any(line.strip() for line in lines[last + 1 :]) else ""
+        lines[first : last + 1] = ["; ".join(rows) + end] + [""] * (last - first)
+    return " ".join(" ".join(lines).split())
 
 
 # The kinds of an entry, where one has to be named.
@@ -236,6 +275,19 @@ def fmt_day(day: date | str) -> str:
     if isinstance(day, str):
         day = date.fromisoformat(day[:10])
     return f"{day:%d/%m/%Y}"
+
+
+_MONTHS = (
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+    "agosto", "setembro", "outubro", "novembro", "dezembro",
+)  # fmt: skip
+
+
+def day_in_words(day: date, today: date) -> str:
+    """ "30 de novembro", with the year when it is not today's: for words that are read later, when
+    "ontem" would be another day. The app has the same (dayName in web/src/periods.ts)."""
+    year = "" if day.year == today.year else f" de {day.year}"
+    return f"{day.day} de {_MONTHS[day.month - 1]}{year}"
 
 
 def entry_card(entry: Mapping[str, Any]) -> str:

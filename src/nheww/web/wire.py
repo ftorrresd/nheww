@@ -51,6 +51,12 @@ class Person(Wire):
     name: str
 
 
+class LoggedIn(Person):
+    """The person this device is of, and the clock it shows every day and hour on."""
+
+    timezone: str  # the casa's (NHEWW_TIMEZONE), as "America/Manaus"
+
+
 class NewPassword(Wire):
     current: Typed
     new: Typed
@@ -362,6 +368,13 @@ class MergeOffer(Wire):
     into: int
 
 
+class Lines(Wire):
+    """Some lines of a text, from the first to the last of them, counted from 0."""
+
+    first: int
+    last: int
+
+
 class Previsto(Wire):
     """What a fixo gives in one month: expected, and in no total. One that waits and whose `date` is over
     is late, which the app says by the day it is there."""
@@ -393,6 +406,7 @@ class Item(Wire):
     by: Person | None  # who added this lançamento by hand, with the form
     key: str | None  # the one its author's device gave it
     text: str
+    blocks: list[Lines]  # what nheww laid out in its `text`: its tables, mostly
     entry: Entry | None
     pending: Pending | None
     question: Question | None
@@ -405,6 +419,9 @@ class Item(Wire):
     deleted: bool  # by its author, for everyone: nothing is left but who wrote it and when
     reactions: list[Reaction]  # one for each person at most, in the order they first reacted
     sent_at: datetime
+    # When the message it came from was sent, or `sent_at` when it came from none. The line of a
+    # lançamento says its day when that is another one than this one's.
+    message_at: datetime
 
 
 class Tap(Wire):
@@ -507,9 +524,11 @@ class News(Piece):
     restored: str  # when it was last put back from a copy; "": never
     working: bool  # nheww is working on somebody's message at this moment
     doing: list[PersonDoing]  # the others, at this moment
+    people: list[Person]  # as in Opening: somebody may join the casa meanwhile
     reached: list[PersonReach]  # as in Opening
     ledger: int  # higher after every change to the ledger, whether the conversa shows it or not
     today: str  # "2026-12-01", in the casa
+    timezone: str  # as in LoggedIn: the setting may have changed since
 
 
 class PeriodShown(Wire):

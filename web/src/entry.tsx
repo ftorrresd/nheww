@@ -9,18 +9,14 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { entryDetail, exclude, now, Refused, restore, words } from "./api";
 import type { Entry, EntryDetail, Happened, Parcela } from "./api-types";
 import { Receipt } from "./attachments";
+import { dayAndHour } from "./clock";
+import { fullDay } from "./periods";
 
 /** What the form to correct a lançamento is opened with. */
 export type Editable = Pick<Entry, "number" | "whole"> & {
   /** What the person had typed in the form that adds one, when that had been recorded already. */
   typed?: Record<string, string>;
 };
-
-const day = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" });
-const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
-
-/** A day as the program writes it ("2026-12-31"), for people. */
-export const dayInWords = (date: string) => day.format(new Date(`${date}T12:00`));
 
 /** Why something was not done to a lançamento. */
 export function whyNot(problem: unknown): string {
@@ -36,6 +32,17 @@ export function roles(kind: Entry["kind"] | null) {
   return kind === "income"
     ? { person: "Quem recebeu", counterparty: "Quem pagou" }
     : { person: "Quem pagou", counterparty: "Quem recebeu" };
+}
+
+/** At the end of the button that is the line of a lançamento: it opens what is under the line. */
+export function Arrow() {
+  return (
+    <span class="end" aria-hidden="true">
+      <svg class="opens" viewBox="0 0 20 20" width="16" height="16">
+        <path d="M4 7l6 6 6-6" />
+      </svg>
+    </span>
+  );
 }
 
 /** `entry` is as the list has it. When that changes, so does what is shown here. */
@@ -60,7 +67,7 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
   }, [number, revision, whole]);
 
   const rows = [
-    [whole ? "Começa em" : "Data", dayInWords(entry.date)],
+    [whole ? "Começa em" : "Data", fullDay(entry.date)],
     ["Categoria", entry.category ?? "Sem categoria"],
     ["Pagamento", entry.method ?? "Não informado"],
     [roles(entry.kind).person, entry.person ?? "Não informado"],
@@ -134,7 +141,7 @@ function HistoryItem({ one }: { one: Happened }) {
     <li>
       {what}
       {one.parcela !== null && ` (parcela ${one.parcela})`}
-      {who} <time dateTime={one.at}>{moment.format(new Date(one.at))}</time>
+      {who} <time dateTime={one.at}>{dayAndHour(one.at)}</time>
       {one.changes.map(({ what, before, after }) => (
         <span key={what}>
           {what}: {before === null ? after : `de ${before} para ${after ?? "nada"}`}
@@ -209,7 +216,7 @@ export function Exclusion({ entry, until, together = 1, children }: ExclusionPro
         <>
           <p class="note">
             {until
-              ? `Excluído. Dá para desfazer até ${dayInWords(until)}.`
+              ? `Excluído. Dá para desfazer até ${fullDay(until)}.`
               : "Excluído. Dá para desfazer por 30 dias."}
             {together > 1 && ` As ${together} parcelas voltam juntas.`}
           </p>

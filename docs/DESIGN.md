@@ -339,6 +339,13 @@ else the first message on the screen stays where it is, whatever changes around 
 messages, a new one, the keyboard, a taller text field. What arrives while the page is hidden or
 disconnected is not followed: the first unread message is marked and brought into view.
 
+What stays is a message, never the day or the "Carregando…" above it: those remain first when older messages arrive under
+them, and the page would stay at the top and ask for the next round, and the next. **One round comes
+for each time the person scrolls** towards an end, from a screen and a half before it, or is brought near one (the first
+unread message, a quoted one). Nothing else asks, except a page too short to scroll. A round that fails is not repeated until they
+scroll again after a pause of 200 ms. At the very end nothing moves and the browser tells of no scroll, so the
+wheel, the finger and the keys are listened to there.
+
 **Replying.** A message is slid to the right, or its reply button pressed; the reply carries the
 place of the original (`reply_to`) and nothing of its text.
 
@@ -358,13 +365,50 @@ place of the original (`reply_to`) and nothing of its text.
   goes clearly sideways in its first 8 pixels, begins more than 30 pixels from the side of the
   screen (there the phone's "back" begins), did not rest first and no text is selected. At 56 pixels
   it replies. One that stays where it is for 450 ms holds, and opens the menu (below). Tried with simulated touches in Chromium, not on a phone.
-- **With the keyboard**, only the last message's reply button is a stop of the Tab key, or there
-  would be fifty before the text field. The up and down arrows go from one message's to the next.
+- **With the keyboard**, only the last message's buttons (its menu, the face, the reply) are stops of
+  the Tab key, or there would be three for each before the text field. The up and down arrows go from
+  one message's to the next, and left and right from one button to the other. The line of a lançamento is
+  a button itself, and always a stop.
 - A message can be replied to once the program has it: until then it has no place.
 
-**Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. The right
-mouse button does the same, and so does a button on the message that appears under the mouse and that the
-keyboard reaches from the reply button with the left and right arrows.
+**Calling somebody with "@"** (`web/src/calling.tsx`). An "@" at the beginning of a word shows nheww and the other people
+over the text field, and what is typed after it narrows them. The name that is picked goes into the message as text: "@nheww"
+calls nheww by the same rule as when it is typed (`_CALLED` in `router.py`), and a person's name does nothing
+more than say it. The focus never leaves the field, so a phone's keyboard stays open; a screen reader follows the
+chosen name with `aria-activedescendant`. On a computer Enter picks while the list is open. On a phone it breaks the line,
+unless the arrows of a keyboard were used. The people come with every event of the live feed, so whoever joins the casa is there within
+15 seconds, and the names are on the device without a connection.
+
+**The tables in nheww's answers** (`web/src/tables.tsx`). The model writes light HTML, and the app gets
+only text, with the lines that were in a `<pre>` (`blocks`). It aligns with spaces, badly, and Figtree's letters have
+different widths anyway, so the app takes the figures at the end of each line for columns, however many
+spaces come before them, and shows a real table: a screen reader reads each name with its amounts.
+
+- Without a `<pre>`, two or more lines that end in a figure after a wide gap are a table too. People's own messages never
+  are: they stay as typed.
+- A block that is not made of such lines is shown as it was written, in letters of one width. All of it is
+  text, never markup.
+- Names wrap and figures do not. Where a row has no room for both, the figures go under the name, still
+  in columns. The width is estimated from the characters, so that nothing is measured on the page.
+- The model also lines up the digits after the currency sign ("R$   800,45"). Those spaces belong to the figure, which
+  is shown with one; so do the ones between a minus and its amount.
+- "R$ 300,00 de R$ 500,00", what was used of a cota, is one figure. It breaks after its "de", and only on a phone
+  too narrow for it.
+- Copying gives the text as nheww wrote it. A quote, a reminder and what a screen reader says of a new
+  message have it on one line, with the rows set apart ("Mercado R$ 45,00; Casa R$ 20,00").
+
+**Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. With a mouse
+or the keyboard reacting is apart, as in WhatsApp Web, and no arrow shows reactions:
+
+| Beside the item, under the mouse | On | Opens |
+|---|---|---|
+| An arrow | A message | The menu below, without the emojis. So does the right mouse button, also on a lançamento |
+| An arrow, which turns | A lançamento, a pending one, a line of the Painel | What is under the line. It is part of the button that the whole line is, so a screen reader meets one button, which says whether it is open. A lançamento has no button for the menu: it is replied to beside the line, and "Editar" is under it |
+| A smiling face | Both | The emojis alone |
+
+The room for them beside an amount is always kept where there is a mouse, so the amounts stay in their
+column. A touch screen shows only the arrow of a lançamento, in the margin of the line, where it takes nothing from
+the name and the amount.
 
 | On | There is |
 |---|---|
@@ -413,6 +457,25 @@ What a new feature copies from a message has to be erased there too. Copies made
 **The keyboard** of an Android phone makes the page smaller (`interactive-widget`). An iPhone lays it
 over the page, so the conversa takes the size of what is left (`web/src/screen.ts`). That was tried
 only with a simulated keyboard, not on an iPhone.
+
+### The casa's clock in the app
+
+Every day and hour people see is on the casa's clock (`NHEWW_TIMEZONE`), never on the device's. What
+the server writes in words is on it already; this is about the app.
+
+- **One place.** `web/src/clock.ts` holds the clock and makes days and hours out of moments; `periods.ts`
+  names days, which are text ("2026-12-01") and never become moments: noon in Tokyo is still the day before
+  in Manaus. Nothing else in `web/` formats a date or asks a `Date` for its day, and a test looks for
+  whoever does (`tests/test_clock.py`).
+- **How it gets there.** The answers of `/api/login` and `/api/me` say it (`LoggedIn`), so it is known before
+  anything is shown. The device keeps it (`timezone` in `kept.ts`) for when it opens without internet. The
+  login page shows no date and is told nothing: strangers do not learn where the casa is.
+- **When the setting changes** nheww starts again, every app connects again, and the first event of the feed
+  says the clock (`News`). Everything on the screen is then shown anew. The days of the ledger do not move.
+- **A device with things kept from before this** has no clock with them. If its first opening is without
+  internet it shows its own, as it always had, until it connects.
+- "Hoje" and "Ontem" are the casa's day at the moment the device's clock says it is, so they turn at the
+  casa's midnight, also without a connection.
 
 ### Pictures and documents
 
@@ -735,7 +798,9 @@ questions, and text goes after what is written. "Veio de outro app. Confira ante
 ### Notifications
 
 A person is told what the *others* did while the conversa is not on their screen: a message, or a
-lançamento recorded, edited, excluded or restored, with its name and amount. They are standard Web
+lançamento recorded, edited, excluded or restored, with its name and amount, and its day when that is not
+the day of the message or of the tap ("Registrou Sabor Mineiro, R$ 45,00, de 30 de novembro"). The day is
+always a date: a notification can be read on the next morning, when "ontem" is another day. They are standard Web
 Push, sent by the program (`notifications.py`, `push.py`) to the service each browser belongs to
 (Apple's, Google's, Mozilla's), and shown by the service worker.
 
@@ -1334,7 +1399,7 @@ are shown the entry, by the program; the model takes no part. In the conversa it
 (see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
 struck through once excluded, with the word; hollow and followed by the question while it is
 pending), who was paid, category and method, and the amount
-at the right. Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
+at the right, with an arrow after it. After the name comes its day, when that is not the day of the message it came from (below). Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
 history, with the buttons to edit and exclude it. It is
 replied to and slid like a message, and changes when the entry does. A pending one's coin fills
 when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none
@@ -1352,7 +1417,23 @@ when someone replies to an entry, and in what the router reads of a question abo
 • Lançamento: #31
 ```
 
-The first line says which way the money went ("Pago a" for an expense, "Recebido de" for an
+**The day on the line.** A day that was misunderstood should be noticed at once, so the line names it, but
+only when it is not the day of the message, both on the casa's clock. An ordinary line says nothing.
+
+- *Of which message:* the last one before the line in its thread (`message_at`, from `Store._items`), by
+  the time the conversa shows for it, which is its arrival: a purchase written on the 31st and delivered on
+  the 1st is under a message of the 1st, and says "ontem". nheww may get to it after midnight; that does not count. A
+  pending entry keeps the message that told it, however late it is completed. A correction is a line under
+  a message of its own, so it names the day of what it corrects. A correction in the app changes the
+  lines that are there.
+- *In which words:* "ontem", "sábado" (the last six days), "amanhã", and otherwise "30 de novembro", with the
+  year when it is another one (`daySaid` in `periods.ts`). They are worked out from today whenever the line is
+  shown, so next week the same line says the date.
+- *Where:* right after the name and before everything else, so that it is there on the narrowest phone, and
+  "ontem, Pix, atualizado" is not read as corrected yesterday. A screen reader hears it there too, and
+  when the line arrives. In the Painel the lines are under their days and do not repeat them.
+
+The first line of the card says which way the money went ("Pago a" for an expense, "Recebido de" for an
 income, "Transferido para" for a transfer, "Devolvido por" for an estorno), so it also tells the kind of entry, which
 has no line of its own. The date is the day the entry happened (`occurred_on`), always with
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
@@ -2350,6 +2431,11 @@ Verified here, with the automated tests and manual runs:
   were waiting; logged out, disconnected, another person logging in; without internet; before there is
   a service worker. The refusal for a phone without a cookie was tried by hand with the real Caddy.
   **Not verified:** any of it from a real Android phone, whose Share menu nothing here can imitate.
+- The casa's clock, in Chromium on devices in Tokyo and Los Angeles, at moments when they are on another day
+  than the casa (`test_browser_clock.py`): messages and their days, midnight with the app open, the
+  history, pending entries, exclusions, the connected devices; the Painel in Tokyo; what was kept, without
+  internet; a device from before; the setting changed under open apps; the day on the lines; the form and
+  the full list.
 - The Painel, over HTTP: figures of every kind of period against sums done by hand, what is behind each
   adding up to it, transfers and excluded entries nowhere, months ending at the casa's midnight, the
   feed telling every kind of change, and `get_figures` giving the same as the Painel. In

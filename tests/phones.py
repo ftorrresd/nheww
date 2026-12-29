@@ -115,7 +115,7 @@ class Casa:
         self.push = PushService()
         self.pace = 0.0  # seconds between two of its events about reading and writing alone
         self.clock = lambda: self.now
-        self.timezone = "America/Sao_Paulo"
+        self.timezone = "America/Sao_Paulo"  # the casa's; it changes at the next start
         self.work = 2  # a cheap hash: the real one is slow on purpose
 
     async def start(self) -> None:

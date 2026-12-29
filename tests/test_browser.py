@@ -142,7 +142,7 @@ async def test_disconnecting_another_device_and_then_this_one(casa, new_page):
     devices = page.get_by_role("list", name="Aparelhos conectados").get_by_role("listitem")
     await expect(devices).to_have_count(2)
     await expect(devices.first).to_contain_text("Este aparelho")
-    await expect(devices.last).to_contain_text("Último uso em 01/12/2026, 11:00")
+    await expect(devices.last).to_contain_text("Último uso em 01/12/2026, 12:00")
 
     await devices.last.get_by_role("button", name="Desconectar").click()
     await expect(devices).to_have_count(1)
@@ -528,7 +528,7 @@ async def test_days_are_told_apart_and_change_at_midnight(casa, new_page):
     await enter(page)
     days = page.locator(".day")
     await expect(days).to_have_text(["31 de dezembro de 2025", "29 de novembro", "Ontem", "Hoje"])
-    await expect(page.locator(".message time").last).to_have_text("11:00")
+    await expect(page.locator(".message time").last).to_have_text("12:00")
     await page.clock.fast_forward("14:00:00")
     await expect(days).to_have_text(["31 de dezembro de 2025", "29 de novembro", "30 de novembro", "Ontem"])
 
@@ -1074,10 +1074,10 @@ async def test_the_keyboard_covers_neither_the_text_bar_nor_the_last_message(cas
 
 async def recorded(casa, person: int = 1, done: str = "registrado", **fields) -> int:
     """A lançamento that nheww shows in the conversa. -> its number."""
-    of = {"kind": "expense", "amount": 45, "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "installments": None} | fields
+    of = {"kind": "expense", "amount": 45, "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "installments": None, "occurred_at": casa.now} | fields
     category, _, _ = await casa.store.resolve_category(of.pop("category"), None)
     entry = await casa.store.insert_transaction(
-        **of, currency="BRL", occurred_at=casa.now, input_at=casa.now, description="Almoço", user_id=person,
+        **of, currency="BRL", input_at=casa.now, description="Almoço", user_id=person,
         category_id=category, notes=None, created_by=person,
     )
     await StoredConversa(casa.store).show_entry(entry["id"], done, person=person)
@@ -1196,6 +1196,7 @@ async def test_a_lancamento_is_corrected_from_its_line(casa, bruno, new_page):
     number = await recorded(casa)
     await recorded(casa, counterparty="Café Aurora", category="Lanches")
     page = await new_page(**PHONE)
+    await page.clock.install(time=casa.now)  # "ontem" is the day before that one
     await enter(page)
     form = await edit(page)
     await expect(form.get_by_role("heading")).to_be_focused()  # the keyboard of the phone stays closed
@@ -1215,7 +1216,7 @@ async def test_a_lancamento_is_corrected_from_its_line(casa, bruno, new_page):
     await form.get_by_label("Quem pagou").select_option("Bruno")
     await form.get_by_role("button", name="Salvar").click()
     await expect(form).to_have_count(0)
-    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("Comer fora, Crédito em 3x de R$ 351,43, atualizado")
+    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("ontem, Comer fora, Crédito em 3x de R$ 351,43, atualizado")
     await expect(line(page, "Sabor Mineiro").locator(".amount")).to_contain_text("1.054,30")
     await expect(line(page, "Sabor Mineiro").get_by_role("button", name="Editar")).to_be_focused()
     history = page.get_by_role("list", name="Histórico").get_by_role("listitem")
@@ -1228,7 +1229,7 @@ async def test_a_lancamento_is_corrected_from_its_line(casa, bruno, new_page):
     await form.get_by_label("Pagamento").select_option("Pix")
     await form.get_by_label("Parcelas").select_option("À vista")
     await form.get_by_role("button", name="Salvar").click()
-    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("Comer fora, Pix, atualizado")
+    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("ontem, Comer fora, Pix, atualizado")
     assert (await casa.store.get_transaction(number))["installments"] is None
 
 

@@ -24,6 +24,12 @@ _Avoid_: input time; when it was recorded (that is about a lançamento)
 A browser or installed app one person is logged in with. Each is disconnected on its own.
 _Avoid_: session, dispositivo
 
+**The casa's clock**:
+The one time zone of the casa, whatever the clock of the server, of an aparelho or of the place where a
+person is. "Hoje", "ontem", the day of a lançamento, the months of the Painel and every hour that is
+shown are on it.
+_Avoid_: local time (of whom?), the user's time zone
+
 **Backup**:
 The database and the files people sent, as they were at one moment, encrypted and kept away from the
 server. "Copy" in the documents in English.

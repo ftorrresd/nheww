@@ -14,6 +14,7 @@ from nheww.llm import OutOfCredits
 from nheww.models import Attachment, Inbound
 from nheww.push import Unreachable
 from nheww.scheduler import Scheduler
+from nheww.web.wire import CLOCK, MADE_AT
 from tests.helpers import FakeFiles, FakeLLM, say, use
 from tests.pdfs import pdf
 from tests.phones import PASSWORD, Browser, Casa, claims_of, log_in, turn_on, write
@@ -610,3 +611,65 @@ async def test_files_sent_from_the_app_are_told_by_what_they_are_or_by_their_wor
         assert (await send(ana, *files, key=key, text=text)).status_code == 201
         await casa.notify()
     assert his.told == [("Ana", "Enviou uma foto"), ("Ana", "Enviou 2 arquivos"), ("Ana", "olha isso"), ("Ana", "Enviou um PDF")]
+
+
+# --- a lançamento of another day (#45) --------------------------------------------------------------
+
+
+async def test_a_lancamento_of_another_day_is_told_with_its_day(casa):
+    ana = await casa.logged_in()
+    _, his = await casa.notified_phone("Bruno")
+    days = "2026-11-30", "2026-12-01", "2025-11-30"
+    for number, day in enumerate(days):
+        await records(casa, ana, LUNCH | {"date": day, "amount": 45 + number}, key=str(number))
+    assert his.told == [
+        # In words that are still true when it is read on the next day: never "ontem".
+        ("Ana", "Registrou Sabor Mineiro, R$ 45,00, de 30 de novembro"),
+        ("Ana", "Registrou Sabor Mineiro, R$ 46,00"),
+        ("Ana", "Registrou Sabor Mineiro, R$ 47,00, de 30 de novembro de 2025"),
+    ]
+
+
+async def test_one_written_the_day_before_it_arrived_is_told_with_its_day(casa):
+    ana = await casa.logged_in()
+    _, his = await casa.notified_phone("Bruno")
+    written = casa.now
+    casa.pass_time(days=1)
+    casa.llm.queue(use(("record_transaction", LUNCH)), say("-"))
+    made = {name: str(round(moment.timestamp() * 1000)) for name, moment in ((MADE_AT, written), (CLOCK, casa.now))}
+    sent = {"key": "message-late", "text": "paguei 45 no almoço"}
+    assert (await ana.post("/api/conversa", json=sent, headers=made)).status_code == 201
+    await casa.engine.idle()
+    await casa.notify()
+    assert his.told[-1] == ("Ana", "Registrou Sabor Mineiro, R$ 45,00, de 1 de dezembro")
+
+
+async def test_of_several_lancamentos_each_says_its_own_day(casa):
+    ana = await casa.logged_in()
+    _, his = await casa.notified_phone("Bruno")
+    await records(casa, ana, LUNCH | {"date": "2026-11-28"}, LUNCH | {"counterparty": "Posto Sul", "amount": 80})
+    assert his.told == [("Ana", "Registrou 2 lançamentos: Sabor Mineiro, R$ 45,00, de 28 de novembro; Posto Sul, R$ 80,00")]
+
+
+async def test_the_day_of_the_message_is_the_casas(casa):
+    """At 23:30 of the 1st in the casa it is the 2nd in UTC."""
+    casa.now = at("2026-12-01 23:30")
+    ana = await casa.logged_in()
+    _, his = await casa.notified_phone("Bruno")
+    casa.llm.queue(use(("record_transaction", LUNCH)), say("-"))
+    await write(ana, "paguei 45 no almoço", "a")
+    casa.now = at("2026-12-02 00:00")
+    await casa.notify()
+    assert his.told == [("Ana", "Registrou Sabor Mineiro, R$ 45,00")]
+
+
+async def test_one_that_is_changed_by_hand_on_another_day_says_its_day(casa):
+    ana = await casa.logged_in()
+    _, his = await casa.notified_phone("Bruno")
+    await records(casa, ana, LUNCH)
+    his.got.clear()
+    casa.now = at("2026-12-02 00:01")
+    revision = (await ana.get("/api/entries/1")).json()["entry"]["revision"]
+    await ana.patch("/api/entries/1", json={"revision": revision, "amount": "54"})
+    await casa.notify()
+    assert his.told == [("Ana", "Atualizou Sabor Mineiro, R$ 54,00, de 1 de dezembro")]
