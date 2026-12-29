@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { Account } from "./account";
 import { LOGGED_OUT, me, Refused, words } from "./api";
 import type { LoggedIn, Person } from "./api-types";
+import { CartaoDialog } from "./cartoes";
 import { Chat } from "./chat";
 import { setAhead, setClock, useClock } from "./clock";
 import { Conversa } from "./conversa";
@@ -103,6 +104,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   if (again.current.place !== place) again.current = { place, opened: false };
   const [editing, setEditing] = useState<Editable>(); // a lançamento
   const [cota, setCota] = useState<number | "new">(); // in its form
+  const [cartao, setCartao] = useState<number | "new">(); // likewise
   const [adding, setAdding] = useState(false);
   const open = parts(place).painel;
   if (open) panel.go(place);
@@ -217,6 +219,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
             onClose={wide ? toggle : undefined}
             onEdit={setEditing}
             onCota={setCota}
+            onCartao={setCartao}
             onAdd={() => setAdding(true)}
           />
         )}
@@ -243,6 +246,9 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
           />
         )}
         {cota !== undefined && <EditingCota panel={panel} which={cota} onClose={() => setCota(undefined)} />}
+        {cartao !== undefined && (
+          <EditingCartao panel={panel} which={cartao} onClose={() => setCartao(undefined)} />
+        )}
       </div>
     );
   }
@@ -272,6 +278,12 @@ function Editing({ number, whole, typed, chat, panel, onClose }: EditingProps) {
 function EditingCota({ panel, which, onClose }: { panel: Panel; which: number | "new"; onClose: () => void }) {
   useFigures(panel);
   return <CotaDialog panel={panel} which={which} onClose={(gone) => closed(onClose, gone)} />;
+}
+
+/** And the one of a cartão. */
+function EditingCartao({ panel, which, onClose }: { panel: Panel; which: number | "new"; onClose: () => void }) {
+  useFigures(panel);
+  return <CartaoDialog panel={panel} which={which} onClose={(gone) => closed(onClose, gone)} />;
 }
 
 function closed(onClose: () => void, gone = false) {

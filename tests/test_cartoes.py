@@ -492,3 +492,13 @@ async def test_a_casa_without_cartoes_is_told_nothing_of_them(casa, ana):
     await made(ana)
     await tell(casa, ana, "@nheww oi", say("Oi, Ana."))
     assert '- "Lua Azul" · closes on day 10 · due on day 17' in casa.llm.last_context
+
+
+async def test_the_notice_of_one_fatura_opens_it_and_the_painel_counts_what_is_on_none(casa, ana):
+    _, browser = await casa.notified_phone("Bruno")
+    blue = await made(ana)
+    await bought(ana, "2026-12-05", "100", cartao=blue["id"])
+    await bought(ana, "2026-12-06", "40", cartao=None)
+    assert (await painel(ana))["loose"] == 1
+    await go_to(casa, "2026-12-16", 10)
+    assert browser.got[-1]["address"] == f"#/painel/fatura/{blue['id']}-2026-12"

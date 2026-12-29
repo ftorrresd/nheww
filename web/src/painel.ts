@@ -1,8 +1,9 @@
 // The figures of the Painel as this device has them. The program works all of them out (money.py);
 // here they are asked for again when the live feed says that the ledger changed or the day did.
 // It lives as long as the conversa, so that both know the same, whichever is on the screen.
-import { behind, categories, cotas, entryDetail, fixos, painel, Refused, search } from "./api";
-import type { Behind, Categories, Cotas, Entry, Fixos, Fresh, Painel } from "./api-types";
+import { behind, cartoes, categories, cotas, entryDetail, fixos, painel, Refused, search } from "./api";
+import type { Behind, Cartoes, Categories, Cotas, Entry, Fixos, Fresh, Painel } from "./api-types";
+import { type FaturaList, faturaAt, inFatura } from "./cartoes";
 import type { Chat } from "./chat";
 import type { Kept } from "./kept";
 import { parts } from "./place";
@@ -99,7 +100,7 @@ export class Panel {
   /** The Painel's own address, also while only the conversa is on the screen. */
   place = "#/painel";
   readonly figures: Current<Painel>;
-  readonly list: Current<Behind>;
+  readonly list: Current<Behind | FaturaList>;
   readonly categories: Current<Categories>;
   /** For the form of one, while it is open. */
   readonly cotas: Current<Cotas>;
@@ -107,6 +108,9 @@ export class Panel {
   cota: number | null = null;
   said = "";
   readonly fixos: Current<Fixos>;
+  /** For the form of a cartão, while it is open, and what was just done to one. */
+  readonly cartoes: Current<Cartoes>;
+  cartaoSaid = "";
   /** When what is shown was up to date, by this device's clock. */
   at = 0;
   /** The page one is at: "" is the figures, whatever their period, and otherwise the list of one,
@@ -144,8 +148,9 @@ export class Panel {
       async (wanted) => {
         const [path, query] = wanted.split("?");
         const [period, of, size] = path!.split("/");
-        const answer =
-          of === ALL
+        const answer = inFatura(path!)
+          ? await faturaAt(of!)
+          : of === ALL
             ? await search({ ...wantedAt(period!, query!), size: Number(size) })
             : await behind(period!, of!, Number(size));
         const { place: here } = this;
@@ -158,6 +163,7 @@ export class Panel {
     this.categories = new Current(chat, categories, changed);
     this.cotas = new Current(chat, cotas, changed);
     this.fixos = new Current(chat, fixos, changed);
+    this.cartoes = new Current(chat, cartoes, changed);
     this.place = kept.painelClosed ?? this.place; // it opens again where it was
     if (kept.painel) {
       this.figures.seen = kept.painel.answer;
@@ -176,7 +182,7 @@ export class Panel {
     const stop = this.chat.watch(() => {
       if (this.chat.connected && !connected) {
         this.figures.problem = this.list.problem = this.categories.problem = null;
-        this.fixos.problem = this.cotas.problem = null;
+        this.fixos.problem = this.cotas.problem = this.cartoes.problem = null;
       }
       connected = this.chat.connected;
       void this.figures.refresh();
@@ -184,6 +190,7 @@ export class Panel {
       void this.categories.refresh();
       void this.cotas.refresh();
       void this.fixos.refresh();
+      void this.cartoes.refresh();
     });
     this.go(this.place);
     return () => {
@@ -193,6 +200,7 @@ export class Panel {
       this.categories.stop();
       this.cotas.stop();
       this.fixos.stop();
+      this.cartoes.stop();
     };
   }
 
@@ -212,6 +220,12 @@ export class Panel {
     for (const watcher of this.watchers) watcher();
   }
 
+  /** And to a cartão. */
+  tellOfCartao(said: string) {
+    this.cartaoSaid = said;
+    this.changed();
+  }
+
   /** Have what an address of the Painel shows. */
   go(place: string) {
     const { period, of, query } = parts(place);
@@ -219,7 +233,7 @@ export class Panel {
     // The full list is one page, whatever its filters.
     const here = all ? `#/painel//${ALL}` : of ? place : "";
     const other = here !== this.of || (all && place !== this.place);
-    if (other) this.told = this.said = "";
+    if (other) this.told = this.said = this.cartaoSaid = "";
     this.place = place;
     if (other) {
       this.held.clear();
@@ -227,8 +241,8 @@ export class Panel {
     }
     this.of = here;
     if (of) this.opened = of;
-    // The figures of the list are most often there, asked for as "this month".
-    if (all) this.figures.want(this.figures.wanted ?? "");
+    // A fatura is of no month. The figures of the list are most often there, asked for as "this month".
+    if (all || inFatura(place)) this.figures.want(this.figures.wanted ?? "");
     else if (!of || this.figures.seen?.period.text !== period) this.figures.want(period);
     this.categories.want(of === CATEGORIES || all ? CATEGORIES : null);
     this.fixos.want(of === FIXOS ? of : null);
@@ -294,7 +308,7 @@ export class Panel {
 
   /** The list of the address one is at, once there is one. The full list stays as it was until what
    * was just asked for is there. */
-  get listed(): Behind | null {
+  get listed(): Behind | FaturaList | null {
     const { period, of } = parts(this.place);
     const { seen, answers } = this.list;
     const one = of === ALL ? answers?.split("/")[1] === ALL : answers?.startsWith(`${period}/${of}/`);

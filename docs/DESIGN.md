@@ -1487,8 +1487,14 @@ second step. A fatura is called by the month it closes in.
 - **A cartão that is removed** leaves the lists, the choices and the notifications. Its row stays, and
   its lançamentos keep its name. The name can be used again.
 
+**In the app** (`cartoes.tsx`). The Painel of this month has the faturas of now: the closed one until its due day,
+the open one and the next. Each is a card, pale until it is paid and filled then, and opens its page
+(`#/painel/fatura/3-2027-01`), from which one goes to the ones before and after. The form of a lançamento asks which
+cartão when the payment is by credit card: with one it is already chosen, and with several somebody has to
+say, if only "Outro cartão". Of a transfer it asks whose fatura it paid, and that can be left out.
+
 At 10:00 of the day before a fatura is due, everyone is told, once for each (`fatura_notices`); those of one
-day are one notification. The amount is what the ledger has, and the text says so: the bank's may have more.
+day are one notification. A tap opens the fatura, or the Painel when there are several. The amount is what the ledger has, and the text says so: the bank's may have more.
 
 ### How an entry is shown
 

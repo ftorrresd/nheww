@@ -707,6 +707,7 @@ class Painel(Fresh):
     # Of now, whatever the ones of other months were. A fatura covers other days than the month: none of
     # its totals is in a figure or comes from one. None: this is not the month that runs.
     cartoes: list[CartaoShown] | None
+    loose: int  # purchases by credit card that are of none of them, and so on no fatura
 
 
 class Search(Wire):
