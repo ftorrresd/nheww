@@ -8,6 +8,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { addCota, changeCota, cotaNow, Refused, removeCota, unfit, words } from "./api";
 import type { Cotas, CotaShown, CotaTerms, CotaUse, Painel } from "./api-types";
+import { lettersOf } from "./field";
 import { cameBack, type Panel, positive } from "./painel";
 import { monthName } from "./periods";
 import { inTheMiddle } from "./update";
@@ -28,24 +29,22 @@ export function Meter({ use, gone }: { use: CotaUse; gone?: number }) {
 
 const Reais = () => <span class="hidden">R$ </span>;
 
-/** What is left of one, or how much it was exceeded by. Whether it is near its end matters only
- * while the month goes on. */
+/** What is left of one, or how much it was exceeded by. */
 function Left({ use, running }: { use: CotaUse; running: boolean }) {
-  const { left, state } = use;
+  const { left } = use;
   if (left === "0,00") return <>A cota acabou</>;
   if (left.startsWith("-")) {
     return (
       <>
         <Reais />
-        {positive(left)} acima da cota
+        <span>{positive(left)}</span> acima da cota
       </>
     );
   }
   return (
     <>
-      {running ? (state === "near" ? "Perto do limite: restam " : "restam ") : "sobraram "}
-      <Reais />
-      {left}
+      {running ? "restam" : "sobraram"} <Reais />
+      <span>{left}</span>
     </>
   );
 }
@@ -72,7 +71,7 @@ export function CotaList({ panel, seen, onEdit }: CotaListProps) {
     const open = panel.cota === one.id;
     const { state } = one;
     return (
-      <li key={one.id} class={running || state === "over" ? state : "under"}>
+      <li key={one.id} class={running || state === "over" ? state : undefined}>
         <button
           type="button"
           class="cota"
@@ -80,27 +79,29 @@ export function CotaList({ panel, seen, onEdit }: CotaListProps) {
           onClick={() => panel.openCota(open ? null : one.id)}
         >
           <span class="name">{one.name}</span>{" "}
-          <b>
-            {cameBack(one.spent) && "voltou "}
-            <Reais />
-            {positive(one.spent)}
-          </b>
+          <span class="left">
+            <Left use={one} running={running} />
+          </span>
           <Meter use={one} gone={running ? month_gone : undefined} />{" "}
           <span class="says">
-            <Left use={one} running={running} />
-          </span>{" "}
-          <span class="note">
-            de <Reais />
+            {cameBack(one.spent) && "voltou "}
+            <Reais />
+            {positive(one.spent)} de <Reais />
             {round(one.limit)}
+            {running && state === "near" && (
+              <>
+                , <b class="how">perto do limite</b>
+              </>
+            )}
           </span>
         </button>
         {open && (
-          <div class="actions">
-            <a href={listOf(one.of)} data-of={one.of}>
+          <div class="links">
+            <a class="link" href={listOf(one.of)} data-of={one.of}>
               Ver lançamentos
             </a>
             {running && (
-              <button type="button" onClick={() => edit(one.id)} aria-label={`Editar a cota de ${one.name}`}>
+              <button type="button" class="link" onClick={() => edit(one.id)} aria-label={`Editar a cota de ${one.name}`}>
                 Editar
               </button>
             )}
@@ -114,7 +115,7 @@ export function CotaList({ panel, seen, onEdit }: CotaListProps) {
       <div class="head">
         <h2 id={id}>Cotas</h2>
         {running && (
-          <button type="button" class="new" onClick={() => edit("new")}>
+          <button type="button" class="link" onClick={() => edit("new")}>
             Nova cota
           </button>
         )}
@@ -134,7 +135,7 @@ export function CotaList({ panel, seen, onEdit }: CotaListProps) {
         </>
       )}
       {outside && (
-        <a class="outside" href={listOf(outside.of)} data-of={outside.of}>
+        <a class="no-cota" href={listOf(outside.of)} data-of={outside.of}>
           <span>Fora das cotas</span>{" "}
           <b>
             {cameBack(outside.amount) && "voltou "}
@@ -387,13 +388,14 @@ function CotaForm({ list, base, begun, onLearn, onDone, onCancel, children }: Fo
           aqui, e o resto é como está agora.
         </p>
       )}
-      <div class="field">
+      <div class="field amount-field is-plan" style={{ "--letters": lettersOf(value.limit) }}>
         <label for={id}>Limite por mês em reais</label>
         <input
           id={id}
           name="limit"
           value={value.limit}
           inputMode="decimal"
+          placeholder="0,00"
           autocomplete="off"
           maxLength={30}
           aria-invalid={wrong?.field === "limit" || undefined}

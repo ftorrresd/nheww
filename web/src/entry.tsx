@@ -10,6 +10,7 @@ import { entryDetail, exclude, now, Refused, restore, words } from "./api";
 import type { Entry, EntryDetail, Happened, Parcela } from "./api-types";
 import { Receipt } from "./attachments";
 import { dayAndHour } from "./clock";
+import { inOnePiece } from "./links";
 import { fullDay } from "./periods";
 
 /** What the form to correct a lançamento is opened with. */
@@ -34,14 +35,15 @@ export function roles(kind: Entry["kind"] | null) {
     : { person: "Quem pagou", counterparty: "Quem recebeu" };
 }
 
+/** What the ground of the card says, filled or pale, for who does not see it. */
+export const State = ({ is }: { is: string }) => <span class="hidden" role="img" aria-label={is} />;
+
 /** At the end of the button that is the line of a lançamento: it opens what is under the line. */
 export function Arrow() {
   return (
-    <span class="end" aria-hidden="true">
-      <svg class="opens" viewBox="0 0 20 20" width="16" height="16">
-        <path d="M4 7l6 6 6-6" />
-      </svg>
-    </span>
+    <svg class="opens" aria-hidden="true" viewBox="1 1 18 18" width="14" height="14">
+      <path d="M5 7.5l5 5 5-5" />
+    </svg>
   );
 }
 
@@ -66,6 +68,10 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
     };
   }, [number, revision, whole]);
 
+  // Who recorded it and when is one of its rows, and the history is what came after that.
+  const [first, ...later] = detail?.history ?? [];
+  const recorded = first?.done === "registrado" ? first : undefined;
+  const history = recorded ? later : (detail?.history ?? []);
   const rows = [
     [whole ? "Começa em" : "Data", fullDay(entry.date)],
     ...(detail?.time ? [["Hora", detail.time]] : []),
@@ -75,7 +81,7 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
     ["Lançamento", `#${number}`],
     ...(detail ? [["Descrição", detail.description]] : []),
     ...(detail?.notes ? [["Observações", detail.notes]] : []),
-    ...(detail ? [["Registrado em", dayAndHour(detail.recorded_at)]] : []),
+    ...(detail ? [[`Registrado ${recorded?.person ? by(recorded) : "em"}`, dayAndHour(detail.recorded_at)]] : []),
   ];
   return (
     <div class="details">
@@ -83,15 +89,15 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
         {rows.map(([name, value]) => (
           <div key={name}>
             <dt>{name}</dt>
-            <dd>{value}</dd>
+            <dd>{value && inOnePiece(value)}</dd>
           </div>
         ))}
       </dl>
       {detail && detail.purchase.length > 1 && <Purchase parcelas={detail.purchase} open={entry} />}
       {entry.receipt && <Receipt file={entry.receipt} />}
-      {detail && (
+      {history.length > 0 && (
         <ol class="history" aria-label="Histórico">
-          {detail.history.map((one) => (
+          {history.map((one) => (
             <HistoryItem key={one.revision} one={one} />
           ))}
         </ol>
@@ -126,7 +132,7 @@ function Purchase({ parcelas, open }: { parcelas: Parcela[]; open: Entry }) {
                   {which}ª, {date.split("-").reverse().join("/")}
                   {said && `, ${said}`}
                 </span>{" "}
-                <span class="cost">R$ {amount}</span>
+                <span class="cost">R$&nbsp;{amount}</span>
               </a>
             </li>
           );
@@ -136,22 +142,24 @@ function Purchase({ parcelas, open }: { parcelas: Parcela[]; open: Entry }) {
   );
 }
 
+const by = ({ person, by_nheww }: Happened) => `por ${person}${by_nheww ? ", pelo nheww" : ""}`;
+
 function HistoryItem({ one }: { one: Happened }) {
   const what = one.done[0]!.toUpperCase() + one.done.slice(1);
-  const who = one.person && ` por ${one.person}${one.by_nheww ? ", pelo nheww" : ""}`;
   return (
     <li>
       {what}
       {one.parcela !== null && ` (parcela ${one.parcela})`}
-      {who} <time dateTime={one.at}>{dayAndHour(one.at)}</time>
+      {one.person && ` ${by(one)}`} <time dateTime={one.at}>{dayAndHour(one.at)}</time>
       {one.changes.map(({ what, before, after }) => (
         <span key={what}>
-          {what}:{" "}
-          {before === null
-            ? after
-            : after === null
-              ? `era ${before}, agora está em branco`
-              : `de ${before} para ${after}`}
+          {inOnePiece(
+            before === null
+              ? `${what}: ${after}`
+              : after === null
+                ? `${what}: era ${before}, agora está em branco`
+                : `${what}: de ${before} para ${after}`,
+          )}
         </span>
       ))}
     </li>

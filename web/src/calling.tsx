@@ -3,6 +3,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
+import { Mark } from "./logo";
 
 const ABOVE = 8; // pixels left free between the list and the top of the screen
 
@@ -160,10 +161,10 @@ export function Calling({ of }: { of: ReturnType<typeof useCalling> }) {
               id={`calling-${n}`}
               role="option"
               aria-selected={n === chosen}
-              class={name === "nheww" ? "nheww" : ""}
               onMouseMove={() => n !== chosen && choose(name)}
               onClick={() => pick(name)}
             >
+              {name === "nheww" && <Mark />}
               {name}
             </li>
           ))}

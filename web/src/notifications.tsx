@@ -205,8 +205,8 @@ export function NotifyHint({ chat }: { chat: Chat }) {
           {error}
         </p>
       )}
-      <div>
-        <button type="button" aria-disabled={busy} onClick={on}>
+      <div class="buttons">
+        <button type="button" class="main" aria-disabled={busy} onClick={on}>
           {busy ? "Ativando…" : "Ativar"}
         </button>
         <button
@@ -234,7 +234,7 @@ export function NotifySection({ kept }: { kept: Kept }) {
       <h2>Notificações</h2>
       <p class="note">{explain(now)}</p>
       {(now === "on" || now === "off") && (
-        <button type="button" class={now === "on" ? "danger" : "main"} aria-disabled={busy} onClick={now === "on" ? off : on}>
+        <button type="button" class={now === "on" ? "quiet" : "main"} aria-disabled={busy} onClick={now === "on" ? off : on}>
           {now === "on" ? "Desativar neste aparelho" : busy ? "Ativando…" : "Ativar neste aparelho"}
         </button>
       )}

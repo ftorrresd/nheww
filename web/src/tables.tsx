@@ -3,7 +3,7 @@
 // whatever number of spaces there is. All of it is shown as text: nothing in it is markup.
 import type { ComponentChildren } from "preact";
 import type { Item } from "./api-types";
-import { withLinks } from "./links";
+import { inOnePiece, withLinks } from "./links";
 
 interface Row {
   name: string;
@@ -164,8 +164,8 @@ export function inLine(item: Item): string {
 export function Words({ item }: { item: Pick<Item, "text" | "blocks" | "author"> }) {
   const shown: ComponentChildren[] = partsOf(item).map((part) => {
     if ("table" in part) return <Figures table={part.table} />;
-    if ("block" in part) return <pre>{withLinks(part.block)}</pre>;
-    return withLinks(part.text);
+    if ("block" in part) return <pre>{withLinks(inOnePiece(part.block))}</pre>;
+    return withLinks(inOnePiece(part.text));
   });
   return <div class="text">{shown}</div>;
 }

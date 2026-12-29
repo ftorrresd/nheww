@@ -50,8 +50,10 @@ export function MonthLine({ panel, beside }: { panel: Panel; beside?: Beside }) 
             {!cameBack(cotas.spent) && (
               <>
                 {" "}
-                de <span class="hidden">R$ </span>
-                {cotas.limit.replace(/,00$/, "")}
+                <span class="whole">
+                  de <span class="hidden">R$ </span>
+                  {cotas.limit.replace(/,00$/, "")}
+                </span>
               </>
             )}
           </span>

@@ -322,6 +322,18 @@ export interface File {
   erased: boolean;
 }
 
+export interface Find {
+  words: string;
+  before?: number | null;
+}
+
+export interface Finds {
+  results: Array<Result>;
+  count: number;
+  before: number | null;
+  words: Array<string>;
+}
+
 export interface Fixo {
   id: number;
   kind: "expense" | "income";
@@ -669,6 +681,19 @@ export interface Reaction {
   emoji: string;
 }
 
+export interface Result {
+  place: number;
+  file: number | null;
+  kind: "message" | "entry" | "file";
+  file_kind: "image" | "pdf" | null;
+  author: Person | null;
+  at: string;
+  title: Array<Span>;
+  amount: Array<Span>;
+  text: Array<Span>;
+  state: "excluded" | "pending" | "discarded" | null;
+}
+
 export interface Search {
   period?: string;
   words?: string;
@@ -704,6 +729,11 @@ export interface Still {
   income: Amount;
   spending: Amount;
   left: Amount;
+}
+
+export interface Span {
+  text: string;
+  match: boolean;
 }
 
 export interface Tap {

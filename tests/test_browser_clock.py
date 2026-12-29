@@ -95,7 +95,8 @@ async def test_everything_else_with_a_day_or_an_hour_is_the_casas_too(casa, llm,
     await enter(page)
     item = await open_line(page)
     await expect(item.locator("dl")).to_contain_text("Data1 de dezembro de 2026")
-    await expect(item.locator("dl")).to_contain_text(f"Registrado em01/12/2026, {hour}")
+    await expect(item.locator("dl")).to_contain_text(f"Registrado por Ana01/12/2026, {hour}")
+    await casa.store.update_transaction(number, {"amount": 54})
     await expect(item.get_by_role("list", name="Histórico").locator("time")).to_have_text(f"01/12/2026, {hour}")
     await line(page, "Ronalda").get_by_role("button", expanded=False).click()
     await expect(line(page, "Ronalda").locator("dl")).to_contain_text("Data1 de dezembro de 2026")
@@ -248,6 +249,16 @@ async def test_without_internet_its_days_go_on_from_what_the_program_told(casa, 
         await expect(page.get_by_role("img", name="Esperando para enviar")).to_have_count(int(offline))
         await expect(page.locator(".conversa .day")).to_have_text(["30 de novembro", "Ontem", "Hoje"])
         await expect(page.locator(".message time").last).to_have_text("00:15")
+
+
+@WRONG
+async def test_the_figures_of_the_painel_say_when_they_are_from_by_the_clock_of_the_casa(casa, new_page, wrong):
+    page = await wrong_clock(casa, new_page, wrong)
+    await expect(page.locator(".month-line")).to_contain_text("Gastos em dezembro")
+    await page.context.set_offline(True)
+    await expect(page.get_by_text("Sem conexão")).to_be_visible()
+    await page.locator(".month-line").click()
+    await expect(page.get_by_text(re.compile("Valores de 01/12/2026, 17:1[4-9]"))).to_be_visible()
 
 
 @WRONG

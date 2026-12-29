@@ -90,7 +90,7 @@ async def test_one_is_made_and_the_top_of_the_conversa_sums_the_cotas_from_then_
     await expect(form).to_have_count(0)
     await expect(button(page, "Nova cota")).to_be_focused()
     await expect(page.locator(".cotas [role=status]")).to_have_text("Cota criada.")
-    await expect(row(page, "Restaurantes")).to_have_accessible_name("Restaurantes e Delivery R$ 146,50 restam R$ 753,50 de R$ 900")
+    await expect(row(page, "Restaurantes")).to_have_accessible_name("Restaurantes e Delivery restam R$ 753,50 R$ 146,50 de R$ 900")
     await expect(page.get_by_role("link", name="Fora das cotas")).to_have_accessible_name("Fora das cotas R$ 400,00 Mercado")
     await expect(top(other)).to_have_accessible_name("Cotas de dezembro R$ 146,50 de R$ 900")
 
@@ -117,11 +117,11 @@ async def test_a_cota_opens_its_lancamentos_and_back_returns_to_it(december, new
 @pytest.mark.parametrize(
     ("spent", "kind", "says", "at_the_top"),
     [
-        ("70", "expense", "R$ 70,00 restam R$ 30,00 de R$ 100", "Cotas de dezembro R$ 70,00 de R$ 100"),
-        ("80", "expense", "R$ 80,00 Perto do limite: restam R$ 20,00 de R$ 100", "Cotas de dezembro, perto do limite R$ 80,00 de R$ 100"),
-        ("100", "expense", "R$ 100,00 A cota acabou de R$ 100", "Cotas de dezembro, no limite R$ 100,00 de R$ 100"),
-        ("146.10", "expense", "R$ 146,10 R$ 46,10 acima da cota de R$ 100", "Cotas de dezembro, acima do limite R$ 146,10 de R$ 100"),
-        ("50", "refund", "voltou R$ 50,00 restam R$ 150,00 de R$ 100", "Cotas de dezembro voltou R$ 50,00"),
+        ("70", "expense", "restam R$ 30,00 R$ 70,00 de R$ 100", "Cotas de dezembro R$ 70,00 de R$ 100"),
+        ("80", "expense", "restam R$ 20,00 R$ 80,00 de R$ 100, perto do limite", "Cotas de dezembro, perto do limite R$ 80,00 de R$ 100"),
+        ("100", "expense", "A cota acabou R$ 100,00 de R$ 100", "Cotas de dezembro, no limite R$ 100,00 de R$ 100"),
+        ("146.10", "expense", "R$ 46,10 acima da cota R$ 146,10 de R$ 100", "Cotas de dezembro, acima do limite R$ 146,10 de R$ 100"),
+        ("50", "refund", "restam R$ 150,00 voltou R$ 50,00 de R$ 100", "Cotas de dezembro voltou R$ 50,00"),
     ],
 )
 async def test_how_it_goes_is_said_in_words(december, new_page, spent, kind, says, at_the_top):
@@ -143,9 +143,9 @@ async def test_a_past_month_shows_what_its_cotas_were_and_nothing_to_change(dece
     page = await new_page(**PHONE)
     await enter(page)
     await top(page).click()
-    await expect(row(page, "Casa")).to_have_accessible_name("Casa R$ 0,00 restam R$ 300,00 de R$ 300")
+    await expect(row(page, "Casa")).to_have_accessible_name("Casa restam R$ 300,00 R$ 0,00 de R$ 300")
     await month(page, "Dezembro de 2026").click()
-    await expect(row(page, "Casa")).to_have_accessible_name("Casa R$ 85,00 sobraram R$ 15,00 de R$ 100")
+    await expect(row(page, "Casa")).to_have_accessible_name("Casa sobraram R$ 15,00 R$ 85,00 de R$ 100")
     await row(page, "Casa").click()
     await expect(page.get_by_role("link", name="Ver lançamentos")).to_be_visible()
     await expect(page.get_by_role("button", name="Editar a cota")).to_have_count(0)
@@ -199,7 +199,7 @@ async def test_what_the_other_person_changes_meanwhile_is_asked_about(december, 
     await form.get_by_role("button", name="Manter o meu: Limite por mês").click()
     await button(page, "Salvar").click()
     await expect(form).to_have_count(0)
-    await expect(row(page, "Restaurantes")).to_have_accessible_name("Restaurantes e Casa R$ 0,00 restam R$ 700,00 de R$ 700")
+    await expect(row(page, "Restaurantes")).to_have_accessible_name("Restaurantes e Casa restam R$ 700,00 R$ 0,00 de R$ 700")
     # Removed while it is open here.
     await button(page, "Editar a cota de Restaurantes e Casa").click()
     await expect(limit).to_have_value("700,00")
@@ -243,7 +243,7 @@ async def test_removing_asks_first_and_touches_no_lancamento(december, new_page)
     await expect(page.get_by_role("dialog")).to_have_count(0)
     await expect(heading(page, "Dezembro")).to_be_focused()
     await expect(page.locator(".cotas [role=status]")).to_have_text("A cota de Restaurantes foi removida.")
-    await expect(page.locator(".summary .spending")).to_have_text("Saiu R$ 50,00")
+    await expect(page.locator(".summary .spending")).to_have_text("Saiu até hoje, 18 de dezembro R$ 50,00")
     await page.go_back()
     await expect(top(page)).to_have_accessible_name("Gastos em dezembro R$ 50,00")
 

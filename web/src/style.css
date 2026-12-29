@@ -1,98 +1,162 @@
-/* Colours by what they are for. Which of the two sets it is, theme.ts says in data-theme, before
-   anything is drawn: the device's setting is asked there and nowhere in here. Text on
-   its ground is at least 4.5:1 in both; the green of the coin is for marks only, never for text. */
+/* The look of nheww. What each colour, shape and distance means: "The look" in docs/DESIGN.md.
+   In order: colours, grounds, letters, buttons, fields, notices, bars; then the app's places, the
+   account, the conversa with what is in it, the menu, the Painel, the forms; last, what has no colours.
+
+   Sizes of letters are in rem, so that whoever wants them larger has them larger.
+
+   Which of the two sets of colours it is, theme.ts says in data-theme before anything is drawn. */
 :root {
   color-scheme: light;
+  /* Pages; the conversa behind the messages; what lies on that; a field and a quiet button */
   --ground: #ffffff;
-  --ink: #20262e;
-  --quiet: #5e6873;
-  --field: #eef1f3;
-  --line: #dce1e5;
-  --focus: #0b6e4f;
-  --danger: #a83a14;
-  --done: #0b6e4f;
-  --coin: #35d49a;
-  --disc: #20262e;
-  /* The conversa: what is behind the bubbles, other people's, one's own, names, small print */
-  --wall: #e9eeec;
+  --wall: #eaefed;
   --paper: #ffffff;
-  --mine: #cdefdf;
-  --name: #1f5fa8;
-  --soft: #55606b;
-  --send: #0b6e4f;
-  /* A quote, on any bubble, the line beside it, and the message one went to */
-  --quote: rgb(32 38 46 / 0.07);
-  --edge: #12946a;
-  --found: #ffe9a8;
-  --read: #1d6fb8;
-  /* A lançamento in the conversa: the slate of the mark's disc, which no message has, and what is
-     written, drawn and pressed on it. test_browser_colours.py measures how far apart they are. */
-  --entry: #aebdd3;
-  --entry-quiet: #3a434d;
-  --entry-danger: #742308;
-  --entry-done: #064a36;
-  --entry-line: #8c9bb2;
-  --entry-inner: #d7e0ec;
-  --entry-edge: #0b6e4f;
-  --entry-name: #12406f;
-  /* A month of the Painel that is not the one open */
-  --column: #c5ccd3;
-  /* A cota: its bar and what the bar lies on, by how much of it is used */
-  --track: #ddf1e8;
-  --near: #7a5200;
-  --near-bar: #c98a00;
-  --near-track: #f6e9c8;
-  --over-bar: #c2441a;
-  --over-track: #f8ddd3;
+  --field: #eef2f0;
+  --ink: #20262e;
+  --quiet: #59636e;
+  --line: #dde3e1;
+  /* One's own messages, and the main button of whatever is not about money */
+  --mine: #2a323c;
+  --mine-ink: #ffffff;
+  --mine-quiet: #bfc9d1;
+  --mine-inset: #434b55;
+  --mine-line: #59636e;
+  --mine-seen: #93bdff;
+  /* Money, and nothing else: a lançamento, one that is only expected, and what is pressed about them */
+  --entry: #a5ecca;
+  --entry-ink: #06301f;
+  --entry-quiet: #0d4a35;
+  --entry-line: #74c7a1;
+  --entry-danger: #8a2a0a;
+  --entry-track: #dcf8ea;
+  --expected: #e3f7ed;
+  --expected-edge: #4fb98e;
+  --money: #0a6a4b;
+  --money-ink: #ffffff;
+  --track: #cfe5da;
+  --danger: #a83a14;
+  --name: #1d5fae;
+  /* A bar that only compares; its figure is always written beside it */
+  --bar: #c9d2ce;
+  --disc: #20262e;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ground: #14181d;
-  --ink: #f1f3f5;
-  --quiet: #a5afb9;
-  --field: #252c34;
-  --line: #333c46;
-  --focus: #35d49a;
-  --danger: #ff9b78;
-  --done: #35d49a;
-  --disc: #39424e;
-  --wall: #0e1114;
-  --paper: #252c34;
-  --mine: #16443a;
-  --name: #8fbef5;
-  --soft: #b4bdc6;
-  --send: #12805c;
-  --quote: rgb(0 0 0 / 0.22);
-  --edge: #35d49a;
-  --found: #54450f;
-  --read: #8fbef5;
-  --entry: #4d6180;
-  --entry-quiet: #d8dfe6;
+  --ground: #14191f;
+  --wall: #0c1013;
+  --paper: #20272f;
+  --field: #232b33;
+  --ink: #f1f4f6;
+  --quiet: #a7b2bc;
+  --line: #2a333c;
+  --mine: #e4eaee;
+  --mine-ink: #171c22;
+  --mine-quiet: #4c5761;
+  --mine-inset: #d2dade;
+  --mine-line: #b3bec6;
+  --mine-seen: #1d5fae;
+  --entry: #0f6248;
+  --entry-ink: #effff8;
+  --entry-quiet: #b7ecd5;
+  --entry-line: #2f8767;
   --entry-danger: #ffd0bf;
-  --entry-done: #8df0c9;
-  --entry-line: #6d83a3;
-  --entry-inner: #34435a;
-  --entry-edge: #35d49a;
-  --entry-name: #cfe3fc;
-  --column: #4f5b68;
-  --track: #1d3b33;
-  --near: #f0c35a;
-  --near-bar: #dfa32c;
-  --near-track: #40361b;
-  --over-bar: #f0744f;
-  --over-track: #4a2a20;
+  --entry-track: #0a4633;
+  --expected: #10281f;
+  --expected-edge: #2a8c69;
+  --money: #41d9a3;
+  --money-ink: #04271a;
+  --track: #24453a;
+  --danger: #ff9b78;
+  --name: #93bdff;
+  --bar: #46525d;
+  --disc: #39424e;
 }
 [data-changing] * {
   transition: none !important;
 }
 
+/* The grounds. Each says how what lies on it is drawn, so that nothing else has to know where it is:
+   --small   small print             --alarm  what went wrong
+   --rule    a line between two parts --inset  something that lies in it, such as a quote
+   --press   a quiet button, and --press-edge around it */
+:root,
+.menu,
+.edit,
+.leaving,
+.theirs {
+  --small: var(--quiet);
+  --alarm: var(--danger);
+  --rule: var(--line);
+  --inset: var(--field);
+  --press: var(--field);
+  --press-edge: transparent;
+}
+.message.mine .bubble,
+.menu.mine .bubble {
+  --small: var(--mine-quiet);
+  --rule: var(--mine-line);
+  --inset: var(--mine-inset);
+  --name: var(--mine-seen);
+  --focus: var(--mine-ink);
+  background: var(--mine);
+  color: var(--mine-ink);
+}
+/* A lançamento, and what sums them */
+:is(.conversa .line, .entries .line:has(> button[aria-expanded="true"]), .card, .month-line, .amount-field:not(.is-plan)),
+.is-entry.is-entry {
+  --small: var(--entry-quiet);
+  --alarm: var(--entry-danger);
+  --rule: var(--entry-line);
+  --inset: var(--ground);
+  --press: var(--ground);
+  --press-edge: var(--expected-edge);
+  --track: var(--entry-track);
+  --focus: var(--entry-ink);
+  background: var(--entry);
+  color: var(--entry-ink);
+}
+/* Not registered yet, or still to come */
+:is(.conversa .pending, .entries .expects, .entries .ahead) .line:is(.conversa .line, :has(> button[aria-expanded="true"])),
+.is-entry.is-pale {
+  --small: var(--quiet);
+  --alarm: var(--danger);
+  --rule: var(--expected-edge);
+  --focus: var(--ink);
+  background: var(--expected);
+  box-shadow: inset 0 0 0 1.5px var(--expected-edge);
+  color: var(--ink);
+}
+/* Out of every sum: as pale, and without the edge */
+:is(.conversa, .entries) .excluded .line:is(.conversa .line, :has(> button[aria-expanded="true"])),
+.is-entry.is-out {
+  --small: var(--quiet);
+  --alarm: var(--danger);
+  --rule: var(--line);
+  --focus: var(--ink);
+  background: var(--expected);
+  box-shadow: none;
+  color: var(--ink);
+}
+.leaving,
+.theirs {
+  background: var(--ground);
+  color: var(--ink);
+}
+.bubble .leaving,
+.menu .leaving,
+.edit .theirs,
+.meanwhile {
+  background: var(--field);
+  --press: var(--ground);
+}
+
+/* Letters */
 @font-face {
   font-family: Figtree;
   src: url("../fonts/figtree.woff2") format("woff2");
   font-weight: 300 900;
   font-display: swap;
 }
-
 * {
   box-sizing: border-box;
 }
@@ -100,7 +164,7 @@ body {
   margin: 0;
   background: var(--ground);
   color: var(--ink);
-  font: 17px/1.4 Figtree, system-ui, sans-serif;
+  font: 1rem/1.375 Figtree, system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-text-size-adjust: 100%;
   overflow-wrap: anywhere;
@@ -108,260 +172,513 @@ body {
 h1,
 h2,
 p,
-ul {
+ul,
+ol,
+dl,
+dd {
   margin: 0;
   padding: 0;
 }
+ul {
+  list-style: none;
+}
 h1 {
-  font-size: 34px;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  font-size: min(2rem, 13vw);
+  line-height: 1.19;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
 }
 h2 {
-  font-size: 22px;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
+  font-size: 1.25rem;
+  line-height: 1.3;
 }
 h1:focus,
 h2:focus {
   outline: none; /* put there by the program, to be read; it cannot be reached with Tab */
 }
-:is(a, button, input, select, textarea):focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
 a {
   color: inherit;
 }
+.note,
+.done:not(:empty) {
+  font-size: 0.9375rem;
+  color: var(--small);
+}
+.done:not(:empty) {
+  font-weight: 600;
+  color: inherit;
+}
+:is(.done, .from-outside):empty {
+  position: absolute; /* it takes no room, and a screen reader still hears of it later */
+}
+.error {
+  font-size: 0.9375rem;
+  color: var(--alarm);
+}
+/* Read by a screen reader only */
+.hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mark {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  stroke: none;
+}
+.mark .disc {
+  fill: var(--disc);
+}
+.mark .arch {
+  stroke: #f7f7f2;
+  stroke-width: 64;
+  stroke-linecap: butt;
+}
+.mark .coin {
+  fill: #35d49a;
+}
+
+/* What is pressed. A pill is a button; .main is what the place is for, .money says that it changes the
+   accounts. Only a drawing: .icon. Only words, underlined: .link. */
 button,
 input,
-textarea {
+textarea,
+select {
   font: inherit;
   color: inherit;
 }
 button {
-  min-height: 48px;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
+  padding: 0;
   background: none;
   font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
 }
-button.main {
-  padding: 0 24px;
-  border-radius: 12px;
-  background: var(--ink);
-  color: var(--ground);
+:is(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--focus, var(--ink));
+  outline-offset: 2px;
 }
-button.main[aria-disabled="true"] {
-  background: var(--quiet);
-}
-button.danger {
-  padding: 0;
-  color: var(--danger);
-}
-.note {
-  font-size: 15px;
-  color: var(--quiet);
-}
-.error {
-  font-size: 15px;
-  color: var(--danger);
-}
-.done:not(:empty) {
-  font-size: 15px;
-  color: var(--done);
-}
-
-.page {
-  max-width: 480px;
-  margin: 0 auto;
-  padding: calc(10px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom));
-}
-form {
-  display: grid;
-  gap: 16px;
-}
-.field {
-  display: grid;
-  gap: 6px;
-}
-.field label {
-  font-size: 15px;
-  font-weight: 600;
-}
-.field input {
-  width: 100%;
-  height: 48px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--field);
-}
-.field input[aria-invalid] {
-  box-shadow: inset 0 0 0 2px var(--danger);
-}
-.check {
-  display: flex;
+:is(.main, .money, .quiet, button.danger, .chips button),
+:is(.buttons, .answers, .actions, .leaving > div, .theirs, .alike) > button,
+.alike li button {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  max-width: 100%;
+  min-height: 46px;
+  border-radius: 23px;
+  padding: 6px 18px;
+  background: var(--press);
+  box-shadow: inset 0 0 0 1.5px var(--press-edge);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink);
+  text-align: center;
+  text-decoration: none;
+}
+button.danger.danger {
+  box-shadow: none;
+  color: var(--danger);
+}
+.main.main,
+.chips button[aria-pressed="true"] {
+  background: var(--mine);
+  box-shadow: none;
+  color: var(--mine-ink);
+}
+.money.money {
+  background: var(--money);
+  box-shadow: none;
+  color: var(--money-ink);
+}
+.answers .bare {
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+button:is([aria-disabled="true"], :disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+.icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.link {
+  display: inline-flex;
+  align-items: center;
   min-height: 44px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.check input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--focus);
-}
-
-/* Logging in */
-.login {
-  max-width: 380px;
-  padding-top: min(18vh, 160px);
-}
-.logo {
-  display: block;
-  width: 190px;
-  margin-bottom: 40px;
-  fill: none;
-}
-.logo .name {
-  stroke: var(--ink);
-  stroke-width: 19;
-  stroke-miterlimit: 6;
-}
-.login .shared {
-  margin-bottom: 24px;
-}
-.login button.main {
-  margin-top: 8px;
-}
-
-/* The account */
 .back {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  margin-bottom: 6px;
-  font-size: 16px;
+  padding-right: 8px;
   font-weight: 600;
   text-decoration: none;
 }
-.back svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+/* Buttons beside each other, on as many lines as they need. The .chips are a choice (field.tsx). */
+:is(.buttons, .chips, .ones, .answers, .actions, .ledger, .theirs, .leaving > div, .meanwhile:not(.alike)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
-section {
-  margin-top: 28px;
+.chips button {
+  min-height: 44px;
+  padding: 6px 16px;
 }
-section h2 + .note {
-  margin-top: 4px;
+/* The same, when they are parts of one thing */
+.choice {
+  display: flex;
+  border-radius: 22px;
+  background: var(--field);
 }
-section ul {
-  margin: 8px 0;
-  list-style: none;
+.choice button {
+  flex: 1 1 auto;
+  border-radius: 22px;
+  padding: 0 6px;
+  font-size: min(0.9375rem, 5vw);
 }
-section li {
+.choice button[aria-pressed="true"] {
+  background: var(--mine);
+  color: var(--mine-ink);
+}
+.buttons > :is(.main, .money) {
+  flex: 1 1 auto;
+}
+
+/* Fields */
+form {
+  display: grid;
+  gap: 18px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.field > :is(label, .label),
+.scope legend {
+  padding: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+:is(.field, .dates) :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 50px;
+  border: 0;
+  border-radius: 14px;
+  padding: 0 14px;
+  background: var(--field);
+  font-weight: 500;
+}
+.field select {
+  border-right: 12px solid transparent; /* room beside the arrow */
+  padding-right: 2px;
+}
+.field textarea {
+  padding: 12px 14px;
+  resize: vertical;
+}
+::placeholder {
+  color: var(--small);
+  opacity: 1;
+}
+.field [aria-invalid] {
+  box-shadow: inset 0 0 0 2px var(--alarm);
+}
+/* The amount, which every form about money starts with */
+.amount-field {
+  gap: 0;
+  container-type: inline-size;
+  border-radius: 18px;
+  padding: 12px 18px;
+}
+.amount-field.is-plan {
+  --press: var(--ground);
+  background: var(--field);
+}
+.amount-field.amount-field > label {
+  font-weight: 400;
+}
+.amount-field.amount-field input {
+  min-height: 52px;
+  border-radius: 6px;
+  padding: 0;
+  background: none;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  outline: none;
+}
+.amount-field:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.amount-field [aria-invalid] {
+  box-shadow: none;
+}
+.amount-field:has([aria-invalid]) {
+  box-shadow: inset 0 0 0 2px var(--alarm);
+}
+/* As large as it can be with all of its --letters on one line */
+.largest,
+.amount-field input {
+  font-size: min(2.75rem, calc(100cqi / (var(--letters) * 0.62)));
+}
+.check,
+.scope label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+:is(.check, .scope) input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--mine);
+}
+.scope {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.scope label .note {
+  display: block;
+}
+.scope .taken {
+  padding: 5px 0;
+  color: var(--quiet);
+}
+/* One of two: the same buttons as .chips */
+.scope .ones {
+  margin-top: 6px;
+}
+.ones label {
+  position: relative;
+  border-radius: 22px;
+  padding: 6px 16px;
+  background: var(--field);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ones label:has(:checked) {
+  background: var(--mine);
+  color: var(--mine-ink);
+}
+.ones label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.ones input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 22px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* What the app has to say, and what it asks before it does something */
+.passed:empty {
+  display: none;
+}
+:is(.passed, .meanwhile, .leaving, .theirs) {
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 0.9375rem;
+}
+.passed {
+  background: var(--field);
+}
+.leaving :is(h3, strong) {
+  display: block;
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.leaving > div {
+  margin-top: 12px;
+}
+.theirs p {
+  width: 100%;
+}
+.alike:focus {
+  outline: none;
+}
+.alike ul {
+  margin: 8px 0 14px;
+}
+.alike li + li {
+  margin-top: 10px;
+}
+.alike button {
+  margin: 6px 6px 0 0;
+}
+.trouble {
+  margin: 10px 0;
+}
+
+/* How much of a cota is used: green, and on its own scale. What only compares is a .bar. */
+.meter {
+  position: relative;
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--track);
+}
+.meter .used {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: var(--money);
+  transition: width 0.3s ease;
+}
+.meter .today {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -2px; /* on the last day it is still inside */
+  background: currentColor;
+}
+
+/* --- The account, and logging in ------------------------------------------------------------------- */
+.page {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(10px + env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom));
+}
+.page section {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 26px;
+}
+.page section > :is(ul, form, .leaving) {
+  width: 100%;
+}
+.page section li {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+  min-height: 56px;
 }
-section li strong,
-section li .note {
+.page li strong {
   display: block;
+  font-weight: 500;
 }
-section li strong {
-  font-weight: 600;
+.page li .note {
+  font-size: 0.875rem;
 }
-section form {
-  margin-top: 14px;
+.page li .danger {
+  flex: none;
+  padding: 0;
+  background: none;
 }
-section button.main {
+.page section form .main {
   justify-self: start;
 }
-.note + button.main {
-  margin-top: 10px;
+.login {
+  max-width: none;
+  min-height: 100dvh;
+  padding: min(24vh, 208px) max(16px, calc(50% - 190px)) 32px;
+  background: var(--wall);
+}
+.login .mark {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin-left: 8px;
+}
+.login h1 {
+  margin: 12px 8px 26px;
+  font-size: min(2.125rem, 11vw);
+}
+.login .shared {
+  margin: -14px 8px 20px;
+}
+.login form {
+  border-radius: 18px;
+  padding: 20px 18px;
+  background: var(--paper);
 }
 
-.leaving {
-  margin: 12px 0;
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--field);
-}
-.leaving :is(h3, strong) {
-  margin: 0 0 4px;
-  font-size: 17px;
-}
-.leaving div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 24px;
-  margin-top: 14px;
-}
-
-/* Installing the app: in the conversa on a phone, and in the account */
+/* Installing the app and its notifications: in the conversa on a phone, and in the account */
 .install {
-  margin: 0;
-  padding: 12px var(--side) 4px;
-  border-top: 1px solid var(--line);
+  margin: 12px var(--side) 0;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: var(--paper);
 }
 .install h2 {
-  font-size: 17px;
-  letter-spacing: 0;
+  font-size: 1rem;
 }
 .install p {
-  font-size: 15px;
-  color: var(--quiet);
+  font-size: 0.9375rem;
 }
-.install p.error {
-  color: var(--danger);
+.install .buttons {
+  margin-top: 10px;
 }
-.install div {
-  display: flex;
-  gap: 24px;
-}
-.install button {
-  padding: 0;
-  color: var(--done);
-}
-.install button:last-child {
-  color: var(--quiet);
+.install .buttons > .main {
+  flex: none;
 }
 [data-keyboard] .install {
   display: none; /* the messages need the room */
 }
 .steps {
-  margin: 10px 0;
-  padding-left: 24px;
-  font-size: 15px;
+  margin: 8px 0;
+  padding-left: 22px;
+  font-size: 0.9375rem;
 }
+.page .steps li,
 .steps li {
   display: list-item;
   padding: 3px 0;
-  border: 0;
 }
-.steps li strong {
+.page .steps strong {
   display: inline;
+  font-weight: 700;
 }
 .steps svg {
   margin: 0 5px;
   vertical-align: -3px;
-  fill: none;
-  stroke: currentColor;
   stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
-/* The conversa: a bar at the top, the messages, which scroll, and the text bar. It is fixed to the
+/* --- The conversa ---------------------------------------------------------------------------------
+   A bar and the month at the top, the messages, which scroll, and the text bar. It is fixed to the
    screen, so that a phone never scrolls the page itself; screen.ts keeps it above the keyboard. */
 .conversa {
   position: fixed;
@@ -369,85 +686,121 @@ section button.main {
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  /* On a wide screen everything stays in one column */
-  --side: max(12px, calc(50% - 360px));
+  background: var(--ground);
+  /* On a wide screen the messages stay in one column, as wide as is good to read */
+  --side: max(12px, calc(50% - 372px));
+}
+.conversa[inert] {
+  visibility: hidden;
 }
 .conversa header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: calc(8px + env(safe-area-inset-top)) var(--side) 8px;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 0;
 }
-.conversa header div {
+.conversa header > div {
   flex: 1 1 0;
   min-width: 0;
+  padding: 0 8px 0 10px;
 }
 .conversa h1 {
-  font-size: 17px;
-  line-height: 1.3;
+  font-size: 1.0625rem;
+  line-height: 1.235;
   letter-spacing: 0;
 }
 .conversa header p {
   overflow: hidden;
-  font-size: 14px;
-  line-height: 1.3;
+  font-size: 0.875rem;
+  line-height: 1.286;
   color: var(--quiet);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .conversa header .working {
-  color: var(--done);
+  color: var(--ink);
 }
-.conversa header a {
-  flex: none;
-  min-width: 44px;
-  max-width: 26%; /* a long name leaves room for the rest; what a screen reader says has all of it */
-  overflow: hidden;
-  line-height: 44px;
-  font-weight: 600;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The person's initial, which opens the account */
+.me {
+  text-decoration: none;
 }
-/* A button of the top bar that is only a drawing. Two side by side stay close together. */
-.in-bar {
-  flex: none;
+.me span {
   display: grid;
   place-items: center;
-  width: 44px;
-  min-height: 44px;
-  margin: 0 -6px;
-  padding: 0;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
+  background: var(--mine);
+  font-size: 14px; /* a drawing, as large as its disc */
+  font-weight: 700;
+  color: var(--mine-ink);
 }
-.in-bar svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+
+/* This month's spending, or its cotas: the way to the Painel */
+.conversa nav {
+  padding: 8px 12px 10px;
 }
-.mark {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  fill: none;
+.month-line {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  padding: 6px 40px 6px 14px;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  text-align: left;
+  text-decoration: none;
 }
-:is(.logo, .mark) .disc {
-  fill: var(--disc);
+.month-line > :first-child {
+  flex: 1 1 min-content;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
-:is(.logo, .mark) .arch {
-  stroke: #f7f7f2;
-  stroke-width: 64;
+.month-line b {
+  font-size: 1.1875rem;
+  font-weight: 700;
 }
-:is(.logo, .mark) .coin {
-  fill: var(--coin);
+.month-line > svg {
+  position: absolute;
+  right: 12px;
+  top: calc(50% - 9px);
 }
+.month-line.cotas > svg {
+  top: 11px;
+}
+.month-line :is(b, .whole) {
+  white-space: nowrap;
+}
+.month-line.cotas {
+  padding-bottom: 12px;
+}
+.month-line .meter {
+  order: 1;
+  flex: 1 0 calc(100% + 28px);
+  margin: 6px -28px 0 0;
+  height: 6px;
+}
+.month-line .how {
+  display: inline-block; /* it goes to the next line whole */
+  font-weight: 700;
+}
+.month-line.over .how {
+  color: var(--alarm);
+}
+[data-keyboard] .conversa nav,
+.conversa[data-keyboard] nav {
+  display: none; /* the messages need the room */
+}
+
 .conversa main {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--wall);
 }
 .messages {
   position: relative; /* what scroll.ts measures from */
@@ -456,49 +809,47 @@ section button.main {
   overflow: hidden auto;
   overscroll-behavior: contain;
   overflow-anchor: none; /* scroll.ts does it, for every browser */
-  padding: 10px var(--side) 12px;
+  padding: 4px var(--side) 14px;
   background: var(--wall);
 }
 .messages:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
-.conversa ul {
-  list-style: none;
-}
-.conversa .empty {
+.empty {
   margin-top: 25vh;
   text-align: center;
-  color: var(--soft);
+  color: var(--quiet);
 }
-.day,
-.unread,
-.older {
-  padding: 8px 0 2px;
-  font-size: 13px;
+:is(.day, .unread, .older) {
+  padding-top: 14px;
+  font-size: 0.8125rem;
   font-weight: 600;
   text-align: center;
-  color: var(--soft);
-}
-.day span,
-.unread span {
-  display: inline-block;
-  padding: 4px 12px;
-  border-radius: 8px;
-  background: var(--paper);
+  color: var(--quiet);
 }
 .unread span {
   display: block;
+  border-radius: 12px;
+  padding: 4px 12px;
+  background: var(--paper);
   color: var(--ink);
 }
 
+/* An item. What belongs together is close, and anything else is apart (`near` in messages.tsx). */
 .message {
   position: relative;
   display: flex;
   align-items: center;
-  padding-top: 3px;
+  padding-top: 14px;
   /* Up and down is the browser's to scroll; sideways is for gestures.ts */
   touch-action: pan-y pinch-zoom;
+}
+.message.near {
+  padding-top: 4px;
+}
+.message.mine {
+  justify-content: flex-end;
 }
 [data-zoomed] .message {
   touch-action: auto;
@@ -507,530 +858,109 @@ section button.main {
   outline: none;
 }
 .message:focus-visible :is(.bubble, .line) {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
-.message.first {
-  padding-top: 8px;
+/* The person just went to it */
+.message.found :is(.bubble, .line) {
+  outline: 3px solid var(--name);
+  outline-offset: 1px;
 }
-.message.mine {
-  justify-content: flex-end;
+.bubble,
+.line {
+  position: relative;
+  min-width: 0;
+  transition: transform 0.18s ease;
 }
 .bubble {
-  min-width: 0;
-  max-width: 80%;
-  padding: 6px 10px 6px 12px;
-  border-radius: 14px;
-  line-height: 1.35;
+  max-width: min(82%, 520px);
+  border-radius: 18px 18px 18px 5px;
+  padding: 8px 13px;
   background: var(--paper);
-  transition:
-    transform 0.18s ease,
-    background-color 0.3s ease;
-}
-.first .bubble {
-  border-top-left-radius: 4px;
 }
 .mine .bubble {
-  background: var(--mine);
+  border-radius: 18px 18px 5px;
 }
-.mine.first .bubble {
-  border-radius: 14px 4px 14px 14px;
-}
-.message.found :is(.bubble, .line) {
-  background: var(--found);
-}
-/* Wherever a lançamento is seen among messages: its line, a quote of it, and the menu that opens on
-   it. In the lists of the Painel there is nothing to tell it from. */
-:is(.conversa .line, .is-entry) {
-  --quiet: var(--entry-quiet);
-  --soft: var(--entry-quiet);
-  --danger: var(--entry-danger);
-  --done: var(--entry-done);
-  --line: var(--entry-line);
-  --wall: var(--entry-inner);
-  --field: var(--entry-inner);
-  --edge: var(--entry-edge);
-  --name: var(--entry-name);
+@media (max-width: 16em) {
+  .bubble {
+    max-width: 100%; /* letters are so large that every bit of room is needed */
+  }
 }
 [data-sliding] :is(.bubble, .line) {
   transform: translateX(calc(var(--slid) * 1px));
   transition: none;
 }
-
-/* The face and the reply. They take no height of their own, so that the bubbles stay close together. */
-.message > :is(.react, .reply) {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin: -12px 0;
-  padding: 0;
-  border-radius: 50%;
-  background: none;
-  opacity: 0;
-  pointer-events: none;
+.who:not(.hidden) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.875rem;
+  line-height: 1.43;
+  color: var(--name);
 }
-.mine > .react {
-  order: -1;
+.who.nheww {
+  color: inherit;
 }
-.mine > .reply {
-  order: -2;
+.who .mark {
+  width: 16px;
+  height: 16px;
 }
-:is(.react, .reply) svg {
-  box-sizing: content-box;
-  padding: 7px;
-  border-radius: 50%;
-  background: var(--paper);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.bubble .text {
+  display: inline;
+  white-space: pre-wrap;
 }
-.react svg {
-  stroke-width: 1.7;
+.deleted .text {
+  font-style: italic;
+  color: var(--small);
 }
-@media (hover: hover) {
-  .message:hover > :is(.react, .reply) {
-    opacity: 1;
-    pointer-events: auto;
-  }
+.bubble .time {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 5px 0 -1px 10px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--small);
 }
-@media (hover: none) {
-  /* Only a keyboard or a screen reader gets there, and the bubble keeps its room. */
-  .message > .react {
-    position: absolute;
-    right: 44px;
-  }
-  .message.mine > .react {
-    right: auto;
-    left: 44px;
-  }
+.time svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.4;
 }
-.message > :is(.react, .reply):focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-[data-sliding] > .reply {
-  position: absolute;
-  left: 0;
-  opacity: calc(var(--slid) / 56);
-}
-
-/* A lançamento, from one side to the other */
-.message.entry {
-  margin: 0 -12px;
-  padding-top: 8px;
-}
-.line {
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 4px 16px;
-  background: var(--entry);
-  transition:
-    transform 0.18s ease,
-    background-color 0.3s ease;
-}
-.line > button {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto 0;
-  align-content: center;
-  align-items: baseline;
-  width: 100%;
-  padding: 8px 0;
-  font-weight: 400;
-  line-height: 1.35;
-  text-align: left;
-}
-/* The arrow is in the margin of the line, so that it takes nothing from the name nor from the amount. */
-.line .end {
-  grid-area: 1 / 4;
-  width: 0;
-  white-space: nowrap;
-}
-.line .opens {
-  width: 14px;
-  margin-left: 1px;
-  vertical-align: -3px;
-  fill: none;
-  stroke: var(--quiet);
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 0.18s ease;
-}
-[aria-expanded="true"] .opens {
-  transform: rotate(180deg);
-}
-@media (hover: hover) {
-  .line .opens {
-    width: 16px;
-    margin-left: 4px;
-    opacity: 0;
-  }
-  .message:hover .opens,
-  .line > button:is(:focus-visible, [aria-expanded="true"]) .opens {
-    opacity: 1;
-  }
-}
-.line .coin {
-  width: 12px;
+.time .ticks {
+  width: 18px;
   height: 12px;
-  border: 2px solid var(--edge);
-  border-radius: 50%;
-  background: var(--coin);
+  stroke-width: 1.5;
 }
-.line b {
-  font-weight: 600;
+.time .read {
+  color: var(--name);
+  stroke-width: 2.2;
 }
-.line .meta {
-  font-size: 15px;
-  color: var(--quiet);
+.bubble progress {
+  width: 64px;
+  height: 6px;
+  accent-color: currentColor;
 }
-.line .when {
-  color: var(--ink);
-}
-.line .amount {
-  padding-left: 12px;
-  font-weight: 700;
-}
-.ahead .line .coin,
-.excluded .line .coin {
-  border-color: var(--quiet);
-  background: none;
-}
-.excluded .line :is(b, .amount) {
+
+/* A message or a lançamento that another one refers to: in a bubble, and over the text field */
+.quote,
+.replying {
+  border-radius: 10px;
+  background: var(--inset);
+  font-size: 0.875rem;
   font-weight: 400;
-  text-decoration: line-through;
+  line-height: 1.357;
 }
-/* What opens from a lançamento, here and elsewhere (entry.tsx) */
-.details dl {
-  margin: 0;
-  border-top: 1px solid var(--line);
-  padding-top: 6px;
-  font-size: 15px;
-}
-.line > :is(.details, .actions, .leaving) {
-  margin-left: 24px;
-}
-.details dl div {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 3px 0;
-}
-.details dt {
-  color: var(--quiet);
-}
-.details dd {
-  margin: 0;
-  text-align: right;
-}
-.purchase {
-  margin-top: 6px;
-  border-top: 1px solid var(--line);
-  font-size: 15px;
-}
-.purchase summary {
-  min-height: 44px;
-  padding: 11px 0;
-  color: var(--done);
-  cursor: pointer;
-}
-.purchase ol {
-  margin: 0;
-  padding: 0 0 6px;
-  list-style: none;
-}
-.purchase a {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  min-height: 44px;
-  color: inherit;
-  text-decoration: none;
-}
-.purchase a[aria-current] {
-  font-weight: 700;
-}
-.purchase .cost {
-  flex: none;
-}
-.purchase .gone .cost {
-  text-decoration: line-through;
-}
-@media (hover: hover) {
-  .purchase a:hover > span:first-child {
-    text-decoration: underline;
-  }
-}
-.details .history {
-  margin: 8px 0 0;
-  border-top: 1px solid var(--line);
-  padding: 6px 0 0;
-  list-style: none;
-  font-size: 14px;
-}
-.history li {
-  padding: 3px 0;
-}
-.history :is(time, span) {
-  color: var(--quiet);
-}
-.history span {
-  display: block;
-  padding-left: 12px;
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 28px;
-}
-.actions button {
-  min-width: 44px;
-  padding: 0;
-}
-.actions .error {
-  width: 100%;
-  padding-bottom: 8px;
-}
-
-/* Correcting a lançamento (edit.tsx): the whole screen of a phone, and a box on a computer */
-.edit {
-  width: min(480px, 100%);
-  max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin: 0 auto;
-  border: 0;
-  padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
-  overscroll-behavior: contain;
-  background: var(--ground);
-  color: var(--ink);
-}
-.edit::backdrop {
-  background: rgb(0 0 0 / 0.5);
-}
-@media (min-width: 600px) {
-  .edit {
-    height: fit-content;
-    max-height: calc(100dvh - 48px);
-    margin: auto;
-    border-radius: 16px;
-    padding: 24px;
-  }
-}
-.edit form {
-  margin-top: 16px;
-}
-.field select {
-  width: 100%;
-  height: 48px;
-  border: 0;
-  border-right: 12px solid transparent; /* room beside the arrow */
-  border-radius: 12px;
-  padding: 0 4px 0 16px;
-  background: var(--field);
-  font: inherit;
-  color: inherit;
-}
-.scope {
-  margin: 0 0 16px;
-  border: 0;
-  padding: 0;
-}
-.scope legend {
-  padding: 0;
-  font-weight: 600;
-}
-.scope label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-}
-.scope input {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--done);
-}
-.passed:empty {
-  display: none;
-}
-.passed {
-  border-radius: 12px;
-  padding: 12px 16px;
-  background: var(--found);
-  font-size: 15px;
-}
-.buttons {
-  display: flex;
-  gap: 24px;
-  margin-top: 8px;
-}
-.meanwhile {
-  border-radius: 12px;
-  padding: 12px 16px;
-  background: var(--found);
-  font-size: 15px;
-}
-.theirs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 20px;
-  border-left: 3px solid var(--edge);
-  padding-left: 12px;
-  font-size: 15px;
-}
-.theirs p {
-  width: 100%;
-}
-.theirs button,
-.meanwhile button {
-  min-width: 44px;
-  padding: 0;
-  color: var(--done);
-}
-.meanwhile button {
-  color: inherit;
-  text-decoration: underline;
-}
-
-/* They would lie on the amount: a computer has room for them beside it, also while they do not show, so
-   that the amounts stay in their column. Elsewhere they only appear for whoever moves with a keyboard. */
-.message.entry > :is(.react, .reply) {
-  position: absolute;
-  right: 4px;
-}
-.message.entry > .react {
-  right: 48px;
-}
-[data-sliding].entry > .reply {
-  right: auto;
-  left: 12px;
-}
-@media (hover: hover) {
-  .message.entry:has(> .reply) .line {
-    padding-right: 112px;
-  }
-}
-
-/* One that waits for a detail: its coin is hollow until it is recorded, and then fills. */
-.pending .line .coin {
-  border-color: var(--quiet);
-  background: none;
-}
-.pending .line .amount {
-  color: var(--quiet);
-}
-.filled .line .coin {
-  animation: fill 0.6s ease;
-}
-@keyframes fill {
-  from {
-    border-color: var(--quiet);
-    background: transparent;
-  }
-}
-/* What a fixo gives in a month (fixos.tsx) */
-.line > .row {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  align-items: baseline;
-  padding: 8px 0;
-  line-height: 1.35;
-}
-.line .about {
-  font-size: 15px;
-  font-weight: 400;
-}
-.expected .line .coin:not(.is-confirmed) {
-  border-color: var(--quiet);
-  background: none;
-}
-.answers .yes {
-  background: var(--send);
-  color: #ffffff;
-}
-.varies {
-  margin: -10px 0 6px;
-}
-.real .field {
-  max-width: 280px;
-}
-.real input {
-  background: var(--wall);
-}
-.asks {
-  padding: 0 0 8px 24px;
-}
-.asks p {
-  margin: 0;
-}
-.asks .answered,
-.bubble .answered {
-  margin: 4px 0 0;
-  font-size: 15px;
-  color: var(--soft);
-}
-.answers {
-  clear: both;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 0 4px;
-}
-.answers button {
-  display: block;
-  width: auto;
-  min-height: 44px;
-  max-width: 100%;
-  padding: 8px 18px;
-  border-radius: 22px;
-  background: var(--wall);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.25;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.answers .other {
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--quiet);
-}
-.line .discard {
-  display: block;
-  width: auto;
-  padding: 0;
-  font-weight: 600;
-  color: var(--danger);
-}
-
 .quote {
   display: block;
-  width: calc(100% + 4px);
-  min-height: 44px;
-  margin: 2px 0 4px -4px;
-  padding: 5px 10px;
-  border-left: 3px solid var(--edge);
-  border-radius: 6px;
-  background: var(--quote);
-  font-size: 15px;
-  font-weight: 400;
-  line-height: 1.35;
+  width: 100%;
+  margin: 3px 0 5px;
+  padding: 6px 10px;
   text-align: left;
 }
-:is(.quote, .replying, .menu .bubble).is-entry {
-  background: var(--entry);
-}
-.quote b {
+:is(.quote, .replying) :is(b, strong) {
   display: block;
-  font-size: 14px;
   font-weight: 700;
 }
 .quote .said {
@@ -1039,50 +969,43 @@ section button.main {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.bubble strong {
-  display: block;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--name);
-}
-.bubble strong.nheww {
-  color: var(--done);
-}
-.bubble .text {
-  display: inline;
-  white-space: pre-wrap;
-}
+
+/* A text of several lines with columns, and a table nheww wrote (tables.tsx). The names give way, and
+   never the figures. Where these have no room beside the name they go under it, still in columns: every
+   row has the same widths, and so breaks at the same place. In em, which follows the letters. */
 .text pre {
   margin: 4px 0;
-  font: 14px/1.4 ui-monospace, Menlo, Consolas, "Roboto Mono", monospace;
+  font: 0.875rem/1.4 ui-monospace, Menlo, Consolas, "Roboto Mono", monospace;
   white-space: pre-wrap;
 }
-/* A table nheww wrote (tables.tsx). The names give way, and never the figures. Where these have no room
-   beside the name they go under it, still in columns: every row has the same widths, and so breaks at
-   the same place. */
 .figures {
   margin: 4px 0;
   border-collapse: collapse;
   white-space: normal;
 }
-@media (max-width: 379px) {
+.always {
+  --row: flex;
+  --before: 0;
+  --breaks: normal;
+}
+@media (max-width: 23.7em) {
   .on-narrow {
     --row: flex;
     --before: 0;
     --breaks: normal;
   }
 }
-@media (max-width: 759px) {
+@media (max-width: 47.45em) {
   .on-phones {
     --row: flex;
     --before: 0;
     --breaks: normal;
   }
 }
-.always {
-  --row: flex;
-  --before: 0;
-  --breaks: normal;
+@media (max-width: 16em) {
+  .figures {
+    font-size: 0.875rem; /* letters are so large that the figures would have no room */
+  }
 }
 .figures tr {
   display: var(--row, table-row);
@@ -1115,43 +1038,490 @@ section button.main {
   white-space: normal;
 }
 .figures thead th {
-  font-size: 14px;
-  color: var(--soft);
+  font-size: 0.875rem;
+  color: var(--small);
 }
 .figures .after {
-  border-top: 1px solid var(--soft);
-}
-.bubble .time {
-  float: right;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 6px 0 -3px 12px;
-  font-size: 12px;
-  color: var(--soft);
-}
-.bubble .time svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-}
-.bubble .time .ticks {
-  width: 18px;
-  height: 12px;
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-}
-.bubble .time .read {
-  color: var(--read);
-  stroke-width: 2.2;
+  border-top: 1px solid var(--small);
 }
 
+/* A message that was spoken: the mark before its words, or what became of it */
+.spoken svg {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.spoken .state {
+  display: block;
+  font-size: 0.9375rem;
+  color: var(--small);
+}
+
+/* Pictures and documents in a message, and in the details of a lançamento */
+.pictures,
+.receipt {
+  width: min(260px, 66vw);
+}
+.pictures {
+  max-width: calc(100% + 10px);
+  margin: 2px -5px 6px;
+}
+.receipt {
+  max-width: 100%;
+  margin: 0 0 14px;
+}
+.pictures.several {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+}
+.picture {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--inset);
+  color: inherit;
+}
+.picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 340px;
+  object-fit: cover;
+  object-position: top; /* where a receipt says whose it is */
+}
+.several .picture img {
+  aspect-ratio: 1;
+}
+.picture.failed {
+  padding: 12px;
+  font-size: 0.9375rem;
+}
+.gone {
+  display: block;
+  padding: 6px 7px;
+  font-size: 0.9375rem;
+  color: var(--small);
+}
+.document {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: min(220px, 60vw);
+  min-height: 48px;
+  margin: 3px 0 5px;
+  border-radius: 10px;
+  padding: 7px 10px 7px 8px;
+  background: var(--inset);
+  font-weight: 400;
+  text-align: left;
+  text-decoration: none;
+}
+.document svg {
+  flex: none;
+  stroke-width: 1.5;
+}
+.document :is(b, .meta) {
+  display: block;
+  line-height: 1.3;
+}
+.document b {
+  font-weight: 600;
+}
+.document .meta {
+  font-size: 0.875rem;
+  color: var(--small);
+}
+.receipt :is(.document, .picture) {
+  color: var(--ink);
+}
+.receipt .document .meta {
+  color: var(--quiet);
+}
+
+/* --- A lançamento ----------------------------------------------------------------------------------
+   One card, as wide as the conversa: what it was and how much are read first. Filled, it is registered;
+   pale and with an edge, it is not, or not yet. In the lists of the Painel it is a plain row, and
+   becomes the card when it opens. */
+.line {
+  flex: 1 1 0;
+  border-radius: 14px;
+  padding: 0 14px;
+}
+.line > :is(button, .row) {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 0;
+  font-weight: 400;
+  text-align: left;
+}
+.line > button:focus-visible {
+  border-radius: 8px;
+  outline-offset: -3px;
+}
+.line .what {
+  flex: 1 1 min-content;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.what b {
+  display: block;
+  line-height: 1.3125;
+}
+.what .meta {
+  display: block;
+  font-size: 0.875rem;
+  line-height: 1.357;
+  color: var(--small);
+}
+.what .when {
+  font-weight: 600;
+  color: var(--focus, inherit);
+}
+.line .amount {
+  margin-left: auto;
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+:is(.pending, .expects, .ahead) .amount {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.excluded :is(.what b, .amount) {
+  font-weight: 400;
+  text-decoration: line-through;
+}
+.line .opens {
+  position: absolute;
+  right: -14px; /* in the margin, so that every amount ends where the other figures do */
+  top: calc(50% - 7px);
+  stroke: var(--small);
+  stroke-width: 2.4;
+  transition: transform 0.18s ease;
+}
+[aria-expanded="true"] .opens {
+  transform: rotate(180deg);
+}
+/* It was pending until this moment: the card fills */
+.filled .line {
+  animation: fill 0.6s ease;
+}
+@keyframes fill {
+  from {
+    background: var(--expected);
+    box-shadow: inset 0 0 0 1.5px var(--expected-edge);
+  }
+}
+/* Who added it by hand */
+.line .by {
+  padding-top: 8px;
+  margin-bottom: -6px;
+  font-size: 0.875rem;
+  color: var(--small);
+}
+
+/* What opens from it (entry.tsx) */
+.details {
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+  font-size: 0.9375rem;
+  line-height: 1.333;
+}
+.details dl {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+.details dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 16px;
+}
+.details dt {
+  color: var(--small);
+}
+.details dd {
+  flex: 1 1 min-content;
+  min-width: 0;
+  font-weight: 600;
+  text-align: right;
+}
+.purchase {
+  margin: -8px 0 4px;
+}
+.purchase summary {
+  min-height: 44px;
+  padding: 11px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.purchase ol {
+  list-style: none;
+}
+.purchase a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  text-decoration: none;
+}
+.purchase a[aria-current] {
+  font-weight: 700;
+}
+.purchase .cost {
+  flex: none;
+}
+.purchase .gone {
+  padding: 0;
+}
+.purchase .gone .cost {
+  text-decoration: line-through;
+}
+.history {
+  margin-bottom: 14px;
+  list-style: none;
+  font-size: 0.875rem;
+}
+.history li {
+  padding: 3px 0;
+}
+.history :is(time, span) {
+  color: var(--small);
+}
+.history span {
+  display: block;
+  padding-left: 12px;
+}
+.actions > p {
+  width: 100%;
+}
+.line > :is(.actions, .leaving, .asks),
+.details > :is(.actions, .leaving) {
+  margin-bottom: 14px;
+}
+
+/* What is asked about it, with the answers. Also under a message (pending.tsx). */
+.asks {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.asks > .field {
+  width: 100%;
+  max-width: 280px;
+}
+.asks .field input {
+  background: var(--ground);
+}
+.answers {
+  clear: both;
+}
+.bubble > :is(.answers, .leaving) {
+  clear: both; /* of the time */
+  margin: 8px 0 4px;
+  padding-top: 4px;
+}
+.bubble > .leaving {
+  padding: 12px 14px;
+  color: var(--ink);
+}
+.answers .error {
+  width: 100%;
+}
+.answered {
+  clear: both;
+  font-size: 0.9375rem;
+  color: var(--small);
+}
+
+/* --- What shows beside an item, and on its edge ---------------------------------------------------
+   The face and the reply. They take no height of their own, so that what is close stays close. */
+.message > :is(.react, .reply) {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -12px 0;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.mine > .react {
+  order: -1;
+}
+.mine > .reply {
+  order: -2;
+}
+:is(.react, .reply, .options) svg {
+  box-sizing: content-box;
+  border-radius: 50%;
+  padding: 7px;
+  background: var(--paper);
+}
+.react svg {
+  stroke-width: 1.7;
+}
+.message > :is(.react, .reply):focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .message:hover > :is(.react, .reply) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .line .opens {
+    opacity: 0;
+  }
+  .message:hover .opens,
+  .line > button:is(:focus-visible, [aria-expanded="true"]) .opens {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  /* Only a keyboard or a screen reader gets there, and the bubble keeps its room. */
+  .message > .react {
+    position: absolute;
+    right: 44px;
+  }
+  .message.mine > .react {
+    right: auto;
+    left: 44px;
+  }
+}
+[data-sliding] > .reply {
+  position: absolute;
+  left: 0;
+  opacity: calc(var(--slid) / 56);
+}
+/* On a card they are between the name and the amount, which so stays at the end of every card. */
+.message.entry > :is(.react, .reply) {
+  position: absolute;
+  top: 20px;
+  right: calc(18px + 8.2rem);
+  margin: 0;
+}
+.message.entry.near > :is(.react, .reply) {
+  top: 12px;
+}
+.message.entry:has(.by) > :is(.react, .reply) {
+  margin-top: 24px;
+}
+.message.entry > .react {
+  right: calc(62px + 8.2rem);
+}
+.entry :is(.react, .reply) svg {
+  background: none;
+}
+[data-sliding].entry > .reply {
+  right: auto;
+  left: 0;
+}
+[data-sliding].entry > .reply svg {
+  background: var(--paper); /* there it is behind the card, on the conversa */
+}
+@media (hover: hover) and (min-width: 600px) {
+  .message.entry:has(> .reply) .amount {
+    min-width: 8.2rem;
+  }
+  .message.entry:has(> .reply) .what {
+    padding-right: 88px;
+  }
+}
+/* A small window has no room there: they are over the edge of the card. */
+@media (hover: hover) and (max-width: 599px) {
+  .message.entry.entry > :is(.react, .reply) {
+    top: -14px;
+    right: 0;
+  }
+  .message.entry.near > :is(.react, .reply) {
+    top: -24px;
+  }
+  .message.entry.entry > .react {
+    right: 40px;
+  }
+  .message.entry > :is(.react, .reply) svg {
+    background: var(--paper);
+    box-shadow: 0 0 0 1px var(--line);
+  }
+}
+/* To the menu (menu.tsx) */
+.bubble > .options {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: start end;
+  width: 44px;
+  height: 44px;
+  padding: 4px;
+  opacity: 0;
+  pointer-events: none;
+}
+.options svg {
+  padding: 4px;
+}
+.mine .options svg {
+  background: var(--mine);
+}
+.bubble > .options:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .message:hover .options {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+/* The reactions. What can be pressed is taller than what is seen. */
+.message.reacted {
+  padding-bottom: 18px;
+}
+:is(.bubble, .line) > .reactions {
+  position: absolute;
+  z-index: 1;
+  right: 10px;
+  bottom: -36px;
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  height: 44px;
+}
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 27px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0 7px;
+  background: var(--paper);
+  font-size: 15px; /* a drawing, as large as its pill */
+  font-weight: 400;
+  line-height: 1;
+  color: var(--ink);
+}
+.pill b {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* --- The text bar ---------------------------------------------------------------------------------- */
 .bottom {
   position: relative;
-  background: var(--wall);
 }
 .newest {
   position: absolute;
@@ -1161,68 +1531,34 @@ section button.main {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 13px;
   border-radius: 22px;
+  padding: 0 13px;
   background: var(--paper);
-  box-shadow: 0 1px 6px rgb(0 0 0 / 0.28);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
 }
-.newest svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+/* What floats over the messages */
+:is(.newest, .calling, .talk .lock, .reacting .faces) {
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 2px 10px rgb(0 0 0 / 0.2);
 }
 .writing {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
-  padding: 8px var(--side) calc(12px + env(safe-area-inset-bottom));
+  padding: 4px var(--side) calc(14px + env(safe-area-inset-bottom));
 }
 [data-keyboard] .writing {
   padding-bottom: 8px;
 }
-.writing .error,
-.outside:not(:empty) {
+.writing > :is(.error, .hint, .from-outside:not(:empty)) {
   width: 100%;
+  font-size: 0.9375rem;
 }
-.outside {
-  font-size: 15px;
-  color: var(--soft);
-}
-.outside:empty {
-  position: absolute; /* it takes no room, and a screen reader still hears of it later */
-}
-/* Who can be called with "@" (calling.tsx), over the messages and what is on their edges */
-.calling {
-  position: absolute;
-  z-index: 2;
-  bottom: calc(100% + 4px);
-  left: var(--side);
-  right: var(--side);
-  max-width: 400px;
-  padding: 6px 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border-radius: 14px;
-  background: var(--paper);
-  box-shadow: 0 1px 8px rgb(0 0 0 / 0.28);
-}
-.calling li {
-  padding: 11px 18px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.calling li[aria-selected="true"] {
-  background: var(--wall);
-}
-.calling .nheww {
-  color: var(--done);
+.from-outside {
+  color: var(--quiet);
 }
 .lost {
   padding: 8px var(--side) 0;
@@ -1230,22 +1566,130 @@ section button.main {
 .writing .box {
   flex: 1 1 0;
   min-width: 0;
-  border-radius: 24px;
+  border-radius: 25px;
   background: var(--paper);
 }
 .writing .box:has(textarea:focus-visible) {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--ink);
+}
+.line-of-text {
+  display: flex;
+  align-items: flex-end;
+}
+.line-of-text[hidden] {
+  display: none;
+}
+.writing textarea {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 50px;
+  max-height: min(40vh, 170px);
+  border: 0;
+  border-radius: 25px;
+  padding: 13px 4px 13px 18px;
+  background: none;
+  line-height: 1.5;
+  resize: none;
+}
+.writing textarea:focus-visible {
+  outline: none;
+}
+.attach {
+  margin-bottom: 3px;
+}
+.attach:last-child {
+  margin-right: 4px;
+}
+/* Sends, or records */
+.round {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: var(--mine);
+  color: var(--mine-ink);
+}
+.round .full {
+  fill: currentColor;
+  stroke: none;
+}
+.talk {
+  position: relative;
+  flex: none;
+}
+.talk .round {
+  touch-action: none; /* a finger that slides on it does not scroll */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.round.held {
+  translate: calc(var(--slid) * 1px);
+  scale: 1.35;
+  transition: scale 0.15s ease;
+}
+.talk .lock {
+  position: absolute;
+  left: 3px;
+  bottom: 70px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 44px;
+  height: 72px;
+  border-radius: 22px;
+  background: var(--paper);
+}
+.recording {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  min-height: 50px;
+  padding: 0 6px 0 18px;
+}
+.recording .clock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.recording .dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--quiet);
+}
+.recording .dot.on {
+  background: var(--danger);
+  animation: listening 1.2s ease-in-out infinite alternate;
+}
+@keyframes listening {
+  to {
+    opacity: 0.35;
+  }
+}
+.recording .slide {
+  margin-right: 24px; /* the button is larger while it is held */
+  font-size: 0.9375rem;
+  color: var(--quiet);
+}
+.recording .danger.danger {
+  background: none;
 }
 .replying {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;
   align-items: center;
   margin: 6px 6px 0;
-  padding-left: 10px;
-  border-left: 3px solid var(--edge);
-  border-radius: 18px 18px 6px 6px;
-  background: var(--wall);
-  font-size: 15px;
+  border-radius: 19px 19px 10px 10px;
+  padding-left: 12px;
 }
 .replying p {
   padding: 6px 0;
@@ -1255,90 +1699,6 @@ section button.main {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.replying strong {
-  font-size: 14px;
-  font-weight: 700;
-}
-.writing textarea {
-  display: block;
-  width: 100%;
-  min-height: 48px;
-  max-height: min(40vh, 170px);
-  padding: 12px 18px;
-  border: 0;
-  border-radius: 24px;
-  background: none;
-  line-height: 24px;
-  resize: none;
-}
-.writing textarea:focus-visible {
-  outline: none;
-}
-.writing textarea::placeholder {
-  color: var(--soft);
-  opacity: 1;
-}
-.writing button[type="submit"] {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--send);
-  color: #ffffff;
-}
-.writing button[type="submit"] svg {
-  fill: currentColor;
-}
-.replying button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  background: none;
-}
-.replying svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-}
-
-/* The clip and the camera, beside the text, and what was chosen with them, above it */
-.line-of-text {
-  display: flex;
-  align-items: flex-end;
-}
-.line-of-text[hidden] {
-  display: none;
-}
-.line-of-text textarea {
-  flex: 1 1 0;
-  min-width: 0;
-  padding-right: 4px;
-}
-.attach {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 48px;
-  padding: 0;
-  border-radius: 22px;
-  color: var(--soft);
-}
-.attach:last-child {
-  margin-right: 4px;
-}
-.attach svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 .tray {
   display: flex;
@@ -1352,14 +1712,15 @@ section button.main {
   position: relative;
   display: flex;
   align-items: center;
-  height: 76px;
+  min-height: 76px;
   overflow: hidden;
   border: 1px solid var(--line); /* a white receipt on white paper has none */
   border-radius: 14px;
-  background: var(--wall);
+  background: var(--field);
 }
 .tray .image {
   width: 76px;
+  height: 76px;
 }
 .tray .pdf {
   flex: 1 1 100%;
@@ -1377,13 +1738,12 @@ section button.main {
   place-items: center;
   width: 76px;
   height: 76px;
-  background: var(--quote);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
 }
 .tray .what {
   min-width: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 .tray .what > * {
   display: block;
@@ -1392,7 +1752,7 @@ section button.main {
   white-space: nowrap;
 }
 .tray .what span {
-  color: var(--soft);
+  color: var(--quiet);
 }
 .tray button {
   position: absolute;
@@ -1400,236 +1760,65 @@ section button.main {
   right: 0;
   display: grid;
   place-items: center;
-  width: 44px;
-  min-height: 44px;
-  padding: 0;
 }
 .tray svg {
   box-sizing: content-box;
+  border-radius: 50%;
   padding: 5px;
-  border-radius: 50%;
   background: var(--paper);
-  fill: none;
-  stroke: currentColor;
   stroke-width: 2.6;
-  stroke-linecap: round;
 }
-.writing button[aria-disabled="true"] {
-  background: var(--soft);
-}
-
-/* The microphone, and the bar while it records */
-.writing .hint {
-  width: 100%;
-  font-size: 15px;
-}
-.talk {
-  position: relative;
-  flex: none;
-}
-.round {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--send);
-  color: #ffffff;
-  touch-action: none; /* a finger that slides on it does not scroll */
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-.round.held {
-  translate: calc(var(--slid) * 1px);
-  scale: 1.35;
-  transition: scale 0.15s ease;
-}
-.round svg,
-.talk .lock svg,
-.spoken svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.round svg.full {
-  fill: currentColor;
-  stroke: none;
-}
-.talk .lock {
+/* Who can be called with "@" (calling.tsx), over the messages and what is on their edges */
+.calling {
   position: absolute;
-  left: 2px;
-  bottom: 68px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 44px;
-  height: 72px;
-  border-radius: 22px;
+  z-index: 2;
+  bottom: calc(100% + 4px);
+  left: var(--side);
+  right: var(--side);
+  max-width: 400px;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 18px;
   background: var(--paper);
-  box-shadow: 0 1px 6px rgb(0 0 0 / 0.28);
-  color: var(--soft);
 }
-.recording {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 48px;
-  padding: 0 18px;
-}
-.recording .clock {
+.calling li {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  min-height: 44px;
+  border-radius: 12px;
+  padding: 0 12px;
+  font-weight: 500;
+  cursor: pointer;
 }
-.recording .dot {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--soft);
+.calling .mark {
+  width: 20px;
+  height: 20px;
 }
-.recording .dot.on {
-  background: var(--danger);
-  animation: listening 1.2s ease-in-out infinite alternate;
-}
-@keyframes listening {
-  to {
-    opacity: 0.35;
-  }
-}
-.recording .slide {
-  margin-right: 24px; /* the button is larger while it is held */
-  font-size: 15px;
-  color: var(--soft);
+.calling li[aria-selected="true"] {
+  background: var(--field);
 }
 
-/* A message that was spoken: the mark before its words, or what became of it */
-.spoken svg {
-  margin-right: 4px;
-  vertical-align: -2px;
-  color: var(--done);
-  stroke-width: 2.4;
-}
-.spoken .state {
-  display: block;
-  font-size: 15px;
-  font-style: italic;
-  color: var(--soft);
-}
-
-/* Pictures and documents in a message, and in the details of a lançamento */
-.pictures {
-  width: min(260px, 66vw);
-  margin: 3px -5px 5px -7px;
-}
-.pictures.several {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-}
-.picture {
-  display: block;
-  width: 100%;
-  min-height: 60px;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--quote);
-}
-.picture img {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-height: 340px;
-  object-fit: cover;
-  object-position: top; /* where a receipt says whose it is */
-}
-.several .picture img {
-  height: auto;
-  aspect-ratio: 1;
-}
-.picture.failed {
-  padding: 12px;
-  font-size: 15px;
-}
-.gone {
-  display: block;
-  padding: 6px 7px;
-  font-size: 15px;
-  color: var(--soft);
-}
-.document {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: min(220px, 60vw);
-  min-height: 48px;
-  margin: 3px -4px 4px -6px;
-  padding: 7px 10px 7px 8px;
-  border-radius: 10px;
-  background: var(--quote);
-  font-weight: 400;
-  text-align: left;
-  text-decoration: none;
-}
-.document svg {
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.document b,
-.document .meta {
-  display: block;
-  line-height: 1.3;
-}
-.document b {
-  font-weight: 600;
-}
-.document .meta {
-  font-size: 14px;
-  color: var(--soft);
-}
-.bubble progress {
-  width: 64px;
-  height: 6px;
-  accent-color: var(--send);
-}
-.receipt {
-  width: min(260px, 66vw);
-  margin: 4px 0 10px;
-}
-.receipt .document {
-  margin: 0;
-}
-.line .receipt .picture {
-  display: block;
-  padding: 0;
-}
-
-/* Over the whole app: a picture, the camera */
-.overlay {
+/* --- Over the whole app ----------------------------------------------------------------------------
+   A picture and the camera, always dark; and what can be done with a message (menu.tsx). A finger that
+   is held on one opens it, and what phones have for a held text, link or picture stays out of the way:
+   they are all in the menu itself, where the text can be selected. With a mouse it is selected on the
+   page, as anywhere. */
+.overlay,
+.menu {
   width: 100%;
   max-width: none;
   height: 100%;
   max-height: none;
   margin: 0;
-  padding: 0;
   border: 0;
-  background: #0e1114;
-  color: #f1f3f5;
+  padding: 0;
+}
+.overlay {
+  background: #0c1013;
+  color: #f1f4f6;
+  --focus: #f1f4f6;
 }
 .overlay .close {
   position: fixed;
@@ -1640,22 +1829,13 @@ section button.main {
   place-items: center;
   width: 48px;
   height: 48px;
-  padding: 0;
   border-radius: 50%;
-  background: rgb(14 17 20 / 0.8);
-}
-.overlay .close svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
+  background: rgb(12 16 19 / 0.8);
 }
 .overlay :focus-visible {
-  outline: 2px solid #35d49a;
   outline-offset: -2px;
 }
-.large,
-.camera {
+:is(.large, .camera) {
   display: grid;
   min-height: 100%;
   align-content: safe center;
@@ -1669,8 +1849,7 @@ section button.main {
   display: block;
   max-width: min(100%, 900px);
 }
-.large p,
-.camera p {
+:is(.large, .camera) p {
   max-width: 440px;
   padding: 24px;
 }
@@ -1681,621 +1860,13 @@ section button.main {
 .camera video {
   max-width: 100%;
   max-height: calc(100vh - 130px);
-  border-radius: 12px;
+  border-radius: 14px;
 }
-.camera button.main {
-  background: #f1f3f5;
-  color: #14181d;
-}
-.camera button.main:disabled {
-  opacity: 0.6;
+.camera .main {
+  background: #e4eaee;
+  color: #171c22;
 }
 
-/* Read by a screen reader only */
-:is(.conversa, .painel) .hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* Dev mode: a line that stays above the page, which scrolls under it. */
-.dev-mode {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-}
-.dev-mode > aside {
-  padding: calc(6px + env(safe-area-inset-top)) 20px 6px;
-  background: var(--ink);
-  color: var(--ground);
-  font-size: 14px;
-  font-weight: 600;
-  text-align: center;
-}
-.dev-mode > div {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow-y: auto;
-}
-.dev-mode .conversa {
-  position: relative;
-  height: 100%;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-    animation: none !important;
-  }
-}
-
-/* The line at the top of the conversa, the way to the Painel */
-.month-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 var(--side);
-  border-top: 1px solid var(--line);
-  font-size: 16px;
-  text-decoration: none;
-}
-.month-line > span:first-child {
-  flex: 1 1 0;
-  color: var(--quiet);
-}
-button.month-line {
-  width: 100%;
-  font-weight: 400;
-  text-align: left;
-}
-.month-line b {
-  font-weight: 700;
-}
-.month-line svg {
-  fill: none;
-  stroke: var(--quiet);
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.month-line:focus-visible {
-  outline-offset: -2px;
-}
-[data-keyboard] .month-line {
-  display: none; /* the messages need the room */
-}
-
-/* The Painel: over the conversa on a phone, beside it where there is room (screen.ts) */
-.conversa[inert] {
-  visibility: hidden;
-}
-.painel {
-  position: fixed;
-  inset: 0;
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-  padding: calc(10px + env(safe-area-inset-top)) max(20px, calc(50% - 300px))
-    calc(32px + env(safe-area-inset-bottom));
-  background: var(--ground);
-}
-.painel:focus {
-  outline: none;
-}
-.painel ul {
-  list-style: none;
-}
-/* What is beside it goes around it. It scrolls away, or it would lie on the amounts: further down, the
-   line of the month closes the Painel. */
-.painel > .close {
-  float: right;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  min-height: 44px;
-  margin: -6px -12px 0 8px;
-  padding: 0;
-  border-radius: 50%;
-}
-.painel > .close svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-}
-.dev-mode > div {
-  position: relative;
-}
-.dev-mode .casa {
-  height: 100%;
-}
-.dev-mode .painel {
-  position: absolute;
-}
-@media (min-width: 1000px) {
-  .casa {
-    --beside: clamp(400px, 34vw, 480px);
-  }
-  .beside .conversa {
-    right: var(--beside);
-  }
-  .dev-mode .beside .conversa {
-    right: auto;
-    width: calc(100% - var(--beside));
-  }
-  .casa .painel {
-    left: auto;
-    width: var(--beside);
-    padding-top: 18px;
-    padding-right: 24px;
-    padding-left: 24px;
-    border-left: 1px solid var(--line);
-  }
-}
-.painel :is(h1.week, h1.dates) {
-  font-size: 26px;
-}
-.painel h2 {
-  margin: 28px 0 4px;
-}
-.choice {
-  display: flex;
-  gap: 4px;
-  margin: 10px -12px 0;
-}
-.choice button {
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 12px;
-  font-size: 16px;
-  color: var(--quiet);
-}
-.choice button[aria-pressed="true"] {
-  background: var(--field);
-  color: var(--ink);
-}
-.around {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-.around button,
-.trouble button,
-.more button {
-  min-height: 44px;
-  padding: 0;
-  font-size: 16px;
-  color: var(--done);
-}
-form.dates {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
-  margin: 8px 0;
-}
-form.dates label {
-  font-size: 15px;
-  color: var(--quiet);
-}
-form.dates input {
-  display: block;
-  width: 100%;
-  height: 48px;
-  margin-top: 4px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--field);
-  color: var(--ink);
-  font-size: 16px;
-}
-form.dates :is(button, .error) {
-  grid-column: 1 / -1;
-}
-.waiting {
-  opacity: 0.55;
-}
-.caption {
-  margin-top: 12px;
-}
-.months {
-  position: relative; /* what the columns are measured from */
-  display: flex;
-  margin: 0 -20px;
-  padding: 4px 10px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-}
-.months button {
-  flex: none;
-  width: 44px;
-  padding: 0;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 18px;
-  color: var(--quiet);
-}
-.months button {
-  display: flex;
-  flex-direction: column;
-  white-space: nowrap;
-}
-.months button > span {
-  width: 100%;
-  min-height: 18px;
-}
-.months .column {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  height: 117px;
-  margin-bottom: 6px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--quiet);
-}
-.column > span {
-  flex: none;
-  border-radius: 4px 4px 0 0;
-  background: var(--column);
-}
-/* More came back in estornos than was spent: a mark below the line, and words that say how much. */
-.below .column {
-  position: relative;
-}
-.below .column::after {
-  content: "";
-  position: absolute;
-  top: calc(100% + 1px);
-  left: 10px;
-  right: 10px;
-  height: 5px;
-  border-radius: 0 0 3px 3px;
-  background: var(--column);
-}
-[aria-pressed="true"].below .column::after {
-  background: var(--ink);
-}
-.coming .column > span {
-  border: 2px solid var(--quiet);
-  border-bottom: 0;
-  background: none;
-}
-@media (hover: hover) {
-  .months button:not([aria-pressed="true"], .coming):hover .column > span {
-    background: var(--quiet);
-  }
-}
-.months [aria-pressed="true"] {
-  font-weight: 700;
-  color: var(--ink);
-}
-[aria-pressed="true"] .column {
-  border-color: var(--ink);
-}
-[aria-pressed="true"]:not(.coming) .column > span {
-  background: var(--ink);
-}
-[aria-pressed="true"].coming .column > span {
-  border-color: var(--ink);
-}
-.until {
-  margin-top: 14px;
-}
-.summary {
-  margin-top: 8px;
-}
-:is(.summary, .shares) a {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 12px;
-  min-height: 44px;
-  text-decoration: none;
-}
-.summary a > span {
-  color: var(--quiet);
-}
-.summary .left a > span {
-  font-weight: 600;
-  color: var(--ink);
-}
-.shares a {
-  padding: 8px 0 10px;
-}
-.shares a > span {
-  font-weight: 600;
-}
-.shares .bar {
-  grid-column: 1 / -1;
-  height: 6px;
-  margin-top: 6px;
-  border-radius: 0 3px 3px 0;
-  background: var(--edge);
-}
-@media (hover: hover) {
-  :is(.summary, .shares) a:hover > span {
-    text-decoration: underline;
-  }
-}
-.nothing {
-  margin: 18px 0;
-}
-.offline {
-  margin-top: 20px;
-}
-.total {
-  margin-top: 4px;
-  font-size: 26px;
-  font-weight: 700;
-}
-.total::first-letter {
-  text-transform: uppercase; /* "Voltou 120,00" */
-}
-.entries {
-  margin: 10px 0 0;
-}
-.entries .day {
-  text-align: left;
-}
-.entries .day span {
-  padding: 0;
-  background: none;
-}
-/* To the side of the screen, where the arrow is: `content-visibility` cuts off what is outside. */
-.entries .message.entry {
-  margin: 0 -20px 0 0;
-  padding: 0 20px 0 0;
-}
-.entries .line {
-  padding: 0;
-  background: none;
-}
-
-/* The cotas (cotas.tsx) */
-.meter {
-  position: relative;
-  display: block;
-  grid-column: 1 / -1;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--track);
-}
-.meter .used {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 3px;
-  background: var(--edge);
-  transition: width 0.3s ease;
-}
-.meter .today {
-  position: absolute;
-  top: -3px;
-  width: 2px;
-  height: 12px;
-  margin-left: -2px; /* on the last day it is still inside */
-  background: var(--ink);
-}
-.near .meter {
-  background: var(--near-track);
-}
-.near .used {
-  background: var(--near-bar);
-}
-.over .meter {
-  background: var(--over-track);
-}
-.over .used {
-  background: var(--over-bar);
-}
-.cotas .head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 22px;
-}
-.cotas .head h2 {
-  margin: 0;
-}
-.cota,
-.outside {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  column-gap: 12px;
-  width: 100%;
-  padding: 8px 0 12px;
-  text-align: left;
-  text-decoration: none;
-}
-.cota .name,
-.outside > span:first-child {
-  font-weight: 600;
-}
-.cotas li {
-  display: block;
-}
-.cota .note {
-  justify-self: end;
-}
-.cota .meter {
-  margin: 7px 0 6px;
-}
-.cota .says {
-  font-size: 15px;
-  font-weight: 400;
-  color: var(--quiet);
-}
-.cota .note {
-  font-weight: 400;
-}
-.near .says {
-  font-weight: 600;
-  color: var(--near);
-}
-.over .says {
-  font-weight: 600;
-  color: var(--danger);
-}
-.cotas .actions {
-  justify-content: flex-start;
-  gap: 24px;
-  margin-bottom: 8px;
-}
-.cotas .actions :is(a, button) {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0;
-  font-weight: 600;
-  color: var(--done);
-  text-underline-offset: 3px;
-}
-.outside .note {
-  grid-column: 1 / -1;
-}
-@media (hover: hover) {
-  .cota:hover .name,
-  .outside:hover > span:first-child {
-    text-decoration: underline;
-  }
-}
-.month-line.cotas {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  padding-top: 8px;
-  padding-bottom: 11px;
-  row-gap: 7px;
-}
-.month-line.cotas > span:nth-child(2) {
-  color: var(--quiet);
-}
-.month-line.cotas b {
-  color: var(--ink);
-}
-.month-line.cotas svg {
-  grid-area: 1 / 3;
-}
-.month-line .meter {
-  grid-row: 2;
-  height: 4px;
-}
-.month-line .today {
-  height: 10px;
-}
-.month-line.near > span:first-child {
-  font-weight: 600;
-  color: var(--near);
-}
-.month-line.over > span:first-child {
-  font-weight: 600;
-  color: var(--danger);
-}
-.month-line .how {
-  display: inline-block; /* it goes to the next line whole */
-}
-.edit .taken {
-  padding: 5px 0;
-  color: var(--quiet);
-}
-.scope label .note {
-  display: block;
-}
-.scope .theirs {
-  margin: 8px 0;
-}
-
-/* The list of categorias (categories.tsx) */
-.manage {
-  display: flex;
-  width: fit-content;
-  align-items: center;
-  min-height: 44px;
-  font-weight: 600;
-  color: var(--done);
-  text-underline-offset: 3px;
-}
-.painel .new {
-  padding: 0;
-  color: var(--done);
-}
-.categories li + li {
-  border-top: 1px solid var(--line);
-}
-.categories button {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  column-gap: 12px;
-  width: 100%;
-  padding: 10px 0;
-  text-align: left;
-  font-weight: 400;
-}
-.categories b {
-  font-weight: 600;
-}
-.categories .note:last-child:not(:nth-child(2)) {
-  grid-column: 1 / -1;
-}
-.field textarea {
-  width: 100%;
-  padding: 12px 16px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--field);
-  resize: vertical;
-}
-.edit .actions {
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
-}
-.leave {
-  display: grid;
-  gap: 16px;
-  margin-top: 16px;
-}
-.leave .buttons button {
-  min-width: 44px;
-  padding: 0;
-}
-.bubble .leaving {
-  clear: both; /* of the time */
-  margin: 8px 0 4px;
-  background: var(--wall);
-}
-.painel h1 + .note:not(.until, .caption) {
-  margin-top: 6px;
-}
-.leave button:disabled {
-  color: var(--quiet);
-  cursor: default;
-}
-@media (forced-colors: active) {
-  .conversa .line {
-    border-block: 1px solid CanvasText; /* its colour is gone */
-  }
-  :is(.bar, .column > span) {
-    border: 2px solid CanvasText;
-  }
-  .meter {
-    border: 1px solid CanvasText;
-  }
-  .meter > span {
-    background: CanvasText;
-    forced-color-adjust: none;
-  }
-  .below .column::after {
-    background: CanvasText;
-    forced-color-adjust: none;
-  }
-}
-
-/* What can be done with a message (menu.tsx). A finger that is held on one opens it, and what phones
-   have for a held text, link or picture stays out of the way: they are all in the menu itself, where
-   the text can be selected. With a mouse it is selected on the page, as anywhere. */
 @media (hover: none) {
   .message {
     -webkit-touch-callout: none;
@@ -2303,120 +1874,17 @@ form.dates :is(button, .error) {
     user-select: none;
   }
 }
-.bubble,
-.line {
-  position: relative;
-}
-.message :is(.bubble, .line) > .options {
-  position: absolute;
-  top: 0;
-  right: 0;
-  display: grid;
-  place-items: start end;
-  grid-template-columns: auto;
-  width: 44px;
-  height: 44px;
-  min-height: 0;
-  padding: 4px;
-  background: none;
-  opacity: 0;
-  pointer-events: none;
-}
-.options svg {
-  box-sizing: content-box;
-  padding: 4px;
-  border-radius: 50%;
-  background: var(--paper);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.mine .options svg {
-  background: var(--mine);
-}
-.entry :is(.react, .reply) svg {
-  background: none;
-}
-[data-sliding].entry .reply svg {
-  background: var(--paper); /* there it is behind the line, on the conversa */
-}
-.message :is(.bubble, .line) > .options:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: hover) {
-  .message:hover :is(.bubble, .line) > .options {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
-.deleted .text {
-  font-style: italic;
-  color: var(--soft);
-}
-
-/* On the edge of the item. What can be pressed is taller than what is seen. */
-.message.reacted {
-  padding-bottom: 19px;
-}
-.message :is(.bubble, .line) > .reactions {
-  position: absolute;
-  z-index: 1;
-  right: 8px;
-  bottom: -37px;
-  display: grid;
-  align-items: start;
-  width: auto;
-  min-width: 44px;
-  height: 44px;
-  min-height: 0;
-  padding: 0;
-  grid-template-columns: auto;
-  align-content: start;
-  justify-items: end;
-}
-.message .line > .reactions {
-  right: 16px;
-}
-.reactions .pill {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  height: 27px;
-  padding: 0 7px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--paper);
-  font-size: 15px;
-  font-weight: 400;
-  line-height: 1;
-}
-.pill b {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--soft);
-}
-
 .menu {
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
   overflow: hidden;
   background: none;
   color: var(--ink);
 }
-.menu::backdrop {
-  background: rgb(32 38 46 / 0.5);
+.menu::backdrop,
+.edit::backdrop {
+  background: rgb(12 16 19 / 0.6);
 }
-:root[data-theme="dark"] .menu::backdrop {
-  background: rgb(0 0 0 / 0.65);
+.menu.reacting::backdrop {
+  background: none; /* the page stays as it is behind them */
 }
 .message[data-open] {
   opacity: 0;
@@ -2426,8 +1894,6 @@ form.dates :is(button, .error) {
   inset: 0;
   width: 100%;
   height: 100%;
-  border-radius: 0;
-  background: none;
 }
 .menu .choices {
   position: fixed;
@@ -2447,30 +1913,26 @@ form.dates :is(button, .error) {
   pointer-events: auto;
 }
 .menu .bubble {
-  max-width: min(80%, 576px);
   max-height: 34dvh;
   overflow-y: auto;
   -webkit-touch-callout: default;
   -webkit-user-select: text;
   user-select: text;
 }
-/* The reactions alone: the page stays as it is behind them */
-.menu.reacting::backdrop {
-  background: none;
+.menu .bubble.is-entry {
+  border-radius: 14px;
+  padding: 10px 14px;
 }
 .menu.reacting .choices {
   right: auto;
   width: min(348px, calc(100% - 16px));
 }
-.reacting .faces {
-  box-shadow: 0 2px 12px rgb(0 0 0 / 0.3);
-}
 .faces {
   display: flex;
   flex-wrap: wrap;
   max-width: 100%;
-  padding: 4px 6px;
   border-radius: 28px;
+  padding: 4px 6px;
   background: var(--paper);
 }
 .faces :is(button, input) {
@@ -2479,13 +1941,12 @@ form.dates :is(button, .error) {
   min-width: 36px;
   max-width: 48px;
   height: 48px;
-  padding: 0;
   border: 0;
   border-radius: 24px;
+  padding: 0;
   background: none;
   font: 26px/1 Figtree, system-ui, sans-serif;
   text-align: center;
-  color: inherit;
 }
 .faces button[aria-pressed="true"] {
   background: var(--mine);
@@ -2493,39 +1954,41 @@ form.dates :is(button, .error) {
 .faces input {
   background: var(--field);
 }
-.faces input::placeholder {
-  color: var(--soft);
-  opacity: 1;
-}
 .faces .error {
   flex: 1 0 100%;
   padding: 0 10px 6px;
 }
-.menu .actions {
+/* What can be done, one under the other */
+.acts {
+  display: flex;
   flex-direction: column;
-  align-items: stretch;
-  flex-wrap: nowrap;
-  width: 220px;
-  border-radius: 14px;
-  padding: 4px 0;
+  min-width: 220px;
+  border-radius: 18px;
+  padding: 6px;
   background: var(--paper);
 }
-.menu .actions button {
+.acts button {
+  justify-content: flex-start;
   min-height: 48px;
-  padding: 0 16px;
+  border-radius: 12px;
+  padding: 0 12px;
+  background: none;
+  font-size: 1rem;
   font-weight: 500;
   text-align: left;
 }
-.menu .actions .error {
-  padding: 4px 16px 8px;
+.acts .error {
+  max-width: 220px;
+  padding: 4px 12px 8px;
 }
 .menu .leaving,
 .menu.who .choices {
-  border-radius: 14px;
+  border-radius: 18px;
   padding: 16px;
   background: var(--paper);
 }
 .menu .leaving {
+  --press: var(--field);
   max-width: 340px;
 }
 .menu.who .choices {
@@ -2535,77 +1998,356 @@ form.dates :is(button, .error) {
   margin: 0 auto;
   pointer-events: auto;
 }
-.who ul {
+.menu.who ul {
   max-height: 50dvh;
-  margin: 0;
-  padding: 0;
   overflow-y: auto;
-  list-style: none;
 }
-.who li {
+.menu.who li {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 48px;
 }
-.who li span {
-  font-size: 24px;
+.menu.who li span {
+  font-size: 1.5rem;
 }
-.who li button {
+.menu.who li button {
   margin-left: auto;
 }
 
-/* The full list of lançamentos (search.tsx), the way to it, and the button that adds one */
-.ledger {
+/* --- The Painel -------------------------------------------------------------------------------------
+   Over the conversa on a phone, beside it where there is room (screen.ts). */
+.painel {
+  position: fixed;
+  inset: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: calc(10px + env(safe-area-inset-top)) max(18px, calc(50% - 300px))
+    calc(28px + env(safe-area-inset-bottom));
+  background: var(--ground);
+}
+.painel:focus {
+  outline: none;
+}
+@media (min-width: 1000px) {
+  .casa {
+    --beside: clamp(388px, 34vw, 460px);
+  }
+  .beside .conversa {
+    right: var(--beside);
+  }
+  .casa .painel {
+    left: auto;
+    width: var(--beside);
+    border-left: 1px solid var(--line);
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+  .painel h1 {
+    font-size: 1.75rem;
+  }
+}
+/* What is beside it goes around it. It scrolls away, or it would lie on the amounts: further down, the
+   line of the month closes the Painel. */
+.painel > .close {
+  float: right;
+  margin-right: -10px;
+}
+/* The name of the page, or of a part of it, and what goes with it at the end of the line */
+.head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: 24px;
-  margin-top: 8px;
+  column-gap: 12px;
 }
-.ledger .done {
-  width: 100%;
+.head > :is(h1, h2) {
+  flex: 1 1 min-content;
+  min-width: 0;
 }
-.painel h1 + .done:not(:empty) {
-  margin-top: 6px;
+.head:has(> h1) {
+  min-height: 44px;
 }
-.looking {
-  grid-template-columns: auto 1fr;
-  gap: 4px 20px;
+.around {
+  display: flex;
+  margin-right: -10px;
+}
+.painel > .close ~ .head .around {
+  margin-right: 0;
+}
+.painel :is(h1.week, h1.dates) {
+  font-size: 1.375rem;
+}
+.painel h1 ~ .note,
+.painel .head:has(> h1) ~ .note {
   margin-top: 4px;
 }
-.looking > .field,
-.filters {
+.painel :is(.choice, .looking) {
+  margin-top: 18px;
+}
+.painel section {
+  margin-top: 22px;
+}
+.waiting {
+  opacity: 0.55;
+}
+.nothing {
+  margin: 20px 0;
+}
+.offline {
+  margin-top: 20px;
+}
+form.dates {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+form.dates label {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+form.dates input {
+  display: block;
+  margin-top: 6px;
+  padding: 0 10px;
+}
+form.dates :is(button, .error) {
   grid-column: 1 / -1;
 }
-.looking input {
-  -webkit-appearance: none;
-  appearance: none;
+
+/* What went out, in the largest figures there are, and the others under it */
+.card {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 28px;
+  margin-top: 20px;
+  border-radius: 18px;
+  padding: 16px 18px 13px;
 }
-.more-filters {
-  justify-self: start;
+.card .spending {
+  flex: 1 0 100%;
+}
+.card a {
+  display: block;
+  min-width: 44px;
   min-height: 44px;
-  padding: 0;
-  font-size: 16px;
-  color: var(--done);
+  text-decoration: none;
 }
-.filters {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+.card :is(b, a > span) {
+  display: block;
+}
+.card a > span {
+  font-size: 0.875rem;
+  line-height: 1.3;
+  color: var(--small);
+}
+.card b:not(.largest) {
+  font-size: 1.125rem;
+  line-height: 1.25;
+}
+.card b {
+  white-space: nowrap;
+}
+.card .spending a > span {
+  font-size: 0.9375rem;
+}
+.card .spending b {
   margin-bottom: 8px;
+  line-height: 1.18;
+  letter-spacing: -0.01em;
 }
-.filters .field {
-  gap: 4px;
-  font-size: 15px;
+.ledger {
+  margin-top: 20px;
+}
+.ledger .main {
+  flex: 1 1 auto;
+}
+.painel .done:not(:empty) {
+  width: 100%;
+  margin: 4px 0;
+}
+
+/* The cotas (cotas.tsx): what is left first. What is in none of them is written the same way. */
+:is(.cota, .no-cota, .shares a, .kept-list button) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  width: 100%;
+  padding: 5px 0 9px;
+  font-weight: 400;
+  text-align: left;
+  text-decoration: none;
+}
+:is(.cota, .no-cota, .shares a, .kept-list button) > :first-child {
+  flex: 1 1 min-content;
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-weight: 500;
+}
+.cota .left,
+.no-cota b {
+  margin-left: auto;
+  font-weight: 700;
+  text-align: right;
+}
+.cota .left > span:not(.hidden) {
+  white-space: nowrap;
+}
+.cota .meter {
+  flex: 1 0 100%;
+  margin: 7px 0 6px;
+}
+.cota .says,
+.no-cota .note {
+  flex: 1 0 100%;
+  font-size: 0.875rem;
   color: var(--quiet);
 }
-.filters select {
+.cota .how {
+  font-weight: 700;
   color: var(--ink);
-  font-size: 16px;
+}
+.over .cota :is(.left, .how) {
+  color: var(--danger);
+}
+.cotas .links {
+  display: flex;
+  gap: 24px;
+}
+.cotas > .note {
+  margin-bottom: 6px;
+}
+
+/* The months. Past, they are filled; the one that is open is green, for it is what the green card sums;
+   coming, they are pale with an edge, like all that is only expected. */
+.caption {
+  font-size: 0.875rem;
+  text-align: right;
+}
+.months {
+  position: relative; /* what the columns are measured from */
+  display: flex;
+  gap: 8px;
+  margin: 0 -18px;
+  padding: 6px 18px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.months button {
+  flex: 0 0 max(3.25rem, calc((100% - 40px) / 6));
+  display: flex;
+  flex-direction: column;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+.months button > span {
+  width: 100%;
+  min-height: 1.3em;
+}
+.months .column {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: calc(100px + 1.5rem);
+  margin-bottom: 6px;
+}
+.months .sum {
+  padding-bottom: 3px;
+  font-size: 0.8125rem;
+}
+.months .grown {
+  flex: none;
+  min-height: 3px;
+  border-radius: 8px;
+  background: var(--bar);
+}
+/* More came back in estornos than was spent: what there is hangs below, and the words say how much. */
+.below .grown {
+  height: 5px;
+  margin-bottom: -5px;
+}
+.coming .grown {
+  background: var(--expected);
+  box-shadow: inset 0 0 0 1.5px var(--expected-edge);
+}
+.months [aria-pressed="true"] {
+  font-weight: 700;
+  color: var(--ink);
+}
+[aria-pressed="true"]:not(.coming) .grown {
+  background: var(--money);
+}
+[aria-pressed="true"].coming .grown {
+  box-shadow: inset 0 0 0 2.5px var(--money);
+}
+
+/* What was spent on each: the bars of one list are on one scale */
+.shares a {
+  min-height: 50px;
+  padding: 6px 0 10px;
+}
+.shares b {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.bar {
+  flex: 1 0 100%;
+  margin-top: 6px;
+}
+.bar::before {
+  content: "";
+  display: block;
+  width: max(3px, var(--part));
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bar);
+}
+@media (hover: hover) {
+  :is(.shares a, .card a, .cota, .no-cota, .purchase a):hover > span:first-child {
+    text-decoration: underline;
+  }
+}
+
+/* The list behind a figure. The browser draws the lines near the screen, of thousands there can be, and
+   cuts what is outside of one. */
+.total {
+  font-size: 1.625rem;
+  font-weight: 700;
+}
+.total::first-letter {
+  text-transform: uppercase; /* "Voltou 120,00" */
+}
+.entries {
+  margin: 6px -14px 0;
+}
+.entries .day {
+  padding: 14px 14px 0;
+  text-align: left;
+}
+.entries .message.entry {
+  padding: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+}
+.entries .amount {
+  font-size: 1rem;
+}
+.entries .ahead-of-now {
+  margin-top: 14px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.expected-ones .message.entry {
+  content-visibility: visible;
 }
 .sums {
-  margin: 4px 0 0;
+  margin-top: 4px;
 }
 .sums div {
   display: flex;
@@ -2619,13 +2361,12 @@ form.dates :is(button, .error) {
   color: var(--quiet);
 }
 .sums dd {
-  margin: 0;
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 700;
+  white-space: nowrap;
 }
-/* Known, and not there yet: lighter, like the outlined months */
 .sums :is(.to_pay, .to_receive, .to_move) dd {
-  font-weight: 500;
+  font-weight: 500; /* known, and not there yet */
 }
 .count {
   margin-top: 8px;
@@ -2633,40 +2374,164 @@ form.dates :is(button, .error) {
 .painel .passed {
   margin-top: 12px;
 }
-.entries .ahead-of-now {
-  margin-top: 20px;
-  border-top: 1px solid var(--line);
-  padding-top: 16px;
-  font-size: 17px;
+/* Looking for lançamentos (search.tsx) */
+.looking {
+  grid-template-columns: auto 1fr;
+  gap: 4px 20px;
+}
+.looking > :is(.field, .filters) {
+  grid-column: 1 / -1;
+}
+.looking input {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.looking .link {
+  justify-self: start;
+}
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 12px 10px;
+  margin-bottom: 8px;
+}
+.filters .field > span {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* The lists of categorias and of fixos */
+.kept-list {
+  margin-top: 10px;
+}
+.kept-list button {
+  padding: 8px 0;
+}
+.kept-list .note {
+  font-size: 0.875rem;
+}
+.kept-list .note:last-child:not(:nth-child(2)) {
+  flex: 1 0 100%;
+}
+.painel > .main,
+.painel > .quiet {
+  margin-top: 14px;
+}
+
+/* --- The forms -------------------------------------------------------------------------------------
+   The whole screen of a phone, and a box on a computer */
+.edit {
+  width: min(480px, 100%);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 auto;
+  border: 0;
+  padding: calc(18px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+  background: var(--ground);
   color: var(--ink);
 }
-/* A list can have thousands of lines: the browser draws the ones near the screen. */
-.entries > .message.entry {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 56px;
+.edit > h2 {
+  margin-bottom: 16px;
+  font-size: min(1.75rem, 11vw);
+  line-height: 1.2;
 }
-.edit .choice {
-  margin-top: 0;
+.edit > :is(p, .buttons) {
+  margin-bottom: 14px;
 }
-.alike ul {
-  margin: 8px 0;
-  list-style: none;
+@media (min-width: 600px) {
+  .edit {
+    height: fit-content;
+    max-height: calc(100dvh - 48px);
+    margin: auto;
+    border-radius: 18px;
+    padding: 24px;
+  }
 }
-.alike li + li {
-  margin-top: 8px;
+.when-it-was {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: 18px 10px;
 }
-.alike button {
-  display: block;
-  min-height: 44px;
+.varies {
+  margin-top: -14px;
 }
-.alike:focus {
-  outline: none;
+.leave {
+  display: grid;
+  gap: 16px;
 }
-/* Who added a lançamento by hand, over its line in the conversa */
-.line .by {
-  margin-left: 24px;
-  padding-top: 4px;
-  font-size: 14px;
+
+/* --- Dev mode --------------------------------------------------------------------------------------
+   A line that stays above the page, which scrolls under it */
+.dev-mode {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.dev-mode > aside {
+  padding: calc(6px + env(safe-area-inset-top)) 20px 6px;
+  background: var(--ink);
+  font-size: 0.875rem;
   font-weight: 600;
-  color: var(--name);
+  text-align: center;
+  color: var(--ground);
+}
+.dev-mode > div {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.dev-mode .casa {
+  height: 100%;
+}
+.dev-mode .conversa {
+  position: relative;
+  height: 100%;
+}
+.dev-mode .painel {
+  position: absolute;
+}
+@media (min-width: 1000px) {
+  .dev-mode .beside .conversa {
+    right: auto;
+    width: calc(100% - var(--beside));
+  }
+}
+
+/* --- Without movement, and without these colours -------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@media (forced-colors: active) {
+  :is(.line, .bubble, .card, .month-line, .amount-field, .quote, .is-entry, .choice, .writing .box, .acts, .faces),
+  :is(.main, .money, .quiet, .danger, .round, .me span, .ones label, .chips button, .actions button, .answers button),
+  :is(.field, .dates) :is(input, select, textarea) {
+    border: 1px solid CanvasText;
+  }
+  :is(.pending, .expects, .ahead) .line {
+    border-style: dashed;
+  }
+  .entries .line:not(:has(> button[aria-expanded="true"])) {
+    border: 0;
+  }
+  :is(.chips, .choice, .faces, .months) [aria-pressed="true"],
+  .ones label:has(:checked),
+  .calling [aria-selected="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  :is(.bar::before, .grown, .meter) {
+    border: 1px solid CanvasText;
+  }
+  .bar::before,
+  .meter > span {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
 }
