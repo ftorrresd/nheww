@@ -227,9 +227,9 @@ async def test_nheww_is_not_shown_an_hour_that_nobody_gave(casa, ana):
 # --- a previsto --------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("day", "expected"), [("2026-12-05", ("2026-12-05", "12:00")), ("2026-12-08", ("2026-12-05", None))])
-async def test_a_previsto_has_the_hour_of_the_tap_only_on_its_day(casa, ana, day, expected):
+@pytest.mark.parametrize("day", ["2026-12-03", "2026-12-05", "2026-12-08"])
+async def test_a_previsto_happened_when_it_was_tapped(casa, ana, day):
     rent = await make(ana)
     await go_to(casa, day)
     assert (await confirm(ana, rent)).status_code == 204
-    assert await happened(ana) == expected
+    assert await happened(ana) == (day, "12:00")

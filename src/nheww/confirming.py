@@ -8,8 +8,8 @@ receipt or a PDF, or by a message that was written without a connection and arri
   told who was first.
 - What people tell is compared with what is expected (`match`) before it is recorded. One that is surely
   the previsto settles it. When it may be, and may not, nothing is recorded until a person said.
-- What is told once the previsto is confirmed is compared with its lançamento, which has the day it was
-  expected on and so may be far from the day it is told (`Match.recorded`).
+- What is told once the previsto is confirmed is compared with its lançamento, which has the day somebody
+  tapped and so may be far from the day it is told to be of (`Match.recorded`).
 
 A lançamento that is excluded leaves its previsto waiting again, and brought back it settles it again
 (previstos.py). Its line in the conversa stays the one of the lançamento, where that can be undone; the
@@ -137,9 +137,9 @@ async def confirm(
     came to, which one that varies needs; otherwise it is the one expected, which has to be what they
     had before them (`seen`, in cents). -> None: they had confirmed it already, with the same tap.
 
-    It is of the day it was expected on, or of today if that is still to come. Its hour
-    is the one of the tap, and of a day that is over nobody knows it. How it was paid is as it
-    was last time, with the same cartão, and so is who received an income; an expense is of
+    It happened when it was tapped, day and hour, however far from the day it was expected on: whoever
+    paid it on another day says so, in the conversa or by editing it. It is the previsto of its own month
+    that is settled. How it was paid is as it was last time, with the same cartão, and so is who received an income; an expense is of
     whoever confirms it."""
     db = store.db
     with db.transaction():
@@ -167,8 +167,8 @@ async def confirm(
             kind=one.kind,
             amount=amount,
             currency="BRL",
-            occurred_on=min(one.day, at.date()),
-            hour=at.time() if one.day >= at.date() else None,
+            occurred_on=at.date(),
+            hour=at.time(),
             description=one.name,
             counterparty=one.counterparty,
             method=before["method"] if before else "unknown",
@@ -299,6 +299,20 @@ def match(
         and (one.kind, one.cents) == (kind, cents)
         and same_party(one)
         and abs(one.day - day) <= NEAR
+    ]
+    # One that was confirmed late is far from its previsto's day, and may be near this one.
+    settled += [
+        row["id"]
+        for row in store.db.rows(
+            "SELECT t.id, c.name FROM previstos p JOIN transactions t ON t.id = p.transaction_id"
+            " JOIN counterparties c ON c.id = t.counterparty_id WHERE t.status = 'confirmed'"
+            " AND t.kind = ?1 AND t.amount_cents = ?2 AND t.occurred_on BETWEEN ?3 AND ?4",
+            kind,
+            cents,
+            day - NEAR,
+            day + NEAR,
+        )
+        if row["id"] not in settled and normalize(row["name"]) == party
     ]
     return Match(recorded=settled)
 

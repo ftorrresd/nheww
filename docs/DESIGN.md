@@ -1410,7 +1410,9 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
   meanwhile, each with its own day. The line stays, and says that it is late from the next day on; nobody is asked again.
   An income is not "late": it did not arrive yet.
 - **The day** is the one that was said, and the last of a month that does not have it, as with parcelas.
-- **Confirming** records a lançamento on the expected day, or today when that is still to come, up to next month's. Its line
+- **Confirming** records a lançamento on the day and at the hour of the tap (#43), before the expected day or after it, up to next
+  month's. One that was late counts in the month in which somebody confirmed it, and it is the previsto of its own month
+  that stops waiting. Whoever paid on another day says so, or edits the lançamento. Its line
   becomes the lançamento's. The request carries the amount the person saw; with another one nothing is done (409).
   Of one that varies the real amount is asked for; what is shown is what the last one came to.
 - **What people tell** is compared before it is recorded (`confirming.match`). The same counterparty, expected once around that day
@@ -2116,8 +2118,8 @@ that told it:
 A correction moves only what it names: "foi ontem" keeps the hour, or the lack of one, and "foi às 20h" keeps the day.
 `time: "none"` takes the hour away. The form does both, and an empty "Hora" is an hour that is not known. The form
 that adds begins with the day and hour of now; when the person picks another day and has not touched the hour, it
-becomes empty, where they see it. A previsto that is confirmed on its day, or before, has the hour of the tap. Confirmed
-later it is of the day it was expected, and has no hour.
+becomes empty, where they see it. A previsto that is confirmed has the day and the hour
+of the tap, also when it was late.
 
 The parcelas of a purchase each have their day, and the hour of the purchase; one that joins it later gets that hour
 if its own is not known. On one day, entries with an hour come first in a search, the latest on top.

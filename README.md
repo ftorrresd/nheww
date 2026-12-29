@@ -214,7 +214,7 @@ the Painel. On its day it appears in the conversa:
 ```
 
 It is in no figure until one of you taps "Já paguei" ("Já caiu" for an income); then the line becomes the lançamento, once, even if
-both tap. An amount that changes every month is shown as last time's ("cerca de") and the real one is asked for. If you tell
+both tap, on the day and at the hour of the tap. If it was paid on another day, say so ("paguei o aluguel dia 31") or edit it. An amount that changes every month is shown as last time's ("cerca de") and the real one is asked for. If you tell
 nheww of the payment instead, or send the receipt, it knows that it was that one and says so, and asks when it is not sure. What
 nobody confirms stays there as late, and nheww does not insist. The Painel shows the fixos of each month, those to come
 included. An expense is notified the day before, at 10:00. A change, or the end of a fixo, counts from the month

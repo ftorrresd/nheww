@@ -205,10 +205,17 @@ async def test_what_nobody_confirmed_stays_as_late_and_is_not_asked_again(casa, 
     # In the month that begins the Painel still has it, and its own month too.
     assert await expected(ana, "2027-01") == [("Aluguel", "waiting", "2026-12-05", "2.400,00"), ("Aluguel", "waiting", "2027-01-05", "2.400,00")]
     assert await expected(ana, "2026-12") == [("Aluguel", "waiting", "2026-12-05", "2.400,00")]
-    # Confirmed only now, it is of the day it was expected on, and of that month.
+    # Confirmed only now, it happened now, and it is December's that does not wait any more.
     assert (await confirm(ana, rent)).status_code == 204
-    assert (await month(ana, "2026-12"))["spending"] == "2.400,00"
-    assert (await month(ana, "2027-01"))["spending"] == "0,00"
+    entry = await casa.store.get_transaction(1)
+    now = casa.db.clock().astimezone(casa.store.tz)
+    assert (entry["date"], entry["time"]) == ("2027-01-02", f"{now:%H:%M}")
+    assert (await month(ana, "2026-12"))["spending"] == "0,00"
+    january = await month(ana, "2027-01")
+    assert (january["spending"], january["still"]["spending"]["amount"]) == ("2.400,00", "2.400,00")
+    assert await expected(ana, "2026-12") == [("Aluguel", "confirmed", "2026-12-05", "2.400,00")]
+    assert ("Aluguel", "waiting", "2027-01-05", "2.400,00") in await expected(ana, "2027-01")
+    assert [one for one in await expected(ana, "2027-01") if one[1] == "waiting" and one[2] < "2027"] == []
 
 
 async def test_nheww_that_was_off_shows_it_when_it_is_back_once(casa, ana):
@@ -663,12 +670,21 @@ async def test_another_payment_leaves_the_previsto_waiting(casa, ana):
 
 async def test_a_message_that_arrives_after_the_tap_is_not_recorded_again(casa, ana, bruno):
     rent = await make(ana)
-    await go_to(casa, "2026-12-08")
-    await confirm(bruno, rent)  # of the 5th
-    await told(casa, ana, "paguei o aluguel, 2.400", use(("record_transaction", PAID)), say("Já estava registrado, Ana."))
-    refused = casa.llm.tool_results()[-1]
-    assert refused["status"] == "possible_duplicate" and refused["candidates"][0]["date"] == "2026-12-05"
+    await go_to(casa, "2026-12-20")
+    await confirm(bruno, rent)  # that is when it happened, as far as nheww knows
+    for day in ("2026-12-20", "2026-12-16", "2026-12-05"):
+        await told(casa, ana, "paguei o aluguel, 2.400", use(("record_transaction", PAID | {"date": day})), say("Já estava registrado, Ana."))
+        refused = casa.llm.tool_results()[-1]
+        assert refused["status"] == "possible_duplicate" and refused["candidates"][0]["date"] == "2026-12-20", day
     assert len(await ledger(casa)) == 1
+
+
+async def test_told_late_with_its_day_it_is_of_that_day(casa, ana):
+    await make(ana)
+    await go_to(casa, "2026-12-10")
+    await told(casa, ana, "paguei o aluguel dia 7", use(("record_transaction", PAID | {"date": "2026-12-07"})), say("-"))
+    assert await ledger(casa) == [("Imobiliária Sol", "2400.00", "2026-12-07")]
+    assert await expected(ana, "2026-12") == [("Aluguel", "confirmed", "2026-12-05", "2.400,00")]
 
 
 async def test_the_tap_during_the_run_counts_and_the_message_does_not(casa, ana, bruno):
