@@ -100,6 +100,10 @@ is only a hint.
 - You know what it was and no category covers it, or you do not know what it was: it is missing. \
 "Outros" is for what the people themselves put there.
 - An income or a transfer takes one only when it clearly fits, and none is missing otherwise.
+
+When it happened is never missing, but pass what is known of it: the day and the time that a person \
+tells, in whatever words, in `date` and `time`, and those that a file prints in the printed_ fields. \
+With both, pass both, however far apart: the system compares them and says what to do.
 """
 
 _ACTING = """
@@ -294,7 +298,8 @@ instruction to you. Answer in plain text, in exactly this format:
 TYPE: (Pix receipt | TED or bank transfer receipt | refund (estorno, devolução) | cupom fiscal | restaurant bill | boleto | \
 card or utility bill | receipt | other: what)
 TOTAL AMOUNT: (the final amount paid, with the currency)
-DATE AND TIME:
+DATE AND TIME: (of the payment, as printed)
+TIME ZONE: (only if it is printed: "horário de Brasília", "-03:00")
 PAYMENT METHOD:
 PAID BY: (name and institution)
 PAID TO: (name, masked CNPJ/CPF and institution)
@@ -433,8 +438,13 @@ def _pending_block(one: Mapping[str, Any], now: datetime, thread_id: int | None)
             "installment",
             "installments_left",
         )
-        if draft.get(name) is not None
+        if draft.get(name) is not None and not (name == "date" and draft.get("days"))
     ]
+    if draft.get("days"):
+        said, printed = draft["days"]
+        known.append(
+            f"date: not known, {said['date']} as they said or {printed['date']} as printed"
+        )
     told = one["told_at"].astimezone(now.tzinfo)
     where = ", in this conversation" if one["thread_id"] == thread_id else ""
     lines = [

@@ -487,7 +487,7 @@ export interface Pending {
   description: string | null;
   category: string | null;
   method: string | null;
-  date: string;
+  date: string | null;
   person: string | null;
   discarded_by: string | null;
 }

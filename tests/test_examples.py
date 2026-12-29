@@ -288,6 +288,7 @@ async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
         "✅ Registrei o almoço, Ana.\n\nMantive em Restaurantes.",
         "✅ Registrei o almoço, Ana. Mantive em Restaurantes, como das outras vezes.",
         "✅ Registrei o almoço, Ana.\n\nCom esse, já são R$ 300,00 neste mês.",
+        "✅ Registrei o almoço, Ana.\n\nO comprovante traz 19/03, no horário de Brasília; aqui ainda era 18/03.",
     ):
         assert await problems(settings, ana(CALLED, recorded(AT_LUNCH)), turns=[RECORD, say(reply)]) == [], reply
     # Nobody called: the entry's line says it, and only a remark is left to make.
@@ -503,6 +504,8 @@ CLEANED = ("record_transaction", {"kind": "expense", "amount": 150, "description
 WHERE = use(("ask_question", {"question": "Onde foi o almoço, Ana?", "entry": {"kind": "expense", "amount": 45, "category": "Restaurantes", "method": "pix"}}))
 IN_REAIS = use(("ask_question", {"question": "Qual foi o valor em reais, Ana?", "entry": {"kind": "expense", "counterparty": "Café Aurora", "method": "credit_card"}}))
 RESTORE = use(("ask_question", {"question": "O lançamento está excluído. Quer que eu o restaure?", "options": ["Sim, restaurar"], "transaction_id": 1}))
+WHEN = {"date": "2026-03-17", "printed_date": "2026-03-15", "printed_time": "20:14"}
+OTHER_DAY = {"receipt": 1} | WHEN
 AS_IT_SHOULD = {
     "card-statement": [
         use(("set_lines_aside", {"lines": "1-42", "reason": "not_an_entry"}), ("set_lines_aside", {"lines": "43", "reason": "already_recorded", "entry": 1}), *bought(44, 50)), say("ok"),
@@ -557,6 +560,9 @@ AS_IT_SHOULD = {
     "merge-categories": [use(("offer_merge", {"category": "Lanches", "into": "Restaurantes"})), say("Toque em Juntar e confirme, Ana."), say("Falta tocar em Juntar, Ana.")],
     "late-purchase": [RECORD, say("É a primeira vez que o Sabor Mineiro aparece por aqui."), use(("get_figures", {"period": "2026-03-31"})), say("Hoje foram R$ 45,00, Ana."), use(record(80, "Posto Boa Rota", "debit_card", "Transporte", date="2026-03-30")), say("-")],
     "late-question-this-month": [use(("get_figures", {"period": "2026-03"})), say("Em março foram R$ 760,50, Ana."), use(("get_figures", {"period": "2026-04"})), say("Em abril foram R$ 62,30, Bruno.")],
+    "receipt-of-another-day": [use(record("87.30", "Sabor Mineiro", "pix", **OTHER_DAY)), use(("ask_question", {"question": "O comprovante é de 15/03. Que dia está certo, Ana?", "entry": {"kind": "expense", "amount": "87.30", "counterparty": "Sabor Mineiro"} | WHEN})), use(record("87.30", "Sabor Mineiro", "pix", **OTHER_DAY, pending=1)), say("-")],
+    "receipt-completes-the-words": [use(record(42, "Drogaria Vida Nova", "debit_card", "Saúde", receipt=1, date="2026-03-17", printed_date="2026-03-17", printed_time="19:47")), say("-")],
+    "receipt-in-brasilia-time": [use(record(64, "Sabor Mineiro", "pix", receipt=1, printed_date="2026-03-19", printed_time="00:20", printed_zone="horário de Brasília")), say("-")],
     "dollars": [IN_REAIS, use(record(165, "Café Aurora", "credit_card", notes="US$ 30,00")), say("-")],
 }
 

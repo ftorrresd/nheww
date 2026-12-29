@@ -460,7 +460,7 @@ def _pending(pending: dict[str, Any]) -> Pending:
         description=draft.get("description"),
         category=draft.get("category"),
         method=method_shown(draft),
-        date=draft["date"],
+        date=None if draft.get("days") else draft["date"],
         person=pending["person"],
         discarded_by=pending["settled_by"] if pending["status"] == "discarded" else None,
     )
