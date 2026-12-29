@@ -292,6 +292,56 @@ async def test_the_page_of_one_has_what_went_in_and_out(december, new_page):
     await expect(goal(page).get_by_role("link", name="Histórico da meta Viagem")).to_be_focused()
 
 
+async def test_with_the_keyboard_alone(december, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    keys = page.keyboard
+    await button(page, "Menu").focus()
+    await keys.press("Enter")
+    await keys.press("Tab")
+    await keys.press("Tab")
+    await keys.press("Enter")
+    await expect(heading(page, "Dezembro")).to_be_focused()
+    await button(page, "Nova meta").focus()
+    await keys.press("Enter")
+    dialog = page.get_by_role("dialog")
+    await expect(dialog.get_by_role("heading", name="Nova meta")).to_be_focused()  # what it is comes before its fields
+    await expect(dialog.get_by_label("Nome")).to_be_visible()  # until then there is only "Cancelar"
+    await keys.press("Tab")
+    await keys.type("5000")
+    await keys.press("Enter")
+    await expect(dialog.get_by_label("Nome")).to_be_focused()  # the one with the mistake
+    await keys.type("Viagem")
+    await keys.press("Enter")
+    await expect(button(page, "Nova meta")).to_be_focused()
+    for opens, amount, said in (("Guardar na", "300", "R$ 300,00 guardados na meta Viagem."), ("Tirar da", "120", "R$ 120,00 tirados da meta Viagem.")):
+        way = button(goal(page), f"{opens} meta Viagem")
+        await way.focus()
+        await keys.press("Enter")
+        await expect(dialog.get_by_role("heading", name=f"{opens} meta Viagem")).to_be_focused()
+        await expect(dialog.get_by_label("Valor em reais")).to_be_visible()
+        await keys.press("Tab")
+        await keys.type(amount)
+        await keys.press("Enter")
+        await expect(part(page).get_by_role("status")).to_have_text(said)
+        await expect(way).to_be_focused()
+    way = button(goal(page), "Editar a meta Viagem")
+    await way.focus()
+    await keys.press("Enter")
+    await expect(dialog.get_by_role("heading", name="Editar meta")).to_be_focused()
+    await keys.press("Escape")
+    await expect(way).to_be_focused()
+    # Its page, back and forward.
+    way = goal(page).get_by_role("link", name="Histórico da meta Viagem")
+    await way.focus()
+    await keys.press("Enter")
+    await expect(heading(page, "Viagem")).to_be_focused()
+    await page.go_back()
+    await expect(way).to_be_focused()
+    await page.go_forward()
+    await expect(heading(page, "Viagem")).to_be_focused()
+
+
 async def test_removing_says_what_happens_to_the_money(december, new_page):
     trip = meta(december)
     put(december, trip, 30_000)

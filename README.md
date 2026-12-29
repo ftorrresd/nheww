@@ -88,14 +88,14 @@ the audio itself is erased. If it cannot be transcribed, nheww tries twice more 
 then asks for another one. It lasts up to 2 minutes, and stops if you leave the app: what was recorded waits
 there for you to send it.
 
-**The Painel.** The line at the top of the conversa says what was spent this month (or how the cotas are, below), and opens the
-Painel: what came in, what went out and what is left, the spending of each month as columns, and by
+**The Painel.** The line at the top of the conversa, on a computer in the menu at the left, says what was spent this month (or how the cotas
+are, below), and opens the Painel: what came in, what went out and what is left, the spending of each month as columns, and by
 category, person and payment method. Tap a month to see it, go to the one before or after with the arrows, or choose a week, a year or two dates. Tap
 any figure to see the entries behind it, which add up to it, and tap one of those to correct or
 exclude it. Transfers, such as paying the card
 bill or saving, are neither spending nor income. An estorno, money that a shop gave back, lowers what was
 spent in its category in the month it came back, and is no income; when more came back than was spent, the
-Painel says so in words ("voltou 120,00"). "Buscar lançamentos" opens the full list: look for words of the
+Painel says so in words ("voltou 120,00"). "Lançamentos", in the menu, is the full list: look for words of the
 description, the shop or the notes ("acai" finds "Açaí"), choose a period, category, person, payment
 method or kind, or several of them, and see what it all adds up to. An entry that still
 waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone, and
@@ -106,12 +106,12 @@ free. Committed is what the fixos will ask for, the parcelas, and anything else 
 "cerca de". This month shows what happened and, apart from it, what is still expected until its end. Tap a figure
 to see what it is made of. The faturas of your cartões are never added to it, because their purchases already are.
 
-On a computer the conversa and the Painel are side by side, until you close the Painel with its × or with
-the line of the month, which opens it again; on a phone "back" returns to the conversa
-where you left it. Without internet it shows the last figures seen and when they are from.
+**The menu** has the four places of the app: Conversa, Painel, Lançamentos and Sua conta. On a computer it is always at the
+left; on a phone the button with three lines, at the top, opens it. The conversa stays where you left it. Without internet it shows the last figures seen and when they are from.
 
-**Light and dark.** nheww follows the setting of the device. The moon or the sun at the top changes it on that
-device only; "Aparência", under your name, goes back to following the device.
+**Light, dim and dark.** nheww follows the setting of the device. The sun, the half circle and the moon, at the top on a
+computer and in the menu on a phone, change it on that device only; "Aparência", in "Sua conta", goes back to following
+the device.
 
 | You do | nheww does |
 |---|---|
@@ -123,7 +123,7 @@ device only; "Aparência", under your name, goes back to following the device.
 | "geladeira 3.000 em 10x no cartão", "10x de 300", "faltam 4 de 10" | Records one lançamento a month, each in its month, and shows the purchase as one line. Months to come are outlined in the Painel: committed, not spent |
 | "a loja devolveu 200 do casaco", or an estorno on a statement | Records an estorno, in the category of the purchase when it finds it, and asks when it cannot tell. Money that somebody else pays back (a friend, your employer) is income |
 | "devolvi a geladeira que foi em 10x" | Asks what the shop did: a credit is one estorno and the parcelas go on; parcelas that were cancelled leave the purchase |
-| Tap "Adicionar lançamento" in the Painel and fill in the form | Records it, also when the model is out of reach. Its line appears in the conversa with who added it. It warns when the entry looks like one already recorded, and you decide |
+| Tap "Adicionar lançamento" (on a phone, the "+" at the top) and fill in the form | Records it, also when the model is out of reach. Its line appears in the conversa with who added it. It warns when the entry looks like one already recorded, and you decide |
 | "aluguel 2.400 todo dia 5", "o aluguel vai pra 2.600 em março", "a internet acaba em maio" | Shows a button that creates, changes or ends the fixo, for one of you to press. What is missing it asks |
 | "queremos juntar 5.000 pra viagem até julho", "guardei 300 pra viagem", "tirei 100 da meta da viagem" | Creates the meta, puts money in it or takes it out. It is not a lançamento |
 | "não teve faxina este mês" | Takes it that there is nothing to pay this month. The fixo goes on |
@@ -202,7 +202,7 @@ Painel, under "Cotas", with "Nova cota"; tap it to see its lançamentos, change 
 can be in one cota only. The bar shows how much was used, with a mark for how far the month is, and says it
 in words from 80% on. nheww never refuses a lançamento because of a cota: at 80% and at 100% it notifies you both, once
 each in a month. A change counts from this month on, and the months before keep the limit they had. Once
-there is a cota, the line at the top of the conversa shows all of them together. Ask "quanto ainda dá pra
+there is a cota, the same line shows all of them together. Ask "quanto ainda dá pra
 comer fora?" and nheww answers with the same number.
 
 **Fixos.** What you pay or receive every month (rent, electricity, a salary) is a fixo. Tell nheww, or use "Editar fixos" in
@@ -327,7 +327,7 @@ them that page, with nheww's address, their login and their password.
 
 nheww is a web page that installs like an app: its icon on the Home Screen, no browser bars, and it
 opens without internet. The app itself says how to install it, until "Agora não"; afterwards that is
-under your name, at the top of the conversa. New versions arrive by themselves, and never while you are
+in "Sua conta". New versions arrive by themselves, and never while you are
 writing.
 
 What a device keeps (the last messages, the last Painel, and what was not sent) is removed when you log out of it,
@@ -341,7 +341,7 @@ the lançamentos they record, edit, exclude or restore, and the money they put i
 yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out, and when a cota reaches 80% and 100%. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed, and of a fatura, unless it was paid. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
 morning.
 
-- **Turn them on** with "Ativar", above the conversa, or later under your name, in "Notificações". Say
+- **Turn them on** with "Ativar", above the conversa, or later in "Sua conta", under "Notificações". Say
   yes to the phone's question. "As notificações estão ativas neste aparelho." arrives at once: if it
   does not, look at the phone's own settings for nheww.
 - **On an iPhone or iPad** they need the app on the Home Screen and iOS 16.4 or later.
@@ -433,8 +433,8 @@ resets its password and logs out all of that person's devices. nheww may be runn
 name is the login, however it is capitalized; it is also how nheww and the others refer to that
 person, and two people cannot have the same one. (Dev mode makes its own two people.)
 
-Each browser or phone logs in once, and stays logged in until it goes 90 days without use. Under
-your name, at the top of the conversa, you see your devices, disconnect one you lost, and change
+Each browser or phone logs in once, and stays logged in until it goes 90 days without use. In
+"Sua conta" you see your devices, disconnect one you lost, and change
 your password.
 
 After three wrong passwords in a row each attempt takes longer, and after ten that login is

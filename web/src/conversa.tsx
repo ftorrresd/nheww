@@ -92,7 +92,10 @@ export function Conversa({ chat, panel, covered, rail, instead, onEdit, onSaving
           )}
         </div>
         <p class="hidden" role="log">
-          {chat.arrived.map((item) => announce(item, chat.day)).join("\n")}
+          {chat.arrived
+            .map((item) => announce(item, chat.day))
+            .filter(Boolean)
+            .join("\n")}
         </p>
         <div class="bottom">
           {away && (

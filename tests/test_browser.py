@@ -1134,6 +1134,24 @@ def line(page: Page, name: str) -> Locator:
     return page.locator(".entry").filter(has_text=name)
 
 
+async def test_a_lancamento_is_announced_once_also_when_nheww_was_called(casa, llm, bruno, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    log = page.get_by_role("log")
+    await log.evaluate("e => { window.spoken = []; new MutationObserver(() => window.spoken.push(e.textContent)).observe(e, { childList: true, characterData: true, subtree: true }); }")
+    lunch = ("record_transaction", {"kind": "expense", "amount": 45, "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "description": "Almoço"})
+    for n, words in enumerate(["-", "✅ Registrei o almoço, Bruno.", "✅ Registrei o almoço. Criei a categoria Lanches."], 1):
+        llm.queue(use((lunch[0], lunch[1] | {"amount": 44 + n})), say(words))
+        await casa.store.receive(Inbound(2, text=f"@nheww paguei {44 + n} no Sabor Mineiro, pix"))
+        await casa.engine.drain()
+        await expect(page.locator(".entry")).to_have_count(n)
+    # What nheww wrote is on the screen; only what the line does not say is heard with it.
+    await expect(page.get_by_text("✅ Registrei o lançamento.")).to_be_visible()
+    spoken = "\n".join(await page.evaluate("window.spoken"))
+    assert spoken.count("Lançamento registrado: Sabor Mineiro") == 3
+    assert re.findall(r"nheww: .*", spoken) == ["nheww: ✅ Registrei o almoço. Criei a categoria Lanches."]
+
+
 async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
     page = await new_page(**PHONE)
     await enter(page)

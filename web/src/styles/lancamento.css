@@ -76,6 +76,7 @@
 .line .what {
   flex: 1 1 min-content;
   min-width: 0;
+  max-width: calc(100% - 26px); /* a word longer than the row breaks beside its shape, not under it */
   line-height: 1.35;
   overflow-wrap: break-word;
 }
@@ -92,7 +93,8 @@
   font-weight: 600;
   color: var(--ink);
 }
-@media (min-width: 700px) {
+/* Not with letters so large that two columns would cut the words */
+@media (min-width: 700px) and (min-width: 44em) {
   .line .what:not(:has(b:only-child)) {
     display: grid;
     grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
@@ -102,10 +104,11 @@
 }
 .line .amount {
   margin-left: auto;
-  font-size: 1.0625rem;
+  flex: none; /* before its words go to two lines, all of it goes under the name */
+  max-width: 100%;
+  font-size: min(1.0625rem, 9.4vw);
   font-weight: 700;
   text-align: right;
-  white-space: nowrap;
 }
 :is(.pending, .expects, .ahead) .amount {
   font-weight: 500;
