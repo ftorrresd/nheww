@@ -242,7 +242,7 @@ async def test_a_file_with_millions_of_things_in_it_costs_nheww_nothing(casa, an
     assert (await send(ana, written.encode(), text="@nheww", name="a.xml")).status_code == 201
     await casa.engine.idle()
     said = await told(casa)
-    assert "em diante: leio até 1500 linhas ou 150 mil letras por arquivo" in said and "Não consegui abrir" not in said
+    assert "leio até 1500 linhas ou 150 mil letras por arquivo" in said and "Não consegui abrir" not in said
 
 
 async def test_names_and_values_cannot_pass_for_something_of_nhewws(casa, ana):

@@ -13,9 +13,10 @@ import io
 import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import count
 from typing import Any
 
-from .formats import NO_RESULT, blanked
+from .formats import NO_RESULT, one_line
 
 Row = tuple[dict[str, Any], Sequence[str]]  # its place, as Place.kept() gives it, and its cells
 
@@ -24,7 +25,8 @@ Row = tuple[dict[str, Any], Sequence[str]]  # its place, as Place.kept() gives i
 class Table:
     rows: Iterable[Row]  # the empty ones too: what comes after one may have a heading of its own
     heading: Sequence[str] = ()  # when the format knows it. Otherwise it is looked for in the rows
-    separator: str = " | "  # of a row with more cells than its heading: it is given as written
+    # Between the cells of a row with more or fewer of them than its heading: it is given as written.
+    separator: str = " | "
     # What the columns are called, when the format knows more of it than the row that is their heading says.
     heading_from: Callable[[dict[str, Any], Sequence[str]], Sequence[str]] | None = None
 
@@ -41,7 +43,8 @@ _DAY = re.compile(rf"{_DATE}(?:(?:T| +(?:às )?|, )({_HOUR}) ?{_ZONE})?", re.IGN
 _NUMBER = re.compile(
     r"[(+−-]? ?(?:R\$|US\$|BRL|€|£)? ?[+−-]? ?\d[\d.,]*(?: ?[+−-]| ?[CD]|\)|%)?", re.IGNORECASE
 )
-_NO_HOUR = re.compile(r"(?:00|12):00(?::00(?:[.,]0+)?)?")
+_MIDNIGHT = re.compile(r"00:00(?::00(?:[.,]0+)?)?")
+_NOON = re.compile(r"12:00(?::00(?:[.,]0+)?)?")
 
 
 def _is_day(cell: str) -> bool:
@@ -65,7 +68,7 @@ SHOWN_HEADING = 40
 
 def rendered(table: Table, most: int) -> Iterator[tuple[dict[str, Any], str]]:
     """Each row with something in it, as (its place, its line). At most `most` of them are looked at."""
-    rows: list[tuple[dict[str, Any], list[str], bool]] = []
+    rows: list[tuple[dict[str, Any], list[str], int, bool]] = []
     after_break = True
     for place, written in table.rows:
         cells = _clean(written)
@@ -74,24 +77,43 @@ def rendered(table: Table, most: int) -> Iterator[tuple[dict[str, Any], str]]:
         if not cells:
             after_break = True
             continue
-        rows.append((place, cells, after_break))
+        rows.append((place, cells, len(written), after_break))
         after_break = _filled(cells) == 1  # the title of what follows
         if len(rows) == most:
             break
-    _without_empty_hours([cells for _, cells, _ in rows])
-    heading = list(table.heading)
-    for number, (place, cells, apart) in enumerate(rows):
-        after = [cells for _, cells, _ in rows[number + 1 : number + 1 + AHEAD]]
-        wider = _filled(cells) > _filled(heading)
-        if not table.heading and (apart or wider) and _is_heading(cells, after):
+    _without_empty_hours([cells for _, cells, _, _ in rows])
+    heading, across = list(table.heading), len(table.heading)
+    for number, (place, cells, width, apart) in enumerate(rows):
+        after = [cells for _, cells, _, _ in rows[number + 1 : number + 1 + AHEAD]]
+        begins = apart or _filled(cells) > _filled(heading) or _repeats(cells, heading)
+        if not table.heading and begins and _is_heading(cells, after):
             heading = list(table.heading_from(place, cells) if table.heading_from else cells)
+            across = width
             yield place, " | ".join(filter(None, cells))
+        elif heading and width != across and (_filled(cells) > 1 or not cells[0]):
+            # Nobody knows which cell is under which name: the row of an amount that a comma broke in two.
+            yield place, _as_written(cells, width, table.separator)
         else:
-            yield place, _line(cells, heading, table.separator)
+            yield place, _line(cells, heading)
 
 
 def _clean(cells: Sequence[str]) -> list[str]:
-    return [" ".join(blanked(cell).split()) for cell in cells]
+    return [one_line(cell) for cell in cells]
+
+
+def _repeats(cells: Sequence[str], heading: Sequence[str]) -> bool:
+    """Does it say again what the columns are called? One name in its own column is enough. In another column
+    it takes two: "Crédito" can also be what a cell says."""
+    names, known = [cell.casefold() for cell in cells], [name.casefold() for name in heading]
+    return any(name and name == other for name, other in zip(names, known, strict=False)) or (
+        sum(bool(name) and name in known for name in names) > 1
+    )
+
+
+def _as_written(cells: Sequence[str], width: int, separator: str) -> str:
+    """With the empty ones, so that each can be counted."""
+    every = [*cells, *[""] * (width - len(cells))]
+    return separator.join(f'"{cell}"' if separator in cell else cell for cell in every)
 
 
 def _is_heading(cells: Sequence[str], after: Sequence[Sequence[str]]) -> bool:
@@ -107,13 +129,11 @@ def _is_heading(cells: Sequence[str], after: Sequence[Sequence[str]]) -> bool:
     )
 
 
-def _line(cells: Sequence[str], heading: Sequence[str], separator: str) -> str:
+def _line(cells: Sequence[str], heading: Sequence[str]) -> str:
     if _filled(cells) == 1 and cells[0]:
         return cells[0]  # a title, or a remark
     if not heading:
         return " | ".join(filter(None, cells))
-    if len(cells) > len(heading):
-        return separator.join(cells)  # nobody knows which cell is under which heading
     return "; ".join(
         f"{name[:SHOWN_HEADING]}: {cell}" if name else cell
         for name, cell in zip(heading, cells, strict=False)
@@ -122,17 +142,19 @@ def _line(cells: Sequence[str], heading: Sequence[str], separator: str) -> str:
 
 
 def _without_empty_hours(rows: Sequence[list[str]]) -> None:
-    """Take out the hours that say nothing: midnight and noon, with which programs fill in one they do not know,
-    and one that is the same in a whole column."""
+    """Take out the hours that say nothing: midnight, with which programs fill in one they do not know, noon when every
+    day of its column has it, and any other that is the same in a whole column."""
     for column in range(max(map(len, rows), default=0)):
-        found = {
+        days = {
             number: day
             for number, cells in enumerate(rows)
-            if column < len(cells) and (day := _DAY.fullmatch(cells[column])) and day[1]
+            if column < len(cells) and (day := _DAY.fullmatch(cells[column]))
         }
+        found = {number: day for number, day in days.items() if day[1]}
         same = len(found) > 2 and len({day[1] for day in found.values()}) == 1
+        noon = all(day[1] and _NOON.fullmatch(day[1]) for day in days.values())
         for number, day in found.items():
-            if same or _NO_HOUR.fullmatch(day[1]):
+            if same or noon or _MIDNIGHT.fullmatch(day[1]):
                 rows[number][column] = re.match(_DATE, day[0])[0]  # type: ignore[index]
 
 
@@ -145,7 +167,7 @@ _SAMPLE = 100_000  # letters at the start of a text, enough to know what it is
 def csv_separator(text: str) -> str | None:
     """What separates the cells of a text that is a table. None: it is none."""
     text = text[: len(text) - len(text.lstrip()) + _SAMPLE]
-    if text.lstrip()[:1] in tuple("<{["):  # XML and the like
+    if text.lstrip()[:1] == "<":  # XML and the like
         return None
     if told := _told_separator(text):
         return told
@@ -192,16 +214,23 @@ def csv_table(text: str, separator: str) -> Table:
 def _records(text: str, separator: str) -> Iterator[tuple[int, list[str]]]:
     """The rows with their numbers, as a spreadsheet program counts them: a line break inside quotes begins none.
 
-    A quote that is never closed would swallow the rows after it, so when the quotes of a file are not right
-    they are taken as letters like the others."""
-    reader = csv.reader(io.StringIO(text, newline=None), delimiter=separator, strict=True)
-    try:
-        for _ in reader:
-            pass
-    except csv.Error:
-        for row, line in enumerate(io.StringIO(text, newline=None), start=1):
-            yield row, [cell.strip().strip('"') for cell in line.rstrip("\n").split(separator)]
-        return
-    yield from enumerate(
-        csv.reader(io.StringIO(text, newline=None), delimiter=separator, strict=True), start=1
-    )
+    In a row whose quotes are not right they are taken as letters like the others, and in no other row. One that is
+    never closed would swallow the rows after it: that row ends with its line too."""
+    source = io.StringIO(text, newline=None)
+
+    def reader() -> Iterator[list[str]]:
+        return csv.reader(iter(source.readline, ""), delimiter=separator, strict=True)
+
+    rows = reader()
+    for row in count(1):
+        begins = source.tell()
+        try:
+            cells = next(rows, None)
+        except csv.Error:
+            source.seek(begins)
+            line = source.readline().rstrip("\n")
+            cells = [cell.strip().strip('"') for cell in line.split(separator)]
+            rows = reader()
+        if cells is None:
+            return
+        yield row, cells

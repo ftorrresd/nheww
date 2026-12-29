@@ -17,7 +17,7 @@ from tests.office import formula, ods, old_office, shown_as, xlsx
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.test_deletion import delete
 from tests.test_files import casa, on_disk, send, upload  # noqa: F401 - the casa is a fixture
-from tests.test_statements import Reader, given, ledger, month, told
+from tests.test_statements import Quick, Reader, given, ledger, month, told
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -205,11 +205,6 @@ async def test_what_was_not_recorded_or_read_is_named_with_its_sheet_and_row(cas
     assert "Não consegui entender 1 linha da planilha. Confira, por favor:\n• aba Dez &amp; &lt;b&gt;, linha 5: Data: 05/11/2026; Histórico: FEIRA; Valor: 9" in said
 
 
-class Quick(Reader):
-    def handled(self, row):
-        return "set_lines_aside", {"lines": row.partition("|")[0], "reason": "not_an_entry"}
-
-
 @pytest.mark.parametrize("ending", ["xlsx", "ods"])
 async def test_past_the_limit_the_reply_says_from_which_sheet_and_row_on(casa, ana, ending):
     if ending == "xlsx":
@@ -222,6 +217,28 @@ async def test_past_the_limit_the_reply_says_from_which_sheet_and_row_on(casa, a
     assert f"⚠️ Não li a planilha da {where}, em diante: leio até 1500 linhas ou 150 mil letras por arquivo." in await told(casa)
     [document] = await casa.store.documents(message_id=1)
     assert len(document.lines) == 1500 and document.lines[-1].place.row == last
+
+
+@pytest.mark.parametrize("ending", ["xlsx", "ods"])
+async def test_the_spaces_with_which_a_program_fills_its_cells_are_not_what_ends_the_reading(casa, ana, ending):
+    if ending == "xlsx":
+        data = xlsx({"Um": [HEADING, *([f"LOJA {n}".ljust(255), "PIX".ljust(255), n] for n in range(1, 1201))]})
+    else:
+        spaces = '<text:s text:c="100"/>' * 5
+        row = "<table:table-row><table:table-cell><text:p>LOJA {}" + spaces + "</text:p></table:table-cell></table:table-row>"
+        data = ods("".join(row.format(n) for n in range(1, 1201)))
+    reader = await given(casa, ana, data, Quick())
+    assert len(reader.rows) == 1200 + (ending == "xlsx") and "LOJA 1200" in reader.rows[-1]
+
+
+async def test_rows_with_nothing_that_can_be_shown_do_not_end_the_reading(casa, ana):
+    reader = await given(casa, ana, xlsx({"Um": [["_x0001_"]] * 1600 + [["Quem", "Valor"], ["Ana", 8]]}))
+    assert reader.rows == ["Quem | Valor", "Quem: Ana; Valor: 8"]
+
+
+async def test_half_a_letter_is_replaced_and_two_halves_are_one(casa, ana):
+    reader = await given(casa, ana, xlsx({"Um": [["CAFE _xD83D_ AURORA", "FEIRA _xD83D__xDE00_"], ['<c t="str"><v>A_xDE00_</v></c>', 1]]}))
+    assert reader.rows == ["CAFE ? AURORA | FEIRA 😀", "CAFE ? AURORA: A?; FEIRA 😀: 1"]
 
 
 async def test_several_hidden_sheets_are_named(casa, ana):

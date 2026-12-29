@@ -17,7 +17,7 @@ import json
 import logging
 import math
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -25,8 +25,8 @@ from typing import Any
 from . import unfold, word
 from .confine import confine
 from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES
-from .formats import FORMATS, blanked, decoded, identify
-from .ofx import ofx_table
+from .formats import FORMATS, HALVES, blanked, decoded, identify
+from .ofx import is_cut, ofx_table
 from .places import shortened
 from .sheets import Book, Locked, ods_book, tables, xls_book, xlsx_book
 from .tables import Table, csv_separator, csv_table, rendered
@@ -266,7 +266,7 @@ def pdf_pages(data: bytes) -> dict[str, Any]:
             text = reader.pages[number - 1].extract_text() or ""
         except Exception:  # one page that cannot be read is told as one without text
             text = ""
-        kept = [line.rstrip() for line in text.splitlines()]
+        kept = [line.rstrip() for line in text.translate(HALVES).splitlines()]
         filled = [line for line in kept if line]
         if not filled:
             scanned.append(number)
@@ -373,7 +373,8 @@ def text_lines(data: bytes) -> dict[str, Any]:
 
     -> what every format but the PDF gives (perception.py): the `text`, for a document that fits one run; its
     `lines` that have something in them, each with its place (places.py); and the place where the
-    reading `stopped`, or None. One that may have pictures in it says how many (`pictures`)."""
+    reading `stopped`, or None, which quotes the words there when a part of that line was read. One that may have
+    pictures in it says how many (`pictures`)."""
     lines: list[tuple[dict[str, int], str]] = []
     whole: list[str] = []
     chars = 0
@@ -383,26 +384,28 @@ def text_lines(data: bytes) -> dict[str, Any]:
             if whole[-2:] != ["", ""]:  # two empty lines say as much as a million
                 whole.append("")
             continue
-        whole.append(line)
-        for piece in _divided(line):
+        whole.append("")
+        for number, piece in enumerate(_divided(line)):
             chars += len(piece)
             if len(lines) == MAX_LINES or chars > MAX_CHARS:
-                return {"text": "\n".join(whole[:-1]), "lines": lines, "stopped": {"row": row}}
+                stopped = {"row": row} | ({"words": shortened(piece)} if number else {})
+                return {"text": "\n".join(whole[:-1]), "lines": lines, "stopped": stopped}
             lines.append(({"row": row}, piece))
+            whole[-1] += piece
     return {"text": "\n".join(whole), "lines": lines, "stopped": None}
 
 
-def _divided(line: str) -> list[str]:
-    """In pieces of at most LONGEST_LINE, between two tags or two words if there are any. Of a line
-    that passes the limits by itself only the beginning is, which passes them too."""
-    pieces = []
-    line = line[: MAX_CHARS + LONGEST_LINE]
-    while len(line) > LONGEST_LINE:
-        start = line[:LONGEST_LINE]
-        end = start.rfind("><") + 1 or start.rfind(" ") + 1 or LONGEST_LINE
-        pieces.append(line[:end])
-        line = line[end:]
-    return [piece for piece in (*pieces, line) if piece.strip()]
+def _divided(line: str) -> Iterator[str]:
+    """In pieces of at most LONGEST_LINE, between two tags or two words if there are any, without those that are
+    only spaces. One after the other: a line may be as long as the file."""
+    at = 0
+    while at < len(line):
+        piece = line[at : at + LONGEST_LINE]
+        if at + LONGEST_LINE < len(line):
+            piece = piece[: piece.rfind("><") + 1 or piece.rfind(" ") + 1 or LONGEST_LINE]
+        at += len(piece)
+        if piece.strip():
+            yield piece
 
 
 def table_lines(tables: Iterable[Table]) -> dict[str, Any]:
@@ -413,7 +416,7 @@ def table_lines(tables: Iterable[Table]) -> dict[str, Any]:
     sheet = None
     for table in tables:
         for place, line in rendered(table, MAX_LINES + 1):
-            pieces = _divided(line)
+            pieces = list(_divided(line))
             chars += sum(map(len, pieces))
             if len(lines) + len(pieces) > MAX_LINES or chars > MAX_CHARS:
                 return {"text": "\n".join(whole), "lines": lines, "stopped": place}
@@ -430,7 +433,12 @@ def csv_lines(data: bytes) -> dict[str, Any]:
 
 
 def ofx_lines(data: bytes) -> dict[str, Any]:
-    return table_lines([ofx_table(decoded(data) or "")])
+    """-> also whether the file is `cut`: what comes after the last of the lines never arrived."""
+    written = decoded(data) or ""
+    found = table_lines([ofx_table(written)])
+    if not found["lines"]:
+        raise NotOpened("broken")
+    return found | {"cut": is_cut(written)}
 
 
 def unfolded_lines(data: bytes) -> dict[str, Any]:
@@ -502,19 +510,21 @@ def word_lines(format: str, data: bytes) -> dict[str, Any]:
     by the words there, unless it is in a table."""
     found, pictures = _word(format, data)
     lines: list[tuple[dict[str, int], str]] = []
+    whole: list[str] = []
     chars = 0
     stopped: dict[str, Any] | None = None
     for place, line in found:
-        for piece in _divided(line):
+        whole.append("")
+        for number, piece in enumerate(_divided(line)):
             chars += len(piece)
             if len(lines) == MAX_LINES or chars > MAX_CHARS:
-                stopped = place or {"words": shortened(line)}
+                stopped = place | ({"words": shortened(piece)} if number or not place else {})
                 break
             lines.append((place, piece))
+            whole[-1] += piece
         if stopped:
             break
-    whole = "\n".join(line for _, line in found)
-    return {"text": whole, "lines": lines, "stopped": stopped, "pictures": pictures}
+    return {"text": "\n".join(whole), "lines": lines, "stopped": stopped, "pictures": pictures}
 
 
 # Of each format, whether it can be opened at all, asked when it arrives, before anyone waits for it to be
@@ -527,8 +537,9 @@ READERS: dict[str, tuple[Callable[[bytes], Any], Callable[[bytes], dict[str, Any
     "docx": (partial(word_opens, "docx"), partial(word_lines, "docx")),
     "odt": (partial(word_opens, "odt"), partial(word_lines, "odt")),
     "csv": (text, csv_lines),
-    "ofx": (text, ofx_lines),
-    # Opened as they are read: one that is too much is refused at once, and not after it was accepted.
+    # Opened as they are read: one that is too much, or has nothing whole in it, is refused at once, and not after
+    # it was accepted.
+    "ofx": (ofx_lines, ofx_lines),
     "xlsx": (xlsx_lines, xlsx_lines),
     "xls": (xls_lines, xls_lines),
     "ods": (ods_lines, ods_lines),

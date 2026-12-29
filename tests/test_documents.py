@@ -7,9 +7,13 @@ would: it records the purchases, sets the rest aside, and answers when it is ask
 from __future__ import annotations
 
 import asyncio
+import io
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+from pypdf import PdfWriter
+from pypdf.generic import NameObject, StreamObject
 
 from nheww.engine import MSG_CREDITS_BACK, MSG_ERROR, MSG_NO_CREDITS, Engine
 from nheww.llm import OutOfCredits
@@ -352,6 +356,19 @@ async def test_what_was_written_with_the_document_reaches_every_part_and_the_rep
     assert len(first_of_runs) == 4 and all("Quanto deu?" in context for context in first_of_runs)
     # The reply is written with what the document came to, not with its text over again.
     assert "New entries, recorded from it just now: 120, from #1 to #120." in first_of_runs[-1] and purchase(5) not in first_of_runs[-1]
+
+
+async def test_half_a_letter_in_a_pdf_does_not_keep_it_from_being_read(engine, llm, files, db, ana):
+    """Its font says what each sign means, and can say half a letter."""
+    made = PdfWriter(clone_from=io.BytesIO(pdf([["Cafe 8,00"]])))
+    means = StreamObject()
+    means.set_data(b"/CIDInit /ProcSet findresource begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <43> <D83D> endbfchar endcmap end")
+    made.pages[0]["/Resources"]["/Font"]["/F1"][NameObject("/ToUnicode")] = made._add_object(means)
+    out = io.BytesIO()
+    made.write(out)
+    llm.queue(say("Li."))
+    await engine.handle(sent(out.getvalue(), files))
+    assert await db.fetchval("SELECT extracted FROM attachments") == "?afe 8,00"
 
 
 async def test_the_daily_limit_does_not_stop_a_document_halfway(engine, llm, conversa, files, settings, db, ana):

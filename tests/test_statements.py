@@ -13,7 +13,7 @@ import pytest
 
 from tests.helpers import say, use
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
-from tests.test_files import casa, entry, recorded, send  # noqa: F401 - the casa is a fixture
+from tests.test_files import casa, entry, recorded, send, upload  # noqa: F401 - the casa is a fixture
 from tests.test_keeping import go_to
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
@@ -89,6 +89,15 @@ class Reader:
             elif "a purchase of its own" in message["content"]:
                 calls.append(self.handled(rows[number]))
         return use(*calls) if calls else say("ok")
+
+
+class Quick(Reader):
+    """Finds nothing to record in any row."""
+
+    def handled(self, row: str) -> tuple[str, dict]:
+        number, _, text = row.partition("| ")
+        self.rows.append(text)
+        return "set_lines_aside", {"lines": number, "reason": "not_an_entry"}
 
 
 async def told(casa) -> str:
@@ -171,6 +180,32 @@ async def test_a_quote_that_is_never_closed_swallows_no_row(casa, ana):
     assert await ledger(casa) == [(f"LOJA {n}", float(n), f"2026-11-{n:02}") for n in range(1, 10)]
 
 
+def credits(*rows: str) -> str:
+    """A statement with an empty last column, and 30 rows that are right before these."""
+    good = "".join(f"{n:02}/11/2026,LOJA {n},,{n}.50,\n" for n in range(1, 31))
+    return "Data,Historico,Credito,Debito,Obs\n" + good + "\n".join(rows)
+
+
+async def test_a_wrong_quote_changes_no_other_row(casa, ana):
+    reader = await given(casa, ana, credits(
+        '02/12/2026,"BAR "X" LTDA",,12.00,', '03/12/2026,"PIX\nRECEBIDO",10.00,,', '04/12/2026,"SILVA, ANA",1234.56,,', '05/12/2026,"SILVA, "X" ANA",99.00,,', "06/12/2026,CAFE,8.00,,",
+    ), Quick())  # fmt: skip
+    assert reader.rows[31:] == [
+        'Data: 02/12/2026; Historico: BAR "X" LTDA; Debito: 12.00',
+        "Data: 03/12/2026; Historico: PIX RECEBIDO; Credito: 10.00",
+        "Data: 04/12/2026; Historico: SILVA, ANA; Credito: 1234.56",
+        '05/12/2026,SILVA,X" ANA,99.00,,',  # nobody knows where its cells begin
+        "Data: 06/12/2026; Historico: CAFE; Credito: 8.00",
+    ]
+    [document] = await casa.store.documents(message_id=1)
+    assert [line.place.row for line in document.lines][31:] == [32, 33, 34, 35, 36]
+
+
+async def test_a_row_with_another_number_of_cells_is_given_as_it_is_written(casa, ana):
+    reader = await given(casa, ana, credits("02/12/2026,CAFE,45,90,,", "03/12/2026 SILVA,45.90,,", '04/12/2026,"SILVA, ANA",45,90,,', "05/12/2026,CAFE,8.00,,"), Quick())
+    assert reader.rows[31:] == ["02/12/2026,CAFE,45,90,,", "03/12/2026 SILVA,45.90,,", '04/12/2026,"SILVA, ANA",45,90,,', "Data: 05/12/2026; Historico: CAFE; Credito: 8.00"]
+
+
 CARD = "date,title,amount\n2026-11-05,Mercado Bom Cesto,1234.56\n2026-11-06,Café Aurora,8\n2026-11-07,Pagamento recebido,-900.5\n"
 
 
@@ -213,10 +248,16 @@ async def test_the_hour_of_a_row_is_kept_and_one_that_says_nothing_is_not(casa, 
     rows = [["Data", "Histórico", "Valor"], ["05/11/2026 14:33:10", "CAFE", "-8,00"], ["06/11/2026 00:00:00", "FEIRA", "-9,00"], ["07/11/2026 12:00", "POSTO", "-7,00"]]
     reader = await given(casa, ana, written(";", rows))
     assert reader.rows[1:] == [
-        "Data: 05/11/2026 14:33:10; Histórico: CAFE; Valor: -8,00", "Data: 06/11/2026; Histórico: FEIRA; Valor: -9,00", "Data: 07/11/2026; Histórico: POSTO; Valor: -7,00",
+        "Data: 05/11/2026 14:33:10; Histórico: CAFE; Valor: -8,00", "Data: 06/11/2026; Histórico: FEIRA; Valor: -9,00", "Data: 07/11/2026 12:00; Histórico: POSTO; Valor: -7,00",
     ]
     got = await casa.store.db.fetch("SELECT time FROM ledger ORDER BY id")
-    assert [row["time"] for row in got] == ["14:33", None, None]
+    assert [row["time"] for row in got] == ["14:33", None, "12:00"]
+    # Noon in all of them is what a program writes when it does not know it, also in two.
+    noon = [["Data", "Valor"], ["05/11/2026 12:00", "1,10"], ["06/11/2026 12:00:00", "2,10"]]
+    assert (await given(casa, ana, written(";", noon), key="3")).rows[1:] == ["Data: 05/11/2026; Valor: 1,10", "Data: 06/11/2026; Valor: 2,10"]
+    # A day without one beside it: this program leaves out what it does not know.
+    some = [["Data", "Valor"], ["05/11/2026 12:00", "1,20"], ["06/11/2026", "2,20"]]
+    assert (await given(casa, ana, written(";", some), key="4")).rows[1:] == ["Data: 05/11/2026 12:00; Valor: 1,20", "Data: 06/11/2026; Valor: 2,20"]
     # What a program writes in every row, whatever it is, is not an hour either.
     same = [["Data", "Valor"], *([f"{n:02}/11/2026T03:00:00Z", f"{n},10"] for n in range(1, 5))]
     assert (await given(casa, ana, written(",", same), key="2")).rows[1] == "Data: 01/11/2026; Valor: 1,10"
@@ -229,6 +270,21 @@ async def test_a_second_table_in_the_file_has_its_own_heading(casa, ana):
         "Agência | Conta", "Agência: 0001; Conta: 12345-6", "Data | Histórico | Valor", "Data: 01/11/2026; Histórico: CAFE; Valor: -8,00",
         "Histórico: SALDO DO DIA; Valor: 90,00", "Investimentos", "Fundo | Rendimento", "Fundo: LUA AZUL; Rendimento: 1,20",
     ]
+
+
+async def test_a_second_heading_with_fewer_names_begins_a_table_too(casa, ana):
+    text = "Data;Histórico;Docto;Crédito;Débito\n01/11/2026;CAFE;123;;8,00\nData;Histórico;Valor;;\n02/11/2026;FEIRA;45,00;;\nPix;Crédito;;;\n03/11/2026;POSTO;9,00;;\n"
+    reader = await given(casa, ana, text, Quick())
+    assert reader.rows == [
+        "Data | Histórico | Docto | Crédito | Débito", "Data: 01/11/2026; Histórico: CAFE; Docto: 123; Débito: 8,00",
+        "Data | Histórico | Valor", "Data: 02/11/2026; Histórico: FEIRA; Valor: 45,00",
+        "Data: Pix; Histórico: Crédito", "Data: 03/11/2026; Histórico: POSTO; Valor: 9,00",  # one word of a heading makes none
+    ]
+
+
+async def test_a_table_under_a_title_in_brackets_is_a_table(casa, ana):
+    reader = await given(casa, ana, "[Extrato];;\n" + written(";"))
+    assert reader.rows[:3] == ["[Extrato]", "Data | Histórico | Valor", "Data: 01/11/2026; Histórico: MERCADO BOM CESTO; LOJA 2; Valor: -1.234,56"]
 
 
 async def test_what_stands_above_the_heading_is_not_taken_for_it(casa, ana):
@@ -252,6 +308,7 @@ async def test_a_table_without_a_heading_and_a_row_longer_than_it_are_read_as_th
         "01/11 LOJA 1 1,01\n02/11 LOJA 2 2,02\n03/11 LOJA 3 3,03",
         '{"data": "02/11/2026", "valor": 45,\n"x": 2,\n"y": 3',
         "<nota>\n<a>1</a>;<b>2</b>\n",
+        '[{"data": "02/11/2026", "valor": 45},\n{"data": "03/11/2026", "valor": 8},\n{"data',
     ],
 )
 async def test_what_only_has_commas_in_it_is_a_text(casa, ana, text):
@@ -307,7 +364,7 @@ def as_xml(old: str) -> str:
 async def test_an_ofx_has_one_row_for_each_of_its_transactions(casa, ana, data):
     reader = await given(casa, ana, data, name="extrato.ofx")
     assert reader.rows == [
-        "Data: 05/11/2026; Valor: 5.200,00; Tipo: CREDIT; Descrição: SALÁRIO HORIZONTE AZUL; Conta: corrente, Banco Lua Azul",
+        "Data: 05/11/2026 12:00 -03:00; Valor: 5.200,00; Tipo: CREDIT; Descrição: SALÁRIO HORIZONTE AZUL; Conta: corrente, Banco Lua Azul",
         "Data: 06/11/2026 14:33 -03:00; Valor: -1.234,56; Tipo: DEBIT; Descrição: Ronalda & Filhos, PIX ENVIADO; Conta: corrente, Banco Lua Azul",
         "Data: 07/11/2026; Valor: -8,00; Tipo: DEBIT; Descrição: CAFE AURORA; Conta: corrente, Banco Lua Azul",
     ]
@@ -330,10 +387,44 @@ async def test_a_day_that_a_bank_gives_in_greenwich_time_is_the_day_in_the_file(
     assert [row[:16] for row in reader.rows] == ["Data: 05/11/2026", "Data: 06/11/2026", "Data: 07/11/2026"]
 
 
-@pytest.mark.parametrize("cut", ["<NAME>CAFE AURORA<MEMO>", "<FITID>N10003"])
-async def test_an_ofx_that_ends_in_the_middle_is_read_as_far_as_it_goes(casa, ana, cut):
-    reader = await given(casa, ana, OLD[: OLD.index(cut)], name="extrato.ofx")
-    assert len(reader.rows) == 3 and reader.rows[2].startswith("Data: 07/11/2026; Valor: -8,00; Tipo: DEBIT")
+LAST = "“Data: 06/11/2026 14:33 -03:00; Valor: -1.234,56; Tipo: DEBIT; Descrição: Ronalda &amp; Filhos, PIX ENVIADO; Conta: corrente, Banco Lua Azul”"
+OPEN = OLD.replace("</STMTTRN>\n", "").replace("</STMTTRN>", "")  # as some banks write it
+
+
+@pytest.mark.parametrize("whole", [OLD, as_xml(OLD), OPEN], ids=["old", "xml", "never closed"])
+@pytest.mark.parametrize("cut", ["34.56", "8,00", "8.00", "<MEMO>CAFE AURORA", "<TRNTYPE>DEBIT<DTPOSTED>20261107", "<TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20261107", "<LEDGERBAL>"])
+async def test_an_ofx_that_was_cut_gives_only_whole_transactions_and_says_so(casa, ana, whole, cut):
+    if cut not in whole:
+        return
+    data = whole[: whole.index(cut)]
+    reader = await given(casa, ana, data, name="extrato.ofx")
+    complete = {"34.56": 1, "<LEDGERBAL>": 3}.get(cut, 2)
+    assert [re.search("Valor: ([^;]*)", row)[1] for row in reader.rows] == ["5.200,00", "-1.234,56", "-8,00"][:complete]
+    said = await told(casa)
+    assert "⚠️ O arquivo OFX está cortado. O último lançamento inteiro nele é “" in said
+    assert "”, e o que vinha depois não chegou. Baixe o extrato de novo e envie outra vez, por favor." in said
+    if complete == 2:
+        assert LAST in said
+    assert "The file is cut" in casa.llm.last_context
+
+
+@pytest.mark.parametrize("data", [OLD, as_xml(OLD), OPEN], ids=["old", "xml", "never closed"])
+async def test_an_ofx_that_is_whole_is_not_called_cut(casa, ana, data):
+    assert len((await given(casa, ana, data, name="extrato.ofx")).rows) == 3
+    assert "cortado" not in await told(casa)
+
+
+async def test_an_ofx_cut_in_its_first_transaction_is_refused(casa, ana):
+    answer = await upload(ana, OLD[: OLD.index("00.00\n<FITID>N10001")].encode())
+    assert answer.status_code == 422
+    assert answer.json() == {"error": "Este arquivo OFX está cortado e não tem nenhum lançamento inteiro. Baixe o extrato de novo e envie outra vez."}
+
+
+async def test_only_what_was_not_exchanged_yet_has_another_currency(casa, ana):
+    abroad = "<{0}><CURRATE>5.10<CURSYM>USD</{0}>".format
+    text = OLD.replace("<MEMO>PIX ENVIADO\n", "<MEMO>PIX ENVIADO\n" + abroad("ORIGCURRENCY")).replace("<MEMO>CAFE AURORA", "<MEMO>CAFE AURORA" + abroad("CURRENCY"))
+    reader = await given(casa, ana, text, name="extrato.ofx")
+    assert [re.search("Valor: ([^;]*)", row)[1] for row in reader.rows] == ["5.200,00", "-1.234,56", "-8,00 USD"]
 
 
 @pytest.mark.parametrize("damaged", [OLD[: OLD.index("<STMTTRN>")], OLD.replace("STMTTRN>", "XXX>"), "OFXHEADER:100\n<OFX>"])
@@ -423,10 +514,6 @@ async def test_a_row_that_was_not_recorded_is_named_as_a_spreadsheet_counts_it(c
 
 
 async def test_past_the_limit_of_lines_the_reply_says_from_which_row_on(casa, ana):
-    class Quick(Reader):
-        def handled(self, row):
-            return "set_lines_aside", {"lines": row.partition("|")[0], "reason": "not_an_entry"}
-
     await given(casa, ana, "\n\n" + "Data;Valor\n" + "01/11/2026;1,00\n\n" * 1600, Quick())
     # Two empty rows, the heading, and 1,499 rows with an empty one after each.
     assert "⚠️ Não li o arquivo CSV da linha 3002 em diante: leio até 1500 linhas ou 150 mil letras por arquivo." in await told(casa)

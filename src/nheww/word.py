@@ -511,7 +511,7 @@ def read(
         # What comes later is still gone through: the headers and the pictures are known at its end.
         if line and not enough(len(body), chars):
             body.append((spot, line))
-            chars += len(line)
+            chars += len(" ".join(line.split()))  # a row of spaces may be left out of what is read
     headers, footers = document.around()
     before, after = (
         # Those of the first page or of another section often say the same.

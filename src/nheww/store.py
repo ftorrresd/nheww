@@ -2397,7 +2397,7 @@ class Store:
         """Keep what was read of the attachments of a message, all of them or none: (its
         number, the text, and for a document how many `pages` it has, the ones that gave nothing (`beyond`,
         `blank`, `unread`, `skipped`: see Document), the place from which nothing was read (`stopped`), how many `pictures`
-        in it were not, of a spreadsheet its `hidden` sheets and the places of its `unsolved` formulas, and its `lines`
+        in it were not, of a spreadsheet its `hidden` sheets and the places of its `unsolved` formulas, whether it is `cut`, and its `lines`
         (Place, text) when it is worked through line by line: then each one is accounted for)."""
         with self.db.transaction():
             for attachment_id, extracted, read in readings:
@@ -2409,7 +2409,7 @@ class Store:
                     continue
                 self.db.run(
                     "INSERT INTO documents (attachment_id, pages, beyond, blank, unread, skipped, stopped, pictures,"
-                    " hidden, unsolved) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    " hidden, unsolved, cut) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                     attachment_id,
                     read["pages"],
                     list(read["beyond"]),
@@ -2420,6 +2420,7 @@ class Store:
                     read["pictures"],
                     list(read["hidden"]),
                     [place.kept() for place in read["unsolved"]],
+                    read["cut"],
                 )
                 for number, (place, text) in enumerate(read["lines"], start=1):
                     self.db.run(
@@ -2643,6 +2644,7 @@ class Store:
                 pictures=r["pictures"],
                 hidden=r["hidden"],
                 unsolved=[Place(**place) for place in r["unsolved"]],
+                cut=bool(r["cut"]),
                 lines=[
                     Line(**dict(line) | {"place": Place(**line["place"])})
                     for line in self.db.rows(

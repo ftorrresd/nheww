@@ -184,6 +184,27 @@ async def test_past_the_limit_the_reply_says_from_which_line_on_nothing_was_read
     assert "from line 1510 of the file to the end" in casa.llm.last_context
 
 
+async def test_past_the_limit_inside_a_line_the_reply_quotes_where_it_stopped(casa, ana):
+    casa.llm.respond = careful
+    line = " ".join(f"palavra{n:05}" for n in range(1, 20_001))  # 13 letters each, 76 of them in a piece
+    await send(ana, f"Lista\n{line}\n".encode(), text="@nheww")
+    await casa.engine.idle()
+    [document] = await casa.store.documents(message_id=1)
+    read = "".join(line.text for line in document.lines[1:]).split()
+    words = f"palavra{len(read) + 1:05} "
+    assert len(read) > 11_000 and read[-1] == f"palavra{len(read):05}"
+    told = "\n".join(item["text"] or "" for item in await casa.store.conversa())
+    assert f"⚠️ Não li o arquivo de texto a partir de “{words}" in told and "”, na linha 2: leio até" in told
+    assert f'from "{words}' in casa.llm.last_context and "in line 2 of the file" in casa.llm.last_context
+
+
+async def test_a_line_full_of_spaces_hides_nothing_that_comes_after_them(casa, ana):
+    casa.llm.queue(say("ok"))
+    await send(ana, ("Lista" + " " * 200_000 + purchase(1)).encode(), text="@nheww")
+    await casa.engine.idle()
+    assert purchase(1) in casa.llm.last_context and len(casa.llm.last_context) < 20_000
+
+
 async def test_a_file_without_line_breaks_is_read_whole_in_pieces(casa, ana):
     """As programs write the XML of a nota fiscal."""
     casa.llm.respond = careful

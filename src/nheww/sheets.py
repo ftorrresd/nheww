@@ -17,7 +17,7 @@ import re
 import struct
 import zipfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import IO, Any
@@ -25,7 +25,7 @@ from xml.etree import ElementTree
 from xml.etree.ElementTree import Element
 
 from .documents import MAX_CHARS, MAX_LINES
-from .formats import NO_RESULT, blanked
+from .formats import NO_RESULT, one_line
 from .tables import Table
 
 LONGEST_NAME = 60  # of a sheet. Excel's own have 31 letters at most
@@ -43,6 +43,15 @@ class Cell:
 
 
 Cells = dict[int, Cell]  # by column, from 1; only the ones with something in them
+
+
+def _tidy(cell: Cell | None) -> Cell | None:
+    """As it is counted and shown: some programs fill every cell with spaces. None when nothing is left of it."""
+    if cell is None or not (text := one_line(cell.text)):
+        return None
+    return cell if text == cell.text else replace(cell, text=text)
+
+
 Merged = tuple[int, int, int, int]  # first row, last row, first column, last column; from 1
 
 
@@ -349,10 +358,18 @@ class _About:
 
 
 def _name(name: str) -> str:
-    return " ".join(blanked(name).split())[:LONGEST_NAME] or "sem nome"
+    return one_line(name)[:LONGEST_NAME] or "sem nome"
 
 
 _ESCAPED = re.compile(r"_x([0-9A-Fa-f]{4})_")
+
+
+def _unescaped(text: str) -> str:
+    """Excel writes some letters as their numbers, and one of the newer ones as two halves."""
+    if not _ESCAPED.search(text):
+        return text
+    text = _ESCAPED.sub(lambda code: chr(int(code[1], 16)), text)
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
 
 
 def _string(element: Element) -> str:
@@ -363,7 +380,7 @@ def _string(element: Element) -> str:
         for part in ([child] if _tag(child) == "t" else child if _tag(child) == "r" else ())
         if _tag(part) == "t"
     ]
-    return _ESCAPED.sub(lambda code: chr(int(code[1], 16)), "".join(texts))
+    return _unescaped("".join(texts))
 
 
 def _shared(parts: _Parts, name: str) -> list[str]:
@@ -436,7 +453,7 @@ def _xlsx_rows(parts: _Parts, name: str, about: _About) -> Iterator[tuple[int, C
                 for one in element:
                     at = re.match(r"[A-Z]+", one.get("r", ""))
                     column = _column(at[0]) if at else column + 1
-                    if (cell := _xlsx_cell(one, about)) and cell.text.strip():
+                    if cell := _tidy(_xlsx_cell(one, about)):
                         cells[column] = cell
                 yield row, cells
                 rows.clear()
@@ -465,7 +482,7 @@ def _xlsx_cell(element: Element, about: _About) -> Cell | None:
     if kind == "d":
         return _iso(value)
     if kind != "n":  # "str", or an error: "#DIV/0!"
-        return Cell(_ESCAPED.sub(lambda code: chr(int(code[1], 16)), value))
+        return Cell(_unescaped(value))
     style = int(element.get("s", 0))
     shape = about.shapes[style] if style < len(about.shapes) else Shape()
     number = float(value)
@@ -540,9 +557,9 @@ def _ods_cells(row: Element, number: int, merged: list[Merged]) -> Cells:
         if _tag(element) not in ("table-cell", "covered-table-cell"):
             continue
         said = _said(element)
-        cell = _ods_cell(element, said)
+        cell = _tidy(_ods_cell(element, said))
         times = int(said.get("number-columns-repeated", 1))
-        if cell and cell.text.strip():
+        if cell:
             for n in range(min(times, 16384)):
                 cells[column + n] = cell
             down = int(said.get("number-rows-spanned", 1))
@@ -668,7 +685,7 @@ def _xls_rows(
                 cell = _yes(bool(found.value))
             elif found.ctype == XL_CELL_ERROR:
                 cell = Cell(error_text_from_code.get(found.value, "#ERRO"))
-            if cell and cell.text.strip():
+            if cell := _tidy(cell):
                 cells[column + 1] = cell
         yield row + 1, cells
 

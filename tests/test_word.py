@@ -172,6 +172,18 @@ async def test_past_the_limits_the_reply_says_from_where_on_nothing_was_read(cas
     assert "from row 1501 of table 1 to the end" in casa.llm.last_context
 
 
+async def test_past_the_limit_inside_a_paragraph_the_reply_quotes_where_it_stopped(casa, ana):
+    casa.llm.respond = careful
+    # Spaces are no letters of it, and end nothing in silence.
+    text = "Começo" + " " * 200_000 + " ".join(f"palavra{n:05}" for n in range(1, 13_001))
+    await send(ana, docx(p(text), p("Fim")), text="@nheww")
+    await casa.engine.idle()
+    [document] = await casa.store.documents(message_id=1)
+    read = "".join(line.text for line in document.lines).split()
+    assert len(read) > 11_000
+    assert f"Não li o documento do Word de “palavra{len(read):05} " in await told(casa)
+
+
 # --- pictures ---------------------------------------------------------------------------------------
 
 

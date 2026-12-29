@@ -70,7 +70,8 @@ class Format:
 _IN_A_TABLE = (
     "It is a table: each line is one row of it, with every cell after the heading of its column, and the "
     "empty cells left out. A row is one entry at most, and two equal rows are two. The day and the hour "
-    "of an entry are those of its row. Balances and totals, in a column or a row of their own, are no entries.\n"
+    "of an entry are those of its row. A row without those names has more or fewer cells than the heading and is given as it "
+    "is written: when it is not certain which cell is its amount, or whether that came in or went out, it needs the person. Balances and totals, in a column or a row of their own, are no entries.\n"
     'What came in and what went out: a column or a word of its own tells ("Crédito", "Débito", "D").'
 )
 
@@ -313,7 +314,7 @@ def identify(data: bytes) -> str:
         return "unknown"
     if data.startswith(b"{\\rtf"):
         return "rtf"
-    from .ofx import is_ofx  # these need `blanked`
+    from .ofx import is_ofx  # these need `one_line`
     from .tables import csv_separator
     from .unfold import is_unfolded
 
@@ -324,9 +325,10 @@ def identify(data: bytes) -> str:
         return "empty"
     if is_ofx(text):
         return "ofx"
-    if csv_separator(text):
-        return "csv"
-    return is_unfolded(text) or "text"
+    # A title in brackets may begin a table, so what looks like a JSON is one only when it can be read as one.
+    if unfolded := is_unfolded(text):
+        return unfolded
+    return "csv" if csv_separator(text) else "text"
 
 
 def _packed(data: bytes) -> str:
@@ -364,7 +366,9 @@ def _packed(data: bytes) -> str:
 # What no text has, but for a few that printers and old systems leave in one. A form feed is common, and so
 # is the mark with which DOS ended a file.
 _STRANGE = "".join(chr(code) for code in range(32) if chr(code) not in "\t\n\r\f\x1a")
-_BLANKED = dict.fromkeys(map(ord, _STRANGE + "\f\x1a\x85\u2028\u2029"), " ")
+# Half of a letter, which some formats can hold and nothing can keep. Two that belong together are one letter by then.
+HALVES = dict.fromkeys(range(0xD800, 0xE000), "?")
+_BLANKED = HALVES | dict.fromkeys(map(ord, _STRANGE + "\f\x1a\x85\u2028\u2029"), " ")
 
 
 def decoded(data: bytes) -> str | None:
@@ -398,6 +402,11 @@ def decoded(data: bytes) -> str | None:
 def blanked(line: str) -> str:
     """A line of a text, without what would break it or cannot be shown."""
     return line.translate(_BLANKED).rstrip()
+
+
+def one_line(text: str) -> str:
+    """The same of what may have several lines, with one space where there are more: a name, a cell, a value."""
+    return " ".join(text.translate(_BLANKED).split())
 
 
 # --- why it is not taken ---------------------------------------------------------------------------
@@ -434,6 +443,10 @@ _NOT_OPENED = {
     ("voice", "broken"): "Não consegui abrir este áudio. Grave de novo.",
     ("pdf", "broken"): "Não consegui abrir este PDF. Envie outro arquivo ou uma foto.",
     ("pdf", "password"): "Este PDF tem senha. Envie uma cópia sem senha ou uma foto.",
+    (
+        "ofx",
+        "broken",
+    ): "Este arquivo OFX está cortado e não tem nenhum lançamento inteiro. Baixe o extrato de novo e envie outra vez.",
     ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida em partes ou envie uma foto.",
     **{
         (format, why): said

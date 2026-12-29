@@ -35,8 +35,18 @@ def is_ofx(text: str) -> bool:
     return (
         re.search(r"<OFX\b", text[:10_000], re.IGNORECASE) is not None
         and re.search(r"<INVTRAN>", text, re.IGNORECASE) is None
-        and next(_transactions(text), None) is not None
+        and (next(_transactions(text), None) is not None or _is_cut_in_the_first(text))
     )
+
+
+def _is_cut_in_the_first(text: str) -> bool:
+    """Of a text it would be an amount like any other."""
+    return is_cut(text) and re.search(r"<STMTTRN>\s*<", text, re.IGNORECASE) is not None
+
+
+def is_cut(text: str) -> bool:
+    """Did it not arrive whole? Then its last transaction may be a part of one."""
+    return re.search(r"</OFX\b", text, re.IGNORECASE) is None
 
 
 def ofx_table(text: str) -> Table:
@@ -46,8 +56,10 @@ def ofx_table(text: str) -> Table:
 
 
 def _transactions(text: str) -> Iterator[list[str]]:
+    """The whole ones. One that nothing closes ends where the next begins, or with the file, unless that was cut."""
     about = {"bank": "", "account": "", "currency": ""}
     said: dict[str, str] | None = None  # what the transaction that is being read says
+    exchanged = False  # is this about the currency of its amount, and not the one it was before?
     text = _CDATA.sub(lambda found: html.escape(found[1]), text)
     for closing, tag, value in _TAG.findall(text):
         tag, value = tag.upper(), html.unescape(value).strip()
@@ -55,10 +67,12 @@ def _transactions(text: str) -> Iterator[list[str]]:
             if said:
                 yield _cells(said, about)
             said = None if closing else {}
+        elif tag in ("CURRENCY", "ORIGCURRENCY"):
+            exchanged = tag == "CURRENCY" and not closing
         elif closing:
             continue
         elif said is not None:
-            if value:
+            if value and (tag != "CURSYM" or exchanged):
                 said.setdefault(tag, value)
         elif tag == "ORG":
             about["bank"] = value
@@ -68,7 +82,7 @@ def _transactions(text: str) -> Iterator[list[str]]:
             about["account"] = _ACCOUNTS.get(value.upper(), value)
         elif tag == "CURDEF":
             about["currency"] = value.upper()
-    if said:
+    if said and not is_cut(text):
         yield _cells(said, about)
 
 

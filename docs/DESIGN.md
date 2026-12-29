@@ -1081,7 +1081,7 @@ it is: only the program can tell.
   old Office format hold many things, and text has no mark, so those are looked at whole, in the separate process.
 - **Text** is what decodes as UTF-8, UTF-16 or Windows-1252 and has next to no control characters. Lines are numbered as an editor
   numbers them, with the empty ones, so "linha 12" can be found. A line of more than 1,000 characters is taken as several with
-  the same number.
+  the same number. When the limit falls inside one, the reply quotes the words there: "a partir de “…”, na linha 1".
 - **A page or a script is text too**, and is read as such. It is given back with ".txt" after its name, so that no
   computer runs it when it is opened. Endings such as `.xml` and `.csv` stay.
 - **Word documents** are DOCX and ODT, a ZIP with XML each, read with Python's own library (`word.py`). The old `.doc` and
@@ -1117,20 +1117,26 @@ only has to give its rows.
   left out. So a row says by itself what it is in any part of a long file, and what came in cannot pass for
   what went out because a cell was miscounted. It costs some text, which counts towards the 150,000 characters.
 - **The heading is looked for:** two names or more, over a row that has a day or a number. What banks write above it (the holder, the
-  period) stays as lines without one. After an empty row or a title another table may begin, with its own. A row with more cells than
-  its heading is given as it is written.
+  period) stays as lines without one. After an empty row or a title another table may begin, with its own, and so it may
+  with a row that says again what the columns are called: a name of the heading in its own column, or two anywhere.
+- **A row with more or fewer cells than its heading** is given as it is written, without a name: nobody knows which cell is under which. The
+  empty ones at its end count, because "45,90" between commas makes two cells of one and looks like a credit and a debit. A
+  program that ends its rows with one separator more than its heading has all of them given like that: they cannot be told apart.
 - **A table is always worked through line by line**, also a short one: that is what tells two equal purchases
   from one that was told before, and what lets the program say which rows were not recorded. The run that answers sees a short one whole,
   with what became of it. An entry of the ledger can be one row of a table only: a second one set aside as the same is sent back.
 - **What separates the cells** is whichever of `;`, tab and comma makes a table of the start of the file, or what Excel's `sep=`
-  says. When none does, the file is text. A quote that is never closed would swallow rows, so in a file whose quotes are not right they
-  are letters like the others.
+  says. When none does, the file is text. In a row whose quotes are not right they are letters like the others, and that
+  row ends with its line: one that is never closed would swallow the rows after it. The other rows are read as if it were not there.
 - **Rows are counted as a spreadsheet program counts them:** the empty ones too, and a line break inside a cell begins none.
 - **The program does not interpret amounts or signs of a CSV.** Their meaning depends on whose statement it is (in an
   account's a minus is money out, in a card's it is a payment or an estorno), so the model is told both, in `Format.rows`.
-- **An hour that says nothing is taken out:** midnight and noon, with which banks fill in the one they do not give, and one that is the
-  same in a whole column of three rows or more. A payment at exactly noon loses its hour, never its day.
-- **OFX** is read tag by tag, so both its forms, and what is left of a damaged file, go the same way. Each row has the day, the amount,
+- **An hour that says nothing is taken out:** midnight, with which banks fill in the one they do not give, noon when every day of
+  the column has it, and any other that is the same in a whole column of three rows or more. The day always stays.
+- **OFX** is read tag by tag, so both its forms go the same way. **Without its end (`</OFX>`) it was cut:** a last transaction
+  that nothing closes is left out, because its amount may be a part of one, and the reply says so and quotes the last whole one
+  (`documents.cut`). One that was cut inside its first transaction is refused. A currency counts when the amount is in it (`CURRENCY`), and
+  not when it was exchanged already (`ORIGCURRENCY`). Each row has the day, the amount,
   the type, `NAME` and `MEMO`, and the account. Its number is that of the transaction, because many of these files are a single line. `FITID` is not
   used: the check for repeated entries also finds what was told in the conversa. One with trades of investments is no table: it is read as the XML it is, or as text.
 
@@ -1158,7 +1164,7 @@ LibreOffice 26.8, openpyxl and xlwt:
   reply names the rows. In an XLS only a zero marked to be calculated on opening tells this (as Apache POI writes it).
 - **What is merged** over several rows is repeated in each when it is a day or a word. An amount is not, or it would count once for every
   row: the others say where it is ("na linha 5"). A heading over several columns is that of each.
-- **Rows and columns without anything in them** cost nothing, however many there are. An ODS writes equal rows once, with how many they are: they are
+- **Rows and columns without anything in them** cost nothing, however many there are, nor do the spaces with which some programs fill their cells. An ODS writes equal rows once, with how many they are: they are
   that many again.
 - **Hidden sheets are not read, and the reply names them.** Rows and columns that are hidden or filtered out in a visible sheet are read like the others.
 - **It is read whole when it arrives,** and again when its turn comes: so one that takes too much memory or time is refused before it is
@@ -2226,7 +2232,7 @@ a border, and a dashed one when it is only expected.
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
 | `attachments` | For each file of a message, what it is (a document has a format), its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay), and when it was sent and when its 6 months ended; of an audio, its seconds and what became of it. Not the file. |
 | `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
-| `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was, and how many pictures in it. Of a spreadsheet also its hidden sheets, and the rows with a formula without its result. |
+| `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was, and how many pictures in it. Of a spreadsheet also its hidden sheets, and the rows with a formula without its result; of an OFX, whether it was cut. |
 | `pages_read` | What the model read of the scanned pages of a PDF, until all the files of its message are read. |
 | `document_lines` | The lines of a document too long for one run: place, text, what became of each, and the entry it is. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
