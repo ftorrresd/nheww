@@ -573,7 +573,10 @@ def _message_block(msg: dict, is_new: bool) -> str:
     for att in msg["attachments"]:
         document = att.get("document")
         if document is not None and document.lines:
-            lines.append(f"  attachment #{att['id']} (long {document.words.model}):")
+            size = "" if document.short else "long "
+            lines.append(f"  attachment #{att['id']} ({size}{document.words.model}):")
+            if document.short:
+                lines += barred("\n".join(line.text for line in document.lines), "  ")
             lines.extend(f"  {line}" for line in summary(document))
             continue
         lines.append(f"  attachment #{att['id']} ({_attachment_label(att)}):")

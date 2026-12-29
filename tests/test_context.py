@@ -44,6 +44,7 @@ def context(text: str) -> str:
         {"id": 3, "kind": "document", "format": "pdf", "extracted": text, "document": Document(3, 2, "pdf", blank=[2])},
         {"id": 4, "kind": "document", "format": "text", "extracted": text, "document": Document(4, None, "text", stopped=Place(row=9))},
         {"id": 5, "kind": "document", "format": "pdf", "extracted": text, "document": long},
+        {"id": 7, "kind": "document", "format": "csv", "extracted": text, "document": Document(7, None, "csv", lines=[Line(1, Place(row=1), text, "nothing")])},
         {"id": 6, "kind": "image", "extracted": None},
     ]
     transcript = [

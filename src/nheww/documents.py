@@ -68,16 +68,18 @@ class Content:
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
     skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     stopped: Place | None = None  # from here on nothing was read, past the limits
+    table: bool = False  # its lines are rows (tables.py)
 
     def kept(self) -> dict[str, Any]:
-        """As Store.keep_readings takes it: the lines only of one too long for one run."""
-        return vars(self) | {"lines": [] if fits_one_run(self.lines) else self.lines}
+        """As Store.keep_readings takes it: the lines only of one that is worked through line by line."""
+        by_line = self.table or not fits_one_run(self.lines)
+        return vars(self) | {"lines": self.lines if by_line else []}
 
 
 @dataclass
 class Document:
-    """A document as the database keeps it. Only one too long for one run has `lines`. The rest is as in
-    Content."""
+    """A document as the database keeps it. Only one that is worked through line by line has `lines`: one too
+    long for one run, and every table. The rest is as in Content."""
 
     id: int  # the attachment's number
     pages: int | None
@@ -92,6 +94,13 @@ class Document:
     @property
     def words(self) -> Format:
         return FORMATS[self.format]
+
+    @property
+    def short(self) -> bool:
+        """A table that fits one run: it is worked through all the same, and can also be shown whole."""
+        return bool(self.words.rows) and fits_one_run(
+            [(line.place, line.text) for line in self.lines]
+        )
 
     @property
     def open(self) -> list[Line]:
@@ -110,13 +119,19 @@ def fits_one_run(lines: Sequence[tuple[Place, str]]) -> bool:
 
 
 _DAY = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(?:\d{4}|\d{2}))?(?![\d/])")
+# As programs write one: 2026-12-02, and 02-12-2026 or 02.12.2026.
+_DAY_BY_A_PROGRAM = re.compile(
+    r"(?<![\d./-])(?:\d{4}[/-](?P<month>\d{1,2})[/-](?P<day>\d{1,2})|(?P<d>\d{1,2})[.-](?P<m>\d{1,2})[.-]\d{4})(?![\d/-])"
+)
 
 
 def days_in(document: Document, numbers: Iterable[int]) -> list[str]:
     """What these lines print that looks like a day, as "dd/mm". It may be something else ("PARC 03/10")."""
     wanted = set(numbers)
     text = "\n".join(line.text for line in document.lines if line.number in wanted)
-    found = ((int(day), int(month)) for day, month in _DAY.findall(text))
+    found = [(int(day), int(month)) for day, month in _DAY.findall(text)]
+    for one in _DAY_BY_A_PROGRAM.finditer(text):
+        found.append((int(one["day"] or one["d"]), int(one["month"] or one["m"])))
     return list(
         dict.fromkeys(
             f"{day:02}/{month:02}" for day, month in found if 1 <= day <= 31 and 1 <= month <= 12
@@ -139,8 +154,8 @@ def next_part(document: Document) -> list[Line]:
 # --- what the model reads ------------------------------------------------------------------------
 
 INSTRUCTIONS = """
-# Now: a long document, part by part
-The person sent a document too long to be read at once, and you work through it one part at a time. In \
+# Now: a document, part by part
+The person sent a document that is accounted for line by line, and you work through it one part at a time. In \
 this run there is nobody to talk to: nothing you write is shown, and the person is answered after \
 the last part.
 
@@ -183,7 +198,8 @@ def part_context(document: Document, part: Sequence[Line]) -> str:
         if line.number not in own and line.outcome is not None
     }
     out = [
-        f"# The document: attachment #{document.id} ({document.words.model}), {_measured(document)}"
+        f"# The document: attachment #{document.id} ({document.words.model}), {_measured(document)}",
+        *document.words.rows.splitlines(),
     ]
     if reference:
         out += ["", "# Lines for reference (already accounted for: do not handle them again)"]
@@ -225,8 +241,9 @@ def summary(document: Document) -> list[str]:
     out = []
     if document.lines:
         made, had = document.entries(), document.entries("existing")
+        shown = "shown whole here" if document.short else "too long to show here"
         out.append(
-            f"{_measured(document)}: too long to show here. It has "
+            f"{_measured(document)}: {shown}. It has "
             "been worked through line by line for this message; record nothing more from it on your "
             "own."
         )

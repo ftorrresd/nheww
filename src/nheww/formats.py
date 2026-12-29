@@ -3,7 +3,7 @@
 What is in a file decides, never its name or the type a device gives it, and no model is asked: the
 same file always gets the same answer. How a document is read into lines is in apart.py (READERS), and
 where a line of it is in places.py. A new format of document is an entry in FORMATS, the way it is
-recognised (`begins` or `identify`) and a reader.
+recognised (`begins` or `identify`) and a reader; one that is a table (tables.py) says in `rows` how to read it.
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ class Format:
     reading: str  # what the model is shown of it
     # Its endings, each with its type; the first is the one of its file on the disk, and of a name that has none of these.
     endings: dict[str, str]
+    # Of a table (tables.py): how the model is to read its rows. Each is accounted for by itself, also in a short one.
+    rows: str = ""
 
     @property
     def ending(self) -> str:
@@ -61,6 +63,13 @@ class Format:
         return self.name[0].upper() + self.name[1:]
 
 
+_IN_A_TABLE = (
+    "It is a table: each line is one row of it, with every cell after the heading of its column, and the "
+    "empty cells left out. A row is one entry at most, and two equal rows are two. The day and the hour "
+    "of an entry are those of its row. Balances and totals, in a column or a row of their own, are no entries.\n"
+    'What came in and what went out: a column or a word of its own tells ("Crédito", "Débito", "D").'
+)
+
 FORMATS = {
     "pdf": Format("PDF", "o", "PDF", "extracted text", {"pdf": "application/pdf"}),
     "text": Format(
@@ -79,6 +88,27 @@ FORMATS = {
             "md": "text/markdown",
             "log": "text/plain",
         },
+    ),
+    "csv": Format(
+        "arquivo CSV",
+        "o",
+        "table, CSV",
+        "its rows, each cell after the heading of its column",
+        {"csv": "text/csv", "tsv": "text/tab-separated-values", "txt": "text/plain"},
+        rows=_IN_A_TABLE
+        + " Without one the sign tells, and the rows with a known shop show how: in the "
+        "statement of an account a minus is money that went out. In that of a credit card the purchases, "
+        "which are most of its rows, usually have no sign, and a minus is an estorno, or the payment of the bill.",
+    ),
+    "ofx": Format(
+        "arquivo OFX",
+        "o",
+        "bank statement, OFX",
+        "its transactions, one to a line",
+        {"ofx": "application/x-ofx", "txt": "text/plain"},
+        rows=_IN_A_TABLE
+        + " In an OFX that is Tipo (DEBIT, CREDIT) and the sign: a minus is money that went out, and in the statement "
+        "of a credit card, a purchase.",
     ),
 }
 
@@ -184,10 +214,17 @@ def identify(data: bytes) -> str:
         return "unknown"
     if data.startswith(b"{\\rtf"):
         return "word"
+    from .ofx import is_ofx  # these two need `blanked`
+    from .tables import csv_separator
+
     text = decoded(data)
     if text is None:
         return "unknown"
-    return "text" if text.strip() else "empty"
+    if not text.strip():
+        return "empty"
+    if is_ofx(text):
+        return "ofx"
+    return "csv" if csv_separator(text) else "text"
 
 
 def _packed(data: bytes) -> str:

@@ -133,7 +133,7 @@ async def _read_document(
         return Reading("\n".join(pages.texts.values()), pages.content)
     lines = [(Place(**place), line) for place, line in found["lines"]]
     stopped = found["stopped"] and Place(**found["stopped"])
-    return Reading(found["text"], Content(lines, stopped=stopped))
+    return Reading(found["text"], Content(lines, stopped=stopped, table=bool(FORMATS[format].rows)))
 
 
 async def _read_pdf(

@@ -17,13 +17,15 @@ import json
 import logging
 import math
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
 from .confine import confine
 from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES
 from .formats import FORMATS, blanked, decoded, identify
+from .ofx import ofx_table
+from .tables import Table, csv_separator, csv_table, rendered
 
 log = logging.getLogger(__name__)
 
@@ -343,8 +345,10 @@ def text_lines(data: bytes) -> dict[str, Any]:
 
 
 def _divided(line: str) -> list[str]:
-    """In pieces of at most LONGEST_LINE, between two tags or two words if there are any."""
+    """In pieces of at most LONGEST_LINE, between two tags or two words if there are any. Of a line
+    that passes the limits by itself only the beginning is, which passes them too."""
     pieces = []
+    line = line[: MAX_CHARS + LONGEST_LINE]
     while len(line) > LONGEST_LINE:
         start = line[:LONGEST_LINE]
         end = start.rfind("><") + 1 or start.rfind(" ") + 1 or LONGEST_LINE
@@ -353,11 +357,38 @@ def _divided(line: str) -> list[str]:
     return [piece for piece in (*pieces, line) if piece.strip()]
 
 
+def table_lines(tables: Iterable[Table]) -> dict[str, Any]:
+    """Read tables row by row, one after the other, within the limits of one file: as text_lines does a text."""
+    lines: list[tuple[dict[str, Any], str]] = []
+    whole: list[str] = []
+    chars = 0
+    for table in tables:
+        for place, line in rendered(table, MAX_LINES + 1):
+            pieces = _divided(line)
+            chars += sum(map(len, pieces))
+            if len(lines) + len(pieces) > MAX_LINES or chars > MAX_CHARS:
+                return {"text": "\n".join(whole), "lines": lines, "stopped": place}
+            whole.append(line)
+            lines += [(place, piece) for piece in pieces]
+    return {"text": "\n".join(whole), "lines": lines, "stopped": None}
+
+
+def csv_lines(data: bytes) -> dict[str, Any]:
+    written = decoded(data) or ""
+    return table_lines([csv_table(written, csv_separator(written) or ";")])
+
+
+def ofx_lines(data: bytes) -> dict[str, Any]:
+    return table_lines([ofx_table(decoded(data) or "")])
+
+
 # Of each format, whether it can be opened at all, asked when it arrives, before anyone waits for it to be
 # read; and how it is read into lines.
 READERS: dict[str, tuple[Callable[[bytes], Any], Callable[[bytes], dict[str, Any]]]] = {
     "pdf": (pdf, pdf_pages),
     "text": (text, text_lines),
+    "csv": (text, csv_lines),
+    "ofx": (text, ofx_lines),
 }
 
 
