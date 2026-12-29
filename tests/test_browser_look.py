@@ -427,13 +427,59 @@ async def test_every_drawing_stands_out_from_its_ground(full, new_page, scheme):
     await every_screen(page, looks)
 
 
+# How far inside its ground a row that is open has what is in it: at the left the shape, at the right the arrow.
+ROOM = """row => {
+    const line = row.querySelector('.line'), ground = line.getBoundingClientRect(), of = row.getBoundingClientRect();
+    const at = what => line.querySelector(what).getBoundingClientRect();
+    const seen = Math.max(ground.left, of.left); // a row draws nothing outside itself
+    return [at('.kind').left - seen, Math.min(ground.right, of.right) - at('.opens').right, at('.kind').left, at('.amount').right].map(Math.round);
+}"""
+
+
+@pytest.mark.parametrize("size", [PHONE, COMPUTER])
+async def test_an_open_row_has_the_same_room_in_a_list_as_in_the_conversa(december, new_page, size):
+    await recorded(december)
+    page = await new_page(**size, reduced_motion="reduce")
+    await enter(page)
+    row = page.locator(".conversa .entry").last
+    await row.locator(".line > button").click()
+    room = (await row.evaluate(ROOM))[:2]
+    assert min(room) >= 14
+    await page.goto("/#/painel/2026-12/spending")
+    row = page.locator(".page .entry").first
+    before = await row.evaluate(ROOM)
+    await row.locator(".line > button").click()
+    await expect(row.get_by_role("button", name="Editar")).to_be_visible()
+    after = await row.evaluate(ROOM)
+    assert after[:2] == room and after[2:] == before[2:]  # and nothing moved
+
+
+@pytest.mark.parametrize("size", [PHONE, COMPUTER])
+async def test_the_arrows_of_the_painel_are_inside_the_column_as_in_the_lists(december, new_page, size):
+    fixo(december, POWER)
+    page = await new_page(**size)
+    await enter(page)
+    # From the end of the column: the amount leaves room for the arrow, which is inside, also where a row has none.
+    room = """e => {
+        const end = e.closest('ul').getBoundingClientRect().right, arrow = e.querySelector('.opens');
+        return [end - e.querySelector('.amount').getBoundingClientRect().right, arrow ? end - arrow.getBoundingClientRect().right : 0].map(Math.round);
+    }"""
+    for place in ("2026-12", "2027-01", "2027-01/spending"):
+        await page.goto(f"/#/painel/{place}")
+        await expect(page.locator(".expected-ones .entry").first).to_be_visible()
+        assert await page.locator(".expected-ones .entry").first.evaluate(room) == [22, 0], place
+    await page.goto("/#/painel/2026-12/spending")
+    row = page.locator(".page .entry:not(.expects)").first
+    assert await row.evaluate(room) == [22, 0]
+
+
 async def test_the_bars_of_the_categorias_are_under_the_figures_and_on_one_scale(december, new_page):
     page = await new_page(**PHONE)
     await opened(page)
     rows = page.locator(".shares").first.locator("a")
-    # The amounts of all the lists of the Painel end in one column.
+    # The amounts of the cotas and of the lists of figures end in one column.
     ends = "all => all.map(e => Math.round(e.getBoundingClientRect().right))"
-    assert len(set(await page.locator(".painel .shares b, .painel .cota .left, .painel .entry .amount").evaluate_all(ends))) == 1
+    assert len(set(await page.locator(".painel .shares b, .painel .cota .left").evaluate_all(ends))) == 1
     found = await rows.evaluate_all("""all => all.map(row => {
         const figure = row.querySelector('b').getBoundingClientRect(), bar = row.querySelector('.bar');
         const cents = Number(row.querySelector('b').textContent.replace(/[^\\d]/g, ''));

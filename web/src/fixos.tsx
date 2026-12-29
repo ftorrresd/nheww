@@ -213,7 +213,7 @@ export function Expected({ previstos, today }: { previstos: Previsto[]; today: s
       {previstos.some(({ state, month }) => state === "waiting" && month <= today.slice(0, 7)) && (
         <p class="note">Só conta como gasto ou receita depois que alguém confirma.</p>
       )}
-      <ul class="entries expected-ones in-margin" aria-label="Fixos">
+      <ul class="entries expected-ones" aria-label="Fixos">
         {previstos.map((one) => (
           <li key={`${one.fixo} ${one.month}`} class={`message entry${LOOKS[one.state]}`}>
             <PrevistoLine {...{ one, today }} folded />
