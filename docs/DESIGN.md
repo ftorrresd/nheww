@@ -706,7 +706,7 @@ confirmed, with words to look for and five filters that combine: period, categor
   body no log has. Changing a filter replaces the address, so "back" leaves the list.
 
 **Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
-`#/painel/2026-03/categorias` for the list of categories, or `fixos` for the list of fixos, which are the same in every period
+`#/painel/meta/3` for one meta, `#/painel/2026-03/categorias` for the list of categories, or `fixos` for the list of fixos, which are the same in every period
 (`web/src/place.ts`). Choosing another period replaces the address, so "back" leaves the Painel however
 many were seen; opening a list is a step, and "back" returns to the figure that opened it. From
 1000 pixels on, the Painel is beside the conversa; below that it covers it. The conversa stays as it
@@ -723,7 +723,7 @@ instead of `PainelPage` and leaves `closed` alone.
 
 **In this order:** the period with an arrow to the one before and the one after (a month, a week or a year; two dates have
 none), what went out in the largest figures with what came in and what is left, adding and looking for, the cotas with what is left of
-each first, the fixos still to come, the months, then the spending by categoria, person and method.
+each first, the fixos still to come, the faturas of the cartões, the metas, the months, then the spending by categoria, person and method.
 
 **The charts** are plain HTML. The months are columns: filled in grey when they began, green for the one shown, whose name is
 also in bold, and pale with an edge for those to come, so no difference is one of colour alone. The figure over a column has no
@@ -1573,6 +1573,15 @@ works everything out, and `web/metas.py` is what a person does.
   carries that amount: with another one in it by now, nothing is done. After that nothing of the meta changes, and it is not undone.
 - **Everyone knows.** Each has its line in the conversa, and the others get a notification, which also says that the meta was reached.
   Creating and changing a meta is told only when nheww did it, in a notice.
+
+**In the app** (`metas.tsx`). The Painel of this month has a part for the metas, as they are now: what is saved of how much, a
+green bar, for that is money, and in words what is missing and what each month needs. "Guardar" and "Tirar" open a form with
+the amount on green; the amount of the meta itself is a plan, and is on grey. "Histórico" is the page of one
+(`#/painel/meta/3`), with all that went in and came out by day. What was saved in a period is one of its figures while
+it is not nothing, and it and what is left open into those lines too. One that is excluded in a list stays there until the
+person leaves, to be undone. In the conversa each is a card as a lançamento is, with the same details, menu and reply: the
+question before excluding, and the way back, are one component for both (`Excluding` in `entry.tsx`). If the answer to a form is lost
+and it is sent again with something else typed, it opens what had been recorded, to be corrected.
 
 ### How an entry is shown
 
@@ -2648,7 +2657,7 @@ The automated tests script the model, so they show what the program does with an
 about how good the answers are. That is what the examples are for: short invented conversas, each
 message with what should come of it (`tests/examples/`; `make examples` runs them).
 
-- **What is checked is the outcome:** the ledger before and after, the question and what it shows,
+- **What is checked is the outcome:** the ledger and the metas before and after, the question and what it shows,
   whether there was a reply, the figures in it. Whatever happens without being expected is a failure
   too. Wording is not checked, but the rules of tone a program can check are, on every reply:
   Portuguese, the status marks, no exclamation marks or slang, no question outside `ask_question`,
