@@ -17,12 +17,18 @@ _Avoid_: private chat, group
 
 **When a message was written**:
 The moment somebody sent it on their aparelho, stopped recording it, or tapped an option, however much later
-it reached nheww. "Hoje" and "ontem" count from it. Its place in the conversa is by arrival.
+it reached nheww. What comes through an atalho waits nowhere, so it is when it arrived. "Hoje" and "ontem"
+count from it. Its place in the conversa is by arrival.
 _Avoid_: input time
 
 **Aparelho**:
 A browser or installed app one person is logged in with. Each is disconnected on its own.
 _Avoid_: session, dispositivo
+
+**Atalho**:
+The way in for files a person shares from the other apps of an iPhone. It sends in that person's name and
+reads nothing, and each person has at most one. Nobody is logged in with it, so it is not an aparelho.
+_Avoid_: integração, API key, shortcut
 
 **The casa's clock**:
 The one time zone of the casa, whatever the clock of the server, of an aparelho or of the place where a
