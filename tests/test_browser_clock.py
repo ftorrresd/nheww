@@ -251,6 +251,16 @@ async def test_without_internet_its_days_go_on_from_what_the_program_told(casa, 
 
 
 @WRONG
+async def test_the_figures_of_the_painel_say_when_they_are_from_by_the_clock_of_the_casa(casa, new_page, wrong):
+    page = await wrong_clock(casa, new_page, wrong)
+    await expect(page.locator(".month-line")).to_contain_text("Gastos em dezembro")
+    await page.context.set_offline(True)
+    await expect(page.get_by_text("Sem conexão")).to_be_visible()
+    await page.locator(".month-line").click()
+    await expect(page.get_by_text(re.compile("Valores de 01/12/2026, 17:1[4-9]"))).to_be_visible()
+
+
+@WRONG
 async def test_opened_without_internet_its_days_go_on_from_what_was_kept(casa, new_page, wrong):
     page = await wrong_clock(casa, new_page, wrong)
     await installed(page)

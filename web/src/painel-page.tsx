@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./api-types";
 import { CategoryList } from "./categories";
-import { dayAndHour } from "./clock";
+import { dayAndHour, really } from "./clock";
 import { CotaList } from "./cotas";
 import type { Editable } from "./entry";
 import { Expected, FixoList } from "./fixos";
@@ -104,7 +104,7 @@ export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota
         <Figures panel={panel} onCota={onCota} onAdd={onAdd} />
       )}
       {!chat.connected && chat.offline && there && !managed && (
-        <p class="note offline">Sem conexão. Valores de {dayAndHour(panel.at)}.</p>
+        <p class="note offline">Sem conexão. Valores de {dayAndHour(really(panel.at))}.</p>
       )}
     </div>
   );
