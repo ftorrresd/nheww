@@ -20,6 +20,7 @@ async def casa(tmp_path):
     await casa.stop()
 
 
+BROTLI_OF_WHOLE = bytes([11, 2, 128, 119, 104, 111, 108, 101, 3])  # "whole", as Node compresses it
 HER = {"id": 1, "name": "Ana", "timezone": "America/Sao_Paulo"}
 
 
@@ -265,6 +266,27 @@ async def test_only_json_is_taken_and_not_much_of_it(casa):
     huge = await phone.post("/api/login", json={"login": "Ana", "password": "a" * 5_000})
     assert [a.status_code for a in (form, broken, huge)] == [415, 422, 413]
     assert form.json() == broken.json() == {"error": "Pedido inválido."}
+
+
+async def test_the_files_of_the_app_go_compressed_to_whoever_can_open_them(tmp_path):
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    (static / "index.html").write_text("<!doctype html>")
+    (static / "assets" / "app-1a2b.js").write_text("whole")
+    (static / "assets" / "app-1a2b.js.br").write_bytes(BROTLI_OF_WHOLE)
+    casa = Casa(tmp_path / "nheww.db", static=static)
+    await casa.start()
+    try:
+        for asked, compressed in (("gzip, deflate, br, zstd", True), ("br;q=0.5", True), ("gzip", False), ("br;q=0, gzip", False), ("", False)):
+            async with casa.phone().stream("GET", "/assets/app-1a2b.js", headers={"accept-encoding": asked}) as answer:
+                sent = b"".join([piece async for piece in answer.aiter_raw()])
+            assert sent == (BROTLI_OF_WHOLE if compressed else b"whole"), asked
+            assert answer.headers.get("content-encoding") == ("br" if compressed else None)
+            assert answer.headers["content-type"].startswith("text/javascript")
+            assert answer.headers["vary"] == "accept-encoding" and "immutable" in answer.headers["cache-control"]
+        assert (await casa.phone().get("/assets/app-1a2b.js.br")).status_code == 401  # no address of its own
+    finally:
+        await casa.stop()
 
 
 async def test_every_address_but_the_login_page_and_its_files_needs_a_device(tmp_path):

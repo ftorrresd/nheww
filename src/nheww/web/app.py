@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import mimetypes
+import re
 from collections.abc import Callable
 from hashlib import sha256
 from html import escape
@@ -39,6 +41,7 @@ from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
 
 STATIC = Path(__file__).parent / "static"
+SMALLER = ".br"  # the same file, compressed (web/build.mjs)
 DEV_HOSTS = ["localhost", "127.0.0.1"]
 # A larger request is refused before it is read. This is for JSON, the longest of which is a
 # message. The address that takes files has no limit here, because files.py counts and says why; the
@@ -135,6 +138,8 @@ def _files(static: Path, dev: DevMode | None) -> list[Route]:
     routes = [Route("/", _dev_page(page, dev) if dev else _file(page, "no-cache"))]
     for file in sorted(static.rglob("*")):
         path = file.relative_to(static).as_posix()
+        if file.suffix == SMALLER:
+            continue  # it goes under the name of the file it is
         if path == "sw.js":
             routes.append(Route("/sw.js", _service_worker(file)))
         elif file.is_file() and file != page:
@@ -146,10 +151,30 @@ def _files(static: Path, dev: DevMode | None) -> list[Route]:
 
 
 def _file(file: Path, kept: str) -> Callable[[Request], Response]:
+    """What web/build.mjs compressed goes like that to whoever can open it, which all browsers can over
+    HTTPS. On a slow phone it is most of the wait for the first opening."""
+    headers = {"cache-control": kept}
+    smaller = file.with_name(file.name + SMALLER)
+    if not smaller.is_file():
+        return lambda _: FileResponse(file, headers=headers)
+    headers["vary"] = "accept-encoding"
+    kind = mimetypes.guess_type(file.name)[0]
+
     def serve(request: Request) -> Response:
-        return FileResponse(file, headers={"cache-control": kept})
+        if not _takes(request, "br"):
+            return FileResponse(file, headers=headers)
+        return FileResponse(smaller, headers=headers | {"content-encoding": "br"}, media_type=kind)
 
     return serve
+
+
+def _takes(request: Request, encoding: str) -> bool:
+    """Did the browser say that it can open this? What it wants none of has "q=0"."""
+    for one in request.headers.get("accept-encoding", "").lower().split(","):
+        name, _, wish = one.partition(";")
+        if name.strip() == encoding:
+            return not re.fullmatch(r"\s*q=0(\.0*)?\s*", wish)
+    return False
 
 
 def _service_worker(file: Path) -> Callable[[Request], Response]:
