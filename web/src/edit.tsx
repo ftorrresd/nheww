@@ -508,10 +508,11 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
     onChange: (event: { currentTarget: HTMLSelectElement }) =>
       type(name)(event.currentTarget.value),
   });
-  // Not what this person did themselves: bringing it back, below.
+  // Not what this person did themselves: bringing it back, below, or what is being saved, which the live
+  // feed may tell of before the answer is here.
   const latest = base.history.at(-1);
   const meanwhile =
-    base.entry.revision !== begun.entry.revision && latest?.done !== "restaurado";
+    !busy && base.entry.revision !== begun.entry.revision && latest?.done !== "restaurado";
   const { person, counterparty } = roles(base.entry.kind);
   const list = useId();
   const changer = latest?.person ?? "Alguém";

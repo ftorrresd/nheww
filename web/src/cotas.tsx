@@ -379,7 +379,8 @@ function CotaForm({ list, base, begun, onLearn, onDone, onCancel, children }: Fo
       </p>
     );
   const month = monthName(list.today.slice(0, 7));
-  const meanwhile = base && begun && base.revision !== begun.revision;
+  // While it is being saved, what the live feed tells of is most likely that.
+  const meanwhile = !busy && base && begun && base.revision !== begun.revision;
   return (
     <form ref={form} method="post" noValidate onSubmit={save}>
       {meanwhile && (
