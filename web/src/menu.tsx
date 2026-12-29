@@ -274,7 +274,7 @@ function Faces({ mine, onChoose }: { mine: string | null; onChoose: (emoji: stri
         <button
           key={face}
           type="button"
-          aria-label={face === mine ? `Tirar a reação ${face}` : `Reagir com ${face}`}
+          aria-label={face === mine ? `Remover a reação ${face}` : `Reagir com ${face}`}
           aria-pressed={face === mine}
           onClick={() => onChoose(face === mine ? null : face)}
         >
@@ -432,7 +432,7 @@ function Who({ chat, reactions, place, close }: WhoProps) {
             <span>{one.emoji}</span> {nameOf(chat, one)}
             {one.person.id === chat.person.id && (
               <button type="button" class="link" onClick={takeBack}>
-                Tirar
+                Remover
               </button>
             )}
           </li>

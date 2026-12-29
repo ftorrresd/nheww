@@ -110,7 +110,7 @@ async def test_the_face_opens_the_reactions_alone(casa, bruno, new_page):
         await expect(item.locator(".pill")).to_have_text("😂")
         await item.hover()
         await face.click()
-        await faces(page).get_by_role("button", name="Tirar a reação 😂").click()
+        await faces(page).get_by_role("button", name="Remover a reação 😂").click()
         await expect(item.locator(".pill")).to_have_count(0)
 
 
