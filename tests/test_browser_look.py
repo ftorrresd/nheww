@@ -382,6 +382,8 @@ async def test_where_the_system_takes_the_colours_away_every_word_is_still_there
         if (!e.checkVisibility()) return false;
         const { color, stroke, backgroundColor } = getComputedStyle(e);
         const ink = e.matches('.name') ? stroke : e.matches('.half') ? backgroundColor : color;
+        const pill = getComputedStyle(e, '::before'); // the ground of a pill is there
+        if (pill.content !== 'none' && !/^rgba.*, 0\\)$/.test(pill.backgroundColor)) return ink === pill.backgroundColor;
         let ground = e.matches('.half') ? e.parentElement : e;
         while (ground && /^rgba.*, 0\\)$/.test(getComputedStyle(ground).backgroundColor)) ground = ground.parentElement;
         return ink === (ground ? getComputedStyle(ground).backgroundColor : 'rgb(255, 255, 255)');
