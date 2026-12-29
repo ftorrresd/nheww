@@ -859,7 +859,7 @@ class Engine:
     async def _read_in_parts(
         self, job: dict, ev: Inbound, user: User, hints: Sequence[str]
     ) -> None:
-        """Work through the long documents of a message, before it is answered: one run per part,
+        """Work through the long documents and the tables of a message, before it is answered: one run per part,
         until every line is accounted for (see documents.py). What was done is in the database
         line by line, so after a stop or a credit hold this goes on from where it was, and
         nothing is recorded twice. Raises OutOfCredits: the event waits, whatever was saved."""
@@ -869,13 +869,14 @@ class Engine:
             if len(document.open) == len(document.lines):  # nothing done in it yet
                 if await self._over_the_limit():
                     return  # the run that follows meets the same limit, and says so
-                await self._say(
-                    reading_in_parts(document),
-                    person=user.id,
-                    thread_id=job["thread_id"],
-                    reply_to=job["message_id"],
-                    notice=True,
-                )
+                if not document.short:
+                    await self._say(
+                        reading_in_parts(document),
+                        person=user.id,
+                        thread_id=job["thread_id"],
+                        reply_to=job["message_id"],
+                        notice=True,
+                    )
             misses = 0
             while part := next_part(document):
                 left = len(document.open)

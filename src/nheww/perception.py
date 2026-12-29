@@ -134,7 +134,13 @@ async def _read_document(
     lines = [(Place(**place), line) for place, line in found["lines"]]
     stopped = found["stopped"] and Place(**found["stopped"])
     return Reading(
-        found["text"], Content(lines, stopped=stopped, pictures=found.get("pictures", 0))
+        found["text"],
+        Content(
+            lines,
+            stopped=stopped,
+            table=bool(FORMATS[format].rows),
+            pictures=found.get("pictures", 0),
+        ),
     )
 
 

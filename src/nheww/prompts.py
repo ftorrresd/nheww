@@ -545,6 +545,9 @@ def _pending_block(one: Mapping[str, Any], now: datetime, thread_id: int | None)
     return lines
 
 
+ONLY_THE_TEXT = "  (only this text is left: the file was erased after 6 months)"
+
+
 def _message_block(msg: dict, is_new: bool) -> str:
     who = "nheww" if msg["direction"] == "out" else msg["person"]
     label = {
@@ -573,14 +576,19 @@ def _message_block(msg: dict, is_new: bool) -> str:
     for att in msg["attachments"]:
         document = att.get("document")
         if document is not None and document.lines:
-            lines.append(f"  attachment #{att['id']} (long {document.words.model}):")
+            size = "" if document.short else "long "
+            lines.append(f"  attachment #{att['id']} ({size}{document.words.model}):")
+            if document.short:
+                lines += barred("\n".join(line.text for line in document.lines), "  ")
+                if att.get("expired_at"):
+                    lines.append(ONLY_THE_TEXT)
             lines.extend(f"  {line}" for line in summary(document))
             continue
         lines.append(f"  attachment #{att['id']} ({_attachment_label(att)}):")
         if att["extracted"]:
             lines += barred(att["extracted"], "  ")
             if att.get("expired_at"):
-                lines.append("  (only this text is left: the file was erased after 6 months)")
+                lines.append(ONLY_THE_TEXT)
         else:
             erased = "  (erased with the entry it documented, which a person excluded)"
             unread = erased if att.get("erased_at") else "  (could not be read)"
