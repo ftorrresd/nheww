@@ -27,7 +27,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any
 
-from . import previstos
+from . import metas, previstos
 from .money import MONTHS_AHEAD, Figures, Listed, Money, NoSuchFigure, Part, Period
 from .previstos import Previsto, month_of, months_after
 from .store import Store
@@ -76,10 +76,11 @@ class Outlook:
     previstos: Sequence[Previsto]  # the ones in `income` and `spending`
     still: Still | None  # None: this is not the month that runs, or it expects nothing more
     coming: Sum  # what the months after this one have committed, in none of the others
+    saved: int = 0  # cents that went into metas, less what came out of them
 
     @property
     def left(self) -> Sum:
-        return self.income - self.spending
+        return self.income - self.spending - Sum(self.saved)
 
 
 @dataclass(frozen=True)
@@ -98,10 +99,11 @@ class InMonth:
     period: Period
     income: Sum
     spending: Sum
+    saved: int = 0
 
     @property
     def left(self) -> Sum:
-        return self.income - self.spending
+        return self.income - self.spending - Sum(self.saved)
 
 
 class Ahead:
@@ -127,10 +129,10 @@ class Ahead:
                 still=None,
                 coming=Sum(),
             )
-        still = None
+        still, saved = None, self._saved(period.first, period.last, only)
         if found and period.kind == "month":
             more, less = _sum(found, "income"), _sum(found, "expense")
-            still = Still(more, less, income - spending + more - less, found)
+            still = Still(more, less, income - spending - Sum(saved) + more - less, found)
         after = found if state == "running" and period.kind != "month" else []
         return Outlook(
             recorded=recorded,
@@ -140,7 +142,15 @@ class Ahead:
             previstos=[],
             still=still,
             coming=Sum(recorded.coming) + _sum(after, "expense"),
+            saved=saved,
         )
+
+    def _saved(self, first: date, last: date, only: dict[str, int | str | None]) -> int:
+        """What was put into metas has a person, and neither a categoria nor a payment method."""
+        if only.keys() & {"category", "method"}:
+            return 0
+        person = only.get("person")
+        return metas.net(self._db, first, last, int(person) if person is not None else None)
 
     def _waiting(
         self, period: Period, today: date, only: dict[str, int | str | None]
@@ -205,7 +215,15 @@ class Ahead:
         found = []
         if month.state(today) != "coming":
             begun = self._money.months(first, min(last, self._db.month_end(today)), **only)
-            found = [InMonth(one.period, Sum(one.income), Sum(one.spending)) for one in begun]
+            found = [
+                InMonth(
+                    one.period,
+                    Sum(one.income),
+                    Sum(one.spending),
+                    self._saved(max(first, one.period.first), min(last, one.period.last), only),
+                )
+                for one in begun
+            ]
             month = begun[-1].period.later
         while month.first <= min(last, furthest.last):
             seen = self.of(month, today, **only)
@@ -216,8 +234,15 @@ class Ahead:
 
     def behind(self, period: Period, of: str, size: int) -> Listed:
         """What a figure is made of: Money.behind, with the previstos that are in it. Of this month also
-        the ones in STILL. Raises NoSuchFigure."""
+        the ones in STILL. What is left has what was put into metas too, and "saved" is that alone.
+        Raises NoSuchFigure."""
         today = self._db.today()
+        savings: list[metas.Saving] = []
+        if of in ("left", "still-left", "saved"):
+            savings = metas.between(self._db, period.first, period.last)
+        saved = sum(one.signed for one in savings)
+        if of == "saved":
+            return Listed(None, saved, 0, [], savings=savings)
         state, waiting = period.state(today), self._waiting(period, today, {})
         if of in STILL:
             if state != "running" or period.kind != "month":
@@ -231,8 +256,8 @@ class Ahead:
             found = []
             if state == "coming" or (of == "coming" and period.kind != "month"):
                 found = _of(waiting, "spending" if of == "coming" else of)
-        amount = listed.amount + _signed(found, STILL.get(of, of))
-        return replace(listed, amount=amount, previstos=found)
+        amount = listed.amount - saved + _signed(found, STILL.get(of, of))
+        return replace(listed, amount=amount, previstos=found, savings=savings)
 
 
 def _sum(found: Iterable[Previsto], kind: str | None = None) -> Sum:

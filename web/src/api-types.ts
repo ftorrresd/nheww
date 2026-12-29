@@ -41,11 +41,13 @@ export interface Behind {
   count: number;
   entries: Array<Entry>;
   previstos: Array<Previsto>;
+  savings: Array<SavingShown>;
 }
 
 export interface Came {
   entries: number;
   pending: number;
+  savings: number;
 }
 
 export interface CartaoChange {
@@ -390,6 +392,7 @@ export interface Item {
   entry: Entry | null;
   pending: Pending | null;
   question: Question | null;
+  saving: SavingShown | null;
   merge: MergeOffer | null;
   previsto: Previsto | null;
   fixo: "create" | "change" | "end" | null;
@@ -426,6 +429,52 @@ export interface MergeOffer {
 export interface Merging {
   into: number;
   seen: number;
+}
+
+export interface MetaBehind {
+  ledger: number;
+  today: string;
+  meta: MetaShown;
+  savings: Array<SavingShown>;
+}
+
+export interface MetaChange {
+  revision: number;
+  name?: string | null;
+  amount?: string | null;
+  until?: string | null;
+}
+
+export interface MetaOutdated {
+  error: string;
+  meta: MetaShown;
+}
+
+export interface MetaSeen {
+  revision: number;
+  saved: string;
+}
+
+export interface MetaShown {
+  id: number;
+  revision: number;
+  name: string;
+  amount: string;
+  until: string | null;
+  saved: string;
+  missing: string;
+  size: number;
+  state: "going" | "reached" | "late";
+  per_month: string | null;
+  this_month: string | null;
+  from_next: boolean;
+  changed_by: string | null;
+}
+
+export interface Metas {
+  ledger: number;
+  today: string;
+  metas: Array<MetaShown>;
 }
 
 export interface MethodName {
@@ -488,9 +537,24 @@ export interface NewMessage {
   files?: Array<SentFile>;
 }
 
+export interface NewMeta {
+  name: string;
+  amount: string;
+  until?: string | null;
+}
+
 export interface NewPassword {
   current: string;
   new: string;
+}
+
+export interface NewSaving {
+  key: string;
+  what: "in" | "out";
+  amount: string;
+  date: string;
+  time?: string;
+  seen?: Array<number>;
 }
 
 export interface Newer {
@@ -563,6 +627,7 @@ export interface Painel {
   income: string;
   spending: string;
   left: string;
+  saved: string | null;
   coming: string | null;
   estimates: Array<"income" | "spending" | "left" | "coming">;
   still: Still | null;
@@ -572,6 +637,7 @@ export interface Painel {
   methods: Array<Share>;
   previstos: Array<Previsto> | null;
   cartoes: Array<CartaoShown> | null;
+  metas: Array<MetaShown> | null;
 }
 
 export interface Parcela {
@@ -694,6 +760,64 @@ export interface Result {
   state: "excluded" | "pending" | "discarded" | null;
 }
 
+export interface SavingCorrection {
+  revision: number;
+  meta?: number;
+  amount?: string;
+  date?: string;
+  time?: string;
+}
+
+export interface SavingDetail {
+  number: number;
+  meta: number;
+  name: string;
+  what: "in" | "out";
+  amount: string;
+  date: string;
+  time: string | null;
+  person: string;
+  excluded: boolean;
+  edited: boolean;
+  closing: boolean;
+  fixed: boolean;
+  revision: number;
+  recorded_at: string;
+  restorable_until: string | null;
+  today: string;
+  history: Array<Happened>;
+}
+
+export interface SavingOutdated {
+  error: string;
+  now: SavingDetail;
+}
+
+export interface SavingSeen {
+  revision: number;
+}
+
+export interface SavingShown {
+  number: number;
+  meta: number;
+  name: string;
+  what: "in" | "out";
+  amount: string;
+  date: string;
+  time: string | null;
+  person: string;
+  excluded: boolean;
+  edited: boolean;
+  closing: boolean;
+  fixed: boolean;
+  revision: number;
+}
+
+export interface SavingsAlike {
+  error: string;
+  alike: Array<SavingShown>;
+}
+
 export interface Search {
   period?: string;
   words?: string;
@@ -725,15 +849,15 @@ export interface Share {
   estimate: boolean;
 }
 
+export interface Span {
+  text: string;
+  match: boolean;
+}
+
 export interface Still {
   income: Amount;
   spending: Amount;
   left: Amount;
-}
-
-export interface Span {
-  text: string;
-  match: boolean;
 }
 
 export interface Tap {

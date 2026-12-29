@@ -22,6 +22,7 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from ..metas import MAX_NAME as MAX_META
 from ..models import (
     MAX_CATEGORY,
     MAX_CATEGORY_DESCRIPTION,
@@ -134,6 +135,24 @@ class Audio(Wire):
 
     seconds: int
     state: Literal["waiting", "later", "heard", "nothing", "failed"]
+
+
+class SavingShown(Wire):
+    """Money put into a meta, or taken out of it. It is no lançamento."""
+
+    number: int
+    meta: int
+    name: str  # the meta's
+    what: Literal["in", "out"]
+    amount: str
+    date: str
+    time: str | None
+    person: str  # who put it in, or took it out
+    excluded: bool
+    edited: bool
+    closing: bool  # the meta was removed, and this is all that was in it
+    fixed: bool  # its meta is not there any more: nothing of this changes
+    revision: int
 
 
 class Entry(Wire):
@@ -441,6 +460,7 @@ class Item(Wire):
     entry: Entry | None
     pending: Pending | None
     question: Question | None
+    saving: SavingShown | None  # the line of what was put into a meta: its `text` says it in words
     merge: MergeOffer | None  # what a person can confirm under its `text`
     previsto: Previsto | None
     fixo: Literal["create", "change", "end"] | None  # likewise: what it does to a fixo
@@ -525,6 +545,7 @@ class Came(Wire):
 
     entries: int  # lançamentos recorded from it
     pending: int  # entries it began, which still wait for a detail
+    savings: int  # times money was put into a meta or taken out of it
 
 
 class Piece(Wire):
@@ -691,6 +712,26 @@ class CartaoShown(Wire):
     faturas: list[FaturaShown]
 
 
+class MetaShown(Wire):
+    """What the casa saves for, and how far it is."""
+
+    id: int
+    revision: int
+    name: str
+    amount: str
+    until: str | None  # the day it is for
+    saved: str
+    missing: str
+    size: int  # what is saved, of 1000
+    state: Literal["going", "reached", "late"]  # late: the day has passed, and some is missing
+    # Of one that is going and has a day: what each month has to put in, and what this one still lacks
+    # of that. `from_next`: this month has its share, and `per_month` is of the ones after it.
+    per_month: str | None
+    this_month: str | None
+    from_next: bool
+    changed_by: str | None  # who created it, or changed it last
+
+
 class Amount(Wire):
     amount: str
     estimate: bool  # an amount that nobody knows yet is in it
@@ -715,7 +756,8 @@ class Painel(Fresh):
     # Of a period that has not begun: what is expected in, what is committed and what is free.
     income: str
     spending: str  # less than nothing when more came back in estornos
-    left: str  # "-500,05" when more went out than came in
+    left: str  # without what was saved; "-500,05" when more went out than came in
+    saved: str | None  # put into metas, less what was taken out of them ("-50,00"); None: nothing
     coming: str | None  # committed in the months after this one, and in none of the others
     estimates: list[Literal["income", "spending", "left", "coming"]]  # which of the four
     still: Still | None  # None: this is not the month that runs, or it expects nothing more
@@ -730,6 +772,7 @@ class Painel(Fresh):
     # Of now, whatever the ones of other months were. A fatura covers other days than the month: none of
     # its totals is in a figure or comes from one. None: this is not the month that runs.
     cartoes: list[CartaoShown] | None
+    metas: list[MetaShown] | None  # of now, likewise
 
 
 class Search(Wire):
@@ -770,6 +813,7 @@ class Behind(Fresh):
     count: int  # of the lançamentos
     entries: list[Entry]
     previstos: list[Previsto]  # the ones that are in the amount, all of them, by day
+    savings: list[SavingShown]  # likewise, the latest first
 
 
 class CotaOf(Wire):
@@ -899,6 +943,100 @@ class CartaoOutdated(Wire):
 
     error: str
     cartao: CartaoShown
+
+
+class Metas(Fresh):
+    """In the order they were created."""
+
+    metas: list[MetaShown]
+
+
+class MetaBehind(Fresh):
+    meta: MetaShown
+    savings: list[SavingShown]  # what makes up what is saved, the latest first
+
+
+MetaName = Annotated[str, StringConstraints(max_length=MAX_META, strip_whitespace=True)]
+AsTyped = Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]
+
+
+class NewMeta(Wire):
+    name: MetaName
+    amount: AsTyped
+    until: Annotated[str, StringConstraints(max_length=20)] | None = None
+
+
+class MetaChange(Wire):
+    """What the person changed, and nothing else. `revision` is the one they last saw. `until` sent
+    as None: it is for no day any more."""
+
+    revision: Revision
+    name: MetaName | None = None
+    amount: AsTyped | None = None
+    until: Annotated[str, StringConstraints(max_length=20)] | None = None
+
+
+class MetaSeen(Wire):
+    """What the person had before them when they decided to remove it, and what they were told is in
+    it, as it was shown."""
+
+    revision: Revision
+    saved: Annotated[str, StringConstraints(pattern=r"^[\d.]{1,20},\d\d$")]
+
+
+class MetaOutdated(Wire):
+    """Somebody changed the meta meanwhile, or what is in it, and nothing was done."""
+
+    error: str
+    meta: MetaShown
+
+
+class NewSaving(Wire):
+    """The form to put money into a meta or take it out, for whoever sends it."""
+
+    key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]  # as in NewEntry
+    what: Literal["in", "out"]
+    amount: AsTyped
+    date: Annotated[str, StringConstraints(max_length=20)]
+    time: Annotated[str, StringConstraints(max_length=20)] = ""  # empty = not known
+    seen: Annotated[list[int], Field(max_length=100)] = []  # the `SavingsAlike` that are others
+
+
+class SavingsAlike(Wire):
+    """It may be one of these, and nothing was recorded: the person says."""
+
+    error: str
+    alike: list[SavingShown]
+
+
+class SavingDetail(SavingShown):
+    """All there is about it, and what the form to correct it begins with."""
+
+    recorded_at: datetime
+    restorable_until: str | None  # of an excluded one, the last day
+    today: str
+    history: list[Happened]
+
+
+class SavingCorrection(Wire):
+    """What the person changed, and nothing else."""
+
+    revision: Revision
+    meta: Annotated[int, Field(strict=True, ge=1, le=10**15)] = 0
+    amount: AsTyped = ""
+    date: Annotated[str, StringConstraints(max_length=20)] = ""
+    time: Annotated[str, StringConstraints(max_length=20)] = ""
+
+
+class SavingSeen(Wire):
+    revision: Revision
+
+
+class SavingOutdated(Wire):
+    """Somebody changed it meanwhile, and nothing was done. `now` is how it is."""
+
+    error: str
+    now: SavingDetail
 
 
 class FaturaBehind(Fresh):
