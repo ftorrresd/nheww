@@ -23,7 +23,7 @@ export const cameBack = (spending: string) => spending.startsWith("-");
 const APART = 1000; // ms between two answers about the same, while a long PDF is being recorded
 
 /** Something the program was asked, kept up to date for as long as it is wanted. */
-class Current<T extends Fresh> {
+export class Current<T extends Fresh> {
   wanted: string | null = null;
   /** The last answer, and what it answers: it stays while the next one is on its way. */
   seen: T | null = null;
@@ -118,6 +118,8 @@ export class Panel {
   /** The same of the metas. */
   readonly metas: Current<Metas>;
   metaSaid = "";
+  /** All of these, for what is done to each. */
+  private readonly sources: readonly Pick<Current<Fresh>, "problem" | "refresh" | "stop">[];
   /** When what is shown was up to date, by this device's clock. */
   at = 0;
   /** The page one is at: "" is the figures, whatever their period, and otherwise the list of one,
@@ -174,6 +176,7 @@ export class Panel {
     this.fixos = new Current(chat, fixos, changed);
     this.cartoes = new Current(chat, cartoes, changed);
     this.metas = new Current(chat, metas, changed);
+    this.sources = [this.figures, this.list, this.categories, this.cotas, this.fixos, this.cartoes, this.metas];
     if (kept.painel) {
       this.figures.seen = kept.painel.answer;
       this.figures.answers = kept.painel.period;
@@ -190,28 +193,15 @@ export class Panel {
     let { connected } = this.chat;
     const stop = this.chat.watch(() => {
       if (this.chat.connected && !connected) {
-        this.figures.problem = this.list.problem = this.categories.problem = null;
-        this.fixos.problem = this.cotas.problem = this.cartoes.problem = this.metas.problem = null;
+        for (const source of this.sources) source.problem = null;
       }
       connected = this.chat.connected;
-      void this.figures.refresh();
-      void this.list.refresh();
-      void this.categories.refresh();
-      void this.cotas.refresh();
-      void this.fixos.refresh();
-      void this.cartoes.refresh();
-      void this.metas.refresh();
+      for (const source of this.sources) void source.refresh();
     });
     this.go(this.place);
     return () => {
       stop();
-      this.figures.stop();
-      this.list.stop();
-      this.categories.stop();
-      this.cotas.stop();
-      this.fixos.stop();
-      this.cartoes.stop();
-      this.metas.stop();
+      for (const source of this.sources) source.stop();
     };
   }
 

@@ -3,7 +3,7 @@
 // Merging two has no undo. Whoever does it is told how many lançamentos move, and that number goes
 // along: when it is another one by then nothing is done, and they decide on the new one.
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import {
   addCategory,
   categories,
@@ -17,6 +17,7 @@ import {
 import type { Categories, Category, MergeOffer } from "./api-types";
 import { cotasFollow } from "./cotas";
 import { Field } from "./field";
+import { Frame, Gone } from "./form";
 import type { Panel } from "./painel";
 
 const LONGEST_NAME = 60;
@@ -121,10 +122,6 @@ interface DialogProps {
 function CategoryDialog({ one, list, onList, onClose }: DialogProps) {
   const [step, setStep] = useState<"edit" | "merge" | "remove">("edit");
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const id = useId();
-  useLayoutEffect(() => dialog.current!.showModal(), []);
-  useLayoutEffect(() => heading.current!.focus(), [step]); // not a field, as in edit.tsx
 
   const close = () => dialog.current!.close(); // the focus goes back to where it was
   const finish = (now: Categories, said = "") => {
@@ -135,19 +132,9 @@ function CategoryDialog({ one, list, onList, onClose }: DialogProps) {
   let title = "Nova categoria";
   if (one !== null) title = step === "edit" || !one ? "Editar categoria" : `${verb} ${one.name}${step === "merge" ? " com outra" : ""}`;
   return (
-    <dialog ref={dialog} class="edit" aria-labelledby={id} onClose={onClose}>
-      <h2 id={id} ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
+    <Frame {...{ dialog, title, onClose }} step={step}>
       {one === undefined ? (
-        <>
-          <p role="alert">Esta categoria não está mais na lista.</p>
-          <div class="buttons">
-            <button type="button" class="main" onClick={close}>
-              Fechar
-            </button>
-          </div>
-        </>
+        <Gone said="Esta categoria não está mais na lista." onClose={close} />
       ) : step === "edit" || !one ? (
         <CategoryForm one={one} onDone={finish} onCancel={close}>
           {one && (
@@ -168,7 +155,7 @@ function CategoryDialog({ one, list, onList, onClose }: DialogProps) {
       ) : (
         <Leave one={one} list={list} verb={verb} onDone={finish} onBack={() => setStep("edit")} />
       )}
-    </dialog>
+    </Frame>
   );
 }
 

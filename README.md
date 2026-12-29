@@ -663,6 +663,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/menu.tsx   what holding a message opens  src/gestures.ts  telling a hold, a slide and a scroll apart
   src/edit.tsx   the form of a lançamento      src/search.tsx  the full list: words and filters
   src/finder.ts, finding.tsx   the search of the conversa
+  src/form.tsx   what the forms of the Painel share
   src/account.tsx  "Sua conta": password, devices, what nheww remembers
   src/painel-page.tsx the Painel (its data: painel.ts), with ahead.tsx, cotas.tsx, fixos.tsx, metas.tsx, cartoes.tsx and categories.tsx
   src/early.ts   what cannot wait for the app: light or dark, and who is logged in

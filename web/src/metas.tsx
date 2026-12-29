@@ -4,8 +4,8 @@
 //
 // The forms are as the one of a cota (cotas.tsx): they hold what they are about as it is now and, apart from
 // it, only what the person typed.
-import type { ComponentChildren, RefObject } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import {
   addMeta,
   addSaving,
@@ -26,7 +26,8 @@ import type { Behind, MetaBehind, Metas, MetaShown, Painel, SavingDetail, Saving
 import { dayAndHour, hourOf, really } from "./clock";
 import { useAttention } from "./edit";
 import { Arrow, by, Excluding, HistoryItem } from "./entry";
-import { CHOOSE_FIRST, Chips, changedMeanwhile, Field } from "./field";
+import { Chips, changedMeanwhile, Field } from "./field";
+import { Frame, Gone, Loading, same, useAsBegun, useTyped, whyOf } from "./form";
 import { Kind } from "./kind";
 import { inOnePiece } from "./links";
 import { Meta } from "./meta";
@@ -34,7 +35,6 @@ import type { Panel } from "./painel";
 import { Problem } from "./painel-page";
 import { dayName, fullDay, monthName } from "./periods";
 import { shorten } from "./quote";
-import { inTheMiddle } from "./update";
 
 /** What the form of the money is opened with: what was recorded already, or the meta it goes into or comes
  * out of. `typed`: what the person had written, when that turned out to be recorded already. */
@@ -463,79 +463,6 @@ function Asking({ busy, into, onExclude, onStay }: AskingProps) {
 
 // --- what the forms share ---------------------------------------------------------------------------------------------
 
-/** Is it the same, written another way? "50" and "50,00" are. */
-function same(name: string, one: string, other: string): boolean {
-  const plain = (text: string) =>
-    name === "amount"
-      ? Number(text.replace(/^R\$/i, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."))
-      : text.trim();
-  return plain(one) === plain(other);
-}
-
-interface Wrong {
-  field?: string;
-  error: string;
-}
-
-/** What the person typed, over how it is now (`is`) and how it was when the form opened (`was`). */
-function useTyped<N extends string>(is: Record<N, string>, was: Record<N, string>, before: Partial<Record<N, string>> = {}) {
-  type Values = Record<N, string>;
-  const [typed, setTyped] = useState<Partial<Values>>(before);
-  const [kept, setKept] = useState<Partial<Values>>({}); // what it became, and the person did not want
-  const [wrong, setWrong] = useState<Wrong>();
-  const [busy, setBusy] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
-  const value = { ...is, ...typed } as Values;
-  const changed = (Object.keys(is) as N[]).filter((name) => !same(name, value[name], is[name]));
-  /** Typed here, and changed by someone else to something else. */
-  const disputed = changed.filter((name) => is[name] !== was[name] && kept[name] !== is[name]);
-  const editing = changed.length > 0;
-  useEffect(() => {
-    inTheMiddle("meta", editing);
-    return () => inTheMiddle("meta", false);
-  }, [editing]);
-  useLayoutEffect(() => {
-    if (wrong?.field) form.current!.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
-  }, [wrong]);
-  return {
-    ...{ value, changed, disputed, wrong, setWrong, busy, setBusy, form },
-    type: (name: N) => (text: string) => {
-      setTyped((had) => ({ ...had, [name]: text }));
-      setWrong((had) => (had?.field === name ? undefined : had));
-    },
-    errorOf: (name: N) => (wrong?.field === name ? wrong.error : undefined),
-    /** Nothing is saved before the person says what stays in each of the disputed ones. */
-    settled(): boolean {
-      if (!disputed.length) return true;
-      setWrong({ error: CHOOSE_FIRST });
-      form.current!.querySelector<HTMLElement>(".theirs button")?.focus();
-      return false;
-    },
-    theirs(name: N, label: string, said: string) {
-      if (!disputed.includes(name)) return null;
-      return (
-        <div class="theirs">
-          <p>Mudou para {said}</p>
-          <button
-            type="button"
-            aria-label={`Usar ${said}: ${label}`}
-            onClick={() => setTyped(({ [name]: _, ...rest }) => rest as Partial<Values>)}
-          >
-            Usar
-          </button>
-          <button
-            type="button"
-            aria-label={`Manter o meu: ${label}`}
-            onClick={() => setKept((had) => ({ ...had, [name]: is[name] }))}
-          >
-            Manter o meu
-          </button>
-        </div>
-      );
-    },
-  };
-}
-
 interface WhenFieldProps {
   type: "date" | "time";
   label: string;
@@ -601,79 +528,8 @@ function AmountField({ children, ...given }: AmountFieldProps) {
   );
 }
 
+const NOT_THERE = "Esta meta não está mais na lista.";
 const NO_AMOUNT = "Escreva o valor assim: 1.234,56.";
-
-interface FrameProps {
-  dialog: RefObject<HTMLDialogElement | null>;
-  heading: RefObject<HTMLHeadingElement | null>;
-  title: string;
-  onClose: () => void;
-  children: ComponentChildren;
-}
-
-function Frame({ dialog, heading, title, onClose, children }: FrameProps) {
-  const id = useId();
-  useLayoutEffect(() => dialog.current!.showModal(), []);
-  useLayoutEffect(() => heading.current!.focus(), []); // not a field, as in edit.tsx
-  return (
-    <dialog ref={dialog} class="edit" aria-labelledby={id} onClose={onClose}>
-      <h2 id={id} ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
-      {children}
-    </dialog>
-  );
-}
-
-/** Until there is something to fill in: what went wrong, and what can be done about it. */
-function Loading({ problem, onRetry, onClose }: { problem: unknown; onRetry: () => void; onClose: () => void }) {
-  return (
-    <>
-      {problem ? (
-        <p class="error" role="alert">
-          {why(problem)}
-        </p>
-      ) : (
-        <p class="note">Carregando…</p>
-      )}
-      <div class="buttons">
-        {!!problem && (
-          <button type="button" class="main" onClick={onRetry}>
-            Tentar de novo
-          </button>
-        )}
-        <button type="button" onClick={onClose}>
-          Cancelar
-        </button>
-      </div>
-    </>
-  );
-}
-
-const Gone = ({ onClose }: { onClose: () => void }) => (
-  <>
-    <p role="alert">Esta meta não está mais na lista.</p>
-    <div class="buttons">
-      <button type="button" class="main" onClick={onClose}>
-        Fechar
-      </button>
-    </div>
-  </>
-);
-
-/** The metas, for as long as a form about them is open. -> as they are, and as they were when it opened. */
-function useMetas(panel: Panel) {
-  const [begun, setBegun] = useState<Metas>();
-  const { seen, behind } = panel.metas;
-  useLayoutEffect(() => {
-    panel.metas.want("all");
-    return () => panel.metas.want(null);
-  }, []);
-  useEffect(() => {
-    if (!begun && seen && !behind) setBegun(seen);
-  });
-  return { begun, seen };
-}
 
 // --- the form of a meta -------------------------------------------------------------------------------------------------
 
@@ -686,11 +542,9 @@ interface DialogProps {
 export function MetaDialog({ panel, which, onClose }: DialogProps) {
   const [removing, setRemoving] = useState<MetaShown>(); // as it was when the person was asked
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const removed = useRef(false);
-  const { begun, seen } = useMetas(panel);
+  const { begun, seen } = useAsBegun(panel.metas);
   const asking = removing !== undefined;
-  useEffect(() => heading.current!.focus(), [asking]);
 
   const find = (list: Metas) => list.metas.find((one) => one.id === which);
   const close = () => dialog.current!.close(); // the focus goes back to where it was
@@ -708,11 +562,11 @@ export function MetaDialog({ panel, which, onClose }: DialogProps) {
   let title = which === "new" ? "Nova meta" : "Editar meta";
   if (removing && now) title = `Remover a meta ${now.name}?`;
   return (
-    <Frame {...{ dialog, heading, title }} onClose={() => onClose(removed.current)}>
+    <Frame {...{ dialog, title }} step={asking} onClose={() => onClose(removed.current)}>
       {!begun || !seen ? (
-        <Loading problem={panel.metas.problem} onRetry={panel.metas.retry} onClose={close} />
+        <Loading error={whyOf(panel.metas.problem)} onRetry={panel.metas.retry} onClose={close} />
       ) : gone ? (
-        <Gone onClose={close} />
+        <Gone said={NOT_THERE} onClose={close} />
       ) : (
         <>
           {/* It stays, with what was typed, while the person is asked about removing. */}
@@ -761,7 +615,7 @@ const UNTIL = "Para quando (opcional)";
 
 function MetaForm({ base, begun, today, onLearn, onDone, onCancel, children }: FormProps) {
   const is = values(base);
-  const { value, changed, wrong, setWrong, busy, setBusy, form, type, errorOf, settled, theirs } = useTyped(is, values(begun));
+  const { value, changed, wrong, setWrong, busy, setBusy, form, type, errorOf, settled, theirs } = useTyped("meta", is, values(begun));
   const input = useRef<HTMLInputElement>(null);
 
   async function save(event: Event) {
@@ -915,8 +769,7 @@ interface SavingDialogProps {
 
 export function SavingDialog({ panel, what: asked, revision, onAlready, onClose }: SavingDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const { begun, seen } = useMetas(panel);
+  const { begun, seen } = useAsBegun(panel.metas);
   const [base, setBase] = useState<SavingDetail>();
   const [first, setFirst] = useState<SavingDetail>(); // as it was when the form opened
   const [problem, setProblem] = useState<unknown>();
@@ -948,9 +801,9 @@ export function SavingDialog({ panel, what: asked, revision, onAlready, onClose 
   else title = `${into ? "Guardar" : "Tirar"}${meta ? ` ${into ? "na" : "da"} meta ${meta.name}` : ""}`;
   const ready = begun && seen && (number === null || (base && first));
   return (
-    <Frame {...{ dialog, heading, title, onClose }}>
+    <Frame {...{ dialog, title, onClose }}>
       {!ready ? (
-        <Loading problem={problem ?? panel.metas.problem} onRetry={retry} onClose={close} />
+        <Loading error={whyOf(problem ?? panel.metas.problem)} onRetry={retry} onClose={close} />
       ) : base && first ? (
         <CorrectForm
           {...{ base, first }}
@@ -974,7 +827,7 @@ export function SavingDialog({ panel, what: asked, revision, onAlready, onClose 
           onCancel={close}
         />
       ) : (
-        <Gone onClose={close} />
+        <Gone said={NOT_THERE} onClose={close} />
       )}
     </Frame>
   );
@@ -993,7 +846,7 @@ interface MoveFormProps {
 function MoveForm({ meta, into, today, onDone, onAlready, onCancel }: MoveFormProps) {
   const [key] = useState(() => crypto.randomUUID()); // sent twice with the same one, it counts once
   const [start] = useState(() => ({ amount: "", date: today, time: hourOf(really(Date.now())) }));
-  const { value, wrong, setWrong, busy, setBusy, form, type, errorOf } = useTyped(start, start);
+  const { value, wrong, setWrong, busy, setBusy, form, type, errorOf } = useTyped("meta", start, start);
   const [alike, setAlike] = useState<SavingShown[]>([]);
   const seen = useRef<number[]>([]); // the ones the person said it is not
   // The hour of now is no hour of another day.
@@ -1122,7 +975,7 @@ interface CorrectFormProps {
 
 function CorrectForm({ base, first, metas, before, onLearn, onDone }: CorrectFormProps) {
   const is = moved(base);
-  const { value, changed, wrong, setWrong, busy, setBusy, form, type, errorOf, settled, theirs } = useTyped(is, moved(first), before);
+  const { value, changed, wrong, setWrong, busy, setBusy, form, type, errorOf, settled, theirs } = useTyped("meta", is, moved(first), before);
   const id = useId();
   const over = base.excluded || base.fixed;
 

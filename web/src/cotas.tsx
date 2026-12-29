@@ -5,10 +5,11 @@
 // only what the person typed. When somebody else changes the cota meanwhile, what was not touched follows,
 // and for what was the person says which one stays.
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { addCota, changeCota, cotaNow, removeCota, unfit, why } from "./api";
 import type { Cotas, CotaShown, CotaTerms, CotaUse, Painel } from "./api-types";
 import { CHOOSE_FIRST, changedMeanwhile, lettersOf } from "./field";
+import { Frame, Gone, Loading, sameAmount, Theirs, useAsBegun, whyOf } from "./form";
 import { cameBack, type Panel, positive } from "./painel";
 import { monthName } from "./periods";
 import { inTheMiddle } from "./update";
@@ -158,13 +159,10 @@ interface Values {
 }
 
 const same = {
-  limit: (one: string, other: string) => plain(one) === plain(other),
+  limit: sameAmount,
   categories: (one: number[], other: number[]) =>
     one.length === other.length && one.every((id) => other.includes(id)),
 };
-const plain = (text: string) =>
-  text.trim() &&
-  Number(text.trim().replace(/^R\$/i, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
 
 interface DialogProps {
   panel: Panel;
@@ -174,21 +172,9 @@ interface DialogProps {
 
 export function CotaDialog({ panel, which, onClose }: DialogProps) {
   const [removing, setRemoving] = useState(false);
-  const [begun, setBegun] = useState<Cotas>();
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const removed = useRef(false);
-  const id = useId();
-  const { seen, behind, problem } = panel.cotas;
-  useLayoutEffect(() => {
-    dialog.current!.showModal();
-    panel.cotas.want("all");
-    return () => panel.cotas.want(null);
-  }, []);
-  useLayoutEffect(() => heading.current!.focus(), [removing]); // not a field, as in edit.tsx
-  useEffect(() => {
-    if (!begun && seen && !behind) setBegun(seen);
-  });
+  const { begun, seen } = useAsBegun(panel.cotas);
 
   const close = () => dialog.current!.close(); // the focus goes back to where it was
   const finish = (now: Cotas, said: string) => {
@@ -204,39 +190,11 @@ export function CotaDialog({ panel, which, onClose }: DialogProps) {
   let title = which === "new" ? "Nova cota" : "Editar cota";
   if (removing && now) title = `Remover a cota de ${now.name}?`;
   return (
-    <dialog ref={dialog} class="edit" aria-labelledby={id} onClose={() => onClose(removed.current)}>
-      <h2 id={id} ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
+    <Frame {...{ dialog, title }} step={removing} onClose={() => onClose(removed.current)}>
       {!begun || !seen ? (
-        <>
-          {problem ? (
-            <p class="error" role="alert">
-              {why(problem)}
-            </p>
-          ) : (
-            <p class="note">Carregando…</p>
-          )}
-          <div class="buttons">
-            {problem && (
-              <button type="button" class="main" onClick={panel.cotas.retry}>
-                Tentar de novo
-              </button>
-            )}
-            <button type="button" onClick={close}>
-              Cancelar
-            </button>
-          </div>
-        </>
+        <Loading error={whyOf(panel.cotas.problem)} onRetry={panel.cotas.retry} onClose={close} />
       ) : gone ? (
-        <>
-          <p role="alert">Esta cota não existe mais.</p>
-          <div class="buttons">
-            <button type="button" class="main" onClick={close}>
-              Fechar
-            </button>
-          </div>
-        </>
+        <Gone said="Esta cota não existe mais." onClose={close} />
       ) : (
         <>
           {/* It stays, with what was typed, while the person is asked about removing. */}
@@ -268,7 +226,7 @@ export function CotaDialog({ panel, which, onClose }: DialogProps) {
           )}
         </>
       )}
-    </dialog>
+    </Frame>
   );
 }
 
@@ -349,23 +307,11 @@ function CotaForm({ list, base, begun, onLearn, onDone, onCancel, children }: Fo
 
   const theirs = (name: Name, said: string, label: string) =>
     disputed.includes(name) && (
-      <div class="theirs">
-        <p>Mudou para {said}</p>
-        <button
-          type="button"
-          onClick={() => setTyped(({ [name]: _, ...rest }) => rest)}
-          aria-label={`Usar ${said}: ${label}`}
-        >
-          Usar
-        </button>
-        <button
-          type="button"
-          onClick={() => setKept((had) => ({ ...had, [name]: is[name] }))}
-          aria-label={`Manter o meu: ${label}`}
-        >
-          Manter o meu
-        </button>
-      </div>
+      <Theirs
+        {...{ said, label }}
+        onTheirs={() => setTyped(({ [name]: _, ...rest }) => rest)}
+        onMine={() => setKept((had) => ({ ...had, [name]: is[name] }))}
+      />
     );
   const problem = (name: Name) =>
     wrong?.field === name && (

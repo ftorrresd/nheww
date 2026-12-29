@@ -22,6 +22,7 @@ import type { Choices, Fixo, FixoGiven, Fixos, Item, Previsto } from "./api-type
 import type { Chat } from "./chat";
 import { Arrow } from "./entry";
 import { Field } from "./field";
+import { Frame, Gone } from "./form";
 import { inOnePiece } from "./links";
 import { Kind } from "./kind";
 import type { Panel } from "./painel";
@@ -316,10 +317,6 @@ interface DialogProps {
 function FixoDialog({ one, today, onList, onClose }: DialogProps) {
   const [ending, setEnding] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const id = useId();
-  useLayoutEffect(() => dialog.current!.showModal(), []);
-  useLayoutEffect(() => heading.current!.focus(), [ending]);
 
   const close = () => dialog.current!.close();
   const finish = (now: Fixos, said = "") => {
@@ -329,19 +326,9 @@ function FixoDialog({ one, today, onList, onClose }: DialogProps) {
   let title = one === null ? "Novo fixo" : "Editar fixo";
   if (ending && one) title = `Encerrar ${one.name}`;
   return (
-    <dialog ref={dialog} class="edit" aria-labelledby={id} onClose={onClose}>
-      <h2 id={id} ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
+    <Frame {...{ dialog, title, onClose }} step={ending}>
       {one === undefined ? (
-        <>
-          <p role="alert">Alguém já encerrou este fixo.</p>
-          <div class="buttons">
-            <button type="button" class="main" onClick={close}>
-              Fechar
-            </button>
-          </div>
-        </>
+        <Gone said="Alguém já encerrou este fixo." onClose={close} />
       ) : ending && one ? (
         <End one={one} today={today} onDone={finish} onBack={() => setEnding(false)} />
       ) : (
@@ -355,7 +342,7 @@ function FixoDialog({ one, today, onList, onClose }: DialogProps) {
           )}
         </FixoForm>
       )}
-    </dialog>
+    </Frame>
   );
 }
 

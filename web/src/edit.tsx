@@ -5,13 +5,14 @@
 // ones that were keep what was typed, beside what it became: the person says which one stays before
 // anything is saved.
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { addEntry, alikeOf, choices, correct, entryDetail, now, Refused, restore, unfit } from "./api";
 import type { Added, Choices, Entry, EntryCorrection, EntryDetail, NewEntry, Previsto } from "./api-types";
 import { cartaoChoices, OTHER, onCartao, sentCartao } from "./cartoes";
 import { type Editable, roles, whyNot } from "./entry";
 import { CHOOSE_FIRST, Chips, changedMeanwhile, lettersOf } from "./field";
 import { stateOf } from "./fixos";
+import { Frame, Loading, same, Theirs } from "./form";
 import { fullDay, monthsBetween } from "./periods";
 
 type Name =
@@ -47,15 +48,6 @@ const values = (detail: EntryDetail): Values => ({
   description: detail.description,
 });
 
-/** Is it the same thing, written another way? "50" and "50,00" are. */
-function same(name: Name, one: string, other: string): boolean {
-  const plain = (text: string) =>
-    name === "amount"
-      ? Number(text.replace(/^R\$/i, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."))
-      : text.trim();
-  return plain(one) === plain(other);
-}
-
 interface Props extends Editable {
   /** The one the page last heard of: when it changes, the form looks again. */
   revision?: number;
@@ -64,18 +56,12 @@ interface Props extends Editable {
 
 export function EditEntry({ number, whole: asked, typed, revision, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const [base, setBase] = useState<EntryDetail>();
   const [offer, setOffer] = useState<Choices>();
   const [begun, setBegun] = useState<EntryDetail>(); // as it was when the form opened
   const [error, setError] = useState("");
   const [whole, setWhole] = useState(asked); // the purchase, or only this parcela
   const wanted = useRef(whole);
-
-  useLayoutEffect(() => {
-    dialog.current!.showModal();
-    heading.current!.focus(); // not a field: on a phone that would open the keyboard at once
-  }, []);
 
   /** An answer that was overtaken by a newer one is of no use. */
   const learn = (detail: EntryDetail) =>
@@ -114,10 +100,7 @@ export function EditEntry({ number, whole: asked, typed, revision, onClose }: Pr
 
   const close = () => dialog.current!.close(); // the focus goes back to where it was
   return (
-    <dialog ref={dialog} class="edit" aria-labelledby="editing" onClose={onClose}>
-      <h2 id="editing" ref={heading} tabIndex={-1}>
-        {whole ? "Editar a compra" : "Editar lançamento"}
-      </h2>
+    <Frame {...{ dialog, onClose }} title={whole ? "Editar a compra" : "Editar lançamento"}>
       {base && begun && offer ? (
         <Form
           {...{ base, begun, offer, whole, typed }}
@@ -126,27 +109,9 @@ export function EditEntry({ number, whole: asked, typed, revision, onClose }: Pr
           onDone={close}
         />
       ) : (
-        <>
-          {error ? (
-            <p class="error" role="alert">
-              {error}
-            </p>
-          ) : (
-            <p class="note">Carregando…</p>
-          )}
-          <div class="buttons">
-            {error && (
-              <button type="button" class="main" onClick={load}>
-                Tentar de novo
-              </button>
-            )}
-            <button type="button" onClick={close}>
-              Cancelar
-            </button>
-          </div>
-        </>
+        <Loading error={error} onRetry={load} onClose={close} />
       )}
-    </dialog>
+    </Frame>
   );
 }
 
@@ -205,15 +170,10 @@ interface AddProps extends Omit<Adding, "key"> {
 
 export function AddEntry({ me, onAdded, onAlready, onClose }: AddProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const [offer, setOffer] = useState<Choices>();
   const [error, setError] = useState("");
   const [key] = useState(() => crypto.randomUUID());
 
-  useLayoutEffect(() => {
-    dialog.current!.showModal();
-    heading.current!.focus();
-  }, []);
   async function load() {
     setError("");
     try {
@@ -239,10 +199,7 @@ export function AddEntry({ me, onAdded, onAlready, onClose }: AddProps) {
     },
   };
   return (
-    <dialog ref={dialog} class="edit" aria-labelledby="adding" onClose={onClose}>
-      <h2 id="adding" ref={heading} tabIndex={-1}>
-        Adicionar lançamento
-      </h2>
+    <Frame {...{ dialog, onClose }} title="Adicionar lançamento">
       {offer ? (
         <Form
           {...{ offer, adding }}
@@ -253,27 +210,9 @@ export function AddEntry({ me, onAdded, onAlready, onClose }: AddProps) {
           onDone={close}
         />
       ) : (
-        <>
-          {error ? (
-            <p class="error" role="alert">
-              {error}
-            </p>
-          ) : (
-            <p class="note">Carregando…</p>
-          )}
-          <div class="buttons">
-            {error && (
-              <button type="button" class="main" onClick={load}>
-                Tentar de novo
-              </button>
-            )}
-            <button type="button" onClick={close}>
-              Cancelar
-            </button>
-          </div>
-        </>
+        <Loading error={error} onRetry={load} onClose={close} />
       )}
-    </dialog>
+    </Frame>
   );
 }
 
@@ -964,15 +903,7 @@ function Labelled(props: LabelledProps) {
         </p>
       )}
       {theirs !== undefined && (
-        <div class="theirs">
-          <p id={error ? undefined : note}>Mudou para {theirs}</p>
-          <button type="button" onClick={onTheirs} aria-label={`Usar ${theirs}: ${label}`}>
-            Usar
-          </button>
-          <button type="button" onClick={onMine} aria-label={`Manter o meu: ${label}`}>
-            Manter o meu
-          </button>
-        </div>
+        <Theirs {...{ label, onTheirs, onMine }} said={theirs} id={error ? undefined : note} />
       )}
     </div>
   );
