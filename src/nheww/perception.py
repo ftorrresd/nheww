@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import re
+from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -12,6 +14,7 @@ from .files import Files
 from .llm import LLM, NotWhole, OutOfCredits, Unacceptable
 from .models import Attachment
 from .prompts import VISION_INSTRUCTIONS, VISION_PAGE, VISION_PIECES
+from .text import normalize
 
 log = logging.getLogger(__name__)
 
@@ -19,6 +22,10 @@ log = logging.getLogger(__name__)
 # them, the other pages of a PDF are not tried: they would go the same way, and each takes minutes.
 FAILURES = 2
 MAX_EXTRACTED_CHARS = 6000  # of a photo or an audio; a PDF has the limits of documents.py
+
+
+# Above the text a scanned page has of its own, under what the model read in its picture.
+LAYER = "TEXT IN THE FILE (of the same page, not found in the reading above):"
 
 
 class PerceptionError(Exception):
@@ -120,57 +127,81 @@ async def _read_pdf(
     texts = {int(page): text for page, text in found["texts"].items()}
     pages = PdfPages(found["total"], beyond=found["beyond"])
     looked = unanswered = stopped = lines = chars = 0
-    for number in sorted([*texts, *found["scanned"]]):
-        text: str | None
-        if number in texts:
-            text = texts[number]
-        elif number in before.pages:
-            looked += 1
-            text = before.pages[number]
-        elif unanswered >= FAILURES or stopped >= FAILURES:
-            text = None
-        else:
-            try:
-                pieces = await files.page(file, number)
-            except NotOpened as exc:
-                stopped += exc.why == "stopped"
-                pages.unread.append(number)
-                continue
-            if pieces is None:
+    scanned = set(found["scanned"])
+    for number in sorted({*texts, *scanned}):
+        text = texts.get(number, "")
+        if number in scanned:
+            read: str | None = None
+            gave_nothing = pages.unread
+            if number in before.pages:
+                looked += 1
+                read = before.pages[number]
+            elif unanswered < FAILURES and stopped < FAILURES:
+                try:
+                    pieces = await files.page(file, number)
+                except NotOpened as exc:
+                    stopped += exc.why == "stopped"
+                else:
+                    if pieces is None:
+                        read = ""
+                    elif looked == MAX_SCANNED:
+                        gave_nothing = pages.skipped
+                    else:
+                        looked += 1
+                        try:
+                            said = await _look(llm, pieces, names, (number, pages.total))
+                            read, unanswered = _as_lines(said), 0
+                            await before.keep(number, read)
+                        except OutOfCredits:
+                            raise
+                        except NotWhole:
+                            unanswered = 0
+                            await before.keep(number, None)
+                        except Exception:
+                            log.exception("a page of a pdf was not read")
+                            unanswered += 1
+            if read is None:
+                gave_nothing.append(number)
+            elif not read and not text:
                 pages.blank.append(number)
-                continue
-            if looked == MAX_SCANNED:
-                pages.skipped.append(number)
-                continue
-            looked += 1
-            try:
-                text = _as_lines(await _look(llm, pieces, names, (number, pages.total)))
-            except OutOfCredits:
-                raise
-            except NotWhole:
-                text, unanswered = None, 0
-                await before.keep(number, None)
-            except Exception:
-                log.exception("a page of a pdf was not read")
-                text, unanswered = None, unanswered + 1
-            else:
-                unanswered = 0
-                await before.keep(number, text)
-        if text is None:
-            pages.unread.append(number)
-        elif not text:
-            pages.blank.append(number)
-        else:
-            filled = [line for line in text.splitlines() if line]
-            lines += len(filled)
-            chars += sum(map(len, filled))
-            if lines > MAX_LINES or chars > MAX_CHARS:
-                pages.beyond = list(range(number, pages.total + 1))
-                break
-            pages.texts[number] = text
+            text = _with_its_text(read or "", text)
+        if not text:
+            continue
+        filled = [line for line in text.splitlines() if line]
+        lines += len(filled)
+        chars += sum(map(len, filled))
+        if lines > MAX_LINES or chars > MAX_CHARS:
+            pages.beyond = list(range(number, pages.total + 1))
+            for named in (pages.unread, pages.skipped):
+                if number in named:
+                    named.remove(number)
+            break
+        pages.texts[number] = text
     if not pages.texts:
         raise PerceptionError(_nothing_read(pages))
     return pages
+
+
+def _with_its_text(read: str, text: str) -> str:
+    """What the model read in the picture of a page, and under it each line of the page's own `text`
+    that it does not have. A line is had when all its words are in one line of the reading, and each
+    of those stands for one of several equal lines: they may be as many purchases."""
+    if not read or not text:
+        return read or text
+    there = [_words(line) for line in read.splitlines()]
+    missing: list[str] = []
+    before: Counter[frozenset[str]] = Counter()
+    for line in filter(None, text.splitlines()):
+        words = _words(line)
+        if sum(words <= other for other in there) <= before[words]:
+            missing.append(line)
+        before[words] += 1
+    return "\n".join([read, LAYER, *missing]) if missing else read
+
+
+def _words(line: str) -> frozenset[str]:
+    """Without accents or case; an amount or a date is one word."""
+    return frozenset(re.findall(r"\d[\d.,/:-]*\d|\w+", normalize(line)))
 
 
 def _as_lines(said: str) -> str | None:

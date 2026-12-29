@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from PIL import Image
 from pypdf import PdfWriter
+from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObject, StreamObject
 
 
 def pdf(pages: Sequence[Sequence[str]]) -> bytes:
@@ -54,3 +55,37 @@ def scanned(*pages: Image.Image | Sequence[str]) -> bytes:
     out = io.BytesIO()
     whole.write(out)
     return out.getvalue()
+
+
+def with_text(picture: Image.Image, lines: Sequence[str], *, covers: float = 1.0, nested: bool = False) -> bytes:
+    """A page of A4 with a picture that covers so much of it, from the foot up, and these lines as text.
+    `nested`: the picture is in a drawing of its own (a Form XObject), at half its size there."""
+    out = PdfWriter(clone_from=io.BytesIO(pdf([lines])))
+    page = out.pages[0]
+    image = io.BytesIO()
+    picture.save(image, "JPEG")
+    stream = StreamObject()
+    stream.set_data(image.getvalue())
+    size = {"/Width": picture.width, "/Height": picture.height, "/BitsPerComponent": 8}
+    stream.update({NameObject("/Type"): NameObject("/XObject"), NameObject("/Subtype"): NameObject("/Image")})
+    stream.update({NameObject(name): NumberObject(value) for name, value in size.items()})
+    stream.update({NameObject("/ColorSpace"): NameObject("/DeviceGray" if picture.mode == "L" else "/DeviceRGB"), NameObject("/Filter"): NameObject("/DCTDecode")})
+    named = DictionaryObject({NameObject("/Pic"): out._add_object(stream)})
+    draw = b"q 595 0 0 %.2f 0 0 cm /Pic Do Q\n" % (842 * covers)
+    if nested:
+        form = StreamObject()
+        form.set_data(b"q 297.5 0 0 %.2f 0 0 cm /Pic Do Q" % (421 * covers))
+        form.update({
+            NameObject("/Type"): NameObject("/XObject"), NameObject("/Subtype"): NameObject("/Form"),
+            NameObject("/BBox"): ArrayObject(map(NumberObject, (0, 0, 298, 421))),
+            NameObject("/Resources"): DictionaryObject({NameObject("/XObject"): named}),
+        })  # fmt: skip
+        named = DictionaryObject({NameObject("/Pic"): out._add_object(form)})
+        draw = b"q 2 0 0 2 0 0 cm /Pic Do Q\n"
+    page["/Resources"][NameObject("/XObject")] = named
+    contents = StreamObject()
+    contents.set_data(draw + page.get_contents().get_data())
+    page[NameObject("/Contents")] = out._add_object(contents)
+    made = io.BytesIO()
+    out.write(made)
+    return made.getvalue()
