@@ -30,7 +30,7 @@ import sqlite3
 import uuid
 from collections.abc import AsyncIterable
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -84,6 +84,9 @@ class Kept:
     width: int | None = None  # of a picture
     height: int | None = None
     seconds: int | None = None  # of an audio
+    original: str | None = (
+        None  # the SHA-256 of what arrived, as a device tells it of what it reduced
+    )
 
 
 TOO_LONG = f"O áudio passa de {audio.LONGEST // 60} minutos, que é o máximo. Grave um mais curto."
@@ -120,7 +123,7 @@ class KeptFiles:
             found, size, digest = await self._write_down(content, part, chosen)
             try:
                 if found == "image":
-                    return await self._keep_picture(part)
+                    return replace(await self._keep_picture(part), original=digest)
                 if found == "voice":
                     kept = Kept(f"{digest}.wav", found, size, seconds=_seconds(part, size))
                 else:
@@ -131,7 +134,7 @@ class KeptFiles:
                 status = 415 if exc.why in REFUSED else 422
                 raise Refused(status, refusal(exc.why, exc.format or found)) from exc
             await self._keep(kept, {kept.file: part})
-            return kept
+            return replace(kept, original=digest)
         finally:
             part.unlink(missing_ok=True)
 

@@ -90,7 +90,7 @@ async def _known(settings: Settings, name: str) -> str | None:
 async def _set_login(settings: Settings, name: str, password: str) -> None:
     db = await _shared_database(settings)
     try:
-        person, created, logged_out = await Identity(Store(db)).set_login(name, password)
+        person, created, logged_out, atalho = await Identity(Store(db)).set_login(name, password)
     except (UnusablePassword, StoreError) as exc:
         sys.exit(f"{exc} Nothing was changed.")
     finally:
@@ -99,6 +99,10 @@ async def _set_login(settings: Settings, name: str, password: str) -> None:
         print(f"Created the login {person.name}.")
     else:
         print(f"Changed the password of {person.name}. Devices logged out: {logged_out}.")
+    if atalho:
+        print(
+            "The atalho on their iPhone does not work any more: they make another code in the app."
+        )
 
 
 async def _shared_database(settings: Settings) -> Database:

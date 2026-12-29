@@ -56,6 +56,23 @@ http://{$NHEWW_ADDRESS} {
 		match status 401 403 408 413 429 503
 	}
 
+	# Files from the atalho of an iPhone (web/atalho.py), which has a code instead of a cookie. nheww has to
+	# see the code before anything is kept waiting here: with a wrong one it answers at once, without
+	# reading the file. So nothing is buffered, and slow or large requests with wrong codes end there.
+	@atalho {
+		method POST
+		path /atalho
+	}
+	handle @atalho {
+		request_body {
+			max_size 64MB # nheww says why it takes no more than 25 (MOST_READ in web/atalho.py)
+		}
+		# By a third name, so that these and the logins do not take each other's room.
+		reverse_proxy tcp4/atalhos:8000 {
+			unhealthy_request_count 100
+		}
+	}
+
 	# A request without the cookie of a device. It is let through only while few of them are in
 	# there, and what comes and goes waits here and not in nheww, however slow the other side is.
 	@stranger not header Cookie *__Host-nheww=*
@@ -94,12 +111,22 @@ http://{$NHEWW_ADDRESS} {
 		header @share Content-Type "text/plain; charset=utf-8"
 		header Connection close
 		respond @share "Não recebi o que você compartilhou. Feche e abra o nheww, e compartilhe de novo."
+		# To an iPhone, which shows it too: as TOO_LARGE in formats.py.
+		header @atalho Content-Type "text/plain; charset=utf-8"
+		respond @atalho "O arquivo passa de 25 MB, o máximo que aceito. Envie só a parte que importa, em PDF ou foto."
 	}
 
-	handle_errors 503 {
-		header Content-Type application/json
-		header Retry-After 5
-		header Connection close
-		respond `{"error":"O nheww está muito ocupado agora. Tente de novo em alguns segundos."}`
+	# nheww is starting, or stopped, or has no room.
+	handle_errors 502 503 504 {
+		handle @atalho {
+			header Content-Type "text/plain; charset=utf-8"
+			header Connection close
+			respond "O nheww não está respondendo agora. Compartilhe de novo daqui a pouco."
+		}
+		@busy expression {err.status_code} == 503
+		header @busy Content-Type application/json
+		header @busy Retry-After 5
+		header @busy Connection close
+		respond @busy `{"error":"O nheww está muito ocupado agora. Tente de novo em alguns segundos."}`
 	}
 }

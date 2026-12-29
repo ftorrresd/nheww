@@ -54,7 +54,8 @@ services:
     cpu_shares: 2048              # when both want the processor, twice as much as the proxy
     networks:
       default:
-        aliases: [strangers]      # the same nheww, for the requests without a login (Caddyfile)
+        # The same nheww: for the requests without a login, and for those of an atalho (Caddyfile).
+        aliases: [strangers, atalhos]
     stop_grace_period: 20s
     volumes:
       - data:/data                # the only place the container writes to disk

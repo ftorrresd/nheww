@@ -5,6 +5,8 @@ the server (`nheww login`). Logging in gives the browser a long random token of 
 it sends with every request; only the token's hash is kept here, as only a slow hash is kept of
 a password. A device stays logged in until someone disconnects it, the password is reset, or it
 goes unused for DEVICE_DAYS.
+
+The atalho of a person has a code like that token, for the one thing it can do.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
-from .models import Device, User
+from .models import Atalho, Device, User
 from .store import Store, name_key
 
 DEVICE_DAYS = 90
@@ -65,6 +67,7 @@ class NewLogin(NamedTuple):
     person: User
     created: bool  # False: the login existed, and its password was reset
     logged_out: int  # how many devices the reset logged out
+    atalho: bool  # it cancelled the one the person had
 
 
 class Seen(NamedTuple):
@@ -209,13 +212,15 @@ class Identity:
         self._nobody = _hash(secrets.token_hex(), work)  # checked when the login does not exist
 
     async def set_login(self, name: str, password: str) -> NewLogin:
-        """Create the login, or reset its password and log out all of its devices. Raises
+        """Create the login, or reset its password and log out all of its devices, and
+        cancel its atalho. Raises
         UnusablePassword, and StoreError for a name that cannot be used."""
         hashed = await self._new_hash(password)
         found = await self.store.login(name)
         person = found[0] if found else await self.store.add_person(name)
+        atalho = await self.store.atalho_of(person.id)
         logged_out = await self.store.set_password(person.id, hashed, log_out=True)
-        return NewLogin(person, not (found and found[1]), logged_out)
+        return NewLogin(person, not (found and found[1]), logged_out, atalho is not None)
 
     async def is_password(self, name: str, password: str) -> bool:
         """For the program itself: whoever asks over the web goes through `log_in`."""
@@ -292,6 +297,29 @@ class Identity:
     async def disconnect(self, person: User, device_id: int) -> bool:
         """False when the person has no such device."""
         return await self.store.remove_device(person.id, device_id)
+
+    # An atalho is no device: its code opens one address, which only takes files (web/atalho.py), and it
+    # lasts until it is cancelled, replaced, or the password is reset on the server.
+
+    async def make_atalho(self, person: User) -> str:
+        """-> its code, which is not kept anywhere else. The one the person had is worth nothing now."""
+        code = secrets.token_urlsafe(32)
+        await self.store.make_atalho(person.id, _token_hash(code))
+        return code
+
+    async def atalho_of(self, person: User) -> Atalho | None:
+        return await self.store.atalho_of(person.id)
+
+    async def cancel_atalho(self, person: User) -> bool:
+        """False when the person has none."""
+        return await self.store.remove_atalho(person.id)
+
+    async def atalho(self, code: str) -> Atalho | None:
+        """The atalho a request comes through; None when the code is worth nothing (any more)."""
+        found = await self.store.atalho(_token_hash(code))
+        if found is not None:
+            await self.store.atalho_used(found.id)
+        return found
 
     def _oldest(self) -> datetime:
         return self._now() - timedelta(days=DEVICE_DAYS)

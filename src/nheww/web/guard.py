@@ -2,21 +2,25 @@
 
 Nothing is open unless it is listed as open: an address added later, or one that does not exist,
 refuses whoever has no valid device. A request that changes something must also come from the
-app's own pages. The one exception is an address that changes nothing (share.py).
+app's own pages. There are two exceptions: an address that changes nothing (share.py), and the one
+that takes the files of an iPhone (atalho.py). To that one the code of an atalho opens the way and
+nothing else does, and the code opens no other.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection
 from dataclasses import dataclass
 
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 from starlette.requests import HTTPConnection
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..identity import DEVICE_DAYS, Identity
 from .strangers import Refused, Strangers
-from .wire import busy, problem
+from .wire import busy, problem, told
 
 # --- the cookie ----------------------------------------------------------------------------------
 # The one place that decides how the device's token travels. Page scripts cannot read it
@@ -67,7 +71,8 @@ SECURITY = {
 class Guard:
     """`open_to_all` is the only (method, path) pairs that need no device. The device of any
     other request is in `request.state.device`. `from_anywhere` is those that may be asked by
-    something else than the app's own pages, although they are no GET. What comes without one has a limit
+    something else than the app's own pages, although they are no GET. `by_atalho` is the one that needs
+    the code of an atalho instead, which is then in `request.state.atalho`. What comes without one has a limit
     (strangers.py)."""
 
     def __init__(
@@ -77,9 +82,10 @@ class Guard:
         open_to_all: Collection[tuple[str, str]],
         from_anywhere: Collection[tuple[str, str]],
         cookie: Cookie,
+        by_atalho: tuple[str, str],
     ) -> None:
         self.app, self.identity, self.open_to_all = app, identity, open_to_all
-        self.from_anywhere, self.cookie = from_anywhere, cookie
+        self.from_anywhere, self.cookie, self.by_atalho = from_anywhere, cookie, by_atalho
         self.strangers = Strangers(identity.store.db.clock)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -100,9 +106,12 @@ class Guard:
             await send(message)
 
         connection = HTTPConnection(scope)
+        asked = (scope["method"], scope["path"])
+        if asked == self.by_atalho:
+            await self._through_atalho(connection, scope, receive, guarded)
+            return
         token = self.cookie.token(connection)
         seen = await self.identity.seen(token) if token else None
-        asked = (scope["method"], scope["path"])
         own_page = (
             asked[0] in ("GET", "HEAD") or asked in self.from_anywhere or _from_own_page(scope)
         )
@@ -122,9 +131,45 @@ class Guard:
         except Refused as refused:
             await busy(5, refused.status)(scope, receive, guarded)
 
+    async def _through_atalho(
+        self, connection: HTTPConnection, scope: Scope, receive: Receive, send: Send
+    ) -> None:
+        """Without a code that is worth something it is refused here, before anything of the file is
+        read, and counts as a stranger's."""
+        code = _code(connection.headers.get("authorization", ""))
+        found = await self.identity.atalho(code) if code else None
+        if found is not None:
+            scope.setdefault("state", {})["atalho"] = found
+            await self.app(scope, receive, send)
+            return
+        try:
+            with self.strangers.let_in(connection.client.host if connection.client else ""):
+                await _unread(told(401, NO_ATALHO))(scope, receive, send)
+        except Refused as refused:
+            busy = told(refused.status, BUSY, {"retry-after": "5"})
+            await _unread(busy)(scope, receive, send)
+
+
+# What the iPhone shows.
+NO_ATALHO = (
+    "Este atalho não vale mais. No nheww, abra Sua conta e crie outro código em Atalho do iPhone."
+)
+BUSY = "O nheww está muito ocupado agora. Compartilhe de novo daqui a pouco."
+
+
+def _unread(refusal: ASGIApp) -> ASGIApp:
+    """Said to a request of any size. Otherwise Starlette says, in English, that it is too large (LARGEST_BODY
+    in app.py): it looks at the length before it lets an answer out."""
+    return RequestBodyLimitMiddleware(refusal, max_body_size=2**50)
+
 
 _NOT_FROM_THE_APP = problem(403, "Isso só funciona dentro do nheww. Abra o nheww e tente de novo.")
 _NO_DEVICE = problem(401, "Entre para continuar.")
+
+
+def _code(authorization: str) -> str:
+    """The code alone is enough: "Bearer" is one more thing a person could type wrong."""
+    return re.sub(r"^bearer\s+", "", authorization.strip(), flags=re.IGNORECASE)
 
 
 def _from_own_page(scope: Scope) -> bool:

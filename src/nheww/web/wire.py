@@ -20,7 +20,7 @@ from pydantic import (
 )
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 
 from ..metas import MAX_NAME as MAX_META
 from ..models import (
@@ -72,6 +72,23 @@ class DeviceInfo(Wire):
 
 class Devices(Wire):
     devices: list[DeviceInfo]
+
+
+class AtalhoInfo(Wire):
+    made_at: datetime
+    last_used_at: datetime | None  # None: not yet
+
+
+class AtalhoShown(Wire):
+    """The atalho of the person who asks."""
+
+    atalho: AtalhoInfo | None
+
+
+class NewAtalho(Wire):
+    """Told this one time: only its hash is kept."""
+
+    code: str
 
 
 class Note(Wire):
@@ -1211,6 +1228,11 @@ def answer(body: Wire, status: int = 200) -> Response:
 
 def problem(status: int, error: str, headers: dict[str, str] | None = None) -> Response:
     return JSONResponse({"error": error}, status, headers)
+
+
+def told(status: int, text: str, headers: dict[str, str] | None = None) -> Response:
+    """An answer that people read as it is, without the app."""
+    return PlainTextResponse(text, status, headers)
 
 
 def busy(seconds: float, status: int = 503) -> Response:

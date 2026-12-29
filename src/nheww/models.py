@@ -30,6 +30,16 @@ class Device:
     last_used_at: datetime  # to within an hour
 
 
+@dataclass(frozen=True)
+class Atalho:
+    """The way in for the files a person shares from an iPhone. Nobody is logged in with it."""
+
+    id: int
+    person: User
+    made_at: datetime
+    last_used_at: datetime | None
+
+
 # The longest texts of an entry, whoever writes them.
 MAX_DESCRIPTION, MAX_COUNTERPARTY, MAX_CATEGORY = 200, 80, 60
 MAX_CATEGORY_DESCRIPTION = 200
@@ -61,6 +71,9 @@ class Inbound:
     button: tuple[int, int] | None = None  # (question id, option index)
     # When it was written, recorded or tapped, timezone-aware. None: when it arrived.
     sent_at: datetime | None = None
+    # The id of the atalho it came through. It is written with the message (messages.atalho), and is not
+    # in the queue.
+    atalho: int | None = None
 
     def payload(self) -> dict[str, Any]:
         """What the queue keeps of the event (who sent it is kept as the row's user). What a file

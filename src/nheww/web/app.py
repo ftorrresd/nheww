@@ -29,6 +29,7 @@ from ..search import Search
 from ..store import Store
 from . import (
     account,
+    atalho,
     cartoes,
     categories,
     conversa,
@@ -101,6 +102,7 @@ def create_app(
             *metas.routes(store),
             *remembered.routes(store),
             *share.routes(),
+            *atalho.routes(identity, store, kept, receive),
             *files,
         ],
         middleware=[
@@ -112,6 +114,7 @@ def create_app(
                 open_to_all=open_to_all,
                 from_anywhere=share.FROM_ANYWHERE,
                 cookie=cookie,
+                by_atalho=atalho.FROM_THE_IPHONE,
             ),
             Middleware(Compressed),
         ],

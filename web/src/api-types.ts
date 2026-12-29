@@ -24,6 +24,15 @@ export interface Around {
   before: number | null;
 }
 
+export interface AtalhoInfo {
+  made_at: string;
+  last_used_at: string | null;
+}
+
+export interface AtalhoShown {
+  atalho: AtalhoInfo | null;
+}
+
 export interface Audio {
   seconds: number;
   state: "waiting" | "later" | "heard" | "nothing" | "failed";
@@ -496,6 +505,10 @@ export interface MonthShown {
   still_size: number;
   total: string;
   estimate: boolean;
+}
+
+export interface NewAtalho {
+  code: string;
 }
 
 export interface NewCartao {

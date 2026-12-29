@@ -25,7 +25,7 @@ from typing import Any, Literal, NamedTuple
 from . import keeping, metas, previstos
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
-from .models import Activity, Device, Inbound, User
+from .models import Activity, Atalho, Device, Inbound, User
 from .parcelas import Plan, begun, day_of, each_of, plan, split
 from .places import Place
 from .text import entry_card, normalize, shortened, to_plain
@@ -96,10 +96,20 @@ SELECT d.id, d.name, d.logged_in_at, d.last_used_at, u.id AS user_id, u.name AS 
 FROM devices d JOIN users u ON u.id = d.user_id
 """
 
+_ATALHO_SELECT = """
+SELECT a.id, a.made_at, a.last_used_at, u.id AS user_id, u.name AS person
+FROM atalhos a JOIN users u ON u.id = a.user_id
+"""
+
 
 def _device(row: sqlite3.Row) -> Device:
     person = User(row["user_id"], row["person"])
     return Device(row["id"], person, row["name"], row["logged_in_at"], row["last_used_at"])
+
+
+def _atalho(row: sqlite3.Row) -> Atalho:
+    person = User(row["user_id"], row["person"])
+    return Atalho(row["id"], person, row["made_at"], row["last_used_at"])
 
 
 class StoreError(Exception):
@@ -336,11 +346,12 @@ class Store:
         return (User(row["id"], row["name"]), row["password"]) if row is not None else None
 
     async def set_password(self, user_id: int, password: str, *, log_out: bool = False) -> int:
-        """`password` is its hash. -> how many devices were logged out."""
+        """`password` is its hash. `log_out`: from their atalho too. -> how many devices were logged out."""
         with self.db.transaction():
             self.db.run("UPDATE users SET password = ?2 WHERE id = ?1", user_id, password)
             if not log_out:
                 return 0
+            self.db.run("DELETE FROM atalhos WHERE user_id = ?1", user_id)
             return self.db.run("DELETE FROM devices WHERE user_id = ?1", user_id)
 
     async def add_device(self, user_id: int, token: str, name: str, now: datetime) -> Device:
@@ -380,6 +391,42 @@ class Store:
 
     async def remove_devices_unused_since(self, moment: datetime) -> None:
         self.db.run("DELETE FROM devices WHERE last_used_at <= ?1", moment)
+
+    # --- atalhos ---------------------------------------------------------------------------------
+
+    async def make_atalho(self, user_id: int, code: str) -> Atalho:
+        """`code` is its hash. The one the person had is gone."""
+        with self.db.transaction():
+            self.db.run("DELETE FROM atalhos WHERE user_id = ?1", user_id)
+            self.db.run(
+                "INSERT INTO atalhos (user_id, code, made_at) VALUES (?1, ?2, now())", user_id, code
+            )
+        made = await self.atalho_of(user_id)
+        assert made is not None  # noqa: S101 - it was added on the line above
+        return made
+
+    async def atalho_of(self, user_id: int) -> Atalho | None:
+        row = self.db.row(f"{_ATALHO_SELECT} WHERE a.user_id = ?1", user_id)
+        return _atalho(row) if row is not None else None
+
+    async def atalho(self, code: str) -> Atalho | None:
+        row = self.db.row(f"{_ATALHO_SELECT} WHERE a.code = ?1", code)
+        return _atalho(row) if row is not None else None
+
+    async def atalho_used(self, atalho_id: int) -> None:
+        self.db.run("UPDATE atalhos SET last_used_at = now() WHERE id = ?1", atalho_id)
+
+    async def remove_atalho(self, user_id: int) -> bool:
+        """False when that person has none."""
+        return self.db.run("DELETE FROM atalhos WHERE user_id = ?1", user_id) > 0
+
+    async def came_through(self, atalho_id: int, since: datetime) -> int:
+        """How many messages did, those that were deleted since included."""
+        return self.db.value(
+            "SELECT count(*) FROM messages WHERE atalho = ?1 AND created_at >= ?2",
+            atalho_id,
+            since,
+        )
 
     # --- categories ------------------------------------------------------------------------------
 
@@ -1647,6 +1694,7 @@ class Store:
             text=ev.text.strip() or None,
             reply_to=self.db.value("SELECT id FROM messages WHERE id = ?1", ev.reply_to),
             device_key=ev.key,
+            atalho=ev.atalho,
         )
         for attachment in ev.attachments:
             self.db.run(

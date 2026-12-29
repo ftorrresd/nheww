@@ -83,7 +83,12 @@ def harmless(name: str | None, format: str | None) -> str | None:
     never one on this one. A picture needs none: phones call them IMG_2041."""
     if not name or format is None:
         return None
-    kept = "".join(
-        "_" if c in '/\\:*?"<>|' or unicodedata.category(c)[0] == "C" else c for c in name
-    )
-    return formats.named(kept.strip(), format)
+    return formats.named(printable(name), format)
+
+
+def printable(name: str) -> str:
+    """Nothing in it moves, hides or ends a line, or says a folder."""
+    return "".join(
+        "_" if c in '/\\:*?"<>|' or unicodedata.category(c)[0] == "C" else c
+        for c in unicodedata.normalize("NFC", name)  # an iPhone writes "ã" as two characters
+    ).strip()
