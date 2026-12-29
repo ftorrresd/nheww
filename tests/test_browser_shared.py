@@ -28,6 +28,7 @@ from tests.test_browser import (  # noqa: F401
     enter,
     field,
     go,
+    log_out,
     new_page,
     playwright,
     said,
@@ -239,8 +240,7 @@ async def test_what_was_shared_goes_when_the_person_logs_out(casa, bruno, new_pa
     await share(page, file("um.pdf", PIX), text="segredo")
     await expect(tray(page)).to_have_count(1)
     await go(page, "Sua conta")
-    await page.get_by_role("button", name="Sair neste aparelho").click()
-    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await log_out(page)
     assert await on_the_device(page) == "[]"
     await page.get_by_label("Login").fill("Bruno")
     await page.get_by_label("Senha").fill(PASSWORD)

@@ -111,7 +111,7 @@ Instale de novo, seguindo os passos do seu celular, e ative as notificações ou
 
 1. Instale o nheww no celular novo e ative as notificações nele.
 2. No celular antigo, abra o nheww, toque em **Mais**, no pé da tela, e em **Sua conta**.
-3. Em **Aparelhos conectados**, toque em **Sair**, na linha **Este aparelho**.
+3. Toque em **Sair da conta**, no alto da página, e de novo em **Sair da conta** para confirmar.
 
 Não tem mais o celular antigo? Faça como em "Perdi o celular".
 
