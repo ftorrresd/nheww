@@ -529,6 +529,7 @@ async def test_days_are_told_apart_and_change_at_midnight(casa, new_page):
     days = page.locator(".day")
     await expect(days).to_have_text(["31 de dezembro de 2025", "29 de novembro", "Ontem", "Hoje"])
     await expect(page.locator(".message time").last).to_have_text("12:00")
+    casa.pass_time(hours=14)
     await page.clock.fast_forward("14:00:00")
     await expect(days).to_have_text(["31 de dezembro de 2025", "29 de novembro", "30 de novembro", "Ontem"])
 

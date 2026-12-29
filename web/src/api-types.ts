@@ -414,6 +414,7 @@ export interface News {
   people: Array<Person>;
   reached: Array<PersonReach>;
   ledger: number;
+  now: string;
   today: string;
   timezone: string;
 }
