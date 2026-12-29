@@ -18,7 +18,7 @@ _Avoid_: private chat, group
 **When a message was written**:
 The moment somebody sent it on their aparelho, stopped recording it, or tapped an option, however much later
 it reached nheww. "Hoje" and "ontem" count from it. Its place in the conversa is by arrival.
-_Avoid_: input time; when it was recorded (that is about a lançamento)
+_Avoid_: input time
 
 **Aparelho**:
 A browser or installed app one person is logged in with. Each is disconnected on its own.
@@ -45,6 +45,16 @@ _Avoid_: password, encryption key
 One item of the household's ledger: an amount on a day, with its contraparte, category, payment
 method and the person it belongs to. "Entry" is its English rendering.
 _Avoid_: transaction (ambiguous between lançamento and movimento), record
+
+**When it happened**:
+The moment of the purchase, payment or receipt that a lançamento is about: a day, and its hour. Every
+figure, period and search goes by it, and people can correct it. "Data" in the app.
+_Avoid_: transaction date, when it was recorded
+
+**When it was recorded**:
+The moment nheww put a lançamento in the ledger, by the server's clock. Nobody sets or changes it, and no
+figure uses it. All the parcelas of a purchase have the same one. "Registrado em" in the app.
+_Avoid_: input time, created at, when the message was written (that is about a message)
 
 **Comprovante**:
 A picture or a PDF that shows a payment. Its day and hour are those of the lançamento, on the casa's clock,

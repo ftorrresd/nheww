@@ -30,7 +30,7 @@ from .parcelas import Plan, begun, day_of, each_of, plan, split
 from .text import entry_card, normalize, shortened, to_plain
 
 # The shape of a transaction everywhere outside this module (tool results, prompts). The two
-# timestamps leave here in local time: occurred_at as "date" + "time", input_at as one string.
+# timestamps leave here in local time: occurred_at as "date" + "time", recorded_at as one string.
 #
 # One in parcelas is the parcela `installment` of `installments`, with an amount and a day of its own.
 # Where a purchase is shown or changed as one thing (`whole`: Store._whole) the amount is that of all
@@ -41,7 +41,7 @@ SELECT t.id, t.kind, t.amount_cents AS amount, t.currency, t.occurred_on AS date
        t.description, p.name AS counterparty, t.method, u.name AS person, c.name AS category,
        CASE WHEN q.id IS NULL THEN t.installments WHEN q.parcelas > 1 THEN q.parcelas END AS installments,
        CASE WHEN q.parcelas > 1 THEN t.parcela END AS installment, t.purchase_id AS purchase,
-       t.notes, t.status, t.attachment_id AS receipt, t.input_at
+       t.notes, t.status, t.attachment_id AS receipt, t.recorded_at
 FROM transactions t
 LEFT JOIN purchases q ON q.id = t.purchase_id
 LEFT JOIN users u ON u.id = t.user_id
@@ -278,8 +278,8 @@ class Store:
                 out[key] = _reais(value)
             elif key == "occurred_at":
                 out["time"] = value[11:16]
-            elif key == "input_at":
-                out[key] = value[:16]
+            elif key == "recorded_at":
+                out[key] = self._local(value)[:16]
             else:
                 out[key] = jsonable(value)
         return out
@@ -679,8 +679,8 @@ class Store:
     # --- transactions ----------------------------------------------------------------------------
 
     async def insert_transaction(self, **f: Any) -> dict:
-        """Add an entry. `occurred_at` is when it happened; `input_at` is when it was reported
-        (now, if not given). The entry's day is the household's calendar day of occurred_at.
+        """Add an entry. `occurred_at` is when it happened, and its day the household's calendar
+        day of it. When it was recorded is this moment, by the clock: nobody gives it.
         `counterparty` is a name: the known counterparty of that name, or a new one. Every
         entry has one. `document_lines` are the lines of the document `attachment_id` it was
         made from: they are marked as recorded in the same transaction. So is the `pending`
@@ -689,9 +689,9 @@ class Store:
         A `plan` divides it into parcelas, all of them recorded here, with the hour of
         `occurred_at` and the days and amounts of the plan. (`installments` alone divides the
         `amount` into so many.) Parcelas that a purchase of the ledger lacks join that purchase: the
-        line of a fatura after the one of the month before."""
+        line of a fatura after the one of the month before. They take its moment of recording too: a
+        purchase has one."""
         occurred_at = self._local(f["occurred_at"])
-        input_at = self._local(f.get("input_at") or self.db.clock())
         divided: Plan | None = f.get("plan")
         if divided is None and (f.get("installments") or 1) > 1:
             day = date.fromisoformat(occurred_at[:10])
@@ -708,7 +708,7 @@ class Store:
             columns = {
                 "kind": f["kind"],
                 "currency": f["currency"],
-                "input_at": input_at,
+                "recorded_at": self.db.clock(),
                 "description": f["description"],
                 "counterparty_id": counterparty_id,
                 "method": f["method"],
@@ -730,7 +730,13 @@ class Store:
                     }
                 )
             else:
-                purchase = self._lacking(divided, f["kind"], counterparty_id) or self.db.value(
+                joined = self._lacking(divided, f["kind"], counterparty_id)
+                if joined is not None:
+                    columns["recorded_at"] = self.db.row(
+                        "SELECT recorded_at FROM transactions WHERE purchase_id = ?1 LIMIT 1",
+                        joined,
+                    )["recorded_at"]
+                purchase = joined or self.db.value(
                     "INSERT INTO purchases (parcelas, month, day_of_month) VALUES (?1, ?2, ?3)"
                     " RETURNING id",
                     divided.count,
@@ -1237,7 +1243,7 @@ class Store:
         """What the app shows of entries besides what they are, by number. `revision`: the number
         of the latest change, which changes with every other one, and with any to another parcela of
         its purchase. `edited`: a person corrected it in the app, which has no item of its own in the
-        conversa. `excluded_at`. `parcelas`: how many of its purchase count. `coming`: it counts in a
+        conversa. `excluded_at`. `recorded_at`: the moment itself. `parcelas`: how many of its purchase count. `coming`: it counts in a
         month that did not begin. `whole`: of the purchases they are parcelas of."""
         return self._marks(tx_ids, whole=whole)
 
@@ -1249,12 +1255,13 @@ class Store:
                 "revision": r["revision"],
                 "edited": bool(r["edited"]),
                 "excluded_at": r["excluded_at"],
+                "recorded_at": r["recorded_at"],
                 "purchase": r["purchase_id"],
                 "parcelas": 0,
                 "coming": r["occurred_on"] > end,
             }
             for r in self.db.rows(
-                f"SELECT t.id, t.excluded_at, t.purchase_id, t.occurred_on, max(h.id) AS revision,"
+                f"SELECT t.id, t.excluded_at, t.recorded_at, t.purchase_id, t.occurred_on, max(h.id) AS revision,"
                 f" {edited} AS edited FROM transactions t"
                 " LEFT JOIN entry_changes h ON h.transaction_id = t.id"
                 f" WHERE t.id {_IN_LIST.format(n=1)} GROUP BY t.id",

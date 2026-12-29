@@ -579,10 +579,11 @@ class RunState:
 
     thread_id: int
     user: User  # who the run is for
-    # When the message being answered was written, in the household's time zone. It is the input
-    # timestamp of every entry this run records, and their default for when they happened. Its day is
+    # When the message being answered was written, in the household's time zone. It is
+    # the default for when the entries this run records happened. (When they are recorded is
+    # another thing, which the store reads from the clock.) Its day is
     # what "hoje" means to the whole run: to the model, and to every figure it asks for.
-    input_at: dt.datetime
+    written_at: dt.datetime
     outbox: list[OutItem] = field(default_factory=list)
     # What was saved, in order (pt-BR): said as lines when the run fails; the changes that are
     # not to an entry are said in a notice in any case, so that everyone knows of them.
@@ -1038,12 +1039,13 @@ class Toolbox:
     def _when(
         self, day: dt.date | None, time: dt.time | None, base: dt.datetime | None = None
     ) -> dt.datetime:
-        """When an entry happened: what is known, completed with the moment of the input (`base`).
+        """When an entry happened: what is known, completed with the moment the message was
+        written (`base`).
 
-        Nothing known gives exactly the input timestamp; a day without a time gives that day
-        at the input's time of day; a time without a day gives that time on the input's day.
+        Nothing known gives exactly that moment; a day without a time gives that day at its time
+        of day; a time without a day gives that time on its day.
         """
-        base = base or self.run.input_at
+        base = base or self.run.written_at
         if day is None and time is None:
             return base
         clock = time.replace(tzinfo=None) if time is not None else base.time()
@@ -1076,7 +1078,7 @@ class Toolbox:
                 said = Happened(_day(draft["date"]), said.hour or _hour(draft.get("time")))
         thread = pending["thread_id"] if pending else self.run.thread_id
         sent = await self.store.came_with(thread, receipt)
-        written = sent.astimezone(self.settings.tz) if sent else self.run.input_at
+        written = sent.astimezone(self.settings.tz) if sent else self.run.written_at
         found = happened(said, printed, written)
         between = _between(draft) or (found if isinstance(found, Differ) else None)
         if between is None:
@@ -1129,7 +1131,7 @@ class Toolbox:
         for one in await self.store.pending_settled_from(self.run.message_id):
             if one["transaction_id"] in before and alike(one["draft"], known):
                 return one
-        day = a.date or a.printed_date or self.run.input_at.date()
+        day = a.date or a.printed_date or self.run.written_at.date()
         like = [
             one
             for one in waiting
@@ -1186,7 +1188,7 @@ class Toolbox:
 
     async def _record_transaction(self, a: RecordTransaction) -> dict:
         said = a.model_dump(include={"kind", "amount", *_SAID_OF_PARCELAS})
-        total = _as_total(said, self.run.input_at.date())["amount"]
+        total = _as_total(said, self.run.written_at.date())["amount"]
         known = {"kind": a.kind, "amount": total, "counterparty": a.counterparty}
         asked = [item.entry for item in self.run.outbox if isinstance(item, OutQuestion)]
         if self.run.asked_first and any(entry is None or alike(entry, known) for entry in asked):
@@ -1241,13 +1243,13 @@ class Toolbox:
                 "printed": known_of.printed.day,
                 "hint": DAYS_DIFFER if self.run.document is None else DAYS_DIFFER_IN_DOCUMENT,
             }
-        when, input_at = self._when(known_of.day, known_of.hour), self.run.input_at
+        when = self._when(known_of.day, known_of.hour)
         if pending is not None:
             # It happened when it was told, however much later the missing detail came.
-            input_at = pending["told_at"].astimezone(self.settings.tz)
+            told_at = pending["told_at"].astimezone(self.settings.tz)
             day = known_of.day or _day(draft["date"])
             hour = known_of.hour or _hour(draft.get("time"))
-            when = self._when(day, hour, input_at)
+            when = self._when(day, hour, told_at)
         if said["purchase_date"] and not said["installments"]:
             raise StoreError("purchase_date goes with installments. For any other entry use date.")
         divided, amount = _divide(said, when.date()), a.amount
@@ -1310,7 +1312,6 @@ class Toolbox:
                     currency=self.settings.currency,
                     occurred_at=when,
                     plan=divided,
-                    input_at=input_at,
                     description=a.description,
                     counterparty=a.counterparty,
                     method=a.method,
@@ -1413,7 +1414,7 @@ class Toolbox:
             said = Happened(day or (None if a.printed_date else _day(entry["date"])), time)
             sent = await self.store.came_with(self.run.thread_id, a.receipt or entry["receipt"])
             found = happened(
-                said, a.printed, sent.astimezone(self.settings.tz) if sent else self.run.input_at
+                said, a.printed, sent.astimezone(self.settings.tz) if sent else self.run.written_at
             )
             if isinstance(found, Differ):
                 found = found.said
@@ -1511,7 +1512,7 @@ class Toolbox:
             method=a.method,
             include_void=a.include_deleted,
             limit=a.limit,
-            today=self.run.input_at.date(),
+            today=self.run.written_at.date(),
         )
         self.run.found = self.run.found or bool(rows)
         found = {"ok": True, "count": len(rows), "transactions": rows}
@@ -1523,7 +1524,7 @@ class Toolbox:
         return found
 
     async def _get_figures(self, a: GetFigures) -> dict:
-        period, today = a.period, self.run.input_at.date()
+        period, today = a.period, self.run.written_at.date()
         only: dict[str, Any] = {}
         if a.category:
             category = self.store.find_category(a.category)
@@ -1616,7 +1617,7 @@ class Toolbox:
         return {"ok": True, **told}
 
     async def _query_ledger(self, a: QueryLedger) -> dict:
-        result = await self.store.db.query_readonly(a.sql, today=self.run.input_at.date())
+        result = await self.store.db.query_readonly(a.sql, today=self.run.written_at.date())
         self.run.found = self.run.found or bool(result["rows"])
         return {"ok": True, **result}
 
@@ -1693,7 +1694,7 @@ class Toolbox:
             so_far.pop(name, None)
         divided = a.entry is not None and bool(a.entry.installments)
         if divided:
-            so_far = _as_total(so_far, self.run.input_at.date())
+            so_far = _as_total(so_far, self.run.written_at.date())
         if so_far.get("person"):
             so_far["person"] = self._person(so_far["person"]).name
         pending = None
@@ -1719,7 +1720,7 @@ class Toolbox:
         if pending:
             return so_far, pending["id"]
         # With nothing said about when, an entry gets the day its message was sent.
-        so_far["date"] = so_far["date"] or self.run.input_at.date()
+        so_far["date"] = so_far["date"] or self.run.written_at.date()
         return so_far | {"currency": self.settings.currency}, None
 
     async def _dated(
@@ -1739,7 +1740,7 @@ class Toolbox:
             return {"date": known.said.day, "time": None, "days": days}
         day = known.day
         if divided and (day or entry.purchase_date):
-            day = _as_total(entry.model_dump(), day or self.run.input_at.date())["date"]
+            day = _as_total(entry.model_dump(), day or self.run.written_at.date())["date"]
         settled = {"days": []} if pending and "days" in pending["draft"] else {}
         return {"date": day, "time": known.hour} | settled
 
@@ -1824,7 +1825,7 @@ class Toolbox:
         }
 
     async def _offer_fixo(self, a: OfferFixo) -> dict:
-        today = self.run.input_at.date()
+        today = self.run.written_at.date()
         month, following = month_of(today), months_after(month_of(today), 1)
         said: dict[str, Any] = {
             name: getattr(a, name)

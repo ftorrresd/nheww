@@ -50,8 +50,8 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
     with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
         await db.execute("INSERT INTO counterparties (name, slug) VALUES ('IFOOD', 'ifood')")
     entry = (
-        "INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, input_at, description, search, counterparty_id)"
-        " VALUES ('expense', 4590, '2026-12-02 21:30:00', '2026-12-02', '2026-12-02 21:31:00', 'Pedido', 'pedido ifood', {})"
+        "INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, recorded_at, description, search, counterparty_id)"
+        " VALUES ('expense', 4590, '2026-12-02 21:30:00', '2026-12-02', '2026-12-03 00:31:00.000000', 'Pedido', 'pedido ifood', {})"
     )
     await db.execute(entry.format(1))
     row = await db.fetchrow("SELECT counterparty, amount, occurred_on FROM ledger")
@@ -85,8 +85,8 @@ async def test_the_database_itself_refuses_what_must_never_be(db):
     assert await refused("INSERT INTO inbox (user_id, payload) VALUES (9, '{}')")
     await db.execute("INSERT INTO counterparties (name, slug) VALUES ('Loja', 'loja')")
     entry = (
-        "INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, input_at, description, search, counterparty_id)"
-        " VALUES ('expense', {cents}, '2026-12-02 12:00:00', '{day}', '2026-12-02 12:00:00', 'x', 'x', {counterparty})"
+        "INSERT INTO transactions (kind, amount_cents, occurred_at, occurred_on, recorded_at, description, search, counterparty_id)"
+        " VALUES ('expense', {cents}, '2026-12-02 12:00:00', '{day}', '2026-12-02 15:00:00.000000', 'x', 'x', {counterparty})"
     )
     assert await refused(entry.format(cents=1000, day="2026-11-20", counterparty=1))
     # Money is whole cents, and positive.
@@ -458,13 +458,13 @@ async def test_indexes_serve_the_queries_they_were_built_for(db, store):
     await db.execute(
         """
         WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 50000)
-        INSERT INTO transactions (kind, amount_cents, occurred_on, occurred_at, input_at, description,
+        INSERT INTO transactions (kind, amount_cents, occurred_on, occurred_at, recorded_at, description,
                                   method, category_id, counterparty_id, search)
         SELECT CASE WHEN n % 12 = 0 THEN 'income' ELSE 'expense' END,
                10 + (n * 7919) % 49000,
                date('2012-01-01', '+' || (n % 5400) || ' days'),
                date('2012-01-01', '+' || (n % 5400) || ' days') || ' 12:00:00',
-               date('2012-01-01', '+' || (n % 5400) || ' days') || ' 12:00:00',
+               date('2012-01-01', '+' || (n % 5400) || ' days') || ' 15:00:00.000000',
                'Compra ' || n, 'pix', ?1, 1 + n % 300,
                'compra ' || n || CASE WHEN n % 500 = 0 THEN ' padaria pao quente' ELSE ' mercado' END
         FROM i

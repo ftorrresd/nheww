@@ -230,7 +230,7 @@ Available table (SQLite): ledger, one valid entry per row.
   occurred_on   text     'YYYY-MM-DD', the day it happened; filter and group periods on this
                          column
   occurred_at   text     'YYYY-MM-DD HH:MM:SS', the day and time it happened; any part nobody
-                         stated was copied from input_at
+                         stated is that of the message that told it
   description   text
   counterparty  text     the shop, company or person that was paid, or that paid; every entry
                          has one. One name per counterparty, as in the list of known ones
@@ -252,7 +252,9 @@ Available table (SQLite): ledger, one valid entry per row.
                          spent yet
   coming        real     what the entry will add to the spending of a month after this one
   received      real     the same for the income: sum(received)
-  input_at      text     'YYYY-MM-DD HH:MM:SS', when the message that reported the entry was sent
+  recorded_at   text     'YYYY-MM-DD HH:MM:SS', when you put the entry in the ledger, on that day
+                         or later. Only for questions about what was recorded (written down,
+                         added) when; what was bought, paid or received when goes by occurred_on
 Every time in the ledger is the household's local time. today() returns the household's date
 (the same as under "# Now"). Never use date('now'), CURRENT_DATE or CURRENT_TIMESTAMP: they are
 UTC, and late in the evening they are already tomorrow.
@@ -265,6 +267,7 @@ is no date_trunc, extract, to_char, interval or ILIKE.
   month of an entry   strftime('%Y-%m', occurred_on)
   weekday (0 = Sun)   strftime('%w', occurred_on)
   hour                CAST(strftime('%H', occurred_at) AS integer)
+  recorded today      date(recorded_at) = today()
 
 Examples:
   SELECT counterparty, round(sum(spent), 2) AS total, count(*) AS n FROM ledger

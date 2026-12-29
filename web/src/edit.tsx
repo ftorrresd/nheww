@@ -164,6 +164,7 @@ const blank = ({ today }: Choices, me: number): EntryDetail => ({
   method_code: "unknown",
   installments: null,
   person_id: me,
+  recorded_at: "", // it will be when it is saved
   restorable_until: null,
   history: [],
   purchase: [],
