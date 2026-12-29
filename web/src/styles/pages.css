@@ -71,6 +71,7 @@
 }
 .account .steps li {
   display: list-item;
+  min-height: 0;
   border: 0;
 }
 .account .steps strong {

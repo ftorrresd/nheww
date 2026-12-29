@@ -36,6 +36,7 @@ export const isApple =
 export const isSafari =
   /Version\/.* Safari\//.test(agent) &&
   !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|DuckDuckGo|YaBrowser|Instagram|FBAN|FBAV/.test(agent);
+export const isAndroid = /Android/.test(agent);
 const isPhone = matchMedia("(pointer: coarse)").matches;
 
 type Way = "ask" | "explain" | null;

@@ -229,6 +229,9 @@ button {
   background: var(--ink);
   color: var(--on-solid);
 }
+a.main {
+  min-height: 44px; /* as a button has */
+}
 button.danger.danger {
   color: var(--negative);
 }

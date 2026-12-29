@@ -8,7 +8,7 @@ import { useEffect, useState } from "preact/hooks";
 import { onScreen, pushKey, Refused, takePushes, turnPushesOff, words } from "./api";
 import type { Chat } from "./chat";
 import { dev } from "./dev";
-import { isApple, isInstalled, isSafari } from "./install";
+import { isAndroid, isApple, isInstalled, isSafari } from "./install";
 import type { Kept } from "./kept";
 
 type State =
@@ -75,8 +75,24 @@ async function subscribe(): Promise<void> {
   await takePushes({ address: endpoint!, p256dh: keys!.p256dh!, auth: keys!.auth! });
 }
 
-/** At every opening: as they were left on this device. Nobody is asked anything. */
-export async function resumeNotifications(kept: Kept) {
+/** From every opening on: as they were left on this device, and as the person changes them in the
+ * settings, with the app open behind. Nobody is asked anything. */
+export function followNotifications(kept: Kept) {
+  void resume(kept);
+  if (!able) return;
+  const look = () => {
+    if (document.hidden) return;
+    const now = Notification.permission;
+    if (now === "denied") return state === "on" || state === "off" ? become("blocked") : undefined;
+    if (state !== "blocked") return;
+    if (now === "granted") kept.notify = true; // nobody goes there to allow what they do not want
+    void resume(kept);
+  };
+  document.addEventListener("visibilitychange", look);
+  return () => document.removeEventListener("visibilitychange", look);
+}
+
+async function resume(kept: Kept) {
   if (!able || state === "not installed") return;
   if (Notification.permission === "denied") return become("blocked");
   const granted = Notification.permission === "granted";
@@ -223,6 +239,65 @@ export function NotifyHint({ chat }: { chat: Chat }) {
   );
 }
 
+/** Android's list of apps, two taps away from what nheww may notify: the nearest that a page may open.
+ * Before Android 14 it may not open that either, and nothing happens. The screen of a single app is
+ * open to no page, an iPhone opens none, and a browser keeps its own settings to itself. */
+const SETTINGS = "intent:#Intent;action=android.settings.MANAGE_ALL_APPLICATIONS_SETTINGS;end";
+
+/** How to allow what was blocked. Only the person can, in the settings. */
+function Allow({ kept }: { kept: Kept }) {
+  const back = <li>Volte para cá. Se elas não se ativarem, feche o nheww e abra de novo.</li>;
+  if (isAndroid && isInstalled) {
+    return (
+      <>
+        <ol class="steps">
+          <li>
+            Toque em <strong>Ativar nos ajustes</strong> e, na lista de apps, em <strong>nheww</strong>.
+          </li>
+          <li>
+            Abra <strong>Notificações</strong> e permita.
+          </li>
+          {back}
+        </ol>
+        {/* The app may be closed meanwhile: at the next opening they are on. */}
+        <a class="main" href={SETTINGS} onClick={() => (kept.notify = true)}>
+          Ativar nos ajustes
+        </a>
+        <p class="note">
+          Se a lista não abrir, segure o ícone do nheww na tela inicial e toque em <strong>ⓘ</strong> ou em{" "}
+          <strong>Informações do app</strong>.
+        </p>
+      </>
+    );
+  }
+  if (isApple) {
+    return (
+      <ol class="steps">
+        <li>
+          Abra os <strong>Ajustes</strong> do aparelho, <strong>Notificações</strong> e <strong>nheww</strong>.
+        </li>
+        <li>
+          Ligue <strong>Permitir Notificações</strong>.
+        </li>
+        {back}
+      </ol>
+    );
+  }
+  return (
+    <ol class="steps">
+      <li>
+        {isInstalled
+          ? "No menu do nheww, no alto da janela, abra as informações do app."
+          : "Abra o ícone à esquerda do endereço, no alto do navegador."}
+      </li>
+      <li>
+        Em <strong>Permissões</strong> ou nas configurações do site, permita as <strong>Notificações</strong>.
+      </li>
+      {back}
+    </ol>
+  );
+}
+
 const ABOUT = "Mensagens dos outros, lançamentos que eles registram, editam ou excluem, e perguntas sem resposta.";
 
 /** In the account, always. */
@@ -233,6 +308,7 @@ export function NotifySection({ kept }: { kept: Kept }) {
     <section>
       <h2>Notificações</h2>
       <p class="note">{explain(now)}</p>
+      {now === "blocked" && <Allow kept={kept} />}
       {(now === "on" || now === "off") && (
         <button type="button" class={now === "on" ? "quiet" : "main"} aria-disabled={busy} onClick={now === "on" ? off : on}>
           {now === "on" ? "Desativar neste aparelho" : busy ? "Ativando…" : "Ativar neste aparelho"}
@@ -253,9 +329,7 @@ function explain(now: State): string {
     const how = isSafari ? "Veja abaixo como instalar." : "Abra este endereço no Safari para instalar.";
     return `No iPhone e no iPad, as notificações só chegam com o nheww na Tela de Início. ${how}`;
   }
-  if (now === "blocked") {
-    return "Estão bloqueadas neste aparelho. Permita as notificações do nheww nos ajustes do aparelho ou do navegador e abra o app de novo.";
-  }
+  if (now === "blocked") return "Estão bloqueadas neste aparelho. Para ativar:";
   if (now === "never") return "Este navegador não recebe notificações.";
   return ABOUT;
 }

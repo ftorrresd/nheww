@@ -1011,6 +1011,12 @@ their name, always. One thing is asked at a time, so installing comes first. The
 tap. A first notification then says that they work. The app gives the server its address again
 at each opening, because browsers may change it.
 
+**Once blocked**, only the person can allow them, in the settings, and "Sua conta" says how on that device. On Android the
+installed app has a link to the list of apps. That is the nearest screen a page may open: Android opens to pages only those
+with the category `BROWSABLE`, which the list has since Android 14 and the notifications of one app do not have
+([its manifest](https://android.googlesource.com/platform/packages/apps/Settings/+/refs/heads/main/AndroidManifest.xml)).
+Back in the app, they are turned on without another tap.
+
 What the services and browsers ask for, as read in December 2026:
 
 | Rule | Where | Here |

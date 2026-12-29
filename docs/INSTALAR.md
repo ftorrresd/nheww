@@ -60,10 +60,10 @@ Agora ative as notificações.
 **Notificações**, toque em **Ativar neste aparelho**.
 
 **A notificação não chegou, ou o nheww diz que elas estão bloqueadas?** Permita nos ajustes do celular e
-abra o nheww de novo:
+volte para o nheww:
 
-- **Android:** abra **Configurações**, **Apps**, **nheww**, **Notificações**. Os nomes mudam um pouco de uma
-  marca para outra.
+- **Android:** em **Sua conta**, toque em **Ativar nos ajustes**. Na lista de apps, toque em **nheww** e em
+  **Notificações**. Se a lista não abrir, segure o ícone do nheww na tela inicial e toque em **ⓘ**.
 - **iPhone:** abra **Ajustes**, **Notificações**, **nheww** e ligue **Permitir Notificações**.
 
 ## Mandar um comprovante do app do banco

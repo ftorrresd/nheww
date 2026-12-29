@@ -15,7 +15,7 @@ import { isInstalled } from "./install";
 import { forget, Kept, whenForgotten } from "./kept";
 import { Login } from "./login";
 import { MetaDialog, type Moving, SavingDialog } from "./metas";
-import { forgetNotifications, resumeNotifications } from "./notifications";
+import { followNotifications, forgetNotifications } from "./notifications";
 import { Panel } from "./painel";
 import { useFigures } from "./painel-line";
 import { PainelPage } from "./painel-page";
@@ -152,7 +152,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   });
   useEffect(() => chat.start(), [chat]);
   useEffect(() => panel.start(), [panel]);
-  useEffect(() => void resumeNotifications(kept), [kept]);
+  useEffect(() => followNotifications(kept), [kept]);
   useEffect(() => {
     const message = messageAt(place);
     if (message === null) return;

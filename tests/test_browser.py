@@ -78,7 +78,8 @@ async def new_page(chromium, casa):
     for context in contexts:
         await context.close()
     assert broken == []
-    assert [url for url in asked if not url.startswith((f"{casa.site}/", f"blob:{casa.site}/"))] == []
+    own = (f"{casa.site}/", f"blob:{casa.site}/", "intent:")  # the last is a screen of the phone, and no site
+    assert [url for url in asked if not url.startswith(own)] == []
 
 
 async def log_in(page: Page, password: str = PASSWORD) -> None:

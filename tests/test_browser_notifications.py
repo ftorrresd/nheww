@@ -14,7 +14,7 @@ import pytest
 from playwright.async_api import Page, expect
 
 from nheww.web.wire import DevMode
-from tests.phones import IPHONE, PASSWORD, Browser
+from tests.phones import ANDROID, IPHONE, PASSWORD, Browser
 from tests.test_browser import (  # noqa: F401
     AXE,
     COMPUTER,
@@ -154,6 +154,79 @@ async def test_whoever_refuses_is_told_how_to_change_their_mind(casa, new_page):
     await hint(page).get_by_role("button", name="Ativar").click()
     await expect(hint(page)).to_have_count(0)
     await account(page)
+    await expect(page.get_by_text("Estão bloqueadas neste aparelho.")).to_be_visible()
+
+
+async def blocked(casa, page: Page, *, installed: bool) -> None:
+    """The account, on a device that refuses them."""
+    if installed:
+        await page.context.add_init_script("Object.defineProperty(navigator, 'standalone', { get: () => true })")
+    await page.evaluate("localStorage.setItem('fake-permission', 'denied')")
+    await able(casa, page)
+    await enter(page)
+    await account(page)
+    await expect(page.get_by_text("Estão bloqueadas neste aparelho.")).to_be_visible()
+
+
+def to_settings(page: Page):
+    return page.get_by_role("link", name="Ativar nos ajustes")
+
+
+async def allowed(page: Page) -> None:
+    await page.evaluate("localStorage.setItem('fake-permission', 'granted')")
+
+
+ON_ANDROID = {**PHONE, "user_agent": ANDROID}
+
+
+@pytest.mark.parametrize("closed", [False, True])
+async def test_the_installed_app_on_android_leads_to_the_settings_and_has_them_on_afterwards(casa, new_page, closed):
+    page = await new_page(**ON_ANDROID)
+    await blocked(casa, page, installed=True)
+    # Android decides what a page may open: of its settings, this is the nearest (web/src/notifications.tsx).
+    href = "intent:#Intent;action=android.settings.MANAGE_ALL_APPLICATIONS_SETTINGS;end"
+    await expect(to_settings(page)).to_have_attribute("href", href)
+    assert (await to_settings(page).bounding_box())["height"] >= 44
+    await to_settings(page).click()
+    await hide(page)
+    await hide(page, False)
+    await expect(to_settings(page)).to_be_visible()  # nothing was changed there
+    await stored(page)
+    await hide(page)
+    await allowed(page)
+    await (page.reload() if closed else hide(page, False))
+    await expect(page.get_by_role("button", name="Desativar neste aparelho")).to_be_visible()
+    await expect(to_settings(page)).to_have_count(0)
+    await casa.notifications.idle()
+    assert casa.db.value("SELECT count(*) FROM push_subscriptions") == 1
+    assert await page.evaluate("window.asked") == []
+
+
+@pytest.mark.parametrize(
+    ("device", "installed", "step"),
+    [
+        (SAFARI, True, "Ligue Permitir Notificações."),
+        (ON_ANDROID, False, "Abra o ícone à esquerda do endereço"),
+        (COMPUTER, False, "Abra o ícone à esquerda do endereço"),
+        (COMPUTER, True, "abra as informações do app"),
+    ],
+)
+async def test_where_no_page_may_open_the_settings_it_says_how_to_get_there(casa, new_page, device, installed, step):
+    page = await new_page(**device)
+    await blocked(casa, page, installed=installed)
+    await expect(page.get_by_role("listitem").filter(has_text=step)).to_be_visible()
+    await expect(to_settings(page)).to_have_count(0)
+    await allowed(page)
+    await hide(page, False)
+    await expect(page.get_by_role("button", name="Desativar neste aparelho")).to_be_visible()
+
+
+async def test_blocking_them_in_the_settings_is_noticed_without_opening_the_app_again(casa, new_page):
+    page = await new_page()
+    await turned_on(casa, page)
+    await account(page)
+    await page.evaluate("localStorage.setItem('fake-permission', 'denied')")
+    await hide(page, False)
     await expect(page.get_by_text("Estão bloqueadas neste aparelho.")).to_be_visible()
 
 
@@ -402,6 +475,9 @@ async def test_they_are_accessible(casa, new_page, screen, scheme):
     await expect(page.get_by_text("Estão bloqueadas")).to_be_visible()
     await check(page, "account-blocked")
     if screen == "phone":
+        android = await new_page(**ON_ANDROID, color_scheme=scheme)
+        await blocked(casa, android, installed=True)
+        await check(android, "android-blocked")
         iphone = await new_page(**SAFARI, color_scheme=scheme)
         await enter(iphone)
         await check(iphone, "iphone-hint")
