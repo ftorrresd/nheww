@@ -7,7 +7,8 @@ repeated, as it is in an XML. Then `lines` makes one line of each record, with e
 
     det 3: nItem: 3; prod (xProd: CAFÉ; vProd: 9.90); imposto › ICMS (vBC: 9.90)
 
-A record is whatever has values under a name that is repeated beside it, or stands in a list. It never shares a line with
+A record is whatever has values under a name that is repeated beside it, or stands in a list, or has the same names in
+it as another beside it (the purchases of a JSON that are called by their day). It never shares a line with
 another one, because a line is one lançamento at most. What is no record has a line too, when no record is
 in it and it fits; otherwise its own values have one, and each thing in it goes on by itself.
 
@@ -275,21 +276,32 @@ def lines(text: str) -> tuple[Iterator[tuple[str, str]], bool]:
 
 
 def _weigh(node: Node) -> None:
-    for child, number in _numbered(node):
+    for child, record, _ in _told_apart(node):
         _weigh(child)
-        node.records |= child.records or number is not None
+        node.records |= child.records or record
         node.size += child.size
     node.size += len(node.name) + len(node.value) + 5  # what may stand between them
 
 
-def _numbered(node: Node) -> Iterator[tuple[Node, int | None]]:
-    """What is in it, and of each record which one it is of those with its name."""
+def _told_apart(node: Node) -> Iterator[tuple[Node, bool, str]]:
+    """What is in it: whether each is a record, and what it is called on a line, with its number among those of its name."""
     there = Counter(child.name for child in node.inside)
+    alike = Counter(_names_in(child) for child in node.inside if child.inside)
     seen: Counter[str] = Counter()
     for child in node.inside:
         seen[child.name] += 1
-        record = child.inside and (child.listed or there[child.name] > 1)
-        yield child, seen[child.name] if record else None
+        name = _short(child.name)
+        if not child.inside:
+            yield child, False, name
+        elif child.listed or there[child.name] > 1:
+            yield child, True, f"{name} {seen[child.name]}".lstrip()
+        else:
+            yield child, alike[_names_in(child)] > 1, name
+
+
+def _names_in(node: Node) -> tuple[str, ...]:
+    """Enough of them to tell whether two are of a kind."""
+    return tuple(child.name for child in node.inside[:20])
 
 
 def _lines(node: Node, within: Path, path: Path, in_record: bool) -> Iterator[tuple[str, str]]:
@@ -304,13 +316,12 @@ def _lines(node: Node, within: Path, path: Path, in_record: bool) -> Iterator[tu
         return
     for line in _packed(node, before):
         yield where, line
-    for child, number in _numbered(node):
+    for child, record, name in _told_apart(node):
         if child.inside:
-            name = " ".join(filter(None, (_short(child.name), str(number or ""))))
             if in_record:
                 yield from _lines(child, within, (*path, name), True)
             else:
-                yield from _lines(child, (*within, *path), (name,), number is not None)
+                yield from _lines(child, (*within, *path), (name,), record)
 
 
 def _only_holds(node: Node) -> bool:

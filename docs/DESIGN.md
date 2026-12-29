@@ -1141,7 +1141,7 @@ nothing, and their names, codes and nesting cost more than what they tell. No ki
 included. The program only unfolds, and the model makes sense of it (`Format.guide` tells it how to read the lines and what to make of them).
 
 - **A record is one line**, with every value after its name: `det 3: nItem: 3; prod (xProd: CAFÉ; vProd: 9.90); imposto › ICMS (vBC: 9.90)`. A
-  record is what holds values under a name that is repeated beside it, or stands in a list, and it is counted. What is no record has a line too
+  record is what holds values under a name that is repeated beside it, or stands in a list, and it is counted; or one that has the same names in it as another beside it, as purchases that are called by their day. What is no record has a line too
   (`emit: …`), when no record is in it. A record inside another has a line of its own, "compras 3 › itens 2", because a line is one lançamento at most.
 - **The path is said once.** What a line stands in is its place (`Place.within`), shown to the model over the lines, once in each part: `[in "nfeProc › NFe › infNFe"]`.
   The line itself begins at the outermost record, so it says by itself which item its values belong to.

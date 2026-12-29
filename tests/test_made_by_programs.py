@@ -123,6 +123,7 @@ ODD = {
         '{"meses": [{"mes": "nov", "compras": [{"v": 1}, {"v": 2}]}, {"mes": "dez", "compras": [{"v": 3}]}]}',
         ["meses 1: mes: nov", "meses 1 › compras 1: v: 1", "meses 1 › compras 2: v: 2", "meses 2: mes: dez", "meses 2 › compras 1: v: 3"],
     ),
+    "records named by a day": ('{"2026-11-05": {"v": 1, "x": 0}, "2026-11-06": {"v": 2, "x": 0}, "total": {"v": 3}}', ["2026-11-05: v: 1; x: 0", "2026-11-06: v: 2; x: 0", "total: v: 3"]),
     "numbers": ('{"a": 12345678901234567890.10, "b": 1.50, "c": -0, "d": 1E+2}', ["a: 12345678901234567890.10; b: 1.50; c: -0; d: 1E+2"]),
     "the same name twice": ('{"v": 1, "v": 2}', ["v: 1 | 2"]),
 }
