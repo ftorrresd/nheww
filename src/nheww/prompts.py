@@ -100,6 +100,10 @@ is only a hint.
 - You know what it was and no category covers it, or you do not know what it was: it is missing. \
 "Outros" is for what the people themselves put there.
 - An income or a transfer takes one only when it clearly fits, and none is missing otherwise.
+
+When it happened is never missing, but pass what is known of it: the day and the time that a person \
+tells, in whatever words, in `date` and `time`, and those that a file prints in the printed_ fields. \
+With both, pass both, however far apart: the system compares them and says what to do.
 """
 
 _ACTING = """

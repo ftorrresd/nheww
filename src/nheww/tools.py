@@ -33,7 +33,7 @@ from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
 from .cotas import Cotas
 from .db import QueryRejected
-from .documents import MAX_LINES
+from .documents import MAX_LINES, days_in
 from .happened import Differ, Happened, Printed, chosen, day_labels, happened, zone_of
 from .models import (
     MAX_CATEGORY,
@@ -173,9 +173,10 @@ class _Read(_Args):
 
     printed_date: dt.date | None = Field(
         None,
-        description="The day that the receipt, or the line of a document, prints, YYYY-MM-DD. "
-        "Whatever is read from a file goes in these printed_ fields, and `date` and `time` are for what a "
-        "person says: pass both when there are both, also when they differ. The system compares them.",
+        description="The day printed on the receipt, or on the entry's own line of a document, "
+        "YYYY-MM-DD. Pass it whenever one is printed: the system does not read the file. The day an "
+        "installment's purchase was made goes in purchase_date too. What is read from a file goes in the "
+        "printed_ fields, and what a person says in `date` and `time`.",
     )
     printed_time: dt.time | None = Field(
         None,
@@ -212,13 +213,14 @@ saved) when there is an equal one."""
     amount: Amount
     date: dt.date | None = Field(
         None,
-        description="The day it happened, YYYY-MM-DD, when a person says it. "
-        "Empty = the day of the receipt or, without one, of the message.",
+        description="The day a person says it happened, YYYY-MM-DD, worked out from their words "
+        '("ontem", "sexta", "dia 5"), also when a receipt prints another day. Empty = nobody said one: it is '
+        "printed_date or, without that, the day of the message.",
     )
     time: dt.time | None = Field(
         None,
         description="The time of day it happened, HH:MM (24h), only when a person says it. "
-        "Empty = the time of the receipt or, without one, of the message.",
+        "Empty = nobody said one: it is printed_time or, without that, the time of the message.",
     )
     description: str = Field(
         min_length=1,
@@ -610,6 +612,10 @@ class RunState:
     wordless: bool = False
     told_to_pass: bool = False  # it was told once to pass what an answer told, asking again
     told_to_offer: bool = False  # it was told once that a question lacks options
+    # Installments whose printed day it was told once may be that of the purchase.
+    told_of_purchase: set[tuple[dt.date, int, Decimal]] = field(default_factory=set)
+    # Lines whose day it was told once to look at again.
+    told_of_day: set[int] = field(default_factory=set)
     quiet: bool = False  # the run left the message alone (StayQuiet)
     # What an earlier attempt at this message recorded before the program stopped. Each of them
     # stands for one entry that this run would record again.
@@ -1095,6 +1101,43 @@ class Toolbox:
             return chosen(a.date, between)
         return between
 
+    def _as_of_the_purchase(self, a: RecordTransaction, said: Mapping[str, Any]) -> None:
+        """A bill prints beside an installment the day of the purchase, as a rule: months before its
+        own. When that is possible and purchase_date was not passed, the call is sent back once."""
+        day, number = a.printed_date, said["installment"] or 1
+        if day is None or number == 1 or said["purchase_date"] or a.date not in (None, day):
+            return
+        now = self.run.written_at
+        if day.year * 12 + day.month + number - 1 > now.year * 12 + now.month:
+            return  # counted from that day, this one would still be to come
+        if (this := (day, number, a.amount)) in self.run.told_of_purchase:
+            return
+        self.run.told_of_purchase.add(this)
+        raise StoreError(
+            f"Nothing was saved yet. The day of a purchase is often what a bill prints beside installment {number} "
+            f"of it. If {day:%d/%m} is the day of the purchase, call again with it in purchase_date too. If it is the "
+            "day of this installment itself, call again as it was."
+        )
+
+    async def _as_the_line_prints(self, a: RecordTransaction) -> None:
+        """An entry of a long document with no day, or with one that its lines do not print, as the
+        line above or below has, is sent back once."""
+        lines = set(a.lines or ())
+        if self.run.document is None or lines <= self.run.told_of_day:
+            return
+        documents = await self.store.documents(thread_id=self.run.thread_id)
+        document = next((one for one in documents if one.id == self.run.document), None)
+        printed = days_in(document, lines) if document else []
+        day = a.purchase_date or a.printed_date or a.date
+        if not printed or (day and f"{day:%d/%m}" in printed):
+            return
+        self.run.told_of_day |= lines
+        raise StoreError(
+            f"Nothing was saved yet. What these lines print is {', '.join(printed)}, and the call has "
+            f"{f'the day {day:%d/%m}' if day else 'no day'}. If that is the day of the entry, call again with "
+            "it in printed_date. If it is something else, call again as it was."
+        )
+
     async def _pending(self, number: int) -> dict[str, Any]:
         """The pending entry of a number the model gave, if the new message can be about it."""
         pending = await self.store.pending_entry(number)
@@ -1232,6 +1275,8 @@ class Toolbox:
                 "tell which it is, ask."
             )
         chosen = self._category(chosen) if chosen else None
+        await self._as_the_line_prints(a)
+        self._as_of_the_purchase(a, said)
         known_of = await self._happened(a, pending, receipt)
         if isinstance(known_of, Differ):
             if draft.get("days"):

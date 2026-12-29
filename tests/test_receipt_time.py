@@ -274,3 +274,44 @@ async def test_a_long_document_of_another_day_leaves_the_question_for_the_end(ca
     line = (await ana.get("/api/conversa")).json()["items"][-1]
     await tap(casa, ana, line["question"]["id"], 0, record(**DIFFERENT, lines="1"), say("-"))
     assert [day for day, _ in await happened(casa)] == ["2026-11-29"]
+
+
+STATEMENT = pdf([["03/03 Posto Boa Rota 45,00", "07/03 Sabor Mineiro 45,00", "Loja sem data 45,00", *(f"Regra {n}" for n in range(57))]])
+
+
+@pytest.mark.parametrize("given", [{}, {"printed_date": "2026-03-07"}, {"date": "2026-03-07"}])  # none, or that of the next line
+async def test_the_day_of_a_line_is_one_that_the_line_prints(casa, ana, given):
+    rest = use(("set_lines_aside", {"lines": "2-50", "reason": "not_an_entry"}))
+    last = use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"}))
+    right = record(printed_date="2026-03-03", lines="1")
+    await send(casa, ana, "", record(**given, lines="1"), right, rest, say("ok"), last, say("ok"), say("-"), file=STATEMENT)
+    assert "03/03" in casa.llm.tool_results(1)[-1]["error"]
+    assert [day for day, _ in await happened(casa)] == ["2026-03-03"]
+
+
+async def test_a_line_is_sent_back_once_and_one_without_a_day_never(casa, ana):
+    """What looks like a day may be something else ("PARC 03/10"): the model has the last word."""
+    odd = record(printed_date="2026-03-05", lines="1")
+    undated = record(printed_date="2026-03-07", lines="3", amount=46)
+    rest = use(("set_lines_aside", {"lines": "2, 4-50", "reason": "not_an_entry"}))
+    last = use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"}))
+    await send(casa, ana, "", odd, odd, undated, rest, say("ok"), last, say("ok"), say("-"), file=STATEMENT)
+    assert [day for day, _ in await happened(casa)] == ["2026-03-05", "2026-03-07"]
+
+
+BILL = pdf([["Fatura de novembro", "05/09 Loja Casa Nova PARC 03/10 300,00"]])
+THIRD = {"amount": 300, "counterparty": "Loja Casa Nova", "installments": 10, "installment": 3, "amount_is": "each"}
+
+
+@pytest.mark.parametrize(("second", "expected"), [({"purchase_date": "2026-09-05"}, "2026-11-05"), ({}, "2026-09-05")])
+async def test_the_day_a_bill_prints_beside_an_installment_may_be_that_of_the_purchase(casa, ana, second, expected):
+    """September and the third of them make November, the month of the bill: the model is asked once, and decides."""
+    call = THIRD | {"printed_date": "2026-09-05"}
+    await send(casa, ana, "registra as compras da fatura", record(**call), record(**call | second), say("-"), file=BILL)
+    assert "purchase_date" in casa.llm.tool_results(1)[-1]["error"]
+    assert [day for day, _ in await happened(casa)] == [expected]
+
+
+async def test_an_installment_with_a_day_of_its_own_month_is_recorded_at_once(casa, ana):
+    await send(casa, ana, "registra as compras da fatura", record(**THIRD, printed_date="2026-11-05"), say("-"), file=BILL)
+    assert [day for day, _ in await happened(casa)] == ["2026-11-05"]

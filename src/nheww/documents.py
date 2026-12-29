@@ -15,6 +15,7 @@ This module holds the plain part of that: no database, no model.
 from __future__ import annotations
 
 import html
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -79,6 +80,21 @@ def lines_of(pages: Mapping[int, str]) -> list[tuple[int, str]]:
 
 def fits_one_run(lines: Sequence[tuple[int, str]]) -> bool:
     return len(lines) <= PART_LINES and sum(len(text) for _, text in lines) <= PART_CHARS
+
+
+_DAY = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(?:\d{4}|\d{2}))?(?![\d/])")
+
+
+def days_in(document: Document, numbers: Iterable[int]) -> list[str]:
+    """What these lines print that looks like a day, as "dd/mm". It may be something else ("PARC 03/10")."""
+    wanted = set(numbers)
+    text = "\n".join(line.text for line in document.lines if line.number in wanted)
+    found = ((int(day), int(month)) for day, month in _DAY.findall(text))
+    return list(
+        dict.fromkeys(
+            f"{day:02}/{month:02}" for day, month in found if 1 <= day <= 31 and 1 <= month <= 12
+        )
+    )
 
 
 def next_part(document: Document) -> list[Line]:

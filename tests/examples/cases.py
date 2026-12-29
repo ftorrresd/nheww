@@ -124,7 +124,7 @@ RECORDING = [
         "late-purchase",
         "\"Hoje\" and \"ontem\" count from when a message was written, though it comes in the next month. The last was written before nheww answered, and is read with that answer, which is of the day after.",
         ana("almocei hoje no Sabor Mineiro, 45 no pix", recorded(expense(45, "Sabor Mineiro", FOOD, "pix", date="2026-03-31")), written="2026-03-31 22:15"),
-        ana("nheww, quanto gastamos hoje?", replied(figures=[45], without=["62,30"]), written="2026-03-31 22:17"),
+        ana("nheww, quanto gastamos hoje?", replied(figures=[45], without=["107,30"]), written="2026-03-31 22:17"),
         ana("ontem também paguei 80 de gasolina no Posto Boa Rota, no débito", recorded(expense(80, has("Boa Rota"), TRANSPORT, "debit_card", date="2026-03-30")), written="2026-03-31 22:19"),
         ledger=[APRIL],
         now="2026-04-01 08:10",

@@ -1907,6 +1907,13 @@ Meanwhile the line shows no day. `days` stays in the draft, empty, once it is se
 receipt does not raise the question again. In a long document nobody can be asked: the line is set aside for the
 person, and the answer counts in the same way.
 
+**What the program notices.** Two calls are sent back once, each with a hint, and the model has the last word:
+
+- in a long document, an entry with no day, or with one that its own lines do not print (the day of the line above
+  or below), when they print one as dd/mm;
+- an installment after the first with only a printed day, when that may be the day of the purchase: counted from it,
+  this installment would not be later than the month of the message.
+
 **What this cannot see:** a receipt in Brasília time that does not say so and is sent later than the difference.
 It stays an hour ahead.
 
@@ -2518,9 +2525,9 @@ Verified here, with the automated tests and manual runs:
 - **The day and hour of a receipt:** over HTTP, in a casa in Manaus and one on Brasília time: a picture and a PDF, with words
   and without (as another app shares it); the ways a zone is written; the minutes around the difference, also in a
   message that comes days later; near midnight; words that agree, complete and disagree; the choice by a tap, in words
-  and of neither day; a correction; a long document. **Not verified:** that the real model keeps what is said apart
-  from what is printed: the examples are `receipt-of-another-day`, `receipt-completes-the-words` and
-  `receipt-in-brasilia-time`, not run yet.
+  and of neither day; a correction; a long document; the two calls that are sent back once. With the real model, on 28 December
+  2026: `receipt-of-another-day`, `receipt-completes-the-words` and `receipt-in-brasilia-time` held 20 of 20 times
+  each, `installment-on-a-bill` 14 of 14 and `card-statement` 19 of 20 (once it took two equal lines for one).
 - When it was recorded, over HTTP: every way in, every correction, parcelas, a message that comes late, the two answers
   about yesterday; and the upgrade. The real model tells "o que lançamos ontem" from "o que gastamos
   ontem" (`recorded-yesterday`) since the ledger's description names the verbs people use for it.
