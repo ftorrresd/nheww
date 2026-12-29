@@ -204,6 +204,7 @@ def _written(reading: str) -> str:
 
 
 Key = tuple[str, int]
+Gone = Literal["expired", "lost"] | None  # why a file cannot be opened any more (Store._files)
 
 
 @dataclass(slots=True)
@@ -212,6 +213,7 @@ class _File:
     kind: Literal["image", "document"]
     name: str
     text: str  # what was read from it, by lines
+    gone: Gone
 
 
 @dataclass(slots=True)
@@ -256,6 +258,7 @@ class Result:
     amount: list[Span]
     text: list[Span]
     state: Literal["excluded", "pending", "discarded"] | None
+    gone: Gone  # of the file, or of the one that `text` was read from
 
 
 @dataclass(frozen=True)
@@ -399,7 +402,7 @@ class Search:
         item = items[hit.place]
         of = {
             "place": hit.place, "file": hit.file, "author": item.author, "at": item.at,
-            "file_kind": None, "title": [], "amount": [], "state": None,
+            "file_kind": None, "title": [], "amount": [], "state": None, "gone": None,
         }  # fmt: skip
         if hit.entry and item.entry is not None:
             entry = item.entry
@@ -409,10 +412,12 @@ class Search:
                 sources, receipts = self._came_from(entry.key)
                 there = [items[one] for one in self._holding(sources, receipts) if one in items]
                 texts = [one.text for one in there if one.place in sources]
-                for one in there:
-                    texts += [_line(file, words) for file in one.files if file.id in receipts]
+                read = [file for one in there for file in one.files if file.id in receipts]
+                lines = [_line(file, words) for file in read]
                 missing = [w for w in words if not any(w.in_(one) for one in shown)]
-                text = _best(texts, missing)
+                text = _best([*texts, *lines], missing)
+                if text and text not in texts and text in lines:
+                    of["gone"] = read[lines.index(text)].gone
             of |= {
                 "kind": "entry",
                 "title": spans(entry.title, words),
@@ -423,6 +428,7 @@ class Search:
         if hit.file is not None:
             [file] = [one for one in item.files if one.id == hit.file]
             of |= {"kind": "file", "file_kind": file.kind, "title": spans(file.name, words)}
+            of["gone"] = file.gone
             return Result(**of, text=spans(_line(file, words), words, AROUND))
         return Result(**of | {"kind": "message"}, text=spans(item.text, words, AROUND))
 
@@ -588,15 +594,17 @@ class Search:
         found: dict[int, list[_File]] = {}
         for row in self._db.rows(
             "SELECT a.id, a.message_id, a.kind, a.name, a.extracted,"
+            " CASE WHEN a.expired_at IS NOT NULL THEN 'expired' WHEN f.file IS NULL THEN 'lost' END AS gone,"
             " (SELECT group_concat(text, char(10)) FROM"
             "  (SELECT text FROM document_lines WHERE attachment_id = a.id ORDER BY line)) AS lines"
-            " FROM attachments a WHERE a.message_id IN (SELECT value FROM json_each(?1))"
+            " FROM attachments a LEFT JOIN files f ON f.file = a.file"
+            " WHERE a.message_id IN (SELECT value FROM json_each(?1))"
             " AND a.kind <> 'voice' AND a.erased_at IS NULL ORDER BY a.id",
             json.dumps(list(places)),
         ):
             read = row["extracted"] or ""
             text = _written(read) if row["kind"] == "image" else row["lines"] or read
-            file = _File(row["id"], row["kind"], row["name"] or "", text)
+            file = _File(row["id"], row["kind"], row["name"] or "", text, row["gone"])
             found.setdefault(row["message_id"], []).append(file)
         return found
 

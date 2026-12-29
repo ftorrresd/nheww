@@ -40,6 +40,9 @@
   flex-wrap: wrap;
   padding-block: 8px;
 }
+.account .kept {
+  padding-block: 10px;
+}
 .account .remembered > span {
   flex: 1;
   min-width: 0;

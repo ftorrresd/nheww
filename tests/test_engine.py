@@ -365,7 +365,7 @@ async def test_a_message_sent_twice_is_processed_once(engine, llm, conversa, sto
 
 
 async def test_receipt_photo_is_read_stored_and_recognised_if_sent_again(engine, llm, conversa, store, db, ana, bruno, files):
-    files["f1"] = b"\xff\xd8jpeg-bytes"
+    await files.arrive(store, "f1", b"\xff\xd8jpeg-bytes")
     photo = Attachment("image", "f1")
     llm.queue(
         use(("record_transaction", {

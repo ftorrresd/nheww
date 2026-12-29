@@ -81,8 +81,8 @@ async def test_a_question_and_its_answer_are_all_that_is_said(engine, llm, conve
     assert not any("assunto" in (i["text"] or "").lower() for i in conversa.items)
 
 
-async def test_text_a_receipt_and_a_question_come_in_this_order(engine, llm, conversa, ana, files):
-    files["f1"] = b"\xff\xd8jpeg"
+async def test_text_a_receipt_and_a_question_come_in_this_order(engine, llm, conversa, store, ana, files):
+    await files.arrive(store, "f1", b"\xff\xd8jpeg")
     llm.queue(use(("record_transaction", LUNCH | {"receipt": 1})), say("✅ Registrei o almoço, Ana."))
     await engine.handle(text(9, "", attachments=[Attachment("image", "f1")]))
     before = len(conversa.items)

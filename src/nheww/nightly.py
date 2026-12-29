@@ -29,7 +29,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from .config import BACKUP_HOUR, Settings
+from .config import ASIDE, BACKUP_HOUR, Settings
 from .conversa import Conversa
 from .copies import Sealer, is_receipt, records_name, taken
 from .db import backup_now
@@ -43,7 +43,6 @@ AGAIN = timedelta(hours=1)
 NIGHT = timedelta(hours=3)  # one that nobody even tried a copy in was a night without one
 LATE = 60.0  # seconds after which it should have woken by now
 LONGEST_SLEEP = 3600.0  # the clock of the household can change, and that of the server be put right
-ASIDE = "before-restore-"  # the folders restore.py leaves what was there in
 
 _NOT_THERE = "⚠️ O backup de hoje não foi para o Google Drive, porque "
 _BY_HAND = " Quem cuida do servidor precisa "

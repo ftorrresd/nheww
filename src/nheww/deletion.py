@@ -132,6 +132,7 @@ def _erase_files(store: Store, place: int) -> None:
             db.clock() - timedelta(days=365),
             place,
         )
+        store.file_changed(row["file"])  # another message has it, perhaps for less time now
 
 
 def forget_attachment(store: Store, attachment_id: int) -> None:

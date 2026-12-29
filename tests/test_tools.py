@@ -341,6 +341,7 @@ async def test_an_amount_in_another_currency_is_not_shown_in_reais(toolbox):
 
 
 async def test_a_question_next_to_a_receipt_does_not_end_the_run(toolbox, store):
+    await store.keep_file("f1", "image", 9, None, None)
     photo = await store.receive(Inbound(toolbox.run.user.id, attachments=[Attachment("image", "f1")]))
     receipt = (await store.attachments(photo.message_id))[0]["id"]
     category, _, _ = await store.resolve_category("Saúde", None)

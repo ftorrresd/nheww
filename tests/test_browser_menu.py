@@ -212,14 +212,14 @@ async def test_reacting_changing_and_taking_back(casa, bruno, new_page):
     await action(page, "Reagir com 👍").tap()
     await expect(pill(page)).to_have_text("👍2")
     await hold(page, message)
-    await expect(action(page, "Tirar a reação 👍")).to_have_attribute("aria-pressed", "true")
+    await expect(action(page, "Remover a reação 👍")).to_have_attribute("aria-pressed", "true")
     await action(page, "Reagir com 😂").tap()
     await expect(pill(page)).to_have_text("👍😂2")
     # Who reacted.
     await page.get_by_role("button", name="Bruno reagiu com 👍 e você com 😂").tap()
     who = page.get_by_role("dialog", name="Reações")
     await expect(who.get_by_role("listitem")).to_have_text(["👍 Bruno", re.compile("😂 Você")])
-    await who.get_by_role("button", name="Tirar").tap()
+    await who.get_by_role("button", name="Remover").tap()
     await expect(pill(page)).to_have_text("👍")
     await react(bruno, 1, None)
     await expect(pill(page)).to_have_count(0)
@@ -237,7 +237,7 @@ async def test_any_emoji_by_typing_it(casa, bruno, new_page):
     await other.fill("👩🏽‍👩🏽‍👧🏽‍👦🏽")
     await expect(pill(page)).to_have_text("👩🏽‍👩🏽‍👧🏽‍👦🏽")
     await hold(page, bubble(page, "oi"))
-    await action(page, "Tirar a reação 👩🏽‍👩🏽‍👧🏽‍👦🏽").tap()
+    await action(page, "Remover a reação 👩🏽‍👩🏽‍👧🏽‍👦🏽").tap()
     await expect(pill(page)).to_have_count(0)
 
 
