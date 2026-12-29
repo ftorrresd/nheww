@@ -12,12 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from tests.helpers import rows_with, say
+from nheww import perception
+from nheww.formats import NotOpened
+from tests.helpers import rows_with, say, told
 from tests.office import formula, ods, old_office, shown_as, xlsx
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.test_deletion import delete
 from tests.test_files import casa, on_disk, send, upload  # noqa: F401 - the casa is a fixture
-from tests.test_statements import Reader, given, ledger, month, told
+from tests.test_statements import Quick, Reader, given, ledger, month
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -205,11 +207,6 @@ async def test_what_was_not_recorded_or_read_is_named_with_its_sheet_and_row(cas
     assert "Não consegui entender 1 linha da planilha. Confira, por favor:\n• aba Dez &amp; &lt;b&gt;, linha 5: Data: 05/11/2026; Histórico: FEIRA; Valor: 9" in said
 
 
-class Quick(Reader):
-    def handled(self, row):
-        return "set_lines_aside", {"lines": row.partition("|")[0], "reason": "not_an_entry"}
-
-
 @pytest.mark.parametrize("ending", ["xlsx", "ods"])
 async def test_past_the_limit_the_reply_says_from_which_sheet_and_row_on(casa, ana, ending):
     if ending == "xlsx":
@@ -219,9 +216,31 @@ async def test_past_the_limit_the_reply_says_from_which_sheet_and_row_on(casa, a
         row = '<table:table-row table:number-rows-repeated="1048576"><table:table-cell office:value-type="float" office:value="1"><text:p>1</text:p></table:table-cell></table:table-row>'
         data, where, last = ods(row), "aba Casa, linha 1501", 1500
     await given(casa, ana, data, Quick())
-    assert f"⚠️ Não li a planilha da {where}, em diante: leio até 1500 linhas ou 150 mil letras por arquivo." in await told(casa)
+    assert f"⚠️ Não li a planilha da {where}, em diante: leio até 60 páginas, 1500 linhas ou 150 mil caracteres por arquivo." in await told(casa)
     [document] = await casa.store.documents(message_id=1)
     assert len(document.lines) == 1500 and document.lines[-1].place.row == last
+
+
+@pytest.mark.parametrize("ending", ["xlsx", "ods"])
+async def test_the_spaces_with_which_a_program_fills_its_cells_are_not_what_ends_the_reading(casa, ana, ending):
+    if ending == "xlsx":
+        data = xlsx({"Um": [HEADING, *([f"LOJA {n}".ljust(255), "PIX".ljust(255), n] for n in range(1, 1201))]})
+    else:
+        spaces = '<text:s text:c="100"/>' * 5
+        row = "<table:table-row><table:table-cell><text:p>LOJA {}" + spaces + "</text:p></table:table-cell></table:table-row>"
+        data = ods("".join(row.format(n) for n in range(1, 1201)))
+    reader = await given(casa, ana, data, Quick())
+    assert len(reader.rows) == 1200 + (ending == "xlsx") and "LOJA 1200" in reader.rows[-1]
+
+
+async def test_rows_with_nothing_that_can_be_shown_do_not_end_the_reading(casa, ana):
+    reader = await given(casa, ana, xlsx({"Um": [["_x0001_"]] * 1600 + [["Quem", "Valor"], ["Ana", 8]]}))
+    assert reader.rows == ["Quem | Valor", "Quem: Ana; Valor: 8"]
+
+
+async def test_half_a_letter_is_replaced_and_two_halves_are_one(casa, ana):
+    reader = await given(casa, ana, xlsx({"Um": [["CAFE _xD83D_ AURORA", "FEIRA _xD83D__xDE00_"], ['<c t="str"><v>A_xDE00_</v></c>', 1]]}))
+    assert reader.rows == ["CAFE ? AURORA | FEIRA 😀", "CAFE ? AURORA: A?; FEIRA 😀: 1"]
 
 
 async def test_several_hidden_sheets_are_named(casa, ana):
@@ -285,6 +304,32 @@ async def test_a_spreadsheet_that_cannot_be_read_is_refused_with_the_reason_and_
     assert answer.json() == {"error": why} and answer.status_code in (415, 422)
     assert on_disk(casa) == [] and rows_with(casa.store.db, "") == before
     assert (await upload(ana, made("ods"))).status_code == 200
+
+
+async def test_a_sheet_that_unpacks_into_far_more_than_a_text_does_is_read(casa, ana):
+    """What is merged stands after all the rows, here after 80 MB."""
+    rows = '<row><c t="str"><v>05/11/2026</v></c><c t="str"><v>CAFE</v></c></row><row><c/><c t="str"><v>FEIRA</v></c></row>'
+    sheet = f'<worksheet><sheetData>{rows}</sheetData>{" " * 80_000_000}<mergeCells><mergeCell ref="A1:A2"/></mergeCells></worksheet>'
+    reader = await given(casa, ana, xlsx({"Um": []}, more={"xl/worksheets/sheet1.xml": sheet.encode()}))
+    assert reader.rows == ["05/11/2026 | CAFE", "05/11/2026 | FEIRA"]
+
+
+async def test_one_that_can_no_longer_be_read_when_its_turn_comes_says_why(casa, ana):
+    """It was read when it arrived; now there is too little memory for it, or it is not there."""
+    file = (await upload(ana, made("xlsx"))).json()["file"]
+
+    async def heavy(work, data, *which):
+        raise NotOpened("stopped")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(perception, "apart", heavy)
+        await ana.post("/api/conversa", json={"key": "message-heavy", "text": "@nheww", "files": [{"file": file}]})
+        await casa.engine.idle()
+        assert f"❌ {HEAVY}" in await told(casa)
+    (casa.files.folder / file).unlink()
+    await ana.post("/api/conversa", json={"key": "message-gone", "text": "@nheww", "files": [{"file": file}]})
+    await casa.engine.idle()
+    assert "❌ Não consegui abrir a planilha. Envie de novo, por favor." in await told(casa)
 
 
 # --- what it is ---------------------------------------------------------------------------------------

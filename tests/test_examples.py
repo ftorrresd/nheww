@@ -325,6 +325,11 @@ async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
     assert "number" in number
     # In an answer figures and dates are what was asked for.
     assert await problems(settings, ana("quanto foi?", replied()), ledger=[AT_LUNCH], turns=[say("Foram R$ 45,00 em 18/03, no Pix.")]) == []
+    # And an example may say that something else is worth repeating: that, and nothing more.
+    told = say("✅ Registrei o almoço de R$ 45,00, no Pix.")
+    [method] = await problems(settings, ana(CALLED, recorded(AT_LUNCH), replied(repeats=("45,00",))), turns=[RECORD, told])
+    assert "payment method" in method
+    assert await problems(settings, ana(CALLED, recorded(AT_LUNCH), replied(repeats=("45,00", "Pix"))), turns=[RECORD, told]) == []
     assert tone_of("Quem recebeu esse Pix?", question=True) == []
 
 

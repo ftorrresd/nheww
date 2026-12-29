@@ -17,18 +17,18 @@ import json
 import logging
 import math
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from . import unfold, word
 from .confine import confine
-from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES
-from .formats import FORMATS, blanked, decoded, identify
-from .ofx import ofx_table
-from .places import shortened
-from .sheets import Book, Locked, ods_book, tables, xls_book, xlsx_book
+from .documents import LONGEST_LINE, MAX_CHARS, MAX_LINES, MAX_PAGES
+from .formats import FORMATS, HALVES, NotOpened, blanked, decoded, identify
+from .ofx import is_cut, ofx_table
+from .places import first_words
+from .sheets import Book, ods_book, tables, xls_book, xlsx_book
 from .tables import Table, csv_separator, csv_table, rendered
 
 log = logging.getLogger(__name__)
@@ -66,17 +66,6 @@ LITTLE_TEXT = 300  # letters, of all its lines
 CONTRAST = 20
 PRINT = 24
 NEAR = 15  # to each side
-
-
-class NotOpened(Exception):
-    """`why`: "broken", "large" (too many points), "pages" (a picture of several), "pictures" (a document of
-    nothing else), "password", "stopped" (time or memory), or one of formats.REFUSED: it is nothing nheww reads. `format`: of a document, once it is known.
-    The words for the person are there too (formats.refusal)."""
-
-    def __init__(self, why: str, format: str | None = None) -> None:
-        super().__init__(why)
-        self.why = why
-        self.format = format
 
 
 # --- in nheww ------------------------------------------------------------------------------------
@@ -264,9 +253,9 @@ def pdf_pages(data: bytes) -> dict[str, Any]:
             break
         try:
             text = reader.pages[number - 1].extract_text() or ""
-        except Exception:  # one page that cannot be read is told as one without text
+        except Exception:  # one page that cannot be read is looked at as a scanned one is
             text = ""
-        kept = [line.rstrip() for line in text.splitlines()]
+        kept = [line.rstrip() for line in text.translate(HALVES).splitlines()]
         filled = [line for line in kept if line]
         if not filled:
             scanned.append(number)
@@ -363,9 +352,35 @@ def text(data: bytes) -> dict[str, Any]:
     return {}  # who found out what it is (formats.identify) has read it
 
 
-# A line longer than this is taken as several, in the same place: programs write whole files, such as the
-# XML of a nota fiscal, without one line break.
-LONGEST_LINE = 1000
+class _Kept:
+    """What is kept of one file: its lines, until one would pass a limit (documents.py)."""
+
+    def __init__(self) -> None:
+        self.lines: list[tuple[dict[str, Any], str]] = []
+        self.whole: list[str] = []  # the text, for a document that fits one run
+        self._chars = 0
+
+    def take(self, place: dict[str, Any], *pieces: str, more: int = 0) -> bool:
+        """All of these or, when they do not fit, none. `more`: letters that are shown beside them."""
+        chars = self._chars + sum(map(len, pieces)) + more
+        if len(self.lines) + len(pieces) > MAX_LINES or chars > MAX_CHARS:
+            return False
+        self._chars = chars
+        self.lines += [(place, piece) for piece in pieces]
+        return True
+
+    def take_in_pieces(self, place: dict[str, Any], line: str) -> dict[str, Any] | None:
+        """As much of a line as fits. -> the place where that `stopped`: it quotes the words there when a part of the
+        line was read, or when nothing else tells it."""
+        self.whole.append("")
+        for number, piece in enumerate(_divided(line)):
+            if not self.take(place, piece):
+                return place | ({"words": first_words(piece)} if number or not place else {})
+            self.whole[-1] += piece
+        return None
+
+    def read(self, stopped: dict[str, Any] | None) -> dict[str, Any]:
+        return {"text": "\n".join(self.whole), "lines": self.lines, "stopped": stopped}
 
 
 def text_lines(data: bytes) -> dict[str, Any]:
@@ -373,55 +388,45 @@ def text_lines(data: bytes) -> dict[str, Any]:
 
     -> what every format but the PDF gives (perception.py): the `text`, for a document that fits one run; its
     `lines` that have something in them, each with its place (places.py); and the place where the
-    reading `stopped`, or None. One that may have pictures in it says how many (`pictures`)."""
-    lines: list[tuple[dict[str, int], str]] = []
-    whole: list[str] = []
-    chars = 0
+    reading `stopped`, or None, which quotes the words there when a part of that line was read. One that may have
+    pictures in it says how many (`pictures`)."""
+    kept = _Kept()
     for row, written in enumerate(io.StringIO(decoded(data), newline=None), start=1):
         line = "" if written == "\n" else blanked(written)
-        if not line:
-            if whole[-2:] != ["", ""]:  # two empty lines say as much as a million
-                whole.append("")
-            continue
-        whole.append(line)
-        for piece in _divided(line):
-            chars += len(piece)
-            if len(lines) == MAX_LINES or chars > MAX_CHARS:
-                return {"text": "\n".join(whole[:-1]), "lines": lines, "stopped": {"row": row}}
-            lines.append(({"row": row}, piece))
-    return {"text": "\n".join(whole), "lines": lines, "stopped": None}
+        if line:
+            if stopped := kept.take_in_pieces({"row": row}, line):
+                return kept.read(stopped)
+        elif kept.whole[-2:] != ["", ""]:  # two empty lines say as much as a million
+            kept.whole.append("")
+    return kept.read(None)
 
 
-def _divided(line: str) -> list[str]:
-    """In pieces of at most LONGEST_LINE, between two tags or two words if there are any. Of a line
-    that passes the limits by itself only the beginning is, which passes them too."""
-    pieces = []
-    line = line[: MAX_CHARS + LONGEST_LINE]
-    while len(line) > LONGEST_LINE:
-        start = line[:LONGEST_LINE]
-        end = start.rfind("><") + 1 or start.rfind(" ") + 1 or LONGEST_LINE
-        pieces.append(line[:end])
-        line = line[end:]
-    return [piece for piece in (*pieces, line) if piece.strip()]
+def _divided(line: str) -> Iterator[str]:
+    """In pieces of at most LONGEST_LINE, between two tags or two words if there are any, without those that are
+    only spaces. One after the other: a line may be as long as the file."""
+    at = 0
+    while at < len(line):
+        piece = line[at : at + LONGEST_LINE]
+        if at + LONGEST_LINE < len(line):
+            piece = piece[: piece.rfind("><") + 1 or piece.rfind(" ") + 1 or LONGEST_LINE]
+        at += len(piece)
+        if piece.strip():
+            yield piece
 
 
 def table_lines(tables: Iterable[Table]) -> dict[str, Any]:
-    """Read tables row by row, one after the other, within the limits of one file: as text_lines does a text."""
-    lines: list[tuple[dict[str, Any], str]] = []
-    whole: list[str] = []
-    chars = 0
+    """Read tables row by row, one after the other, within the limits of one file: as text_lines does a text. No row
+    is read in part."""
+    kept = _Kept()
     sheet = None
     for table in tables:
         for place, line in rendered(table, MAX_LINES + 1):
-            pieces = _divided(line)
-            chars += sum(map(len, pieces))
-            if len(lines) + len(pieces) > MAX_LINES or chars > MAX_CHARS:
-                return {"text": "\n".join(whole), "lines": lines, "stopped": place}
+            if not kept.take(place, *_divided(line)):
+                return kept.read(place)
             if sheet != (sheet := place.get("sheet")):
-                whole.append(f"[aba {sheet}]")
-            whole.append(line)
-            lines += [(place, piece) for piece in pieces]
-    return {"text": "\n".join(whole), "lines": lines, "stopped": None}
+                kept.whole.append(f"[aba {sheet}]")
+            kept.whole.append(line)
+    return kept.read(None)
 
 
 def csv_lines(data: bytes) -> dict[str, Any]:
@@ -430,29 +435,28 @@ def csv_lines(data: bytes) -> dict[str, Any]:
 
 
 def ofx_lines(data: bytes) -> dict[str, Any]:
-    return table_lines([ofx_table(decoded(data) or "")])
+    """-> also whether the file is `cut`: what comes after the last of the lines never arrived."""
+    written = decoded(data) or ""
+    found = table_lines([ofx_table(written)])
+    if not found["lines"]:
+        raise NotOpened("broken")
+    return found | {"cut": is_cut(written)}
 
 
 def unfolded_lines(data: bytes) -> dict[str, Any]:
     """Read an XML or a JSON record by record, whatever its layout, as text_lines does a text. Its lines are in no
     program that opens it, so where the reading stopped is told by the words there."""
     found, more = unfold.lines(decoded(data) or "")
-    lines: list[tuple[dict[str, Any], str]] = []
-    whole: list[str] = []
-    chars = 0
+    kept = _Kept()
     above = "/"
     for within, line in found:
-        chars += len(line) + (len(within) if within != above else 0)
-        if len(lines) == MAX_LINES or chars > MAX_CHARS:
-            stopped = {"words": shortened(line)}
-            return {"text": "\n".join(whole), "lines": lines, "stopped": stopped}
+        if not kept.take({"within": within}, line, more=len(within) if within != above else 0):
+            return kept.read({"words": first_words(line)})
         if within != above:
-            whole.append(f"[{within}]")
+            kept.whole.append(f"[{within}]")
             above = within
-        whole.append(line)
-        lines.append(({"within": within}, line))
-    stopped = {"words": shortened(lines[-1][1])} if more and lines else None
-    return {"text": "\n".join(whole), "lines": lines, "stopped": stopped}
+        kept.whole.append(line)
+    return kept.read({"words": first_words(kept.lines[-1][1])} if more and kept.lines else None)
 
 
 def sheet_lines(open_book: Callable[[bytes], Book]) -> Callable[[bytes], dict[str, Any]]:
@@ -460,12 +464,9 @@ def sheet_lines(open_book: Callable[[bytes], Book]) -> Callable[[bytes], dict[st
     formula that has no result (`unsolved`)."""
 
     def read(data: bytes) -> dict[str, Any]:
-        try:
-            book = open_book(data)
-            unsolved: list[dict[str, Any]] = []
-            found = table_lines(tables(book, unsolved))
-        except Locked:
-            raise NotOpened("password") from None
+        book = open_book(data)
+        unsolved: list[dict[str, Any]] = []
+        found = table_lines(tables(book, unsolved))
         if not found["lines"] and not found["stopped"]:
             raise NotOpened("hidden" if book.hidden else "empty")
         read = {(place["sheet"], place["row"]) for place, _ in found["lines"]}
@@ -484,10 +485,7 @@ def _word(format: str, data: bytes) -> tuple[list[tuple[dict[str, int], str]], i
     def enough(lines: int, chars: int) -> bool:
         return lines > MAX_LINES or chars > MAX_CHARS
 
-    try:
-        return word.read(format, data, enough)
-    except word.Refused as exc:
-        raise NotOpened(exc.why) from None
+    return word.read(format, data, enough)
 
 
 def word_opens(format: str, data: bytes) -> None:
@@ -501,20 +499,12 @@ def word_lines(format: str, data: bytes) -> dict[str, Any]:
     """As `text_lines`. It has no numbers that a person could count, so where the reading stopped is told
     by the words there, unless it is in a table."""
     found, pictures = _word(format, data)
-    lines: list[tuple[dict[str, int], str]] = []
-    chars = 0
-    stopped: dict[str, Any] | None = None
+    kept = _Kept()
+    stopped = None
     for place, line in found:
-        for piece in _divided(line):
-            chars += len(piece)
-            if len(lines) == MAX_LINES or chars > MAX_CHARS:
-                stopped = place or {"words": shortened(line)}
-                break
-            lines.append((place, piece))
-        if stopped:
+        if stopped := kept.take_in_pieces(place, line):
             break
-    whole = "\n".join(line for _, line in found)
-    return {"text": whole, "lines": lines, "stopped": stopped, "pictures": pictures}
+    return kept.read(stopped) | {"pictures": pictures}
 
 
 # Of each format, whether it can be opened at all, asked when it arrives, before anyone waits for it to be
@@ -527,8 +517,9 @@ READERS: dict[str, tuple[Callable[[bytes], Any], Callable[[bytes], dict[str, Any
     "docx": (partial(word_opens, "docx"), partial(word_lines, "docx")),
     "odt": (partial(word_opens, "odt"), partial(word_lines, "odt")),
     "csv": (text, csv_lines),
-    "ofx": (text, ofx_lines),
-    # Opened as they are read: one that is too much is refused at once, and not after it was accepted.
+    # Opened as they are read: one that is too much, or has nothing whole in it, is refused at once, and not after
+    # it was accepted.
+    "ofx": (ofx_lines, ofx_lines),
     "xlsx": (xlsx_lines, xlsx_lines),
     "xls": (xls_lines, xls_lines),
     "ods": (ods_lines, ods_lines),

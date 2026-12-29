@@ -26,11 +26,11 @@ from itertools import groupby, islice
 from json.decoder import scanstring  # type: ignore[attr-defined]
 from xml.parsers import expat
 
-from .formats import blanked
+from .documents import LONGEST_LINE  # unless one value alone has more: none is ever cut
+from .formats import one_line
 
 DEEPEST = 60  # one thing within another
 MOST = 200_000  # values and what holds them: far more than what fits the limits of one file (documents.py)
-LONGEST = 1000  # letters of a line, unless one value alone has more: none is ever cut
 LONGEST_NAME = 80  # of what holds values, where it stands before them
 LONGEST_PATH = 200
 
@@ -115,15 +115,6 @@ def _tree(text: str) -> _Tree | None:
 # --- what a value is --------------------------------------------------------------------------------
 
 
-def _clean(written: str) -> str:
-    text = " ".join(blanked(written).split())
-    try:
-        text.encode()
-    except UnicodeEncodeError:  # half of a letter, which a JSON can hold and nothing can keep
-        text = text.encode("utf-8", "replace").decode()
-    return text
-
-
 _WRAPPED = re.compile(r"-----[A-Z0-9 ]+-----|^data:[^,\s]{0,100};base64,")
 _HEX = re.compile(r"(?=.*[0-9])(?=.*[A-Fa-f])[0-9A-Fa-f-]{24,}")
 _CODE = re.compile(r"(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])[A-Za-z0-9+/_.-]{24,}={0,2}")
@@ -152,7 +143,7 @@ def _is_code(value: str) -> bool:
 
 
 def _value(written: str) -> str:
-    text = _clean(written)
+    text = one_line(written)
     return CODE if _is_code(text) else text or EMPTY
 
 
@@ -166,11 +157,11 @@ def _xml(text: str, tree: _Tree) -> None:
     def start(name: str, attributes: list[str]) -> None:
         if len(tree.open) == 1 and name.rpartition(":")[2].lower() == "html":
             raise _Given  # a page: people wrote what is in it
-        tree.enter(_clean(name))
+        tree.enter(one_line(name))
         said.append([])
         for about, value in zip(attributes[::2], attributes[1::2], strict=True):
             declared = about == "xmlns" or about.startswith("xmlns:")
-            tree.add(_clean(about), ADDRESS if declared else _value(value))
+            tree.add(one_line(about), ADDRESS if declared else _value(value))
 
     def words(written: str) -> None:
         if written.strip():
@@ -178,7 +169,7 @@ def _xml(text: str, tree: _Tree) -> None:
 
     def end(_: str) -> None:
         if written := said.pop():
-            tree.open[-1].value = _value(" … ".join(map(_clean, written)))
+            tree.open[-1].value = _value(" … ".join(map(one_line, written)))
         tree.leave()
 
     def refused(*_: object) -> None:
@@ -193,7 +184,7 @@ def _xml(text: str, tree: _Tree) -> None:
     parser.CharacterDataHandler = words
     parser.CommentHandler = lambda written: tree.add(REMARK, _value(written)) and None
     parser.ProcessingInstructionHandler = lambda name, written: (
-        tree.add(f"?{_clean(name)}", _value(written)) and None
+        tree.add(f"?{one_line(name)}", _value(written)) and None
     )
     # As a text, whose letters are known by now (formats.decoded): what it declares about them does not count.
     parser.Parse(text.lstrip(), True)
@@ -247,7 +238,7 @@ def _json(text: str, tree: _Tree) -> None:
                     else:
                         if mark != '"' or token()[0] != ":":
                             raise _Given
-                        read(*token(), _clean(said) or '""', False, depth + 1)
+                        read(*token(), one_line(said) or '""', False, depth + 1)
                     mark, _ = token()
                     if mark == end:
                         break
@@ -311,7 +302,7 @@ def _lines(node: Node, within: Path, path: Path, in_record: bool) -> Iterator[tu
         path = (*path, _short(node.name))
     before = f"{_shown(path)}: " if path else ""
     where = _shown(within) or "/"
-    if not node.records and len(before) + node.size <= LONGEST:
+    if not node.records and len(before) + node.size <= LONGEST_LINE:
         yield where, before + "; ".join(_joined(node))
         return
     for line in _packed(node, before):
@@ -360,7 +351,7 @@ def _packed(node: Node, before: str) -> Iterator[str]:
     for name, value in ([("", node.value)] if node.value else []) + own:
         named = f"{name}: {value}" if name else value
         more = f" | {value}" if name == last else f"; {named}"
-        if line and len(before) + len(line) + len(more) > LONGEST:
+        if line and len(before) + len(line) + len(more) > LONGEST_LINE:
             yield before + line
             line = ""
         line = line + more if line else named

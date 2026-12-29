@@ -406,8 +406,9 @@ def _repeats(reply: str, seen: Seen) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def tone(seen: Seen) -> list[str]:
-    """The rules of tone, on everything nheww wrote in answer to one message."""
+def tone(seen: Seen, expected: Sequence[Expected] = ()) -> list[str]:
+    """The rules of tone, on everything nheww wrote in answer to one message, but for what is `expected` to be said."""
+    allowed = [word for one in expected if isinstance(one, Replied) for word in one.repeats]
     reply = "\n\n".join(seen.replies)
     found = tone_of(reply)
     for question in seen.questions:
@@ -423,7 +424,10 @@ def tone(seen: Seen) -> list[str]:
         # Beside a question about another entry it reads well: "✅ Registrei o pão. E o Pix?"
         if claims and only_recorded and not seen.waits and not seen.questions:
             found.append("says that it recorded what the line shows, and nobody had called it")
-        found += _repeats(reply, seen)
+        found += [
+            line for line in _repeats(reply, seen)
+            if not any(re.search(rf"(?<![\d.,]){re.escape(word)}\b", line, re.I) for word in allowed)
+        ]  # fmt: skip
     return [f"tone: {line}" for line in dict.fromkeys(found)]
 
 

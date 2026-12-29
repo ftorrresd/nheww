@@ -120,6 +120,7 @@ class Replied:
     figures: Sequence[Any]
     mentions: Sequence[Any]
     without: Sequence[str]
+    repeats: Sequence[str] = ()
 
 
 @dataclass(frozen=True)
@@ -227,10 +228,11 @@ def asked(*, about: int | str | None = None, missing: Sequence[str] = (), known:
     return Asked(about, missing, known or {}, offers, mentions)
 
 
-def replied(*, figures: Sequence[Any] = (), mentions: Sequence[Any] = (), without: Sequence[str] = ()) -> Replied:
+def replied(*, figures: Sequence[Any] = (), mentions: Sequence[Any] = (), without: Sequence[str] = (), repeats: Sequence[str] = ()) -> Replied:
     """There was a reply, with these amounts and words in it, and `without` those. With `without`
-    alone, an entry that was recorded and no reply is fine too."""
-    return Replied(figures, mentions, without)
+    alone, an entry that was recorded and no reply is fine too. `repeats` are words it may say though the
+    line of an entry shows them, where there is a reason to."""
+    return Replied(figures, mentions, without, repeats)
 
 
 def remembered(*words: str) -> Remembered:

@@ -138,7 +138,7 @@ async def _attempt(
                     broken = f"the provider failed: {model.failure}"
                     break
                 wrong = judge(message.expected, seen)
-                problems += [*wrong, *tone(seen)]
+                problems += [*wrong, *tone(seen, message.expected)]
                 conversa.append(
                     {
                         "from": message.sender.name,

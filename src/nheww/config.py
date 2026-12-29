@@ -119,3 +119,8 @@ class Settings(BaseSettings):
     def restoring(self) -> Path:
         """What a restore got ready and has not put in place yet (restore.py)."""
         return self.database.parent / "restore"
+
+    @property
+    def incoming(self) -> Path:
+        """Copies that came from the owner's computer, to be restored (backup_commands.py)."""
+        return self.database.parent / "incoming"

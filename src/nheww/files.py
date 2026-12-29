@@ -37,9 +37,9 @@ from pathlib import Path
 from typing import Protocol
 
 from . import audio, formats, keeping
-from .apart import NotOpened, apart
+from .apart import apart
 from .config import ASIDE
-from .formats import LARGEST_FILE, REFUSED, TOO_LARGE, refusal
+from .formats import LARGEST_FILE, REFUSED, TOO_LARGE, NotOpened, refusal
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -282,7 +282,7 @@ class KeptFiles:
                     continue
                 if not one.over(now.astimezone(tz).date()):
                     left.append(one)
-                elif not one.unread:
+                else:  # also one that nheww had yet to read: nothing ever will there
                     path.with_suffix(".small.jpg").unlink(missing_ok=True)
                     path.unlink(missing_ok=True)
             looks.append(keeping.next_look(left, now, tz))

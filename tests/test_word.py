@@ -3,12 +3,14 @@ phone sends them."""
 
 from __future__ import annotations
 
+import io
 import re
 import time
+import zipfile
 
 import pytest
 
-from tests.helpers import rows_with, say, use
+from tests.helpers import rows_with, say, told, use
 from tests.office import old_office
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.test_any_file import LUNCH, last_message
@@ -28,10 +30,6 @@ async def read(casa, phone, data: bytes) -> list[str]:
     await casa.engine.idle()
     shown = last_message(casa).rpartition("which nobody said to you):\n")[2]
     return re.findall(r"^  \| ?(.*)$", shown, re.MULTILINE)
-
-
-async def told(casa) -> str:
-    return "\n".join(item["text"] or "" for item in await casa.store.conversa())
 
 
 # --- what is read, and in which order ---------------------------------------------------------------
@@ -162,14 +160,34 @@ async def test_past_the_limits_the_reply_says_from_where_on_nothing_was_read(cas
     await send(ana, docx(*(p(clause.format(n)) for n in range(1, 1600))), key="1", text="@nheww")
     await casa.engine.idle()
     assert (
-        "⚠️ Não li o documento do Word de “Cláusula 1501: o inquilino &lt;cuida&gt; do jardim e das plantas” em diante: leio até 1500 linhas "
-        "ou 150 mil letras por arquivo. Envie o resto em outro arquivo, por favor."
+        "⚠️ Não li o documento do Word de “Cláusula 1501: o inquilino &lt;cuida&gt; do jardim e das plantas” em diante: leio até 60 páginas, 1500 linhas "
+        "ou 150 mil caracteres por arquivo. Envie o resto em outro arquivo, por favor."
     ) in await told(casa)
     assert 'from "Cláusula 1501: o inquilino <cuida> do jardim e das plantas" to the end' in casa.llm.last_context
     await send(ana, docx(table(*([str(n), "x"] for n in range(1, 1600)))), key="2", text="@nheww")
     await casa.engine.idle()
     assert "Não li o documento do Word da linha 1501 da tabela 1 em diante" in await told(casa)
     assert "from row 1501 of table 1 to the end" in casa.llm.last_context
+
+
+async def test_past_the_limit_inside_a_paragraph_the_reply_quotes_where_it_stopped(casa, ana):
+    casa.llm.respond = careful
+    # Spaces are no letters of it, and end nothing in silence.
+    text = "Começo" + " " * 200_000 + " ".join(f"palavra{n:05}" for n in range(1, 13_001))
+    await send(ana, docx(p(text), p("Fim")), text="@nheww")
+    await casa.engine.idle()
+    [document] = await casa.store.documents(message_id=1)
+    read = "".join(line.text for line in document.lines).split()
+    assert len(read) > 11_000
+    assert f"Não li o documento do Word de “palavra{len(read):05} " in await told(casa)
+
+
+async def test_the_names_of_the_parts_may_be_written_with_the_bars_of_windows(casa, ana):
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(docx(p("Recibo")))) as made, zipfile.ZipFile(out, "w") as other:
+        for name in made.namelist():
+            other.writestr(name.replace("/", "\\"), made.read(name))
+    assert await read(casa, ana, out.getvalue()) == ["Recibo"]
 
 
 # --- pictures ---------------------------------------------------------------------------------------

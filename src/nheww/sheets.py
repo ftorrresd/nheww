@@ -11,28 +11,27 @@ than are read of one file, and a cell far away from the others costs no more tha
 
 from __future__ import annotations
 
-import io
 import os
 import re
 import struct
-import zipfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import IO, Any
-from xml.etree import ElementTree
-from xml.etree.ElementTree import Element
+from typing import Any
 
 from .documents import MAX_CHARS, MAX_LINES
-from .formats import NO_RESULT, blanked
+from .formats import NO_RESULT, NotOpened, one_line
+from .package import Element, Package
+from .package import said as _said
+from .package import tag as _tag
 from .tables import Table
 
 LONGEST_NAME = 60  # of a sheet. Excel's own have 31 letters at most
-
-
-class Locked(Exception):
-    """It is closed with a password."""
+# A sheet unpacks into far more than any other document (package.LARGEST_PART): 20 times its size and more, and a file
+# may have 25 MB. Of all its rows only the first are kept, but what is merged stands after them, and in an ODS so do the
+# other sheets. The time and the memory of the process hold as well.
+LARGEST_SHEET = 512 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -43,6 +42,15 @@ class Cell:
 
 
 Cells = dict[int, Cell]  # by column, from 1; only the ones with something in them
+
+
+def _tidy(cell: Cell | None) -> Cell | None:
+    """As it is counted and shown: some programs fill every cell with spaces. None when nothing is left of it."""
+    if cell is None or not (text := one_line(cell.text)):
+        return None
+    return cell if text == cell.text else replace(cell, text=text)
+
+
 Merged = tuple[int, int, int, int]  # first row, last row, first column, last column; from 1
 
 
@@ -231,54 +239,6 @@ def _yes(value: bool) -> Cell:
     return Cell("VERDADEIRO" if value else "FALSO")
 
 
-# --- XML in a ZIP -----------------------------------------------------------------------------------
-
-
-def _tag(element: Element) -> str:
-    """Without its namespace: a strict XLSX has others, with the same names."""
-    return element.tag.rpartition("}")[2]
-
-
-def _said(element: Element) -> dict[str, str]:
-    """Its attributes, without the namespaces."""
-    return {name.rpartition("}")[2]: value for name, value in element.attrib.items()}
-
-
-def _events(source: IO[bytes], *which: str) -> Iterator[tuple[str, Element]]:
-    try:
-        # expat refuses entities that grow without end, and never opens another file; the process has its limits.
-        yield from ElementTree.iterparse(source, which)  # noqa: S314
-    except ElementTree.ParseError as exc:
-        if exc.code == 1:  # expat's own "out of memory"
-            raise MemoryError from exc
-        raise
-
-
-class _Parts:
-    """The files in a ZIP, by their names, however the program that made it wrote the bars."""
-
-    def __init__(self, data: bytes) -> None:
-        self._zip = zipfile.ZipFile(io.BytesIO(data))
-        self._names = {self._plain(name): name for name in self._zip.namelist()}
-
-    @staticmethod
-    def _plain(name: str) -> str:
-        return name.replace("\\", "/").lstrip("/").lower()
-
-    def __contains__(self, name: str) -> bool:
-        return self._plain(name) in self._names
-
-    def open(self, name: str) -> IO[bytes]:
-        return self._zip.open(self._names[self._plain(name)])
-
-    def whole(self, name: str) -> Iterator[Element]:
-        """The elements of a small one, each once it is complete."""
-        if name in self:
-            with self.open(name) as source:
-                for _, element in _events(source, "end"):
-                    yield element
-
-
 # --- XLSX -------------------------------------------------------------------------------------------
 
 # The formats a file only names by their number (ECMA-376, 18.8.30): the ones that say something here.
@@ -293,7 +253,7 @@ _BUILT_IN = {
 
 
 def xlsx_book(data: bytes) -> Book:
-    parts = _Parts(data)
+    parts = Package(data, LARGEST_SHEET)
     book = "xl/workbook.xml"
     for element in parts.whole("_rels/.rels"):
         said = _said(element)
@@ -349,10 +309,18 @@ class _About:
 
 
 def _name(name: str) -> str:
-    return " ".join(blanked(name).split())[:LONGEST_NAME] or "sem nome"
+    return one_line(name)[:LONGEST_NAME] or "sem nome"
 
 
 _ESCAPED = re.compile(r"_x([0-9A-Fa-f]{4})_")
+
+
+def _unescaped(text: str) -> str:
+    """Excel writes some letters as their numbers, and one of the newer ones as two halves."""
+    if not _ESCAPED.search(text):
+        return text
+    text = _ESCAPED.sub(lambda code: chr(int(code[1], 16)), text)
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
 
 
 def _string(element: Element) -> str:
@@ -363,24 +331,23 @@ def _string(element: Element) -> str:
         for part in ([child] if _tag(child) == "t" else child if _tag(child) == "r" else ())
         if _tag(part) == "t"
     ]
-    return _ESCAPED.sub(lambda code: chr(int(code[1], 16)), "".join(texts))
+    return _unescaped("".join(texts))
 
 
-def _shared(parts: _Parts, name: str) -> list[str]:
+def _shared(parts: Package, name: str) -> list[str]:
     out: list[str] = []
     if name not in parts:
         return out
-    with parts.open(name) as source:
-        whole = None
-        for event, element in _events(source, "start", "end"):
-            whole = element if whole is None else whole
-            if event == "end" and _tag(element) == "si":
-                out.append(_string(element))
-                whole.clear()
+    whole = None
+    for event, element in parts.events(name, "start", "end"):
+        whole = element if whole is None else whole
+        if event == "end" and _tag(element) == "si":
+            out.append(_string(element))
+            whole.clear()
     return out
 
 
-def _shapes(parts: _Parts, name: str) -> list[Shape]:
+def _shapes(parts: Package, name: str) -> list[Shape]:
     codes: dict[int, str] = {}
     out: list[Shape] = []
     for element in parts.whole(name):
@@ -400,7 +367,7 @@ def _shapes(parts: _Parts, name: str) -> list[Shape]:
 _MERGED = re.compile(rb"<(?:\w+:)?mergeCell\s[^>]*?ref=[\"']([A-Z]+)(\d+):([A-Z]+)(\d+)[\"']")
 
 
-def _xlsx_merged(parts: _Parts, name: str) -> list[Merged]:
+def _xlsx_merged(parts: Package, name: str) -> list[Merged]:
     """They stand after the rows, and are needed with them."""
     found: set[Merged] = set()
     with parts.open(name) as source:
@@ -420,28 +387,27 @@ def _column(letters: str) -> int:
     return number
 
 
-def _xlsx_rows(parts: _Parts, name: str, about: _About) -> Iterator[tuple[int, Cells]]:
-    with parts.open(name) as source:
-        rows = None
-        row = 0
-        for event, element in _events(source, "start", "end"):
-            tag = _tag(element)
-            if event == "start":
-                if tag == "sheetData":
-                    rows = element
-            elif tag == "row" and rows is not None:
-                row = int(element.get("r") or row + 1)
-                cells: Cells = {}
-                column = 0
-                for one in element:
-                    at = re.match(r"[A-Z]+", one.get("r", ""))
-                    column = _column(at[0]) if at else column + 1
-                    if (cell := _xlsx_cell(one, about)) and cell.text.strip():
-                        cells[column] = cell
-                yield row, cells
-                rows.clear()
-            elif tag == "sheetData":
-                return
+def _xlsx_rows(parts: Package, name: str, about: _About) -> Iterator[tuple[int, Cells]]:
+    rows = None
+    row = 0
+    for event, element in parts.events(name, "start", "end"):
+        tag = _tag(element)
+        if event == "start":
+            if tag == "sheetData":
+                rows = element
+        elif tag == "row" and rows is not None:
+            row = int(element.get("r") or row + 1)
+            cells: Cells = {}
+            column = 0
+            for one in element:
+                at = re.match(r"[A-Z]+", one.get("r", ""))
+                column = _column(at[0]) if at else column + 1
+                if cell := _tidy(_xlsx_cell(one, about)):
+                    cells[column] = cell
+            yield row, cells
+            rows.clear()
+        elif tag == "sheetData":
+            return
 
 
 def _xlsx_cell(element: Element, about: _About) -> Cell | None:
@@ -465,7 +431,7 @@ def _xlsx_cell(element: Element, about: _About) -> Cell | None:
     if kind == "d":
         return _iso(value)
     if kind != "n":  # "str", or an error: "#DIV/0!"
-        return Cell(_ESCAPED.sub(lambda code: chr(int(code[1], 16)), value))
+        return Cell(_unescaped(value))
     style = int(element.get("s", 0))
     shape = about.shapes[style] if style < len(about.shapes) else Shape()
     number = float(value)
@@ -476,11 +442,8 @@ def _xlsx_cell(element: Element, about: _About) -> Cell | None:
 
 
 def ods_book(data: bytes) -> Book:
-    parts = _Parts(data)
-    if "META-INF/manifest.xml" in parts:
-        with parts.open("META-INF/manifest.xml") as source:
-            if b"encryption-data" in source.read(1 << 20):
-                raise Locked
+    parts = Package(data, LARGEST_SHEET)
+    parts.check_password()
     sheets: list[Sheet] = []
     hidden: list[str] = []
     invisible: set[str] = set()  # styles of a sheet
@@ -489,47 +452,46 @@ def ods_book(data: bytes) -> Book:
     sheet: Sheet | None = None
     kept: list[tuple[int, Cells]] = []
     row = filled = chars = 0
-    with parts.open("content.xml") as source:
-        for event, element in _events(source, "start", "end"):
-            tag = _tag(element)
-            if event == "start":
-                outer.append(element)
-                if tag == "style":
-                    style = _said(element).get("name", "")
-                elif tag == "table" and sheet is None and _tag(outer[-2]) == "spreadsheet":
-                    said = _said(element)
-                    kept, row = [], 0
-                    sheet = Sheet(_name(said.get("name", "")), kept)
-                    if said.get("style-name") in invisible:
-                        hidden.append(sheet.name)
-                    else:
-                        sheets.append(sheet)
-                continue
-            outer.pop()
-            if tag == "table-properties":
-                if _said(element).get("display") == "false":
-                    invisible.add(style)
-            elif tag == "table-source" and sheet is not None:
-                # What is kept of another file that this one refers to: nobody sees it as a sheet.
-                sheets = [one for one in sheets if one is not sheet]
-                if hidden[-1:] == [sheet.name]:
-                    hidden.pop()
-                kept = []
-            elif tag == "table" and _tag(outer[-1]) == "spreadsheet":
-                sheet = None
-                element.clear()
-            elif tag == "table-row" and sheet is not None:
-                times = int(_said(element).get("number-rows-repeated", 1))
-                enough = filled > MAX_LINES or chars > 3 * MAX_CHARS
-                if not enough and sheets and sheets[-1] is sheet:
-                    cells = _ods_cells(element, row + 1, sheet.merged)
-                    for n in range(min(times, MAX_LINES + 1) if cells else 0):
-                        kept.append((row + 1 + n, cells))
-                        filled += 1
-                    chars += sum(len(cell.text) for cell in cells.values())
-                row += times
-                # All of them would stay in memory otherwise, however many there are.
-                outer[-1].remove(element)
+    for event, element in parts.events("content.xml", "start", "end"):
+        tag = _tag(element)
+        if event == "start":
+            outer.append(element)
+            if tag == "style":
+                style = _said(element).get("name", "")
+            elif tag == "table" and sheet is None and _tag(outer[-2]) == "spreadsheet":
+                said = _said(element)
+                kept, row = [], 0
+                sheet = Sheet(_name(said.get("name", "")), kept)
+                if said.get("style-name") in invisible:
+                    hidden.append(sheet.name)
+                else:
+                    sheets.append(sheet)
+            continue
+        outer.pop()
+        if tag == "table-properties":
+            if _said(element).get("display") == "false":
+                invisible.add(style)
+        elif tag == "table-source" and sheet is not None:
+            # What is kept of another file that this one refers to: nobody sees it as a sheet.
+            sheets = [one for one in sheets if one is not sheet]
+            if hidden[-1:] == [sheet.name]:
+                hidden.pop()
+            kept = []
+        elif tag == "table" and _tag(outer[-1]) == "spreadsheet":
+            sheet = None
+            element.clear()
+        elif tag == "table-row" and sheet is not None:
+            times = int(_said(element).get("number-rows-repeated", 1))
+            enough = filled > MAX_LINES or chars > 3 * MAX_CHARS
+            if not enough and sheets and sheets[-1] is sheet:
+                cells = _ods_cells(element, row + 1, sheet.merged)
+                for n in range(min(times, MAX_LINES + 1) if cells else 0):
+                    kept.append((row + 1 + n, cells))
+                    filled += 1
+                chars += sum(len(cell.text) for cell in cells.values())
+            row += times
+            # All of them would stay in memory otherwise, however many there are.
+            outer[-1].remove(element)
     return Book(sheets, hidden)
 
 
@@ -540,9 +502,9 @@ def _ods_cells(row: Element, number: int, merged: list[Merged]) -> Cells:
         if _tag(element) not in ("table-cell", "covered-table-cell"):
             continue
         said = _said(element)
-        cell = _ods_cell(element, said)
+        cell = _tidy(_ods_cell(element, said))
         times = int(said.get("number-columns-repeated", 1))
-        if cell and cell.text.strip():
+        if cell:
             for n in range(min(times, 16384)):
                 cells[column + n] = cell
             down = int(said.get("number-rows-spanned", 1))
@@ -626,7 +588,7 @@ def xls_book(data: bytes) -> Book:
         )
     except xlrd.XLRDError as exc:
         if "encrypted" in str(exc):
-            raise Locked from exc
+            raise NotOpened("password") from exc
         raise
     shapes = [_shape(book.format_map[style.format_key].format_str) for style in book.xf_list]
     names = book.sheet_names()
@@ -668,7 +630,7 @@ def _xls_rows(
                 cell = _yes(bool(found.value))
             elif found.ctype == XL_CELL_ERROR:
                 cell = Cell(error_text_from_code.get(found.value, "#ERRO"))
-            if cell and cell.text.strip():
+            if cell := _tidy(cell):
                 cells[column + 1] = cell
         yield row + 1, cells
 

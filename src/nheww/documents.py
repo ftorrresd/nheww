@@ -23,14 +23,18 @@ from typing import Any
 from . import places
 from .formats import FORMATS, Format
 from .places import Place, count, ranges
-from .text import KINDS, fmt_day, fmt_money, parcelas_shown, quoted
+from .text import DAY_BY_A_PROGRAM, DAY_BY_PEOPLE, KINDS, fmt_day, fmt_money, parcelas_shown, quoted
 
 # The most that is read of one file. What would pass a limit, a page of a PDF or a line of any other, is left
 # out whole, with what comes after it, and the person is told from where on.
 MAX_PAGES = 60
 MAX_LINES = 1500
 MAX_CHARS = 150_000
-MAX_SCANNED = 10  # pages without text: each is a picture, and a call to the model of its own
+LIMITS = f"leio até {MAX_PAGES} páginas, {MAX_LINES} linhas ou {MAX_CHARS // 1000} mil caracteres por arquivo"
+MAX_SCANNED = 10  # scanned pages: each is a picture, and a call to the model of its own
+
+# A line longer than this becomes several: programs write whole files without one line break.
+LONGEST_LINE = 1000
 
 # One run's share. A line may take a tool call of its own, and all of them have to fit in what
 # the model can write in one answer (llm.py, max_tokens). A document within it is not divided.
@@ -66,11 +70,12 @@ class Content:
     beyond: list[int] = field(default_factory=list)  # pages not read, past the limits
     blank: list[int] = field(default_factory=list)  # empty paper
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
-    skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
+    skipped: list[int] = field(default_factory=list)  # scanned, past MAX_SCANNED
     stopped: Place | None = None  # from here on nothing was read, past the limits
     pictures: int = 0  # in it, and not read; those of a PDF are not counted
     hidden: list[str] = field(default_factory=list)  # sheets that are not shown, and were not read
     unsolved: list[Place] = field(default_factory=list)  # rows with a formula that has no result
+    cut: bool = False  # the file did not arrive whole: something came after the last line
     table: bool = False  # its lines are rows (tables.py)
     room: int = PART_CHARS  # letters that one run takes of it
 
@@ -91,11 +96,12 @@ class Document:
     beyond: list[int] = field(default_factory=list)
     blank: list[int] = field(default_factory=list)  # empty paper
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
-    skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
+    skipped: list[int] = field(default_factory=list)  # scanned, past MAX_SCANNED
     stopped: Place | None = None
     pictures: int = 0
     hidden: list[str] = field(default_factory=list)  # sheets that are not shown, and were not read
     unsolved: list[Place] = field(default_factory=list)  # rows with a formula that has no result
+    cut: bool = False  # the file did not arrive whole: something came after the last line
     lines: list[Line] = field(default_factory=list)
 
     @property
@@ -113,6 +119,13 @@ class Document:
     def open(self) -> list[Line]:
         return [line for line in self.lines if line.outcome is None]
 
+    @property
+    def last_whole(self) -> Line | None:
+        """The last one of a file that is cut. None when there was more in it than is read of one, or its words are
+        gone."""
+        last = self.lines[-1] if self.lines and not self.stopped else None
+        return last if last and last.text else None
+
     def having(self, outcome: str) -> list[Line]:
         return [line for line in self.lines if line.outcome == outcome]
 
@@ -125,20 +138,18 @@ def fits_one_run(lines: Sequence[tuple[Place, str]], room: int = PART_CHARS) -> 
     return len(lines) <= PART_LINES and sum(len(text) for _, text in lines) <= room
 
 
-_DAY = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(?:\d{4}|\d{2}))?(?![\d/])")
-# As programs write one: 2026-12-02, and 02-12-2026 or 02.12.2026.
-_DAY_BY_A_PROGRAM = re.compile(
-    r"(?<![\d./-])(?:\d{4}[/-](?P<month>\d{1,2})[/-](?P<day>\d{1,2})|(?P<d>\d{1,2})[.-](?P<m>\d{1,2})[.-]\d{4})(?![\d/-])"
-)
+_DAY = re.compile(rf"(?<![\d/]){DAY_BY_PEOPLE}(?![\d/])")
+# What goes on after a dot is the number of an account ("1.01.03.0001").
+_DAY_BY_A_PROGRAM = re.compile(rf"(?<![\d./-]){DAY_BY_A_PROGRAM}(?![\d/-]|\.\d)")
 
 
 def days_in(document: Document, numbers: Iterable[int]) -> list[str]:
     """What these lines print that looks like a day, as "dd/mm". It may be something else ("PARC 03/10")."""
     wanted = set(numbers)
     text = "\n".join(line.text for line in document.lines if line.number in wanted)
-    found = [(int(day), int(month)) for day, month in _DAY.findall(text)]
+    found = [(int(one["day"]), int(one["month"])) for one in _DAY.finditer(text)]
     for one in _DAY_BY_A_PROGRAM.finditer(text):
-        found.append((int(one["day"] or one["d"]), int(one["month"] or one["m"])))
+        found.append((int(one["day1"] or one["day2"]), int(one["month1"] or one["month2"])))
     return list(
         dict.fromkeys(
             f"{day:02}/{month:02}" for day, month in found if 1 <= day <= 31 and 1 <= month <= 12
@@ -288,6 +299,12 @@ def summary(document: Document) -> list[str]:
         out.append(
             f"Not read, past the limit of one file: from {document.stopped.for_model} to the end."
         )
+    if document.cut:
+        last = document.last_whole
+        out.append(
+            "The file is cut, and its end is not in it"
+            + (f": nothing after {last.place.for_model}." if last else ".")
+        )
     if document.hidden:
         out.append(
             "Hidden sheets, not read: "
@@ -392,14 +409,26 @@ def report(
         )
     if document.beyond:
         blocks.append(
-            f"⚠️ Não li {places.pages(document.beyond)} {of}: leio até {MAX_PAGES} páginas ou "
-            f"{MAX_LINES} linhas por arquivo. Envie o resto em outro arquivo, por favor."
+            f"⚠️ Não li {places.pages(document.beyond)} {of}: {LIMITS}. "
+            "Envie o resto em outro arquivo, por favor."
         )
     if document.stopped:
         blocks.append(
             f"⚠️ Não li {document.words.the}{of.removeprefix(document.words.of)} {html.escape(document.stopped.onward, quote=False)}: "
-            f"leio até {MAX_LINES} linhas ou {MAX_CHARS // 1000} mil letras por arquivo. "
-            "Envie o resto em outro arquivo, por favor."
+            f"{LIMITS}. Envie o resto em outro arquivo, por favor."
+        )
+    if document.cut:
+        the = document.words.the + of.removeprefix(document.words.of)
+        last = document.last_whole
+        blocks.append(
+            f"⚠️ {the[0].upper()}{the[1:]} está cortado"
+            + (
+                f". O último lançamento inteiro nele é “{html.escape(last.text[:200], quote=False)}”, e o que vinha "
+                "depois não chegou. "
+                if last
+                else ", e o fim dele não chegou. "
+            )
+            + "Baixe o extrato de novo e envie outra vez, por favor."
         )
     if document.unsolved:
         where = html.escape(places.by_sheet(document.unsolved), quote=False)

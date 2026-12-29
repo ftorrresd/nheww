@@ -4,6 +4,7 @@ one gets everything back. And what must not change anything."""
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import sqlite3
 import sys
@@ -20,9 +21,11 @@ from nheww.conversa import StoredConversa
 from nheww.copies import CannotOpen, RecoveryKey, Sealer, records_name, taken
 from nheww.db import Database, InUse
 from nheww.drive import Approval, Drive, Google
+from nheww.llm import OutOfCredits
 from nheww.nightly import Backup, Nightly
 from nheww.restore import InDrive, InFolder, NotRestored, prepare, records, swap
 from tests.google import CLIENT_ID, CLIENT_SECRET, FakeGoogle
+from tests.helpers import FakeLLM
 from tests.phones import PASSWORD, Casa, write
 from tests.pictures import receipt
 
@@ -614,6 +617,89 @@ async def test_a_restore_leaves_none_on_the_server_either_nor_later_in_what_it_p
     await casa.tick()
     assert list(settings.files.iterdir()) == [] and len(list((aside / "files").glob("*"))) == 2
     assert (aside / "nheww.db").is_file()
+
+
+async def test_a_file_nobody_had_read_does_not_stay_in_what_was_put_aside(casa, key, google):
+    """Nothing will ever read it there."""
+    settings = await copied(casa, key, google)
+    await casa.stop()
+    casa.llm = FakeLLM()
+    casa.llm.perception_error = OutOfCredits("no credits")  # so it waits in the queue
+    await casa.start()
+    ana = await casa.logged_in()
+    file = (await ana.post("/api/files", content=receipt("JPEG", lines=["NA FILA"]), headers={"content-type": "application/octet-stream"})).json()["file"]
+    sent = await ana.post("/api/conversa", json={"key": "message-waits", "text": "@nheww o recibo", "files": [{"file": file}]})
+    assert sent.status_code == 201, sent.text
+    await casa.engine.idle()
+    await casa.stop()
+    async with nightly.drive_of(settings) as drive:
+        source = InDrive(drive, key)
+        [name] = records(await source.names())
+        await prepare(settings, source, key, name)
+        aside = await swap(settings, casa.now)
+    assert (aside / "files" / file).is_file()
+    casa.now = days(settings, "2027-06-10")
+    await casa.start()
+    await casa.tick()
+    assert list((aside / "files").iterdir()) == []
+
+
+def aged(folder: Path, now: datetime) -> None:
+    """Nothing changed in it for more than a day."""
+    for path in (folder, *folder.rglob("*")):
+        os.utime(path, (now.timestamp() - 90_000,) * 2)
+
+
+async def test_what_was_got_ready_and_never_put_in_place_goes_after_a_day(casa, key, google, tmp_path):
+    settings = await copied(casa, key, google)
+    await pulled(settings, tmp_path / "pulled")
+    source = InFolder(tmp_path / "pulled")
+    [name] = records(await source.names())
+    await prepare(settings, source, key, name)
+    arrived = settings.database.parent / "incoming"  # over SSH, for a restore that nobody went on with
+    shutil.copytree(tmp_path / "pulled", arrived)
+    tomorrow = datetime.now(settings.tz)
+    backup = Backup(settings, casa.store)
+    await backup.make(tomorrow)
+    assert restore.is_ready(settings) and arrived.is_dir()  # the owner may be typing
+    aged(settings.restoring, tomorrow)
+    aged(arrived, tomorrow)
+    (settings.restoring / "receipt.age").write_bytes(b"x")  # one more file is coming
+    await backup.make(tomorrow)
+    assert restore.is_ready(settings) and not arrived.exists()
+    aged(settings.restoring, tomorrow)
+    before = everything(settings.files)
+    await backup.make(tomorrow)
+    assert not settings.restoring.exists() and everything(settings.files) == before
+
+
+async def test_a_swap_that_nobody_finished_leaves_no_file_that_the_database_does_not_know(casa, key, google, tmp_path, monkeypatch):
+    settings = await copied(casa, key, google)
+    await pulled(settings, tmp_path / "pulled")
+    ana = await casa.logged_in()
+    await with_receipt(ana, receipt("JPEG", lines=["DEPOIS"]), "d")
+    await casa.stop()
+    source = InFolder(tmp_path / "pulled")
+    [name] = records(await source.names())
+    await prepare(settings, source, key, name)
+
+    def cut(_folder):
+        raise OSError("the power went")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(restore, "drop", cut)
+        patch.setattr(Path, "unlink", lambda path, missing_ok=False: cut(path) if path.parent == settings.files and path.suffix == ".jpg" else os.unlink(path) if path.exists() else None)
+        with pytest.raises(OSError, match="power"):
+            await swap(settings, casa.now)
+    await casa.start()
+    names = {path.name for path in settings.files.iterdir()}
+    known = set(await casa.store.files())
+    assert len({name.partition(".")[0] for name in names}) == 3 and len(known) == 2
+    tomorrow = datetime.now(settings.tz)
+    aged(settings.restoring, tomorrow)
+    await Backup(settings, casa.store).make(tomorrow)
+    left = {path.name for path in settings.files.iterdir()}
+    assert not settings.restoring.exists() and known <= left and len({name.partition(".")[0] for name in left}) == 2
 
 
 async def test_what_was_put_aside_and_cannot_be_read_is_left_as_it_is(casa, key, google):

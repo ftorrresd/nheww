@@ -9,10 +9,10 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .apart import NotOpened, apart
-from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES, MAX_SCANNED, PART_CHARS, Content
+from .apart import apart
+from .documents import LIMITS, MAX_CHARS, MAX_LINES, MAX_SCANNED, PART_CHARS, Content
 from .files import Files
-from .formats import FORMATS
+from .formats import FORMATS, NotOpened, refusal
 from .llm import LLM, NotWhole, OutOfCredits, Unacceptable
 from .models import Attachment
 from .places import Place
@@ -62,7 +62,7 @@ class PdfPages:
     texts: dict[int, str] = field(default_factory=dict)
     blank: list[int] = field(default_factory=list)  # empty paper
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
-    skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
+    skipped: list[int] = field(default_factory=list)  # scanned, past MAX_SCANNED
     beyond: list[int] = field(default_factory=list)  # not read: past the limits of one file
 
     @property
@@ -130,10 +130,13 @@ async def _read_document(
 ) -> Reading:
     try:
         found = await apart(f"read {format}", await files.read(file))
+    except NotOpened as exc:
+        log.warning("could not read a document: %s", exc)
+        raise PerceptionError(f"❌ {refusal(exc.why, format)}") from exc
     except Exception as exc:
         log.exception("could not read a document")
         raise PerceptionError(
-            f"❌ Não consegui abrir {FORMATS[format].the}. Envie uma foto do comprovante."
+            f"❌ Não consegui abrir {FORMATS[format].the}. Envie de novo, por favor."
         ) from exc
     if format == "pdf":
         pages = await _read_pdf(llm, files, file, found, names, before)
@@ -146,6 +149,7 @@ async def _read_document(
         pictures=found.get("pictures", 0),
         hidden=found.get("hidden", []),
         unsolved=[Place(**place) for place in found.get("unsolved", ())],
+        cut=found.get("cut", False),
         table=bool(FORMATS[format].rows),
         room=FORMATS[format].room or PART_CHARS,
     )
@@ -255,7 +259,7 @@ def _nothing_read(pages: PdfPages) -> str:
         return "❌ Não consegui ler este PDF. Envie de novo ou, se preferir, uma foto."
     if pages.beyond:
         return (
-            f"❌ Não achei nada para ler nas primeiras páginas do PDF, e só leio até {MAX_PAGES} "
-            f"páginas ou {MAX_LINES} linhas por arquivo. Envie só a parte que importa, por favor."
+            f"❌ Não achei nada para ler nas primeiras páginas do PDF, e só {LIMITS}. "
+            "Envie só a parte que importa, por favor."
         )
     return "❌ Este PDF está em branco. Confira se é o arquivo certo."

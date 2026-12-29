@@ -212,7 +212,7 @@ async def _approve(drive: Drive) -> None:
 
 def receive(settings: Settings, stream: IO[bytes]) -> None:
     """Take copies in from the owner's computer, as a tar."""
-    folder = _incoming(settings)
+    folder = settings.incoming
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True, mode=0o700)
     found = 0
@@ -235,16 +235,12 @@ def receive(settings: Settings, stream: IO[bytes]) -> None:
     print(f"Copies of the records that arrived: {found}.")
 
 
-def _incoming(settings: Settings) -> Path:
-    return settings.database.parent / "incoming"
-
-
 async def restore_copy(
     settings: Settings, folder: Path | None, name: str | None, *, received: bool = False
 ) -> None:
     """From Google Drive, from a folder, or from what `receive` took in."""
     if received:
-        folder = _incoming(settings)
+        folder = settings.incoming
         if not folder.is_dir():
             sys.exit("No copy arrived.")
     try:
@@ -259,7 +255,7 @@ async def restore_copy(
             await _restore(settings, restore.InDrive(drive, key), key, name)
     finally:
         if received:
-            shutil.rmtree(_incoming(settings), ignore_errors=True)
+            shutil.rmtree(settings.incoming, ignore_errors=True)
 
 
 def _ask_for_key() -> RecoveryKey:

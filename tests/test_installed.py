@@ -224,6 +224,26 @@ async def test_logging_out_says_what_was_not_sent_and_leaves_nothing_for_the_nex
     await expect(field(page)).to_have_value("")
 
 
+async def test_what_was_written_in_another_tab_while_it_asked_is_not_lost_in_silence(casa, new_page):
+    page = await new_page()
+    await with_things_unsent(casa, page)
+    await go(page, "Sua conta")
+    button = page.get_by_role("button", name="Sair da conta")
+    await button.click()
+    question = page.get_by_role("alertdialog", name="Sair da conta?")
+    await expect(question).to_contain_text("2 mensagens ainda não foram enviadas")
+    other = await page.context.new_page()
+    await other.goto(page.url.partition("#")[0])
+    await field(other).fill("terceiro segredo")
+    await other.get_by_role("button", name="Enviar").click()
+    await stored(other)
+    await question.get_by_role("button", name="Sair da conta").click()
+    await expect(question).to_contain_text("3 mensagens ainda não foram enviadas e vão se perder.")
+    assert "terceiro segredo" in await on_the_device(page)
+    await question.get_by_role("button", name="Sair da conta").click()
+    await expect(page.get_by_label("Login")).to_be_visible()
+
+
 async def test_without_a_connection_nobody_is_logged_out(casa, new_page):
     page = await new_page()
     await with_things_unsent(casa, page)

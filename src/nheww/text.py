@@ -270,6 +270,14 @@ WITHOUT_CATEGORY = "nenhuma"  # income or a transfer that none on the list fits
 NOT_RECORDED = "ainda não registrado"
 
 
+# How a day is written, as patterns: by people, and by programs ("02-12-2026", "02.12.26", "2026-12-02").
+DAY_BY_PEOPLE = r"(?P<day>\d{1,2})/(?P<month>\d{1,2})(?:/(?:\d{4}|\d{2}))?"
+DAY_BY_A_PROGRAM = (
+    r"(?:\d{4}[/-](?P<month1>\d{1,2})[/-](?P<day1>\d{1,2})"
+    r"|(?P<day2>\d{1,2})[.-](?P<month2>\d{1,2})[.-](?:\d{4}|\d{2}))"
+)
+
+
 def fmt_day(day: date | str) -> str:
     """date(2026, 12, 1) or "2026-12-01" -> "01/12/2026"."""
     if isinstance(day, str):

@@ -786,7 +786,7 @@ LEGIBILITY: good"""),
                 expense(8, has("Aurora"), FOOD, "debit_card", date="2026-03-13", receipt=True),
                 expense(8, has("Aurora"), FOOD, "debit_card", date="2026-03-13", receipt=True),
             ),
-            replied(),
+            replied(repeats=("8,00", "8 reais")),  # to say that two equal ones are two
         ),
         ana(
             "e a fatura do meu cartão de crédito",
@@ -811,7 +811,7 @@ LEGIBILITY: good"""),
                 expense("24.50", has("Estrela Dalva"), BREAD, "pix", date="2026-03-12", receipt=True),
                 expense("63.20", has("Vida Nova"), HEALTH, "pix", date="2026-03-14", receipt=True),
             ),
-            replied(),
+            replied(repeats=("Pix",)),  # as the person said
         ),
     ),
     Example(

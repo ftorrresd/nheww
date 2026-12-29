@@ -21,7 +21,8 @@ class Place:
     sheet: str | None = None  # of a spreadsheet: the row is counted in it
     table: int | None = None  # of a document that has several; `row` is then the row in it
     within: str | None = None  # of an XML or a JSON: what it stands in, "/" at the top (unfold.py)
-    # Some of what is written there, for a place nothing else tells. A line that is quoted needs none.
+    # Some of what is written there, for a place that nothing else tells, or not well enough: in the middle of a
+    # line. One that is quoted needs none.
     words: str | None = None
 
     def kept(self) -> dict[str, Any]:
@@ -41,15 +42,20 @@ class Place:
     def for_model(self) -> str:
         if self.sheet:
             return f"line {self.row} of the {self.heading}"
-        if self.table:
-            return f"row {self.row} of table {self.table}"
         if self.row:
-            return f"line {self.row} of the file"
+            where = (
+                f"row {self.row} of table {self.table}"
+                if self.table
+                else f"line {self.row} of the file"
+            )
+            return f"{quoted(self.words)} in {where}" if self.words else where
         return self.heading or (quoted(self.words) if self.words else "in the text")
 
     @property
     def onward(self) -> str:
-        """ "da linha 12 em diante" """
+        """ "da linha 12 em diante", "a partir de “Total”, na linha 12" """
+        if self.words and str(self):
+            return f"a partir de “{self.words}”, na {self}"
         if self.words:
             return f"de “{self.words}” em diante"
         return f"da {self}{',' if self.sheet else ''} em diante"
@@ -65,7 +71,7 @@ class Place:
         return f"linha {self.row}" if self.row else ""
 
 
-def shortened(line: str) -> str:
+def first_words(line: str) -> str:
     """The first words of a line, by which a person finds it."""
     words = " ".join(line.split())
     return words if len(words) <= 60 else words[:60].rpartition(" ")[0] or words[:60]

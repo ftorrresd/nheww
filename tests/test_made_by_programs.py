@@ -9,11 +9,11 @@ import re
 import pytest
 
 from nheww.formats import LARGEST_FILE
-from tests.helpers import say, use
+from tests.helpers import say, told, use
 from tests.made_by_programs import SIGNED, indented, nota, purchases
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.test_files import casa, entry, send, upload  # noqa: F401 - the casa is a fixture
-from tests.test_statements import given, ledger, shown, told
+from tests.test_statements import given, ledger, shown
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -242,7 +242,7 @@ async def test_a_file_with_millions_of_things_in_it_costs_nheww_nothing(casa, an
     assert (await send(ana, written.encode(), text="@nheww", name="a.xml")).status_code == 201
     await casa.engine.idle()
     said = await told(casa)
-    assert "em diante: leio até 1500 linhas ou 150 mil letras por arquivo" in said and "Não consegui abrir" not in said
+    assert "leio até 60 páginas, 1500 linhas ou 150 mil caracteres por arquivo" in said and "Não consegui abrir" not in said
 
 
 async def test_names_and_values_cannot_pass_for_something_of_nhewws(casa, ana):
@@ -291,7 +291,7 @@ async def test_each_of_200_purchases_in_a_json_is_a_lancamento(casa, ana):
 
 async def test_past_the_limit_the_reply_quotes_what_it_did_not_read(casa, ana):
     await given(casa, ana, json.dumps([{"loja": f"Loja {n}", "v": n} for n in range(1, 1700)]), Reader(lambda line: None), name="compras.json")
-    assert "⚠️ Não li o arquivo JSON de “item 1501: loja: Loja 1501; v: 1501” em diante: leio até 1500 linhas ou 150 mil letras por arquivo." in await told(casa)
+    assert "⚠️ Não li o arquivo JSON de “item 1501: loja: Loja 1501; v: 1501” em diante: leio até 60 páginas, 1500 linhas ou 150 mil caracteres por arquivo." in await told(casa)
     assert 'from "item 1501: loja: Loja 1501; v: 1501" to the end' in casa.llm.last_context
 
 

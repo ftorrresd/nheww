@@ -86,7 +86,7 @@ nheww looks at what is in a file, and not at its name, to decide what to do with
 | A Word document: DOCX, or ODT, which LibreOffice and Google make | Reads its text and its tables, but not the pictures inside it: the reply says how many there are, so that you send a photo of one that matters |
 | An XML or a JSON, such as the XML of a nota fiscal or the purchases another program exports | Reads what is in it, whatever its layout, without the signatures and other long codes that only programs use. One that is damaged is read as text |
 | Text: a TXT, a web page | Reads it as it is written |
-| A spreadsheet of another kind (XLSB), a document in the old format of Word (.doc), one with nothing but pictures, a video, an audio from another app, a compressed file, a program, a file with a password, an empty one, one over 25 MB, or anything else | Refuses it, says why and what to send instead, and keeps nothing of it. The other files and what you wrote stay ready to be sent |
+| A spreadsheet of another kind (XLSB), a document in the old format of Word (.doc), one with nothing but pictures, a video, an audio from another app, a compressed file, a program, a file with a password, an OFX that was cut before its first transaction ends, an empty one, one over 25 MB, or anything else | Refuses it, says why and what to send instead, and keeps nothing of it. The other files and what you wrote stay ready to be sent |
 
 On an Android phone with the app installed, nheww is also in the Share menu of the other apps, such as
 the bank's. What you share waits above the text field, with what you were writing, until you send it.
@@ -133,7 +133,7 @@ the device.
 | Send a receipt as a photo, a PDF, a Word document or a text | Reads the receipt and records it, on the day and hour printed on it; the receipt stays linked to the entry |
 | "almoço de ontem", with a receipt of another day | Records nothing yet: it asks which day is right, with the two as buttons |
 | Send a scanned PDF | Reads its pages as it reads photos, up to 10 in one file, and names the others |
-| Send a statement in CSV or OFX, or a spreadsheet, short or long | Records each row on its own day, recognises the ones that are recorded already (also when the days of two statements overlap), and leaves out balances and totals. Two equal purchases are two. A row it could not record is quoted with its number, "linha 12", as a spreadsheet program shows it; in an OFX it is the 12th transaction, and in a spreadsheet the sheet is named too ("aba Dezembro, linha 12"). It also names the rows with a formula that was saved without its result |
+| Send a statement in CSV or OFX, or a spreadsheet, short or long | Records each row on its own day, recognises the ones that are recorded already (also when the days of two statements overlap), and leaves out balances and totals. Two equal purchases are two. A row it could not record is quoted with its number, "linha 12", as a spreadsheet program shows it; in an OFX it is the 12th transaction, and in a spreadsheet the sheet is named too ("aba Dezembro, linha 12"). Of an OFX that was cut on its way it says which transaction is the last whole one. It also names the rows with a formula that was saved without its result |
 | Send the XML of a nota fiscal, or a JSON | Records a nota as one lançamento, with its total, day and hour, and a list of purchases as one for each. When the file is about something else, it says what it seems to be and records nothing. One it could not read to the end is told by the words where it stopped |
 | Send a long PDF, Word document or text, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages, or the line from which on, it did not read (past 60 pages, 1,500 lines or 150,000 characters, or that it could not read) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
@@ -608,8 +608,9 @@ happens.
 
 The model cost is an estimate from DeepSeek's price list and the size of nheww's prompts. Every
 message is first read by a small call that decides whether it is for nheww, some 900 tokens,
-US$0.00014; a message people write to each other costs that and no more. It is not a run. A PDF of
-more than 50 lines costs one more run for every 50 lines or so, and a receipt photo or a voice note
+US$0.00014; a message people write to each other costs that and no more. It is not a run. A document of
+more than 50 lines or 6,000 characters (24,000 of an XML or a JSON) costs one more run for every 50 lines or so, a CSV, an OFX or a
+spreadsheet of any length at least one, and a receipt photo or a voice note
 one more call, to read or hear it; so does each scanned page of a PDF, up to 10 in one file. The notices call no model; neither does the history of who was
 paid, which is a database query. `NHEWW_DAILY_RUN_LIMIT` (default 300) is the most runs in one day,
 everyone's together; past it nheww says that the daily limit was reached and answers again the
@@ -674,7 +675,9 @@ src/nheww/
   tables.py      rows of a table into lines, each cell under its heading; CSV
   ofx.py         the transactions of an OFX, as rows of a table
   sheets.py      the sheets of an XLSX, an XLS or an ODS, as tables
+  word.py        a Word document, DOCX or ODT, into lines: its text and its tables
   unfold.py      XML and JSON into lines, a record to each
+  package.py     the outside of an office document: a ZIP with XML in it
   places.py      where a line of a document is: its page, its number in the file (and its sheet), or what
                  it stands in
   agent.py       the model loop          llm.py      DeepSeek client
