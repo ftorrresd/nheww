@@ -53,6 +53,15 @@ async def drawn(page: Page) -> dict:
     return await faces(page).locator(".faces").bounding_box()
 
 
+async def beside(page: Page, button: Locator) -> tuple[dict, dict]:
+    """Where the reactions and their button are, in the same frame: what arrives moves both."""
+    await drawn(page)
+    boxes = """button => new Promise(done => requestAnimationFrame(() => done(
+        [document.querySelector(".faces"), button].map(one => one.getBoundingClientRect().toJSON()))))"""
+    row, face = await button.evaluate(boxes)
+    return row, face
+
+
 def arrow(item: Locator) -> Locator:
     return item.locator(".opens")
 
@@ -248,7 +257,25 @@ async def test_the_reactions_of_the_first_message_stay_on_the_screen(casa, bruno
     await page.set_viewport_size({"width": 1280, "height": 300})
     await bubble(page, "oi").hover()
     await page.get_by_role("button", name=re.compile("^Reagir")).click()
-    row = await drawn(page)
-    face = await page.locator(".react").bounding_box()
+    row, face = await beside(page, page.locator(".react"))
     assert row["y"] >= 0 and row["y"] + row["height"] <= 300
     assert row["y"] + row["height"] <= face["y"] or row["y"] >= face["y"] + face["height"]
+
+
+async def test_the_reactions_follow_their_button_when_a_message_arrives(casa, bruno, new_page):
+    for number in range(12):
+        await said(casa, 2, f"recado {number}")
+    page = await new_page(**COMPUTER)
+    await enter(page)
+    await page.set_viewport_size({"width": 1280, "height": 500})
+    await bubble(page, "recado 11").hover()
+    button = page.locator('.react[aria-label="Reagir à mensagem de Bruno: recado 11"]')
+    await button.click()
+    row, before = await beside(page, button)
+    assert abs(row["y"] + row["height"] - before["y"]) <= 1
+
+    await said(casa, 2, "mais um")
+    await expect(bubble(page, "mais um")).to_be_attached()
+    row, after = await beside(page, button)
+    assert after["y"] < before["y"] - 20
+    assert abs(row["y"] + row["height"] - after["y"]) <= 1

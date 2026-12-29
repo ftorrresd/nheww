@@ -225,14 +225,19 @@ function Reacting({ chat, item, button, close }: ReactingProps) {
       const farthest = document.documentElement.clientWidth - width - MARGIN;
       const left = (at.left + at.right - width) / 2;
       style.left = `${Math.max(MARGIN, Math.min(left, farthest))}px`;
-      style.top = `${at.top - height >= MARGIN ? at.top - height : at.bottom}px`;
+      const top = at.top - height >= MARGIN ? at.top - height : at.bottom;
+      style.top = `${Math.max(MARGIN, Math.min(top, innerHeight - height - MARGIN))}px`;
     };
     put();
-    const sizes = new ResizeObserver(put); // words that did not fit
-    sizes.observe(box.current!);
+    // Words that did not fit, and the conversa, which moves the button when something arrives.
+    const list = button.closest(".messages")!;
+    const sizes = new ResizeObserver(put);
+    for (const one of [box.current!, list, ...list.children]) sizes.observe(one);
+    list.addEventListener("scroll", put, { passive: true });
     addEventListener("resize", put);
     return () => {
       sizes.disconnect();
+      list.removeEventListener("scroll", put);
       removeEventListener("resize", put);
     };
   }, [button]);
