@@ -118,12 +118,12 @@ async def test_the_message_and_the_lancamento_stay_and_a_device_that_was_away_le
 
 
 async def test_a_document_of_another_format_has_its_months_too(casa, ana):
-    message = await sent_on(casa, ana, "2026-12-31", b"loja;valor\nZebra Azul;87,13\n", name="extrato.csv")
+    message = await sent_on(casa, ana, "2026-12-31", b"<loja>Zebra Azul</loja>\n<valor>87,13</valor>\n", name="nota.xml")
     [file] = message["files"]
     assert (file["kind"], file["until"]) == ("document", "2027-06-30") and len(on_disk(casa)) == 1
     await go_to(casa, ana, noon("2027-07-01"))
     [file] = (await item(ana, message["id"]))["files"]
-    assert file["expired"] and file["name"] == "extrato.csv" and on_disk(casa) == []
+    assert file["expired"] and file["name"] == "nota.xml" and on_disk(casa) == []
     found = (await ana.post("/api/conversa/search", json={"words": "zebra"})).json()["results"]
     assert [(one["kind"], one["gone"]) for one in found] == [("file", "expired")]
 
