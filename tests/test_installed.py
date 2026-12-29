@@ -558,6 +558,30 @@ async def test_what_the_system_needs_to_install_it_is_there_before_logging_in(ca
     assert read["errors"] == [] and json.loads(read["data"])["name"] == "nheww"
 
 
+@pytest.mark.parametrize("height", [568, 844])
+async def test_how_to_install_and_the_first_words_of_an_empty_conversa_do_not_meet(casa, new_page, height):
+    page = await new_page(**{**SAFARI, "viewport": {"width": 320 if height == 568 else 390, "height": height}})
+    await enter(page)
+    hint, words = page.get_by_role("region", name="Instale o nheww"), page.get_by_text("Conte o que entrou e o que saiu")
+
+    async def in_sight(what) -> bool:
+        """All of it is between the hint and the text field."""
+        box, above, below = await what.bounding_box(), await hint.bounding_box(), await page.locator(".bottom").bounding_box()
+        return box["y"] >= above["y"] + above["height"] and box["y"] + box["height"] <= below["y"]
+
+    assert await in_sight(words)
+    last = page.get_by_role("button", name="Quanto já gastamos este mês?")
+    await last.scroll_into_view_if_needed()
+    assert await in_sight(last)
+    await hint.get_by_role("button", name="Como instalar").click()
+    await expect(words).to_be_hidden()
+    await hint.get_by_role("button", name="Agora não").scroll_into_view_if_needed()
+    ends, field_at = await hint.bounding_box(), await page.locator(".bottom").bounding_box()
+    assert ends["y"] + ends["height"] <= field_at["y"] and field_at["y"] + field_at["height"] <= height
+    await hint.get_by_role("button", name="Agora não").click()
+    await expect(words).to_be_visible()
+
+
 async def test_on_an_iphone_safari_says_how_to_install_until_told_not_now(casa, new_page):
     page = await new_page(**SAFARI)
     await enter(page)
