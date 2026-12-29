@@ -10,9 +10,9 @@ import pytest
 from nheww.llm import OutOfCredits
 from tests.helpers import FakeLLM, say, use
 from tests.over_http import ana  # noqa: F401 - fixtures
-from tests.pdfs import pdf
+from tests.pdfs import pdf, scanned
 from tests.phones import PASSWORD, Casa, log_in, write
-from tests.pictures import receipt
+from tests.pictures import drawn, receipt
 from tests.test_files import casa, entry, exclude, item, on_disk, recorded, send, upload  # noqa: F401
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
@@ -238,6 +238,27 @@ async def test_a_file_nheww_has_not_read_yet_waits_until_it_is_read(casa, ana):
     await go_to(casa, ana, casa.now + timedelta(hours=1))
     await casa.engine.idle()
     assert casa.llm.images  # it read the picture itself
+    await go_to(casa, ana, casa.now + timedelta(hours=1))
+    assert await opens(ana, message) == 404
+
+
+async def test_a_scanned_pdf_that_was_read_in_part_is_not_erased_before_the_rest(casa, ana):
+    await go_to(casa, ana, noon("2026-12-31"))
+    casa.llm.pages = ["Recibo um", OutOfCredits("nothing left")]
+    message = (await send(ana, scanned(drawn(400, 500), drawn(500, 400)))).json()
+    await casa.engine.idle()
+    number = message["files"][0]["id"]
+    assert await casa.store.pages_read(number) == {1: "Recibo um"}
+    casa.llm.perception_error = OutOfCredits("still nothing")
+    await go_to(casa, ana, noon("2027-08-01"), ticks=False)
+    await casa.restart()
+    await casa.tick()
+    assert await opens(ana, message) == 200 and await casa.store.pages_read(number) == {1: "Recibo um"}
+    casa.llm.perception_error, casa.llm.pages = None, ["Recibo dois"]
+    casa.llm.queue(say("ok"))
+    await go_to(casa, ana, casa.now + timedelta(hours=1))
+    await casa.engine.idle()
+    assert "Recibo um" in casa.llm.last_context and "Recibo dois" in casa.llm.last_context
     await go_to(casa, ana, casa.now + timedelta(hours=1))
     assert await opens(ana, message) == 404
 
