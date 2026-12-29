@@ -80,7 +80,7 @@ nheww looks at what is in a file, and not at its name, to decide what to do with
 | It is | nheww |
 |---|---|
 | A picture: JPEG, PNG, WebP, GIF, HEIC, AVIF, TIFF, BMP | Reads it. One in TIFF with several pages is refused |
-| A PDF | Reads its text |
+| A PDF | Reads its text, and its scanned pages as photos |
 | A statement from the bank or the card, exported as CSV or OFX, or any other table in CSV | Goes through it row by row. A CSV that is no table, or an OFX without a transaction that can be read, is read as text |
 | A Word document: DOCX, or ODT, which LibreOffice and Google make | Reads its text and its tables, but not the pictures inside it: the reply says how many there are, so that you send a photo of one that matters |
 | Text: a TXT, the XML of a nota fiscal, a list from another program | Reads it as it is written |
