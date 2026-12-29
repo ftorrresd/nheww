@@ -1,5 +1,6 @@
-// The atalho: the shortcut that a person builds once in Apple's app Atalhos, by which the iPhone's share list sends
-// files to nheww in their name. An iPhone offers no web app in that list. The program is src/nheww/web/atalho.py.
+// The atalho: the way in for the files that a person shares from the other apps of an iPhone. What sends them is a
+// shortcut that each person builds once in Apple's app Atalhos, with the code that nheww makes here. An iPhone offers
+// no web app in its share list. The program is src/nheww/web/atalho.py.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { atalho, cancelAtalho, makeAtalho, words } from "./api";
 import type { AtalhoInfo } from "./api-types";
@@ -15,6 +16,7 @@ const ADDRESS = `${location.origin}/atalho`; // ADDRESS in web/atalho.py
 export function AtalhoSection({ kept }: { kept: Kept }) {
   const [now, setNow] = useState<AtalhoInfo | null>(); // undefined: not known yet
   const [code, setCode] = useState(""); // the one just made, shown this one time
+  const [steps, setSteps] = useState(false); // seen again, without the code
   const [replaced, setReplaced] = useState(false); // there was one before it
   const [asking, setAsking] = useState<"another" | "off">();
   const [busy, setBusy] = useState(false);
@@ -63,6 +65,7 @@ export function AtalhoSection({ kept }: { kept: Kept }) {
       const made = await makeAtalho();
       setReplaced(Boolean(now));
       setCode(made.code);
+      setSteps(false);
     }, "");
   const off = () =>
     act(async () => {
@@ -111,13 +114,11 @@ export function AtalhoSection({ kept }: { kept: Kept }) {
           <p class="note">Não passe este atalho para ninguém: ele tem o seu código, e o que enviarem por ele chega em seu nome.</p>
         </>
       )}
+      {now !== undefined && isApple && !code && asking !== "off" && <NotifyAtalho kept={kept} />}
       {now === null && isApple && (
-        <>
-          <NotifyAtalho kept={kept} />
-          <button type="button" class="main" aria-disabled={busy} onClick={make}>
-            {busy ? "Criando…" : "Criar código"}
-          </button>
-        </>
+        <button type="button" class="main" aria-disabled={busy} onClick={make}>
+          {busy ? "Criando…" : "Criar código"}
+        </button>
       )}
       {code && !asking && (
         <button
@@ -134,6 +135,9 @@ export function AtalhoSection({ kept }: { kept: Kept }) {
       )}
       {now && !code && !asking && (
         <div class="buttons">
+          <button type="button" aria-expanded={steps} onClick={() => setSteps(!steps)}>
+            {steps ? "Esconder os passos" : "Ver os passos"}
+          </button>
           {isApple && (
             <button type="button" ref={another} onClick={ask("another")}>
               Criar outro código
@@ -144,6 +148,7 @@ export function AtalhoSection({ kept }: { kept: Kept }) {
           </button>
         </div>
       )}
+      {now && !code && !asking && steps && <Steps />}
       {asking && (
         <div
           class="leaving"
@@ -214,8 +219,9 @@ function Copied({ what, text }: { what: string; text: string }) {
 }
 
 // The names are those of Apple's app in Portuguese, as docs/INSTALAR.md has them: a test compares the two. What
-// was not found in Apple's own words is described instead of named.
-function Steps({ code }: { code: string }) {
+// was not found in Apple's own words is described instead of named. Without `code` they are for whoever has the
+// shortcut already: nheww does not know the code any more.
+function Steps({ code }: { code?: string }) {
   return (
     <ol class="steps">
       <li>
@@ -253,7 +259,15 @@ function Steps({ code }: { code: string }) {
       <li>
         Em <strong>Cabeçalhos</strong>, adicione um. Cole a chave de um lado e o código do outro:
         <Copied what="Chave" text="Authorization" />
-        <Copied what="Código" text={code} />
+        {code ? (
+          <Copied what="Código" text={code} />
+        ) : (
+          <div class="copied">
+            <span>
+              <strong>Código</strong>Se já está no atalho, deixe como está. Se você ainda não colou, toque em Criar outro código.
+            </span>
+          </div>
+        )}
       </li>
       <li>
         Em <strong>Pedir Corpo</strong>, escolha <strong>Formulário</strong> e adicione dois campos:

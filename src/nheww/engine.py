@@ -539,7 +539,7 @@ class Engine:
             if await self.router.calls(Inbound.from_queue(job)):
                 await self._fail(job, MSG_NO_MODEL)
             else:
-                await self.store.leave(job["id"], "no-model", self._deadline())
+                await self.store.leave(job["id"], "no-model", self._deadline(), status="failed")
             return True
         if job["begun"] >= MOST_BEGUN:
             log.error("queued event %s ended nheww %s times: given up", job["id"], job["begun"])
@@ -630,7 +630,8 @@ class Engine:
     async def _ending(self, job: dict, status: str = "done") -> AsyncIterator[None]:
         """What an event came to is said and its thread settled in here, and the event is finished
         with it: all of it or, if the program stops in the middle, none. Nothing in here may wait
-        for anything but the database (see Database.transaction)."""
+        for anything but the database (see Database.transaction). `status` is "failed" whenever people are told
+        to send the message again: the same file is a new message then (Store.came_again)."""
         with self.store.db.transaction():
             await self.store.finish_queued(job["id"], status)
             yield
@@ -1021,7 +1022,7 @@ class Engine:
         # A long document that was worked through is answered for, whatever its runs added up to.
         if not in_parts and not before and await self._over_the_limit():
             await self._working(user.id, False)
-            await self._last_word(job, MSG_LIMIT, reply_to)
+            await self._last_word(job, MSG_LIMIT, reply_to, status="failed")
             return
 
         # The moment of the input: when the message was written or the option tapped, by what
@@ -1158,7 +1159,7 @@ class Engine:
                 # number in it may be money, so that is always told; the rest only once.
                 message = MSG_UNREAD
                 if self._told_unread and not any(char.isdigit() for char in ev.text):
-                    await self.store.leave(job["id"], "run", self._deadline())
+                    await self.store.leave(job["id"], "run", self._deadline(), status="failed")
                     return
                 self._told_unread = True
             await self._after_failure(
@@ -1214,7 +1215,7 @@ class Engine:
             for document in await self.store.documents(message_id=message_id):
                 numbers.update(document.entries())
         expected = [Change(said_of(one)) for one in previstos.of_transactions(self.store.db, numbers)]  # fmt: skip
-        async with self._ending(job):
+        async with self._ending(job, "failed" if result.exhausted else "done"):
             await self._deliver(
                 run,
                 text,
@@ -1251,7 +1252,7 @@ class Engine:
         document_entries: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         # What was read of a document stays recorded, so it is shown even though the reply failed.
-        async with self._ending(job):
+        async with self._ending(job, "failed"):
             await self._show(run, document_entries)
             if about_documents:
                 await self._say(
@@ -1272,9 +1273,11 @@ class Engine:
             await self._show(run, [*earlier, *run.entries.values()])
             await self._settle(run.thread_id)
 
-    async def _last_word(self, job: dict, message: str, reply_to: int | None) -> None:
+    async def _last_word(
+        self, job: dict, message: str, reply_to: int | None, *, status: str = "done"
+    ) -> None:
         """An event ends on a fixed message instead of an answer."""
-        async with self._ending(job):
+        async with self._ending(job, status):
             await self._say(
                 message, person=job["user_id"], thread_id=job["thread_id"], reply_to=reply_to
             )

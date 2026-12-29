@@ -130,14 +130,16 @@ aparelhos da Apple.
 2. Toque em **Enviar ao nheww**. Se não estiver à vista, role a lista para baixo.
 3. Se quiser, escreva algo junto, como "almoço de domingo". Pode deixar em branco.
 4. Aparece **Recebido**, e o comprovante está na conversa. Ele vai na hora, sem mostrar antes.
-5. Com as notificações ativas, chega depois o que deu: o que foi registrado, a pergunta que falta responder ou por que não deu
-   para registrar. Toque na notificação para abrir a conversa ali.
+5. Com as notificações ativas, o iPhone avisa logo depois o que foi registrado, se falta responder alguma coisa ou por que não
+   deu para registrar. Toque na notificação para abrir a conversa ali.
 
 Vários arquivos de uma vez viram uma mensagem cada um, todos com o mesmo texto. São até 30 por dia; depois disso,
 envie pelo app. Se um arquivo não for aceito, aparece o motivo. Só vão fotos e arquivos: textos e links você cola na
 conversa.
 
 #### Se o atalho não funcionar
+
+Para rever os passos, toque em **Ver os passos**, em **Atalho do iPhone**, em **Sua conta**. Não precisa criar outro código.
 
 - **Enviar ao nheww não está na lista:** aquele app pode estar compartilhando um texto ou um link. Se ele tiver
   **Salvar em Arquivos**, salve e compartilhe de lá. Se não aparece em app nenhum, confira os passos 3 e 4.
@@ -195,7 +197,7 @@ Faça isto logo, para que ninguém leia a conversa por ele:
    à esquerda.
 3. Em **Aparelhos conectados**, ache o celular perdido pelo nome e pela data do último uso.
 4. Toque em **Desconectar**. Se ele aparecer em mais de uma linha, desconecte todas.
-5. Se era um iPhone com o atalho, faça mais isto: em **Atalho do iPhone**, na mesma página, toque em **Desativar
+5. Se era um iPhone com o atalho, desative também o atalho: em **Atalho do iPhone**, na mesma página, toque em **Desativar
    atalho**. Desconectar o celular não desativa o atalho.
 
 Se o celular perdido estiver sem internet, ele ainda mostra as últimas mensagens até se conectar.

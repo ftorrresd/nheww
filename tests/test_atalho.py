@@ -11,13 +11,15 @@ from pathlib import Path
 import httpx
 import pytest
 
+from nheww.engine import MSG_ERROR, MSG_LIMIT
 from nheww.formats import LARGEST_FILE, TOO_LARGE
-from tests.helpers import rows_with, say
+from nheww.llm import OutOfCredits
+from tests.helpers import rows_with, say, use
 from tests.over_http import ana  # noqa: F401 - fixtures
 from tests.pdfs import pdf
 from tests.phones import PASSWORD, Casa
 from tests.pictures import GPS, opened, receipt, upright
-from tests.test_files import casa, on_disk, recorded, send  # noqa: F401
+from tests.test_files import casa, on_disk, recorded, send, upload  # noqa: F401
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -212,6 +214,56 @@ async def test_the_same_file_again_within_minutes_is_one_message_and_said_so(cas
     assert len(await messages(casa)) == 4
 
 
+LUNCH = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix"}
+RECORDS = use(("record_transaction", LUNCH))
+
+
+async def last_said(casa: Casa) -> str:
+    return [item["text"] for item in await casa.store.conversa() if item["direction"] == "out" and item["text"]][-1]
+
+
+@pytest.mark.parametrize("turns", [[RuntimeError("503")], [RECORDS, RuntimeError("503")]], ids=["nothing saved", "something saved"])
+async def test_a_file_nheww_failed_on_can_be_shared_again_at_once(casa, ana, turns):
+    phone = iphone(casa, await new_code(ana))
+    casa.llm.queue(*turns)
+    assert (await share(phone)).text == "Recebido"
+    await casa.engine.idle()
+    assert MSG_ERROR in await last_said(casa)
+    casa.llm.queue(say("Agora deu."))
+    assert (await share(phone)).text == "Recebido"
+    await casa.engine.idle()
+    assert await last_said(casa) == "Agora deu." and len(await messages(casa)) == 2
+    assert (await share(phone)).text == ALREADY  # this one was handled
+
+
+async def test_a_photo_that_could_not_be_read_can_be_shared_again_at_once(casa, ana):
+    phone, casa.llm.perception_error = iphone(casa, await new_code(ana)), RuntimeError("503")
+    await share(phone, receipt())
+    await casa.engine.idle()
+    casa.llm.perception_error = None
+    casa.llm.queue(say("ok"))
+    assert (await share(phone, receipt())).text == "Recebido"
+
+
+async def test_a_file_that_nheww_did_not_look_at_can_be_shared_again_at_once(casa, ana):
+    phone = iphone(casa, await new_code(ana))
+    casa.engine.settings.daily_run_limit = 0
+    await share(phone)
+    await casa.engine.idle()
+    assert await last_said(casa) == MSG_LIMIT
+    casa.engine.settings.daily_run_limit = 100
+    casa.llm.queue(say("ok"))
+    assert (await share(phone)).text == "Recebido"
+
+
+async def test_a_file_that_waits_for_credits_is_not_taken_twice(casa, ana):
+    phone = iphone(casa, await new_code(ana))
+    casa.llm.queue(OutOfCredits("out"))
+    await share(phone)
+    await casa.engine.idle()
+    assert (await share(phone)).text == ALREADY
+
+
 async def test_a_photo_that_was_sent_from_the_app_is_recognised(casa, ana):
     """The app makes it smaller, and says the hash of what was chosen."""
     photo = receipt("HEIF", width=1200, height=1600)
@@ -284,6 +336,133 @@ async def test_a_text_that_is_too_long_is_said_so(casa, ana):
     assert await messages(casa) == []
 
 
+# --- what is left on the disk by a request that comes to nothing ------------------------------------
+
+
+def several(*files: bytes, text: str | None = None) -> dict:
+    """More than one file in a form, which a shortcut without the repetition sends."""
+    bodies = [form(data, None)["content"].removesuffix(b"--Boundary-7D6C--\r\n") for data in files]
+    if text is not None:
+        bodies.append(form(text.encode(), None, None, field="texto")["content"].removesuffix(b"--Boundary-7D6C--\r\n"))
+    return {"content": b"".join(bodies) + b"--Boundary-7D6C--\r\n", "headers": form(b"")["headers"]}
+
+
+@pytest.mark.parametrize("first", [PIX, receipt()], ids=["document", "photo"])
+async def test_a_request_that_is_refused_midway_leaves_no_file(casa, ana, first):
+    phone = iphone(casa, await new_code(ana))
+    for sent, status in (
+        (several(first, b"PK\x03\x04" + bytes(3000)), 415),
+        (several(first, text="a" * 10_001), 422),
+        ({**several(first), "content": several(first)["content"][:-20] + b"x"}, 400),
+    ):
+        assert (await phone.post("/atalho", **sent)).status_code == status
+        assert on_disk(casa) == [] and casa.db.value("SELECT count(*) FROM files") == 0
+
+
+async def test_a_request_whose_atalho_is_cancelled_midway_leaves_no_file(casa, ana):
+    phone, sent = iphone(casa, await new_code(ana)), several(PIX, receipt())
+
+    async def body():
+        yield sent["content"][:-20]
+        await ana.delete("/api/atalho")
+        yield sent["content"][-20:]
+
+    assert (await phone.post("/atalho", content=body(), headers=sent["headers"])).status_code == 401
+    assert on_disk(casa) == []
+
+
+async def test_a_connection_that_drops_leaves_no_file(casa, ana):
+    code, sent = await new_code(ana), several(PIX, receipt())
+    for pieces in ([sent["content"][:-20]], [sent["content"][:300]]):
+        asked = [{"type": "http.request", "body": piece, "more_body": True} for piece in pieces] + [{"type": "http.disconnect"}]
+
+        async def receive(asked=asked):
+            return asked.pop(0) if asked else {"type": "http.disconnect"}
+
+        async def answer(message):
+            pass
+
+        headers = [(b"authorization", code.encode()), (b"content-type", sent["headers"]["content-type"].encode()), (b"host", b"nheww.test")]
+        scope = {"type": "http", "method": "POST", "path": "/atalho", "raw_path": b"/atalho", "query_string": b"", "scheme": "https", "http_version": "1.1", "headers": headers, "client": ("203.0.113.7", 1), "server": ("nheww.test", 443), "root_path": ""}
+        try:
+            await casa.app(scope, receive, answer)
+        except Exception as exc:
+            assert "Disconnect" in type(exc).__name__  # noqa: PT017
+        assert on_disk(casa) == [] and await messages(casa) == []
+
+
+async def test_a_request_that_is_stopped_while_it_is_written_down_leaves_no_file(casa, ana):
+    phone, keep = iphone(casa, await new_code(ana)), casa.store.keep_file
+    reached = asyncio.Event()
+
+    async def kept(*args):
+        await keep(*args)
+        reached.set()
+
+    casa.store.keep_file = kept
+    task = asyncio.create_task(share(phone))
+    await reached.wait()
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert on_disk(casa) == [] and casa.db.value("SELECT count(*) FROM files") == 0
+
+
+async def test_a_refused_request_takes_no_file_that_something_else_has(casa, ana):
+    """The same content is the same file: the app sends it first, and the message that has it a moment later."""
+    phone = iphone(casa, await new_code(ana))
+    broken = several(PIX, b"PK\x03\x04" + bytes(3000))
+    before = (await upload(ana, PIX)).json()["file"]
+    assert (await phone.post("/atalho", **broken)).status_code == 415
+    assert on_disk(casa) == [before]
+
+    # And the other way around: it comes from the app while the iPhone is still sending.
+    other = pdf([["OUTRO"]])
+    sent = several(other, b"PK\x03\x04" + bytes(3000))
+
+    async def body():
+        at = sent["content"].index(b"PK\x03\x04")
+        yield sent["content"][:at]
+        assert (await upload(ana, other)).status_code == 200
+        yield sent["content"][at:]
+
+    assert (await phone.post("/atalho", content=body(), headers=sent["headers"])).status_code == 415
+    assert len(on_disk(casa)) == 2
+
+
+async def test_two_requests_with_the_same_file_that_are_both_refused_leave_nothing(casa, ana):
+    phone, sent = iphone(casa, await new_code(ana)), several(PIX, b"PK\x03\x04" + bytes(3000))
+    inside, go_on = [asyncio.Event(), asyncio.Event()], asyncio.Event()
+
+    async def body(there):
+        at = sent["content"].index(b"PK\x03\x04")
+        yield sent["content"][:at]
+        there.set()
+        await go_on.wait()
+        yield sent["content"][at:]
+
+    waiting = [asyncio.create_task(phone.post("/atalho", content=body(there), headers=sent["headers"])) for there in inside]
+    await asyncio.wait_for(asyncio.gather(*(there.wait() for there in inside)), 10)
+    assert len([name for name in on_disk(casa) if not name.endswith(".part")]) == 1
+    go_on.set()
+    assert {answer.status_code for answer in await asyncio.gather(*waiting)} == {415}
+    assert on_disk(casa) == []
+
+
+async def test_the_limit_of_the_day_stops_a_request_before_its_file_is_written(casa, ana, monkeypatch):
+    monkeypatch.setattr("nheww.web.atalho.A_DAY", 1)
+    casa.llm.respond = lambda messages: asyncio.sleep(0, say("ok"))
+    phone = iphone(casa, await new_code(ana))
+    assert (await share(phone)).text == "Recebido"
+    there = on_disk(casa)
+    # It could be the same one, until it was read. Then it goes.
+    assert (await share(phone, pdf([["OUTRO"]]))).status_code == 429
+    assert on_disk(casa) == there
+    assert (await share(phone)).text == ALREADY and on_disk(casa) == there
+    casa.pass_time(minutes=11)
+    monkeypatch.setattr(casa.files, "receive", None)  # nothing is written from here on
+    assert (await share(phone)).status_code == 429
+
+
 async def test_what_is_refused_is_read_to_its_end_but_not_for_ever(casa, ana):
     """An iPhone that is cut off while it sends may not show the answer."""
     phone, read = iphone(casa, await new_code(ana)), 0
@@ -319,6 +498,8 @@ async def test_thirty_files_a_day_by_the_clock_of_the_casa(casa, ana):
     refused = await share(phone, text="mais uma")
     assert (refused.status_code, refused.text) == (429, "Você já enviou 30 arquivos pelo atalho hoje, o máximo por dia. Envie este pelo app do nheww.")
     assert len(await messages(casa)) == 30
+    # The last one again, which the iPhone may send by itself, is there already.
+    assert (await share(phone, text="compra 27")).text == ALREADY
     assert (await send(ana, PIX, key="app")).status_code == 201
 
     casa.pass_time(hours=1)
@@ -420,11 +601,11 @@ async def test_it_lasts_until_the_password_is_reset_on_the_server(casa, ana):
     assert (await share(iphone(casa, code))).text == "Recebido"
 
     reset = await casa.identity.set_login("Ana", PASSWORD)
-    assert reset.atalho
+    assert reset.atalho_cancelled
     assert (await share(iphone(casa, code), text="2")).status_code == 401
     again = await casa.logged_in("Ana")
     assert (await again.get("/api/atalho")).json() == {"atalho": None}
-    assert not (await casa.identity.set_login("Ana", PASSWORD)).atalho
+    assert not (await casa.identity.set_login("Ana", PASSWORD)).atalho_cancelled
 
 
 async def test_only_a_hash_of_the_code_is_kept_and_no_log_has_it(casa, ana, caplog, monkeypatch):
@@ -456,13 +637,15 @@ async def test_one_atalho_has_so_many_requests_at_a_time(casa, ana):
     casa.llm.respond = lambda messages: asyncio.sleep(0, say("ok"))
     phone, go_on, sent = iphone(casa, await new_code(ana)), asyncio.Event(), form(PIX)
 
-    async def slow():
+    async def slow(inside: asyncio.Event):
         yield sent["content"][:300]
+        inside.set()  # nheww asked for more of it
         await go_on.wait()
         yield sent["content"][300:]
 
-    waiting = [asyncio.create_task(phone.post("/atalho", content=slow(), headers=sent["headers"])) for _ in range(4)]
-    await asyncio.sleep(0.1)
+    events = [asyncio.Event() for _ in range(4)]
+    waiting = [asyncio.create_task(phone.post("/atalho", content=slow(inside), headers=sent["headers"])) for inside in events]
+    await asyncio.wait_for(asyncio.gather(*(inside.wait() for inside in events)), 10)
     refused = await share(phone, text="2")
     assert (refused.status_code, refused.text) == (429, "Ainda estou recebendo outros arquivos seus. Compartilhe este de novo daqui a pouco.")
     go_on.set()

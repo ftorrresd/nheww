@@ -23,7 +23,7 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from ..files import Kept, KeptFiles, Refused
-from ..formats import REFUSED, TOO_LARGE
+from ..formats import TOO_LARGE
 from ..identity import Identity
 from ..models import Atalho, Attachment, AttachmentKind, Inbound
 from ..store import Store
@@ -62,11 +62,9 @@ TOO_MANY = f"Você já enviou {A_DAY} arquivos pelo atalho hoje, o máximo por d
 TOO_LONG = "O texto ficou comprido demais. Compartilhe de novo com um texto menor."
 ONE_BY_ONE = "Ainda estou recebendo outros arquivos seus. Compartilhe este de novo daqui a pouco."
 WENT_WRONG = "Deu um problema no nheww. Compartilhe de novo daqui a pouco."
-# These name the app, where the same reason in the conversa does not have to.
+# By Refused.why. These name the app, where the same reason in the conversa does not have to.
 ELSEWHERE = {
-    REFUSED[
-        "audio"
-    ]: "Não escuto áudios de outros apps. Abra o nheww e grave pelo microfone, ou escreva.",
+    "audio": "Não escuto áudios de outros apps. Abra o nheww e grave pelo microfone, ou escreva.",
 }
 
 
@@ -125,9 +123,20 @@ def routes(identity: Identity, store: Store, files: KeptFiles, receive: Receive)
                 del inside[atalho.id]
 
     async def take(request: Request, body: _Body, atalho: Atalho) -> Response:
-        if await over(atalho):
+        # After the 30th nothing is written down, unless it may be one of them again, which is known once it was read.
+        since = store.db.clock() - AGAIN
+        if await over(atalho) and not await store.may_come_again(atalho.person.id, since):
             raise Refused(429, TOO_MANY)
         kept: list[tuple[Kept, str | None]] = []
+        try:
+            return await into_messages(request, body, atalho, kept)
+        finally:  # what no message has goes, however this ended
+            for file, _ in kept:
+                await files.release(file.file)
+
+    async def into_messages(
+        request: Request, body: _Body, atalho: Atalho, kept: list[tuple[Kept, str | None]]
+    ) -> Response:
         text = ""
         async for part in sent(request, body):
             if part.name.strip().casefold() == TEXT:
@@ -136,10 +145,11 @@ def routes(identity: Identity, store: Store, files: KeptFiles, receive: Receive)
             if len(kept) == A_DAY:
                 raise Refused(429, TOO_MANY)
             try:
-                kept.append((await files.receive(part.content, chosen=True), part.filename))
+                file = await files.receive(part.content, chosen=True, unsure=True)
             except Refused as exc:
-                why = ELSEWHERE.get(str(exc), str(exc))
+                why = ELSEWHERE.get(exc.why or "", str(exc))
                 raise Refused(exc.status, f"{not_taken(part.filename)} {why}") from exc
+            kept.append((file, part.filename))
         if not kept:
             raise Refused(422, NO_FILE)
         # From here on nothing waits: neither the files, nor the code, nor what came through it today is
@@ -211,7 +221,7 @@ async def sent(request: Request, body: _Body) -> AsyncIterator[Part]:
     elif kind == "application/x-www-form-urlencoded":  # a form without any file
         raise NoForm
     else:
-        yield Part(TEXT, None, _bytes(request.query_params.get("texto", "")))
+        yield Part(TEXT, None, _bytes(request.query_params.get(TEXT, "")))
         yield Part("arquivo", request.query_params.get("nome"), body)
 
 

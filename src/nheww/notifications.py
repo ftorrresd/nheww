@@ -339,7 +339,7 @@ class Notifications:
         with self._db.transaction():
             # First, because `notified` still says whether whoever sent it was told, too.
             recalled = self._db.rows(
-                "SELECT i.received_at AS at, i.finished_at, i.notified, i.user_id, i.thread_id,"
+                "SELECT i.received_at AS at, i.finished_at, i.notified, i.user_id,"
                 " u.name AS person, i.message_id AS place, m.atalho FROM inbox i"
                 " JOIN users u ON u.id = i.user_id JOIN messages m ON m.id = i.message_id"
                 " WHERE i.recall = 1 ORDER BY i.id"
@@ -668,7 +668,8 @@ class Notifications:
                 for question in waiting:
                     self._db.run("UPDATE questions SET reminded = 1 WHERE id = ?1", question["id"])
             if waiting:
-                about = self._shared_in(waiting[0]["thread_id"]) if len(waiting) == 1 else None
+                files = {self._shared_in(question["thread_id"]) for question in waiting}
+                about = files.pop() if len(files) == 1 else None  # all of one file
                 self._tell(_reminder(waiting, now), about)
             due = take_due(self._store, now.date())
             for day in sorted({one.day for one in due}):

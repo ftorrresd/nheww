@@ -394,16 +394,13 @@ class Store:
 
     # --- atalhos ---------------------------------------------------------------------------------
 
-    async def make_atalho(self, user_id: int, code: str) -> Atalho:
+    async def make_atalho(self, user_id: int, code: str) -> None:
         """`code` is its hash. The one the person had is gone."""
         with self.db.transaction():
             self.db.run("DELETE FROM atalhos WHERE user_id = ?1", user_id)
             self.db.run(
                 "INSERT INTO atalhos (user_id, code, made_at) VALUES (?1, ?2, now())", user_id, code
             )
-        made = await self.atalho_of(user_id)
-        assert made is not None  # noqa: S101 - it was added on the line above
-        return made
 
     async def atalho_of(self, user_id: int) -> Atalho | None:
         row = self.db.row(f"{_ATALHO_SELECT} WHERE a.user_id = ?1", user_id)
@@ -428,19 +425,30 @@ class Store:
             since,
         )
 
+    # A message through this person's atalho that the same file could be a repetition of. One that failed is
+    # none: they were told to send it again.
+    _CAME = (
+        "SELECT 1 FROM messages m JOIN attachments a ON a.message_id = m.id"
+        " JOIN inbox i ON i.message_id = m.id AND i.status <> 'failed'"
+        " WHERE m.user_id = ?1 AND m.created_at >= ?2 AND m.atalho IS NOT NULL AND m.deleted_at IS NULL"
+    )
+
+    async def may_come_again(self, user_id: int, since: datetime) -> bool:
+        """Is there anything that a file, not read yet, could be a repetition of?"""
+        return bool(self.db.value(f"{self._CAME} LIMIT 1", user_id, since))
+
     async def came_again(
         self, user_id: int, original: str | None, text: str, since: datetime
     ) -> bool:
-        """Did this file come through this person's atalho with these words, and is it still there?"""
+        """Did this file come through this person's atalho with these words, and is it waiting, being worked on
+        or handled?"""
         return bool(
             self.db.value(
-                "SELECT 1 FROM messages m JOIN attachments a ON a.message_id = m.id"
-                " WHERE m.user_id = ?1 AND a.original = ?2 AND COALESCE(m.text, '') = ?3"
-                " AND m.created_at >= ?4 AND m.atalho IS NOT NULL AND m.deleted_at IS NULL LIMIT 1",
+                f"{self._CAME} AND a.original = ?3 AND COALESCE(m.text, '') = ?4 LIMIT 1",
                 user_id,
+                since,
                 original,
                 text.strip(),
-                since,
             )
         )
 
@@ -1810,11 +1818,17 @@ class Store:
                 )
 
     async def leave(
-        self, inbox_id: int, by: str, until: datetime, tokens: tuple[int, int] = (0, 0)
+        self,
+        inbox_id: int,
+        by: str,
+        until: datetime,
+        tokens: tuple[int, int] = (0, 0),
+        *,
+        status: str = "done",
     ) -> None:
         """nheww stays out of a message, and is done with it. When it was already being worked on
         in a thread, it is as if it had never been: a new thread is over, and one that waited goes
-        on waiting for its answer, `until` then."""
+        on waiting for its answer, `until` then. `status`: "failed" when nheww could not look at it."""
         with self.db.transaction():
             row = self.db.row(
                 "SELECT message_id, thread_id, route FROM inbox WHERE id = ?1",
@@ -1823,10 +1837,11 @@ class Store:
             self.db.run(
                 "UPDATE inbox SET thread_id = NULL, route = 'quiet', routed_by = ?2,"
                 " prompt_tokens = prompt_tokens + ?3, completion_tokens = completion_tokens + ?4,"
-                " status = 'done', finished_at = now() WHERE id = ?1",
+                " status = ?5, finished_at = now() WHERE id = ?1",
                 inbox_id,
                 by,
                 *tokens,
+                status,
             )
             self.news.tell()  # as in finish_queued
             thread_id = row["thread_id"]
@@ -2354,7 +2369,8 @@ class Store:
         when they added it: its line may be older, if it was the one of a previsto.
 
         `state` is what became of a person's message: "waiting" (nheww has yet to get to it, or is
-        at it now), "handled", "failed", or None when nheww stayed out of it."""
+        at it now), "handled" (also when it failed after saving something), "failed", or None when nheww
+        stayed out of it."""
         written = parse_utc(
             self.db.value(
                 "SELECT written(i.payload, m.created_at) FROM messages m"
@@ -2367,7 +2383,11 @@ class Store:
             SELECT * FROM (
                 SELECT m.id, m.direction, m.text, COALESCE(h.at, written(i.payload, m.created_at)) AS at,
                        COALESCE(h.at, m.created_at) AS came, u.name AS person,
-                       i.route, i.status, m.transaction_id, m.whole, m.kind = 'entry' AS added
+                       i.route, m.transaction_id, CASE WHEN i.status = 'failed' AND EXISTS (
+                           SELECT 1 FROM (SELECT thread_id, at FROM entry_changes
+                               UNION ALL SELECT thread_id, at FROM saving_changes) saved
+                           WHERE saved.thread_id = i.thread_id AND saved.at BETWEEN i.received_at AND i.finished_at)
+                           THEN 'done' ELSE i.status END AS status, m.whole, m.kind = 'entry' AS added
                 FROM messages m
                 LEFT JOIN users u ON u.id = m.user_id
                 LEFT JOIN inbox i ON i.message_id = m.id

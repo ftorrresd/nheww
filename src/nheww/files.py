@@ -68,11 +68,13 @@ class Files(Protocol):
 
 
 class Refused(Exception):
-    """A file that is not taken in. The message is for the person (pt-BR)."""
+    """A file that is not taken in. The message is for the person (pt-BR). `why`: the reason, one of
+    formats.REFUSED or as in NotOpened, if it is one of those."""
 
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, why: str | None = None) -> None:
         super().__init__(message)
         self.status = status  # of HTTP
+        self.why = why
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,8 @@ class KeptFiles:
         self._store = store
         self._changing = asyncio.Lock()  # a file is not erased while the same one arrives
         self._tidied: datetime | None = None
+        # The files that only requests which may still come to nothing brought, and how many of those (`release`).
+        self._unsure: dict[str, int] = {}
 
     async def start(self) -> None:
         """Before anything arrives: what the last stop left in the middle goes."""
@@ -113,9 +117,12 @@ class KeptFiles:
 
     # --- taking one in ---------------------------------------------------------------------------
 
-    async def receive(self, content: AsyncIterable[bytes], *, chosen: bool = False) -> Kept:
+    async def receive(
+        self, content: AsyncIterable[bytes], *, chosen: bool = False, unsure: bool = False
+    ) -> Kept:
         """Take in one file, as it arrives. `chosen`: from what the person has on the device, so an audio is
-        not one they spoke here. Raises Refused."""
+        not one they spoke here. `unsure`: the same request brings the message and may still be refused, so the
+        caller says with `release` when it is over. Raises Refused."""
         if self._tidied is None or self._store.db.clock() - self._tidied >= UNSENT:
             await self.tidy()
         part = self.folder / f"{uuid.uuid4().hex}.part"
@@ -123,7 +130,7 @@ class KeptFiles:
             found, size, digest = await self._write_down(content, part, chosen)
             try:
                 if found == "image":
-                    return replace(await self._keep_picture(part), original=digest)
+                    return replace(await self._keep_picture(part, unsure), original=digest)
                 if found == "voice":
                     kept = Kept(f"{digest}.wav", found, size, seconds=_seconds(part, size))
                 else:
@@ -132,8 +139,8 @@ class KeptFiles:
                     kept = Kept(f"{digest}.{ending}", "document", size, format)
             except NotOpened as exc:
                 status = 415 if exc.why in REFUSED else 422
-                raise Refused(status, refusal(exc.why, exc.format or found)) from exc
-            await self._keep(kept, {kept.file: part})
+                raise Refused(status, refusal(exc.why, exc.format or found), exc.why) from exc
+            await self._keep(kept, {kept.file: part}, unsure)
             return replace(kept, original=digest)
         finally:
             part.unlink(missing_ok=True)
@@ -149,7 +156,7 @@ class KeptFiles:
             if found == "voice" and chosen:
                 found = "audio"
             if found in REFUSED:
-                raise Refused(415, refusal(found))
+                raise Refused(415, refusal(found), found)
             return found
 
         head, size, digest = b"", 0, sha256()
@@ -168,7 +175,7 @@ class KeptFiles:
                 out.write(piece)
         return begins(), size, digest.hexdigest()
 
-    async def _keep_picture(self, sent: Path) -> Kept:
+    async def _keep_picture(self, sent: Path, unsure: bool) -> Kept:
         made = await apart("picture", sent)
         large, small = base64.b64decode(made["kept"]), base64.b64decode(made["small"])
         name = sha256(large).hexdigest()
@@ -180,13 +187,13 @@ class KeptFiles:
         try:
             for part, data in zip(parts.values(), (small, large), strict=True):
                 await asyncio.to_thread(part.write_bytes, data)
-            await self._keep(kept, parts)
+            await self._keep(kept, parts, unsure)
         finally:
             for part in parts.values():
                 part.unlink(missing_ok=True)
         return kept
 
-    async def _keep(self, kept: Kept, parts: dict[str, Path]) -> None:
+    async def _keep(self, kept: Kept, parts: dict[str, Path], unsure: bool) -> None:
         """Give complete files their names. They are on the disk for good when this returns."""
 
         def name_them() -> None:
@@ -200,11 +207,48 @@ class KeptFiles:
             finally:
                 os.close(folder)
 
+        counted = False
+        try:
+            async with self._changing:
+                if not unsure:
+                    self._unsure.pop(kept.file, None)  # it is here for this one now
+                elif kept.file in self._unsure or await self._store.file(kept.file) is None:
+                    self._unsure[kept.file] = self._unsure.get(kept.file, 0) + 1
+                    counted = True
+                await self._store.keep_file(
+                    kept.file,
+                    kept.kind,
+                    kept.size,
+                    kept.format,
+                    kept.width,
+                    kept.height,
+                    kept.seconds,
+                )
+                naming = asyncio.ensure_future(asyncio.to_thread(name_them))
+                try:
+                    await asyncio.shield(naming)
+                except asyncio.CancelledError:
+                    await asyncio.wait(
+                        [naming]
+                    )  # a thread does not stop, and would name them later
+                    raise
+        except BaseException:
+            if counted:  # nobody else knows of it
+                await self.release(kept.file)
+            raise
+
+    async def release(self, file: str) -> None:
+        """The request that brought a file as `unsure` is over. If it brought it here, no message has it and
+        nobody else sent it meanwhile, it goes at once, and not after the day that others have."""
         async with self._changing:
-            await self._store.keep_file(
-                kept.file, kept.kind, kept.size, kept.format, kept.width, kept.height, kept.seconds
-            )
-            await asyncio.to_thread(name_them)
+            if file not in self._unsure:
+                return
+            self._unsure[file] -= 1
+            if self._unsure[file]:
+                return
+            del self._unsure[file]
+            if file in await self._store.unwanted_files():
+                await self._remove(file)
 
     # --- giving them -----------------------------------------------------------------------------
 
@@ -297,10 +341,13 @@ class KeptFiles:
             arrived = (await self._store.unwanted_files()).get(file)
             if arrived is None or arrived + UNSENT >= now or not formats.FILE_NAME.fullmatch(file):
                 return
-            path = self.folder / file
-            path.with_suffix(".small.jpg").unlink(missing_ok=True)
-            path.unlink(missing_ok=True)
-            await self._store.forget_file(file)
+            await self._remove(file)
+
+    async def _remove(self, file: str) -> None:
+        path = self.folder / file
+        path.with_suffix(".small.jpg").unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
+        await self._store.forget_file(file)
 
 
 def _seconds(part: Path, size: int) -> int:

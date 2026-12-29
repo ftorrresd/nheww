@@ -173,6 +173,28 @@ async def test_the_steps_are_those_of_the_guide(casa, new_page):
     await expect(section(page).locator(".steps > li")).to_have_count(len(re.findall(r"^\d+\.", steps, re.MULTILINE)))
 
 
+async def test_the_steps_can_be_seen_again_without_another_code(casa, new_page):
+    page = await new_page(**SAFARI, permissions=["clipboard-read", "clipboard-write"])
+    await enter(page)
+    await account(page)
+    here = section(page)
+    await here.get_by_role("button", name="Criar código").click()
+    code = await here.locator("code").nth(2).inner_text()
+    steps = await here.locator(".steps > li").count()
+    await here.get_by_role("button", name="Já montei o atalho").click()
+    see = here.get_by_role("button", name="Ver os passos")
+    await expect(see).to_have_attribute("aria-expanded", "false")
+    await see.click()
+    await expect(here.locator(".steps > li")).to_have_count(steps)
+    await expect(here.locator("code")).to_have_text([f"{casa.site}/atalho", "Authorization"])
+    await expect(here).to_contain_text("Se já está no atalho, deixe como está. Se você ainda não colou, toque em Criar outro código.")
+    assert code not in await page.content()
+    await here.get_by_role("button", name="Esconder os passos").click()
+    await expect(here.locator(".steps")).to_have_count(0)
+    await expect(here.get_by_role("button", name="Ver os passos")).to_be_focused()
+    assert await share(casa, code) == "Recebido"  # it is the same one
+
+
 # --- notifications, before the code (#71) ---------------------------------------------------------
 
 
@@ -212,6 +234,20 @@ async def test_the_code_is_made_without_notifications_too(casa, new_page):
     assert casa.db.value("SELECT count(*) FROM push_subscriptions") == 0
 
 
+async def test_they_are_offered_before_another_code_too(casa, new_page):
+    page = await new_page(**SAFARI)
+    await on_the_home_screen(casa, page)
+    here = section(page)
+    await here.get_by_role("button", name="Criar código").click()
+    await here.get_by_role("button", name="Já montei o atalho").click()
+    await expect(here.get_by_role("button", name="Criar outro código")).to_be_visible()
+    await here.get_by_role("button", name="Ativar notificações").click()
+    await expect(here.locator(".notify")).to_contain_text("Pronto.")
+    await page.reload()
+    await expect(here.get_by_role("button", name="Criar outro código")).to_be_visible()
+    await expect(here.locator(".notify")).to_have_count(0)
+
+
 async def test_whoever_blocked_them_reads_how_to_allow_them(casa, new_page):
     page = await new_page(**SAFARI)
     await on_the_home_screen(casa, page, "denied")
@@ -230,7 +266,7 @@ async def test_in_safari_it_says_that_the_app_has_to_be_installed_first(casa, ne
     page = await new_page(**SAFARI)
     await enter(page)
     await account(page)
-    await expect(section(page)).to_contain_text("instale antes o nheww na Tela de Início")
+    await expect(section(page)).to_contain_text("é preciso instalar o nheww na Tela de Início")
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -242,6 +278,14 @@ async def test_how_the_offer_looks_and_that_it_is_accessible(casa, new_page, scr
     of = f"{'blocked' if blocked else 'off'}-{'phone' if screen is PHONE else 'computer'}-{scheme}"
     await accessible(page, "Sua conta", screen, scheme)
     await shot(page, f"notify-{of}")
+    await section(page).get_by_role("button", name="Criar código").click()
+    await section(page).get_by_role("button", name="Já montei o atalho").click()
+    await expect(section(page).get_by_role("button", name="Criar outro código")).to_be_visible()
+    await accessible(page, "Sua conta", screen, scheme)
+    await shot(page, f"another-{of}")
+    await section(page).get_by_role("button", name="Ver os passos").click()
+    await accessible(page, "Sua conta", screen, scheme)
+    await shot(page, f"again-{of}")
     if not blocked:
         await section(page).get_by_role("button", name="Ativar notificações").click()
         await expect(section(page)).to_contain_text("Pronto.")

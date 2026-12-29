@@ -263,6 +263,28 @@ async def test_the_question_is_still_in_the_reminder_of_the_next_morning(casa, p
     assert his.got[-1]["tag"] == "pergunta"
 
 
+async def test_two_questions_about_one_file_are_reminded_of_in_the_place_of_that_file(casa, people):
+    _, hers, atalho, _, his = people
+    other = {"question": "E o Pix para o Posto Sul?", "options": ["Gasolina", "Lavagem"], "entry": {"kind": "expense", "amount": 80, "counterparty": "Posto Sul", "method": "pix"}}
+    await shares(casa, atalho, use(ASKED, ("ask_question", other)))
+    assert hers.told == [("nheww", f"{QUESTION} E o Pix para o Posto Sul?")]
+    casa.now = at("2026-12-02 10:00")
+    await casa.tick()
+    reminder = ("nheww", "2 lançamentos ainda esperam uma resposta para eu registrar.")
+    assert hers.told[1:] == [reminder] and his.told[-1] == reminder
+    assert hers.got[0]["tag"] == hers.got[1]["tag"] and his.got[-1]["tag"] == "pergunta"
+
+
+async def test_questions_about_two_files_are_reminded_of_beside_them(casa, people):
+    _, hers, atalho, _, _ = people
+    await shares(casa, atalho, use(ASKED))
+    other = {**ASKED[1], "question": "E este?", "entry": {**ASKED[1]["entry"], "counterparty": "Posto Sul", "amount": 80}}
+    await shares(casa, atalho, use(("ask_question", other)), data=pdf([["OUTRO"]]))
+    casa.now = at("2026-12-02 10:00")
+    await casa.tick()
+    assert hers.got[-1]["tag"] == "pergunta"
+
+
 # --- a message that is deleted --------------------------------------------------------------------
 
 

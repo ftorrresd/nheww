@@ -67,7 +67,7 @@ class NewLogin(NamedTuple):
     person: User
     created: bool  # False: the login existed, and its password was reset
     logged_out: int  # how many devices the reset logged out
-    atalho: bool  # it cancelled the one the person had
+    atalho_cancelled: bool  # the reset did it, and there was one
 
 
 class Seen(NamedTuple):

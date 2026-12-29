@@ -302,7 +302,7 @@ const ABOUT =
   "Mensagens dos outros, lançamentos que eles registram, editam ou excluem, e perguntas sem resposta." +
   (isApple ? " Do que você envia pelo atalho, também o que foi registrado." : "");
 
-/** Before a person makes the code of their atalho, which works without notifications too: whoever shares from
+/** Before a person makes a code for their atalho, the first or another, which works without notifications too: whoever shares from
  * another app does not see the conversa, and only these tell them what came of the file. */
 export function NotifyAtalho({ kept }: { kept: Kept }) {
   const now = useNotifications();
@@ -316,7 +316,7 @@ export function NotifyAtalho({ kept }: { kept: Kept }) {
   if (now === "not installed") {
     return (
       <p class="note">
-        Para este aparelho avisar o que foi registrado de cada arquivo, instale antes o nheww na Tela de Início.
+        Para este aparelho avisar o que foi registrado de cada arquivo, é preciso instalar o nheww na Tela de Início.
       </p>
     );
   }

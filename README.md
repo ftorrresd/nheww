@@ -90,7 +90,7 @@ nheww looks at what is in a file, and not at its name, to decide what to do with
 
 On an Android phone with the app installed, nheww is also in the Share menu of the other apps, such as
 the bank's. What you share waits above the text field, with what you were writing, until you send it.
-An iPhone does not offer this to web apps. There each person builds an *atalho* once, a shortcut in Apple's own app, with the
+An iPhone does not offer this to web apps. There each person has an *atalho*, a way in of their own: they build a shortcut once, in Apple's app Atalhos, with the
 steps and the code that "Sua conta" gives. From then on "Enviar ao nheww" is in the share list: it sends the file at once,
 with a few words if you like, and the iPhone shows "Recebido" or why it was not taken. With notifications on, it then tells you
 what came of the file.

@@ -146,8 +146,8 @@ class Guard:
             with self.strangers.let_in(connection.client.host if connection.client else ""):
                 await _unread(told(401, NO_ATALHO))(scope, receive, send)
         except Refused as refused:
-            busy = told(refused.status, BUSY, {"retry-after": "5"})
-            await _unread(busy)(scope, receive, send)
+            too_many = told(refused.status, BUSY, {"retry-after": "5"})
+            await _unread(too_many)(scope, receive, send)
 
 
 # What the iPhone shows.
