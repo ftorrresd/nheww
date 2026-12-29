@@ -21,6 +21,7 @@ import inspect
 import json
 import logging
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -33,6 +34,7 @@ from .confirming import Match, NotExpected, dismiss, match, settle
 from .cotas import Cotas
 from .db import QueryRejected
 from .documents import MAX_LINES
+from .happened import Differ, Happened, Printed, chosen, day_labels, happened, zone_of
 from .models import (
     MAX_CATEGORY,
     MAX_CATEGORY_DESCRIPTION,
@@ -161,7 +163,41 @@ class _Divided(_Args):
 _SAID_OF_PARCELAS = tuple(_Divided.model_fields)
 
 
-class RecordTransaction(_Divided):
+def _zone(value: Any) -> str | None:
+    """Kept as it is printed; what is no zone is refused."""
+    return str(value) if value is not None and zone_of(str(value)) else None
+
+
+class _Read(_Args):
+    """What a document prints of when it happened. The program puts it on the household's clock."""
+
+    printed_date: dt.date | None = Field(
+        None,
+        description="The day that the receipt, or the line of a document, prints, YYYY-MM-DD. "
+        "Whatever is read from a file goes in these printed_ fields, and `date` and `time` are for what a "
+        "person says: pass both when there are both, also when they differ. The system compares them.",
+    )
+    printed_time: dt.time | None = Field(
+        None,
+        description="The time of day it prints, HH:MM, exactly as printed: the system converts it.",
+    )
+    printed_zone: Annotated[str | None, BeforeValidator(_zone)] = Field(
+        None,
+        description='The time zone printed with it, as it is printed ("horario de Brasilia", '
+        '"-03:00"). Empty when none is.',
+    )
+
+    @property
+    def printed(self) -> Printed:
+        hour = self.printed_time
+        zone = zone_of(self.printed_zone or "") or (hour.tzinfo if hour else None)
+        return Printed(self.printed_date, hour.replace(tzinfo=None) if hour else None, zone)
+
+
+_PRINTED = tuple(_Read.model_fields)
+
+
+class RecordTransaction(_Divided, _Read):
     """Records one entry in the household ledger. A purchase in installments is one call: the system \
 makes an entry of each month. Returns the entry with its number, or possible_duplicate (nothing \
 saved) when there is an equal one."""
@@ -176,13 +212,13 @@ saved) when there is an equal one."""
     amount: Amount
     date: dt.date | None = Field(
         None,
-        description="The day it happened, YYYY-MM-DD, when the receipt or the message says it. "
-        "Empty = the day the message was sent.",
+        description="The day it happened, YYYY-MM-DD, when a person says it. "
+        "Empty = the day of the receipt or, without one, of the message.",
     )
     time: dt.time | None = Field(
         None,
-        description="The time of day it happened, HH:MM (24h), only when the receipt or the "
-        "message says it. Empty = the time the message was sent.",
+        description="The time of day it happened, HH:MM (24h), only when a person says it. "
+        "Empty = the time of the receipt or, without one, of the message.",
     )
     description: str = Field(
         min_length=1,
@@ -243,7 +279,7 @@ saved) when there is an equal one."""
     )
 
 
-class UpdateTransaction(_Args):
+class UpdateTransaction(_Read):
     """Corrects or completes an existing entry. Pass only the fields that change."""
 
     transaction_id: int
@@ -380,7 +416,7 @@ def _unexplained(schema: dict[str, Any]) -> None:
     schema["properties"]["amount"]["description"] = "In reais. Not one in another currency."
 
 
-class EntrySoFar(_Divided):
+class EntrySoFar(_Divided, _Read):
     """What is already known of an entry that cannot be recorded yet. The fields are those of \
 record_transaction; leave out what is not known."""
 
@@ -717,6 +753,22 @@ PERHAPS_IN_DOCUMENT = (
 )
 EXPECTED = '"-": the system says in the chat that it is what was expected.'
 
+DAYS_DIFFER = (
+    "Nothing was saved: they say one day and the receipt prints another. Only a person can say which "
+    "is right. Call ask_question with all you know of the entry in `entry`, `date` and the printed_ "
+    'fields too, and both days in the question ("O comprovante é de 12/03, e você disse ontem, 14/03. '
+    'Que dia está certo, Ana?"), and its number in `pending` if it is a pending entry. The system adds the '
+    "two days as options."
+)
+DAYS_DIFFER_IN_DOCUMENT = (
+    "Nothing was saved: they say one day and the line prints another. Use set_lines_aside with "
+    "needs_person, and give both days in the note."
+)
+STILL_WHICH_DAY = (
+    "Nothing was saved: which day it was, {days}, still waits for an answer. If the new message says it, "
+    "call again with that day in `date`. If not, ask again with ask_question, with its number in `pending`."
+)
+
 WHICH_PARCELAS = (
     "Nothing was changed: this is one installment of a purchase that has others. Pass whole=true to "
     "correct the purchase, or whole=false for this installment alone. What is true of the purchase "
@@ -774,6 +826,22 @@ def _as_total(said: dict[str, Any], day: dt.date) -> dict[str, Any]:
         "purchase_date": None,
         "date": divided.parcelas[0].day,
     }
+
+
+def _day(text: str) -> dt.date:
+    return dt.date.fromisoformat(text)
+
+
+def _hour(text: str | None) -> dt.time | None:
+    return dt.time.fromisoformat(text) if text else None
+
+
+def _between(draft: Mapping[str, Any]) -> Differ | None:
+    """The two days of a pending entry that waits for a person to say which."""
+    if not draft.get("days"):
+        return None
+    said, printed = (Happened(_day(one["date"]), _hour(one["time"])) for one in draft["days"])
+    return Differ(said, printed)
 
 
 def _reais(cents: int) -> str:
@@ -983,6 +1051,50 @@ class Toolbox:
         clock = time.replace(tzinfo=None) if time is not None else base.time()
         return dt.datetime.combine(day or base.date(), clock, tzinfo=base.tzinfo)
 
+    async def _happened(
+        self,
+        a: RecordTransaction | EntrySoFar,
+        pending: Mapping[str, Any] | None = None,
+        receipt: int | None = None,
+    ) -> Happened | Differ:
+        """The day and hour that are known of an entry: by the message, what came with it and, of a
+        pending one, what was known already. Both days, when it is for a person to say which."""
+        draft = pending["draft"] if pending else {}
+        if "days" in draft and not draft["days"]:
+            # Chosen before. With what is printed beside it, a day is the one that was said at first.
+            again = a.printed_date is not None
+            day, hour = (None, None) if again else (a.date, a.time)
+            return Happened(day or _day(draft["date"]), hour or _hour(draft.get("time")))
+        hour = a.time.replace(tzinfo=None) if a.time else None
+        said, printed = Happened(a.date, hour), a.printed
+        if self.run.wordless or (self.run.document is not None and printed == Printed()):
+            # Nobody said it, so it is printed, whatever the model calls it.
+            printed = Printed(printed.day or said.day, printed.hour or said.hour, printed.zone)
+            said = Happened()
+        if pending and said.day is None and "days" not in draft:
+            # With nothing said, a pending entry has the day it was told: that is nobody's word.
+            told = pending["told_at"].astimezone(self.settings.tz).date()
+            if printed.day is None or _day(draft["date"]) != told:
+                said = Happened(_day(draft["date"]), said.hour or _hour(draft.get("time")))
+        thread = pending["thread_id"] if pending else self.run.thread_id
+        sent = await self.store.came_with(thread, receipt)
+        written = sent.astimezone(self.settings.tz) if sent else self.run.written_at
+        found = happened(said, printed, written)
+        between = _between(draft) or (found if isinstance(found, Differ) else None)
+        if between is None:
+            return found
+        labels = day_labels(between)
+        answered = await self.store.answered_by(self.run.message_id)
+        for one in answered:
+            if one["answer"] in labels:  # a tap, whatever the model made of it
+                which = (between.said, between.printed)[labels.index(one["answer"])]
+                return chosen(which.day, between)
+        # In words, or of lines of a document that waited, the model reads which.
+        asked = draft.get("days") or any(set(labels) <= set(one["options"]) for one in answered)
+        if a.date and (asked or (self.run.answering and getattr(a, "lines", None))):
+            return chosen(a.date, between)
+        return between
+
     async def _pending(self, number: int) -> dict[str, Any]:
         """The pending entry of a number the model gave, if the new message can be about it."""
         pending = await self.store.pending_entry(number)
@@ -1019,7 +1131,7 @@ class Toolbox:
         for one in await self.store.pending_settled_from(self.run.message_id):
             if one["transaction_id"] in before and alike(one["draft"], known):
                 return one
-        day = a.date or self.run.written_at.date()
+        day = a.date or a.printed_date or self.run.written_at.date()
         like = [
             one
             for one in waiting
@@ -1120,12 +1232,23 @@ class Toolbox:
                 "tell which it is, ask."
             )
         chosen = self._category(chosen) if chosen else None
-        when = self._when(a.date, a.time)
+        known_of = await self._happened(a, pending, receipt)
+        if isinstance(known_of, Differ):
+            if draft.get("days"):
+                raise StoreError(STILL_WHICH_DAY.format(days=" or ".join(day_labels(known_of))))
+            return {
+                "ok": False,
+                "status": "days_differ",
+                "said": known_of.said.day,
+                "printed": known_of.printed.day,
+                "hint": DAYS_DIFFER if self.run.document is None else DAYS_DIFFER_IN_DOCUMENT,
+            }
+        when = self._when(known_of.day, known_of.hour)
         if pending is not None:
             # It happened when it was told, however much later the missing detail came.
             told_at = pending["told_at"].astimezone(self.settings.tz)
-            day = a.date or dt.date.fromisoformat(draft["date"])
-            hour = a.time or (dt.time.fromisoformat(draft["time"]) if draft.get("time") else None)
+            day = known_of.day or _day(draft["date"])
+            hour = known_of.hour or _hour(draft.get("time"))
             when = self._when(day, hour, told_at)
         if said["purchase_date"] and not said["installments"]:
             raise StoreError("purchase_date goes with installments. For any other entry use date.")
@@ -1162,9 +1285,10 @@ class Toolbox:
                     a.kind, amount, when.date(), receipt if a.lines else None, divided
                 ) or self.store.entries(expected.recorded)
                 if candidates:
-                    held = a.model_dump(include=set(EntrySoFar.model_fields)) | said
+                    held = a.model_dump(include=set(EntrySoFar.model_fields) - {*_PRINTED}) | said
                     held = _as_total(held, when.date())
-                    held |= {"date": when.date(), "currency": self.settings.currency}
+                    hour = known_of.hour or _hour(draft.get("time"))
+                    held |= {"date": when.date(), "time": hour, "currency": self.settings.currency}
                     held["person"] = person.name
                     for one in candidates:
                         self.run.refused[one["id"]] = held, pending["id"] if pending else None
@@ -1284,6 +1408,17 @@ class Toolbox:
         if given.get("installments") and not divides:
             given.pop("installments")
         day, time = given.pop("date", None), given.pop("time", None)
+        if {given.pop(name, None) for name in _PRINTED} != {None}:
+            # What a person corrects counts, whatever the receipt says, and the day it had stays
+            # when none is given.
+            said = Happened(day or (None if a.printed_date else _day(entry["date"])), time)
+            sent = await self.store.came_with(self.run.thread_id, a.receipt or entry["receipt"])
+            found = happened(
+                said, a.printed, sent.astimezone(self.settings.tz) if sent else self.run.written_at
+            )
+            if isinstance(found, Differ):
+                found = found.said
+            day, time = found.day if a.date or a.printed_date else None, found.hour
         changes: dict[str, Any] = {}
         created = False
         for key, value in given.items():
@@ -1507,6 +1642,10 @@ class Toolbox:
                 "is passed in `entry`: call again with it. If it told nothing, call again as it was."
             )
         entry, pending = await self._held_up(a)
+        waits = (await self._pending(pending))["draft"] if pending and entry is not None else {}
+        if between := _between(waits | (entry or {})):
+            # One tap answers it. Only the days: with others among them, that tap would leave it open.
+            options, a = day_labels(between), a.model_copy(update={"new_category": None})
         if not options and not self.run.told_to_offer and await self._only_what_for(entry, pending):
             self.run.told_to_offer = True
             raise StoreError(
@@ -1551,20 +1690,21 @@ class Toolbox:
         said = " ".join(filter(None, (a.question, so_far.get("notes"), so_far.get("description"))))
         if so_far.get("amount") in _foreign_amounts(said):
             so_far["amount"] = None  # people would be shown "R$ 48,00" for US$ 48,00
-        if a.entry is not None and a.entry.installments:
-            day = a.entry.date or self.run.written_at.date()
-            so_far = _as_total(a.entry.model_dump(), day)
-            if a.entry.date is None and a.entry.purchase_date is None:
-                so_far["date"] = None
+        for name in _PRINTED:
+            so_far.pop(name, None)
+        divided = a.entry is not None and bool(a.entry.installments)
+        if divided:
+            so_far = _as_total(so_far, self.run.written_at.date())
         if so_far.get("person"):
             so_far["person"] = self._person(so_far["person"]).name
+        pending = None
         if a.pending:
-            return so_far, (await self._pending(a.pending))["id"]
-        if a.transaction_id is not None:
+            pending = await self._pending(a.pending)
+        elif a.transaction_id is not None:
             # Whether it is a repeat is what is missing. Any other question about an entry that is
             # recorded holds nothing up.
             return self.run.refused.get(a.transaction_id, (None, None))
-        if a.pending is None:
+        elif a.pending is None:
             here = [
                 one
                 for one in await self.store.pending_entries()
@@ -1572,12 +1712,37 @@ class Toolbox:
             ]
             meant = [one for one in here if one["id"] == self.run.target] or here
             if len(meant) == 1 and not conflict(meant[0]["draft"], so_far):
-                return so_far, meant[0]["id"]
+                pending = meant[0]
         if a.entry is None:
-            return None, None
+            return ({}, pending["id"]) if pending else (None, None)
+        known = await self._happened(a.entry, pending)
+        so_far |= await self._dated(a.entry, known, pending, divided)
+        if pending:
+            return so_far, pending["id"]
         # With nothing said about when, an entry gets the day its message was sent.
-        day = so_far.get("date") or self.run.written_at.date()
-        return so_far | {"currency": self.settings.currency, "date": day}, None
+        so_far["date"] = so_far["date"] or self.run.written_at.date()
+        return so_far | {"currency": self.settings.currency}, None
+
+    async def _dated(
+        self,
+        entry: EntrySoFar,
+        known: Happened | Differ,
+        pending: Mapping[str, Any] | None,
+        divided: bool,
+    ) -> dict[str, Any]:
+        """When it happened, as a pending entry keeps it. While a person has to say which of two days
+        it was, both are in `days`, each with its hour; once they did, `days` is empty."""
+        if isinstance(known, Differ):
+            both = (known.said, known.printed)
+            days = [
+                {"date": str(one.day), "time": str(one.hour) if one.hour else None} for one in both
+            ]
+            return {"date": known.said.day, "time": None, "days": days}
+        day = known.day
+        if divided and (day or entry.purchase_date):
+            day = _as_total(entry.model_dump(), day or self.run.written_at.date())["date"]
+        settled = {"days": []} if pending and "days" in pending["draft"] else {}
+        return {"date": day, "time": known.hour} | settled
 
     async def _discard_pending(self, a: DiscardPending) -> dict:
         pending = await self._pending(a.pending)
