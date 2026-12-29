@@ -240,6 +240,26 @@ async def test_a_row_without_a_day_in_the_call_is_sent_back_with_the_one_it_prin
     assert [day for _, _, day in await ledger(casa)] == ["2026-11-05", "2026-11-06", "2026-11-07"]
 
 
+@pytest.mark.parametrize(("code", "back"), [("02.12.26", True), ("1.01.03.0001", False)])
+async def test_a_day_of_two_digits_is_one_and_the_number_of_an_account_is_not(casa, ana, code, back):
+    """The call has no day: it is sent back when the row prints one."""
+    class Forgets(Reader):
+        def handled(self, row):
+            number, _, text = row.partition("| ")
+            if "title: " not in text:
+                return "set_lines_aside", {"lines": number, "reason": "not_an_entry"}
+            return "record_transaction", {"kind": "expense", "amount": 8, "description": "Café", "counterparty": "Café Aurora", "category": "Mercado", "method": "debit_card", "lines": number}
+
+        def again(self, messages):
+            told.extend(m["content"] for m in messages if m["role"] == "tool")
+            return say("ok")
+
+    told = []
+    await given(casa, ana, f"code,title,amount\n{code},Café Aurora,8\n", Forgets())
+    assert any("Nothing was saved yet" in text and "02/12" in text for text in told) is back
+    assert len(await ledger(casa)) == (0 if back else 1), told
+
+
 async def test_the_hour_of_a_row_is_kept_and_one_that_says_nothing_is_not(casa, ana):
     rows = [["Data", "Histórico", "Valor"], ["05/11/2026 14:33:10", "CAFE", "-8,00"], ["06/11/2026 00:00:00", "FEIRA", "-9,00"], ["07/11/2026 12:00", "POSTO", "-7,00"]]
     reader = await given(casa, ana, written(";", rows))

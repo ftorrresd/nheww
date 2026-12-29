@@ -139,7 +139,8 @@ def fits_one_run(lines: Sequence[tuple[Place, str]], room: int = PART_CHARS) -> 
 
 
 _DAY = re.compile(rf"(?<![\d/]){DAY_BY_PEOPLE}(?![\d/])")
-_DAY_BY_A_PROGRAM = re.compile(rf"(?<![\d./-]){DAY_BY_A_PROGRAM}(?![\d/-])")
+# What goes on after a dot is the number of an account ("1.01.03.0001").
+_DAY_BY_A_PROGRAM = re.compile(rf"(?<![\d./-]){DAY_BY_A_PROGRAM}(?![\d/-]|\.\d)")
 
 
 def days_in(document: Document, numbers: Iterable[int]) -> list[str]:
