@@ -12,7 +12,7 @@ import {
   Refused,
   removeCategory,
   unfit,
-  words,
+  why,
 } from "./api";
 import type { Categories, Category, MergeOffer } from "./api-types";
 import { cotasFollow } from "./cotas";
@@ -38,12 +38,6 @@ const things = ({ entries, others, fixos }: Category) =>
 /** What moves, as a name for it. */
 const named = ({ entries, others, fixos }: Category) =>
   !fixos ? "os lançamentos" : entries + others ? "os lançamentos e os fixos" : "os fixos";
-
-/** Why it was not done. */
-export const why = (problem: unknown) =>
-  problem instanceof Refused && problem.status === 0
-    ? "Sem conexão com o nheww. Tente de novo quando ela voltar."
-    : words(problem);
 
 /** What merging one into another does, for whoever is about to do it. */
 function whatMoves(source: Category, into: Category): string {
@@ -288,7 +282,7 @@ function Leave({ one, list, verb, onDone, onBack }: LeaveProps) {
   return (
     <div class="leave">
       {plain ? (
-        <p>{one.name} não tem lançamentos. Pode tirar da lista sem perder nenhum.{cotasFollow(one, null)}</p>
+        <p>{one.name} não tem nenhum lançamento.{cotasFollow(one, null)}</p>
       ) : (
         <>
           <div class="field">

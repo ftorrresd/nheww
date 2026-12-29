@@ -26,12 +26,12 @@ def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
     # Serious is not impersonal: it is an assistant that speaks, in the first person, and it
     # does not sound like a system reporting on itself.
     spoken = {
-        engine.MSG_ERROR: "Tive um problema e não consegui", engine.MSG_EMPTY: "Não consegui concluir",
-        engine.MSG_LIMIT: "Volto a atender amanhã", engine.MSG_HELD: "Guardei a sua mensagem e respondo",
-        engine.MSG_CREDITS_BACK: "Estou de volta",
-        engine.thread_expired("21:40"): "Não recebi resposta até 21:40",
+        engine.MSG_ERROR: "Tive um problema e não consegui", engine.MSG_EMPTY: "Não consegui fazer o que você pediu",
+        engine.MSG_LIMIT: "Já cheguei ao meu limite de hoje", engine.MSG_HELD: "Guardei a sua mensagem e respondo",
+        engine.MSG_CREDITS_BACK: "voltei a ler",
+        engine.thread_expired("21:40"): "Ninguém respondeu até 21:40",
     }
     for text, phrase in spoken.items():
         assert phrase in text, text
-    system_wording = re.compile(r"com sucesso|Operação concluída|foi processad|Acesso restrito\. Informe|Ocorreu um erro")
+    system_wording = re.compile(r"com sucesso|Operação concluída|foi processad|Acesso restrito\. Informe|Ocorreu um erro|solicitação|novamente|em alguns instantes|Não foi possível|indisponível")
     assert not any(system_wording.search(text) for text in (*fixed, *built))

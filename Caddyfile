@@ -100,6 +100,6 @@ http://{$NHEWW_ADDRESS} {
 		header Content-Type application/json
 		header Retry-After 5
 		header Connection close
-		respond `{"error":"Muitos pedidos ao mesmo tempo. Tente de novo em alguns segundos."}`
+		respond `{"error":"O nheww está muito ocupado agora. Tente de novo em alguns segundos."}`
 	}
 }

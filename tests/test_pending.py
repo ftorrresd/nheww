@@ -200,7 +200,7 @@ async def test_a_tap_and_words_at_the_same_moment_the_first_counts(casa, ana, br
     told = (await items(ana))[-1]
     assert told["text"] == (
         "⚠️ Bruno respondeu primeiro, Ana, e o lançamento já está registrado. "
-        "Se algo nele não estiver certo, me diga e eu corrijo."
+        "Se tiver algo errado, me diga que eu corrijo."
     )
 
 

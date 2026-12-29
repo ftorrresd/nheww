@@ -1149,14 +1149,18 @@ class Problem(Wire):
     error: str
 
 
+# What the app never sends, unless it is of another version than the server.
+NOT_TAKEN = "Não deu certo. Feche o nheww, abra de novo e tente outra vez."
+
+
 async def read[SENT: Wire](request: Request, shape: type[SENT]) -> SENT:
     """The body of a request. Only JSON is taken: a form on another site cannot send it."""
     if request.headers.get("content-type", "").partition(";")[0].strip() != "application/json":
-        raise HTTPException(415, "Pedido inválido.")
+        raise HTTPException(415, NOT_TAKEN)
     try:
         return shape.model_validate_json(await request.body())
     except ValidationError as exc:
-        raise HTTPException(422, "Pedido inválido.") from exc
+        raise HTTPException(422, NOT_TAKEN) from exc
 
 
 # When a device made what it sends (a message was written, an option tapped), and what its clock says
@@ -1188,5 +1192,5 @@ def problem(status: int, error: str, headers: dict[str, str] | None = None) -> R
 
 def busy(seconds: float, status: int = 503) -> Response:
     """There is no room for this request now, and nothing wrong with it."""
-    error = "Muitos pedidos ao mesmo tempo. Tente de novo em alguns segundos."
+    error = "O nheww está muito ocupado agora. Tente de novo em alguns segundos."
     return problem(status, error, {"retry-after": f"{seconds:.0f}"})

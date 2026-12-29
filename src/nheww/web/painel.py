@@ -26,6 +26,7 @@ from .cartoes import cartao_shown
 from .entries import entry_shown, previsto_shown
 from .metas import meta_shown, saving_shown
 from .wire import (
+    NOT_TAKEN,
     Amount,
     Behind,
     CotaShown,
@@ -119,7 +120,7 @@ def routes(store: Store) -> list[Route]:
         period = _period(request) or Period.month(db.today())
         of, size = request.query_params.get("of", ""), request.query_params.get("size", "100")
         if not (size.isascii() and size.isdigit() and 0 < int(size[:9]) <= LONGEST_LIST):
-            raise HTTPException(422, "Pedido inválido.")
+            raise HTTPException(422, NOT_TAKEN)
         try:
             by, part, key = of.partition(":")
             if by == "cota":
@@ -127,7 +128,7 @@ def routes(store: Store) -> list[Route]:
             else:
                 found = ahead.behind(period, of, int(size))
         except NoSuchFigure as exc:
-            raise HTTPException(404, "Isso não está mais no painel.") from exc
+            raise HTTPException(404, "Isso não está mais no Painel.") from exc
         return answer(
             Behind(
                 ledger=db.ledger,

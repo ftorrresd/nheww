@@ -94,12 +94,12 @@ async def test_everything_else_with_a_day_or_an_hour_is_the_casas_too(casa, llm,
     page = await far_away(casa, new_page, zone, moment)
     await enter(page)
     item = await open_line(page)
-    await expect(item.locator("dl")).to_contain_text("Data1 de dezembro de 2026")
+    await expect(item.locator("dl")).to_contain_text("Data1º de dezembro de 2026")
     await expect(item.locator("dl")).to_contain_text(f"Registrado por Ana01/12/2026, {hour}")
     await casa.store.update_transaction(number, {"amount": 54})
     await expect(item.get_by_role("list", name="Histórico").locator("time")).to_have_text(f"01/12/2026, {hour}")
     await line(page, "Ronalda").get_by_role("button", expanded=False).click()
-    await expect(line(page, "Ronalda").locator("dl")).to_contain_text("Data1 de dezembro de 2026")
+    await expect(line(page, "Ronalda").locator("dl")).to_contain_text("Data1º de dezembro de 2026")
 
     # What was excluded can come back until a day of the casa.
     await item.get_by_role("button", name="Excluir").click()
@@ -422,7 +422,7 @@ async def test_the_form_begins_with_the_day_of_the_casa_and_the_list_has_its_day
         await save(form).click()
         await expect(form).to_have_count(0)
     await figure(page, "Buscar lançamentos").click()
-    await expect(page.locator(".painel .day")).to_have_text(["1 de dezembro", "30 de novembro"])
+    await expect(page.locator(".painel .day")).to_have_text(["1º de dezembro", "30 de novembro"])
     await page.get_by_role("button", name="Filtros").click()
     await expect(page.get_by_label("Período").locator("option").nth(1)).to_have_text("Dezembro de 2026")
     await page.goto(f"{casa.site}/#")
@@ -432,7 +432,7 @@ async def test_the_form_begins_with_the_day_of_the_casa_and_the_list_has_its_day
     form = await begun(page)
     await fill(form)
     await save(form).click()
-    await expect(form.locator(".alike li").first).to_contain_text("1 de dezembro de 2026")
+    await expect(form.locator(".alike li").first).to_contain_text("1º de dezembro de 2026")
 
 
 @FAR

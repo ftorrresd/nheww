@@ -2204,7 +2204,7 @@ class Toolbox:
             "ok": True,
             "status": "Nothing was merged: only the button does that. It will be shown under your "
             "reply, with which one goes where.",
-            "your_reply": "Only that it is left to confirm: 'Para juntar, é só confirmar abaixo, Ana.'",
+            "your_reply": "Only this: 'Para juntar, é só confirmar abaixo, Ana.'",
         }
 
     async def _offer_fixo(self, a: OfferFixo) -> dict:
@@ -2287,8 +2287,7 @@ class Toolbox:
         return {
             "ok": True,
             "status": "Nothing was done yet. The button is shown under your reply, and says what it does.",
-            "your_reply": "Only that it is left to confirm there: 'Para confirmar, use o botão abaixo, "
-            "Ana.'",
+            "your_reply": "Only this: 'É só confirmar no botão abaixo, Ana.'",
         }
 
     async def _dismiss_previsto(self, a: DismissPrevisto) -> dict:

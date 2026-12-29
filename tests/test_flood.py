@@ -36,7 +36,7 @@ async def test_guesses_from_many_addresses_find_the_line_full_and_are_not_counte
 
     assert Counter(a.status_code for a in answers) == {401: 6, 503: 34}  # one at a time, five in line
     [refused] = {(a.text, a.headers["retry-after"]) for a in answers if a.status_code == 503}
-    assert refused == ('{"error":"Muitos pedidos ao mesmo tempo. Tente de novo em alguns segundos."}', "5")
+    assert refused == ('{"error":"O nheww está muito ocupado agora. Tente de novo em alguns segundos."}', "5")
     assert changed.status_code == 204  # whoever is logged in only waits
     # Six wrong passwords, not forty: the right one is still taken, after a pause.
     assert (await log_in(casa.phone(), password="margarida branca")).status_code == 200
@@ -55,7 +55,7 @@ async def test_an_address_has_so_many_requests_without_a_login_and_then_so_many_
     assert await ask(casa, "198.51.100.7", 299) == {401: 299}  # and one to log in
     refused = await casa.phone(address="198.51.100.7").get("/")
     assert (refused.status_code, refused.headers["retry-after"]) == (429, "5")
-    assert refused.json() == {"error": "Muitos pedidos ao mesmo tempo. Tente de novo em alguns segundos."}
+    assert refused.json() == {"error": "O nheww está muito ocupado agora. Tente de novo em alguns segundos."}
 
     for path in ("/", "/api/me", "/api/conversa"):  # a device that is logged in is not counted
         assert (await ana.get(path)).status_code == 200

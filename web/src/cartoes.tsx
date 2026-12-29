@@ -6,7 +6,7 @@
 // what the person typed.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { addCartao, cartaoNow, changeCartao, fatura, removeCartao, unfit } from "./api";
+import { addCartao, cartaoNow, changeCartao, fatura, removeCartao, unfit, why } from "./api";
 import type {
   Behind,
   Cartoes,
@@ -18,13 +18,12 @@ import type {
   FaturaShown,
   Painel,
 } from "./api-types";
-import { why } from "./categories";
 import type { Editable } from "./entry";
-import { Field } from "./field";
+import { CHOOSE_FIRST, changedMeanwhile, Field } from "./field";
 import { inOnePiece } from "./links";
 import { cameBack, type Panel, positive } from "./painel";
 import { howMany, Lines, Problem } from "./painel-page";
-import { dayName, monthName } from "./periods";
+import { dayName } from "./periods";
 import { swap } from "./place";
 import { placeOf } from "./search";
 import { inTheMiddle } from "./update";
@@ -126,15 +125,11 @@ export function CartaoList({ panel, seen, onEdit }: CartaoListProps) {
       </p>
       {cartoes.length === 0 ? (
         <p class="note">
-          Cadastre um cartão de crédito com o dia em que a fatura fecha e o dia em que ela vence. O nheww mostra
-          quanto já tem em cada fatura e avisa na véspera do vencimento.
+          Diga em que dia o cartão fecha e em que dia vence. O nheww mostra quanto já tem em cada fatura e avisa um
+          dia antes de vencer.
         </p>
       ) : (
         <>
-          <p class="note">
-            Cada fatura vai de um fechamento ao outro, e não do começo ao fim do mês. Por isso o total dela é
-            diferente do que saiu em {monthName(today)}.
-          </p>
           {cartoes.map((one) => (
             <div key={one.id} class="cartao" role="group" aria-label={one.name}>
               <div class="head">
@@ -233,8 +228,7 @@ export function FaturaPage({ panel, onEdit }: { panel: Panel; onEdit: (what: Edi
         {daysOf(one, today)}. {inOnePiece(paid)}
       </p>
       <p class="note">
-        Entram as compras de {dayName(one.first, today)} a {dayName(one.last, today)}, e não as de um mês do
-        calendário.
+        Compras de {dayName(one.first, today)} a {dayName(one.last, today)}.
       </p>
       {panel.chat.connected && <Problem of={list} />}
       {seen.count === 0 && <p class="nothing">Nenhum lançamento nesta fatura.</p>}
@@ -426,7 +420,7 @@ function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: 
     event.preventDefault();
     if (busy) return;
     if (disputed.length) {
-      setWrong({ error: "Escolha antes o que fica em cada campo que também mudou." });
+      setWrong({ error: CHOOSE_FIRST });
       form.current!.querySelector<HTMLElement>(".theirs button")?.focus();
       return;
     }
@@ -491,8 +485,7 @@ function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: 
     <form ref={form} method="post" noValidate onSubmit={save}>
       {meanwhile && (
         <p class="meanwhile" role="alert">
-          {base.changed_by ?? "Alguém"} mudou este cartão enquanto você editava. O que você escreveu continua aqui,
-          e o resto é como está agora.
+          {changedMeanwhile(base.changed_by, "este cartão")}
         </p>
       )}
       <div class="field">
@@ -516,8 +509,8 @@ function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: 
           <label>
             <input type="checkbox" checked={take} onChange={(event) => setTake(event.currentTarget.checked)} />
             {list.loose === 1
-              ? "A compra no crédito que está sem cartão é deste"
-              : `As ${list.loose.toLocaleString("pt-BR")} compras no crédito que estão sem cartão são deste`}
+              ? "Colocar neste cartão a compra no crédito que está sem cartão"
+              : `Colocar neste cartão as ${list.loose.toLocaleString("pt-BR")} compras no crédito que estão sem cartão`}
           </label>
         </div>
       )}
@@ -598,7 +591,7 @@ function Removing({ one, onDone, onBack }: RemovingProps) {
     setBusy(true);
     setError("");
     try {
-      onDone(await removeCartao(one.id, { revision: seen }), `O cartão ${one.name} foi removido.`);
+      onDone(await removeCartao(one.id, { revision: seen }), `Você removeu o cartão ${one.name}.`);
     } catch (problem) {
       setError(why(problem));
       setBusy(false);

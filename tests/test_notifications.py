@@ -358,7 +358,7 @@ async def test_several_questions_are_one_reminder_which_never_comes_at_night(cas
     await pass_until(casa, scheduler, "2026-12-02 23:00")  # nheww was off all day
     assert hers.told == []
     await pass_until(casa, scheduler, "2026-12-03 10:00")
-    assert hers.told == [("nheww", "2 lançamentos ainda esperam uma resposta para serem registrados.")]
+    assert hers.told == [("nheww", "2 lançamentos ainda esperam uma resposta para eu registrar.")]
 
 
 # --- turning them on and off ------------------------------------------------------------------------
@@ -641,7 +641,7 @@ async def test_one_written_the_day_before_it_arrived_is_told_with_its_day(casa):
     assert (await ana.post("/api/conversa", json=sent, headers=made)).status_code == 201
     await casa.engine.idle()
     await casa.notify()
-    assert his.told[-1] == ("Ana", "Registrou Sabor Mineiro, R$ 45,00, de 1 de dezembro")
+    assert his.told[-1] == ("Ana", "Registrou Sabor Mineiro, R$ 45,00, de 1º de dezembro")
 
 
 async def test_of_several_lancamentos_each_says_its_own_day(casa):
@@ -672,4 +672,4 @@ async def test_one_that_is_changed_by_hand_on_another_day_says_its_day(casa):
     revision = (await ana.get("/api/entries/1")).json()["entry"]["revision"]
     await ana.patch("/api/entries/1", json={"revision": revision, "amount": "54"})
     await casa.notify()
-    assert his.told == [("Ana", "Atualizou Sabor Mineiro, R$ 54,00, de 1 de dezembro")]
+    assert his.told == [("Ana", "Atualizou Sabor Mineiro, R$ 54,00, de 1º de dezembro")]

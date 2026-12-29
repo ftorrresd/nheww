@@ -127,7 +127,7 @@ async def test_credits_ending_after_something_was_saved_does_not_save_it_twice(e
     await engine.handle(text(10, "paguei 45 no almoço, pix"))
 
     told, hold = conversa.to(ANA)
-    assert told == f"{MSG_CUT_SHORT}\n\nAções já concluídas:\n• Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes"
+    assert told == f"{MSG_CUT_SHORT}\n\nO que já foi feito:\n• Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes"
     assert hold == MSG_NO_CREDITS
     assert conversa.done == [(ana.id, "registrado", 1)]
     # The event is finished, so the retry cannot record the lunch again.

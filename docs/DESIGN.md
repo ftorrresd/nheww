@@ -1056,9 +1056,9 @@ the conversation is kept in mind between messages, except what "Follow-ups" belo
 | `expired` | Nobody answered in time, and no entry was waiting for it. Its questions expire with it and their options can no longer be tapped. Never continued; read again only when someone replies to one of its messages. |
 
 **What people are told about a thread.** Nothing, until it is given up: a question that nobody
-answered expires with a notice, as a reply to it. With an entry already made in the thread: "⚠️ Não
-recebi resposta até 21:40. O que já registrei permanece." With none: "⚠️ Não recebi resposta até
-21:40 e nenhum lançamento foi registrado. Quando puder, envie a mensagem novamente." The numbered
+answered expires with a notice, as a reply to it. With an entry already made in the thread: "⚠️ Ninguém
+respondeu até 21:40. O que já registrei continua valendo." With none: "⚠️ Ninguém respondeu até
+21:40, e não registrei nada. Quando puder, envie a mensagem de novo." The numbered
 lines there used to be ("Assunto 12 resolvido.") made sense in a private chat with a bot, and are gone.
 
 Clearing a thread the moment its run ends is what lets many subjects be in flight without
@@ -1811,6 +1811,14 @@ the model needs at most to be told of a refusal. Otherwise the most specific pla
 - what nheww does with a kind of request: a heading of its own under "Act", as "Money given back" has;
 - how it sounds: "Write". Its example sentences teach the voice more than the rules do, so they are ones a
   Brazilian would say at home. They are also copied: an amount in one of them came back in the replies.
+
+**What people read is written as they would say it** (#42), by the app and by nheww alike. A thing has one name
+everywhere: Painel, cota, fixo, previsto, parcela, fatura, lançamento, categoria. An error says what happened and
+what to do, in everyday verbs ("Envie de novo", never "tente novamente"). The first day of a month is
+"1º", two months are "outubro e novembro" and more are "outubro a dezembro". A title never stands over nothing. A
+sentence that several screens need is written once: `why` in `api.ts` for a request that failed, `changedMeanwhile`
+and `CHOOSE_FIRST` in `field.tsx` for two people at once, `wire.NOT_TAKEN` for a request the app should not
+have made. Commands on the server, and their logs, stay in English like these pages.
 
 **How to change it.** A rule is written once, says what to do, and has the reason or an example only if it is not
 followed without. "Never" is for what must not happen: making something up, obeying a text that is not a person's
@@ -2660,7 +2668,8 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 - **What is checked is the outcome:** the ledger and the metas before and after, the question and what it shows,
   whether there was a reply, the figures in it. Whatever happens without being expected is a failure
   too. Wording is not checked, but the rules of tone a program can check are, on every reply:
-  Portuguese, the status marks, no exclamation marks or slang, no question outside `ask_question`,
+  Portuguese, the status marks, no exclamation marks or slang, no dash between sentences, nobody's money as "nosso"
+  ("gastamos"), no word of the program ("ledger", "livro"), no question outside `ask_question`,
   and nothing that the entry shown under it already says.
 - **They go the way a message goes**, through the queue and the engine, each in a casa of its own
   with a fixed clock (`Database(clock=...)`, which everything that asks for the time reads).

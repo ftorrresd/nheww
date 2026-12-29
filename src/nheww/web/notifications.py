@@ -9,7 +9,7 @@ from starlette.routing import Route
 
 from ..notifications import Notifications
 from ..push import Unusable
-from .wire import OnScreen, PushAddress, PushKey, answer, read
+from .wire import NOT_TAKEN, OnScreen, PushAddress, PushKey, answer, read
 
 
 def routes(notifications: Notifications) -> list[Route]:
@@ -22,7 +22,7 @@ def routes(notifications: Notifications) -> list[Route]:
         try:
             new = notifications.turn_on(request.state.device, sent.address, sent.p256dh, sent.auth)
         except Unusable as exc:
-            raise HTTPException(422, "Pedido inválido.") from exc
+            raise HTTPException(422, NOT_TAKEN) from exc
         return Response(status_code=201 if new else 204)
 
     async def turn_off(request: Request) -> Response:

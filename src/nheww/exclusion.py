@@ -30,7 +30,7 @@ from .store import Store
 DAYS = 30
 
 ERASED = "O lançamento que estava aqui foi excluído e apagado de vez."
-SAVING_ERASED = "O que estava aqui, sobre uma meta, foi excluído e apagado de vez."
+SAVING_ERASED = "O valor da meta que estava aqui foi excluído e apagado de vez."
 RECEIPT_ERASED = "O comprovante que estava aqui foi apagado com o lançamento."
 
 

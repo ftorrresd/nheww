@@ -21,7 +21,7 @@ type State =
 
 const STILL_HERE = 20_000; // LEASE in showing.py is twice as long
 const PATIENCE = 10_000;
-const NO_WORKER = "O app ainda está se preparando neste aparelho. Tente de novo em alguns instantes.";
+const NO_WORKER = "O app ainda está se preparando neste aparelho. Tente de novo daqui a pouco.";
 const NO_SERVICE = "Este navegador não conseguiu ativar as notificações. Tente de novo mais tarde.";
 
 const able = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;

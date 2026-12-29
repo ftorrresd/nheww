@@ -57,8 +57,8 @@ async def test_a_waiting_thread_is_forgotten_when_its_time_ends(settings, store,
     # so, with the time the thread waited until.
     until = (await db.fetchval("SELECT waiting_until FROM threads")).astimezone(settings.tz)
     assert told["text"] == (
-        f"⚠️ Não recebi resposta até {until:%H:%M} e nenhum lançamento foi registrado. "
-        "Quando puder, envie a mensagem novamente."
+        f"⚠️ Ninguém respondeu até {until:%H:%M}, e não registrei nada. "
+        "Quando puder, envie a mensagem de novo."
     )
     assert wait > timedelta(days=29).total_seconds()
 

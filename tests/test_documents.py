@@ -160,15 +160,15 @@ async def test_scanned_pages_are_named_and_the_others_are_read(engine, llm, conv
     assert "Pages with no readable text (scanned or empty): 2." in llm.last_context
     assert conversa.texts == [
         "Li o documento.",
-        "⚠️ A página 2 do PDF não tem texto legível (parece digitalizada ou em branco). "
-        "Se houver algo a registrar, envie uma foto, por favor."
+        "⚠️ A página 2 do PDF não tem texto que eu consiga ler (parece ser uma foto, ou está em branco). "
+        "Se tiver algo para registrar, envie uma foto, por favor."
     ]
     # ...and in a long one.
     llm.respond = careful
     pages = statement(90)
     await engine.handle(sent(pdf([pages[0], [], pages[1], [], [], pages[2]]), files, 11))
     assert len(await shops(db)) == 90
-    assert "⚠️ As páginas 2, 4 e 5 do PDF não têm texto legível" in conversa.texts[-1]
+    assert "⚠️ As páginas 2, 4 e 5 do PDF não têm texto que eu consiga ler" in conversa.texts[-1]
 
 
 async def test_a_stop_in_the_middle_of_a_part_repeats_and_loses_nothing(engine, settings, store, llm, conversa, files, db, ana):
@@ -243,7 +243,7 @@ async def test_lines_the_model_never_deals_with_are_quoted_to_the_person(engine,
     llm.respond = forgetful
     await engine.handle(sent(pdf(statement(120)), files))
     assert await shops(db) == [f"Loja {n}" for n in range(1, 121) if n != 33]
-    assert f"⚠️ Não consegui tratar 1 linha do PDF. Confira, por favor:\n• página 2: {purchase(33)}" in "\n".join(conversa.texts)
+    assert f"⚠️ Não consegui entender 1 linha do PDF. Confira, por favor:\n• página 2: {purchase(33)}" in "\n".join(conversa.texts)
 
 
 async def test_a_model_that_stops_answering_leaves_what_was_done_and_says_the_rest(engine, llm, conversa, files, db, ana):
@@ -261,7 +261,7 @@ async def test_a_model_that_stops_answering_leaves_what_was_done_and_says_the_re
     assert len(await shops(db)) == 50 and parts == 4  # twice on the part, and once for the reply
     told = "\n".join(conversa.texts)
     assert "Lançamentos registrados do PDF: 50" in told
-    assert "⚠️ Não consegui tratar 70 linhas do PDF." in told and "e mais 50 linhas, nas páginas 3 e 4" in told
+    assert "⚠️ Não consegui entender 70 linhas do PDF." in told and "e mais 50 linhas, nas páginas 3 e 4" in told
     assert conversa.texts[-1] == MSG_ERROR
 
 
@@ -312,7 +312,7 @@ async def test_a_line_only_the_person_can_explain_is_asked_about_and_recorded_wi
     llm.respond = asks
     await engine.handle(sent(pdf([lines]), files))
     told = "\n".join(conversa.texts)
-    assert "⚠️ Não registrei 1 linha do PDF, por falta de informação:\n• página 1: 20/11 PIX ENVIADO 150,00 (para quem foi)" in told
+    assert "⚠️ Não registrei 1 linha do PDF, porque falta informação:\n• página 1: 20/11 PIX ENVIADO 150,00 (para quem foi)" in told
     assert conversa.texts[-1] == "Para quem foi o Pix de R$ 150,00 do dia 20/11?"
     question = conversa.sent[-1]["id"]
     await engine.handle(Inbound(ANA.id, key="11", text="foi para a Ronalda", sent_at=SENT, reply_to=question))
@@ -365,7 +365,7 @@ async def test_the_daily_limit_does_not_stop_a_document_halfway(engine, llm, con
     assert len(await shops(db)) == 120 and "Lançamentos registrados do PDF: 120" in conversa.texts[2]
     # The limit was used up: another one is not begun.
     await engine.handle(sent(pdf(statement(200)), files, 11))
-    assert len(await shops(db)) == 120 and "limite diário" in conversa.texts[-1]
+    assert len(await shops(db)) == 120 and "meu limite de hoje" in conversa.texts[-1]
 
 
 async def test_parcelas_of_a_long_statement_are_one_each_and_the_next_one_goes_on(engine, llm, conversa, files, store, db, ana, bruno):

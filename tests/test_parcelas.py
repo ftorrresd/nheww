@@ -506,7 +506,7 @@ async def test_a_purchase_gives_one_notification_and_one_for_each_thing_done_to_
     await casa.notify()
     await exclude(ana, 1, whole=True)
     await casa.notify()
-    assert [text for _, text in his.told[1:]] == ["Excluiu Loja Azul, R$ 300,00, de 1 de fevereiro de 2027", "Excluiu Loja Azul, R$ 3.000,00"]
+    assert [text for _, text in his.told[1:]] == ["Excluiu Loja Azul, R$ 300,00, de 1º de fevereiro de 2027", "Excluiu Loja Azul, R$ 3.000,00"]
     # All of them open at the line of the purchase.
     assert [one["place"] for one in his.got] == [line] * 3
 

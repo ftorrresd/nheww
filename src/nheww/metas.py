@@ -658,7 +658,7 @@ class Metas:
         enough = self.saved_in(meta) >= amount
         if enough and row["announced_in"] is None:
             place = self._store.add_line(
-                f"✅ A meta {name}, de R$ {fmt_cents(amount)}, foi alcançada."
+                f"✅ Vocês alcançaram a meta {name}, de R$ {fmt_cents(amount)}."
             )
             self._db.run("UPDATE metas SET announced_in = ?2 WHERE id = ?1", meta, place)
         elif (
@@ -668,7 +668,7 @@ class Metas:
             and row["announced_in"] is not None
         ):
             self._store.say_instead(
-                row["announced_in"], f"A meta {name} ainda não foi alcançada: um valor foi {why}."
+                row["announced_in"], f"Ainda falta dinheiro para a meta {name}: um valor foi {why}."
             )
             self._db.run("UPDATE metas SET announced_in = NULL WHERE id = ?1", meta)
 

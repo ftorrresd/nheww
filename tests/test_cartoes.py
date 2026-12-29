@@ -334,7 +334,7 @@ async def test_a_fatura_is_told_of_at_ten_the_day_before_it_is_due_and_once(casa
     await go_to(casa, "2026-12-16", 9)
     assert browser.told == []
     await go_to(casa, "2026-12-16", 10)
-    assert browser.told == [("nheww", "Lua Azul: a fatura vence amanhã. Pelo que foi registrado, são R$ 1.234,56.")]
+    assert browser.told == [("nheww", "Lua Azul: a fatura vence amanhã. Pelo que está registrado, são R$ 1.234,56.")]
     await casa.restart()
     await go_to(casa, "2026-12-17", 10)
     assert len(browser.told) == 1
@@ -351,7 +351,7 @@ async def test_nheww_that_was_off_the_day_before_tells_it_on_the_due_day_and_not
     await casa.notify()
     browser.got.clear()
     await go_to(casa, "2026-12-17", 11)
-    assert browser.told == [("nheww", "Faturas que vencem hoje, pelo que foi registrado: Lua Azul, R$ 100,00; Folha Verde, R$ 50,00.")]
+    assert browser.told == [("nheww", "Faturas que vencem hoje, pelo que está registrado: Lua Azul, R$ 100,00; Folha Verde, R$ 50,00.")]
     await bought(ana, "2026-12-15", "70", cartao=blue["id"])
     await casa.notify()
     browser.got.clear()

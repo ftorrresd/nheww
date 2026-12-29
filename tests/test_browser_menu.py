@@ -248,7 +248,7 @@ async def test_a_reaction_that_does_not_arrive_goes_away_again(casa, bruno, new_
     await page.route("**/api/conversa/react", lambda route: route.abort())
     await hold(page, bubble(page, "oi"))
     await action(page, "Reagir com 👍").tap()
-    await expect(page.get_by_role("alert")).to_contain_text("Não consegui falar com o nheww.")
+    await expect(page.get_by_role("alert")).to_contain_text("Não deu para falar com o nheww.")
     await expect(pill(page)).to_have_count(0)
 
 

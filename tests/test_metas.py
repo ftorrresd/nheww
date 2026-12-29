@@ -185,15 +185,15 @@ async def test_nobody_takes_out_more_than_there_is(casa, ana, bruno):
     trip = await create(ana)
     put = await moved(ana, trip, "300")
     more = await move(bruno, trip, "300,01", "out")
-    assert (more.status_code, more.json()) == (422, {"field": "amount", "error": "Só há R$ 300,00 nesta meta."})
-    assert (await move(bruno, await create(ana, name="Carro"), "1", "out")).json()["error"] == "Ainda não há dinheiro nesta meta."
+    assert (more.status_code, more.json()) == (422, {"field": "amount", "error": "Esta meta só tem R$ 300,00."})
+    assert (await move(bruno, await create(ana, name="Carro"), "1", "out")).json()["error"] == "Ainda não tem dinheiro nesta meta."
     await moved(bruno, trip, "200", "out")
     # Nor by making smaller what was put in, or excluding it.
     smaller = await ana.patch(f"/api/savings/{put['number']}", json={"revision": put["revision"], "amount": "199,99"})
     assert (smaller.status_code, smaller.json()["error"]) == (422, "Já saiu dinheiro desta meta: o valor precisa ser pelo menos R$ 200,00.")
     gone = await ana.post(f"/api/savings/{put['number']}/exclude", json={"revision": put["revision"]})
     assert (gone.status_code, gone.json()["error"]) == (
-        409, "Uma parte deste dinheiro já saiu da meta. Exclua antes a retirada.",
+        409, "Vocês já tiraram uma parte deste dinheiro da meta. Exclua primeiro o que foi tirado.",
     )  # fmt: skip
     assert (await the(ana))["saved"] == "100,00"
 
@@ -282,7 +282,7 @@ async def test_one_with_a_date_says_how_much_a_month_it_needs(casa, ana, today, 
 
 # --- reaching it --------------------------------------------------------------------------------------
 
-REACHED = "✅ A meta Viagem, de R$ 5.000,00, foi alcançada."
+REACHED = "✅ Vocês alcançaram a meta Viagem, de R$ 5.000,00."
 
 
 async def test_reaching_the_amount_is_announced_once(casa, ana, bruno):
@@ -312,7 +312,7 @@ async def test_an_amount_typed_wrong_takes_the_announcement_back(casa, ana):
     put = await moved(ana, trip, "30.000")
     assert (await lines(ana))[-1] == REACHED
     await ana.patch(f"/api/savings/{put['number']}", json={"revision": put["revision"], "amount": "300"})
-    assert (await lines(ana))[-1] == "A meta Viagem ainda não foi alcançada: um valor foi corrigido."
+    assert (await lines(ana))[-1] == "Ainda falta dinheiro para a meta Viagem: um valor foi corrigido."
     await moved(ana, trip, "4.700")
     assert (await lines(ana))[-1] == REACHED
 
@@ -365,7 +365,7 @@ async def test_excluding_is_undone_within_30_days_and_then_final(casa, ana, brun
     await go_to(casa, "2027-01-01")
     assert rows_with(casa.db, "347,19", "34719") == []
     ana = await casa.logged_in("Ana")
-    assert await lines(ana) == ["O que estava aqui, sobre uma meta, foi excluído e apagado de vez."]
+    assert await lines(ana) == ["O valor da meta que estava aqui foi excluído e apagado de vez."]
     assert (await ana.get(f"/api/savings/{put['number']}")).status_code == 404
 
 
@@ -376,7 +376,7 @@ async def test_what_was_taken_out_comes_back_only_if_there_is_enough(casa, ana):
     out = (await ana.post(f"/api/savings/{out['number']}/exclude", json={"revision": out["revision"]})).json()
     await ana.post(f"/api/savings/{put['number']}/exclude", json={"revision": put["revision"]})
     back = await ana.post(f"/api/savings/{out['number']}/restore")
-    assert (back.status_code, back.json()["error"]) == (409, "Não há mais dinheiro suficiente nesta meta.")
+    assert (back.status_code, back.json()["error"]) == (409, "Esta meta não tem mais dinheiro suficiente.")
 
 
 # --- changing and removing a meta -----------------------------------------------------------------------
@@ -409,7 +409,7 @@ async def test_removing_one_gives_its_money_back_to_the_month(casa, ana, bruno):
     # What is left of it says what happened, and changes no more.
     seen = (await ana.get(f"/api/savings/{last['saving']['number']}")).json()
     fixed = await ana.post(f"/api/savings/{seen['number']}/exclude", json={"revision": seen["revision"]})
-    assert (fixed.status_code, fixed.json()["error"]) == (409, "A meta Viagem foi removida, e o que foi guardado nela não muda mais.")
+    assert (fixed.status_code, fixed.json()["error"]) == (409, "A meta Viagem foi removida. Não dá mais para mudar o que está nela.")
     assert (await move(ana, trip, "10")).status_code == 404
     await create(ana)  # its name is free
 

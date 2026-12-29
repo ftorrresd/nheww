@@ -18,6 +18,13 @@ interface Props {
   look?: string; // more classes of the whole of it
 }
 
+/** Over a form that somebody else was faster to save. `what`: "este cartão". */
+export const changedMeanwhile = (who: string | null | undefined, what: string) =>
+  `${who ?? "Alguém"} mudou ${what} enquanto você editava. O que você escreveu continua aqui, e o resto já está atualizado.`;
+
+/** Asked to save it before choosing between both. */
+export const CHOOSE_FIRST = "Escolha primeiro entre o seu e o que a outra pessoa mudou.";
+
 /** How long an amount is, for its field to have it whole (style.css): with room for a few more. */
 export const lettersOf = (amount: string) => Math.max(amount.length + 1, 7);
 

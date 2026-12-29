@@ -601,10 +601,10 @@ def _of_faturas(due: Sequence[Fatura], now: datetime) -> Notice:
     if len(due) == 1:
         left = f"R$ {fmt_cents(first.left)}"
         owed = f"ainda faltam {left}" if first.paid else f"são {left}"
-        body = f"{first.cartao.name}: a fatura vence {when}. Pelo que foi registrado, {owed}."
+        body = f"{first.cartao.name}: a fatura vence {when}. Pelo que está registrado, {owed}."
     else:
         each = "; ".join(f"{one.cartao.name}, R$ {fmt_cents(one.left)}" for one in due)
-        body = f"Faturas que vencem {when}, pelo que foi registrado: {each}."
+        body = f"Faturas que vencem {when}, pelo que está registrado: {each}."
     # Of several, the Painel has them all.
     address = f"#/painel/fatura/{first.cartao.id}-{first.month}" if len(due) == 1 else "#/painel"
     tag = f"faturas-{first.due}"
@@ -614,15 +614,13 @@ def _of_faturas(due: Sequence[Fatura], now: datetime) -> Notice:
 def _reminder(waiting: Sequence[Mapping[str, Any]], now: datetime) -> Notice:
     first = waiting[0]
     if len(waiting) > 1:
-        body = f"{len(waiting)} lançamentos ainda esperam uma resposta para serem registrados."
+        body = f"{len(waiting)} lançamentos ainda esperam uma resposta para eu registrar."
     else:
         draft = first["draft"]
         known = [draft.get("counterparty") or draft.get("description")]
         known.append(amount_shown(draft) if draft.get("amount") is not None else None)
         about = ", ".join(part for part in known if part)
         question = in_one_line(first["text"])
-        start = (
-            f"Ainda não registrei {about}." if about else "Um lançamento ainda não foi registrado."
-        )
+        start = f"Ainda não registrei {about}." if about else "Ainda não registrei um lançamento."
         body = shortened(f"{start} {question}", LONGEST)
     return Notice("nheww", body, now, first["message_id"], "pergunta")

@@ -6,9 +6,9 @@
 // and for what was the person says which one stays.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { addCota, changeCota, cotaNow, Refused, removeCota, unfit, words } from "./api";
+import { addCota, changeCota, cotaNow, removeCota, unfit, why } from "./api";
 import type { Cotas, CotaShown, CotaTerms, CotaUse, Painel } from "./api-types";
-import { lettersOf } from "./field";
+import { CHOOSE_FIRST, changedMeanwhile, lettersOf } from "./field";
 import { cameBack, type Panel, positive } from "./painel";
 import { monthName } from "./periods";
 import { inTheMiddle } from "./update";
@@ -126,7 +126,7 @@ export function CotaList({ panel, seen, onEdit }: CotaListProps) {
       {each.length === 0 ? (
         <p class="note">
           Escolha quanto vocês querem gastar por mês em uma ou mais categorias. O nheww avisa quando
-          estiver perto do limite.
+          chegar perto do limite.
         </p>
       ) : (
         <>
@@ -165,11 +165,6 @@ const same = {
 const plain = (text: string) =>
   text.trim() &&
   Number(text.trim().replace(/^R\$/i, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
-
-const why = (problem: unknown) =>
-  problem instanceof Refused && problem.status === 0
-    ? "Sem conexão com o nheww. Tente de novo quando ela voltar."
-    : words(problem);
 
 interface DialogProps {
   panel: Panel;
@@ -330,7 +325,7 @@ function CotaForm({ list, base, begun, onLearn, onDone, onCancel, children }: Fo
     event.preventDefault();
     if (busy) return;
     if (disputed.length) {
-      setWrong({ error: "Escolha antes o que fica em cada campo que também mudou." });
+      setWrong({ error: CHOOSE_FIRST });
       form.current!.querySelector<HTMLElement>(".theirs button")?.focus();
       return;
     }
@@ -384,8 +379,7 @@ function CotaForm({ list, base, begun, onLearn, onDone, onCancel, children }: Fo
     <form ref={form} method="post" noValidate onSubmit={save}>
       {meanwhile && (
         <p class="meanwhile" role="alert">
-          {base.changed_by ?? "Alguém"} mudou esta cota enquanto você editava. O que você escreveu continua
-          aqui, e o resto é como está agora.
+          {changedMeanwhile(base.changed_by, "esta cota")}
         </p>
       )}
       <div class="field amount-field is-plan" style={{ "--letters": lettersOf(value.limit) }}>
@@ -469,7 +463,7 @@ function Removing({ one, today, onDone, onBack }: RemovingProps) {
     setBusy(true);
     setError("");
     try {
-      onDone(await removeCota(one.id, { revision: seen }), `A cota de ${one.name} foi removida.`);
+      onDone(await removeCota(one.id, { revision: seen }), `Você removeu a cota de ${one.name}.`);
     } catch (problem) {
       setError(why(problem));
       setBusy(false);

@@ -20,13 +20,13 @@ import {
   savingNow,
   savingsAlike,
   unfit,
+  why,
 } from "./api";
 import type { Behind, MetaBehind, Metas, MetaShown, Painel, SavingDetail, SavingShown } from "./api-types";
-import { why } from "./categories";
 import { dayAndHour, hourOf, really } from "./clock";
 import { useAttention } from "./edit";
 import { Arrow, by, Excluding, HistoryItem, State } from "./entry";
-import { Chips, Field } from "./field";
+import { CHOOSE_FIRST, Chips, changedMeanwhile, Field } from "./field";
 import { inOnePiece } from "./links";
 import { Meta } from "./meta";
 import type { Panel } from "./painel";
@@ -74,7 +74,7 @@ function Says({ one, today }: { one: MetaShown; today: string }) {
   }
   const lacks = `Faltam R$ ${missing}${day ? ` até ${day}` : ""}.`;
   let each = "";
-  if (from_next) each = `O deste mês já está guardado. Depois dele, são R$ ${per_month} por mês.`;
+  if (from_next) each = `Vocês já guardaram a parte deste mês. Nos próximos, são R$ ${per_month} por mês.`;
   else if (per_month && this_month !== missing) {
     each =
       this_month === per_month
@@ -98,7 +98,7 @@ export function savingSaid(one: SavingShown): string {
 }
 
 /** In the names of its buttons. */
-export const movementOf = ({ name, amount }: SavingShown) => `movimento da meta ${shorten(name, 60)}, R$ ${amount}`;
+export const movementOf = ({ name, amount }: SavingShown) => `registro da meta ${shorten(name, 60)}, R$ ${amount}`;
 
 // --- in the Painel ----------------------------------------------------------------------------------------------
 
@@ -130,7 +130,7 @@ export function MetaList({ panel, seen: { metas, today }, onEdit, onSaving }: Me
       </p>
       {metas.length === 0 && (
         <p class="note">
-          Crie uma meta para o que a casa quer juntar, como uma viagem ou uma reserva. O que vocês guardarem nela não
+          Crie uma meta para o que vocês querem juntar, como uma viagem ou uma reserva. O que vocês guardarem nela não
           conta como gasto, mas sai do que sobra no mês.
         </p>
       )}
@@ -233,7 +233,7 @@ export function MetaPage({ panel, onSaving }: { panel: Panel; onSaving: (what: M
         {panel.metaSaid}
       </p>
       {panel.chat.connected && <Problem of={list} />}
-      {savings.length === 0 && <p class="nothing">Ainda não há dinheiro nesta meta.</p>}
+      {savings.length === 0 && <p class="nothing">Ainda não tem dinheiro nesta meta.</p>}
       <SavingLines {...{ savings, today, onSaving }} alone />
     </div>
   );
@@ -388,7 +388,7 @@ function SavingDetails({ one, onSaving, onExclude }: Pick<SavingLineProps, "one"
       {error && <p class="error">{error}</p>}
       {fixed ? (
         <div class="actions">
-          <p class="note">A meta foi removida, e por isso isto não muda mais.</p>
+          <p class="note">Esta meta foi removida. Não dá mais para mudar o que está aqui.</p>
         </div>
       ) : (
         <Excluding
@@ -502,7 +502,7 @@ function useTyped<N extends string>(is: Record<N, string>, was: Record<N, string
     /** Nothing is saved before the person says what stays in each of the disputed ones. */
     settled(): boolean {
       if (!disputed.length) return true;
-      setWrong({ error: "Escolha antes o que fica em cada campo que também mudou." });
+      setWrong({ error: CHOOSE_FIRST });
       form.current!.querySelector<HTMLElement>(".theirs button")?.focus();
       return false;
     },
@@ -789,8 +789,7 @@ function MetaForm({ base, begun, today, onLearn, onDone, onCancel, children }: F
     <form ref={form} method="post" noValidate onSubmit={save}>
       {meanwhile && (
         <p class="meanwhile" role="alert">
-          {base.changed_by ?? "Alguém"} mudou esta meta enquanto você editava. O que você escreveu continua aqui, e o
-          resto é como está agora.
+          {changedMeanwhile(base.changed_by, "esta meta")}
         </p>
       )}
       <AmountField plan label={AMOUNT} value={value.amount} onValue={type("amount")} error={errorOf("amount")}>
@@ -858,7 +857,7 @@ function Removing({ one, today, onLearn, onDone, onBack }: RemovingProps) {
     setError("");
     try {
       const freed = empty ? "" : ` R$ ${saved} voltaram a ficar livres.`;
-      onDone(await removeMeta(id, { revision, saved }), `A meta ${name} foi removida.${freed}`);
+      onDone(await removeMeta(id, { revision, saved }), `Você removeu a meta ${name}.${freed}`);
     } catch (problem) {
       const latest = metaNow(problem);
       if (latest) onLearn(latest);
@@ -870,7 +869,7 @@ function Removing({ one, today, onLearn, onDone, onBack }: RemovingProps) {
     <div class="leave">
       <p>
         {empty
-          ? "Não há dinheiro guardado nela."
+          ? "Não tem dinheiro guardado nela."
           : inOnePiece(`Os R$ ${saved} guardados nela voltam a ficar livres em ${monthName(today)}.`)}{" "}
         Não dá para desfazer.
       </p>
@@ -1042,7 +1041,7 @@ function MoveForm({ meta, into, today, onDone, onAlready, onCancel }: MoveFormPr
         value={value.amount}
         onValue={typing("amount")}
         error={errorOf("amount")}
-        hint={into ? undefined : `Há R$\u00a0${meta.saved} nesta meta.`}
+        hint={into ? undefined : `Esta meta tem R$\u00a0${meta.saved}.`}
       />
       <div class="when-it-was">
         <WhenField type="date" label="Data" value={value.date} onValue={typing("date")} error={errorOf("date")} />
@@ -1078,7 +1077,7 @@ function AlikeOnes({ alike, busy, onAnyway, onNone }: AlikeProps) {
   const box = useAttention();
   return (
     <div class="meanwhile alike" role="alert" tabIndex={-1} ref={box}>
-      <p>Parece que isto já foi registrado:</p>
+      <p>Parece que isso já está registrado:</p>
       <ul>
         {alike.map(({ number, what, amount, name, date, person }) => (
           <li key={number}>
@@ -1148,14 +1147,14 @@ function CorrectForm({ base, first, metas, before, onLearn, onDone }: CorrectFor
     <form ref={form} method="post" noValidate onSubmit={save}>
       {before && (
         <p class="meanwhile" role="status">
-          Isto já tinha sido registrado com o que você escreveu antes. Confira e salve o que mudou.
+          Isso já estava registrado com o que você escreveu antes. Confira e salve o que mudou.
         </p>
       )}
       {base.revision !== first.revision && (
         <p class="meanwhile" role="alert">
           {base.excluded
-            ? `${changer} excluiu isto enquanto você editava. Para alterar, desfaça antes a exclusão.`
-            : `${changer} mudou isto enquanto você editava. O que você escreveu continua aqui, e o resto é como está agora.`}
+            ? `${changer} excluiu isso enquanto você editava. Para mudar, desfaça antes a exclusão.`
+            : changedMeanwhile(changer, "isso")}
         </p>
       )}
       <AmountField label="Valor em reais" value={value.amount} onValue={type("amount")} error={errorOf("amount")}>

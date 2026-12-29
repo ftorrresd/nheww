@@ -35,7 +35,7 @@ export function openMenu(subject: Subject, held: boolean) {
   const { chat, item, row } = subject;
   if (held) ignoreLettingGo();
   overlay(
-    item?.saving ? "Opções do movimento da meta" : item?.entry || item?.pending || item?.previsto ? "Opções do lançamento" : "Opções da mensagem",
+    item?.saving ? "Opções do registro da meta" : item?.entry || item?.pending || item?.previsto ? "Opções do lançamento" : "Opções da mensagem",
     (close) => <Menu {...subject} held={held} close={close} />,
     { look: `menu${!item || chat.mine(item) ? " mine" : ""}`, shut: "Fechar as opções" },
   );
@@ -366,7 +366,7 @@ function whatStays({ entries, pending, savings }: Came): string[] {
   if (entries > 1) said.push(`Os ${entries} lançamentos feitos a partir dela continuam registrados.`);
   if (pending === 1) said.push("O lançamento que falta completar continua na conversa.");
   if (pending > 1) said.push(`Os ${pending} lançamentos que falta completar continuam na conversa.`);
-  if (savings) said.push("O que foi guardado ou tirado de metas a partir dela continua registrado.");
+  if (savings) said.push("O dinheiro que entrou ou saiu das metas por causa dela continua registrado.");
   return said;
 }
 

@@ -126,7 +126,7 @@ async def test_without_internet_a_reply_still_shows_what_it_quotes(casa, bruno, 
     await expect(quoted).to_contain_text("Bruno bem antes")
     await expect(bubbles(page)).to_have_count(50)
     await quoted.click()  # too far back to be here
-    await expect(page.get_by_role("alert")).to_contain_text("Verifique a conexão")
+    await expect(page.get_by_role("alert")).to_contain_text("Veja se você está com internet")
     await casa.start()
 
 
@@ -211,7 +211,7 @@ async def test_logging_out_says_what_was_not_sent_and_leaves_nothing_for_the_nex
     assert "um segredo" in await on_the_device(page)
 
     await page.get_by_role("button", name="Sair neste aparelho").click()
-    await question.get_by_role("button", name="Sair e perder").click()
+    await question.get_by_role("button", name="Sair mesmo assim").click()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     assert await on_the_device(page) == "[]"
     await page.context.unroute("**/api/conversa")
@@ -275,7 +275,7 @@ async def test_logging_out_empties_the_other_tabs_too(casa, new_page):
     await expect(bubbles(other)).to_have_count(3)
     await page.get_by_role("link", name="Ana, sua conta").click()
     await page.get_by_role("button", name="Sair neste aparelho").click()
-    await page.get_by_role("button", name="Sair e perder").click()
+    await page.get_by_role("button", name="Sair mesmo assim").click()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     await expect(other.get_by_role("button", name="Entrar")).to_be_visible()
     assert await on_the_device(page) == "[]"

@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from . import metas
 from .store import Store, StoreError
 
-OFFER_GONE = "A mensagem foi apagada, e o que propus sobre o fixo saiu com ela."
+OFFER_GONE = "A mensagem foi apagada, e a minha sugestão sobre o fixo também."
 
 # When the event of a message ended or, while nheww is at it, now.
 _WHILE_AT_IT = "BETWEEN i.received_at AND COALESCE(i.finished_at, now())"

@@ -107,10 +107,10 @@ async def test_money_goes_in_and_comes_out_and_is_not_spent(december, new_page):
 
     await button(goal(page), "Tirar da meta Viagem").click()
     dialog = page.get_by_role("dialog", name="Tirar da meta Viagem")
-    await expect(dialog).to_contain_text("Há R$ 300,00 nesta meta.")
+    await expect(dialog).to_contain_text("Esta meta tem R$ 300,00.")
     await dialog.get_by_label("Valor em reais").fill("300,01")
     await button(dialog, "Tirar").click()
-    await expect(dialog.get_by_role("alert")).to_have_text("Só há R$ 300,00 nesta meta.")
+    await expect(dialog.get_by_role("alert")).to_have_text("Esta meta só tem R$ 300,00.")
     await dialog.get_by_label("Valor em reais").fill("120")
     await button(dialog, "Tirar").click()
     await expect(part(page).get_by_role("status")).to_have_text("R$ 120,00 tirados da meta Viagem.")
@@ -118,7 +118,7 @@ async def test_money_goes_in_and_comes_out_and_is_not_spent(december, new_page):
 
     # What is left opens into both, and what was saved into it alone.
     await summary.locator(".left a").click()
-    await expect(page.locator(".painel")).to_contain_text("O que entrou ou voltou (+) menos o que saiu e o que foi guardado em metas")
+    await expect(page.locator(".painel")).to_contain_text("Guardado na meta")
     await expect(page.get_by_role("list", name="Metas").locator(".saving")).to_have_count(2)
     amounts = page.get_by_role("list", name="Metas").locator(".amount")
     assert [" ".join(one.split()) for one in await amounts.all_inner_texts()] == ["voltou, R$ +120,00", "R$ 300,00"]  # what comes out raises it
@@ -126,12 +126,12 @@ async def test_money_goes_in_and_comes_out_and_is_not_spent(december, new_page):
     await page.get_by_role("link", name="Painel", exact=True).click()
     await summary.locator(".saved a").click()
     await expect(page.locator(".painel .total")).to_have_text("R$ 180,00")
-    await expect(page.locator(".painel")).to_contain_text("Dezembro, 2 movimentos")
+    await expect(page.locator(".painel")).to_contain_text("Dezembro. Não conta como gasto")
     assert "+" not in "".join(await page.locator(".painel .saving .amount").all_inner_texts())
     await page.get_by_role("link", name="Painel", exact=True).click()
     fixo(december, RENT)  # so that something is still expected this month
     await page.locator(".until-the-end [data-of=still-left]").click()
-    await expect(page.locator(".painel")).to_contain_text("o que já entrou ou voltou e ainda deve entrar (+)")
+    await expect(page.locator(".painel")).to_contain_text("Guardado na meta")
     await expect(page.get_by_role("list", name="Metas")).to_contain_text("+120,00")
 
 
@@ -144,7 +144,7 @@ async def test_one_that_looks_told_already_is_asked_about(december, new_page):
     dialog = page.get_by_role("dialog")
     await dialog.get_by_label("Valor em reais").fill("300")
     await button(dialog, "Guardar").click()
-    await expect(dialog.get_by_role("alert")).to_contain_text("Parece que isto já foi registrado:")
+    await expect(dialog.get_by_role("alert")).to_contain_text("Parece que isso já está registrado:")
     await expect(dialog.get_by_role("alert")).to_contain_text("R$ 300,00 na meta Viagem")
     await button(dialog, "É outro, registrar também").click()
     await expect(goal(page)).to_contain_text("R$ 600,00 de R$ 5.000,00")
@@ -170,7 +170,7 @@ async def test_a_form_sent_again_after_a_lost_answer_counts_once(december, new_p
     await dialog.get_by_label("Valor em reais").fill("350")
     await button(dialog, "Guardar").click()
     dialog = page.get_by_role("dialog", name="Editar o que foi guardado")
-    await expect(dialog).to_contain_text("Isto já tinha sido registrado com o que você escreveu antes.")
+    await expect(dialog).to_contain_text("Isso já estava registrado com o que você escreveu antes.")
     await expect(dialog.get_by_label("Valor em reais")).to_have_value("350")
     await button(dialog, "Salvar").click()
     await expect(goal(page)).to_contain_text("R$ 350,00 de R$ 5.000,00")
@@ -230,7 +230,7 @@ async def test_what_the_other_person_does_meanwhile_is_asked_about(december, new
     dialog = page.get_by_role("dialog")
     await dialog.get_by_label("Valor em reais").fill("250")
     Metas(december.store).correct(number, 1, BRUNO, cents=40_000)
-    await expect(dialog.get_by_role("alert")).to_contain_text("Bruno mudou isto enquanto você editava.")
+    await expect(dialog.get_by_role("alert")).to_contain_text("Bruno mudou isso enquanto você editava.")
     await button(dialog, "Usar R$ 400,00: Valor em reais").click()
     await button(dialog, "Salvar").click()
     await expect(page.locator(".painel .total")).to_have_text("R$ 400,00")
@@ -282,14 +282,14 @@ async def test_removing_says_what_happens_to_the_money(december, new_page):
     await button(dialog, "Remover").click()
     await expect(page.get_by_role("dialog")).to_have_count(0)
     await expect(heading(page, "Dezembro")).to_be_focused()
-    await expect(part(page).get_by_role("status")).to_have_text("A meta Viagem foi removida. R$ 400,00 voltaram a ficar livres.")
+    await expect(part(page).get_by_role("status")).to_have_text("Você removeu a meta Viagem. R$ 400,00 voltaram a ficar livres.")
     await expect(part(page).get_by_role("group")).to_have_count(0)
     # Its line in the conversa says so, and offers nothing.
     await page.get_by_role("link", name="Conversa").click()
     last = moved(page).last
     await expect(last).to_contain_text("Meta removida")
     await last.get_by_role("button", expanded=False).click()
-    await expect(last).to_contain_text("A meta foi removida, e por isso isto não muda mais.")
+    await expect(last).to_contain_text("Esta meta foi removida. Não dá mais para mudar o que está aqui.")
     await expect(button(last, "Excluir")).to_have_count(0)
 
 
@@ -299,7 +299,7 @@ async def test_the_menu_and_a_reply_know_it(december, new_page):
     await enter(page)
     finger = Finger(page)
     await finger.down(moved(page).locator(".amount"))
-    menu = page.get_by_role("dialog", name="Opções do movimento da meta")
+    menu = page.get_by_role("dialog", name="Opções do registro da meta")
     await expect(menu).to_contain_text("Viagem R$ 300,00, guardado na meta")
     await finger.up()
     await page.wait_for_timeout(350)  # letting go presses nothing for this long
@@ -307,7 +307,7 @@ async def test_the_menu_and_a_reply_know_it(december, new_page):
     await button(menu, "Editar").click()
     await expect(page.get_by_label("Valor em reais")).to_have_value("300,00")
     await page.keyboard.press("Escape")
-    await button(page, "Responder ao movimento da meta Viagem, R$ 300,00").focus()
+    await button(page, "Responder ao registro da meta Viagem, R$ 300,00").focus()
     await page.keyboard.press("Enter")
     await expect(replying(page)).to_contain_text("Viagem R$ 300,00, guardado na meta")
 

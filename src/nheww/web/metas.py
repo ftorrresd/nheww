@@ -47,12 +47,12 @@ from .wire import (
 
 GONE = "Esta meta não está mais na lista."
 CHANGED = "Esta meta mudou enquanto você olhava. Confira como ficou."
-SAVING_GONE = "Isto foi apagado de vez."
-SAVING_CHANGED = "Isto mudou enquanto você olhava. Confira como ficou."
-EXCLUDED = "Isto está excluído. Para alterar, desfaça antes a exclusão."
-ALREADY_OUT = "Uma parte deste dinheiro já saiu da meta. Exclua antes a retirada."
-NO_MORE = "Não há mais dinheiro suficiente nesta meta."
-ALIKE = "Parece que isto já foi registrado."
+SAVING_GONE = "Isso foi apagado de vez."
+SAVING_CHANGED = "Isso mudou enquanto você olhava. Confira como ficou."
+EXCLUDED = "Isso está excluído. Para mudar, desfaça antes a exclusão."
+ALREADY_OUT = "Vocês já tiraram uma parte deste dinheiro da meta. Exclua primeiro o que foi tirado."
+NO_MORE = "Esta meta não tem mais dinheiro suficiente."
+ALIKE = "Parece que isso já está registrado."
 
 _LABELS = {"meta": "Meta", "amount": "Valor", "date": "Data", "time": "Hora"}
 
@@ -169,7 +169,7 @@ def routes(store: Store) -> list[Route]:
             return answer(SavingOutdated(error=SAVING_CHANGED, now=detail(number)), 409)
         except metas.Closed as exc:
             raise HTTPException(
-                409, f"A meta {exc.name} foi removida, e o que foi guardado nela não muda mais."
+                409, f"A meta {exc.name} foi removida. Não dá mais para mudar o que está nela."
             ) from exc
         except metas.Excluded as exc:
             raise HTTPException(409, EXCLUDED) from exc
@@ -320,8 +320,8 @@ def routes(store: Store) -> list[Route]:
 
 
 def _too_much(exc: metas.NotEnough) -> Response:
-    there = f"Só há R$ {fmt_cents(exc.there)} nesta meta."
-    said = there if exc.there else "Ainda não há dinheiro nesta meta."
+    there = f"Esta meta só tem R$ {fmt_cents(exc.there)}."
+    said = there if exc.there else "Ainda não tem dinheiro nesta meta."
     return answer(Unfit(field="amount", error=said), 422)
 
 

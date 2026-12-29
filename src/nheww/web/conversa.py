@@ -35,6 +35,7 @@ from .entries import entry_shown, previsto_shown
 from .files import file_shown, harmless
 from .metas import saving_shown
 from .wire import (
+    NOT_TAKEN,
     Around,
     Audio,
     Came,
@@ -223,7 +224,7 @@ def routes(
         for file in {file.file: file for file in sent.files}.values():
             kind = await store.kind_of_file(file.file)
             if kind is None:
-                raise HTTPException(409, "O arquivo não chegou. Envie novamente.")
+                raise HTTPException(409, "O arquivo não chegou. Envie de novo.")
             attachments.append(
                 Attachment(
                     cast(AttachmentKind, kind),
@@ -236,7 +237,7 @@ def routes(
         if any(file.kind == "voice" for file in attachments) and (
             len(attachments) > 1 or sent.text.strip()
         ):
-            raise HTTPException(422, "Pedido inválido.")  # its words are going to be the text
+            raise HTTPException(422, NOT_TAKEN)  # its words are going to be the text
         # From here on nothing waits, so the files are not erased before the message has them.
         message = Inbound(
             request.state.device.person.id,
@@ -377,7 +378,7 @@ def _refused() -> Iterator[None]:
     except NotTheirs as exc:
         raise HTTPException(403, "Só quem escreveu a mensagem pode apagar.") from exc
     except StoreError as exc:
-        raise HTTPException(422, "Pedido inválido.") from exc
+        raise HTTPException(422, NOT_TAKEN) from exc
 
 
 def _number(request: Request, name: str, *default: None) -> Any:
@@ -386,7 +387,7 @@ def _number(request: Request, name: str, *default: None) -> Any:
     if text is None and default:
         return None
     if text is None or not (text.isascii() and text.isdigit() and len(text) <= 15):
-        raise HTTPException(422, "Pedido inválido.")
+        raise HTTPException(422, NOT_TAKEN)
     return int(text)
 
 
