@@ -2,7 +2,7 @@
 
 Whoever made a file may have made it to break what opens it, and an honest one can be heavy: a
 picture of 48 million points takes 350 MB to open. So nheww never opens one itself. A process that
-is started for one file does, one at a time. It gets the file's bytes and answers with JSON; it has
+is started for one file does, one at a time (and so does one for a query of the model, model_query.py). It gets the file's bytes and answers with JSON; it has
 a limit of memory and of time, writes nothing, is given no secret, and is the first to go when the
 memory of the server ends. nheww and its live feeds go on meanwhile, whatever happens to it.
 """
@@ -16,13 +16,12 @@ import io
 import json
 import logging
 import math
-import os
-import resource
 import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .confine import confine
 from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES
 
 log = logging.getLogger(__name__)
@@ -57,33 +56,46 @@ class NotOpened(Exception):
 _one_at_a_time = asyncio.Semaphore(1)
 
 
-async def apart(work: str, data: bytes | Path) -> dict[str, Any]:
-    """Do one of WORKS on a file, given as its bytes or as where it is. Raises NotOpened."""
+class Stopped(Exception):
+    """The other process came to no answer: it took too long, or all the memory it may have."""
+
+
+async def run_apart(module: str, *args: str, given: bytes | Path, seconds: float) -> bytes:
+    """What a module of nheww's says when it runs in a process of its own. Whatever is run like this
+    takes turns, so that the memory of one is all they take together. Raises Stopped."""
     async with _one_at_a_time:
         with contextlib.ExitStack() as opened:
             source: Any = asyncio.subprocess.PIPE
-            if isinstance(data, Path):
-                source = opened.enter_context(data.open("rb"))
+            if isinstance(given, Path):
+                source = opened.enter_context(given.open("rb"))
             process = await asyncio.create_subprocess_exec(
-                sys.executable, "-I", "-m", __name__, work,
+                sys.executable, "-I", "-m", module, *args,
                 stdin=source,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,  # it may repeat what is in the file
+                stderr=asyncio.subprocess.DEVNULL,  # it may repeat what it was given
                 env={},
             )  # fmt: skip
             try:
-                async with asyncio.timeout(SECONDS):
-                    said, _ = await process.communicate(None if isinstance(data, Path) else data)
+                async with asyncio.timeout(seconds):
+                    said, _ = await process.communicate(None if isinstance(given, Path) else given)
             except TimeoutError:
-                log.warning("%s of a file took too long", work)
-                raise NotOpened("stopped") from None
+                raise Stopped("it took too long") from None
             finally:
                 if process.returncode is None:
                     process.kill()
                     await process.wait()
     if process.returncode != 0:
-        log.warning("%s of a file ended with %s", work, process.returncode)
-        raise NotOpened("stopped")
+        raise Stopped(f"it ended with {process.returncode}")
+    return said
+
+
+async def apart(work: str, data: bytes | Path) -> dict[str, Any]:
+    """Do one of WORKS on a file, given as its bytes or as where it is. Raises NotOpened."""
+    try:
+        said = await run_apart(__name__, work, given=data, seconds=SECONDS)
+    except Stopped as exc:
+        log.warning("%s of a file did not end well: %s", work, exc)
+        raise NotOpened("stopped") from None
     answer = json.loads(said)
     if why := answer.get("why"):
         raise NotOpened(why)
@@ -224,13 +236,7 @@ WORKS: dict[str, Callable[[bytes], dict[str, Any]]] = {
 
 
 def main() -> None:
-    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
-    resource.setrlimit(resource.RLIMIT_CPU, (SECONDS, SECONDS))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
-    with contextlib.suppress(OSError):  # not Linux
-        fd = os.open("/proc/self/oom_score_adj", os.O_WRONLY)
-        os.write(fd, b"1000")
-        os.close(fd)
+    confine(MEMORY, SECONDS)
     try:
         answer = WORKS[sys.argv[1]](sys.stdin.buffer.read())
     except NotOpened as exc:

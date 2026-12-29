@@ -226,6 +226,11 @@ event may be interrupted anywhere:
   that it records again. They are shown at the end, whatever the model does.
 - The same note is not remembered twice, and corrections give the same result when repeated.
 - When nheww stops, no other event is begun, and the ones being worked on have 15 seconds.
+- An event may be what ended nheww, and would do it again at every start. So each one is counted
+  (`inbox.begun`) before the work on it starts. One that leaves nheww running takes that back: it ended, waits for
+  credits or for another try, or was cut short by a restart that nheww was told of. After three times it is
+  not begun again, and whoever sent it is told. At a start, what was interrupted goes first, one event
+  at a time, so that the one that ends nheww does not use up the tries of the others.
 
 A test stops the program at every statement of a message with two entries and a note, starts it
 again, and finds the same conversa and the same ledger. Another does the same with a tap that
@@ -2033,7 +2038,7 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
 - **Numbered parameters.** The SQL numbers its parameters (`?1`, `?2`, `?1` again); Python
   binds a sequence only to plain `?` (numbered ones with a sequence stop working in Python
   3.14), so each statement is rewritten once, `?n` to `?`, with the values put in that order.
-- **The model's queries** run on a connection of their own, in a thread (see section 4).
+- **The model's queries** run in a process of their own (see section 4).
 - **Backups** are taken by nheww itself (section 5).
 
 ### Migrations
@@ -2448,7 +2453,15 @@ legitimate queries. The driver refuses more than one
 statement per call (`SELECT 1; DELETE ...`), a progress handler stops a query after 4 seconds,
 and at most 200 rows are read. SQLite enforces this, not string filtering; the one string
 check, that the query starts with `SELECT` or `WITH`, only gives the model a clearer error.
-The query runs in a thread, so a slow one does not stop nheww.
+
+**Its memory** SQLite does not limit. In nheww's own process, `hex(zeroblob(200000000))` took 1 GB in half a second and
+ended nheww in its container of 512 MB, at every start again. A limit for each value stops that one, but not
+`json_group_array` over a `WITH` that never ends (1.1 GB in 4 s), nor a sort, which writes as much to temporary
+files or keeps it in memory. So each query runs in a process of its own (`model_query.py`) that can have 192 MB of
+addresses, writes no file, and is the first to go when the container's memory ends. It takes turns with the
+process that opens files, so that there is only ever one of them. The worst of 21 queries written to use
+memory now takes 185 MB there and nothing in nheww; an ordinary one takes 30 to 50 MB with 40,000 entries, and
+the process some 40 ms to start. A value has at most 1 MB and a result 300,000 characters. The model is told which limit it met.
 
 **Text from outside cannot pass for the program's, or for a person's message.** With the text of a
 picture simply placed between quotes, a picture that closed them and imitated the next message

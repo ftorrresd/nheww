@@ -1,5 +1,6 @@
 import asyncio
 import datetime as dt
+import resource
 import sqlite3
 import time
 from decimal import Decimal
@@ -420,6 +421,36 @@ async def test_report_query_is_stopped_when_it_runs_too_long_and_does_not_stop_t
     other.cancel()
     assert 0.25 < time.monotonic() - started < 3
     assert ticks >= 10  # the rest of the program kept running while the query did
+
+
+ENDLESS = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) "
+
+
+@pytest.mark.parametrize(
+    ("sql", "why"),
+    [
+        ("SELECT hex(zeroblob(200000000))", "too big"),
+        (ENDLESS + "SELECT json_group_array(hex(randomblob(45000))) FROM n", "too much memory"),
+        (ENDLESS + "SELECT x FROM n ORDER BY randomblob(90000)", "too much memory"),
+        (ENDLESS + "SELECT hex(zeroblob(20000)) FROM n", "too much text"),
+        ("SELECT " + ", ".join(["hex(zeroblob(45000))"] * 1900), "too much"),
+    ],
+)
+async def test_a_query_cannot_use_up_the_memory_of_nheww(db, store, sql, why):
+    await _seed(store)
+    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    with pytest.raises(QueryRejected, match=why):
+        await db.query_readonly(sql, timeout_ms=20000)
+    assert resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before < 20 * 1024  # in KB
+    assert (await db.query_readonly("SELECT count(*) FROM ledger"))["rows"] == [[3]]
+
+
+async def test_a_long_text_of_the_ledger_is_read_whole(db, store):
+    """What a person may write in one message is at most 64 KB; many notes together are more."""
+    await _seed(store)
+    await db.execute("UPDATE transactions SET notes = ?1", "nota " * 13_000)
+    found = await db.query_readonly("SELECT group_concat(notes, ' ') AS notes FROM ledger")
+    assert len(found["rows"][0][0]) == 3 * 65_000 + 2
 
 
 async def test_report_query_errors_are_explained_to_the_model(db):

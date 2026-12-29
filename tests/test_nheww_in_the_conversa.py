@@ -13,6 +13,7 @@ from nheww.db import Database
 from nheww.engine import (
     MSG_CREDITS_BACK,
     MSG_ERROR,
+    MSG_GIVEN_UP,
     MSG_HELD,
     MSG_LIMIT,
     MSG_NO_CREDITS,
@@ -403,3 +404,51 @@ async def test_stopped_anywhere_and_started_again_it_handles_the_message_exactly
         assert sorted(map(str, shown)) == sorted(str(i) for i in items if i[0] in ("entry", "text")), f"stopped at statement {at}"
         at += 1
     assert at > 20
+
+
+def another_life(settings, store, llm) -> Engine:
+    return Engine(settings, store, llm, StoredConversa(store), FakeFiles())
+
+
+async def test_a_message_that_ends_the_program_is_given_up_after_three_times(settings, store, ana, bruno):
+    class Deadly(FakeLLM):
+        async def chat(self, messages, tools):
+            if "fatal\n  ↑ NEW MESSAGE" in messages[-1]["content"]:
+                raise Killed
+            return say("Certo.")
+
+    await store.receive(text(1, "@nheww fatal"))
+    await store.receive(text(2, "@nheww oi", BRUNO))
+    await store.receive(text(3, "@nheww oi de novo"))
+    for _ in range(3):
+        with pytest.raises(Killed):
+            await another_life(settings, store, Deadly()).start()
+    await another_life(settings, store, Deadly()).start()
+    assert await store.queued_count() == 0
+    answers = {i["reply_to"]: i["text"] for i in await store.conversa() if i["direction"] == "out"}
+    assert answers == {1: MSG_GIVEN_UP, 2: "Certo.", 3: "Certo."}
+
+
+async def test_restarts_and_missing_credits_do_not_use_up_the_tries_of_a_message(settings, store, llm, ana):
+    begun = asyncio.Event()
+
+    async def never(_messages):
+        begun.set()
+        await asyncio.Event().wait()
+
+    await store.receive(text(1, "@nheww oi"))
+    for _ in range(5):  # as many deployments, each while nheww works on it
+        begun.clear()
+        llm.respond = never
+        engine = another_life(settings, store, llm)
+        working = asyncio.create_task(engine.start())
+        await begun.wait()
+        working.cancel()
+        await asyncio.gather(working, return_exceptions=True)
+    llm.respond = None
+    llm.queue(*(OutOfCredits("no credits") for _ in range(5)), say("Certo."))
+    engine = another_life(settings, store, llm)
+    for _ in range(6):
+        await engine.drain()
+    assert await store.queued_count() == 0
+    assert [i["text"] for i in await store.conversa() if i["direction"] == "out"][-1] == "Certo."

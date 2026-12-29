@@ -17,8 +17,8 @@ Concurrency, which SQLite leaves to its users:
     deadlock upgrading a read.
   - WAL. Readers never wait for the writer, nor the writer for them. A write that finds
     another process writing waits up to BUSY_TIMEOUT_MS for it.
-  - Two things run in a thread on a connection of their own: the queries the model writes
-    (they can be slow, and they must not be able to write) and backups.
+  - Backups run in a thread, on a connection of their own. The queries the model writes run in
+    another process (model_query.py): they can be slow and heavy, and must not be able to write.
 
 Types. SQLite stores text, numbers and blobs; this module teaches the sqlite3 driver the rest:
   - an aware datetime is written as UTC text, 'YYYY-MM-DD HH:MM:SS.ffffff', the same form as
@@ -51,7 +51,9 @@ from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
+from .apart import Stopped, run_apart
 from .migrations import FOLDER, Migration, load
+from .model_query import Query
 from .text import normalize
 
 log = logging.getLogger(__name__)
@@ -159,30 +161,6 @@ def _bind(sql: str, args: tuple[Any, ...]) -> tuple[str, tuple[Any, ...]]:
     return (text, tuple(args[i] for i in order)) if order else (sql, args)
 
 
-# What a model-written query may make SQLite do: read the ledger, call functions, select, recurse
-# in a WITH. Anything else (read the catalogue, write, create, attach a file, change a setting)
-# is refused by SQLite before the statement runs.
-_QUERY_ACTIONS = {
-    sqlite3.SQLITE_SELECT,
-    sqlite3.SQLITE_FUNCTION,
-    getattr(sqlite3, "SQLITE_RECURSIVE", 33),
-}
-
-
-def _ledger_only(action: int, table: str | None, column: str | None, *_: Any) -> int:
-    """The authorizer of the model's queries, on a connection that holds only the ledger."""
-    if action == sqlite3.SQLITE_READ:
-        # A table read without naming a column, as in count(*), comes with an empty column and
-        # the name as the query wrote it, which may be that of a WITH. No other table is there
-        # to be counted, only what SQLite itself provides.
-        allowed = table == "ledger" or (
-            not column and not (table or "").lower().startswith(("sqlite_", "pragma_"))
-        )
-    else:
-        allowed = action in _QUERY_ACTIONS
-    return sqlite3.SQLITE_OK if allowed else sqlite3.SQLITE_DENY
-
-
 def _task() -> asyncio.Task | None:
     """The task running now; None outside an event loop."""
     try:
@@ -275,10 +253,6 @@ class Database:
     def _moment(self, wall_clock: str) -> str:
         """A time on the household's clock, '2026-12-01 23:50:00', as the text of a TIMESTAMP."""
         return utc_text(datetime.fromisoformat(wall_clock).replace(tzinfo=self.tz))
-
-    def _wall_clock(self, moment: str) -> str:
-        """The text of a TIMESTAMP as a time on the household's clock."""
-        return parse_utc(moment).astimezone(self.tz).isoformat(" ", "seconds")[:19]
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -539,7 +513,9 @@ class Database:
     ) -> dict:
         """Run one model-written SELECT and return at most `limit` rows.
 
-        SQLite enforces the safety, not string inspection:
+        It runs in a process of its own (model_query.py), which can use so much memory and no
+        more: whatever the query does, nheww goes on. SQLite enforces the rest, not string
+        inspection:
         - the query runs on a database of its own, in memory, that holds a copy of the ledger
           view and nothing else: messages, logins, files and deleted entries are not there to be
           found, whatever the query says. The household's file is opened read-only for the copy
@@ -548,7 +524,6 @@ class Database:
           (the catalogue, writing, ATTACH, PRAGMA) before the statement runs;
         - the driver refuses more than one statement per call;
         - a progress handler stops it after `timeout_ms`; at most `limit` rows are read.
-        It runs in a thread, so a slow query does not stop the program.
 
         Times in it are on the household's wall clock. today() is the household's current date, or
         the `today` that is given: the day the message being answered was written. SQLite's own
@@ -557,51 +532,33 @@ class Database:
         statement = sql.strip().rstrip(";").strip()
         if not re.match(r"(?is)^\s*(select|with)\b", statement):
             raise QueryRejected("Read-only queries only: the query must start with SELECT or WITH.")
-        return await asyncio.to_thread(
-            self._read_only, statement, today or self.today(), limit, timeout_ms
-        )
-
-    def _read_only(self, statement: str, today: date, limit: int, timeout_ms: int) -> dict:
-        household = f"file:{quote(str(self.path.resolve()))}?mode=ro"
-        conn = sqlite3.connect(":memory:", uri=True)
-        try:
-            day, end = today.isoformat(), self.month_end(today).isoformat()
-            conn.create_function("today", 0, lambda: day)
-            conn.create_function("month_end", 0, lambda: end)
-            conn.create_function("wall_clock", 1, self._wall_clock, deterministic=True)
-            spent, received = SPENT.format(amount="amount"), RECEIVED.format(amount="amount")
-            deadline = time.monotonic() + timeout_ms / 1000
-            conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
-            try:
-                conn.execute("ATTACH DATABASE ? AS household", (household,))
-                conn.execute(
-                    f"CREATE TABLE ledger AS SELECT *, {_SO_FAR.format(counted=spent)} AS spent,"
-                    f" {_SO_FAR.format(counted=received)} AS received,"
-                    f" {_COMING.format(counted=spent)} AS coming FROM household.ledger"
-                )
-                conn.execute("DETACH DATABASE household")
-                # Kept in UTC, unlike when things happened: here all of them are on one clock.
-                conn.execute("UPDATE ledger SET recorded_at = wall_clock(recorded_at)")
-                conn.execute("PRAGMA query_only = ON")
-                conn.set_authorizer(_ledger_only)
-                cursor = conn.execute(statement)
-                columns = [d[0] for d in cursor.description or ()]
-                records = cursor.fetchmany(limit + 1)
-            except sqlite3.OperationalError as exc:
-                if "interrupted" in str(exc):
-                    raise QueryRejected(
-                        "The query took too long and was cancelled. Simplify it."
-                    ) from exc
-                raise QueryRejected(f"SQLite error: {exc}") from exc
-            except (sqlite3.Error, sqlite3.Warning) as exc:
-                raise QueryRejected(f"SQLite error: {exc}") from exc
-        finally:
-            conn.close()
-        return {
-            "columns": columns,
-            "rows": [[jsonable(v) for v in record] for record in records[:limit]],
-            "truncated": len(records) > limit,
+        day = today or self.today()
+        spent, received = SPENT.format(amount="amount"), RECEIVED.format(amount="amount")
+        query: Query = {
+            "household": f"file:{quote(str(self.path.resolve()))}?mode=ro",
+            "copy": f"CREATE TABLE ledger AS SELECT *, {_SO_FAR.format(counted=spent)} AS spent,"
+            f" {_SO_FAR.format(counted=received)} AS received,"
+            f" {_COMING.format(counted=spent)} AS coming FROM household.ledger",
+            "statement": statement,
+            "today": day.isoformat(),
+            "month_end": self.month_end(day).isoformat(),
+            "timezone": self.timezone,
+            "limit": limit,
+            "timeout_ms": timeout_ms,
         }
+        try:
+            said = await run_apart(
+                "nheww.model_query",
+                given=json.dumps(query).encode(),
+                seconds=timeout_ms / 1000 + 5,
+            )
+        except Stopped as exc:
+            log.warning("a query of the model was stopped: %s", exc)
+            raise QueryRejected("The query was stopped: it needs too much. Simplify it.") from None
+        answer = json.loads(said)
+        if why := answer.get("why"):
+            raise QueryRejected(why)
+        return answer | {"rows": jsonable(answer["rows"])}
 
     # --- backups ---------------------------------------------------------------------------------
 

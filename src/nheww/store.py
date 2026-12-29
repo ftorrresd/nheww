@@ -1626,7 +1626,7 @@ class Store:
         waits for another try (`try_later`) is not in the queue until its time has come."""
         row = self.db.row(
             "SELECT id, user_id, message_id, payload, thread_id, route, routed_by, received_at,"
-            f" tries FROM inbox WHERE {_DUE} AND (?1 IS NULL OR user_id = ?1)"
+            f" tries, begun FROM inbox WHERE {_DUE} AND (?1 IS NULL OR user_id = ?1)"
             " ORDER BY id LIMIT 1",
             user_id,
         )
@@ -1638,6 +1638,17 @@ class Store:
             f"SELECT user_id FROM inbox WHERE {_DUE} GROUP BY user_id ORDER BY min(id)"
         )
         return [r["user_id"] for r in rows]
+
+    async def interrupted_users(self) -> list[int]:
+        """The people with an event that nheww was ended in the middle of, the oldest first."""
+        rows = self.db.rows(
+            f"SELECT user_id FROM inbox WHERE {_DUE} AND begun > 0 GROUP BY user_id ORDER BY min(id)"
+        )
+        return [r["user_id"] for r in rows]
+
+    async def begin(self, inbox_id: int, times: int = 1) -> None:
+        """nheww begins to work on an event, or, with -1, leaves it as if it had not."""
+        self.db.run("UPDATE inbox SET begun = begun + ?2 WHERE id = ?1", inbox_id, times)
 
     async def queued_count(self) -> int:
         return self.db.value(f"SELECT count(*) FROM inbox WHERE {_DUE}")
