@@ -3100,6 +3100,20 @@ class Store:
             "INSERT INTO notes (text, created_by) VALUES (?1, ?2) RETURNING id", text, user_id
         )
 
+    async def standing_notes(self) -> list[dict]:
+        """The same for people: who asked for each one (`by`) and when, the newest first."""
+        return [
+            dict(row)
+            for row in self.db.rows(
+                "SELECT n.id, n.text, u.name AS by, n.created_at AS at FROM notes n"
+                " LEFT JOIN users u ON u.id = n.created_by ORDER BY n.id DESC"
+            )
+        ]
+
+    async def delete_note(self, note_id: int) -> bool:
+        """False: it was not there any more."""
+        return self.db.run("DELETE FROM notes WHERE id = ?1", note_id) > 0
+
     # --- audit, usage, jobs ----------------------------------------------------------------------
 
     async def audit(

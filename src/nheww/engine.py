@@ -1046,7 +1046,9 @@ class Engine:
         moved_before = bool(run.moved_before)
         if ev.attachments:
             run.with_file = True
-            run.about = entry_numbers(ev.text) | await self.store.entries_about(thread_id, ev.reply_to)
+            run.about = entry_numbers(ev.text) | await self.store.entries_about(
+                thread_id, ev.reply_to
+            )
         toolbox = Toolbox(self.store, self.settings, run, users)
         transcript = await self.store.thread_transcript(thread_id)
         # What this message may be a follow-up of: the subjects settled in the last few minutes,

@@ -70,7 +70,7 @@ that must always hold are code, and the model is only told that they exist:
 | No more leaves a meta than was put into it | `metas.py`: every change adds it all up again in its own transaction, and is undone when the sum would be below zero |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
-| No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
+| No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says that people do it under "Sua conta" (`web/remembered.py`) |
 | Nobody overwrites what they did not see | `web/entries.py`: a change names the revision it was made on, and an older one is refused with the entry as it is now |
 | nheww always answers whoever calls it, by its name or by replying to it | `router.py` (no model decides whether it was called) and `tools.py` (`stay_quiet` is refused) |
 | A message is handled exactly once, whatever happens to the program | `engine.py`: what an event came to is written, and the event finished, in one transaction; what an interrupted run recorded is known to the next |
@@ -1312,7 +1312,9 @@ as long as they are kept: 30 days, and on the owner's computer until they are de
 in the form. They do not wait to be sent as messages do: they rest on what the entry is now, and an
 exclusion that went through hours later would take away something the person no longer sees.
 
-Forgetting a memory note cannot be done yet, and the prompt has the model say so.
+**What nheww was asked to remember** is under "Sua conta", with who asked for it and when. Anyone takes any of it back
+there, after a question: it is told to every run from then on, so a wrong note would otherwise do harm for good. It is of the whole
+casa, and is neither written nor changed there. nheww has no tool for it, and says where it is.
 
 ### Parcelas
 
@@ -3111,7 +3113,6 @@ Not verified:
 - A message with files holds the ones written after it on the same device until it has gone.
 - A picture sent twice stays while either message has it: when the entry read from the first is
   erased, the one that was only questioned keeps its picture and what was read of it.
-- No memory note can be forgotten.
 - Deleting a message leaves what nheww wrote about it: its answers in the conversa and its notes. The copies
   made before have the message until they go.
 - A lançamento is counted as coming from a message if it was recorded while nheww worked on it. Two

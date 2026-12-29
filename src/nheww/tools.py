@@ -1214,7 +1214,9 @@ class Toolbox:
     async def _refuse_beside_a_file(self, name: str, args: _Args) -> None:
         """With words beside a file, nobody can tell for certain which of the two asked for something."""
         if isinstance(args, UpdateTransaction):
-            about = self.run.about | self.run.entries.keys() | {one["id"] for one in self.run.before}
+            about = (
+                self.run.about | self.run.entries.keys() | {one["id"] for one in self.run.before}
+            )
             if args.transaction_id in about or await self._only_completes(args):
                 return
         elif name not in _NOT_WITH_A_FILE:

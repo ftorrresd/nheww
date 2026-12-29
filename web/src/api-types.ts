@@ -579,6 +579,17 @@ export interface News {
   timezone: string;
 }
 
+export interface Note {
+  id: number;
+  text: string;
+  by: string | null;
+  at: string;
+}
+
+export interface Notes {
+  notes: Array<Note>;
+}
+
 export interface OfferTaken {
   place: number;
   accepted: boolean;

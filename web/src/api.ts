@@ -47,6 +47,7 @@ import type {
   NewMessage,
   NewMeta,
   NewPassword,
+  Notes,
   NewSaving,
   News,
   OfferTaken,
@@ -160,6 +161,9 @@ export const logIn = (sent: LogIn) => read<LoggedIn>(ask("POST", "/api/login", s
 export const changePassword = (sent: NewPassword) => ask("PUT", "/api/password", sent);
 export const devices = () => read<Devices>(ask("GET", "/api/devices"));
 export const disconnect = (id: number) => ask("DELETE", `/api/devices/${id}`);
+
+export const remembered = () => read<Notes>(ask("GET", "/api/notes"));
+export const forget = (id: number) => ask("DELETE", `/api/notes/${id}`);
 
 /** A phone that changes networks can leave a request without an answer for minutes. */
 const soon = () => AbortSignal.timeout(20_000);

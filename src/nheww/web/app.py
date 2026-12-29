@@ -38,6 +38,7 @@ from . import (
     metas,
     notifications,
     painel,
+    remembered,
     share,
 )
 from . import files as sent_files
@@ -98,6 +99,7 @@ def create_app(
             *fixos.routes(store),
             *cartoes.routes(store),
             *metas.routes(store),
+            *remembered.routes(store),
             *share.routes(),
             *files,
         ],

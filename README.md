@@ -289,7 +289,8 @@ erased for good; what you wrote about it in the conversa stays, and so do the co
 (see "Backups"). Both need a connection.
 
 Asked to merge two categories, nheww puts a "Juntar" button in the conversa, and a person taps and
-confirms. It cannot forget something it was asked to remember, and says so.
+confirms. It cannot forget something it was asked to remember either: "Sua conta" has the list, where anyone
+takes back what no longer holds.
 
 **At the daily limit** (`NHEWW_DAILY_RUN_LIMIT`) people also go on writing, and a message that needed
 nheww is answered with a notice to send it again the next day.

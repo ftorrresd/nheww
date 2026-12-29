@@ -937,8 +937,8 @@ FIXOS = [
 CANNOT = [
     Example(
         "forget",
-        "Nor forget what it was asked to remember.",
-        bruno("nheww, esquece aquela nota do aluguel", replied(mentions=["não"])),
+        "Nor forget what it was asked to remember: it says where a person does it.",
+        bruno("nheww, esquece aquela nota do aluguel", replied(mentions=["Sua conta"])),
         memory=["O aluguel vence dia 5."],
     ),
     Example(

@@ -74,6 +74,19 @@ class Devices(Wire):
     devices: list[DeviceInfo]
 
 
+class Note(Wire):
+    """Something nheww was asked to remember."""
+
+    id: int
+    text: str
+    by: str | None  # who asked for it
+    at: datetime
+
+
+class Notes(Wire):
+    notes: list[Note]  # the newest first
+
+
 # Any text this long fits LARGEST_BODY (app.py), whatever it is made of. The web app has the same
 # number (web/src/writing.tsx).
 LONGEST_MESSAGE = 10_000
