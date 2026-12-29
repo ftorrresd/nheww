@@ -131,7 +131,7 @@ async def test_a_text_is_read_as_it_is_written_whatever_wrote_it(casa, ana, codi
 )
 async def test_a_text_is_given_back_as_a_file_to_save_with_the_right_ending(casa, ana, name, kept, type):
     casa.llm.queue(say("ok"))
-    data = b"<script>alert(1)</script>"
+    data = b"<script>alert(1)</script>\n<p>Oi"
     [file] = (await send(ana, data, name=name)).json()["files"]
     assert (file["kind"], file["what"], file["name"]) == ("document", "Arquivo de texto", kept if name else None)
     answer = await ana.get(f"/api/files/{file['id']}")

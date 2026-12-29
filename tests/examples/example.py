@@ -335,6 +335,11 @@ def csv(*rows: str) -> File:
     return File("document", "\r\n".join(rows).encode("cp1252"), "csv")
 
 
+def made(text: str, format: str) -> File:
+    """An "xml" or a "json", as a program writes it."""
+    return File("document", text.encode(), format)
+
+
 def spreadsheet(**sheets: Sequence[Sequence[str | float | None]]) -> File:
     """A real XLSX with these sheets, which are read row by row too."""
     return File("document", office.xlsx(sheets), "xlsx")

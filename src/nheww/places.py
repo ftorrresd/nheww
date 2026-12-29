@@ -3,7 +3,7 @@ no pages. The one place that says it, to people and to the model, and to the dat
 
 Another way to be somewhere is another field, with its words. The name of a sheet is what somebody wrote. A line of a
 Word document that is in no table has no place at all: its pages are only made on the screen, and nobody counts
-paragraphs. It is quoted instead."""
+paragraphs. It is quoted instead, and so is one of an XML or a JSON, which programs often write without a line break."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ class Place:
     row: int | None = None  # the line, from 1, as a program that opens the file counts them
     sheet: str | None = None  # of a spreadsheet: the row is counted in it
     table: int | None = None  # of a document that has several; `row` is then the row in it
+    within: str | None = None  # of an XML or a JSON: what it stands in, "/" at the top (unfold.py)
     # Some of what is written there, for a place nothing else tells. A line that is quoted needs none.
     words: str | None = None
 
@@ -30,6 +31,8 @@ class Place:
     @property
     def heading(self) -> str | None:
         """For the model, over the lines that are there. None: each line has a place of its own."""
+        if self.within:
+            return f"in {quoted(self.within)}"
         if self.sheet:
             return f"sheet {quoted(self.sheet)}"
         return f"page {self.page}" if self.page else None

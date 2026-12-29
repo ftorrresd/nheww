@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .apart import NotOpened, apart
-from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES, MAX_SCANNED, Content
+from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES, MAX_SCANNED, PART_CHARS, Content
 from .files import Files
 from .formats import FORMATS
 from .llm import LLM, NotWhole, OutOfCredits, Unacceptable
@@ -147,6 +147,7 @@ async def _read_document(
         hidden=found.get("hidden", []),
         unsolved=[Place(**place) for place in found.get("unsolved", ())],
         table=bool(FORMATS[format].rows),
+        room=FORMATS[format].room or PART_CHARS,
     )
     return Reading(found["text"], content)
 
