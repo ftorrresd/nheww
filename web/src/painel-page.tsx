@@ -191,8 +191,10 @@ function Figures({
           <Expected previstos={seen.previstos ?? []} today={today} />
         </section>
         <CartaoList panel={panel} seen={seen} onEdit={onCartao} />
-        <Months months={seen.months} period={period} />
-        <Shares title={period.state === "coming" ? "Por categoria" : "Gastos por categoria"} parts={seen.categories} period={period}>
+        {seen.months.some(({ total }) => total !== "0,00") && (
+          <Months months={seen.months} period={period} />
+        )}
+        <Shares title={period.state === "coming" ? "Por categoria" : "Gastos por categoria"} none="Categorias" parts={seen.categories} period={period}>
           <a class="link" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
             Editar categorias
           </a>
@@ -492,17 +494,18 @@ function Empty({ period: { kind, state } }: { period: PeriodShown }) {
 
 interface SharesProps {
   title: string;
+  none?: string; // the title over what goes with it, when there are no figures
   parts: Share[];
   period: PeriodShown;
   children?: ComponentChildren; // what goes with the title
 }
 
-function Shares({ title, parts, period, children }: SharesProps) {
+function Shares({ title, none, parts, period, children }: SharesProps) {
   if (!parts.length && !children) return null;
   return (
     <section>
       <div class="head">
-        <h2>{title}</h2>
+        <h2>{parts.length ? title : none}</h2>
         {children}
       </div>
       {parts.length > 0 && (
@@ -638,19 +641,15 @@ export function howMany(count: number, what: string): string {
   return `${count.toLocaleString("pt-BR")} ${what}${count === 1 ? "" : "s"}`;
 }
 
-function figureName({ of, name, amount, period, entries }: Behind): { name: string; note?: string } {
+function figureName({ of, name, amount, period }: Behind): { name: string; note?: string } {
   const words = WORDS[period!.state];
   const ahead = aheadName(of, amount!, period!.state);
   if (ahead) return ahead;
   if (of === "income") return { name: words.income };
   if (of === "spending") return { name: cameBack(amount!) ? words.back : words.spending };
   if (of === "coming") {
-    return { name: COMING, note: "O que já está comprometido para depois deste mês. Não entra no que saiu até agora" };
+    return { name: COMING, note: "Não entra no que saiu até agora" };
   }
-  if (of === "left") {
-    const back = entries.some(({ kind }) => kind === "refund") ? " ou voltou" : "";
-    const less = `O que entrou${back} (+) menos o que saiu`;
-    return { name: amount!.startsWith("-") ? words.short : words.left, note: less };
-  }
+  if (of === "left") return { name: amount!.startsWith("-") ? words.short : words.left };
   return { name: name! };
 }

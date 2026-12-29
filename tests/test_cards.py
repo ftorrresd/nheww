@@ -207,12 +207,12 @@ async def test_what_fails_keeps_its_plain_report(engine, llm, conversa, settings
     # The run broke after saving: the error says what was already done, in a line.
     llm.queue(use(("record_transaction", LUNCH)), RuntimeError("model down"))
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
-    assert conversa.sent[-1]["text"] == f"{MSG_ERROR}\n\nAções já concluídas:\n• Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes"
+    assert conversa.sent[-1]["text"] == f"{MSG_ERROR}\n\nO que já foi feito:\n• Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes"
     # The run used up its steps: the same.
     settings.max_steps = 1
     llm.queue(use(("record_transaction", SALARY)))
     await engine.handle(text(11, "recebi 3200 da empresa x por TED"))
-    assert conversa.sent[-1]["text"].startswith(f"{MSG_EMPTY}\n\nAções já concluídas:\n• Lançamento #2 registrado")
+    assert conversa.sent[-1]["text"].startswith(f"{MSG_EMPTY}\n\nO que já foi feito:\n• Lançamento #2 registrado")
     # The entries are saved, so they are shown as any other.
     assert conversa.done == [(ana.id, "registrado", 1), (ana.id, "registrado", 2)]
 
@@ -298,7 +298,7 @@ async def test_a_run_that_fails_after_saving_still_shows_the_entry(engine, llm, 
     await engine.handle(text(10, "paguei 45 no almoço no sabor mineiro, pix"))
     # The error says what was done, in a line, and the entry follows like any other.
     assert last_turn(conversa) == (
-        f"{MSG_ERROR}\n\nAções já concluídas:\n• Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes",
+        f"{MSG_ERROR}\n\nO que já foi feito:\n• Lançamento #1 registrado: Almoço (Sabor Mineiro) — R$ 45,00, Pix, Restaurantes",
         [LUNCH_CARD],
     )
 

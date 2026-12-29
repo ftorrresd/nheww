@@ -17,9 +17,9 @@ from tests.helpers import FakeLLM, left
 from tests.phones import PASSWORD, Casa, write
 
 QUIET = '{"kind": "talk"}'
-LOW = "⚠️ Os créditos do modelo de linguagem estão acabando: restam US$ 0,80. Para que eu não pare de ler a conversa, adicionem mais em https://provider.example/add"
-TOLD_LOW = ("nheww", "Os créditos do modelo de linguagem estão acabando: restam US$ 0,80.")
-TOLD_OUT = ("nheww", "Os créditos do modelo de linguagem acabaram e parei de ler a conversa.")
+LOW = "⚠️ Meus créditos estão acabando: restam US$ 0,80. Para eu não parar de ler a conversa, ponham mais em https://provider.example/add"
+TOLD_LOW = ("nheww", "Meus créditos estão acabando: restam US$ 0,80.")
+TOLD_OUT = ("nheww", "Meus créditos acabaram e parei de ler a conversa.")
 HOUR = 3600
 
 

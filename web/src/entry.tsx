@@ -23,7 +23,7 @@ export type Editable = Pick<Entry, "number" | "whole"> & {
 /** Why something was not done to a lançamento. */
 export function whyNot(problem: unknown): string {
   if (problem instanceof Refused && problem.status === 0) {
-    return "Sem conexão com o nheww. Para editar ou excluir, tente de novo quando ela voltar.";
+    return "Sem conexão com o nheww. Para editar ou excluir, espere a conexão voltar.";
   }
   return words(problem);
 }

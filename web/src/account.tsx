@@ -74,7 +74,7 @@ function DeviceList({ unsent }: { unsent: () => Promise<number> }) {
       <h2 id="devices" ref={heading} tabIndex={-1}>
         Aparelhos conectados
       </h2>
-      <p class="note">Perdeu um aparelho? Desconecte-o aqui: ele deixa de abrir a conversa.</p>
+      <p class="note">Perdeu um aparelho? Desconecte aqui, e ele não abre mais a conversa.</p>
       <ul aria-labelledby="devices">
         {found.map((device) => (
           <li key={device.id}>
@@ -133,15 +133,15 @@ function Leaving(props: { lost: number; onLeave: () => void; onStay: () => void 
       <h3 id="leaving">Sair agora?</h3>
       <p id="lost">
         {lost === 1
-          ? "1 mensagem ainda não foi enviada e será perdida."
-          : `${lost} mensagens ainda não foram enviadas e serão perdidas.`}
+          ? "1 mensagem ainda não foi enviada e vai se perder."
+          : `${lost} mensagens ainda não foram enviadas e vão se perder.`}
       </p>
       <div>
         <button type="button" class="main" ref={stay} onClick={props.onStay}>
           Ficar
         </button>
         <button type="button" class="danger" onClick={props.onLeave}>
-          Sair e perder
+          Sair mesmo assim
         </button>
       </div>
     </div>
@@ -168,7 +168,7 @@ function Password() {
       setCurrent("");
       setNext("");
       setShown(false);
-      setDone("Senha trocada. Os aparelhos conectados continuam conectados.");
+      setDone("Senha trocada. Seus aparelhos continuam conectados.");
     } catch (problem) {
       const field = problem instanceof Refused && problem.status === 422 ? "next" : "current";
       setWrong({ field, error: words(problem) });

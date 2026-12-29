@@ -71,18 +71,17 @@ async def perceive(llm: LLM, files: Files, attachment: Attachment, names: Sequen
         except Exception as exc:
             log.exception("could not read pdf")
             raise PerceptionError(
-                "❌ Não foi possível abrir o PDF. Envie uma imagem do comprovante."
+                "❌ Não consegui abrir o PDF. Envie uma foto do comprovante."
             ) from exc
         if not pages.texts and pages.beyond:
             raise PerceptionError(
-                f"❌ Não li o PDF: leio até {MAX_PAGES} páginas ou {MAX_LINES} linhas por "
-                "arquivo, e não encontrei texto legível dentro desse limite. Divida o "
-                "documento em arquivos menores e envie novamente, por favor."
+                f"❌ Não achei nada para ler nas primeiras páginas do PDF, e só leio até {MAX_PAGES} "
+                f"páginas ou {MAX_LINES} linhas por arquivo. Envie só a parte que importa, por favor."
             )
         if not pages.texts:
             raise PerceptionError(
-                "❌ O PDF não contém texto legível (parece digitalizado). "
-                "Envie uma imagem ou uma foto do comprovante."
+                "❌ Não consegui ler este PDF: ele parece uma foto escaneada. "
+                "Envie uma foto do comprovante."
             )
         return Reading("\n".join(pages.texts.values()), pages)
     else:
@@ -97,7 +96,7 @@ async def perceive(llm: LLM, files: Files, attachment: Attachment, names: Sequen
             raise
         except Exception as exc:
             log.exception("receipt reading failed")
-            raise PerceptionError("❌ Não foi possível ler a imagem. Envie novamente.") from exc
+            raise PerceptionError("❌ Não consegui ler a foto. Envie de novo.") from exc
         if not text:
-            raise PerceptionError("❌ Não foi possível ler a imagem. Envie uma foto mais nítida.")
+            raise PerceptionError("❌ Não consegui ler a foto. Envie uma mais nítida.")
     return Reading(text[:MAX_EXTRACTED_CHARS])

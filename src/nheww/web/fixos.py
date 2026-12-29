@@ -37,7 +37,7 @@ from .wire import (
 
 GONE = "Este fixo já foi encerrado. Veja como ficou a lista."
 OFFER_GONE = "Isto já foi resolvido. Veja na conversa como ficou."
-NOT_EXPECTED = "Este fixo já não é esperado neste mês."
+NOT_EXPECTED = "Este fixo não vale mais para este mês."
 CHANGED = "O valor mudou enquanto você olhava. Confira de novo."
 _MISSING = {
     "name": "Dê um nome para o fixo.",

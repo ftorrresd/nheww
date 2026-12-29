@@ -10,7 +10,7 @@ import { addEntry, alikeOf, choices, correct, entryDetail, now, Refused, restore
 import type { Added, Choices, Entry, EntryCorrection, EntryDetail, NewEntry, Previsto } from "./api-types";
 import { cartaoChoices, OTHER, onCartao, sentCartao } from "./cartoes";
 import { type Editable, roles, whyNot } from "./entry";
-import { Chips, lettersOf } from "./field";
+import { CHOOSE_FIRST, Chips, changedMeanwhile, lettersOf } from "./field";
 import { stateOf } from "./fixos";
 import { fullDay, monthsBetween } from "./periods";
 
@@ -276,7 +276,7 @@ export function AddEntry({ me, onAdded, onAlready, onClose }: AddProps) {
 
 const notAdded = (problem: unknown) =>
   problem instanceof Refused && problem.status === 0
-    ? "Sem conexão com o nheww, e por isso não dá para salvar agora. O que você escreveu continua aqui: tente de novo quando ela voltar."
+    ? "Sem conexão, não dá para salvar. O que você escreveu continua aqui: tente de novo quando a conexão voltar."
     : whyNot(problem);
 
 const KINDS = [
@@ -369,7 +369,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
     }
     if (adding) return add(adding);
     if (disputed.length) {
-      setWrong({ error: "Escolha antes o que fica em cada campo que também mudou." });
+      setWrong({ error: CHOOSE_FIRST });
       form.current!.querySelector<HTMLElement>(".theirs button")?.focus();
       return;
     }
@@ -537,8 +537,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
             </>
           ) : (
             <p>
-              {changer} mudou este lançamento enquanto você editava. O que você escreveu continua
-              aqui, e o resto é como está agora.
+              {changedMeanwhile(latest?.person, "este lançamento")}
             </p>
           )}
         </div>
@@ -663,7 +662,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
       )}
       {adding && inParcelas && (
         <>
-          <Group label="O valor é">
+          <Group label="Esse é o valor">
             <Chips
               value={each ? "each" : ""}
               options={[

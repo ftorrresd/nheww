@@ -44,6 +44,7 @@ from ..text import (
 )
 from .files import file_shown
 from .wire import (
+    NOT_TAKEN,
     Added,
     Alike,
     Changed,
@@ -229,7 +230,7 @@ def routes(store: Store) -> list[Route]:
         if "person" in fields:
             fields["user_id"] = fields.pop("person")
             if await store.person(fields["user_id"]) is None:
-                raise HTTPException(422, "Pedido inválido.")
+                raise HTTPException(422, NOT_TAKEN)
         if "cartao" in fields:
             fields["cartao_id"] = fields.pop("cartao")
             if _unknown_cartao(store, fields["cartao_id"], before.cartao_id):
@@ -273,7 +274,7 @@ def routes(store: Store) -> list[Route]:
             if divided
             else sent.left is not None
         ):
-            raise HTTPException(422, "Pedido inválido.")
+            raise HTTPException(422, NOT_TAKEN)
         amount, day = parse_amount(sent.amount), date.fromisoformat(sent.date)
         parcelas: Plan | None = None
         if divided:

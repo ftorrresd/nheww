@@ -149,11 +149,11 @@ async def test_a_month_a_week_a_year_and_two_dates(december, new_page):
     await expect(page.get_by_text("até hoje")).to_have_count(0)
 
     await page.get_by_role("button", name="Semana", exact=True).click()
-    await expect(heading(page, "1 a 7 de março")).to_be_visible()
+    await expect(heading(page, "1º a 7 de março")).to_be_visible()
     await page.get_by_role("button", name="Semana anterior").click()
     await expect(heading(page, "22 a 28 de fevereiro")).to_be_visible()
     await page.get_by_role("button", name="Próxima semana").click()
-    await expect(heading(page, "1 a 7 de março")).to_be_visible()
+    await expect(heading(page, "1º a 7 de março")).to_be_visible()
     await page.get_by_role("button", name="Ano", exact=True).click()
     await expect(heading(page, "2026")).to_be_visible()
     await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu até hoje, 18 de dezembro R$ 1.180,50")
@@ -165,12 +165,12 @@ async def test_a_month_a_week_a_year_and_two_dates(december, new_page):
     await expect(page.get_by_role("alert")).to_have_text("A segunda data vem antes da primeira.")
     await page.get_by_label("Até", exact=True).fill("2026-12-01")
     await page.get_by_role("button", name="Ver", exact=True).click()
-    await expect(heading(page, "10 de novembro a 1 de dezembro")).to_be_visible()
+    await expect(heading(page, "10 de novembro a 1º de dezembro")).to_be_visible()
     await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 1.080,50")
 
     # However many were seen, "back" leaves the Painel; the address keeps the period.
     await page.reload()
-    await expect(heading(page, "10 de novembro a 1 de dezembro")).to_be_visible()
+    await expect(heading(page, "10 de novembro a 1º de dezembro")).to_be_visible()
     await page.go_back()
     await expect(field(page)).to_be_visible()
 
@@ -376,7 +376,11 @@ async def test_an_empty_month_says_so_and_what_to_do(casa, bruno, new_page):
     await opened(page)
     await expect(page.get_by_text("Nenhum lançamento neste mês.")).to_be_visible()
     await expect(page.get_by_text("mercado 120 no débito")).to_be_visible()
-    await month(page, "Novembro de 2026").click()
+    # No title stands over nothing.
+    await expect(page.get_by_role("heading", name="Gastos por")).to_have_count(0)
+    await expect(page.get_by_role("heading", name="Categorias")).to_be_visible()
+    await expect(page.get_by_text("como aluguel, luz e salário")).to_be_visible()
+    await page.get_by_role("button", name="Mês anterior").click()
     await expect(page.get_by_text("Faltou registrar algum?")).to_be_visible()
     await entry(casa, "12", "2026-11-12")
     await expect(figure(page, "Saiu")).to_have_accessible_name("Saiu R$ 12,00")

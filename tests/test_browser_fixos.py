@@ -136,9 +136,9 @@ async def test_the_painel_makes_changes_and_ends_one(casa, bruno, new_page):
     await row.click()
     await button(page, "Encerrar").click()
     asked = page.get_by_role("dialog", name="Encerrar Aluguel")
-    await asked.get_by_label("Primeiro mês sem ele").select_option("2026-12")
+    await asked.get_by_label("Não tem mais a partir de").select_option("2026-12")
     await button(asked, "Encerrar").click()
-    await expect(page.locator(".painel [role=status]")).to_have_text("Aluguel não é mais esperado a partir de dezembro de 2026.")
+    await expect(page.locator(".painel [role=status]")).to_have_text("Aluguel sai dos fixos a partir de dezembro de 2026.")
     await expect(row).to_have_count(0)
 
 

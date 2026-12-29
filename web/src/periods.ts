@@ -9,8 +9,12 @@ const month = utc({ month: "long" });
 const monthAndYear = utc({ month: "long", year: "numeric" });
 const weekday = utc({ weekday: "long" });
 const short = utc({ month: "short" });
-const day = utc({ day: "numeric", month: "long" });
-const dayAndYear = utc({ day: "numeric", month: "long", year: "numeric" });
+/** The first of a month is "1º", which the browser does not know. */
+const withFirst = (days: Intl.DateTimeFormat) => ({
+  format: (date: Date) => days.format(date).replace(/^1 /, "1º "),
+});
+const day = withFirst(utc({ day: "numeric", month: "long" }));
+const dayAndYear = withFirst(utc({ day: "numeric", month: "long", year: "numeric" }));
 
 /** "2026-12" or "2026-12-01" */
 const date = (text: string) => new Date(`${text.length === 7 ? `${text}-01` : text}T00:00Z`);
@@ -27,13 +31,14 @@ export function monthsBetween(months: string[]): string {
   if (!first || !last) return "";
   const end = monthAndYear.format(date(last));
   if (first === last) return end;
-  return `${(sameYear(first, last) ? month : monthAndYear).format(date(first))} a ${end}`;
+  const joined = new Set(months).size === 2 ? "e" : "a";
+  return `${(sameYear(first, last) ? month : monthAndYear).format(date(first))} ${joined} ${end}`;
 }
 
 /** "dez" */
 export const shortMonth = (text: string) => short.format(date(text)).replace(".", "");
 
-/** "1 de dezembro", with the year when it is not today's. */
+/** "1º de dezembro", with the year when it is not today's. */
 export function dayName(text: string, today: string): string {
   return (sameYear(text, today) ? day : dayAndYear).format(date(text));
 }
@@ -50,7 +55,7 @@ export function daySaid(text: string, today: string): string {
   return dayName(text, today);
 }
 
-/** "1 de dezembro de 2026" */
+/** "1º de dezembro de 2026" */
 export const fullDay = (text: string) => dayAndYear.format(date(text));
 
 /** What a period is called at the top of its page. */
@@ -58,7 +63,7 @@ export function periodName({ kind, first, last }: PeriodShown, today: string): s
   if (kind === "year") return first.slice(0, 4);
   if (kind === "month") return sameYear(first, today) ? capital(monthName(first)) : fullMonth(first);
   if (first === last) return dayName(first, today);
-  const from = first.slice(0, 7) === last.slice(0, 7) ? String(Number(first.slice(8))) : null;
+  const from = first.slice(0, 7) === last.slice(0, 7) ? `${Number(first.slice(8))}`.replace(/^1$/, "1º") : null;
   const start = from ?? (sameYear(first, last) ? day : dayAndYear).format(date(first));
   return `${start} a ${dayName(last, sameYear(first, last) ? today : "")}`;
 }

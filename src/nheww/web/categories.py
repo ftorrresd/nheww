@@ -20,7 +20,17 @@ from .. import categories
 from ..cotas import Cotas
 from ..store import CategoryTaken, Store, StoreError
 from ..text import normalize
-from .wire import Categories, Category, CategoryGiven, CotaOf, Merging, Unfit, answer, read
+from .wire import (
+    NOT_TAKEN,
+    Categories,
+    Category,
+    CategoryGiven,
+    CotaOf,
+    Merging,
+    Unfit,
+    answer,
+    read,
+)
 
 GONE = "Esta categoria não existe mais. Veja como ficou a lista."
 CHANGED = "A quantidade de lançamentos mudou enquanto você olhava. Confira de novo."
@@ -83,7 +93,7 @@ def routes(store: Store) -> list[Route]:
     async def merge(request: Request) -> Response:
         source, sent = _id(request), await read(request, Merging)
         if source == sent.into:
-            raise HTTPException(422, "Pedido inválido.")
+            raise HTTPException(422, NOT_TAKEN)
         with _refused():
             categories.merge(store, source, sent.into, request.state.device, sent.seen)
         return listed()

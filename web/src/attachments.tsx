@@ -137,7 +137,7 @@ function Large({ blob, address, label }: { blob?: Blob; address: string; label: 
     <div class="large" tabIndex={0} role="group" aria-label={label}>
       {state === "loading" && <p role="status">Abrindo…</p>}
       {state === "failed" ? (
-        <p role="alert">Não consegui abrir a foto. Verifique a conexão.</p>
+        <p role="alert">Não deu para abrir a foto. Veja se você está com internet.</p>
       ) : (
         from && (
           <img
@@ -198,7 +198,7 @@ function Document({ file }: { file: Shown }) {
       setError(
         kind === "NotAllowedError" // it took so long that the touch no longer counts
           ? "O documento demorou a chegar. Toque de novo."
-          : "Não consegui abrir o documento. Verifique a conexão.",
+          : "Não deu para abrir o documento. Veja se você está com internet.",
       );
     }
   };

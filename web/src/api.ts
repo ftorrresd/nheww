@@ -73,7 +73,7 @@ export class Refused extends Error {
 
 export const LOGGED_OUT = "nheww:logged-out";
 
-const NO_CONNECTION = "Não consegui falar com o nheww. Verifique a conexão.";
+const NO_CONNECTION = "Não deu para falar com o nheww. Veja se você está com internet.";
 
 async function ask(
   method: string,
@@ -106,7 +106,7 @@ async function ask(
 function refused(status: number, answer: string): Refused {
   if (status === 401) dispatchEvent(new Event(LOGGED_OUT));
   let said: Problem & Partial<Outdated & CotaOutdated & CartaoOutdated & Unfit & Alike> = {
-    error: "O nheww teve um problema. Tente de novo em alguns instantes.",
+    error: "O nheww teve um problema. Tente de novo daqui a pouco.",
   };
   try {
     said = JSON.parse(answer);
@@ -333,3 +333,9 @@ export function words(problem: unknown): string {
   if (problem instanceof Refused) return problem.message;
   throw problem;
 }
+
+/** The same, of a change that a form or a button asked for. */
+export const why = (problem: unknown) =>
+  problem instanceof Refused && problem.status === 0
+    ? "Sem conexão com o nheww. Tente de novo quando ela voltar."
+    : words(problem);

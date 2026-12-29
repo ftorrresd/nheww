@@ -306,7 +306,7 @@ _EMOJI = re.compile("[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff\u2139\u231
 _ENGLISH = re.compile(r"\b(the|and|you|your|was|were|is|this|that|with|for|from|have|please|entry|recorded|spent|expenses|month)\b", re.I)
 _INTERNAL = re.compile(
     r"\b(credit_card|debit_card|bank_transfer|direct_debit|unknown|expense|income|counterparty|"
-    r"possible_duplicate|[a-z]+_(?:transactions?|ledger|question|receipt|category))\b"
+    r"possible_duplicate|ledger|livro|[a-z]+_(?:transactions?|ledger|question|receipt|category))\b"
 )
 _SLANG = re.compile(r"\b(pra|pro|tá|opa|valeu|fechou(?!(?: \w+)? em\b)|beleza)\b", re.I)  # "fevereiro fechou em R$ 877,15" is none
 _FILLER = re.compile(r"^\W*(claro|com certeza|ótima pergunta|fico feliz|prezad[oa]|segue abaixo|conforme solicitado)\b", re.I | re.M)
@@ -330,6 +330,10 @@ def tone_of(text: str, *, question: bool = False) -> list[str]:
         found.append(f"not Portuguese: {', '.join(words)}")
     if slang := _SLANG.search(text) or _FILLER.search(text):
         found.append(f"slang or filler: {slang[0].strip()}")
+    if "—" in text:
+        found.append("a dash between sentences")
+    if ours := re.search(r"\b(?:gastamos|recebemos)\b", text, re.I) if not question else None:
+        found.append(f"counts itself among the people: {ours[0]}")
     if "com sucesso" in text.lower():
         found.append("the wording of a system: com sucesso")
     if re.search(r"\*\*|^#+ |^\|.*\|$", text, re.M):

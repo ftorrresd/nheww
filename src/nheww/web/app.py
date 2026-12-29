@@ -36,7 +36,7 @@ from . import (
 )
 from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
-from .wire import DevMode, problem
+from .wire import NOT_TAKEN, DevMode, problem
 
 STATIC = Path(__file__).parent / "static"
 DEV_HOSTS = ["localhost", "127.0.0.1"]
@@ -116,7 +116,7 @@ async def _refused(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, HTTPException)  # noqa: S101 - it is registered for nothing else
     error = exc.detail
     if error == HTTPStatus(exc.status_code).phrase:  # raised by Starlette, in English
-        error = "Não encontrado." if exc.status_code == 404 else "Pedido inválido."
+        error = "Não há nada neste endereço." if exc.status_code == 404 else NOT_TAKEN
     return problem(exc.status_code, error, dict(exc.headers or {}))
 
 

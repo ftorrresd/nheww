@@ -183,7 +183,7 @@ class FakeLLM:
         return [json.loads(m["content"]) for m in self.requests[request] if m["role"] == "tool"]
 
 
-THREAD_NOTICE = re.compile(r"^⚠️ Não recebi resposta até ")
+THREAD_NOTICE = re.compile(r"^⚠️ Ninguém respondeu até ")
 TEST_TZ = ZoneInfo("America/Sao_Paulo")  # the household's clock in the tests (conftest.py)
 
 

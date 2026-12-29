@@ -425,7 +425,7 @@ async def test_unreadable_attachment_is_explained_and_can_be_sent_again(engine, 
     files["f1"] = b"a photo"
     llm.perception_error = RuntimeError("the provider failed")
     await engine.handle(text(10, "", attachments=[Attachment("image", "f1")]))
-    assert "Não foi possível ler a imagem" in conversa.texts[0] and conversa.sent[0]["answers"] == 10
+    assert "Não consegui ler a foto" in conversa.texts[0] and conversa.sent[0]["answers"] == 10
     assert llm.requests == [] and llm.images == []
     # The event is over and its thread closed: the person just sends it again.
     assert await db.fetchval("SELECT status FROM inbox") == "failed"
@@ -446,7 +446,7 @@ async def test_model_failure_reports_what_was_already_saved(engine, llm, convers
 
     saved = "Lançamento #1 registrado: Almoço no Sabor Mineiro — R$ 45,00, Restaurantes"
     [message] = conversa.to(ANA)
-    assert message.startswith(MSG_ERROR) and f"Ações já concluídas:\n• {saved}" in message
+    assert message.startswith(MSG_ERROR) and f"O que já foi feito:\n• {saved}" in message
     # Saved is saved: everyone is shown the entry, as any other.
     assert conversa.done == [(ana.id, "registrado", 1)]
     assert [c["text"] for c in conversa.cards] == [card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "", 1, date="01/12/2026")]

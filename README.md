@@ -246,7 +246,7 @@ them is read by itself. After the 10 minutes, reply to the message you want to g
 however old and whoever it was said to: its whole subject comes along.
 
 A question about an entry that is already recorded, such as how it was paid, waits 10 minutes
-(`NHEWW_THREAD_MINUTES`). Then nheww gives it up and says so: "⚠️ Não recebi resposta até 21:40. O
+(`NHEWW_THREAD_MINUTES`). Then nheww gives it up and says so: "⚠️ Ninguém respondeu até 21:40. O
 que já registrei permanece." The entry stays, and "o #42 foi no pix" completes it later.
 
 You can have several subjects open at once (three receipts in a row, each with a question

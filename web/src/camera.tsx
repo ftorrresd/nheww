@@ -10,7 +10,7 @@ import { inTheMiddle } from "./update";
 const isAndroid = /Android/.test(navigator.userAgent);
 export const hasCameraApp = "capture" in HTMLInputElement.prototype;
 
-const OTHERWISE = "Enquanto isso, o clipe envia fotos que você já tem.";
+const OTHERWISE = "Enquanto isso, dá para enviar pelo clipe uma foto que você já tirou.";
 const HOW_TO_ALLOW = isApple
   ? `O aparelho não deixou usar a câmera. Para permitir, abra Ajustes, Apps, Safari, Câmera, e escolha Permitir. ${OTHERWISE}`
   : isAndroid

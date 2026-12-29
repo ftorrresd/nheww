@@ -182,7 +182,7 @@ async def test_shared_files_follow_the_rules_of_attached_ones(casa, new_page):
     await expect(tray(page)).to_have_count(1)
     await stored(page)
     await share(page, *(file(f"{n}.jpg", receipt(width=300 + n)) for n in range(12)))
-    await expect(page.get_by_role("alert")).to_have_text("Envie até 10 arquivos por mensagem.")
+    await expect(page.get_by_role("alert")).to_have_text("Só cabem 10 arquivos por mensagem. Envie os outros em outra.")
     await expect(tray(page)).to_have_count(10)
 
 

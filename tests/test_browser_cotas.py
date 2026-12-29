@@ -194,7 +194,7 @@ async def test_what_the_other_person_changes_meanwhile_is_asked_about(december, 
     await expect(box(page, "Casa")).to_be_checked()  # not touched here: it follows
     await expect(limit).to_have_value("700")
     await button(page, "Salvar").click()
-    await expect(form.get_by_text("Escolha antes o que fica")).to_be_visible()
+    await expect(form.get_by_text("Escolha primeiro entre o seu")).to_be_visible()
     await expect(form.get_by_role("button", name="Usar R$ 1.000,00: Limite por mês")).to_be_focused()
     await form.get_by_role("button", name="Manter o meu: Limite por mês").click()
     await button(page, "Salvar").click()

@@ -89,39 +89,35 @@ log = logging.getLogger(__name__)
 # first person, serious and courteous, without slang or exclamation marks, and with no emoji
 # other than the three status marks: ✅ done, ⚠️ needs attention, ❌ failed.
 MSG_ERROR = (
-    "❌ Tive um problema e não consegui concluir a solicitação. "
-    "Envie a mensagem novamente em alguns instantes, por favor."
+    "❌ Tive um problema e não consegui terminar. "
+    "Envie a mensagem de novo daqui a pouco, por favor."
 )
 MSG_UNREAD = (
     "❌ Não consegui ler esta mensagem. Se for um lançamento ou algo para mim, "
-    "envie novamente em alguns instantes, por favor."
+    "envie de novo daqui a pouco, por favor."
 )
 MSG_LIMIT = (
-    "⚠️ Cheguei ao limite diário e não tratei esta mensagem. "
-    "Volto a atender amanhã: envie novamente, por favor."
+    "⚠️ Já cheguei ao meu limite de hoje e não li esta mensagem. Envie de novo amanhã, por favor."
 )
 MSG_EMPTY = (
-    "❌ Não consegui concluir a solicitação. Reformule a mensagem e envie novamente, por favor."
+    "❌ Não consegui fazer o que você pediu. Escreva de outro jeito e envie de novo, por favor."
 )
 MSG_NO_CREDITS = (
-    "⚠️ Os créditos do modelo de linguagem acabaram e parei de ler a conversa. Vocês podem "
-    "continuar conversando: quando forem repostos, leio em ordem tudo o que foi escrito e "
-    "registro o que faltar."
+    "⚠️ Meus créditos acabaram e parei de ler a conversa. Vocês podem continuar conversando: "
+    "quando alguém puser mais, leio tudo o que ficou para trás e registro o que faltar."
 )
-MSG_HELD = (
-    "⚠️ Estou sem créditos no momento. Guardei a sua mensagem e respondo quando forem repostos."
-)
-MSG_CREDITS_BACK = "✅ Os créditos foram repostos. Estou de volta ao atendimento."
+MSG_HELD = "⚠️ Estou sem créditos agora. Guardei a sua mensagem e respondo quando alguém puser mais."
+MSG_CREDITS_BACK = "✅ Já tenho créditos de novo e voltei a ler a conversa."
 MSG_NO_MODEL = (
-    "⚠️ Estou indisponível: comecei sem a chave do modelo de linguagem. "
+    "⚠️ Não consigo ler nem responder: falta a chave do DeepSeek no servidor. "
     "Vocês podem continuar conversando."
 )
 MSG_DOCUMENT_READ = "✅ Terminei de ler o PDF."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
 MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
 MSG_MERGE = "Para juntar, toque em Juntar e confirme."
-MSG_FIXO = "Para confirmar, use o botão abaixo."
-MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta solicitação."
+MSG_FIXO = "É só confirmar no botão abaixo."
+MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes de eu terminar."
 
 # How many pending entries a run is shown, whatever it is about. The others are only counted.
 PENDING_SHOWN = 10
@@ -144,10 +140,10 @@ def thread_expired(until: str, recorded: bool = True) -> str:
     was paid, which category) leaves nothing behind when it expires, and the person has to know
     that."""
     if recorded:
-        return f"⚠️ Não recebi resposta até {until}. O que já registrei permanece."
+        return f"⚠️ Ninguém respondeu até {until}. O que já registrei continua valendo."
     return (
-        f"⚠️ Não recebi resposta até {until} e nenhum lançamento foi registrado. "
-        "Quando puder, envie a mensagem novamente."
+        f"⚠️ Ninguém respondeu até {until}, e não registrei nada. "
+        "Quando puder, envie a mensagem de novo."
     )
 
 
@@ -194,7 +190,7 @@ def answered_before(person: str, pending: Mapping[str, Any]) -> str:
         return f"⚠️ {who}, {person}, e o lançamento foi descartado."
     return (
         f"⚠️ {who}, {person}, e o lançamento já está registrado. "
-        "Se algo nele não estiver certo, me diga e eu corrijo."
+        "Se tiver algo errado, me diga que eu corrijo."
     )
 
 
@@ -231,7 +227,7 @@ def _with_changes(message: str, changes: Sequence[Change]) -> str:
     if not changes:
         return message
     done = "\n".join(f"• {html.escape(change.line)}" for change in changes)
-    return f"{message}\n\nAções já concluídas:\n{done}"
+    return f"{message}\n\nO que já foi feito:\n{done}"
 
 
 # Nothing is written to the ledger without people being shown it: every entry a run recorded,
