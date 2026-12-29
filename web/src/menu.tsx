@@ -11,6 +11,7 @@ import type { Chat } from "./chat";
 import type { Waiting } from "./kept";
 import type { Editable } from "./entry";
 import { audioOf } from "./messages";
+import type { Moving } from "./metas";
 import { overlay } from "./overlay";
 import { brief, lookOf } from "./quote";
 import { Words } from "./tables";
@@ -26,6 +27,7 @@ export interface Subject {
   row: HTMLElement; // where it is on the page
   onReply: (place: number) => void;
   onEdit: (what: Editable) => void; // of a lançamento
+  onSaving: (what: Moving) => void; // of the money of a meta
 }
 
 /** `held`: by a finger, which is still on the screen, and has no other way to the reactions. */
@@ -33,7 +35,7 @@ export function openMenu(subject: Subject, held: boolean) {
   const { chat, item, row } = subject;
   if (held) ignoreLettingGo();
   overlay(
-    item?.entry || item?.pending || item?.previsto ? "Opções do lançamento" : "Opções da mensagem",
+    item?.saving ? "Opções do registro da meta" : item?.entry || item?.pending || item?.previsto ? "Opções do lançamento" : "Opções da mensagem",
     (close) => <Menu {...subject} held={held} close={close} />,
     { look: `menu${!item || chat.mine(item) ? " mine" : ""}`, shut: "Fechar as opções" },
   );
@@ -59,7 +61,7 @@ function ignoreLettingGo() {
 }
 
 function Menu({ held, close, ...subject }: Subject & { held: boolean; close: () => void }) {
-  const { chat, item, message, row, onReply, onEdit } = subject;
+  const { chat, item, message, row, onReply, onEdit, onSaving } = subject;
   const [stays, setStays] = useState<Came | null>(null); // what does, once the person wants to delete
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -67,6 +69,7 @@ function Menu({ held, close, ...subject }: Subject & { held: boolean; close: () 
   const text = item?.text ?? message?.text ?? "";
   const place = item?.id;
   const entry = item?.entry;
+  const saving = item?.saving;
 
   const then = (what: () => void) => () => {
     close(); // first: what comes after may take the focus
@@ -124,7 +127,12 @@ function Menu({ held, close, ...subject }: Subject & { held: boolean; close: () 
             Editar
           </button>
         )}
-        {text && !item?.pending && !item?.previsto && (
+        {saving && !saving.excluded && !saving.fixed && (
+          <button type="button" onClick={then(() => onSaving({ number: saving.number }))}>
+            Editar
+          </button>
+        )}
+        {text && !item?.pending && !item?.previsto && !saving && (
           <button type="button" onClick={then(() => void copy(chat, text))}>
             Copiar
           </button>
@@ -295,7 +303,7 @@ function isEmoji(text: string): boolean {
 /** The message itself. Here a finger held on its words selects them, and on a link opens what the
  * phone has for links: on the page both are the menu's. */
 function Preview({ chat, item, message }: Pick<Subject, "chat" | "item" | "message">) {
-  if (item && (item.entry || item.pending || item.previsto)) {
+  if (item && (item.entry || item.pending || item.previsto || item.saving)) {
     const said = brief(chat, item.id);
     const { name, text } = said;
     return (
@@ -352,12 +360,13 @@ function Deleting({ stays, busy, onDelete, onStay, children }: DeletingProps) {
   );
 }
 
-function whatStays({ entries, pending }: Came): string[] {
+function whatStays({ entries, pending, savings }: Came): string[] {
   const said = [];
   if (entries === 1) said.push("O lançamento feito a partir dela continua registrado.");
   if (entries > 1) said.push(`Os ${entries} lançamentos feitos a partir dela continuam registrados.`);
   if (pending === 1) said.push("O lançamento que falta completar continua na conversa.");
   if (pending > 1) said.push(`Os ${pending} lançamentos que falta completar continuam na conversa.`);
+  if (savings) said.push("O dinheiro que entrou ou saiu das metas por causa dela continua registrado.");
   return said;
 }
 

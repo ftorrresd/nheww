@@ -32,18 +32,17 @@ IDLE, USED = timedelta(days=1), timedelta(hours=1)  # between two readings
 READ_AT, STATE = "balance-read", "balance"  # rows of jobs: when, and "low" or "enough"
 TAG = "creditos"  # "they ran out" takes the place of "they are running low" on the screen
 
-OUT = "Os créditos do modelo de linguagem acabaram e parei de ler a conversa."
+OUT = "Meus créditos acabaram e parei de ler a conversa."
 
 
 def low(balance: Balance) -> str:
     amounts = [fmt_money(amount, name) for name, amount in balance.left.items() if amount > 0]
-    return f"Os créditos do modelo de linguagem estão acabando: restam {' e '.join(amounts)}."
+    return f"Meus créditos estão acabando: restam {' e '.join(amounts)}."
 
 
 def low_in_the_conversa(balance: Balance) -> str:
     return (
-        f"⚠️ {low(balance)} Para que eu não pare de ler a conversa, "
-        f"adicionem mais em {balance.add_at}"
+        f"⚠️ {low(balance)} Para eu não parar de ler a conversa, coloquem mais em {balance.add_at}"
     )
 
 

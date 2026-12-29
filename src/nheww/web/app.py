@@ -35,13 +35,14 @@ from . import (
     cotas,
     entries,
     fixos,
+    metas,
     notifications,
     painel,
     share,
 )
 from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
-from .wire import DevMode, problem
+from .wire import NOT_TAKEN, DevMode, problem
 
 STATIC = Path(__file__).parent / "static"
 SMALLER = ".br"  # the same file, compressed (web/build.mjs)
@@ -96,6 +97,7 @@ def create_app(
             *cotas.routes(store),
             *fixos.routes(store),
             *cartoes.routes(store),
+            *metas.routes(store),
             *share.routes(),
             *files,
         ],
@@ -161,7 +163,7 @@ async def _refused(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, HTTPException)  # noqa: S101 - it is registered for nothing else
     error = exc.detail
     if error == HTTPStatus(exc.status_code).phrase:  # raised by Starlette, in English
-        error = "Não encontrado." if exc.status_code == 404 else "Pedido inválido."
+        error = "Não tem nada neste endereço." if exc.status_code == 404 else NOT_TAKEN
     return problem(exc.status_code, error, dict(exc.headers or {}))
 
 

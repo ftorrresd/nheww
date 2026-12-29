@@ -101,7 +101,7 @@ _WHY = {
     ("voice", "broken"): "Não consegui abrir este áudio. Grave de novo.",
     ("pdf", "broken"): "Não consegui abrir este PDF. Envie outro arquivo ou uma foto.",
     ("pdf", "password"): "Este PDF tem senha. Envie uma cópia sem senha ou uma foto.",
-    ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida-o ou envie uma foto.",
+    ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida em partes ou envie uma foto.",
 }
 
 

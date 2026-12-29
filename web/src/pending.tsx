@@ -37,7 +37,7 @@ export function Answers({ chat, item, question, onReply }: AnswersProps) {
     return (
       <p class="answered">
         {answer ? `Você respondeu: ${answer}` : "Você descartou"}
-        {!chat.connected && ". Envio quando houver conexão."}
+        {!chat.connected && ". Vai quando a conexão voltar."}
       </p>
     );
   }

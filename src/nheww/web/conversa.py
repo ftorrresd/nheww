@@ -33,7 +33,9 @@ from ..store import Store, StoreError, TooLate
 from ..text import fmt_money, laid_out, method_shown
 from .entries import entry_shown, previsto_shown
 from .files import file_shown, harmless
+from .metas import saving_shown
 from .wire import (
+    NOT_TAKEN,
     Around,
     Audio,
     Came,
@@ -222,7 +224,7 @@ def routes(
         for file in {file.file: file for file in sent.files}.values():
             kind = await store.kind_of_file(file.file)
             if kind is None:
-                raise HTTPException(409, "O arquivo não chegou. Envie novamente.")
+                raise HTTPException(409, "O arquivo não chegou. Envie de novo.")
             attachments.append(
                 Attachment(
                     cast(AttachmentKind, kind),
@@ -235,7 +237,7 @@ def routes(
         if any(file.kind == "voice" for file in attachments) and (
             len(attachments) > 1 or sent.text.strip()
         ):
-            raise HTTPException(422, "Pedido inválido.")  # its words are going to be the text
+            raise HTTPException(422, NOT_TAKEN)  # its words are going to be the text
         # From here on nothing waits, so the files are not erased before the message has them.
         message = Inbound(
             request.state.device.person.id,
@@ -280,8 +282,8 @@ def routes(
         """Asked before the person confirms that a message is to be deleted."""
         place = _number(request, "place")
         with _refused():
-            entries, pending = came_of(store, place, request.state.device.person.id)
-        return answer(Came(entries=entries, pending=pending))
+            entries, pending, savings = came_of(store, place, request.state.device.person.id)
+        return answer(Came(entries=entries, pending=pending, savings=savings))
 
     async def delete(request: Request) -> Response:
         sent = await read(request, Delete)
@@ -376,7 +378,7 @@ def _refused() -> Iterator[None]:
     except NotTheirs as exc:
         raise HTTPException(403, "Só quem escreveu a mensagem pode apagar.") from exc
     except StoreError as exc:
-        raise HTTPException(422, "Pedido inválido.") from exc
+        raise HTTPException(422, NOT_TAKEN) from exc
 
 
 def _number(request: Request, name: str, *default: None) -> Any:
@@ -385,7 +387,7 @@ def _number(request: Request, name: str, *default: None) -> Any:
     if text is None and default:
         return None
     if text is None or not (text.isascii() and text.isdigit() and len(text) <= 15):
-        raise HTTPException(422, "Pedido inválido.")
+        raise HTTPException(422, NOT_TAKEN)
     return int(text)
 
 
@@ -435,7 +437,7 @@ def _item(item: dict[str, Any], visible: set[int], today: date) -> Item:
         changed=item["changed"],
         author=Person(id=item["person_id"], name=item["person"]) if person else None,
         by=Person(id=item["person_id"], name=item["person"])
-        if item["kind"] == "entry" and item["key"]
+        if (item["kind"] == "entry" and item["key"]) or (item["saving"] and item["saving"].by_hand)
         else None,
         key=item["key"],
         text=text or "",
@@ -449,6 +451,7 @@ def _item(item: dict[str, Any], visible: set[int], today: date) -> Item:
         merge=MergeOffer(source=item["merge"][0], into=item["merge"][1]) if item["merge"] else None,
         previsto=previsto_shown(item["previsto"], today) if item["previsto"] else None,
         fixo=item["fixo"],
+        saving=saving_shown(item["saving"]) if item["saving"] else None,
         files=_files(item),
         audio=_audio(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,

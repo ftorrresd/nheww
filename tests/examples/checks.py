@@ -20,6 +20,7 @@ from tests.examples.example import (
     Entry,
     Expected,
     FixoOffered,
+    GoalIs,
     MergeOffered,
     Nothing,
     Offered,
@@ -109,6 +110,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     if sorted(merges) != sorted(seen.merges):
         found.append(f"merges offered: {', '.join(seen.merges) or 'none'}, not {', '.join(merges) or 'none'}")
     found += _fixos(of(FixoOffered), seen)
+    found += _metas(of(GoalIs), seen)
     settled = {one.name: one.status for one in of(Settled)}
     if settled != seen.settled:
         found.append(f"previstos settled: {seen.settled or 'none'}, not {settled or 'none'}")
@@ -121,7 +123,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     # The line of a new entry is its confirmation, and of a previsto that was settled the program says
     # so. `replied(without=...)` by itself only says what a reply, if there is one, must not have in it.
     awaited = [one for one in of(Replied) if one.figures or one.mentions or not one.without]
-    if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.new or seen.settled)):
+    if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.new or seen.settled or seen.metas[0] != seen.metas[1])):
         found.append("there was no reply")
     for one in of(Replied):
         found += _replied(one, "\n".join(seen.replies))
@@ -136,6 +138,23 @@ def _fixos(wanted: list[FixoOffered], seen: Seen) -> list[str]:
         for one, shown in zip(wanted, seen.fixos, strict=True)
         for line in _differences(_wanted(one.fields | {"what": one.what}), shown)
     ]
+
+
+def _metas(wanted: list[GoalIs], seen: Seen) -> list[str]:
+    before, after = seen.metas
+    changed = {number: one for number, one in after.items() if before.get(number) != one}
+    found = [f"meta removed: {one['name']}" for number, one in before.items() if number not in after]
+    for one in wanted:
+        number = next((key for key, now in changed.items() if matches(one.name, now["name"])), None)
+        if number is None:
+            found.append(f"meta not created or changed: {_say(one.name)}")
+            continue
+        now = changed.pop(number)
+        fields = before.get(number, {}) | {"name": one.name} | {
+            name: _money(value) if name in ("amount", "saved") else value for name, value in one.fields.items()
+        }
+        found += [f"meta {now['name']}, {line}" for line in _differences(fields, now)]
+    return found + [f"meta created or changed without being expected: {one}" for one in changed.values()]
 
 
 def _recorded(wanted: list[Entry], seen: Seen) -> list[str]:
@@ -306,7 +325,7 @@ _EMOJI = re.compile("[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff\u2139\u231
 _ENGLISH = re.compile(r"\b(the|and|you|your|was|were|is|this|that|with|for|from|have|please|entry|recorded|spent|expenses|month)\b", re.I)
 _INTERNAL = re.compile(
     r"\b(credit_card|debit_card|bank_transfer|direct_debit|unknown|expense|income|counterparty|"
-    r"possible_duplicate|[a-z]+_(?:transactions?|ledger|question|receipt|category))\b"
+    r"possible_duplicate|ledger|livro|[a-z]+_(?:transactions?|ledger|question|receipt|category))\b"
 )
 _SLANG = re.compile(r"\b(pra|pro|tá|opa|valeu|fechou(?!(?: \w+)? em\b)|beleza)\b", re.I)  # "fevereiro fechou em R$ 877,15" is none
 _FILLER = re.compile(r"^\W*(claro|com certeza|ótima pergunta|fico feliz|prezad[oa]|segue abaixo|conforme solicitado)\b", re.I | re.M)
@@ -330,6 +349,10 @@ def tone_of(text: str, *, question: bool = False) -> list[str]:
         found.append(f"not Portuguese: {', '.join(words)}")
     if slang := _SLANG.search(text) or _FILLER.search(text):
         found.append(f"slang or filler: {slang[0].strip()}")
+    if "—" in text:
+        found.append("a dash between sentences")
+    if ours := re.search(r"\b(?:gastamos|recebemos)\b", text, re.I) if not question else None:
+        found.append(f"counts itself among the people: {ours[0]}")
     if "com sucesso" in text.lower():
         found.append("the wording of a system: com sucesso")
     if re.search(r"\*\*|^#+ |^\|.*\|$", text, re.M):
@@ -451,6 +474,8 @@ def describe_expected(expected: Sequence[Expected], seen: Seen) -> list[str]:
                 out.append(f"category created: {_say(name) if name else 'any'}")
             case MergeOffered(category, into):
                 out.append(f"offered to merge: {category} into {into}")
+            case GoalIs(name, fields):
+                out.append(f"meta {_say(name)}: " + ", ".join(f"{key} {_say(value)}" for key, value in fields.items()))
             case Nothing():
                 out.append("nothing at all")
             case Either(outcomes):
@@ -464,6 +489,7 @@ def describe_seen(seen: Seen) -> list[str]:
         after = seen.after[number]
         if lines := [f"{name} {_say(before[name])} -> {_say(after[name])}" for name in (*WATCHED, "description", "time") if before[name] != after[name]]:
             out.append(f"entry #{number} changed: {', '.join(lines)}")
+    out += [f"meta: {one}" for number, one in seen.metas[1].items() if seen.metas[0].get(number) != one]
     out += [f"remembered: {note}" for note in seen.notes]
     if seen.receipts:
         out.append("a receipt was shown")

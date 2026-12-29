@@ -46,7 +46,7 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from . import deletion, previstos
+from . import deletion, metas, previstos
 from .agent import run_agent
 from .config import Settings
 from .confirming import said_of
@@ -89,39 +89,40 @@ log = logging.getLogger(__name__)
 # first person, serious and courteous, without slang or exclamation marks, and with no emoji
 # other than the three status marks: ✅ done, ⚠️ needs attention, ❌ failed.
 MSG_ERROR = (
-    "❌ Tive um problema e não consegui concluir a solicitação. "
-    "Envie a mensagem novamente em alguns instantes, por favor."
+    "❌ Tive um problema e não consegui terminar. "
+    "Envie a mensagem de novo daqui a pouco, por favor."
 )
 MSG_UNREAD = (
     "❌ Não consegui ler esta mensagem. Se for um lançamento ou algo para mim, "
-    "envie novamente em alguns instantes, por favor."
+    "envie de novo daqui a pouco, por favor."
 )
 MSG_LIMIT = (
-    "⚠️ Cheguei ao limite diário e não tratei esta mensagem. "
-    "Volto a atender amanhã: envie novamente, por favor."
+    "⚠️ Já cheguei ao meu limite de hoje e não li esta mensagem. Envie de novo amanhã, por favor."
 )
 MSG_EMPTY = (
-    "❌ Não consegui concluir a solicitação. Reformule a mensagem e envie novamente, por favor."
+    "❌ Não consegui fazer o que você pediu. Escreva de outro jeito e envie de novo, por favor."
 )
 MSG_NO_CREDITS = (
-    "⚠️ Os créditos do modelo de linguagem acabaram e parei de ler a conversa. Vocês podem "
-    "continuar conversando: quando forem repostos, leio em ordem tudo o que foi escrito e "
-    "registro o que faltar."
+    "⚠️ Meus créditos acabaram e parei de ler a conversa. Vocês podem continuar conversando: "
+    "quando alguém colocar mais, leio tudo o que ficou para trás e registro o que faltar."
 )
 MSG_HELD = (
-    "⚠️ Estou sem créditos no momento. Guardei a sua mensagem e respondo quando forem repostos."
+    "⚠️ Estou sem créditos agora. Guardei a sua mensagem e respondo quando alguém colocar mais."
 )
-MSG_CREDITS_BACK = "✅ Os créditos foram repostos. Estou de volta ao atendimento."
+MSG_CREDITS_BACK = "✅ Já tenho créditos de novo e voltei a ler a conversa."
 MSG_NO_MODEL = (
-    "⚠️ Estou indisponível: comecei sem a chave do modelo de linguagem. "
+    "⚠️ Não consigo ler nem responder: falta a chave do DeepSeek no servidor. "
     "Vocês podem continuar conversando."
 )
 MSG_DOCUMENT_READ = "✅ Terminei de ler o PDF."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
+MSG_MOVED = "✅ Anotei na meta."
 MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
 MSG_MERGE = "Para juntar, toque em Juntar e confirme."
-MSG_FIXO = "Para confirmar, use o botão abaixo."
-MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes que eu concluísse esta solicitação."
+MSG_FIXO = "É só confirmar no botão abaixo."
+MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes de eu terminar."
+
+SAVINGS_SHOWN = 10  # of what was put into metas or taken out, the latest, in the context
 
 # How many pending entries a run is shown, whatever it is about. The others are only counted.
 PENDING_SHOWN = 10
@@ -144,10 +145,10 @@ def thread_expired(until: str, recorded: bool = True) -> str:
     was paid, which category) leaves nothing behind when it expires, and the person has to know
     that."""
     if recorded:
-        return f"⚠️ Não recebi resposta até {until}. O que já registrei permanece."
+        return f"⚠️ Ninguém respondeu até {until}. O que já registrei continua valendo."
     return (
-        f"⚠️ Não recebi resposta até {until} e nenhum lançamento foi registrado. "
-        "Quando puder, envie a mensagem novamente."
+        f"⚠️ Ninguém respondeu até {until}, e não registrei nada. "
+        "Quando puder, envie a mensagem de novo."
     )
 
 
@@ -194,14 +195,14 @@ def answered_before(person: str, pending: Mapping[str, Any]) -> str:
         return f"⚠️ {who}, {person}, e o lançamento foi descartado."
     return (
         f"⚠️ {who}, {person}, e o lançamento já está registrado. "
-        "Se algo nele não estiver certo, me diga e eu corrijo."
+        "Se tiver algo errado, me diga que eu corrijo."
     )
 
 
 # Said to the model when the program had stopped in the middle of a run.
 INTERRUPTED = (
     "You were interrupted while you worked on the new message. The entries made in this "
-    "conversation that it reports are already recorded from it, and people have not been told yet: "
+    "conversation that it reports, and what was put into metas, are already recorded from it, and people have not been told yet: "
     "do not record them again. Do only what is left of the message."
 )
 
@@ -231,7 +232,7 @@ def _with_changes(message: str, changes: Sequence[Change]) -> str:
     if not changes:
         return message
     done = "\n".join(f"• {html.escape(change.line)}" for change in changes)
-    return f"{message}\n\nAções já concluídas:\n{done}"
+    return f"{message}\n\nO que já foi feito:\n{done}"
 
 
 # Nothing is written to the ledger without people being shown it: every entry a run recorded,
@@ -1008,6 +1009,11 @@ class Engine:
             message_id=job["message_id"], target=target,
             wordless=bool(ev.attachments) and not ev.text.strip() and not tapped and job["route"] != "continuation",
         )  # fmt: skip
+        # An attempt that was interrupted had put these into metas, and shown it.
+        run.moved_before = metas.told_in(self.store.db, job["message_id"])
+        if run.moved_before and INTERRUPTED not in hints:
+            hints = [*hints, INTERRUPTED]
+        moved_before = bool(run.moved_before)
         toolbox = Toolbox(self.store, self.settings, run, users)
         transcript = await self.store.thread_transcript(thread_id)
         # What this message may be a follow-up of: the subjects settled in the last few minutes,
@@ -1073,6 +1079,8 @@ class Engine:
             answers=target,
             tapped=tapped,
             fixos=previstos.told(self.store.db, moment.date()),
+            goals=metas.metas(self.store.db, moment.date()),
+            savings=metas.latest(self.store.db, SAVINGS_SHOWN),
             cards=toolbox.cartoes.all(),
         )
 
@@ -1095,12 +1103,12 @@ class Engine:
             try:
                 result = await run_agent(
                     self.llm, SYSTEM_PROMPT, context, toolbox, max_steps=self.settings.max_steps,
-                    saved=bool(before) or in_parts,
+                    saved=bool(before) or moved_before or in_parts,
                 )  # fmt: skip
             finally:
                 await self._working(user.id, False)
         except OutOfCredits:
-            if not run.changes and not before:
+            if not run.changes and not before and not moved_before:
                 raise  # nothing happened: the event waits and is run again when credits return
             # Something was saved before the credits ended. Running the event again would
             # save it twice, so it ends here and the person is told what was done.
@@ -1161,6 +1169,8 @@ class Engine:
             seen = [tapped and await self.store.was_waiting(entry["id"]) for entry in entries]
             if (called and not all(seen)) or any(e["done"] != "registrado" for e in entries):
                 text = _saved(entries)
+        elif not text and called and any(c.shown for c in run.changes) and not result.asked:
+            text = MSG_MOVED
         elif not text and run.discarded and not tapped:
             text = MSG_DISCARDED
         numbers = {entry["id"] for entry in entries if entry["done"] == "registrado"}
@@ -1179,7 +1189,11 @@ class Engine:
                 others=expected
                 if result.exhausted
                 else [
-                    *(c for c in run.changes if c.entry is None and c.done != "descartado"),
+                    *(
+                        c
+                        for c in run.changes
+                        if c.entry is None and c.done != "descartado" and not c.shown
+                    ),
                     *expected,
                 ],
             )
@@ -1282,7 +1296,8 @@ class Engine:
         fixos = [item for item in run.outbox if isinstance(item, OutFixo)]
         if fixos and not text:
             text = MSG_FIXO
-        if not (text or entries or others or about_pdfs or files or questions or run.discarded):
+        moved = run.moved_before or any(change.shown for change in run.changes)
+        if not (text or entries or others or about_pdfs or files or questions or run.discarded or moved):  # fmt: skip
             text = MSG_EMPTY
         if text:
             await self.conversa.say(text, **to, reply_to=reply_to)

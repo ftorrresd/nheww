@@ -265,7 +265,7 @@ async def test_only_json_is_taken_and_not_much_of_it(casa):
     broken = await phone.post("/api/login", content="{", headers={"content-type": "application/json"})
     huge = await phone.post("/api/login", json={"login": "Ana", "password": "a" * 5_000})
     assert [a.status_code for a in (form, broken, huge)] == [415, 422, 413]
-    assert form.json() == broken.json() == {"error": "Pedido inválido."}
+    assert form.json() == broken.json() == {"error": "Não deu certo. Feche o nheww, abra de novo e tente outra vez."}
 
 
 async def test_the_files_of_the_app_go_compressed_to_whoever_can_open_them(tmp_path):
@@ -309,6 +309,7 @@ async def test_every_address_but_the_login_page_and_its_files_needs_a_device(tmp
         await disconnected.delete(f"/api/devices/{device['id']}")
 
         for cookie in ({}, {"cookie": "__Host-nheww=inventado"}, {"cookie": f"__Host-nheww={token}"}):
+            casa.pass_time(minutes=5)  # one address may only ask so much at once
             phone = casa.phone(**cookie)
             open_to_all = [(m, path) for m, path in addresses if (await phone.request(m, path)).status_code != 401]
             assert sorted(open_to_all) == [

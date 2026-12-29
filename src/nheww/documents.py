@@ -327,25 +327,25 @@ def report(document: Document, entries: Sequence[Mapping[str, Any]], name: str =
         )
     if pending := document.having("pending"):
         blocks.append(
-            f"⚠️ Não registrei {_count(len(pending), 'linha', 'linhas')} do {name}, por falta de "
+            f"⚠️ Não registrei {_count(len(pending), 'linha', 'linhas')} do {name}, porque falta "
             f"informação:\n{_quoted(pending)}"
         )
     if failed := document.having("failed") + document.open:
         blocks.append(
-            f"⚠️ Não consegui tratar {_count(len(failed), 'linha', 'linhas')} do {name}. "
+            f"⚠️ Não consegui entender {_count(len(failed), 'linha', 'linhas')} do {name}. "
             f"Confira, por favor:\n{_quoted(failed)}"
         )
     if document.beyond:
         blocks.append(
             f"⚠️ Não li {_pages(document.beyond)} do {name}: leio até {MAX_PAGES} páginas ou "
-            f"{MAX_LINES} linhas por arquivo. Envie o restante em outro arquivo, por favor."
+            f"{MAX_LINES} linhas por arquivo. Envie o resto em outro arquivo, por favor."
         )
     if document.blank:
         which = _pages(document.blank)
         one = len(document.blank) == 1
         blocks.append(
             f"⚠️ {which[0].upper()}{which[1:]} do {name} não {'tem' if one else 'têm'} texto "
-            f"legível ({'parece digitalizada' if one else 'parecem digitalizadas'} ou em branco). "
-            "Se houver algo a registrar, envie uma foto, por favor."
+            f"que eu consiga ler ({'parece ser uma foto, ou está' if one else 'parecem ser fotos, ou estão'} em branco). "
+            "Se tiver algo para registrar, envie uma foto, por favor."
         )
     return "\n\n".join(blocks)

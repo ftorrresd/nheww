@@ -83,7 +83,7 @@ async def test_a_coming_month_says_what_is_free_and_each_figure_opens(planned, n
 async def test_this_month_says_apart_what_it_still_expects(planned, new_page):
     page = await new_page(**COMPUTER)
     await enter(page)
-    await expect(figure(page, "Saiu até hoje, 1 de dezembro R$ 760,50")).to_be_visible()
+    await expect(figure(page, "Saiu até hoje, 1º de dezembro R$ 760,50")).to_be_visible()
     await expect(page.get_by_role("heading", name="Até o fim do mês")).to_be_visible()
     await expect(figure(page, "Ainda deve entrar R$ 5.200,00")).to_be_visible()
     await expect(figure(page, "Ainda deve sair, cerca de R$ 2.610,00")).to_be_visible()

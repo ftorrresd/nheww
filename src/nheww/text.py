@@ -287,7 +287,7 @@ def day_in_words(day: date, today: date) -> str:
     """ "30 de novembro", with the year when it is not today's: for words that are read later, when
     "ontem" would be another day. The app has the same (dayName in web/src/periods.ts)."""
     year = "" if day.year == today.year else f" de {day.year}"
-    return f"{day.day} de {_MONTHS[day.month - 1]}{year}"
+    return f"{day.day}{'º' if day.day == 1 else ''} de {_MONTHS[day.month - 1]}{year}"
 
 
 def entry_card(entry: Mapping[str, Any]) -> str:

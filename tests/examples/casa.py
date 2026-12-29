@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,6 +22,7 @@ from nheww.db import Database
 from nheww.engine import Engine
 from nheww.fixos import Given, create
 from nheww.llm import LLM
+from nheww.metas import Metas
 from nheww.models import Attachment, Device, Inbound
 from nheww.parcelas import plan
 from nheww.router import names_nheww
@@ -49,6 +50,8 @@ class Seen:
     # What the buttons do, and what became of the previstos of the month: name -> status.
     fixos: list[dict[str, Any]] = field(default_factory=list)
     settled: dict[str, str] = field(default_factory=dict)
+    # The metas by id: name, amount, until, saved; before and after.
+    metas: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
     receipts: list[str] = field(default_factory=list)  # files shown again, by name
     # text, options, about (an entry's number), draft (of the pending entry it is about)
     questions: list[dict[str, Any]] = field(default_factory=list)
@@ -105,6 +108,11 @@ class Casa:
         for cota in example.cotas:
             of = [(await self.store.resolve_category(name))[0] for name in cota.categories]
             Cotas(self.store).add(cota.limit * 100, of, ANA.id)
+        for goal in example.metas:
+            made = Metas(self.store).create(goal.name, goal.amount * 100, date.fromisoformat(goal.until) if goal.until else None, ANA.id)
+            if goal.saved:
+                day = self._clock[0].date() - timedelta(days=1)
+                Metas(self.store).put(made.id, goal.saved * 100, day, None, person=people[ANA.name], by=people[ANA.name])
         for note in example.memory:
             await self.store.add_note(note, ANA.id)
         now = self._clock[0]
@@ -156,7 +164,7 @@ class Casa:
                 raise ValueError("a message is written before it comes")
         await self.engine.sweep()
         before, notes, categories, last = await self._state()
-        waited = self._waiting(written)
+        waited, goals = self._waiting(written), self._metas()
         awaited = bool(await self.store.open_questions())
         await self.engine.handle(await self._inbound(message, written))
         after, all_notes, all_categories, _ = await self._state()
@@ -171,6 +179,7 @@ class Casa:
             after=after,
             notes=all_notes[len(notes) :],
             categories=(categories, all_categories),
+            metas=(goals, self._metas()),
         )
         for one in previstos.of_month(self.store.db, seen.day[:7]):
             if one.name in waited and one.status != "waiting":
@@ -215,6 +224,15 @@ class Casa:
             )
         if item["kind"] in ("text", "question"):
             self._places["last"] = item["id"]
+
+    def _metas(self) -> dict[int, dict[str, Any]]:
+        def reais(cents: int) -> str:
+            return f"{Decimal(cents) / 100:.2f}"
+
+        return {
+            one.id: {"name": one.name, "amount": reais(one.amount), "until": str(one.until) if one.until else None, "saved": reais(one.saved)}
+            for one in Metas(self.store).all()
+        }
 
     def _waiting(self, written: datetime) -> set[str]:
         month = f"{written:%Y-%m}"

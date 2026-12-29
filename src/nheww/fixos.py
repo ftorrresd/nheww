@@ -201,7 +201,7 @@ def reword_offers(store: Store, number: int) -> None:
     for row in store.db.rows("SELECT * FROM fixo_offers WHERE fixo_id = ?1", number):
         kind, terms, month = _wanted(store, row)
         if terms is None:
-            _close(store, row["message_id"], "O fixo foi encerrado antes disso.")
+            _close(store, row["message_id"], "Alguém encerrou o fixo antes disso.")
         else:
             said = offer_said(row["what"], kind, terms, month)
             store.say_instead(row["message_id"], html.escape(said, quote=False))

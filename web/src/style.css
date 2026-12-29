@@ -2280,6 +2280,51 @@ form.dates :is(button, .error) {
   }
 }
 
+/* The metas (metas.tsx): the name of each, what is in it, and what can be done with that */
+.goal {
+  margin-top: 14px;
+}
+.goal .head {
+  flex-wrap: nowrap;
+}
+.goal h3 {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+.goal .head .link {
+  justify-content: flex-end;
+}
+.so-far {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+}
+.so-far b {
+  font-size: 1.25rem;
+}
+.so-far span {
+  white-space: nowrap;
+}
+.goals .meter {
+  margin: 7px 0 6px;
+}
+.goals .note b {
+  color: var(--ink);
+}
+.moves {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.moves .link {
+  margin-left: 8px;
+}
+
 /* The months. Past, they are filled; the one that is open is green, for it is what the green card sums;
    coming, they are pale with an edge, like all that is only expected. */
 .caption {

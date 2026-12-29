@@ -8,6 +8,9 @@ imports this module: a test looks. What nheww can do is to put a button in the c
 An excluded lançamento is out of every total and answer, and can be brought back as it was
 (Store.restore_transaction) until the end of the 30th day after. Then it is erased, by the scheduler:
 the lançamento, its history and its receipt. What pointed at it goes on working and says so.
+
+Money put into a meta or taken out of it (metas.py) is excluded in the same way, and for as long.
+Removing a meta is here too, because it is also only for a person; it is not undone.
 """
 
 from __future__ import annotations
@@ -17,14 +20,17 @@ import re
 from datetime import date, datetime, timedelta, tzinfo
 from sqlite3 import Row
 
+from . import metas
 from .db import parse_utc
 from .deletion import forget_attachment
+from .metas import AlreadyOut, Changed, Metas
 from .models import Device
 from .store import Store
 
 DAYS = 30
 
 ERASED = "O lançamento que estava aqui foi excluído e apagado de vez."
+SAVING_ERASED = "O valor da meta que estava aqui foi excluído e apagado de vez."
 RECEIPT_ERASED = "O comprovante que estava aqui foi apagado com o lançamento."
 
 
@@ -68,6 +74,39 @@ def exclude(
         store.entries_changed("id = ?1", number)
 
 
+def exclude_saving(kept: Metas, store: Store, number: int, revision: int, by: int) -> None:
+    """One that is excluded already stays so. Raises what Metas.correct does."""
+    with store.db.transaction():
+        now = kept.open_one(number, None)
+        if now.excluded_at is not None:
+            return
+        if now.revision != revision:
+            raise Changed
+        before = kept.saved_in(now.meta)
+        if before - now.signed < 0:
+            raise AlreadyOut
+        store.db.run("UPDATE savings SET excluded_at = now() WHERE id = ?1", number)
+        kept.keep(number, "excluído", by)
+        kept.reword(number)
+        kept.weigh(now.meta, before, "excluído")
+
+
+def remove_meta(kept: Metas, store: Store, number: int, revision: int, saved: int, by: int) -> None:
+    """`saved`: what the person was told is in it, in cents, which is free again from now on. Raises
+    metas.Gone, and metas.Changed when that is not what there is any more."""
+    db = store.db
+    with db.transaction():
+        now = kept.current(number, revision)
+        if now.saved != saved:
+            raise Changed
+        if now.saved:
+            at = db.clock().astimezone(db.tz)
+            kept.insert(number, -now.saved, at.date(), at.time(), by, by, closing=1)
+        db.run("UPDATE metas SET removed_at = now(), changed_by = ?2 WHERE id = ?1", number, by)
+        for row in db.rows("SELECT id FROM savings WHERE meta_id = ?1", number):
+            kept.reword(row["id"])  # its details do not offer to change it any more
+
+
 def last_day(excluded_at: datetime, tz: tzinfo) -> date:
     """The last day, in the casa's time zone, on which it can be brought back."""
     return excluded_at.astimezone(tz).date() + timedelta(days=DAYS)
@@ -91,7 +130,37 @@ def erase_final(store: Store, now: datetime) -> datetime | None:
         else:
             after = last + timedelta(days=1)
             due.append(datetime(after.year, after.month, after.day, tzinfo=store.tz))
+    for one in metas.excluded(store.db):
+        assert one.excluded_at is not None  # noqa: S101 - they all are
+        last = last_day(one.excluded_at, store.tz)
+        if now.astimezone(store.tz).date() > last:
+            _erase_saving(store, one)
+        else:
+            after = last + timedelta(days=1)
+            due.append(datetime(after.year, after.month, after.day, tzinfo=store.tz))
     return min(due, default=None)
+
+
+def _erase_saving(store: Store, one: metas.Saving) -> None:
+    db = store.db
+    with db.transaction():
+        # What the model was told of it, and told: by its number, or refused before it had one.
+        db.run(
+            "UPDATE audit_log SET args = '{}', result = NULL WHERE result LIKE ?1"
+            " OR json_extract(args, '$.saving') = ?2 OR (ok = 0 AND thread_id IN"
+            " (SELECT thread_id FROM saving_changes WHERE saving_id = ?3)"
+            " AND tool IN ('move_meta_money', 'correct_meta_money'))",
+            f'%"S{one.id}"%',
+            f"S{one.id}",
+            one.id,
+        )
+        db.run(
+            "UPDATE audit_log SET result = NULL WHERE tool = 'get_figures' AND created_at <= ?1",
+            one.excluded_at,
+        )
+        if one.place is not None:
+            store.say_instead(one.place, SAVING_ERASED)
+        db.run("DELETE FROM savings WHERE id = ?1", one.id)  # and its changes
 
 
 def _erase(store: Store, number: int) -> None:

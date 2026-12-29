@@ -17,11 +17,11 @@ ASK_WHERE = ("ask_question", {"question": "Onde foi o almoço de R$ 45,00, Ana?"
 
 
 def nobody_answered(until: str) -> str:
-    return f"⚠️ Não recebi resposta até {until}. O que já registrei permanece."
+    return f"⚠️ Ninguém respondeu até {until}. O que já registrei continua valendo."
 
 
 def nothing_recorded(until: str) -> str:
-    return f"⚠️ Não recebi resposta até {until} e nenhum lançamento foi registrado. Quando puder, envie a mensagem novamente."
+    return f"⚠️ Ninguém respondeu até {until}, e não registrei nada. Quando puder, envie a mensagem de novo."
 
 
 def text(message_id: int, body: str, sender=ANA, **extra) -> Inbound:

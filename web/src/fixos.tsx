@@ -16,9 +16,9 @@ import {
   expectPrevisto,
   takeOffer,
   unfit,
+  why,
 } from "./api";
 import type { Choices, Fixo, FixoGiven, Fixos, Item, Previsto } from "./api-types";
-import { why } from "./categories";
 import type { Chat } from "./chat";
 import { Arrow, State } from "./entry";
 import { Field } from "./field";
@@ -205,11 +205,12 @@ const LOOKS = { waiting: " expects", confirmed: "", dismissed: " excluded" };
 
 /** What the fixos give in a month, and in this one what is late from the ones before. */
 export function Expected({ previstos, today }: { previstos: Previsto[]; today: string }) {
-  if (!previstos.length) return null;
+  if (!previstos.length)
+    return <p class="note">O que vocês pagam ou recebem todo mês, como aluguel, luz e salário.</p>;
   return (
     <>
       {previstos.some(({ state, month }) => state === "waiting" && month <= today.slice(0, 7)) && (
-        <p class="note">O que está previsto só conta como gasto ou receita depois que alguém confirma.</p>
+        <p class="note">Só conta como gasto ou receita depois que alguém confirma.</p>
       )}
       <ul class="entries expected-ones" aria-label="Fixos">
         {previstos.map((one) => (
@@ -255,7 +256,7 @@ export function FixoList({ panel }: { panel: Panel }) {
         Fixos
       </h1>
       <p class="note">
-        O que se paga ou se recebe todo mês. No dia, o nheww põe na conversa para alguém confirmar.
+        O que vocês pagam ou recebem todo mês. No dia, aparece na conversa para alguém confirmar.
       </p>
       <p class="done" role="status">
         {done}
@@ -332,7 +333,7 @@ function FixoDialog({ one, today, onList, onClose }: DialogProps) {
       </h2>
       {one === undefined ? (
         <>
-          <p role="alert">Este fixo já foi encerrado.</p>
+          <p role="alert">Alguém já encerrou este fixo.</p>
           <div class="buttons">
             <button type="button" class="main" onClick={close}>
               Fechar
@@ -564,7 +565,7 @@ function FixoForm({ one, today, onDone, onCancel, children }: FormProps) {
         note={
           one
             ? one.changes
-              ? `Os meses anteriores ficam como estão. Já havia uma mudança marcada para ${monthsBetween([one.changes])}: esta fica no lugar dela.`
+              ? `Os meses anteriores ficam como estão. Já tinha uma mudança marcada para ${monthsBetween([one.changes])}: esta entra no lugar dela.`
               : "Os meses anteriores ficam como estão."
             : undefined
         }
@@ -604,7 +605,7 @@ function End({ one, today, onDone, onBack }: EndProps) {
     setBusy(true);
     setError("");
     try {
-      onDone(await endFixo(one.id, month), `${one.name} não é mais esperado a partir de ${monthsBetween([month])}.`);
+      onDone(await endFixo(one.id, month), `${one.name} sai dos fixos a partir de ${monthsBetween([month])}.`);
     } catch (problem) {
       setError(why(problem));
       setBusy(false);
@@ -612,8 +613,8 @@ function End({ one, today, onDone, onBack }: EndProps) {
   }
   return (
     <div class="leave">
-      <MonthField label="Primeiro mês sem ele" value={month} months={months} onValue={setMonth} />
-      <p>O que já foi registrado continua como está.</p>
+      <MonthField label="Não tem mais a partir de" value={month} months={months} onValue={setMonth} />
+      <p>O que já está registrado não muda.</p>
       {error && (
         <p class="error" role="alert">
           {error}
@@ -676,7 +677,7 @@ export function FixoOffer({ item, what }: { item: Item; what: NonNullable<Item["
         aria-describedby={id}
         onKeyDown={(event) => event.key === "Escape" && setAsking(false)}
       >
-        <p id={id}>O que já foi registrado continua como está.</p>
+        <p id={id}>O que já está registrado não muda.</p>
         {problem}
         <div>
           <button type="button" class="main" ref={stay} onClick={() => setAsking(false)}>

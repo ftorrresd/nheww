@@ -161,7 +161,7 @@ async def test_without_a_connection_it_says_that_they_were_not_turned_on(casa, n
     await enter(page)
     await page.route("**/api/notifications", lambda route: route.abort())
     await hint(page).get_by_role("button", name="Ativar").click()
-    await expect(hint(page).get_by_role("alert")).to_contain_text("Verifique a conexão")
+    await expect(hint(page).get_by_role("alert")).to_contain_text("Veja se você está com internet")
     await page.unroute("**/api/notifications")
     await hint(page).get_by_role("button", name="Ativar").click()
     await expect(hint(page)).to_have_count(0)
@@ -346,7 +346,7 @@ async def test_whoever_was_logged_out_gets_there_after_logging_in(casa, bruno, n
 async def test_something_unreadable_still_shows_a_notification(new_page):
     page = await with_worker(new_page)
     [shown] = await pushed(page, "?")
-    assert (shown["title"], shown["body"]) == ("nheww", "Há novidades na conversa.")
+    assert (shown["title"], shown["body"]) == ("nheww", "Tem novidade na conversa.")
 
 
 async def test_coming_to_the_conversa_takes_them_off_the_screen(casa, new_page):

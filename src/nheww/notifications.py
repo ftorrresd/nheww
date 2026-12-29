@@ -48,10 +48,11 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
+from . import metas
 from .cartoes import Cartoes, Fatura
 from .confirming import take_due
 from .cotas import Cota, Cotas
@@ -321,7 +322,8 @@ class Notifications:
         now, held = self._now(), await self._held()
         due = now + timedelta(hours=1)
         weighed = (self._db.ledger, now.astimezone(self._db.tz).date())
-        found: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+        Did = list[dict[str, Any]]
+        found: list[tuple[dict[str, Any], Did, Did]] = []
         with self._db.transaction():
             for row in self._db.rows(
                 "SELECT i.id, i.status, i.user_id, i.thread_id, i.received_at, i.finished_at,"
@@ -330,6 +332,7 @@ class Notifications:
                 " WHERE i.notified = 0 ORDER BY i.id"
             ):
                 changes: list[dict[str, Any]] = []
+                savings: list[dict[str, Any]] = []
                 if row["status"] == "queued":
                     if row["kind"] == "button":
                         continue  # a tap is no message: only what it comes to is told
@@ -337,16 +340,16 @@ class Notifications:
                         due = min(due, row["received_at"] + WAIT)
                         continue
                 else:
-                    changes = self._take_changes(
-                        "h.thread_id = ?1 AND h.at BETWEEN ?2 AND ?3",
-                        row["thread_id"],
-                        row["received_at"],
-                        row["finished_at"],
-                    )
+                    which = "h.thread_id = ?1 AND h.at BETWEEN ?2 AND ?3"
+                    args = (row["thread_id"], row["received_at"], row["finished_at"])
+                    changes = self._take_changes(which, *args)
+                    savings = self._take_savings(which, *args)
                 self._db.run("UPDATE inbox SET notified = 1 WHERE id = ?1", row["id"])
-                found.append((dict(row), changes))
+                found.append((dict(row), changes, savings))
             for change in self._take_changes("h.thread_id IS NULL"):  # by hand, in the app
-                found.append((change, [change]))
+                found.append((change, [change], []))
+            for change in self._take_savings("h.thread_id IS NULL"):
+                found.append((change, [], [change]))
             recalled = self._db.rows(
                 "SELECT i.received_at AS at, i.user_id, u.name AS person, i.message_id AS place"
                 " FROM inbox i JOIN users u ON u.id = i.user_id WHERE i.recall = 1 ORDER BY i.id"
@@ -372,11 +375,14 @@ class Notifications:
                 crossed = self._cotas.crossed()
         if now >= morning:
             self._weighed = weighed  # not before all of it is written
-        for event, changes in found:
-            at = event.get("at") or event["finished_at" if changes else "received_at"]
-            notice = await (
-                self._of_entries(event, changes, at) if changes else self._of_message(event, at)
-            )
+        for event, changes, savings in found:
+            at = event.get("at") or event["finished_at" if changes or savings else "received_at"]
+            if not changes and not savings:
+                notice = await self._of_message(event, at)
+            else:
+                notice = await self._of_entries(event, changes, at) if changes else None
+                if savings:
+                    notice = self._with_savings(notice, event, savings, at)
             if notice and now - at < KEPT:
                 self.send(notice, but=event["user_id"])
         for row in recalled:
@@ -409,6 +415,44 @@ class Notifications:
         for change in changes:
             self._db.run("UPDATE entry_changes SET notified = 1 WHERE id = ?1", change["id"])
         return changes
+
+    def _take_savings(self, which: str, *args: Any) -> list[dict[str, Any]]:
+        """Likewise of what was put into metas or taken out."""
+        changes = [
+            dict(row)
+            for row in self._db.rows(
+                "SELECT h.id, h.saving_id, h.done, h.user_id, h.at, u.name AS person FROM saving_changes h"
+                f" LEFT JOIN users u ON u.id = h.user_id WHERE h.notified = 0 AND {which} ORDER BY h.id",
+                *args,
+            )
+        ]
+        for change in changes:
+            self._db.run("UPDATE saving_changes SET notified = 1 WHERE id = ?1", change["id"])
+        return changes
+
+    def _with_savings(
+        self,
+        notice: Notice | None,
+        event: Mapping[str, Any],
+        changes: Sequence[Mapping[str, Any]],
+        at: datetime,
+    ) -> Notice:
+        """Of one message, all of it in one notification: after the lançamentos, if it had any."""
+        done: dict[int, Any] = {}
+        for change in changes:
+            if done.get(change["saving_id"]) != "registrado":
+                done[change["saving_id"]] = change["done"]
+        day = event.get("received_at", at).astimezone(self._store.tz).date()
+        told = []
+        for number, did in done.items():
+            one = metas.saving(self._db, number)
+            full = did == "registrado" and metas.reached_by(self._db, one)
+            told.append(metas.told_as(one, did, event["person"], day, full))
+        first = metas.saving(self._db, next(iter(done)))
+        if notice is not None:
+            return replace(notice, body="; ".join([notice.body, *told]), tag=None)
+        tag = f"meta-{first.id}" if len(done) == 1 else None
+        return Notice(event["person"] or "nheww", "; ".join(told), at, first.place, tag)
 
     async def _of_message(self, event: Mapping[str, Any], at: datetime) -> Notice | None:
         if event["kind"] not in ("text", "media") or self._deleted(event["place"]):
@@ -557,10 +601,10 @@ def _of_faturas(due: Sequence[Fatura], now: datetime) -> Notice:
     if len(due) == 1:
         left = f"R$ {fmt_cents(first.left)}"
         owed = f"ainda faltam {left}" if first.paid else f"são {left}"
-        body = f"{first.cartao.name}: a fatura vence {when}. Pelo que foi registrado, {owed}."
+        body = f"{first.cartao.name}: a fatura vence {when}. Pelo que está registrado, {owed}."
     else:
         each = "; ".join(f"{one.cartao.name}, R$ {fmt_cents(one.left)}" for one in due)
-        body = f"Faturas que vencem {when}, pelo que foi registrado: {each}."
+        body = f"Faturas que vencem {when}, pelo que está registrado: {each}."
     # Of several, the Painel has them all.
     address = f"#/painel/fatura/{first.cartao.id}-{first.month}" if len(due) == 1 else "#/painel"
     tag = f"faturas-{first.due}"
@@ -570,15 +614,13 @@ def _of_faturas(due: Sequence[Fatura], now: datetime) -> Notice:
 def _reminder(waiting: Sequence[Mapping[str, Any]], now: datetime) -> Notice:
     first = waiting[0]
     if len(waiting) > 1:
-        body = f"{len(waiting)} lançamentos ainda esperam uma resposta para serem registrados."
+        body = f"{len(waiting)} lançamentos ainda esperam uma resposta para eu registrar."
     else:
         draft = first["draft"]
         known = [draft.get("counterparty") or draft.get("description")]
         known.append(amount_shown(draft) if draft.get("amount") is not None else None)
         about = ", ".join(part for part in known if part)
         question = in_one_line(first["text"])
-        start = (
-            f"Ainda não registrei {about}." if about else "Um lançamento ainda não foi registrado."
-        )
+        start = f"Ainda não registrei {about}." if about else "Ainda não registrei um lançamento."
         body = shortened(f"{start} {question}", LONGEST)
     return Notice("nheww", body, now, first["message_id"], "pergunta")

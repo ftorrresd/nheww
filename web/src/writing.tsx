@@ -61,8 +61,7 @@ export function Writing({ chat, field, onWrite }: Props) {
     field.current!.focus(); // on a phone the keyboard stays open
     if (!ready) return;
     if (text.length > LONGEST) {
-      const much = (text.length - LONGEST).toLocaleString("pt-BR");
-      setError(`A mensagem passa do tamanho máximo em ${much} caracteres. Divida-a em duas.`);
+      setError("Esta mensagem é grande demais. Divida em duas.");
       return;
     }
     put("");

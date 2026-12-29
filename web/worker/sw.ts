@@ -115,7 +115,7 @@ function received(event: PushEvent): Notice {
   try {
     return event.data!.json() as Notice;
   } catch {
-    return { title: "nheww", body: "Há novidades na conversa.", place: null, tag: null, quiet: false };
+    return { title: "nheww", body: "Tem novidade na conversa.", place: null, tag: null, quiet: false };
   }
 }
 

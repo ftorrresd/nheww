@@ -102,21 +102,11 @@ export function aheadName(of: string, amount: string, state: PeriodShown["state"
   if (of === "still-income") return { name: "Ainda deve entrar", note: "Até o fim do mês" };
   if (of === "still-spending") return { name: "Ainda deve sair", note: "Até o fim do mês" };
   if (of === "still-left") {
-    return {
-      name: less ? "Deve faltar" : "Deve sobrar",
-      note: "No fim do mês: o que já entrou e ainda deve entrar (+), menos o que já saiu e ainda deve sair",
-    };
+    return { name: less ? "Deve faltar" : "Deve sobrar", note: "No fim do mês" };
   }
   if (state !== "coming") return null;
-  if (of === "spending" && !less) {
-    return { name: COMING_WORDS.spending, note: "Os fixos, as parcelas e o que mais já está registrado" };
-  }
-  if (of === "left") {
-    return {
-      name: less ? COMING_WORDS.short : COMING_WORDS.left,
-      note: "O que deve entrar (+) menos o que já está comprometido",
-    };
-  }
+  if (of === "spending" && !less) return { name: COMING_WORDS.spending };
+  if (of === "left") return { name: less ? COMING_WORDS.short : COMING_WORDS.left };
   return null;
 }
 

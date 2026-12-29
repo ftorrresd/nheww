@@ -31,6 +31,7 @@ from datetime import date, timedelta
 from typing import Any, Literal
 
 from .db import COUNTS, RECEIVED, SPENT
+from .metas import Saving
 from .previstos import Previsto
 from .store import Store
 from .text import METHOD_NAMES, normalize
@@ -186,6 +187,9 @@ class Listed:
     count: int
     entries: list[dict[str, Any]]
     previstos: Sequence[Previsto] = ()  # all that are in the amount, by day (ahead.py)
+    savings: Sequence[
+        Saving
+    ] = ()  # likewise: what was put into metas or taken out, the latest first
 
 
 @dataclass(frozen=True)

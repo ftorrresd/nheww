@@ -22,7 +22,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from math import inf
 from typing import Any, Literal, NamedTuple
 
-from . import previstos
+from . import metas, previstos
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .models import Activity, Device, Inbound, User
@@ -1765,6 +1765,11 @@ class Store:
             " AND thread_id = (SELECT thread_id FROM inbox WHERE id = ?1 AND notified = 1)",
             inbox_id,
         )
+        self.db.run(
+            "UPDATE saving_changes SET notified = 1 WHERE notified = 0"
+            " AND thread_id = (SELECT thread_id FROM inbox WHERE id = ?1 AND notified = 1)",
+            inbox_id,
+        )
         self.news.tell()  # notifications.py waits for what a message comes to
 
     # --- threads ---------------------------------------------------------------------------------
@@ -1968,9 +1973,9 @@ class Store:
         )
         return number
 
-    def add_line(self, text: str, **columns: Any) -> int:
+    def add_line(self, text: str, *, kind: str = "text", **columns: Any) -> int:
         """Something the program puts in the conversa by itself, as light HTML. -> its place."""
-        return self._add_message(direction="out", kind="text", text=text, **columns)
+        return self._add_message(direction="out", kind=kind, text=text, **columns)
 
     async def add_message(
         self,
@@ -2098,7 +2103,8 @@ class Store:
         shows the entry. Its question is the last one asked. `again`: it asks again about a pending
         entry, whose line shows the question too. `merge`: the two categorias, by their ids, that its
         button merges. `previsto`: the one whose line it is, until it is confirmed. `fixo`: what its
-        button does to a fixo ("create", "change" or "end"). `message_at`: when the message it came
+        button does to a fixo ("create", "change" or "end"). `saving`: the money put into a meta or taken
+        out of it, whose line it is. `message_at`: when the message it came
         from was sent, which is the last one of its thread before it; its own moment when there is
         none."""
         rows = self.db.rows(
@@ -2117,7 +2123,8 @@ class Store:
                    settled.name AS settled_by,
                    q.id AS question_id, q.text AS question, q.options, q.status, q.answer,
                    q.pending_id AS asked_about, who.name AS answered_by,
-                   o.source_id, o.target_id, v.fixo_id, v.month, f.what
+                   o.source_id, o.target_id, v.fixo_id, v.month, f.what,
+                   s.id AS saving_id
             FROM messages m
             LEFT JOIN users u ON u.id = m.user_id
             LEFT JOIN pending_entries p ON p.message_id = m.id
@@ -2131,6 +2138,7 @@ class Store:
             LEFT JOIN merge_offers o ON o.message_id = m.id
             LEFT JOIN previstos v ON v.message_id = m.id
             LEFT JOIN fixo_offers f ON f.message_id = m.id
+            LEFT JOIN savings s ON s.message_id = m.id
             LEFT JOIN messages came ON m.direction = 'out' AND came.id = (
                 SELECT id FROM messages WHERE thread_id = m.thread_id AND (turn, id) < (m.turn, m.id)
                 AND direction = 'in' ORDER BY turn DESC, id DESC LIMIT 1)
@@ -2178,6 +2186,7 @@ class Store:
                 previstos.one(self.db, row["fixo_id"], row["month"]) if row["fixo_id"] else None
             )
             item["fixo"] = row["what"]
+            item["saving"] = metas.saving(self.db, row["saving_id"]) if row["saving_id"] else None
             item["again"] = row["asked_about"] is not None and not is_line
             item["marks"] = marks[row["whole"]].get(row["transaction_id"])
             item["question"] = (
@@ -2299,8 +2308,10 @@ class Store:
         `kind`, the `person` and what it says now. None: it was deleted."""
         row = self.db.row(
             "SELECT m.direction, u.name AS person,"
-            " CASE p.status WHEN 'recorded' THEN 'entry' ELSE m.kind END AS kind FROM messages m"
-            " LEFT JOIN pending_entries p ON p.message_id = m.id"
+            # What was put into a meta is talked about as a lançamento is.
+            " CASE WHEN p.status = 'recorded' OR s.id IS NOT NULL THEN 'entry' ELSE m.kind END AS kind"
+            " FROM messages m LEFT JOIN pending_entries p ON p.message_id = m.id"
+            " LEFT JOIN savings s ON s.message_id = m.id"
             " LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?1 AND m.deleted_at IS NULL",
             message_id,
         )
@@ -2669,6 +2680,8 @@ class Store:
         if row["transaction_id"] is not None:
             entry = self._transaction(row["transaction_id"], whole=bool(row["whole"]))
             parts.append(to_plain(entry_card(entry)))
+        if (saving := metas.shown_at(self.db, message_id or 0)) is not None:
+            parts.append(f"(S{saving.id})")  # how the model names it
         return "\n".join(part for part in parts if part) or None
 
     async def earlier_threads(self, thread_id: int, minutes: int, limit: int = 3) -> list[dict]:

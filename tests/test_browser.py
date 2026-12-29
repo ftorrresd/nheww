@@ -148,7 +148,7 @@ async def test_disconnecting_another_device_and_then_this_one(casa, new_page):
 
     await devices.last.get_by_role("button", name="Desconectar").click()
     await expect(devices).to_have_count(1)
-    await expect(page.get_by_role("status").filter(has_text="foi desconectado")).to_be_visible()
+    await expect(page.get_by_role("status").filter(has_text="Você desconectou")).to_be_visible()
     await expect(page.get_by_role("heading", name="Aparelhos conectados")).to_be_focused()
 
     # The lost one is sent to the login page by the first thing it asks.
@@ -185,7 +185,7 @@ async def test_without_a_connection_it_says_so_and_tries_again(casa, new_page):
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     await page.route("**/api/me", lambda route: route.abort())
     await page.reload()
-    await expect(page.get_by_role("alert")).to_contain_text("Não consegui falar com o nheww.")
+    await expect(page.get_by_role("alert")).to_contain_text("Não deu para falar com o nheww.")
     await page.unroute("**/api/me")
     await page.get_by_role("button", name="Tentar de novo").click()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
@@ -504,13 +504,13 @@ async def test_a_message_that_cannot_be_accepted_goes_back_to_be_written(casa, n
     await enter(page)
     await field(page).fill("a" * 10_003)
     await page.get_by_role("button", name="Enviar").click()
-    await expect(page.get_by_role("alert")).to_have_text("A mensagem passa do tamanho máximo em 3 caracteres. Divida-a em duas.")
+    await expect(page.get_by_role("alert")).to_have_text("Esta mensagem é grande demais. Divida em duas.")
     await expect(field(page)).to_have_value("a" * 10_003)
 
-    await page.route("**/api/conversa", lambda route: route.fulfill(status=422, json={"error": "Pedido inválido."}))
+    await page.route("**/api/conversa", lambda route: route.fulfill(status=422, json={"error": "Não deu certo. Feche o nheww, abra de novo e tente outra vez."}))
     await field(page).fill("oi")
     await page.get_by_role("button", name="Enviar").click()
-    await expect(page.get_by_role("alert")).to_have_text("Pedido inválido.")
+    await expect(page.get_by_role("alert")).to_have_text("Não deu certo. Feche o nheww, abra de novo e tente outra vez.")
     await expect(field(page)).to_have_value("oi")
     await expect(bubbles(page)).to_have_count(0)
 
@@ -955,11 +955,11 @@ async def test_a_reply_that_is_not_accepted_comes_back_with_its_quote(casa, brun
     await said(casa, 2, "oi")
     page = await new_page()
     await enter(page)
-    await page.route("**/api/conversa", lambda route: route.fulfill(status=422, json={"error": "Pedido inválido."}))
+    await page.route("**/api/conversa", lambda route: route.fulfill(status=422, json={"error": "Não deu certo. Feche o nheww, abra de novo e tente outra vez."}))
     await Finger(page).slide(bubble(page, "oi"), 80)
     await field(page).fill("oi?")
     await page.get_by_role("button", name="Enviar").click()
-    await expect(page.get_by_role("alert")).to_have_text("Pedido inválido.")
+    await expect(page.get_by_role("alert")).to_have_text("Não deu certo. Feche o nheww, abra de novo e tente outra vez.")
     await expect(field(page)).to_have_value("oi?")
     await expect(replying(page)).to_contain_text("Bruno oi")
 
@@ -1049,7 +1049,7 @@ async def test_an_original_that_cannot_be_loaded_says_why(casa, bruno, new_page)
     await enter(page)
     await page.route("**/api/conversa/around*", lambda route: route.abort())
     await quote(page, "resposta").click()
-    await expect(page.get_by_role("alert")).to_contain_text("Não consegui falar com o nheww.")
+    await expect(page.get_by_role("alert")).to_contain_text("Não deu para falar com o nheww.")
     await expect(bubble(page, "resposta")).to_be_in_viewport()
 
 
@@ -1124,7 +1124,7 @@ async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
     await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Sabor Mineiro, R$ 45,00, Restaurantes")
     await button.click()
     await expect(page.locator("dl div")).to_have_text([
-        "Data1 de dezembro de 2026", "Hora12:00", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}", "DescriçãoAlmoço",
+        "Data1º de dezembro de 2026", "Hora12:00", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}", "DescriçãoAlmoço",
         "Registrado por Ana01/12/2026, 12:00",
     ])
     # Said once: there is a history when something came after that.
@@ -1292,7 +1292,7 @@ async def test_what_somebody_changes_while_the_form_is_open_is_seen_and_decided(
     await expect(amount).to_have_value("50")
     await expect(form.get_by_text("Mudou para R$ 54,00")).to_be_visible()
     await form.get_by_role("button", name="Salvar").click()
-    await expect(form.get_by_role("alert").filter(has_text="Escolha antes")).to_be_visible()
+    await expect(form.get_by_role("alert").filter(has_text="Escolha primeiro")).to_be_visible()
     assert (await casa.store.get_transaction(number))["amount"] == "54.00"
     await form.get_by_role("button", name="Usar Almoço com a Ana: Descrição").click()
     await expect(description).to_have_value("Almoço com a Ana")
@@ -1591,7 +1591,7 @@ async def test_a_tap_made_without_a_network_waits_and_goes_when_it_is_back(casa,
     await page.context.set_offline(True)
     await expect(page.locator("header").get_by_role("status")).to_have_text("Sem conexão")
     await page.get_by_role("button", name="Jardim").click()
-    await expect(line(page, "Ronalda")).to_contain_text("Você respondeu: Jardim. Envio quando houver conexão.")
+    await expect(line(page, "Ronalda")).to_contain_text("Você respondeu: Jardim. Vai quando a conexão voltar.")
     await stored(page)
     assert await page.evaluate("""new Promise((resolve) => {
         const asked = indexedDB.open("nheww");

@@ -12,7 +12,7 @@ of the conversa's sequence, and each search first reads the items above the last
 What was read from a file changes nothing that people see, so for that there is
 `Database.files_read`.
 
-**One result for one thing.** A lançamento is one, however many items show it, and so are it, the
+**One result for one thing.** A lançamento is one, as is what was put into a meta, however many items show it, and so are it, the
 message it came from and its receipt. A file is one, whichever of its lines match.
 """
 
@@ -28,9 +28,9 @@ from datetime import datetime
 from operator import itemgetter
 from typing import Any, Literal, NamedTuple
 
-from . import previstos
+from . import metas, previstos
 from .store import Store
-from .text import amount_shown, in_one_line, parcelas_shown
+from .text import amount_shown, fmt_cents, in_one_line, parcelas_shown
 
 ROUND = 30  # results at a time
 AT_ONCE = 200  # items read without letting anything else run
@@ -216,7 +216,7 @@ class _File:
 
 @dataclass(slots=True)
 class _Shown:
-    """A lançamento or a pending entry, as an item shows it."""
+    """A lançamento, a pending entry or what was put into a meta, as an item shows it."""
 
     key: Key  # the same for every item that shows the same one
     title: str
@@ -480,6 +480,7 @@ class Search:
                    t.kind AS entry_kind, t.amount_cents, t.currency, t.description,
                    t.purchase_id, t.attachment_id, t.status AS entry_status,
                    k.name AS counterparty, c.name AS category, v.fixo_id, v.month,
+                   s.id AS saving_id, s.told_in,
                    CASE WHEN m.done = 'registrado' OR p.id IS NOT NULL THEN (
                        SELECT id FROM messages WHERE thread_id = m.thread_id
                        AND (turn, id) < (m.turn, m.id) AND direction = 'in' AND kind <> 'button'
@@ -494,6 +495,7 @@ class Search:
             LEFT JOIN counterparties k ON k.id = t.counterparty_id
             LEFT JOIN categories c ON c.id = t.category_id
             LEFT JOIN previstos v ON v.message_id = m.id
+            LEFT JOIN savings s ON s.message_id = m.id
             WHERE {which}
             """,
             *args,
@@ -525,6 +527,18 @@ class Search:
         return _Item(row["id"], author if mine else None, row["created_at"], text, entry, files)
 
     async def _entry(self, row: Any) -> _Shown | None:
+        if row["saving_id"] is not None:
+            saving = metas.saving(self._db, row["saving_id"])
+            return _Shown(
+                key=("saving", saving.id),
+                title=saving.name,
+                amount=f"R$ {fmt_cents(saving.cents)}",
+                said=[metas.moved_said(saving)],
+                state="excluded" if saving.excluded_at else None,
+                source=row["told_in"],
+                receipt=None,
+                recorded=True,
+            )
         if row["pending_id"] is not None and row["pending_status"] != "recorded":
             draft, waits = row["draft"], row["pending_status"] == "open"
             title = draft.get("counterparty") or draft.get("description") or draft.get("category")
