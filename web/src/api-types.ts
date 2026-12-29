@@ -561,6 +561,7 @@ export interface Painel {
   methods: Array<Share>;
   previstos: Array<Previsto> | null;
   cartoes: Array<CartaoShown> | null;
+  loose: number;
 }
 
 export interface Parcela {

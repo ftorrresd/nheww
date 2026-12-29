@@ -99,6 +99,7 @@ def routes(store: Store) -> list[Route]:
                 cartoes=[cartao_shown(cartoes, one) for one in cartoes.all()]
                 if period == this
                 else None,
+                loose=cartoes.loose(),
             )
         )
 
