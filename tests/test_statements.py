@@ -516,7 +516,7 @@ async def test_a_row_that_was_not_recorded_is_named_as_a_spreadsheet_counts_it(c
 async def test_past_the_limit_of_lines_the_reply_says_from_which_row_on(casa, ana):
     await given(casa, ana, "\n\n" + "Data;Valor\n" + "01/11/2026;1,00\n\n" * 1600, Quick())
     # Two empty rows, the heading, and 1,499 rows with an empty one after each.
-    assert "⚠️ Não li o arquivo CSV da linha 3002 em diante: leio até 1500 linhas ou 150 mil letras por arquivo." in await told(casa)
+    assert "⚠️ Não li o arquivo CSV da linha 3002 em diante: leio até 60 páginas, 1500 linhas ou 150 mil caracteres por arquivo." in await told(casa)
     [document] = await casa.store.documents(message_id=1)
     assert len(document.lines) == 1500 and document.lines[-1].place.row == 3000
 

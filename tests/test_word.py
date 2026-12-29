@@ -162,8 +162,8 @@ async def test_past_the_limits_the_reply_says_from_where_on_nothing_was_read(cas
     await send(ana, docx(*(p(clause.format(n)) for n in range(1, 1600))), key="1", text="@nheww")
     await casa.engine.idle()
     assert (
-        "⚠️ Não li o documento do Word de “Cláusula 1501: o inquilino &lt;cuida&gt; do jardim e das plantas” em diante: leio até 1500 linhas "
-        "ou 150 mil letras por arquivo. Envie o resto em outro arquivo, por favor."
+        "⚠️ Não li o documento do Word de “Cláusula 1501: o inquilino &lt;cuida&gt; do jardim e das plantas” em diante: leio até 60 páginas, 1500 linhas "
+        "ou 150 mil caracteres por arquivo. Envie o resto em outro arquivo, por favor."
     ) in await told(casa)
     assert 'from "Cláusula 1501: o inquilino <cuida> do jardim e das plantas" to the end' in casa.llm.last_context
     await send(ana, docx(table(*([str(n), "x"] for n in range(1, 1600)))), key="2", text="@nheww")

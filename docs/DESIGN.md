@@ -118,9 +118,11 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    - **Audio** → DeepSeek speech-to-text (up to 2 minutes). It comes before the first step, and its
      words take the place of the text of the message: see "Audio" below.
    - **PDF** → text extracted locally with `pypdf`, no model call, page by page and line by
-     line, in the document's order. A page without text is drawn and read as a photo is, one call
-     to the model each: see "Scanned pages" below.
-   - **Text** → read as it is written, line by line (see "Files of every kind" below).
+     line, in the document's order. A scanned page, which has no text or only a footer, is drawn and read as a
+     photo is, one call to the model each: see "Scanned pages" below.
+   - **Any other document** → read into lines by a program of our own, no model call, each line with its place: text and
+     Word documents ("Files of every kind" below), CSV and OFX ("Statements and other tables"), "Spreadsheets", and
+     "XML and JSON". What a file is, its content decides.
 
    A document too long for one run is worked through in parts before the message is answered: see
    "Long documents" below.
@@ -1026,7 +1028,8 @@ What the services and browsers ask for, as read in December 2026:
 
 A card statement can have hundreds of lines. One run cannot take them: the model writes a
 limited amount per answer, a run has a limited number of steps, and nothing would show which
-lines it skipped. So a document of more than 50 lines or 6,000 characters, and a table of any length, is handled as follows
+lines it skipped. So a document of more than 50 lines or 6,000 characters (24,000 of an XML or a JSON, whose names make it
+long: `Format.room`), and a table of any length, is handled as follows
 (`documents.py`, and `_read_in_parts` in `engine.py`).
 
 - **Every line is a row** in `document_lines`, with its number, its place (its page, or its number in a file without pages) and its outcome:
@@ -1070,7 +1073,7 @@ instead. The model is not asked, so it costs nothing and the same file always ge
 | | Where |
 |---|---|
 | What a file is, what it is called (in the app, in notifications, to the model), its endings, and the reasons for refusing one | `formats.py` |
-| How a document is opened and read into lines | `READERS` in `apart.py`; Word documents in `word.py`. Only a PDF needs more: its scanned pages (above) |
+| How a document is opened and read into lines | `READERS` in `apart.py`; what is more than a few lines has a module of its own: `word.py`, `tables.py` (CSV), `ofx.py`, `sheets.py`, `unfold.py` (XML and JSON). Only a PDF needs more: its scanned pages (above) |
 | Where a line of it is, in words | `places.py` |
 
 An attachment is an `image`, a `voice` or a `document`, and a document has a format. The app gets that in words (`what`:
@@ -2770,7 +2773,7 @@ failed on.
 |---|---|
 | DeepSeek | Every message a person sends (text, receipt images, voice notes), and the ledger rows needed to answer. DeepSeek is a Chinese company and processes data under its own privacy policy. |
 | Your VPS provider | Runs the container and holds its disk: the database (ledger, the conversa, receipt readings), the pictures and documents, the copies next to it, which are not encrypted, the access to the files nheww made on Google Drive, and, in container memory, the DeepSeek key and the Google client. |
-| Google | Only if the owner sets it up: the copies, encrypted with a key that neither Google nor the server has. It sees when they come, how many files there are, how large each is, and which are pictures and which PDFs. |
+| Google | Only if the owner sets it up: the copies, encrypted with a key that neither Google nor the server has. Only copies of the database go there. It sees when they come, how many there are and how large each is. |
 
 Only DeepSeek's API is implemented in `llm.py`. Moving to another provider with an
 OpenAI-compatible API means adjusting that one file (the thinking-mode parameters, the 402

@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from nheww import perception
+from nheww.apart import NotOpened
 from tests.helpers import rows_with, say
 from tests.office import formula, ods, old_office, shown_as, xlsx
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
@@ -214,7 +216,7 @@ async def test_past_the_limit_the_reply_says_from_which_sheet_and_row_on(casa, a
         row = '<table:table-row table:number-rows-repeated="1048576"><table:table-cell office:value-type="float" office:value="1"><text:p>1</text:p></table:table-cell></table:table-row>'
         data, where, last = ods(row), "aba Casa, linha 1501", 1500
     await given(casa, ana, data, Quick())
-    assert f"⚠️ Não li a planilha da {where}, em diante: leio até 1500 linhas ou 150 mil letras por arquivo." in await told(casa)
+    assert f"⚠️ Não li a planilha da {where}, em diante: leio até 60 páginas, 1500 linhas ou 150 mil caracteres por arquivo." in await told(casa)
     [document] = await casa.store.documents(message_id=1)
     assert len(document.lines) == 1500 and document.lines[-1].place.row == last
 
@@ -302,6 +304,24 @@ async def test_a_spreadsheet_that_cannot_be_read_is_refused_with_the_reason_and_
     assert answer.json() == {"error": why} and answer.status_code in (415, 422)
     assert on_disk(casa) == [] and rows_with(casa.store.db, "") == before
     assert (await upload(ana, made("ods"))).status_code == 200
+
+
+async def test_one_that_can_no_longer_be_read_when_its_turn_comes_says_why(casa, ana):
+    """It was read when it arrived; now there is too little memory for it, or it is not there."""
+    file = (await upload(ana, made("xlsx"))).json()["file"]
+
+    async def heavy(work, data, *which):
+        raise NotOpened("stopped")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(perception, "apart", heavy)
+        await ana.post("/api/conversa", json={"key": "message-heavy", "text": "@nheww", "files": [{"file": file}]})
+        await casa.engine.idle()
+        assert f"❌ {HEAVY}" in await told(casa)
+    (casa.files.folder / file).unlink()
+    await ana.post("/api/conversa", json={"key": "message-gone", "text": "@nheww", "files": [{"file": file}]})
+    await casa.engine.idle()
+    assert "❌ Não consegui abrir a planilha. Envie de novo, por favor." in await told(casa)
 
 
 # --- what it is ---------------------------------------------------------------------------------------

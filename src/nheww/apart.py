@@ -264,7 +264,7 @@ def pdf_pages(data: bytes) -> dict[str, Any]:
             break
         try:
             text = reader.pages[number - 1].extract_text() or ""
-        except Exception:  # one page that cannot be read is told as one without text
+        except Exception:  # one page that cannot be read is looked at as a scanned one is
             text = ""
         kept = [line.rstrip() for line in text.translate(HALVES).splitlines()]
         filled = [line for line in kept if line]

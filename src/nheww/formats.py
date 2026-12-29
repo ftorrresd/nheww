@@ -3,7 +3,8 @@
 What is in a file decides, never its name or the type a device gives it, and no model is asked: the
 same file always gets the same answer. How a document is read into lines is in apart.py (READERS), and
 where a line of it is in places.py. A new format of document is an entry in FORMATS, the way it is
-recognised (`begins` or `identify`) and a reader; one that is a table (tables.py) says in `rows` how to read it.
+recognised (`begins` or `identify`) and a reader. It tells the model how to read its lines: one that is a table
+(tables.py) in `rows`, any other, when that is not plain, in `guide`; and `room` is for one whose lines are long.
 """
 
 from __future__ import annotations

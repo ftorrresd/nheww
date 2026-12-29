@@ -8,7 +8,7 @@
 # Docker as container environment; the file itself is never copied to the server or the image.
 #
 # Two volumes on the server hold everything worth keeping, and a deployment leaves them alone:
-#   nheww-prod_data           /data/nheww.db, the database, and /data/files, the pictures and PDFs
+#   nheww-prod_data           /data/nheww.db, the database, and /data/files, the pictures and documents
 #                             people sent. /data/backups has the copies of the database of 30 days.
 #                             /data/google-drive.json, the access to the owner's Google Drive, where
 #                             encrypted copies of the database go (docs/SERVER.md, step 8), is a secret.

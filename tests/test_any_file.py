@@ -178,7 +178,7 @@ async def test_past_the_limit_the_reply_says_from_which_line_on_nothing_was_read
     await casa.engine.idle()
     told = "\n".join(item["text"] or "" for item in await casa.store.conversa())
     assert (
-        "⚠️ Não li o arquivo de texto da linha 1510 em diante: leio até 1500 linhas ou 150 mil letras por arquivo. "
+        "⚠️ Não li o arquivo de texto da linha 1510 em diante: leio até 60 páginas, 1500 linhas ou 150 mil caracteres por arquivo. "
         "Envie o resto em outro arquivo, por favor."
     ) in told
     assert "from line 1510 of the file to the end" in casa.llm.last_context

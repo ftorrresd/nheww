@@ -146,7 +146,7 @@ async def test_pages_past_the_limit_are_named(engine, llm, conversa, files, db, 
     llm.respond = careful
     await engine.handle(sent(pdf(statement(64, per_page=1)), files))
     assert await shops(db) == [f"Loja {n}" for n in range(1, 61)]
-    assert "⚠️ Não li as páginas 61 a 64 do PDF: leio até 60 páginas ou 1500 linhas por arquivo." in conversa.texts[-1]
+    assert "⚠️ Não li as páginas 61 a 64 do PDF: leio até 60 páginas, 1500 linhas ou 150 mil caracteres por arquivo." in conversa.texts[-1]
 
 
 async def test_a_page_that_would_pass_the_limit_of_lines_is_left_out_whole_and_named(engine, llm, conversa, files, db, ana):

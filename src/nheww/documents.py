@@ -30,7 +30,8 @@ from .text import KINDS, fmt_day, fmt_money, parcelas_shown, quoted
 MAX_PAGES = 60
 MAX_LINES = 1500
 MAX_CHARS = 150_000
-MAX_SCANNED = 10  # pages without text: each is a picture, and a call to the model of its own
+LIMITS = f"leio até {MAX_PAGES} páginas, {MAX_LINES} linhas ou {MAX_CHARS // 1000} mil caracteres por arquivo"
+MAX_SCANNED = 10  # scanned pages: each is a picture, and a call to the model of its own
 
 # One run's share. A line may take a tool call of its own, and all of them have to fit in what
 # the model can write in one answer (llm.py, max_tokens). A document within it is not divided.
@@ -66,7 +67,7 @@ class Content:
     beyond: list[int] = field(default_factory=list)  # pages not read, past the limits
     blank: list[int] = field(default_factory=list)  # empty paper
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
-    skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
+    skipped: list[int] = field(default_factory=list)  # scanned, past MAX_SCANNED
     stopped: Place | None = None  # from here on nothing was read, past the limits
     pictures: int = 0  # in it, and not read; those of a PDF are not counted
     hidden: list[str] = field(default_factory=list)  # sheets that are not shown, and were not read
@@ -92,7 +93,7 @@ class Document:
     beyond: list[int] = field(default_factory=list)
     blank: list[int] = field(default_factory=list)  # empty paper
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
-    skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
+    skipped: list[int] = field(default_factory=list)  # scanned, past MAX_SCANNED
     stopped: Place | None = None
     pictures: int = 0
     hidden: list[str] = field(default_factory=list)  # sheets that are not shown, and were not read
@@ -407,14 +408,13 @@ def report(
         )
     if document.beyond:
         blocks.append(
-            f"⚠️ Não li {places.pages(document.beyond)} {of}: leio até {MAX_PAGES} páginas ou "
-            f"{MAX_LINES} linhas por arquivo. Envie o resto em outro arquivo, por favor."
+            f"⚠️ Não li {places.pages(document.beyond)} {of}: {LIMITS}. "
+            "Envie o resto em outro arquivo, por favor."
         )
     if document.stopped:
         blocks.append(
             f"⚠️ Não li {document.words.the}{of.removeprefix(document.words.of)} {html.escape(document.stopped.onward, quote=False)}: "
-            f"leio até {MAX_LINES} linhas ou {MAX_CHARS // 1000} mil letras por arquivo. "
-            "Envie o resto em outro arquivo, por favor."
+            f"{LIMITS}. Envie o resto em outro arquivo, por favor."
         )
     if document.cut:
         the = document.words.the + of.removeprefix(document.words.of)
