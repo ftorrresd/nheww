@@ -1197,12 +1197,12 @@ class Toolbox:
             "what the file documents."
         )
 
-    async def _only_completes(self, args: UpdateTransaction) -> bool:
-        """Does it only give an entry what it did not have?"""
+    async def _only_completes(self, args: UpdateTransaction, *also: str) -> bool:
+        """Does it only give an entry what it did not have, or change these fields?"""
         entry = await self.store.get_transaction(args.transaction_id)
         if entry is None:
             return True  # which the tool itself says
-        fills = {"transaction_id", "receipt", "whole"}
+        fills = {"transaction_id", "receipt", "whole", *also}
         if entry["method"] == "unknown":
             fills.add("method")
         if entry["card"] is None:
@@ -1217,7 +1217,9 @@ class Toolbox:
             about = (
                 self.run.about | self.run.entries.keys() | {one["id"] for one in self.run.before}
             )
-            if args.transaction_id in about or await self._only_completes(args):
+            # The hour too: a receipt that is sent later is what knows it, and it is in no total.
+            hour = ("time", "printed_time", "printed_zone")
+            if args.transaction_id in about or await self._only_completes(args, *hour):
                 return
         elif name not in _NOT_WITH_A_FILE:
             return

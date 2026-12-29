@@ -1849,7 +1849,7 @@ that brings a picture or a PDF never makes nheww remember something, rename a ca
 happen: the first lasts and is told to every later run, and nobody sees the other two on a line of their own. It changes only the
 entries it is about: those it recorded itself, those of its thread, those of the message it quotes, and those whose number the person
 wrote ("#31", "lançamento 31"). Of another entry it can still complete what was missing. For the rest nheww asks for a
-message without the file. Money for a meta stays allowed: it has a line that everyone sees, and can be undone.
+message without the file. Money for a meta stays allowed: it has a line that everyone sees, and can be undone. The hour alone may be corrected on any lançamento: a receipt that is sent later is what knows it, and it is in no total.
 
 ### Asking before recording
 

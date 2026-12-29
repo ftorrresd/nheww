@@ -56,6 +56,11 @@ async def test_a_message_with_a_file_changes_only_the_entries_it_is_about(send, 
     for words in ("@nheww paguei esse", "@nheww paguei 1 real", "@nheww foram 1,50"):
         (refused,) = await send(words, change)
         assert refused["ok"] is False and "without the file" in refused["error"], words
+    # The hour alone may come from a receipt sent later; with anything else beside it, nothing is done.
+    (done,) = await send("@nheww o comprovante do almoço", ("update_transaction", {"transaction_id": 1, "time": "12:41"}))
+    assert done["ok"] is True
+    (refused,) = await send("@nheww o comprovante", ("update_transaction", {"transaction_id": 1, "time": "12:50", "amount": 1}))
+    assert refused["ok"] is False
     assert await amounts(store) == {1: "45.00"}
     # The number of the entry, written by the person.
     for amount, words in enumerate(("@nheww o #1 está errado", "@nheww corrige o lançamento 1", "@nheww os lançamentos 7 e 1"), 50):
