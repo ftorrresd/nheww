@@ -148,7 +148,7 @@ async def test_disconnecting_another_device_and_then_this_one(casa, new_page):
 
     await devices.last.get_by_role("button", name="Desconectar").click()
     await expect(devices).to_have_count(1)
-    await expect(page.get_by_role("status").filter(has_text="foi desconectado")).to_be_visible()
+    await expect(page.get_by_role("status").filter(has_text="Você desconectou")).to_be_visible()
     await expect(page.get_by_role("heading", name="Aparelhos conectados")).to_be_focused()
 
     # The lost one is sent to the login page by the first thing it asks.
@@ -485,10 +485,10 @@ async def test_a_message_that_cannot_be_accepted_goes_back_to_be_written(casa, n
     await expect(page.get_by_role("alert")).to_have_text("Esta mensagem é grande demais. Divida em duas.")
     await expect(field(page)).to_have_value("a" * 10_003)
 
-    await page.route("**/api/conversa", lambda route: route.fulfill(status=422, json={"error": "Isto não deu certo. Feche o nheww, abra de novo e tente outra vez."}))
+    await page.route("**/api/conversa", lambda route: route.fulfill(status=422, json={"error": "Não deu certo. Feche o nheww, abra de novo e tente outra vez."}))
     await field(page).fill("oi")
     await page.get_by_role("button", name="Enviar").click()
-    await expect(page.get_by_role("alert")).to_have_text("Isto não deu certo. Feche o nheww, abra de novo e tente outra vez.")
+    await expect(page.get_by_role("alert")).to_have_text("Não deu certo. Feche o nheww, abra de novo e tente outra vez.")
     await expect(field(page)).to_have_value("oi")
     await expect(bubbles(page)).to_have_count(0)
 
@@ -933,11 +933,11 @@ async def test_a_reply_that_is_not_accepted_comes_back_with_its_quote(casa, brun
     await said(casa, 2, "oi")
     page = await new_page()
     await enter(page)
-    await page.route("**/api/conversa", lambda route: route.fulfill(status=422, json={"error": "Isto não deu certo. Feche o nheww, abra de novo e tente outra vez."}))
+    await page.route("**/api/conversa", lambda route: route.fulfill(status=422, json={"error": "Não deu certo. Feche o nheww, abra de novo e tente outra vez."}))
     await Finger(page).slide(bubble(page, "oi"), 80)
     await field(page).fill("oi?")
     await page.get_by_role("button", name="Enviar").click()
-    await expect(page.get_by_role("alert")).to_have_text("Isto não deu certo. Feche o nheww, abra de novo e tente outra vez.")
+    await expect(page.get_by_role("alert")).to_have_text("Não deu certo. Feche o nheww, abra de novo e tente outra vez.")
     await expect(field(page)).to_have_value("oi?")
     await expect(replying(page)).to_contain_text("Bruno oi")
 

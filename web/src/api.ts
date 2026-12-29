@@ -337,5 +337,5 @@ export function words(problem: unknown): string {
 /** The same, of a change that a form or a button asked for. */
 export const why = (problem: unknown) =>
   problem instanceof Refused && problem.status === 0
-    ? "Sem conexão com o nheww. Tente de novo quando ela voltar."
+    ? "Sem conexão com o nheww. Tente de novo quando a conexão voltar."
     : words(problem);

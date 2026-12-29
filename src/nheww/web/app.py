@@ -116,7 +116,7 @@ async def _refused(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, HTTPException)  # noqa: S101 - it is registered for nothing else
     error = exc.detail
     if error == HTTPStatus(exc.status_code).phrase:  # raised by Starlette, in English
-        error = "Não há nada neste endereço." if exc.status_code == 404 else NOT_TAKEN
+        error = "Não tem nada neste endereço." if exc.status_code == 404 else NOT_TAKEN
     return problem(exc.status_code, error, dict(exc.headers or {}))
 
 

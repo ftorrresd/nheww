@@ -282,7 +282,7 @@ function Leave({ one, list, verb, onDone, onBack }: LeaveProps) {
   return (
     <div class="leave">
       {plain ? (
-        <p>Nenhum lançamento está em {one.name}.{cotasFollow(one, null)}</p>
+        <p>{one.name} não tem nenhum lançamento.{cotasFollow(one, null)}</p>
       ) : (
         <>
           <div class="field">

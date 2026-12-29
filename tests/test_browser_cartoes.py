@@ -176,7 +176,7 @@ async def test_removing_asks_first_and_touches_no_lancamento(december, new_page)
     await button(page, "Remover").click()
     await expect(page.get_by_role("dialog")).to_have_count(0)
     await expect(heading(page, "Dezembro")).to_be_focused()
-    await expect(part(page).get_by_role("status")).to_have_text("O cartão Lua Azul foi removido.")
+    await expect(part(page).get_by_role("status")).to_have_text("Você removeu o cartão Lua Azul.")
     await expect(part(page).get_by_role("listitem")).to_have_count(0)
     assert (await december.store.get_transaction(number))["card"] == "Lua Azul"
 

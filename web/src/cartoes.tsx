@@ -509,8 +509,8 @@ function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: 
           <label>
             <input type="checkbox" checked={take} onChange={(event) => setTake(event.currentTarget.checked)} />
             {list.loose === 1
-              ? "Pôr neste cartão a compra no crédito que está sem cartão"
-              : `Pôr neste cartão as ${list.loose.toLocaleString("pt-BR")} compras no crédito que estão sem cartão`}
+              ? "Colocar neste cartão a compra no crédito que está sem cartão"
+              : `Colocar neste cartão as ${list.loose.toLocaleString("pt-BR")} compras no crédito que estão sem cartão`}
           </label>
         </div>
       )}
@@ -591,7 +591,7 @@ function Removing({ one, onDone, onBack }: RemovingProps) {
     setBusy(true);
     setError("");
     try {
-      onDone(await removeCartao(one.id, { revision: seen }), `O cartão ${one.name} foi removido.`);
+      onDone(await removeCartao(one.id, { revision: seen }), `Você removeu o cartão ${one.name}.`);
     } catch (problem) {
       setError(why(problem));
       setBusy(false);

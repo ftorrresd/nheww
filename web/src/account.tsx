@@ -56,7 +56,7 @@ function DeviceList({ unsent }: { unsent: () => Promise<number> }) {
         return;
       }
       await load();
-      setDone(`${device.name} foi desconectado.`);
+      setDone(`Você desconectou ${device.name}.`);
       heading.current?.focus(); // the button that had it is gone
     } catch (problem) {
       setError(words(problem));

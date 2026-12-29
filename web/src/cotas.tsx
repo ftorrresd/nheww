@@ -463,7 +463,7 @@ function Removing({ one, today, onDone, onBack }: RemovingProps) {
     setBusy(true);
     setError("");
     try {
-      onDone(await removeCota(one.id, { revision: seen }), `A cota de ${one.name} foi removida.`);
+      onDone(await removeCota(one.id, { revision: seen }), `Você removeu a cota de ${one.name}.`);
     } catch (problem) {
       setError(why(problem));
       setBusy(false);

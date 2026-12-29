@@ -333,7 +333,7 @@ function FixoDialog({ one, today, onList, onClose }: DialogProps) {
       </h2>
       {one === undefined ? (
         <>
-          <p role="alert">Este fixo já foi encerrado.</p>
+          <p role="alert">Alguém já encerrou este fixo.</p>
           <div class="buttons">
             <button type="button" class="main" onClick={close}>
               Fechar
@@ -614,7 +614,7 @@ function End({ one, today, onDone, onBack }: EndProps) {
   return (
     <div class="leave">
       <MonthField label="Não tem mais a partir de" value={month} months={months} onValue={setMonth} />
-      <p>O que já foi registrado continua como está.</p>
+      <p>O que já está registrado não muda.</p>
       {error && (
         <p class="error" role="alert">
           {error}
@@ -677,7 +677,7 @@ export function FixoOffer({ item, what }: { item: Item; what: NonNullable<Item["
         aria-describedby={id}
         onKeyDown={(event) => event.key === "Escape" && setAsking(false)}
       >
-        <p id={id}>O que já foi registrado continua como está.</p>
+        <p id={id}>O que já está registrado não muda.</p>
         {problem}
         <div>
           <button type="button" class="main" ref={stay} onClick={() => setAsking(false)}>

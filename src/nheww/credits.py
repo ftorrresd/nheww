@@ -41,7 +41,9 @@ def low(balance: Balance) -> str:
 
 
 def low_in_the_conversa(balance: Balance) -> str:
-    return f"⚠️ {low(balance)} Para eu não parar de ler a conversa, ponham mais em {balance.add_at}"
+    return (
+        f"⚠️ {low(balance)} Para eu não parar de ler a conversa, coloquem mais em {balance.add_at}"
+    )
 
 
 class Credits:

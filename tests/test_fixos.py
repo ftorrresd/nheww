@@ -510,7 +510,7 @@ async def test_nheww_offers_a_fixo_and_a_person_creates_it(casa, ana, bruno):
     )  # fmt: skip
     assert [one["name"] for one in await listed(ana)] == ["Aluguel"]
     again = await ana.post("/api/fixos/offer", json={"place": offer["id"], "accepted": True})
-    assert (again.status_code, again.json()["error"]) == (409, "Isto já foi resolvido. Veja na conversa como ficou.")
+    assert (again.status_code, again.json()["error"]) == (409, "Isso já está resolvido. Veja na conversa como ficou.")
     assert len(await listed(ana)) == 1
 
 

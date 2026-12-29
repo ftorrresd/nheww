@@ -519,7 +519,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
     <form ref={form} method="post" noValidate onSubmit={save}>
       {before && (
         <p class="meanwhile" role="status">
-          Este lançamento já tinha sido registrado com o que você escreveu antes. Confira e salve o que
+          Este lançamento já estava registrado com o que você escreveu antes. Confira e salve o que
           mudou.
         </p>
       )}
@@ -800,8 +800,8 @@ function AlikeOnes({ alike, busy, onAnyway, onNone }: AlikeProps) {
     <div class="meanwhile alike" role="alert" tabIndex={-1} ref={box}>
       <p>
         {alike.length === 1
-          ? "Parece que este lançamento já foi registrado:"
-          : "Parece que este lançamento já foi registrado. Há outros iguais:"}
+          ? "Parece que este lançamento já está registrado:"
+          : "Parece que este lançamento já está registrado. Tem outros iguais:"}
       </p>
       <ul>
         {alike.map(({ number, counterparty, amount, date, category, method, person }) => (

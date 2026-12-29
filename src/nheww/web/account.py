@@ -120,7 +120,7 @@ def routes(identity: Identity, cookie: Cookie, timezone: str) -> list[Route]:
     async def disconnect(request: Request) -> Response:
         this, device_id = _device(request), request.path_params["device_id"]
         if not await identity.disconnect(this.person, device_id):
-            raise HTTPException(404, "Este aparelho já foi desconectado.")
+            raise HTTPException(404, "Este aparelho já está desconectado.")
         response = Response(status_code=204)
         if device_id == this.id:
             response.headers["set-cookie"] = cookie.gone()

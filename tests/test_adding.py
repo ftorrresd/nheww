@@ -171,7 +171,7 @@ async def test_a_probable_duplicate_is_a_warning_that_can_be_overruled(casa, ana
     answer = await sent(ana)
     assert answer.status_code == 409
     warned = answer.json()
-    assert warned["error"] == "Parece que este lançamento já foi registrado."
+    assert warned["error"] == "Parece que este lançamento já está registrado."
     assert [(one["number"], one["person"], one["date"]) for one in warned["alike"]] == [(number, "Bruno", "2026-11-30")]
     assert (await found(ana))["count"] == 1 and await items(ana) == []
     # Of the ones that were seen, and of no other: somebody may add one more meanwhile.

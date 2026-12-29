@@ -104,9 +104,11 @@ MSG_EMPTY = (
 )
 MSG_NO_CREDITS = (
     "⚠️ Meus créditos acabaram e parei de ler a conversa. Vocês podem continuar conversando: "
-    "quando alguém puser mais, leio tudo o que ficou para trás e registro o que faltar."
+    "quando alguém colocar mais, leio tudo o que ficou para trás e registro o que faltar."
 )
-MSG_HELD = "⚠️ Estou sem créditos agora. Guardei a sua mensagem e respondo quando alguém puser mais."
+MSG_HELD = (
+    "⚠️ Estou sem créditos agora. Guardei a sua mensagem e respondo quando alguém colocar mais."
+)
 MSG_CREDITS_BACK = "✅ Já tenho créditos de novo e voltei a ler a conversa."
 MSG_NO_MODEL = (
     "⚠️ Não consigo ler nem responder: falta a chave do DeepSeek no servidor. "

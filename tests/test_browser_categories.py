@@ -111,7 +111,7 @@ async def test_one_without_lancamentos_only_asks_once(used, new_page):
     await listed(page)
     await row(page, "Assinaturas").click()
     await button(page, "Remover").click()
-    await expect(page.get_by_role("dialog", name="Remover Assinaturas")).to_contain_text("Nenhum lançamento está em Assinaturas.")
+    await expect(page.get_by_role("dialog", name="Remover Assinaturas")).to_contain_text("Assinaturas não tem nenhum lançamento.")
     await button(page, "Remover").click()
     await expect(row(page, "Assinaturas")).to_have_count(0)
     assert "Assinaturas" not in [one["name"] for one in await used.store.list_categories()]

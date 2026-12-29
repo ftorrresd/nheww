@@ -123,7 +123,7 @@ class Guard:
             await busy(5, refused.status)(scope, receive, guarded)
 
 
-_NOT_FROM_THE_APP = problem(403, "Isto só funciona dentro do nheww. Abra o nheww e tente de novo.")
+_NOT_FROM_THE_APP = problem(403, "Isso só funciona dentro do nheww. Abra o nheww e tente de novo.")
 _NO_DEVICE = problem(401, "Entre para continuar.")
 
 

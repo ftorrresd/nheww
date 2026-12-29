@@ -358,7 +358,7 @@ async def test_several_questions_are_one_reminder_which_never_comes_at_night(cas
     await pass_until(casa, scheduler, "2026-12-02 23:00")  # nheww was off all day
     assert hers.told == []
     await pass_until(casa, scheduler, "2026-12-03 10:00")
-    assert hers.told == [("nheww", "2 lançamentos ainda esperam uma resposta para serem registrados.")]
+    assert hers.told == [("nheww", "2 lançamentos ainda esperam uma resposta para eu registrar.")]
 
 
 # --- turning them on and off ------------------------------------------------------------------------

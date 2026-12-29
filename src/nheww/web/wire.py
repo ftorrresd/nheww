@@ -1012,7 +1012,7 @@ class Problem(Wire):
 
 
 # What the app never sends, unless it is of another version than the server.
-NOT_TAKEN = "Isto não deu certo. Feche o nheww, abra de novo e tente outra vez."
+NOT_TAKEN = "Não deu certo. Feche o nheww, abra de novo e tente outra vez."
 
 
 async def read[SENT: Wire](request: Request, shape: type[SENT]) -> SENT:

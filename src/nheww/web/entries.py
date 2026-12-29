@@ -68,12 +68,12 @@ from .wire import (
 )
 
 GONE = "Este lançamento não existe mais."
-EXCLUDED = "Este lançamento está excluído. Para alterá-lo, desfaça antes a exclusão."
+EXCLUDED = "Este lançamento está excluído. Para mudar, desfaça antes a exclusão."
 NOT_DIVISIBLE = (
     "Não dá para mudar em quantas vezes foi. Se precisar, exclua e conte de novo na conversa."
 )
 TOO_SMALL = "O valor é baixo demais para dividir em tantas parcelas."
-ALIKE = "Parece que este lançamento já foi registrado."
+ALIKE = "Parece que este lançamento já está registrado."
 NO_CARTAO = "Este cartão não está mais na lista. Escolha outro."
 EXPECTED = "Parece um fixo que estava previsto."
 CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
