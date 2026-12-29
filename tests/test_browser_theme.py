@@ -188,7 +188,7 @@ async def test_with_the_keyboard(casa, new_page):
     assert await looks(page) == "light"
 
 
-async def test_there_is_room_for_it_and_for_one_more_with_a_long_name(casa, new_page):
+async def test_there_is_room_for_it_with_a_long_name(casa, new_page):
     name = "Maria Aparecida das Dores de Albuquerque"
     await casa.identity.set_login(name, PASSWORD)
     page = await new_page(viewport={"width": 320, "height": 568}, has_touch=True, is_mobile=True)
@@ -196,11 +196,6 @@ async def test_there_is_room_for_it_and_for_one_more_with_a_long_name(casa, new_
     await page.get_by_label("Senha").fill(PASSWORD)
     await page.get_by_role("button", name="Entrar").click()
     await expect(to(page, "dark")).to_be_visible()
-    # The magnifying glass of the search (#54) comes beside it.
-    await page.evaluate("""() => {
-        const button = document.querySelector('header button');
-        button.before(button.cloneNode(true));
-    }""")
     sizes = await page.evaluate("""() => {
         const header = document.querySelector('header'), title = header.querySelector('h1');
         return {
@@ -211,6 +206,7 @@ async def test_there_is_room_for_it_and_for_one_more_with_a_long_name(casa, new_
         };
     }""")
     assert sizes["across"] == 320 and sizes["title"] >= -1 and sizes["high"] <= 62
+    # The search, this one and the person's initial.
     assert sizes["pressed"] == [[True, True, True]] * 3
     await expect(page.get_by_role("link", name=f"{name}, sua conta")).to_be_visible()
 
