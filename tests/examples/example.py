@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from nheww.models import AttachmentKind, User
-from tests import pdfs
+from tests import office, pdfs
 from tests.helpers import ANA, BRUNO
 
 NOW = "2026-03-18 14:30"
@@ -333,6 +333,11 @@ def pdf(*pages: Sequence[str]) -> File:
 def csv(*rows: str) -> File:
     """A real CSV with these rows, which is read row by row, however short."""
     return File("document", "\r\n".join(rows).encode("cp1252"), "csv")
+
+
+def spreadsheet(**sheets: Sequence[Sequence[str | float | None]]) -> File:
+    """A real XLSX with these sheets, which are read row by row too."""
+    return File("document", office.xlsx(sheets), "xlsx")
 
 
 @dataclass(frozen=True)

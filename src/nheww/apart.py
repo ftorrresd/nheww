@@ -25,6 +25,7 @@ from .confine import confine
 from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES
 from .formats import FORMATS, blanked, decoded, identify
 from .ofx import ofx_table
+from .sheets import Book, Locked, ods_book, tables, xls_book, xlsx_book
 from .tables import Table, csv_separator, csv_table, rendered
 
 log = logging.getLogger(__name__)
@@ -362,12 +363,15 @@ def table_lines(tables: Iterable[Table]) -> dict[str, Any]:
     lines: list[tuple[dict[str, Any], str]] = []
     whole: list[str] = []
     chars = 0
+    sheet = None
     for table in tables:
         for place, line in rendered(table, MAX_LINES + 1):
             pieces = _divided(line)
             chars += sum(map(len, pieces))
             if len(lines) + len(pieces) > MAX_LINES or chars > MAX_CHARS:
                 return {"text": "\n".join(whole), "lines": lines, "stopped": place}
+            if sheet != (sheet := place.get("sheet")):
+                whole.append(f"[aba {sheet}]")
             whole.append(line)
             lines += [(place, piece) for piece in pieces]
     return {"text": "\n".join(whole), "lines": lines, "stopped": None}
@@ -382,6 +386,31 @@ def ofx_lines(data: bytes) -> dict[str, Any]:
     return table_lines([ofx_table(decoded(data) or "")])
 
 
+def sheet_lines(open_book: Callable[[bytes], Book]) -> Callable[[bytes], dict[str, Any]]:
+    """-> also the names of the sheets that are `hidden`, which are not read, and the places of the rows with a
+    formula that has no result (`unsolved`)."""
+
+    def read(data: bytes) -> dict[str, Any]:
+        try:
+            book = open_book(data)
+            unsolved: list[dict[str, Any]] = []
+            found = table_lines(tables(book, unsolved))
+        except Locked:
+            raise NotOpened("password") from None
+        if not found["lines"] and not found["stopped"]:
+            raise NotOpened("hidden" if book.hidden else "empty")
+        read = {(place["sheet"], place["row"]) for place, _ in found["lines"]}
+        return found | {
+            "hidden": book.hidden,
+            "unsolved": [place for place in unsolved if (place["sheet"], place["row"]) in read],
+        }
+
+    return read
+
+
+xlsx_lines, xls_lines, ods_lines = map(sheet_lines, (xlsx_book, xls_book, ods_book))
+
+
 # Of each format, whether it can be opened at all, asked when it arrives, before anyone waits for it to be
 # read; and how it is read into lines.
 READERS: dict[str, tuple[Callable[[bytes], Any], Callable[[bytes], dict[str, Any]]]] = {
@@ -389,6 +418,10 @@ READERS: dict[str, tuple[Callable[[bytes], Any], Callable[[bytes], dict[str, Any
     "text": (text, text_lines),
     "csv": (text, csv_lines),
     "ofx": (text, ofx_lines),
+    # Opened as they are read: one that is too much is refused at once, and not after it was accepted.
+    "xlsx": (xlsx_lines, xlsx_lines),
+    "xls": (xls_lines, xls_lines),
+    "ods": (ods_lines, ods_lines),
 }
 
 

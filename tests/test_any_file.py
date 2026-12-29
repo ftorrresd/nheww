@@ -55,9 +55,7 @@ def refused(why: str) -> dict:
         (office("word"), "Ainda não leio documentos do Word. Salve como PDF e envie de novo."),
         (opendocument("text"), "Ainda não leio documentos do Word. Salve como PDF e envie de novo."),
         (b"{\\rtf1\\ansi Aluguel}", "Ainda não leio documentos do Word. Salve como PDF e envie de novo."),
-        (office("xl"), "Ainda não leio planilhas. Salve como PDF e envie de novo."),
-        (opendocument("spreadsheet"), "Ainda não leio planilhas. Salve como PDF e envie de novo."),
-        (old_office("Workbook"), "Ainda não leio planilhas. Salve como PDF e envie de novo."),
+        (office("xl"), "Não leio este tipo de planilha. Salve como XLSX e envie de novo."),  # XLSB
         (old_office("EncryptedPackage"), "Este arquivo tem senha. Salve uma cópia sem senha, em PDF, e envie de novo."),
         (office("ppt"), "Não consigo ler este tipo de arquivo. Salve como PDF ou envie uma foto."),
         (b"SQLite format 3\0" + bytes(range(256)) * 4, "Não consigo ler este tipo de arquivo. Salve como PDF ou envie uma foto."),

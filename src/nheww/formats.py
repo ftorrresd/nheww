@@ -70,6 +70,33 @@ _IN_A_TABLE = (
     'What came in and what went out: a column or a word of its own tells ("Crédito", "Débito", "D").'
 )
 
+_BY_THE_SIGN = (
+    " Without one the sign tells, and the rows with a known shop show how: in the "
+    "statement of an account a minus is money that went out. In that of a credit card the purchases, "
+    "which are most of its rows, usually have no sign, and a minus is an estorno, or the payment of the bill."
+)
+
+NO_RESULT = (
+    "fórmula sem resultado"  # in a row, in the place of a value that is not in the file (sheets.py)
+)
+
+
+def _spreadsheet(model: str, endings: dict[str, str]) -> Format:
+    """People need no name for each: it is a "planilha", whatever program made it."""
+    return Format(
+        "planilha",
+        "a",
+        f"spreadsheet, {model}",
+        "the rows of its sheets, each cell after the heading of its column",
+        endings,
+        rows=_IN_A_TABLE
+        + _BY_THE_SIGN
+        + "\nThe name of its sheet, over the rows, may say whose they are or of which month. People also keep plans, "
+        f'budgets and lists in a spreadsheet: a row that tells of nothing that happened is no entry. "{NO_RESULT}" stands '
+        "where a value could not be read: an entry that lacks it needs the person.",
+    )
+
+
 FORMATS = {
     "pdf": Format("PDF", "o", "PDF", "extracted text", {"pdf": "application/pdf"}),
     "text": Format(
@@ -95,10 +122,7 @@ FORMATS = {
         "table, CSV",
         "its rows, each cell after the heading of its column",
         {"csv": "text/csv", "tsv": "text/tab-separated-values", "txt": "text/plain"},
-        rows=_IN_A_TABLE
-        + " Without one the sign tells, and the rows with a known shop show how: in the "
-        "statement of an account a minus is money that went out. In that of a credit card the purchases, "
-        "which are most of its rows, usually have no sign, and a minus is an estorno, or the payment of the bill.",
+        rows=_IN_A_TABLE + _BY_THE_SIGN,
     ),
     "ofx": Format(
         "arquivo OFX",
@@ -110,6 +134,15 @@ FORMATS = {
         + " In an OFX that is Tipo (DEBIT, CREDIT) and the sign: a minus is money that went out, and in the statement "
         "of a credit card, a purchase.",
     ),
+    "xlsx": _spreadsheet(
+        "XLSX",
+        {
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+        },
+    ),
+    "xls": _spreadsheet("XLS", {"xls": "application/vnd.ms-excel"}),
+    "ods": _spreadsheet("ODS", {"ods": "application/vnd.oasis.opendocument.spreadsheet"}),
 }
 
 
@@ -207,7 +240,8 @@ def identify(data: bytes) -> str:
         for name, found in (
             ("EncryptedPackage", "password"),  # one of today's, closed with a password
             ("WordDocument", "doc"),
-            ("Workbook", "sheet"),
+            ("Workbook", "xls"),
+            ("Book\0", "xls"),  # of Excel 5 and 95
         ):
             if name.encode("utf-16-le") in data:
                 return found
@@ -239,12 +273,13 @@ def _packed(data: bytes) -> str:
     except Exception:  # damaged, or locked
         return "compressed"
     if "[Content_Types].xml" in names:
-        for folder, found in (("word/", "word"), ("xl/", "sheet")):
-            if any(name.startswith(folder) for name in names):
+        inside = [name.replace("\\", "/").lower() for name in names]
+        for begins, found in (("word/", "word"), ("xl/workbook", "xlsx"), ("xl/", "sheet")):
+            if any(name.startswith(begins) and not name.endswith(".bin") for name in inside):
                 return found
         return "unknown"
     if declared:
-        for ending, found in ((b".text", "word"), (b".spreadsheet", "sheet")):
+        for ending, found in ((b".text", "word"), (b".spreadsheet", "ods")):
             if declared.strip().endswith(b"opendocument" + ending):
                 return found
         return "unknown"
@@ -306,7 +341,8 @@ REFUSED = {
     "program": "Isto é um programa, e eu não abro programas. Envie uma foto ou um PDF.",
     "doc": "Não leio o formato antigo do Word (.doc). Salve como PDF e envie de novo.",
     "word": "Ainda não leio documentos do Word. Salve como PDF e envie de novo.",
-    "sheet": "Ainda não leio planilhas. Salve como PDF e envie de novo.",
+    "sheet": "Não leio este tipo de planilha. Salve como XLSX e envie de novo.",
+    "hidden": "As abas visíveis desta planilha estão vazias, e as ocultas eu não leio. Deixe visível a que importa e envie de novo.",
     "unknown": "Não consigo ler este tipo de arquivo. Salve como PDF ou envie uma foto.",
 }
 TOO_LARGE = (
@@ -325,6 +361,18 @@ _NOT_OPENED = {
     ("pdf", "broken"): "Não consegui abrir este PDF. Envie outro arquivo ou uma foto.",
     ("pdf", "password"): "Este PDF tem senha. Envie uma cópia sem senha ou uma foto.",
     ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida em partes ou envie uma foto.",
+    **{
+        (format, why): said
+        for format in ("xlsx", "xls", "ods")
+        for why, said in (
+            (
+                "broken",
+                "Não consegui abrir esta planilha. Salve de novo, como XLSX, ou envie um PDF.",
+            ),
+            ("password", "Esta planilha tem senha. Salve uma cópia sem senha e envie de novo."),
+            ("stopped", "Esta planilha é pesada demais para mim. Envie só a parte que importa."),
+        )
+    },
 }
 
 

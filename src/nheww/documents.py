@@ -68,6 +68,10 @@ class Content:
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
     skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     stopped: Place | None = None  # from here on nothing was read, past the limits
+    hidden: list[str] = field(default_factory=list)  # sheets that are not shown, and were not read
+    unsolved: list[Place] = field(
+        default_factory=list
+    )  # rows with a formula saved without its result
     table: bool = False  # its lines are rows (tables.py)
 
     def kept(self) -> dict[str, Any]:
@@ -89,6 +93,10 @@ class Document:
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
     skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     stopped: Place | None = None
+    hidden: list[str] = field(default_factory=list)  # sheets that are not shown, and were not read
+    unsolved: list[Place] = field(
+        default_factory=list
+    )  # rows with a formula saved without its result
     lines: list[Line] = field(default_factory=list)
 
     @property
@@ -281,6 +289,16 @@ def summary(document: Document) -> list[str]:
         out.append(
             f"Not read, past the limit of one file: from {document.stopped.for_model} to the end."
         )
+    if document.hidden:
+        out.append(
+            "Hidden sheets, not read: "
+            + ", ".join(quoted(name) for name in document.hidden[:QUOTED_LINES])
+            + "."
+        )
+    if document.unsolved:
+        out.append(
+            f"Lines with a formula that was saved without its result: {len(document.unsolved)}."
+        )
     if document.unread:
         out.append(f"Pages that could not be read: {ranges(document.unread)}.")
     if document.skipped:
@@ -329,9 +347,12 @@ def _quoted(lines: Sequence[Line]) -> str:
     out = []
     for line in lines[:QUOTED_LINES]:
         note = f" ({html.escape(line.note, quote=False)})" if line.note else ""
-        out.append(f"• {line.place}: {html.escape(line.text[:200], quote=False)}{note}")
+        out.append(
+            f"• {html.escape(str(line.place), quote=False)}: {html.escape(line.text[:200], quote=False)}{note}"
+        )
     if rest := lines[QUOTED_LINES:]:
-        out.append(f"• e mais {places.lines_at([line.place for line in rest])}")
+        where = places.lines_at([line.place for line in rest])
+        out.append(f"• e mais {html.escape(where, quote=False)}")
     return "\n".join(out)
 
 
@@ -376,10 +397,31 @@ def report(
         )
     if document.stopped:
         blocks.append(
-            f"⚠️ Não li {document.words.the}{of.removeprefix(document.words.of)} da {document.stopped} em diante: "
+            f"⚠️ Não li {document.words.the}{of.removeprefix(document.words.of)} "
+            f"{html.escape(document.stopped.onwards, quote=False)}: "
             f"leio até {MAX_LINES} linhas ou {MAX_CHARS // 1000} mil letras por arquivo. "
             "Envie o resto em outro arquivo, por favor."
         )
+    if document.unsolved:
+        where = html.escape(places.by_sheet(document.unsolved), quote=False)
+        blocks.append(
+            f"⚠️ Não li o valor de algumas fórmulas {of}, porque ela foi salva sem o resultado delas: {where}. "
+            "Abra a planilha, salve e envie de novo, por favor."
+        )
+    if hidden := [html.escape(name, quote=False) for name in document.hidden]:
+        shown = hidden[:QUOTED_LINES]
+        if rest := len(hidden) - len(shown):
+            shown.append(f"mais {rest}")
+        if len(shown) == 1:
+            blocks.append(
+                f"⚠️ Não li a aba oculta {of}: {shown[0]}. Se tiver algo para registrar nela, deixe a aba "
+                "visível e envie de novo, por favor."
+            )
+        else:
+            blocks.append(
+                f"⚠️ Não li as abas ocultas {of}: {', '.join(shown[:-1])} e {shown[-1]}. Se tiver algo para "
+                "registrar nelas, deixe as abas visíveis e envie de novo, por favor."
+            )
     if document.skipped:
         one = len(document.skipped) == 1
         blocks.append(
