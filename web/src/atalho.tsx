@@ -5,12 +5,14 @@ import { atalho, cancelAtalho, makeAtalho, words } from "./api";
 import type { AtalhoInfo } from "./api-types";
 import { dayAndHour } from "./clock";
 import { isApple } from "./install";
+import type { Kept } from "./kept";
+import { NotifyAtalho } from "./notifications";
 import { inTheMiddle } from "./update";
 
 const ADDRESS = `${location.origin}/atalho`; // ADDRESS in web/atalho.py
 
 /** In "Sua conta": on an iPhone or iPad always, and elsewhere while the person has one, to see and turn off. */
-export function AtalhoSection() {
+export function AtalhoSection({ kept }: { kept: Kept }) {
   const [now, setNow] = useState<AtalhoInfo | null>(); // undefined: not known yet
   const [code, setCode] = useState(""); // the one just made, shown this one time
   const [replaced, setReplaced] = useState(false); // there was one before it
@@ -110,9 +112,12 @@ export function AtalhoSection() {
         </>
       )}
       {now === null && isApple && (
-        <button type="button" class="main" aria-disabled={busy} onClick={make}>
-          {busy ? "Criando…" : "Criar código"}
-        </button>
+        <>
+          <NotifyAtalho kept={kept} />
+          <button type="button" class="main" aria-disabled={busy} onClick={make}>
+            {busy ? "Criando…" : "Criar código"}
+          </button>
+        </>
       )}
       {code && !asking && (
         <button

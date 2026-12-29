@@ -165,7 +165,12 @@ async def blocked(casa, page: Page, *, installed: bool) -> None:
     await able(casa, page)
     await enter(page)
     await account(page)
-    await expect(page.get_by_text("Estão bloqueadas neste aparelho.")).to_be_visible()
+    await expect(own(page).get_by_text("Estão bloqueadas neste aparelho.")).to_be_visible()
+
+
+def own(page: Page):
+    """"Notificações". On an iPhone, "Atalho do iPhone" says the same before the code is made."""
+    return page.locator("section", has=page.get_by_role("heading", name="Notificações", exact=True))
 
 
 def to_settings(page: Page):
@@ -215,7 +220,7 @@ async def test_the_installed_app_on_android_leads_to_the_settings_and_has_them_o
 async def test_where_no_page_may_open_the_settings_it_says_how_to_get_there(casa, new_page, device, installed, step):
     page = await new_page(**device)
     await blocked(casa, page, installed=installed)
-    await expect(page.get_by_role("listitem").filter(has_text=step)).to_be_visible()
+    await expect(own(page).get_by_role("listitem").filter(has_text=step)).to_be_visible()
     await expect(to_settings(page)).to_have_count(0)
     await allowed(page)
     await hide(page, False)

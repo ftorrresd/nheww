@@ -91,6 +91,9 @@ uma vez no app **Atalhos**, da Apple, com um código só dela. Até lá, ou se v
 
 #### Montar o atalho
 
+Antes, vale [ativar as notificações](#ativar-as-notificações): com elas, o iPhone avisa o que foi registrado de cada arquivo e se
+falta responder alguma coisa. O nheww também oferece isso logo antes do código. O atalho funciona sem elas.
+
 No iPhone, abra o nheww, toque em **Mais**, no pé da tela, e em **Sua conta**. Em **Atalho do iPhone**, toque em
 **Criar código**. Os passos aparecem ali mesmo, com botões para copiar o que vai no atalho. O código só aparece essa vez:
 deixe o nheww aberto e vá e volte entre os dois apps. São estes os passos:
@@ -127,6 +130,8 @@ aparelhos da Apple.
 2. Toque em **Enviar ao nheww**. Se não estiver à vista, role a lista para baixo.
 3. Se quiser, escreva algo junto, como "almoço de domingo". Pode deixar em branco.
 4. Aparece **Recebido**, e o comprovante está na conversa. Ele vai na hora, sem mostrar antes.
+5. Com as notificações ativas, chega depois o que deu: o que foi registrado, a pergunta que falta responder ou por que não deu
+   para registrar. Toque na notificação para abrir a conversa ali.
 
 Vários arquivos de uma vez viram uma mensagem cada um, todos com o mesmo texto. São até 30 por dia; depois disso,
 envie pelo app. Se um arquivo não for aceito, aparece o motivo. Só vão fotos e arquivos: textos e links você cola na

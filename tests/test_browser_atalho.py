@@ -25,6 +25,8 @@ from tests.test_browser import (  # noqa: F401
     new_page,
     playwright,
 )
+from tests.test_browser_notifications import able, allowed
+from tests.test_installed import hide
 
 pytestmark = pytest.mark.browser
 SHOTS = os.environ.get("NHEWW_SHOTS")  # a folder, to look at the pages
@@ -169,6 +171,81 @@ async def test_the_steps_are_those_of_the_guide(casa, new_page):
     names = section(page).locator(".steps strong:not(.copied strong)")
     await expect(names).to_have_text(re.findall(r"\*\*(.+?)\*\*", " ".join(steps.split())))
     await expect(section(page).locator(".steps > li")).to_have_count(len(re.findall(r"^\d+\.", steps, re.MULTILINE)))
+
+
+# --- notifications, before the code (#71) ---------------------------------------------------------
+
+
+async def on_the_home_screen(casa, page: Page, answer: str = "granted", *, blocked: bool = False):
+    """The section, in the app that is installed on an iPhone. -> what it is notified of."""
+    await page.context.add_init_script("Object.defineProperty(navigator, 'standalone', { get: () => true })")
+    if blocked:
+        await page.evaluate("localStorage.setItem('fake-permission', 'denied')")
+    browser = await able(casa, page, answer)
+    await enter(page)
+    await account(page)
+    await expect(section(page).get_by_role("button", name="Criar código")).to_be_visible()
+    return browser
+
+
+async def test_notifications_are_offered_before_the_code_and_then_tell_what_came_of_a_file(casa, new_page):
+    page = await new_page(**SAFARI)
+    browser = await on_the_home_screen(casa, page)
+    here = section(page)
+    await here.get_by_role("button", name="Ativar notificações").click()
+    await expect(here.locator(".notify")).to_have_text("Pronto. Este aparelho vai avisar o que foi registrado de cada arquivo.")
+    await expect(here.locator(".notify")).to_be_focused()
+    await expect(page.get_by_role("button", name="Desativar neste aparelho")).to_be_visible()
+    await casa.notifications.idle()
+    assert len(browser.told) == 1
+    # They are on: at the next opening there is nothing to offer.
+    await page.reload()
+    await expect(here.get_by_role("button", name="Criar código")).to_be_visible()
+    await expect(here.locator(".notify")).to_have_count(0)
+
+
+async def test_the_code_is_made_without_notifications_too(casa, new_page):
+    page = await new_page(**SAFARI)
+    await on_the_home_screen(casa, page)
+    await section(page).get_by_role("button", name="Criar código").click()
+    await expect(section(page).locator("code")).to_have_count(3)
+    assert casa.db.value("SELECT count(*) FROM push_subscriptions") == 0
+
+
+async def test_whoever_blocked_them_reads_how_to_allow_them(casa, new_page):
+    page = await new_page(**SAFARI)
+    await on_the_home_screen(casa, page, "denied")
+    here = section(page)
+    await here.get_by_role("button", name="Ativar notificações").click()
+    await expect(here).to_contain_text("As notificações estão bloqueadas neste aparelho.")
+    await expect(here.get_by_role("listitem")).to_have_count(3)
+    await expect(here.get_by_role("button", name="Criar código")).to_be_visible()
+    await allowed(page)
+    await hide(page, True)
+    await hide(page, False)
+    await expect(here.locator(".notify")).to_contain_text("Pronto.")
+
+
+async def test_in_safari_it_says_that_the_app_has_to_be_installed_first(casa, new_page):
+    page = await new_page(**SAFARI)
+    await enter(page)
+    await account(page)
+    await expect(section(page)).to_contain_text("instale antes o nheww na Tela de Início")
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+@pytest.mark.parametrize("blocked", [False, True], ids=["off", "blocked"])
+async def test_how_the_offer_looks_and_that_it_is_accessible(casa, new_page, screen, scheme, blocked):
+    page = await new_page(**{**screen, "user_agent": IPHONE}, color_scheme=scheme)
+    await on_the_home_screen(casa, page, blocked=blocked)
+    of = f"{'blocked' if blocked else 'off'}-{'phone' if screen is PHONE else 'computer'}-{scheme}"
+    await accessible(page, "Sua conta", screen, scheme)
+    await shot(page, f"notify-{of}")
+    if not blocked:
+        await section(page).get_by_role("button", name="Ativar notificações").click()
+        await expect(section(page)).to_contain_text("Pronto.")
+        await shot(page, f"notify-on-{of}")
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

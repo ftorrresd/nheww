@@ -4,7 +4,7 @@
 //
 // They are on when the browser has a subscription. The program is given it again at every opening,
 // because a browser may change it by itself.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { onScreen, pushKey, Refused, takePushes, turnPushesOff, words } from "./api";
 import type { Chat } from "./chat";
 import { dev } from "./dev";
@@ -298,7 +298,57 @@ function Allow({ kept }: { kept: Kept }) {
   );
 }
 
-const ABOUT = "Mensagens dos outros, lançamentos que eles registram, editam ou excluem, e perguntas sem resposta.";
+const ABOUT =
+  "Mensagens dos outros, lançamentos que eles registram, editam ou excluem, e perguntas sem resposta." +
+  (isApple ? " Do que você envia pelo atalho, também o que foi registrado." : "");
+
+/** Before a person makes the code of their atalho, which works without notifications too: whoever shares from
+ * another app does not see the conversa, and only these tell them what came of the file. */
+export function NotifyAtalho({ kept }: { kept: Kept }) {
+  const now = useNotifications();
+  const { error, busy, on } = useSwitch(kept);
+  const [offered, setOffered] = useState(false); // here, and not on already
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (now === "off" || now === "blocked") setOffered(true);
+    else if (now === "on" && offered) box.current?.focus(); // the button that had it is gone
+  }, [now]);
+  if (now === "not installed") {
+    return (
+      <p class="note">
+        Para este aparelho avisar o que foi registrado de cada arquivo, instale antes o nheww na Tela de Início.
+      </p>
+    );
+  }
+  if (now === "asking" || now === "never" || (now === "on" && !offered)) return null;
+  return (
+    <div class="notify" ref={box} tabIndex={-1}>
+      {now === "on" && <p>Pronto. Este aparelho vai avisar o que foi registrado de cada arquivo.</p>}
+      {now === "off" && (
+        <>
+          <p>Com as notificações, você fica sabendo na hora o que foi registrado e se falta responder alguma coisa.</p>
+          <button type="button" class="quiet" aria-disabled={busy} onClick={on}>
+            {busy ? "Ativando…" : "Ativar notificações"}
+          </button>
+        </>
+      )}
+      {now === "blocked" && (
+        <>
+          <p>
+            As notificações estão bloqueadas neste aparelho. Sem elas, só abrindo o nheww você vê o que foi registrado.
+            Para ativar:
+          </p>
+          <Allow kept={kept} />
+        </>
+      )}
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 /** In the account, always. */
 export function NotifySection({ kept }: { kept: Kept }) {

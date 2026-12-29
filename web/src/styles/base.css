@@ -505,7 +505,7 @@ form.dates label,
 .passed:empty {
   display: none;
 }
-:is(.passed, .meanwhile, .leaving, .theirs) {
+:is(.passed, .meanwhile, .leaving, .theirs, .notify) {
   border-radius: 12px;
   padding: 13px 15px;
   background: var(--side);
@@ -527,7 +527,16 @@ form.dates label,
 .theirs p {
   width: 100%;
 }
-.alike:focus {
+.notify {
+  margin-bottom: 4px;
+}
+.notify > .steps:last-child {
+  margin-bottom: 0;
+}
+.notify > button {
+  margin-top: 10px;
+}
+:is(.alike, .notify):focus {
   outline: none;
 }
 .alike ul {

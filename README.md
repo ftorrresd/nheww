@@ -92,7 +92,8 @@ On an Android phone with the app installed, nheww is also in the Share menu of t
 the bank's. What you share waits above the text field, with what you were writing, until you send it.
 An iPhone does not offer this to web apps. There each person builds an *atalho* once, a shortcut in Apple's own app, with the
 steps and the code that "Sua conta" gives. From then on "Enviar ao nheww" is in the share list: it sends the file at once,
-with a few words if you like, and the iPhone shows "Recebido" or why it was not taken.
+with a few words if you like, and the iPhone shows "Recebido" or why it was not taken. With notifications on, it then tells you
+what came of the file.
 Several files become one message each, up to 30 a day. The code sends in your name and reads nothing. It works until
 you turn it off in "Sua conta", make another, or your password is reset on the server.
 [docs/INSTALAR.md](docs/INSTALAR.md) has the steps for both.
@@ -360,7 +361,7 @@ removed when it next connects. Logging out always asks first, and says how many 
 
 Each device can tell you what the others did while the conversa is not on its screen: what they write,
 the lançamentos they record, edit, exclude or restore, and the money they put into a meta or take out. You are never told of what you did
-yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out, and when a cota reaches 80% and 100%. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed, and of a fatura, unless it was paid. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
+yourself, except for a file you sent through an atalho: then nheww tells you what it recorded, what it asks, or why it could make nothing of the file. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out, and when a cota reaches 80% and 100%. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed, and of a fatura, unless it was paid. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
 morning.
 
 - **Turn them on** with "Ativar", above the conversa, or later in "Sua conta", under "Notificações". Say

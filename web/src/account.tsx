@@ -20,7 +20,7 @@ export function Account({ name, unsent, kept }: { name: string; unsent: () => Pr
       </h1>
       <LogOut name={name} unsent={unsent} />
       <NotifySection kept={kept} />
-      <AtalhoSection />
+      <AtalhoSection kept={kept} />
       <ThemeSection />
       <Remembered />
       <KeptSection />

@@ -977,7 +977,8 @@ real iPhone.
 
 ### Notifications
 
-A person is told what the *others* did while the conversa is not on their screen: a message, or a
+A person is told what the *others* did while the conversa is not on their screen, and of their own doing only what came of a
+file they sent through an atalho (below): a message, or a
 lançamento recorded, edited, excluded or restored, or money put into a meta or taken out, with its name and amount, and its day when that is not
 the day of the message or of the tap ("Registrou Sabor Mineiro, R$ 45,00, de 30 de novembro"). The day is
 always a date: a notification can be read on the next morning, when "ontem" is another day. They are standard Web
@@ -1010,8 +1011,28 @@ on the screen (the same `tag`), and sounds again (`inbox.notified` is 2 in betwe
 While the queue is held for lack of credits, messages do not wait. Several lançamentos from one message
 are one notification, with the first three. A tapped answer is told only for the lançamento it completes.
 
-**nheww's own words do not notify**: not its answers, nor its questions, nor that the credits are back.
-They follow from what a person did, and the others were told of that. There are five exceptions. A cota that reached 80% or 100% is
+**A file that came through an atalho** (`messages.atalho`) was sent from another app, by a person who does not see the
+conversa and would miss a question that holds up the lançamento. So whoever sent it is told what came of it, on all their devices, under the
+name "nheww". The others are told as of any message.
+
+- **What:** the lançamentos, in the words the others get, and what nheww asks; with neither, what nheww said, such as why it
+  could not read the file. nheww may say nothing, when it stays out of a message: then nothing is told.
+- **When:** once nheww is done with the message, however late: after a wait for credits, a restart or another try. It is
+  the same mark as for the others (`inbox.notified` is 1), written in the same transaction, so a restart repeats nothing. Messages
+  from before the update have no atalho and are told of to nobody. It needed no migration.
+- **One for each file.** What is told to that person of it later has the same `tag` and takes its place: the lançamento that somebody
+  else's answer completed, a correction by somebody else, and the reminder of the next morning, if it is of that question alone. Which file a lançamento came
+  from is known by its receipt, or else by the subject it was recorded in, if only one file came there through an atalho.
+- **Somebody else was faster.** A question that was answered before it was told is not told: the lançamento that came of the
+  answer is, as something that person did. A lançamento is told as it is by then. The sender's own answer in the app tells
+  them nothing.
+- **Deleted.** Nothing is told of a message that is gone. If its sender was told what nheww said or asked, "Mensagem apagada" takes that
+  one's place on their other devices too. What was told of a lançamento stays, as the lançamento does.
+- What was refused at the door never was a message, and the iPhone said so already. A question without a
+  lançamento pendente that expires after ten minutes is not told of again.
+
+**nheww's own words do not notify** otherwise: not its answers, nor its questions, nor that the credits are back.
+They follow from what a person did, and the others were told of that. There are five exceptions more. A cota that reached 80% or 100% is
 told to everyone, also where the conversa is on the screen, because nothing in it says so (see "Cotas"). An expense that is
 expected (a previsto) is told once, at 10:00 of the day before, to everyone, unless it was confirmed or dismissed by then; if nheww was off that
 morning, on the day itself, and not later. Several of one day are one notification. An income is not told. So is a fatura that is due, in the same way, unless it is empty or
@@ -1046,7 +1067,8 @@ around it if they are old; without a connection it waits for one, and after a lo
 
 **Turning them on.** Above the messages, on a device that can have them, until the person answers; under
 their name, always. One thing is asked at a time, so installing comes first. The browser's own question comes only after a
-tap. A first notification then says that they work. The app gives the server its address again
+tap. A first notification then says that they work. "Atalho do iPhone" offers them too, before the code is made, or says how to
+allow them; the code can be made without them. The app gives the server its address again
 at each opening, because browsers may change it.
 
 **Once blocked**, only the person can allow them, in the settings, and "Sua conta" says how on that device. On Android the
@@ -3080,6 +3102,8 @@ Verified here, with the automated tests and manual runs:
 - The atalho, over HTTP with requests written as an iPhone's (`test_atalho.py`): names with accents and without, HEIC, refusals, the
   limit of a day, wrong and cancelled codes, and every other address refusing the code. The section in "Sua conta" in Chromium
   (`test_browser_atalho.py`). Caddy by hand, as section 2 says. **Not verified:** the shortcut on a real iPhone, and what each bank's app shares.
+- What whoever sent through an atalho is notified of, over HTTP with a push service in memory (`test_atalho_notified.py`), and the
+  offer to turn notifications on, in Chromium. **Not verified:** on a real iPhone, that one notification takes the place of another.
 - What strangers can take, over HTTP against the real application (`test_flood.py`), and the whole of
   it on a stand-in for the server (`make flood`; section 4, "Under a flood"). **Not verified:** a
   flood over the internet, and what the provider's own filter does.

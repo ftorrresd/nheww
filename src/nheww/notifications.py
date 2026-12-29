@@ -1,6 +1,7 @@
 """Notifications: what each person's devices are told while the conversa is not on their screen.
 
-A person is told what the others did and nothing they did themselves:
+A person is told what the others did and nothing they did themselves, but for one thing: what came
+of a file that they sent through an atalho (below).
 
 - a message somebody else wrote;
 - a lançamento somebody else recorded, edited, excluded or restored, with its name and amount.
@@ -26,6 +27,13 @@ nothing in the conversa says it (cotas.py). Of nheww's
 own words nothing else notifies: its answers, questions and notices follow from what a
 person did, of which the others are told already.
 
+**A file that came through an atalho** (messages.atalho) was sent from another app, by somebody who does
+not see the conversa. When nheww is done with it, however much later, whoever sent it is told, once: the
+lançamentos, in the words that the others get, and what nheww asks; or, with neither, what nheww said of it. When
+nheww said nothing, nothing is told. All that is told to that person of the same file later, such as
+the lançamento that somebody else's answer made of it, takes the place of that one on the screen. A question
+that was answered by the time it would be told is not told: what came of the answer is.
+
 **Nothing here can hold up or break what it tells of.** Nobody calls this module when something
 happens. It reads the database after the fact, where what people were not told of yet has
 `notified = 0`, and sends in tasks of its own.
@@ -47,6 +55,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
@@ -63,6 +72,9 @@ from .push import ServerKey, Unreachable, check, encrypt, new_key, reader
 from .showing import Showing
 from .store import Store
 from .text import amount_shown, day_in_words, fmt_cents, in_one_line, shortened
+
+# A message that came through an atalho: its place, and who sent it.
+Shared = tuple[int, int]
 
 log = logging.getLogger(__name__)
 
@@ -325,9 +337,17 @@ class Notifications:
         Did = list[dict[str, Any]]
         found: list[tuple[dict[str, Any], Did, Did]] = []
         with self._db.transaction():
+            # First, because `notified` still says whether whoever sent it was told, too.
+            recalled = self._db.rows(
+                "SELECT i.received_at AS at, i.finished_at, i.notified, i.user_id, i.thread_id,"
+                " u.name AS person, i.message_id AS place, m.atalho FROM inbox i"
+                " JOIN users u ON u.id = i.user_id JOIN messages m ON m.id = i.message_id"
+                " WHERE i.recall = 1 ORDER BY i.id"
+            )
+            self._db.run("UPDATE inbox SET recall = 0 WHERE recall = 1")
             for row in self._db.rows(
                 "SELECT i.id, i.status, i.notified, i.user_id, i.thread_id, i.received_at, i.finished_at,"
-                " u.name AS person, m.id AS place, m.kind, m.text FROM inbox i"
+                " u.name AS person, m.id AS place, m.kind, m.text, m.atalho FROM inbox i"
                 " JOIN users u ON u.id = i.user_id LEFT JOIN messages m ON m.id = i.message_id"
                 " WHERE i.notified <> 1 ORDER BY i.id"
             ):
@@ -347,17 +367,12 @@ class Notifications:
                     savings = self._take_savings(which, *args)
                 told = TOLD_ALONE if row["status"] == "queued" else 1
                 self._db.run("UPDATE inbox SET notified = ?2 WHERE id = ?1", row["id"], told)
-                if changes or savings or not alone:
+                if changes or savings or not alone or row["atalho"]:
                     found.append((dict(row), changes, savings))
             for change in self._take_changes("h.thread_id IS NULL"):  # by hand, in the app
                 found.append((change, [change], []))
             for change in self._take_savings("h.thread_id IS NULL"):
                 found.append((change, [], [change]))
-            recalled = self._db.rows(
-                "SELECT i.received_at AS at, i.user_id, u.name AS person, i.message_id AS place"
-                " FROM inbox i JOIN users u ON u.id = i.user_id WHERE i.recall = 1 ORDER BY i.id"
-            )
-            self._db.run("UPDATE inbox SET recall = 0 WHERE recall = 1")
             reactions = []
             for row in self._db.rows(
                 "SELECT r.id, r.emoji, r.at, u.name AS person, m.id AS place, m.text,"
@@ -380,21 +395,29 @@ class Notifications:
             self._weighed = weighed  # not before all of it is written
         for event, changes, savings in found:
             at = event.get("at") or event["finished_at" if changes or savings else "received_at"]
+            alone = event.get("notified") == TOLD_ALONE
             if not changes and not savings:
-                notice = await self._of_message(event, at)
+                notice = None if alone else await self._of_message(event, at)
             else:
                 notice = await self._of_entries(event, changes, at) if changes else None
                 if savings:
                     notice = self._with_savings(notice, event, savings, at)
-                if notice and event.get("notified") == TOLD_ALONE:  # in the place of its words
-                    notice = replace(notice, tag=_tag_of(event["place"]))
+            if event.get("atalho") and event["status"] != "queued":
+                came = self._of_shared(event, notice if changes or savings else None)
+                if came and now - came.at < KEPT:
+                    self.send(came, to=[event["user_id"]])
+            if notice and alone:  # in the place of its words
+                notice = replace(notice, tag=_tag_of(event["place"]))
             if notice and now - at < KEPT:
-                self.send(notice, but=event["user_id"])
+                about = self._shared_by({change["transaction_id"] for change in changes})
+                self._tell(notice, about, but=event["user_id"])
         for row in recalled:
-            if now - row["at"] < KEPT:
-                name, place = row["person"], row["place"]
-                gone = Notice(name, DELETED, row["at"], place, _tag_of(place), quiet=True)
+            place = row["place"]
+            gone = Notice(row["person"], DELETED, row["at"], place, _tag_of(place), quiet=True)
+            if now - gone.at < KEPT:
                 self.send(gone, but=row["user_id"])
+            if self._told_what_came(row) and now - row["finished_at"] < KEPT:
+                self.send(replace(gone, title="nheww", at=row["finished_at"]), to=[row["user_id"]])
         for row in reactions:
             if now - row["at"] < KEPT:
                 self.send(await self._of_reaction(row), to=[row["writer"]])
@@ -469,6 +492,104 @@ class Notifications:
             body = f"Enviou {sent[0] if len(sent) == 1 else f'{len(sent)} arquivos'}"
         return Notice(event["person"], body, at, event["place"], _tag_of(event["place"]))
 
+    # --- what came of a file, for whoever sent it through an atalho ------------------------------
+
+    def _of_shared(self, event: Mapping[str, Any], done: Notice | None) -> Notice | None:
+        """`done`: what the others are told of the lançamentos it came to."""
+        asked = self._db.rows(
+            # An earlier question of the same subject is of another message, and so is one that replies to one.
+            "SELECT q.text, q.status = 'open' AND COALESCE(p.status, 'open') = 'open' AS waits"
+            " FROM questions q JOIN messages m ON m.id = q.message_id"
+            " LEFT JOIN pending_entries p ON p.id = q.pending_id"
+            " WHERE (m.reply_to = ?1 OR (m.reply_to IS NULL AND q.thread_id = ?2))"
+            " AND q.asked_at >= ?3 ORDER BY q.id",
+            event["place"],
+            event["thread_id"],
+            event["finished_at"],
+        )
+        question = " ".join(in_one_line(one["text"]) for one in asked if one["waits"])
+        body = done.body if done else ""
+        if question:
+            both = f"{body}. {question}"
+            body = both if body and len(both) <= LONGEST else question
+        elif not body and not asked:
+            body = self._said_of(event)
+        if not re.search(r"\w", body):
+            return None
+        place = event["place"]
+        return Notice(
+            "nheww", shortened(body, LONGEST), event["finished_at"], place, _tag_of(place)
+        )
+
+    def _said_of(self, event: Mapping[str, Any]) -> str:
+        """What nheww answered to a message when it was done with it, which is written as the event
+        ends (Engine._ending). That it has no credits was said before that, and is no answer."""
+        said = self._db.value(
+            "SELECT text FROM messages WHERE reply_to = ?1 AND direction = 'out'"
+            " AND kind IN ('text', 'notice') AND thread_id IS ?2 AND created_at >= ?3"
+            " ORDER BY kind = 'text' DESC, id LIMIT 1",
+            event["place"],
+            event["thread_id"],
+            event["finished_at"],
+        )
+        return in_one_line(said or "")
+
+    def _told_what_came(self, event: Mapping[str, Any]) -> bool:
+        """Of a message that is deleted by now: was whoever sent it told, and of no lançamento? Those stay
+        in the ledger, and so does what was told of them."""
+        if not event["atalho"] or event["notified"] != 1:
+            return False
+        return bool(
+            self._db.value(
+                "SELECT EXISTS (SELECT 1 FROM messages WHERE reply_to = ?1 AND direction = 'out'"
+                " AND kind IN ('text', 'notice', 'question') AND created_at >= ?2)"
+                " AND NOT EXISTS (SELECT 1 FROM transactions t JOIN attachments a"
+                " ON a.id = t.attachment_id WHERE a.message_id = ?1)",
+                event["place"],
+                event["finished_at"],
+            )
+        )
+
+    def _shared_by(self, entries: Collection[int]) -> Shared | None:
+        """The one message through an atalho that all of these lançamentos came from: the one with their
+        receipt, or else the only one of the subject in which they were recorded."""
+        if not entries:
+            return None
+        found = set()
+        for number in entries:
+            entry = self._db.row(
+                "SELECT t.attachment_id, m.id AS place, m.user_id, m.atalho, (SELECT h.thread_id"
+                " FROM entry_changes h WHERE h.done = 'registrado' AND (h.transaction_id = t.id"
+                " OR h.purchase_id = t.purchase_id) ORDER BY h.id LIMIT 1) AS thread_id"
+                " FROM transactions t LEFT JOIN attachments a ON a.id = t.attachment_id"
+                " LEFT JOIN messages m ON m.id = a.message_id WHERE t.id = ?1",
+                number,
+            )
+            if entry is None:
+                return None
+            if entry["attachment_id"] is None:
+                found.add(self._shared_in(entry["thread_id"]))
+            else:
+                found.add((entry["place"], entry["user_id"]) if entry["atalho"] else None)
+        return found.pop() if len(found) == 1 else None
+
+    def _shared_in(self, thread_id: int | None) -> Shared | None:
+        rows = self._db.rows(
+            "SELECT id, user_id FROM messages WHERE thread_id = ?1 AND atalho IS NOT NULL LIMIT 2",
+            thread_id,
+        )
+        return (rows[0]["id"], rows[0]["user_id"]) if len(rows) == 1 else None
+
+    def _tell(self, notice: Notice, about: Shared | None, *, but: int | None = None) -> None:
+        """Tell everyone `but` whoever did it. For the person who sent through an atalho the file it is
+        `about`, it takes the place of what they were told of that file."""
+        if about is None:
+            return self.send(notice, but=but)
+        place, sender = about
+        others = [row["id"] for row in self._db.rows("SELECT id FROM users") if row["id"] != sender]
+        self.send(notice, to=others, but=but)
+        self.send(replace(notice, tag=_tag_of(place)), to=[sender], but=but)
+
     async def _of_reaction(self, row: Mapping[str, Any]) -> Notice:
         if said := shortened(row["text"] or "", 100):
             to = f"a “{said}”"
@@ -539,7 +660,7 @@ class Notifications:
         if now.hour < REMIND_UNTIL:
             with self._db.transaction():
                 waiting = self._db.rows(
-                    "SELECT q.id, q.text, p.draft, p.message_id FROM questions q"
+                    "SELECT q.id, q.text, p.draft, p.message_id, p.thread_id FROM questions q"
                     " JOIN pending_entries p ON p.id = q.pending_id AND p.status = 'open'"
                     " WHERE q.status = 'open' AND q.reminded = 0 AND q.asked_at < ?1 ORDER BY q.id",
                     today.replace(hour=0),
@@ -547,7 +668,8 @@ class Notifications:
                 for question in waiting:
                     self._db.run("UPDATE questions SET reminded = 1 WHERE id = ?1", question["id"])
             if waiting:
-                self.send(_reminder(waiting, now))
+                about = self._shared_in(waiting[0]["thread_id"]) if len(waiting) == 1 else None
+                self._tell(_reminder(waiting, now), about)
             due = take_due(self._store, now.date())
             for day in sorted({one.day for one in due}):
                 self.send(_due([one for one in due if one.day == day], now))
