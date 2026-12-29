@@ -287,6 +287,7 @@ async def test_every_address_but_the_login_page_and_its_files_needs_a_device(tmp
         await disconnected.delete(f"/api/devices/{device['id']}")
 
         for cookie in ({}, {"cookie": "__Host-nheww=inventado"}, {"cookie": f"__Host-nheww={token}"}):
+            casa.pass_time(minutes=5)  # one address may only ask so much at once
             phone = casa.phone(**cookie)
             open_to_all = [(m, path) for m, path in addresses if (await phone.request(m, path)).status_code != 401]
             assert sorted(open_to_all) == [

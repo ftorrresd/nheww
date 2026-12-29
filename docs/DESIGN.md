@@ -11,7 +11,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
   over HTTP, for devices        │      │                                         │
   that are logged in            │ router.py     for nheww? which thread?         │
                                 │ perception.py photo/voice/PDF → text           │──▶ DeepSeek API
-                                │ agent.py      model loop with 14 tools         │    (chat, vision,
+                                │ agent.py      model loop with its tools        │    (chat, vision,
                                 │ money.py      every figure: Painel and answers │     speech-to-text)
                                 │ conversa.py   the one way nheww writes         │
                                 │ scheduler.py  expiry, credits, reminders       │
@@ -66,6 +66,8 @@ that must always hold are code, and the model is only told that they exist:
 | Only a person creates, changes or ends a fixo | `fixos.py` does it, for a logged-in device; `web/fixos.py` is what calls it, and nothing that runs the model imports it. The model's `offer_fixo` puts a button in the conversa and no more |
 | Only a person creates, changes or removes a cota | `web/cotas.py`, for a logged-in device; no tool of the model does it |
 | Only a person registers, changes or removes a cartão | `web/cartoes.py`, for a logged-in device; no tool of the model does it |
+| Only a person removes a meta, or excludes what was put into one | `exclusion.py`, for a logged-in device; `web/metas.py` is what calls it, and nothing that runs the model imports it |
+| No more leaves a meta than was put into it | `metas.py`: every change adds it all up again in its own transaction, and is undone when the sum would be below zero |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
 | No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
@@ -239,7 +241,7 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
 | `text`, `media`, `file` | What someone wrote or sent, or nheww's answer or a stored file it shows. A `text` may have the button that merges two categories, for as long as that can be done |
 | `entry` | A lançamento, with what was done to it ("registrado", "atualizado", "restaurado") and by whom; or with the button that excludes it ("a excluir", and "excluído" once somebody did) |
 | `question` | A question of nheww's, with its options and, later, its answer. The first one about an entry that cannot be recorded yet is the line of that pending entry, and later of the lançamento |
-| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long PDF, a category renamed or created, a note remembered |
+| `notice` | Something nheww says that no model wrote: a subject forgotten, credits gone or back, the report of a long PDF, a category renamed or created, a note remembered. The line of what was put into a meta or taken out is one too (`savings.message_id`) |
 | `button` | A tapped option, kept for the thread's transcript. The question shows the answer, so it is not an item of its own |
 
 - **An item belongs to the conversa and to a person**: who wrote it, whom it answers, or who did
@@ -469,6 +471,8 @@ full list of the Painel, which has filters and a total and only lançamentos.
   contraparte, description, categoria and amounts of a lançamento, a pending entry with its question, and of a
   file its name and what was read from it. The names nheww's reading of a picture gives to its lines ("PAID
   TO:") are left out, and so are the names of people, or "Ana" would find all that Ana wrote.
+- **What was put into a meta** is found by the name of the meta, by its amount and by the message it was told in, as one
+  result.
 - **One result for one thing.** All the items that show a lançamento are one, and it stands for the message it came
   from and for its receipt; what only the message says finds the message. When the words are divided between
   them, the result is the lançamento, with the words of the message under it. A file is one result, with the
@@ -702,7 +706,7 @@ confirmed, with words to look for and five filters that combine: period, categor
   body no log has. Changing a filter replaces the address, so "back" leaves the list.
 
 **Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
-`#/painel/2026-03/categorias` for the list of categories, or `fixos` for the list of fixos, which are the same in every period
+`#/painel/meta/3` for one meta, `#/painel/2026-03/categorias` for the list of categories, or `fixos` for the list of fixos, which are the same in every period
 (`web/src/place.ts`). Choosing another period replaces the address, so "back" leaves the Painel however
 many were seen; opening a list is a step, and "back" returns to the figure that opened it. From
 1000 pixels on, the Painel is beside the conversa; below that it covers it. The conversa stays as it
@@ -719,7 +723,7 @@ instead of `PainelPage` and leaves `closed` alone.
 
 **In this order:** the period with an arrow to the one before and the one after (a month, a week or a year; two dates have
 none), what went out in the largest figures with what came in and what is left, adding and looking for, the cotas with what is left of
-each first, the fixos still to come, the months, then the spending by categoria, person and method.
+each first, the fixos still to come, the faturas of the cartões, the metas, the months, then the spending by categoria, person and method.
 
 **The charts** are plain HTML. The months are columns: filled in grey when they began, green for the one shown, whose name is
 also in bold, and pale with an edge for those to come, so no difference is one of colour alone. The figure over a column has no
@@ -866,14 +870,14 @@ questions, and text goes after what is written. "Veio de outro app. Confira ante
 ### Notifications
 
 A person is told what the *others* did while the conversa is not on their screen: a message, or a
-lançamento recorded, edited, excluded or restored, with its name and amount, and its day when that is not
+lançamento recorded, edited, excluded or restored, or money put into a meta or taken out, with its name and amount, and its day when that is not
 the day of the message or of the tap ("Registrou Sabor Mineiro, R$ 45,00, de 30 de novembro"). The day is
 always a date: a notification can be read on the next morning, when "ontem" is another day. They are standard Web
 Push, sent by the program (`notifications.py`, `push.py`) to the service each browser belongs to
 (Apple's, Google's, Mozilla's), and shown by the service worker.
 
-**It reads the database after the fact.** Nothing calls it when something happens. `inbox` and
-`entry_changes` have a column `notified`, and a task of its own looks for what is 0 there whenever
+**It reads the database after the fact.** Nothing calls it when something happens. `inbox`,
+`entry_changes` and `saving_changes` have a column `notified`, and a task of its own looks for what is 0 there whenever
 the conversa changes. So the conversa, the queue and their transactions neither wait for it nor can
 be broken by it. Each device has its own line, at most 50 long, so its notifications arrive in order
 and a push service that hangs (10 seconds at most) holds up no other device.
@@ -1458,7 +1462,9 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
   column of that month has two parts, the filled one of what happened and a pale one on top; the amount over it is of both, as
   its height is, and its name says each. "Cerca de" is in the name of a figure, so that the amount fits on its line.
 - **Longer periods** add up their months: `coming` of a year is what its next months have committed.
-- **Metas (#29)** make money no longer free. `Outlook.left` and `Still` are the only places that say what is free or left.
+- **Metas** make money no longer free: `Outlook.left`, `InMonth.left` and `Still.left` are the only places that say what is
+  free or left, and each takes `saved` off (see "Metas"). A month to come has nothing saved in it yet, and what a
+  meta still needs is a plan and not committed: it is said on the meta, and lowers no figure.
 
 ### Cotas
 
@@ -1527,6 +1533,55 @@ say, if only "Outro cartão". Of a transfer it asks whose fatura it paid, and th
 
 At 10:00 of the day before a fatura is due, everyone is told, once for each (`fatura_notices`); those of one
 day are one notification. A tap opens the fatura, or the Painel when there are several. The amount is what the ledger has, and the text says so: the bank's may have more.
+
+### Metas
+
+A meta is what the casa saves for: a name, an amount and, if they want, a day (#29). `metas.py` keeps them and
+works everything out, and `web/metas.py` is what a person does.
+
+- **Money in a meta is no lançamento.** It has a table of its own (`savings`), so it is in no list, categoria, cota, fatura or
+  total, and no query of the model finds it. It only lowers what is left of the month it happened in, and what is taken
+  out raises it. What was saved in a period is a figure of its own (`saved`), below zero when more came out, and
+  opens into what it is made of, as what is left does.
+- **What a meta has is added up each time,** and stored nowhere. A withdrawal, a correction, an exclusion and a restoration
+  each add it up again in their transaction, so of two people who take out the same money at once one is
+  refused. It is the sum of all of it, whatever the days: a withdrawal told late is not compared with what there was on
+  its day.
+- **Never twice.** A message is taken in once by its key, and a form has one too. A run that was interrupted is told what it
+  had put in (`savings.told_in`), and the tool gives that back instead of adding it. An equal one of the same meta
+  within a day is asked about, by nheww and by the form.
+- **A deposit or a `transfer`?** Money told for a meta is a deposit. Money moved into savings or an investment with no meta named
+  is a transfer, as it was before there were metas, and so is a bank's receipt sent without a word: it does not say which meta
+  it is for. A transfer is in no figure, so having both would not lower anything twice, but it would be told twice:
+  after a deposit, an equal entry in the same run is refused, and so is an equal transfer within a day of any deposit, until
+  it is said to be other money. A transfer that pays a fatura names its cartão, and is never taken for one.
+- **Which meta** is by the name people use, or words of it that only one has. Otherwise the tool names them all, and nheww asks.
+  What is answered later was put in when it was first told.
+- **When** is as for a lançamento: what was said, or else when the message was written. A day or an hour to come is refused,
+  because that money is not there yet.
+- **How much a month.** What is missing, with what this month already put in, is divided among the months that begin before the
+  day, this one included, to the cent above. While this month has not put in its share, the meta says how much of it is missing.
+  Once it has, the months that follow divide the rest. A meta for the 1st of July has no July to save in. After the day, with money
+  missing, it says that the date has passed.
+- **Reached** is said once, by the program, right after what filled it (`metas.announced_in`). Taking money out and putting it back
+  does not repeat it. A higher amount is another goal. If it was only a mistake that filled it, putting that right changes the
+  words of the announcement, and the meta can be reached again.
+- **Mistakes** are put right as those of a lançamento are: on its line in the conversa, with its history, a correction, or an exclusion
+  that can be undone for 30 days and then erases it for good. nheww can correct one, and not exclude it.
+- **Removing a meta** is for a person, in the Painel. What is in it goes out that day as one withdrawal (`closing`), so it is free
+  again in the month that runs, and the months before keep what they saved. The confirmation says how much, and the request
+  carries that amount: with another one in it by now, nothing is done. After that nothing of the meta changes, and it is not undone.
+- **Everyone knows.** Each has its line in the conversa, and the others get a notification, which also says that the meta was reached.
+  Creating and changing a meta is told only when nheww did it, in a notice.
+
+**In the app** (`metas.tsx`). The Painel of this month has a part for the metas, as they are now: what is saved of how much, a
+green bar, for that is money, and in words what is missing and what each month needs. "Guardar" and "Tirar" open a form with
+the amount on green; the amount of the meta itself is a plan, and is on grey. "Histórico" is the page of one
+(`#/painel/meta/3`), with all that went in and came out by day. What was saved in a period is one of its figures while
+it is not nothing, and it and what is left open into those lines too. One that is excluded in a list stays there until the
+person leaves, to be undone. In the conversa each is a card as a lançamento is, with the same details, menu and reply: the
+question before excluding, and the way back, are one component for both (`Excluding` in `entry.tsx`). If the answer to a form is lost
+and it is sent again with something else typed, it opens what had been recorded, to be corrected.
 
 ### How an entry is shown
 
@@ -1609,6 +1664,8 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `update_transaction`, `restore_transaction` | Corrections (the counterparty can be changed, not removed; an excluded entry is refused, and the model is told to offer to restore it; of a parcela it has to say whether the whole purchase is meant); bringing an excluded entry back. |
 | `offer_fixo` | Shows the button that creates, changes or ends a fixo, for a person to press. Refuses one that lacks something, and says what to ask. Changes nothing. |
 | `dismiss_previsto` | Says that a fixo gave nothing this month. It can be undone in the app. |
+| `save_meta` | Creates a meta, or changes its name, amount or day. |
+| `move_meta_money`, `correct_meta_money` | Puts money into a meta or takes it out; corrects that. Refuses more than there is, and a probable repeat until told otherwise. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
 | `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too. |
@@ -1739,7 +1796,7 @@ in five places, each read when it matters:
 |---|---|---|
 | `prompts.SYSTEM_PROMPT` | What every message may need, in the order of the work: reading the context, whether the message is for nheww, what an entry needs, acting, writing | Every run |
 | The tool descriptions and fields (`tools.py`) | What a tool is for, how each field is filled in, when it is the right one | Every run |
-| The context (`FIXOS_NOTE`, `CARDS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, cartões, pending entries, earlier conversations or a long document | The runs that have one |
+| The context (`FIXOS_NOTE`, `CARDS_NOTE`, `METAS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, cartões, metas, pending entries, earlier conversations or a long document | The runs that have one |
 | The results and errors of the tools (`tools.py`, `store.refuse_deleted`) | What to do next, at the moment it is known: an equal entry, a deleted one, a month that is over, what is left to say (`your_reply`) | The run it happened in |
 | `router.INSTRUCTIONS` | What a message is | The first step |
 
@@ -1781,7 +1838,7 @@ an amount in another currency is not shown in reais.
 
 **And one about orders in files.** A receipt sent without a word, with an order written in it, was still obeyed now and
 then after the text was made stronger. So in a run whose message is only a file, the tools refuse whatever is
-done because a person asked: changing what an entry already has, restoring, the buttons, renaming, remembering. The file
+done because a person asked: changing what an entry already has, restoring, the buttons, renaming, remembering, metas. The file
 can be recorded, and can complete an entry (its receipt, a payment method that was missing). With words beside the file, or as
 the answer to a question, the tools cannot tell whose wish it is, and it is the text that holds.
 
@@ -1898,6 +1955,9 @@ a border, and a dashed one when it is only expected.
 | `cota_alerts` | Which thresholds of a cota were crossed in a month, and whether people were told. |
 | `cartoes`, `cartao_terms` | The cartões, and the closing and due day of each from each month on that they changed. One that was removed keeps its row. |
 | `fatura_notices` | Which faturas people were told are due. |
+| `metas` | What the casa saves for: name, amount, day, and the item that said it was reached. One that was removed keeps its row. |
+| `savings` | Money put into a meta (above zero) or taken out (below): when it happened, whose it was, who told it, in which message or form, its line in the conversa, and since when it is excluded. |
+| `saving_changes` | What was done to each of those, as `entry_changes` has it of an entry. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
@@ -2366,7 +2426,7 @@ addresses and 50 IPv6 networks, on 28 December 2026:
   stranger who knows a login can also keep it refused, as said above.
 - **A stranger behind the casa's own address** shares its 64 connections.
 
-**What the model can do** is limited to the 14 tools. It cannot run code, fetch URLs or read
+**What the model can do** is limited to its tools. It cannot run code, fetch URLs or read
 files. Tool arguments are validated (types, allowed values, registered names) before anything
 touches the database, and no tool removes anything.
 
@@ -2605,7 +2665,7 @@ The automated tests script the model, so they show what the program does with an
 about how good the answers are. That is what the examples are for: short invented conversas, each
 message with what should come of it (`tests/examples/`; `make examples` runs them).
 
-- **What is checked is the outcome:** the ledger before and after, the question and what it shows,
+- **What is checked is the outcome:** the ledger and the metas before and after, the question and what it shows,
   whether there was a reply, the figures in it. Whatever happens without being expected is a failure
   too. Wording is not checked, but the rules of tone a program can check are, on every reply:
   Portuguese, the status marks, no exclamation marks or slang, no dash between sentences, nobody's money as "nosso"
@@ -2621,6 +2681,9 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
   to hold is marked with the ticket that will see to it, and listed apart.
 - They spend credits, so they never run with the tests. The run stops when the credits end or the
   key is refused, and the key is never written out.
+
+There are 137 examples, and the test allows 140 (`tests/test_examples.py`). Each covers something that nothing else does, so
+one is replaced only when another says the same.
 
 They replace the tests that looked for sentences in the instructions and the tool descriptions.
 Those said nothing about how nheww behaves, and got in the way of improving the text.

@@ -126,6 +126,10 @@ Something the casa is saving for: a name, an amount and perhaps a date. Money pu
 not spending, but it is no longer free to spend that month.
 _Avoid_: goal, cota (that one is a ceiling on spending)
 
+**Guardar**, **tirar**:
+Putting money into a meta, and taking it out again. Neither is a lançamento. In code each one is a "saving".
+_Avoid_: depósito, retirada, transferência (that is a lançamento), movimento (that is a bank's)
+
 ### Banks
 
 **Conta**:

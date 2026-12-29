@@ -501,6 +501,12 @@ export class Chat {
     return heard.length ? Math.max(...heard.map(({ entry }) => entry!.revision)) : undefined;
   }
 
+  /** The same of what was put into a meta. */
+  savingRevision(number: number): number | undefined {
+    const heard = [...this.known.values()].filter(({ saving }) => saving?.number === number);
+    return heard.length ? Math.max(...heard.map(({ saving }) => saving!.revision)) : undefined;
+  }
+
   /** Go to a message. One that is far from what is loaded comes with the ones around it, and
    * what lies in between only when the person scrolls there. */
   async show(place: number) {

@@ -149,9 +149,9 @@ function Purchase({ parcelas, open }: { parcelas: Parcela[]; open: Entry }) {
   );
 }
 
-const by = ({ person, by_nheww }: Happened) => `por ${person}${by_nheww ? ", pelo nheww" : ""}`;
+export const by = ({ person, by_nheww }: Happened) => `por ${person}${by_nheww ? ", pelo nheww" : ""}`;
 
-function HistoryItem({ one }: { one: Happened }) {
+export function HistoryItem({ one }: { one: Happened }) {
   const what = one.done[0]!.toUpperCase() + one.done.slice(1);
   return (
     <li>
@@ -183,6 +183,38 @@ interface ExclusionProps {
 /** The button that excludes a lançamento, which asks once more; and, when it is excluded, the one
  * that brings it back. */
 export function Exclusion({ entry, until, together = 1, children }: ExclusionProps) {
+  const { number, revision, whole, excluded } = entry;
+  return (
+    <Excluding
+      {...{ excluded, until }}
+      more={together > 1 ? ` As ${together} parcelas voltam juntas.` : ""}
+      ask={(busy, act, onStay) => (
+        <Asking
+          {...{ entry, busy, onStay }}
+          onExclude={(all) => act(() => exclude(number, { revision, whole: all }))}
+        />
+      )}
+      onRestore={() => restore(number, whole)}
+      isGone={(problem) => !!now(problem)?.entry.excluded}
+    >
+      {children}
+    </Excluding>
+  );
+}
+
+interface ExcludingProps {
+  excluded: boolean;
+  until?: string | null; // the last day it can be brought back, once that is known
+  more?: string; // what else is said of bringing it back
+  /** The question, with its answers. */
+  ask: (busy: boolean, act: (what: () => Promise<unknown>) => void, onStay: () => void) => ComponentChildren;
+  onRestore: () => Promise<unknown>;
+  isGone: (problem: unknown) => boolean; // somebody else excluded it meanwhile
+  children?: ComponentChildren; // what else can be done to what is not excluded
+}
+
+/** The same for whatever a person excludes, and can bring back for a while. */
+export function Excluding({ excluded, until, more = "", ask, onRestore, isGone, children }: ExcludingProps) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -198,7 +230,7 @@ export function Exclusion({ entry, until, together = 1, children }: ExclusionPro
     moveTo.current = null;
   });
 
-  async function act(what: () => Promise<EntryDetail>, then: "start" | "undo") {
+  async function act(what: () => Promise<unknown>, then: "start" | "undo") {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -209,7 +241,7 @@ export function Exclusion({ entry, until, together = 1, children }: ExclusionPro
       // When somebody changed it meanwhile the list shows how it is now, and they decide again.
       if (!(problem instanceof Refused)) throw problem;
       moveTo.current = "start";
-      setError(now(problem)?.entry.excluded ? "" : whyNot(problem));
+      setError(isGone(problem) ? "" : whyNot(problem));
     } finally {
       setAsking(false);
       setBusy(false);
@@ -221,33 +253,18 @@ export function Exclusion({ entry, until, together = 1, children }: ExclusionPro
     setAsking(false);
   }
 
-  if (asking && !entry.excluded) {
-    const { number, revision } = entry;
-    return (
-      <Asking
-        busy={busy}
-        entry={entry}
-        onExclude={(whole) => act(() => exclude(number, { revision, whole }), "undo")}
-        onStay={stay}
-      />
-    );
-  }
+  if (asking && !excluded) return <>{ask(busy, (what) => void act(what, "undo"), stay)}</>;
   return (
     <div class="actions">
-      {entry.excluded ? (
+      {excluded ? (
         <>
           <p class="note">
             {until
               ? `Excluído. Dá para desfazer até ${fullDay(until)}.`
               : "Excluído. Dá para desfazer por 30 dias."}
-            {together > 1 && ` As ${together} parcelas voltam juntas.`}
+            {more}
           </p>
-          <button
-            type="button"
-            ref={undo}
-            aria-disabled={busy}
-            onClick={() => act(() => restore(entry.number, entry.whole), "start")}
-          >
+          <button type="button" ref={undo} aria-disabled={busy} onClick={() => act(onRestore, "start")}>
             Desfazer a exclusão
           </button>
         </>

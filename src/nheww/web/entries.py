@@ -223,7 +223,7 @@ def routes(store: Store) -> list[Route]:
         fields = {
             name: getattr(sent, name) for name in sent.model_fields_set - {"revision", "whole"}
         }
-        if wrong := _wrong(fields):
+        if wrong := wrong_in(fields):
             return answer(wrong, 422)
         if "amount" in fields:
             fields["amount"] = parse_amount(fields["amount"])
@@ -236,7 +236,7 @@ def routes(store: Store) -> list[Route]:
             if _unknown_cartao(store, fields["cartao_id"], before.cartao_id):
                 return answer(Unfit(field="cartao", error=NO_CARTAO), 422)
         day = date.fromisoformat(fields.pop("date")) if "date" in fields else None
-        hour = (_hour(fields.pop("time")) or "none") if "time" in fields else None
+        hour = (hour_of(fields.pop("time")) or "none") if "time" in fields else None
         if before.entry.excluded and sent.revision == before.entry.revision:
             raise HTTPException(409, EXCLUDED)
         try:
@@ -264,7 +264,7 @@ def routes(store: Store) -> list[Route]:
         fields = sent.model_dump(include={"amount", "date", "time", "counterparty", "description"})
         if sent.category or sent.kind in IN_CATEGORIES:
             fields["category"] = sent.category
-        if wrong := _wrong(fields):
+        if wrong := wrong_in(fields):
             return answer(wrong, 422)
         if _unknown_cartao(store, sent.cartao):
             return answer(Unfit(field="cartao", error=NO_CARTAO), 422)
@@ -313,7 +313,7 @@ def routes(store: Store) -> list[Route]:
                     amount=amount,
                     currency="BRL",
                     occurred_on=day,
-                    hour=_hour(sent.time),
+                    hour=hour_of(sent.time),
                     plan=parcelas,
                     description=sent.description,
                     counterparty=sent.counterparty,
@@ -445,12 +445,12 @@ def amount_error(typed: str) -> str | None:
     return None
 
 
-def _hour(typed: str) -> time | None:
+def hour_of(typed: str) -> time | None:
     """The one that was typed. None when the field was left empty: nobody knows it."""
     return time.fromisoformat(typed) if typed else None
 
 
-def _wrong(fields: Mapping[str, Any]) -> Unfit | None:
+def wrong_in(fields: Mapping[str, Any]) -> Unfit | None:
     if "amount" in fields and (error := amount_error(fields["amount"])):
         return Unfit(field="amount", error=error)
     if "date" in fields:

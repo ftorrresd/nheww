@@ -128,6 +128,7 @@ device only; "Aparência", under your name, goes back to following the device.
 | "devolvi a geladeira que foi em 10x" | Asks what the shop did: a credit is one estorno and the parcelas go on; parcelas that were cancelled leave the purchase |
 | Tap "Adicionar lançamento" in the Painel and fill in the form | Records it, also when the model is out of reach. Its line appears in the conversa with who added it. It warns when the entry looks like one already recorded, and you decide |
 | "aluguel 2.400 todo dia 5", "o aluguel vai pra 2.600 em março", "a internet acaba em maio" | Shows a button that creates, changes or ends the fixo, for one of you to press. What is missing it asks |
+| "queremos juntar 5.000 pra viagem até julho", "guardei 300 pra viagem", "tirei 100 da meta da viagem" | Creates the meta, puts money in it or takes it out. It is not a lançamento |
 | "não teve faxina este mês" | Takes it that there is nothing to pay this month. The fixo goes on |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | Say any of this in a voice note | The same as in writing |
@@ -221,6 +222,14 @@ nheww of the payment instead, or send the receipt, it knows that it was that one
 nobody confirms stays there as late, and nheww does not insist. The Painel shows the fixos of each month, those to come
 included. An expense is notified the day before, at 10:00. A change, or the end of a fixo, counts from the month
 you choose, and leaves the months before and every lançamento as they are.
+
+**Metas.** A meta is what you save for: a trip, a repair, a reserve. Create it in the Painel, under "Metas", or tell nheww
+("queremos juntar 5.000 pra viagem até julho"). It shows how much was saved, how much is missing and, if it has a date,
+how much a month that takes. Put money in with "Guardar" or "guardei 300 pra viagem", and take it out with "Tirar", never
+more than there is. That money is not a lançamento: it is not spending, and it only leaves what is left of the month.
+Each time has its line in the conversa, where it can be corrected or excluded, and the other person is notified. nheww asks
+when it is not clear which meta it was for, and says once that a meta was reached. Removing a meta makes the money in it free again
+in the current month; it asks first, and cannot be undone. Money you move to savings without naming a meta is a transfer, as before.
 
 **Subjects.** An expense and what follows from it, or a question and its answer, is a subject. Once
 nheww has recorded the entry or answered the request, the subject is over; the next message starts a
@@ -331,7 +340,7 @@ lançamentos. The totals are of what you told nheww, and the bank's fatura may h
 fatura do Lua Azul?" at any time.
 
 Each device can tell you what the others did while the conversa is not on its screen: what they write,
-and the lançamentos they record, edit, exclude or restore. You are never told of what you did
+the lançamentos they record, edit, exclude or restore, and the money they put into a meta or take out. You are never told of what you did
 yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out, and when a cota reaches 80% and 100%. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed, and of a fatura, unless it was paid. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
 morning.
 
@@ -632,6 +641,7 @@ src/nheww/
   ahead.py       what the coming months have committed and free, and what this one still expects
   fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
   cartoes.py     the credit cards, and what is on each fatura
+  metas.py       what the casa saves for, and the money put into it and taken out
   exclusion.py   what a person excludes, and what is erased 30 days later
   deletion.py    a message its writer deletes for everyone     reactions.py  reactions to messages
   credits.py     the warning before the model's credits run out

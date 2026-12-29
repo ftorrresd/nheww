@@ -736,7 +736,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
 const which = ({ fixo, month }: Previsto) => ({ fixo, month });
 
 /** Seen and read out as soon as it is there. */
-function useAttention() {
+export function useAttention() {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     box.current!.focus({ preventScroll: true });

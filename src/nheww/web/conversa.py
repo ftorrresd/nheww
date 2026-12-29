@@ -33,6 +33,7 @@ from ..store import Store, StoreError, TooLate
 from ..text import fmt_money, laid_out, method_shown
 from .entries import entry_shown, previsto_shown
 from .files import file_shown, harmless
+from .metas import saving_shown
 from .wire import (
     NOT_TAKEN,
     Around,
@@ -281,8 +282,8 @@ def routes(
         """Asked before the person confirms that a message is to be deleted."""
         place = _number(request, "place")
         with _refused():
-            entries, pending = came_of(store, place, request.state.device.person.id)
-        return answer(Came(entries=entries, pending=pending))
+            entries, pending, savings = came_of(store, place, request.state.device.person.id)
+        return answer(Came(entries=entries, pending=pending, savings=savings))
 
     async def delete(request: Request) -> Response:
         sent = await read(request, Delete)
@@ -436,7 +437,7 @@ def _item(item: dict[str, Any], visible: set[int], today: date) -> Item:
         changed=item["changed"],
         author=Person(id=item["person_id"], name=item["person"]) if person else None,
         by=Person(id=item["person_id"], name=item["person"])
-        if item["kind"] == "entry" and item["key"]
+        if (item["kind"] == "entry" and item["key"]) or (item["saving"] and item["saving"].by_hand)
         else None,
         key=item["key"],
         text=text or "",
@@ -450,6 +451,7 @@ def _item(item: dict[str, Any], visible: set[int], today: date) -> Item:
         merge=MergeOffer(source=item["merge"][0], into=item["merge"][1]) if item["merge"] else None,
         previsto=previsto_shown(item["previsto"], today) if item["previsto"] else None,
         fixo=item["fixo"],
+        saving=saving_shown(item["saving"]) if item["saving"] else None,
         files=_files(item),
         audio=_audio(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,
