@@ -2381,23 +2381,26 @@ class Store:
 
     async def keep_readings(self, readings: Sequence[tuple[int, str, dict | None]]) -> None:
         """Keep what was read of the attachments of a message, all of them or none: (its
-        number, the text, and for a PDF its `pages`, the pages that were not read (`beyond`,
-        `blank`) and its `lines` (page, text) when it is too long for one run: then each line
+        number, the text, and for a PDF its `pages`, the pages that gave nothing (`beyond`,
+        `blank`, `unread`, `skipped`: see Document) and its `lines` (page, text) when it is too long for one run: then each line
         is accounted for)."""
         with self.db.transaction():
             for attachment_id, extracted, pdf in readings:
                 self.db.run(
                     "UPDATE attachments SET extracted = ?2 WHERE id = ?1", attachment_id, extracted
                 )
+                self.db.run("DELETE FROM pages_read WHERE attachment_id = ?1", attachment_id)
                 if pdf is None:
                     continue
                 self.db.run(
-                    "INSERT INTO documents (attachment_id, pages, beyond, blank)"
-                    " VALUES (?1, ?2, ?3, ?4)",
+                    "INSERT INTO documents (attachment_id, pages, beyond, blank, unread, skipped)"
+                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                     attachment_id,
                     pdf["pages"],
                     list(pdf["beyond"]),
                     list(pdf["blank"]),
+                    list(pdf.get("unread", [])),
+                    list(pdf.get("skipped", [])),
                 )
                 for number, (page, text) in enumerate(pdf["lines"], start=1):
                     self.db.run(
@@ -2408,6 +2411,31 @@ class Store:
                         page,
                         text,
                     )
+
+    async def pages_read(self, attachment_id: int) -> dict[int, str | None]:
+        """What the model read so far of the scanned pages of a PDF that is not read whole yet."""
+        return {
+            row["page"]: row["text"]
+            for row in self.db.rows(
+                "SELECT page, text FROM pages_read WHERE attachment_id = ?1", attachment_id
+            )
+        }
+
+    async def keep_page(self, attachment_id: int, page: int, text: str | None) -> None:
+        self.db.run(
+            "INSERT INTO pages_read (attachment_id, page, text) VALUES (?1, ?2, ?3)",
+            attachment_id,
+            page,
+            text,
+        )
+
+    async def forget_pages(self, message_id: int) -> None:
+        """Its files were read, or will not be."""
+        self.db.run(
+            "DELETE FROM pages_read WHERE attachment_id IN"
+            " (SELECT id FROM attachments WHERE message_id = ?1)",
+            message_id,
+        )
 
     async def heard(self, message_id: int, state: str, words: str | None = None) -> None:
         """What became of the audio of a message (attachments.heard). Its `words` are what the
@@ -2552,6 +2580,8 @@ class Store:
                 pages=r["pages"],
                 beyond=r["beyond"],
                 blank=r["blank"],
+                unread=r["unread"],
+                skipped=r["skipped"],
                 lines=[
                     Line(**dict(line))
                     for line in self.db.rows(

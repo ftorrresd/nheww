@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from nheww import exclusion
 from nheww.conversa import StoredConversa
+from nheww.files import page_of
 from nheww.llm import Balance, ToolCall, Turn
 from nheww.models import Device, User
 from nheww.store import Store
@@ -117,6 +118,9 @@ class FakeLLM:
         self.images: list[bytes] = []
         self.audio: list[bytes] = []
         self.reading = "TYPE: Pix receipt\nTOTAL AMOUNT: R$ 89,90\nPAID TO: Padaria Pão Quente"
+        self.pages: list[str | BaseException] = []  # of a scanned document; `reading` after them
+        self.looked: list[list[bytes]] = []  # what each reading was made from
+        self.told: list[str] = []  # and what it was told to do
         self.transcript = "gastei trinta reais de uber hoje"
         self.perception_error: Exception | None = None
         # The account: what is left in it, or what goes wrong, and how often it was asked.
@@ -161,11 +165,16 @@ class FakeLLM:
         message = {"role": "assistant", "content": answer}
         return Turn(answer, [], message, prompt_tokens=50, completion_tokens=5)
 
-    async def read_image(self, pieces: list[bytes], instructions: str) -> str:
+    async def read_image(self, pieces: list[bytes], instructions: str, *, whole: bool = False) -> str:
         if self.perception_error is not None:
             raise self.perception_error
         self.images.extend(pieces)
-        return self.reading
+        self.looked.append(pieces)
+        self.told.append(instructions)
+        reading = self.pages.pop(0) if self.pages else self.reading
+        if isinstance(reading, BaseException):
+            raise reading
+        return reading
 
     async def transcribe(self, audio: bytes) -> str:
         if self.perception_error is not None:
@@ -225,6 +234,9 @@ class FakeFiles:
 
     async def pieces(self, file: str) -> list[bytes]:
         return [self.kept[file]]
+
+    async def page(self, file: str, number: int) -> list[bytes] | None:
+        return await page_of(self.kept[file], number)
 
     async def tidy(self) -> None:
         """What is erased when: test_files.py and test_audio.py."""

@@ -11,7 +11,7 @@ import httpx
 import httpx2
 import pytest
 
-from nheww.llm import Balance, DeepSeek, OutOfCredits, Unacceptable, UnexpectedAnswer
+from nheww.llm import Balance, DeepSeek, NotWhole, OutOfCredits, Unacceptable, UnexpectedAnswer
 
 
 def chat_reply(message: dict, finish_reason: str = "stop") -> dict:
@@ -155,6 +155,15 @@ async def test_receipt_photo_goes_to_the_vision_model_as_a_data_url(client, wire
     kind, _, payload = image["image_url"]["url"].partition(";base64,")
     assert kind == "data:image/png" and base64.b64decode(payload) == b"\x89PNG\r\n\x1a\nfake"
     assert wire.body["model"] == "deepseek-flash" and wire.body["thinking"] == {"type": "disabled"}
+
+
+async def test_a_page_has_room_for_all_its_lines_and_one_that_breaks_off_is_no_reading(client, wire):
+    wire.replies.append(chat_reply({"role": "assistant", "content": "30/11 LOJA 1 45,90"}))
+    assert await client.read_image([b"a"], "leia", whole=True) == "30/11 LOJA 1 45,90"
+    assert wire.body["max_tokens"] == 8000
+    wire.replies.append(chat_reply({"role": "assistant", "content": "30/11 LOJA 1 45,90\n30/11 LO"}, finish_reason="length"))
+    with pytest.raises(NotWhole):
+        await client.read_image([b"a"], "leia", whole=True)
 
 
 async def test_an_audio_goes_to_deepseek_asr(settings):

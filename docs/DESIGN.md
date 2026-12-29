@@ -118,8 +118,8 @@ The path is fixed by the program: **conversa and queue → first step → one ag
    - **Audio** → DeepSeek speech-to-text (up to 2 minutes). It comes before the first step, and its
      words take the place of the text of the message: see "Audio" below.
    - **PDF** → text extracted locally with `pypdf`, no model call, page by page and line by
-     line, in the document's order. A scanned page has no text layer and is not readable this
-     way; nheww names such pages and asks for a photo. A PDF too long for one run is worked
+     line, in the document's order. A page without text is drawn and read as a photo is, one call
+     to the model each: see "Scanned pages" below. A PDF too long for one run is worked
      through in parts before the message is answered: see "Long documents" below.
 
    The reading is stored next to the attachment, so every entry can be traced back to what the
@@ -595,6 +595,35 @@ everything else go before them.
 ([its guide](https://api-docs.deepseek.com/guides/vision.md)), which would leave a long receipt too
 small to read. So a picture with more is cut from top to bottom into pieces within that, each with
 the last 100 points of the one before, all in the same question (`apart.pieces`).
+
+### Scanned pages
+
+A scanner or a scanning app makes PDFs whose pages are pictures. Such a page has no text to take out,
+so it is drawn and the model reads it (`_read_pdf` in `perception.py`). **Only pages without text are
+drawn:** the text of the others is exact and costs nothing. What was read of each takes its place among them,
+so from there on, the limits, the parts of a long document and its lines are the same for all.
+
+- **Drawing** is done by `pypdfium2` (PDFium, the one in Chrome) in the separate process, one process for
+  each page (`apart.pdf_page`). A page gets the 5 million points a photo is kept with, and is cut into
+  pieces like one. A long, narrow one gets more, up to 20 million, so that it is at least 700 points wide:
+  a till receipt of 8 cm × 1.6 m stays readable. A page of A4 scanned at 300 dpi takes some 0.1 s and
+  85 MB. A page larger than 5 m is refused, and one with a picture
+  that does not fit in the memory is a page that was not read.
+- **Empty pages** are recognised there, without the model: nowhere are 24 points close together that stand
+  out from the paper around them, which leaves aside its shade, a shadow and dust, and still sees a single
+  printed digit. When in doubt the model is asked, and may answer that the page is empty. A picture that cannot
+  be opened also leaves a page empty, so on such a page they are opened one by one, and it is then one
+  that was not read.
+- **The reader is the photo's**, with the same instructions, so it finds the day, the hour and the zone of a
+  receipt. They end with a few lines more for a page: its format holds one receipt, and a
+  statement is written line by line instead. An answer that reaches its longest (8,000 tokens) is not a
+  reading, because its last lines would be missing without anyone knowing.
+- **At most 10 pages** are read like this in one file, not counting empty ones. The reply names the
+  others, and those that could not be read. After two in a row that the model did not answer, or two that ended
+  the process, the rest is not tried.
+- **Paid for once.** Each page is written down when it is read (`pages_read`), and is not asked for again when
+  the message waited for credits or nheww was restarted. The rows go when all the files of the message are read,
+  when it fails and when it is deleted.
 
 ### Audio
 
@@ -2018,7 +2047,8 @@ a border, and a dashed one when it is only expected.
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
 | `attachments` | For each file of a message, its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay); of an audio, its seconds and what became of it. Not the file. |
 | `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
-| `documents` | For each PDF, its number of pages and which were not read: past the limits, or without text. |
+| `documents` | For each PDF, its number of pages and which gave nothing: past the limits, empty, unreadable, or scanned and past the tenth. |
+| `pages_read` | What the model read of the scanned pages of a PDF, until all the files of its message are read. |
 | `document_lines` | The lines of a PDF too long for one run: page, text, what became of each, and the entry it is. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
 | `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. |
@@ -3208,7 +3238,8 @@ Not verified:
   by the parcela: a line joins the older one that lacks it.
 - A parcela that the shop charges with other cents than the program's division joins its purchase all the
   same; the amount of the line is the one kept.
-- Scanned pages of a PDF are not read: nheww names them (send a photo instead).
+- A scanned page on which the scanning app wrote some text of its own (a line at the foot, a name) has text, so it is
+  not drawn and only that text is read. So is one with a layer of badly recognised text.
 - The text of a PDF comes in the order the file stores it. A statement laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.
 - One line of a long PDF makes one entry. A second purchase printed on the same line is refused.
