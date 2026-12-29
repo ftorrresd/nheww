@@ -9,6 +9,8 @@ import { Conversa } from "./conversa";
 import { CotaDialog } from "./cotas";
 import { AddEntry, EditEntry } from "./edit";
 import type { Editable } from "./entry";
+import { Finder } from "./finder";
+import { BackToSearch, Finding, MarkFound } from "./finding";
 import { isInstalled } from "./install";
 import { forget, Kept, whenForgotten } from "./kept";
 import { Login } from "./login";
@@ -16,7 +18,7 @@ import { forgetNotifications, resumeNotifications } from "./notifications";
 import { Panel } from "./painel";
 import { useFigures } from "./painel-line";
 import { PainelPage } from "./painel-page";
-import { messageAt, parts, SHARED, swap, usePlace } from "./place";
+import { foundAt, messageAt, parts, searchAt, SHARED, swap, usePlace } from "./place";
 import { amountOf } from "./quote";
 import { useWide } from "./screen";
 
@@ -94,6 +96,7 @@ export function App() {
 function Casa({ person, kept, place }: { person: Person; kept: Kept; place: string }) {
   const chat = useMemo(() => new Chat(person, kept), []);
   const panel = useMemo(() => new Panel(chat, kept), []);
+  const finder = useMemo(() => new Finder(chat), []);
   const wide = useWide();
   useClock();
   const [closed, setClosed] = useState(kept.painelClosed !== null); // of the Painel, on a wide screen
@@ -107,7 +110,9 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   if (open) panel.go(place);
   // What is beside the conversa on a wide screen. Whatever else takes this place for a while leaves
   // `closed` as it is, and the Painel comes back as it was, or stays closed.
-  const beside = wide && (open || !closed);
+  const { searching, found } = searchAt(place);
+  const beside = wide && !searching && (open || !closed);
+  const searched = useRef(false); // until now: the Painel that comes back leaves the focus where it is
   const close = (shut: boolean) => {
     kept.painelClosed = shut ? panel.place : null;
     setClosed(shut);
@@ -119,9 +124,54 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
     // Before the button that has the focus goes with it. Safari gives buttons none by itself.
     document.querySelector<HTMLElement>(".month-line")?.focus();
     if (beside && open) swap("#"); // a narrow window shows the conversa then
-    again.current.opened = !beside;
+    if (searching) swap("#"); // the Painel takes the place of the search
+    again.current = { place: searching ? "#" : place, opened: !beside };
     close(beside);
   };
+  const [visits, setVisits] = useState(0); // to messages that were found; the same one can be gone to again
+  const listFrom = useRef<string | null>(null); // where the list was opened from, on a phone
+  const visit = (message: number) => {
+    setVisits(visits + 1);
+    if (!wide) listFrom.current = (history.state as { from: string | null }).from;
+    // Beside the list there is nothing to go back to: "back" leaves the search.
+    if (wide) swap(foundAt(message));
+    else location.hash = foundAt(message);
+  };
+  useEffect(() => {
+    if (found === null) return;
+    if (finder.words.length) void chat.show(found);
+    else {
+      swap("#"); // a reload: what was looked for is not kept
+      chat.goTo(found);
+    }
+  }, [chat, found, visits]);
+  const endSearch = () => {
+    const { from } = history.state as { from: string | null };
+    // As if it had never been opened, unless the app began here.
+    if (from !== null && !searchAt(from).searching) history.back();
+    else if (from !== null && listFrom.current !== null) history.go(-2);
+    else swap("#");
+    if (wide) document.querySelector<HTMLElement>(".conversa header a.icon")?.focus();
+  };
+  useEffect(() => {
+    searched.current = searching;
+    if (!searching) finder.empty();
+  }, [searching]);
+  useEffect(() => {
+    if (!searching) return;
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      const at = event.target as Element;
+      if (at.closest(".writing")) return; // it is about the message being written
+      if (at.closest<HTMLInputElement>(".finding input")?.value) return; // the first one empties it
+      const last = document.querySelector<HTMLElement>(`[data-result="${finder.opened}"]`);
+      if (at.closest(".messages") && last) last.focus();
+      else if (found !== null && !wide) history.back();
+      else endSearch();
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  });
   useEffect(() => chat.start(), [chat]);
   useEffect(() => panel.start(), [panel]);
   useEffect(() => void resumeNotifications(kept), [kept]);
@@ -146,20 +196,26 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   }, []);
   if (place !== "#conta") {
     return (
-      <div class={beside ? "casa beside" : "casa"}>
+      <div class={beside || (wide && searching) ? "casa beside" : "casa"}>
         <Conversa
           chat={chat}
           panel={panel}
-          covered={open && !wide}
+          covered={!wide && (open || (searching && found === null))}
           beside={wide ? { shown: beside, toggle } : undefined}
+          searching={wide && searching}
+          instead={!wide && found !== null ? <BackToSearch onClose={endSearch} /> : undefined}
           onEdit={setEditing}
         />
+        {searching && (wide || found === null) && (
+          <Finding {...{ chat, finder, wide }} shown={found} onOpen={visit} onClose={endSearch} />
+        )}
+        {found !== null && <MarkFound key={visits} finder={finder} place={found} />}
         {(open || beside) && (
           <PainelPage
             key={panel.of}
             panel={panel}
             wide={wide}
-            quiet={again.current.opened}
+            quiet={again.current.opened || searched.current}
             onClose={wide ? toggle : undefined}
             onEdit={setEditing}
             onCota={setCota}
