@@ -605,8 +605,10 @@ def _of_faturas(due: Sequence[Fatura], now: datetime) -> Notice:
     else:
         each = "; ".join(f"{one.cartao.name}, R$ {fmt_cents(one.left)}" for one in due)
         body = f"Faturas que vencem {when}, pelo que foi registrado: {each}."
+    # Of several, the Painel has them all.
+    address = f"#/painel/fatura/{first.cartao.id}-{first.month}" if len(due) == 1 else "#/painel"
     tag = f"faturas-{first.due}"
-    return Notice("nheww", shortened(body, LONGEST), now, tag=tag, address="#/painel")
+    return Notice("nheww", shortened(body, LONGEST), now, tag=tag, address=address)
 
 
 def _reminder(waiting: Sequence[Mapping[str, Any]], now: datetime) -> Notice:

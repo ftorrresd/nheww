@@ -172,7 +172,7 @@ async def test_the_answer_somebody_wrote_to_a_question_goes_with_the_message(cas
     await said(casa, ana, "paguei o Sabor Mineiro", "a", ASKS)
     answer = await said(casa, ana, "foram quarenta e cinco", "b", use(("record_transaction", LUNCH | {"pending": "P1"})), say("-"))
     assert rows_with(casa.db, "quarenta")
-    assert await came(ana, answer) == {"entries": 1, "pending": 0}
+    assert await came(ana, answer) == {"entries": 1, "pending": 0, "savings": 0}
     await delete(ana, answer)
     assert rows_with(casa.db, "quarenta") == []
     assert [item["entry"]["amount"] for item in (await items(ana)).values() if item["entry"]] == ["45,00"]
@@ -186,7 +186,7 @@ async def test_its_lancamento_stays_with_its_receipt(casa, ana):
     casa.llm.queue(use(("record_transaction", LUNCH | {"receipt": 1})), say("-"))
     place = (await send(ana, receipt(), text="zebra")).json()["id"]
     await casa.engine.idle()
-    assert await came(ana, place) == {"entries": 1, "pending": 0}
+    assert await came(ana, place) == {"entries": 1, "pending": 0, "savings": 0}
     await delete(ana, place)
     await casa.tick()
     [line] = [item["entry"] for item in (await items(ana)).values() if item["entry"]]
@@ -210,7 +210,7 @@ async def test_its_lancamento_stays_with_its_receipt(casa, ana):
 
 async def test_its_pending_entry_goes_on_waiting(casa, ana, bruno):
     place = await said(casa, ana, "paguei o Sabor Mineiro na girafa", "a", ASKS)
-    assert await came(ana, place) == {"entries": 0, "pending": 1}
+    assert await came(ana, place) == {"entries": 0, "pending": 1, "savings": 0}
     await delete(ana, place)
     [line] = [item for item in (await items(ana)).values() if item["pending"]]
     assert line["question"]["waits"]
@@ -370,7 +370,7 @@ async def test_a_purchase_in_parcelas_is_one_lancamento_that_stays(casa, ana):
     place = await said(casa, ana, "@nheww geladeira girafa 3.000 em 10x", "a", use(("record_transaction", FRIDGE)), say("-"))
     [line] = [item for item in (await items(ana)).values() if item["entry"]]
     assert line["entry"]["whole"] and line["entry"]["parcelas"] == 10
-    assert await came(ana, place) == {"entries": 1, "pending": 0}
+    assert await came(ana, place) == {"entries": 1, "pending": 0, "savings": 0}
     await delete(ana, place)
     assert rows_with(casa.db, "girafa") == []
     assert (await items(ana))[line["id"]]["entry"] == line["entry"]
@@ -382,18 +382,18 @@ async def test_a_purchase_is_one_when_it_was_divided_after_and_when_only_some_pa
         detail = await opened(ana, 1, whole=True)
         answer = await ana.patch("/api/entries/1", json={"revision": detail["entry"]["revision"], "whole": True, **change})
         assert answer.status_code == 200, answer.text
-        assert await came(ana, place) == {"entries": 1, "pending": 0}
+        assert await came(ana, place) == {"entries": 1, "pending": 0, "savings": 0}
     for number, left in ((1, 1), (2, 0)):
         revision = (await opened(ana, number))["entry"]["revision"]
         assert (await ana.post(f"/api/entries/{number}/exclude", json={"revision": revision, "whole": False})).status_code == 200
-        assert await came(ana, place) == {"entries": left, "pending": 0}
+        assert await came(ana, place) == {"entries": left, "pending": 0, "savings": 0}
 
 
 async def test_the_receipt_of_a_purchase_goes_with_its_last_parcela(casa, ana):
     casa.llm.queue(use(("record_transaction", FRIDGE | {"receipt": 1})), say("-"))
     place = (await send(ana, receipt(), text="@nheww geladeira")).json()["id"]
     await casa.engine.idle()
-    assert await came(ana, place) == {"entries": 1, "pending": 0}
+    assert await came(ana, place) == {"entries": 1, "pending": 0, "savings": 0}
     await delete(ana, place)
     await casa.files.tidy()
     kept = on_disk(casa)

@@ -773,6 +773,7 @@ class Painel(Fresh):
     # its totals is in a figure or comes from one. None: this is not the month that runs.
     cartoes: list[CartaoShown] | None
     metas: list[MetaShown] | None  # of now, likewise
+    loose: int  # purchases by credit card that are of none of them, and so on no fatura
 
 
 class Search(Wire):

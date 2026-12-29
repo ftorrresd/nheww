@@ -638,6 +638,7 @@ export interface Painel {
   previstos: Array<Previsto> | null;
   cartoes: Array<CartaoShown> | null;
   metas: Array<MetaShown> | null;
+  loose: number;
 }
 
 export interface Parcela {

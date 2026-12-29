@@ -2219,6 +2219,63 @@ form.dates :is(button, .error) {
   margin-bottom: 6px;
 }
 
+/* The cartões (cartoes.tsx): the name of each, and its faturas as cards, pale until they are paid */
+.cartao {
+  margin-top: 14px;
+}
+.cartao .head {
+  flex-wrap: nowrap;
+}
+.cartao h3 {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+.cartao .link {
+  justify-content: flex-end; /* it is narrower than what a finger needs */
+}
+.cartao li + li {
+  margin-top: 8px;
+}
+.fatura {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  border-radius: 14px;
+  padding: 10px 14px 12px;
+  text-decoration: none;
+}
+.fatura .which {
+  flex: 1 1 auto;
+  font-weight: 600;
+}
+.fatura .amount {
+  margin-left: auto;
+  font-size: 1.25rem;
+  white-space: nowrap;
+}
+.fatura .about {
+  flex: 1 0 100%;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--small);
+}
+.loose {
+  margin-top: 12px;
+}
+@media (hover: hover) {
+  .fatura:hover .which {
+    text-decoration: underline;
+  }
+}
+@media (forced-colors: active) {
+  .fatura.is-pale {
+    border-style: dashed !important;
+  }
+}
+
 /* The months. Past, they are filled; the one that is open is green, for it is what the green card sums;
    coming, they are pale with an edge, like all that is only expected. */
 .caption {

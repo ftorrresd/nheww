@@ -111,6 +111,7 @@ def routes(store: Store) -> list[Route]:
                 metas=[meta_shown(one, db.today()) for one in metas.metas(db)]
                 if period == this
                 else None,
+                loose=cartoes.loose(),
             )
         )
 

@@ -319,9 +319,20 @@ removed when it next connects. If some messages were not sent yet, logging out s
 
 ## Notifications
 
+**Cartões.** Register a credit card in the Painel, under "Cartões", with "Novo cartão": a name, the day its
+fatura closes and the day it is due. What was bought before the closing day is on the fatura that closes then;
+what was bought on that day or later is on the next one, and each parcela goes on the fatura of its month. The
+Painel shows the open fatura and the next one of each cartão, and the closed one until it is due; tap one to see
+what is on it. A fatura covers other days than the month, so its total is not what you spent in the month. With
+one cartão, what you buy "no crédito" goes on it. With more than one, say which ("80 de gasolina no Lua Azul"),
+or nheww asks. When you pay, say so ("paguei a fatura do Lua Azul, 1.890"): it is a transfer, and the purchases
+are not counted twice. New days leave the faturas that already closed as they were. Removing a cartão keeps its
+lançamentos. The totals are of what you told nheww, and the bank's fatura may have more. Ask "quanto está a
+fatura do Lua Azul?" at any time.
+
 Each device can tell you what the others did while the conversa is not on its screen: what they write,
 and the lançamentos they record, edit, exclude or restore. You are never told of what you did
-yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out, and when a cota reaches 80% and 100%. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
+yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out, and when a cota reaches 80% and 100%. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed, and of a fatura, unless it was paid. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
 morning.
 
 - **Turn them on** with "Ativar", above the conversa, or later under your name, in "Notificações". Say

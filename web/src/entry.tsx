@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { entryDetail, exclude, now, Refused, restore, words } from "./api";
 import type { Entry, EntryDetail, Happened, Parcela } from "./api-types";
 import { Receipt } from "./attachments";
+import { faturaPlace } from "./cartoes";
 import { dayAndHour } from "./clock";
 import { inOnePiece } from "./links";
 import { fullDay } from "./periods";
@@ -77,6 +78,7 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
     ...(detail?.time ? [["Hora", detail.time]] : []),
     ["Categoria", entry.category ?? "Sem categoria"],
     ["Pagamento", entry.method ?? "Não informado"],
+    ...(detail?.cartao ? [[entry.kind === "transfer" ? "Pagou a fatura" : "Cartão", detail.cartao]] : []),
     [roles(entry.kind).person, entry.person ?? "Não informado"],
     ["Lançamento", `#${number}`],
     ...(detail ? [["Descrição", detail.description]] : []),
@@ -93,6 +95,11 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
           </div>
         ))}
       </dl>
+      {detail?.fatura && !entry.excluded && (
+        <a class="link" href={faturaPlace(detail.fatura.cartao, detail.fatura.month)}>
+          Ver a fatura que vence em {fullDay(detail.fatura.due)}
+        </a>
+      )}
       {detail && detail.purchase.length > 1 && <Purchase parcelas={detail.purchase} open={entry} />}
       {entry.receipt && <Receipt file={entry.receipt} />}
       {history.length > 0 && (
