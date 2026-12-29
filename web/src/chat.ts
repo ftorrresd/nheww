@@ -16,7 +16,7 @@ import {
   write,
 } from "./api";
 import type { Item, News, Person, PersonDoing, PersonReach, Piece } from "./api-types";
-import { setClock, today } from "./clock";
+import { aheadBy, setAhead, setClock, today } from "./clock";
 import { Doing } from "./doing";
 import type { Chosen, Kept, Raw, Tap, Waiting } from "./kept";
 import { Telling } from "./reach";
@@ -193,7 +193,7 @@ export class Chat {
     }
   }
 
-  /** The day it is in the casa: by the program's clock, and without it by this device's. */
+  /** The day it is in the casa: as the program says, and without it by the time that has passed since. */
   get day(): string {
     return (this.connected && this.today) || today();
   }
@@ -264,6 +264,8 @@ export class Chat {
         let first = true;
         for await (const news of live(this.at, this.line.signal)) {
           if (this.stopped) return;
+          // Not of a later one: it may have waited here while the phone slept.
+          if (first) setAhead((this.kept.ahead = aheadBy(news.now)));
           const missed = first || Date.now() - this.heard > ASLEEP;
           first = false;
           this.stillAlive();

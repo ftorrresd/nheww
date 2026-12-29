@@ -76,6 +76,18 @@ async def test_a_device_is_told_the_casas_clock_when_it_enters_and_when_it_opens
     assert (await phone.get("/api/me")).json()["timezone"] == "America/Sao_Paulo"
 
 
+async def test_the_live_feed_says_what_time_it_is(tmp_path):
+    """So that a device whose clock is wrong knows by how much."""
+    casa = ServedCasa(tmp_path / "casa.db")
+    await casa.start()
+    await casa.identity.set_login("Ana", PASSWORD)
+    casa.pass_time(hours=1)
+    phone = await casa.logged_in()
+    async with live(phone, 0) as news:
+        assert (await anext(news))["now"] == "2026-12-01T16:00:00Z"
+    await casa.stop()
+
+
 async def test_the_live_feed_says_the_casas_clock_as_it_is_now(tmp_path):
     casa = ServedCasa(tmp_path / "casa.db")
     await casa.start()

@@ -3,7 +3,7 @@ import type { Entry, Item } from "./api-types";
 import { saysAudio, type Spoken, SpokenMark } from "./audio";
 import { Merge } from "./categories";
 import type { Chat } from "./chat";
-import { dayOf, hourOf, useToday } from "./clock";
+import { dayOf, hourOf, really, useMidnight } from "./clock";
 import { Files, type Shown, waiting as notSent } from "./attachments";
 import { Arrow, type Editable, EntryDetails, Exclusion } from "./entry";
 import type { Waiting } from "./kept";
@@ -49,7 +49,7 @@ interface MessagesProps {
 /** Everything in the conversa, one <li> each: the days, the mark of what is unread, and the items.
  * Another kind of item gets a component of its own next to Bubble and Line. */
 export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
-  const today = useToday();
+  useMidnight();
   useFocusOnItem();
   const me = chat.person;
   const quote = (place: number | null | undefined) =>
@@ -81,7 +81,7 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
       files: (message.files ?? []).filter(({ kind }) => kind !== "voice").map(notSent),
       audio: audioOf(message),
       progress: chat.progress.get(message.key),
-      at: new Date(message.at),
+      at: new Date(really(message.at)),
       quote: quote(message.reply_to),
       found: false,
     })),
@@ -95,7 +95,7 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
       before = undefined;
       rows.push(
         <li key={`day ${message.key}`} class="day">
-          <span>{dayTitle(day, today)}</span>
+          <span>{dayTitle(day, chat.day)}</span>
         </li>,
       );
     }
@@ -336,7 +336,7 @@ export function Line(props: LineProps) {
   const later = came ? "a receber" : "a vencer";
   const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
   // First, so that it is next to the name on any screen. The Painel lists them under their days.
-  const day = item && otherDay(item);
+  const day = chat && item && otherDay(item, chat.day);
   const meta = [
     kind === "transfer" && "Transferência",
     kind === "refund" && "Estorno",
