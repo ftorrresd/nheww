@@ -102,7 +102,7 @@ export function Conversa({ chat, panel, covered, beside, onEdit }: ConversaProps
           {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
         </div>
         <p class="hidden" role="log">
-          {chat.arrived.map(announce).join("\n")}
+          {chat.arrived.map((item) => announce(item, chat.day)).join("\n")}
         </p>
         <div class="bottom">
           {away && (

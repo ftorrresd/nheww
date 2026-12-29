@@ -131,6 +131,7 @@ class Feeds:
                 people=[Person(id=p.id, name=p.name) for p in await self._store.people()],
                 reached=[PersonReach(**one) for one in await self._store.reached()],
                 ledger=self._store.db.ledger,
+                now=self._store.db.clock(),
                 today=str(self._store.db.today()),
                 timezone=self._store.db.timezone,
                 **await _shown(self._store, found),

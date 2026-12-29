@@ -528,6 +528,7 @@ class News(Piece):
     people: list[Person]  # as in Opening: somebody may join the casa meanwhile
     reached: list[PersonReach]  # as in Opening
     ledger: int  # higher after every change to the ledger, whether the conversa shows it or not
+    now: datetime  # by the program's clock: the one of the device may be wrong
     today: str  # "2026-12-01", in the casa
     timezone: str  # as in LoggedIn: the setting may have changed since
 

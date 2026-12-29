@@ -474,8 +474,13 @@ the server writes in words is on it already; this is about the app.
   says the clock (`News`). Everything on the screen is then shown anew. The days of the ledger do not move.
 - **A device with things kept from before this** has no clock with them. If its first opening is without
   internet it shows its own, as it always had, until it connects.
-- "Hoje" and "Ontem" are the casa's day at the moment the device's clock says it is, so they turn at the
-  casa's midnight, also without a connection.
+- **A device whose clock is wrong does no harm.** While it is connected, "Hoje" and "Ontem" count from the day
+  the program says (`chat.day`). The first event of each connection also says what time it is (`now` in
+  `News`), and the device keeps how far its own clock is from that (`ahead` in `kept.ts`). Without a connection the
+  day is what the program last said plus the time that has passed here since: it turns at the casa's midnight, with
+  the page left open and when the app is opened without internet. A message that waits to be sent has its hour
+  by it too. Only the first event counts, because a later one may have waited while the phone slept. A device
+  whose clock is put right while it has no connection is wrong by as much until it connects.
 
 ### Pictures and documents
 
@@ -2450,7 +2455,7 @@ Verified here, with the automated tests and manual runs:
 - The casa's clock, in Chromium on devices in Tokyo and Los Angeles, at moments when they are on another day
   than the casa (`test_browser_clock.py`): messages and their days, midnight with the app open, the
   history, pending entries, exclusions, the connected devices; the Painel in Tokyo; what was kept, without
-  internet; a device from before; the setting changed under open apps; the day on the lines; the form and
+  internet; clocks a day and a year off, across midnight, with and without a connection; a device from before; the setting changed under open apps; the day on the lines; the form and
   the full list.
 - The Painel, over HTTP: figures of every kind of period against sums done by hand, what is behind each
   adding up to it, transfers and excluded entries nowhere, months ending at the casa's midnight, the

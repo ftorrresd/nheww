@@ -3,7 +3,7 @@ import { Account } from "./account";
 import { LOGGED_OUT, me, Refused, words } from "./api";
 import type { LoggedIn, Person } from "./api-types";
 import { Chat } from "./chat";
-import { setClock, useClock } from "./clock";
+import { setAhead, setClock, useClock } from "./clock";
 import { Conversa } from "./conversa";
 import { CotaDialog } from "./cotas";
 import { AddEntry, EditEntry } from "./edit";
@@ -34,6 +34,7 @@ export function App() {
    * and without the program it is the one that was kept. */
   const show = useCallback((person: Person, kept: Kept) => {
     setClock(kept.timezone);
+    setAhead(kept.ahead);
     setWho({ person, kept });
   }, []);
 

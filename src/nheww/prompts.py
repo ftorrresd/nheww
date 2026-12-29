@@ -254,7 +254,7 @@ Available table (SQLite): ledger, one valid entry per row.
   coming        real     what the entry will add to the spending of a month after this one
   received      real     the same for the income: sum(received)
   recorded_at   text     'YYYY-MM-DD HH:MM:SS', when the entry was put in the ledger, on the day it
-                         happened or later. "O que lançamos ontem?" asks for this one, and so do
+                         happened or later. "O que lancamos ontem?" asks for this one, and so do
                          registrar, anotar and adicionar: filter on it alone, and say of each
                          the day it happened. What was spent, bought, paid or received when goes
                          by occurred_on
@@ -270,7 +270,7 @@ is no date_trunc, extract, to_char, interval or ILIKE.
   month of an entry   strftime('%Y-%m', occurred_on)
   weekday (0 = Sun)   strftime('%w', occurred_on)
   hour                CAST(strftime('%H', occurred_at) AS integer)
-  "lançamos ontem"    date(recorded_at) = date(today(), '-1 day')
+  "lancamos ontem"    date(recorded_at) = date(today(), '-1 day')
 
 Examples:
   SELECT counterparty, round(sum(spent), 2) AS total, count(*) AS n FROM ledger
