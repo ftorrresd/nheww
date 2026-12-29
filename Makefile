@@ -103,17 +103,17 @@ prod-login: ## Create a login on the server or reset its password: NAME=Ana
 prod-sql: ## Open a SQL prompt on the production database
 	$(PROD) exec nheww python -m sqlite3 /data/nheww.db
 
-backup-setup: ## Make the recovery key and approve Google Drive for the copies (docs/SERVER.md)
+backup-setup: ## Make the recovery key and approve Google Drive for the copies of the database (docs/SERVER.md)
 	$(PROD) exec nheww nheww backup-setup
 
 backup-new-key: ## Replace a recovery key that was lost
 	$(PROD) exec nheww nheww backup-setup --new-key
 
-backup: ## Make the copies of every night right now, on the server and on Google Drive
+backup: ## Copy the database right now, as every night: on the server and to Google Drive
 	$(PROD) exec nheww nheww backup
 
-# The server is told what is here, so receipts come once. What did not arrive whole is not kept.
-backup-pull: ## Bring an encrypted copy, made now, into ./backups on this computer
+# The one copy that has the pictures and documents. The server is told what is here, so each comes once. What did not arrive whole is not kept.
+backup-pull: ## Bring an encrypted copy, made now, with the pictures and documents, into ./backups
 	@rm -rf backups/.part && mkdir -p backups/.part
 	ls backups | $(PROD) exec -T nheww nheww backup-send > backups/.part/copy.tar
 	@tar -x -C backups/.part -f backups/.part/copy.tar && rm backups/.part/copy.tar
@@ -122,7 +122,7 @@ backup-pull: ## Bring an encrypted copy, made now, into ./backups on this comput
 
 # nheww goes on running while the copy is fetched and checked, and until you say yes. It comes back
 # at the end, also when the restore did not work.
-restore: ## Put a copy in the place of the data: from Google Drive, or FROM=backups (a folder or a file)
+restore: ## Put a copy back: from Google Drive (no pictures or documents), or FROM=backups (a folder or a file)
 ifdef FROM
 	@test -e "$(FROM)" || { echo "There is no $(FROM) here"; exit 1; }
 	(if test -d "$(FROM)"; then cd "$(FROM)" && ls | grep '[.]age$$' | tar -c -f - -T - ; \

@@ -172,7 +172,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         asyncio.create_task(notifications.run()),
     ]
     if settings.backup and not dev_mode:
-        nightly = Nightly(Backup(settings, store, files), StoredConversa(store))
+        nightly = Nightly(Backup(settings, store), StoredConversa(store))
         parts["the nightly backup"] = nightly.stopped
         background.append(asyncio.create_task(nightly.run()))
     queue = asyncio.create_task(engine.start())  # whatever was still queued at the last stop

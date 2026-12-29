@@ -31,8 +31,9 @@ shown are on it.
 _Avoid_: local time (of whom?), the user's time zone
 
 **Backup**:
-The database and the files people sent, as they were at one moment, encrypted and kept away from the
-server. "Copy" in the documents in English.
+The database as it was at one moment, encrypted and kept away from the server. The one that is brought
+to a person's computer also has the files people sent; those on Google Drive do not. "Copy" in the
+documents in English.
 _Avoid_: cópia de segurança, export
 
 **Recovery key**:

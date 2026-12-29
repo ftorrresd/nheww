@@ -44,6 +44,8 @@ WHAT_TO_DO = {
     "refused": "Google refused.",
 }
 
+NOT_ON_DRIVE = "Pictures and documents do not go there: make backup-pull brings them, encrypted, to your computer."
+
 
 def _ask(question: str, how: Callable[[str], str] | None = None) -> str:
     """Python's own Ctrl+C while it waits: the event loop's would only take effect after the answer.
@@ -82,7 +84,7 @@ async def _backup_of(settings: Settings) -> AsyncIterator[Backup]:
     await db.connect()
     try:
         store = Store(db)
-        yield Backup(settings, store, KeptFiles(settings.files, store))
+        yield Backup(settings, store)
     finally:
         await db.close()
 
@@ -92,13 +94,13 @@ async def backup(settings: Settings) -> None:
     async with _backup_of(settings) as backup:
         print(await backup.make(datetime.now(settings.tz)), flush=True)
         if backup.on_drive():
-            print("It is on Google Drive too, with the receipts.")
+            print(f"The database is on Google Drive too. {NOT_ON_DRIVE}")
         else:
             print("It is only on this server: make backup-setup", file=sys.stderr)
 
 
 async def send(settings: Settings, has: list[str], out: IO[bytes]) -> None:
-    """A copy made now, with every receipt but those the other side `has`, as a tar."""
+    """A copy made now, with every picture and document but those the other side `has`, as a tar."""
     sealer = Sealer.load(settings.backup_key)
     if sealer is None:
         sys.exit("There is no recovery key yet: make backup-setup")
@@ -112,14 +114,18 @@ async def send(settings: Settings, has: list[str], out: IO[bytes]) -> None:
             snapshot = await backup.store.db.backup(Path(folder) / "nheww.db")
             await asyncio.to_thread(sealer.seal_records, snapshot, part)
             await asyncio.to_thread(tar.add, part, records_name(now))
-            for file in await backup.files.names():
+            files = KeptFiles(settings.files, backup.store)
+            for file in await files.names():
                 name = sealer.receipt_name(file)
                 if name in has:
                     continue
                 try:
-                    await asyncio.to_thread(sealer.seal_receipt, backup.files.path(file), part)
+                    await asyncio.to_thread(sealer.seal_receipt, files.path(file), part)
                 except FileNotFoundError:
-                    print("A receipt is not on the server's disk any more.", file=sys.stderr)
+                    print(
+                        "A picture or document is not on the server's disk any more.",
+                        file=sys.stderr,
+                    )
                     continue
                 await asyncio.to_thread(tar.add, part, name)
 
@@ -136,9 +142,9 @@ async def setup(settings: Settings, *, new_key: bool = False) -> None:
     _need_client(settings)
     async with drive_of(settings) as drive:
         await _approve(drive)
-    print("\nGoogle Drive is approved. Making the first copy; many receipts take a while...")
+    print("\nGoogle Drive is approved. Making the first copy...")
     await backup(settings)
-    print("Done. From now on this happens every night at 03:00.")
+    print("Done. From now on the database goes there every night at 03:00, and nothing else does.")
 
 
 def _need_client(settings: Settings) -> None:
@@ -278,15 +284,25 @@ async def _restore(
     copies = restore.records(await source.names())
     if not copies:
         sys.exit(f"There is no copy there that was made for the recovery key {key.name}.")
+    if not source.with_files:
+        print(
+            "\nThe copies on Google Drive have the database, and no pictures or documents. Those come"
+            "\nback from what make backup-pull brought: make restore FROM=backups"
+        )
     ready = await restore.prepare(settings, source, key, name or _choose(copies), say=print)
     try:
         now = restore.there_now(settings)
         print(f"\nThe copy is good: {ready.name}")
-        print(f"  In it:  {_told(ready.held)}, {ready.receipts} receipts")
+        print(f"  In it:  {_told(ready.held)}")
         print(f"  Now:    {_told(now) if now else 'a database that cannot be read'}")
-        if ready.missing:
-            print(f"  {ready.missing} receipts cannot be recovered. Their lançamentos can.")
-        if ready.missing or now is None or not now.empty:
+        failed = ready.missing if source.with_files else 0
+        whole = ready.receipts + ready.missing
+        print(f"  Pictures and documents: {ready.receipts} of {whole} will be there.")
+        if failed:
+            print(f"  {failed} of them cannot be recovered. Their lançamentos can.")
+        elif ready.missing:
+            print(f"  {ready.missing} are not on this server: the app will say so where they were.")
+        if failed or now is None or not now.empty:
             print(
                 "\nThe copy takes the place of everything there is now, passwords and devices"
                 " included.\nWhat was written after it will not be in nheww. It is put aside first."
@@ -307,8 +323,14 @@ async def swap(settings: Settings) -> None:
     if not restore.is_ready(settings):
         print("Nothing waits to be restored.")
         return
+    without = restore.without(settings)
     aside = await restore.swap(settings, datetime.now(settings.tz))
     print("Restored.")
+    if without:
+        print(
+            f"{without} pictures and documents did not come back: only the database goes to Google"
+            " Drive.\nThe lançamentos, the messages and what nheww read in the files are all there."
+        )
     if aside is not None:
         print(f"What was there before is in {aside}, until the nightly copy finds it too old.")
 
