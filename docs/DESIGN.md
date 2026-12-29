@@ -836,7 +836,7 @@ before, holds only text and a few megabytes; this holds files as they are. Pictu
 wait, and audio, go with their message in `Waiting`. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
-  end in the same place, the first 401 or the button "Sair": `forget` empties every store, also those
+  end in the same place, the first 401 or the button "Sair da conta": `forget` empties every store, also those
   a later version made. Every write checks, in the same transaction, that the login it belongs to is
   still there, so another tab, or a message arriving late, puts nothing back.
 - **Someone else's is never shown.** When a person logs in and the storage is another one's, it is
@@ -845,8 +845,10 @@ wait, and audio, go with their message in `Waiting`. The installed app asks the 
   (no connection, an error, 4 seconds) does it show what it kept. A disconnected device that has a
   connection shows nothing. One without it shows what it kept until it gets one: nothing can reach it
   before that.
-- With messages not sent, "Sair" says how many would be lost, and asks. Logging out needs a
-  connection: without one the device would stay valid on the server.
+- "Sair da conta" is at the top of "Sua conta", beside who is logged in, and is the only way to log out: the
+  list of devices only disconnects the others. It always asks first, because coming back needs the password, and
+  says how many messages not sent would be lost. Logging out needs a connection: without one the device would
+  stay valid on the server. So the question stays open and says why it did not work, and nothing is erased.
 - It is as protected as the phone is: the browser does not encrypt it on its own.
 
 **Light and dark** (`web/src/theme.ts`). The app is light or dark as the device is, until somebody chooses one of the two in the
@@ -893,7 +895,7 @@ questions, and text goes after what is written. "Veio de outro app. Confira ante
   receipts wants both; one too many is taken out with a tap. The same file twice is one.
 - **Whose it is.** Shared while somebody was logged in, it is only for them, also if they find out at
   that moment that the device was disconnected. Shared while nobody was, it is for who logs in on the
-  page the sharing opened, within an hour. Anything else is erased unseen. "Sair" erases it too.
+  page the sharing opened, within an hour. Anything else is erased unseen. "Sair da conta" erases it too.
 - **Another site can send the same form**, and a service worker is told nothing that tells the two
   apart. So the way in can do nothing but put something in front of the person, marked as
   coming from outside. It opens no page inside another site's.
@@ -2472,7 +2474,7 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
   the app's own files only, with nothing inline, and pictures of the device itself (`blob:`) before they
   are sent.
 
-Changing one's own password does not log out the other devices: the list next to it does that, one
+Changing one's own password does not log out the other devices: the list of devices does that, one
 by one. A person sees and disconnects only their own devices.
 
 **Notifications** leave the server, so:

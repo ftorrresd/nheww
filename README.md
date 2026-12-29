@@ -347,7 +347,7 @@ writing.
 
 What a device keeps (the last messages, the last Painel, and what was not sent) is removed when you log out of it,
 when it is disconnected, and when your password is reset. If it is offline at that moment, it is
-removed when it next connects. If some messages were not sent yet, logging out says so first.
+removed when it next connects. Logging out always asks first, and says how many messages were not sent yet.
 
 ## Notifications
 
@@ -470,8 +470,8 @@ name is the login, however it is capitalized; it is also how nheww and the other
 person, and two people cannot have the same one. (Dev mode makes its own two people.)
 
 Each browser or phone logs in once, and stays logged in until it goes 90 days without use. In
-"Sua conta" you see your devices, disconnect one you lost, and change
-your password.
+"Sua conta" you log out with "Sair da conta", at the top, see your devices, disconnect one you lost, and change
+your password. Logging out is for the device in use only, and needs a connection.
 
 After three wrong passwords in a row each attempt takes longer, and after ten that login is
 refused for 15 minutes, from anywhere; an address is refused after thirty. Devices already logged
@@ -709,7 +709,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/edit.tsx   the form of a lançamento      src/search.tsx  the full list: words and filters
   src/finder.ts, finding.tsx   the search of the conversa
   src/form.tsx   what the forms of the Painel share
-  src/account.tsx  "Sua conta": password, devices, what nheww remembers
+  src/account.tsx  "Sua conta": logging out, password, devices, what nheww remembers
   src/painel-page.tsx the Painel (its data: painel.ts), with ahead.tsx, cotas.tsx, fixos.tsx, metas.tsx, cartoes.tsx and categories.tsx
   src/early.ts   what cannot wait for the app: light or dark, and who is logged in
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version

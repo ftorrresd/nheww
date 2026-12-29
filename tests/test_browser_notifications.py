@@ -27,6 +27,7 @@ from tests.test_browser import (  # noqa: F401
     enter,
     field,
     go,
+    log_out,
     many,
     new_page,
     playwright,
@@ -172,8 +173,7 @@ async def test_logging_out_ends_them_in_the_browser_too(casa, new_page):
     page = await new_page()
     await turned_on(casa, page)
     await account(page)
-    await page.get_by_role("button", name="Sair neste aparelho").click()
-    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await log_out(page)
     assert await page.evaluate("localStorage.getItem('fake-key')") is None
     assert casa.db.value("SELECT count(*) FROM push_subscriptions") == 0
 

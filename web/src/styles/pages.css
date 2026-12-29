@@ -12,8 +12,23 @@
   padding: var(--inside);
   background: var(--paper);
 }
-.account section > :is(ul, form, .leaving) {
+.account section > :is(ul, form) {
   width: 100%;
+}
+/* Who is logged in, and the way out */
+.account .logged-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 6px;
+}
+.account .logged-in > .leaving {
+  width: 100%;
+}
+.account .logged-in .error {
+  margin-top: 12px;
 }
 .account form {
   max-width: 420px;

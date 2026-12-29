@@ -145,7 +145,14 @@ async def test_with_the_keyboard_only(new_page):
     await expect(page.get_by_role("heading", name="Conversa")).to_be_focused()
 
 
-async def test_disconnecting_another_device_and_then_this_one(casa, new_page):
+async def log_out(page: Page) -> None:
+    """From "Sua conta", as a person does it: the button at the top, and yes to its question."""
+    await page.get_by_role("button", name="Sair da conta").click()
+    await page.get_by_role("alertdialog", name="Sair da conta?").get_by_role("button", name="Sair da conta").click()
+    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+
+
+async def test_disconnecting_another_device(casa, new_page):
     lost, page = await new_page(), await new_page()
     await log_in(lost)
     await expect(lost.get_by_role("heading", name="Conversa")).to_be_visible()
@@ -154,6 +161,7 @@ async def test_disconnecting_another_device_and_then_this_one(casa, new_page):
     devices = page.get_by_role("list", name="Aparelhos conectados").get_by_role("listitem")
     await expect(devices).to_have_count(2)
     await expect(devices.first).to_contain_text("Este aparelho")
+    await expect(devices.first.get_by_role("button")).to_have_count(0)  # one logs out at the top of the page
     await expect(devices.last).to_contain_text("Último uso em 01/12/2026, 12:00")
 
     await devices.last.get_by_role("button", name="Desconectar").click()
@@ -165,10 +173,51 @@ async def test_disconnecting_another_device_and_then_this_one(casa, new_page):
     await go(lost, "Sua conta")
     await expect(lost.get_by_role("button", name="Entrar")).to_be_visible()
 
-    await devices.first.get_by_role("button", name="Sair").click()
+
+async def test_logging_out_leaves_the_other_devices_and_people_as_they_are(casa, bruno, new_page):
+    other, page = await new_page(), await new_page()
+    await log_in(other)
+    await expect(other.get_by_role("heading", name="Conversa")).to_be_visible()
+    await log_in(page)
+    await go(page, "Sua conta")
+    await log_out(page)
+    await page.go_back()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await expect(field(page)).to_have_count(0)
     await page.reload()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+
+    await go(other, "Sua conta")
+    await expect(other.get_by_role("list", name="Aparelhos conectados").get_by_role("listitem")).to_have_count(1)
+    assert (await bruno.get("/api/me")).status_code == 200
+
+
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_logging_out_with_the_keyboard_asks_first(casa, new_page, screen):
+    page = await new_page(**screen)
+    await log_in(page)
+    await go(page, "Sua conta")
+    await expect(page.get_by_role("heading", name="Sua conta")).to_be_focused()
+    button = page.get_by_role("button", name="Sair da conta")
+    await expect(button).to_be_in_viewport(ratio=1)
+    question = page.get_by_role("alertdialog", name="Sair da conta?")
+    for cancel in ("Enter", "Escape"):
+        await button.focus()
+        await page.keyboard.press("Enter")
+        await expect(question).to_have_accessible_description("Para entrar de novo neste aparelho, você vai precisar da sua senha.")
+        await expect(question.get_by_role("button", name="Cancelar")).to_be_focused()
+        await page.keyboard.press(cancel)
+        await expect(question).to_have_count(0)
+        await expect(button).to_be_focused()
+    await page.reload()
+    await expect(page.get_by_role("heading", name="Sua conta")).to_be_focused()
+    await page.keyboard.press("Tab")
+    await expect(button).to_be_focused()  # the first thing of the page
+    await page.keyboard.press("Enter")
+    await expect(question.get_by_role("button", name="Cancelar")).to_be_focused()
+    await page.keyboard.press("Tab")
+    await page.keyboard.press("Enter")
+    await expect(page.get_by_label("Login")).to_be_focused()
 
 
 async def test_changing_the_password(new_page):
@@ -258,6 +307,8 @@ async def test_every_page_is_accessible_in_light_and_dark(new_page, screen, sche
     await go(page, "Sua conta")
     await expect(page.get_by_role("list", name="Aparelhos conectados").get_by_role("listitem")).to_have_count(1)
     await check("Sua conta")
+    await page.get_by_role("button", name="Sair da conta").click()
+    await check("Sair da conta?")
 
 
 @pytest.mark.parametrize("dev", [DevMode(logins=["Ana", "Bruno"], password=PASSWORD, assistant=False)], ids=["without-the-key"])

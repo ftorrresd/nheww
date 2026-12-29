@@ -512,7 +512,7 @@ form.dates label,
 .meanwhile .theirs {
   background: var(--paper);
 }
-.leaving :is(h3, strong) {
+.leaving :is(h2, h3, strong) {
   display: block;
   margin: 0 0 4px;
   font-size: 1rem;
