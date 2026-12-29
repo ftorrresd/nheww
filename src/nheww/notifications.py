@@ -6,8 +6,8 @@ A person is told what the others did and nothing they did themselves:
 - a lançamento somebody else recorded, edited, excluded or restored, with its name and amount.
   It says its day when that is not the day of the message, or of the tap, that did it, both on the
   casa's clock. When it comes from a message there is one notification for both, the lançamento's: a message
-  that nheww is working on waits for what it comes to, up to WAIT, and then goes by itself, and
-  what it comes to later is told by the conversa alone;
+  that nheww is working on waits for what it comes to, up to WAIT, and then goes by itself. The
+  lançamento it comes to later is told then, and takes its place on the screen;
 - a reaction to a message of theirs, once for each person who reacts, whatever that person does with
   it afterwards. It waits for REGRET after its last change, so that one taken back at once is told
   to nobody, and one that was changed is told as it is then;
@@ -78,6 +78,8 @@ PAUSES = (10.0, 60.0)  # seconds, before trying again what was certainly not tak
 IN_LINE = 50  # notifications that may wait for one device; more are dropped
 REMIND_AT, REMIND_UNTIL = 10, 20  # hours of the casa's clock
 LONGEST = 200  # characters
+
+TOLD_ALONE = 2  # inbox.notified: the message was, and what it comes to is still to be told
 
 GONE = (404, 410)  # the browser does not take them any more
 NOT_TAKEN = (429, 503)
@@ -326,15 +328,16 @@ class Notifications:
         found: list[tuple[dict[str, Any], Did, Did]] = []
         with self._db.transaction():
             for row in self._db.rows(
-                "SELECT i.id, i.status, i.user_id, i.thread_id, i.received_at, i.finished_at,"
+                "SELECT i.id, i.status, i.notified, i.user_id, i.thread_id, i.received_at, i.finished_at,"
                 " u.name AS person, m.id AS place, m.kind, m.text FROM inbox i"
                 " JOIN users u ON u.id = i.user_id LEFT JOIN messages m ON m.id = i.message_id"
-                " WHERE i.notified = 0 ORDER BY i.id"
+                " WHERE i.notified <> 1 ORDER BY i.id"
             ):
+                alone = row["notified"] == TOLD_ALONE
                 changes: list[dict[str, Any]] = []
                 savings: list[dict[str, Any]] = []
                 if row["status"] == "queued":
-                    if row["kind"] == "button":
+                    if row["kind"] == "button" or alone:
                         continue  # a tap is no message: only what it comes to is told
                     if not held and now < row["received_at"] + WAIT:
                         due = min(due, row["received_at"] + WAIT)
@@ -344,8 +347,10 @@ class Notifications:
                     args = (row["thread_id"], row["received_at"], row["finished_at"])
                     changes = self._take_changes(which, *args)
                     savings = self._take_savings(which, *args)
-                self._db.run("UPDATE inbox SET notified = 1 WHERE id = ?1", row["id"])
-                found.append((dict(row), changes, savings))
+                told = TOLD_ALONE if row["status"] == "queued" else 1
+                self._db.run("UPDATE inbox SET notified = ?2 WHERE id = ?1", row["id"], told)
+                if changes or savings or not alone:
+                    found.append((dict(row), changes, savings))
             for change in self._take_changes("h.thread_id IS NULL"):  # by hand, in the app
                 found.append((change, [change], []))
             for change in self._take_savings("h.thread_id IS NULL"):
@@ -383,6 +388,8 @@ class Notifications:
                 notice = await self._of_entries(event, changes, at) if changes else None
                 if savings:
                     notice = self._with_savings(notice, event, savings, at)
+                if notice and event.get("notified") == TOLD_ALONE:  # in the place of its words
+                    notice = replace(notice, tag=_tag_of(event["place"]))
             if notice and now - at < KEPT:
                 self.send(notice, but=event["user_id"])
         for row in recalled:

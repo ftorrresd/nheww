@@ -891,7 +891,8 @@ made, or the answer was 429 or 503. A timeout is not certain, so it is lost.
 
 **One for each thing that happened.** A message nheww is working on waits for what comes of it, up to
 30 seconds. If that is a lançamento, only the lançamento is told. After 30 seconds the message goes by
-itself, and a lançamento that comes later is seen in the conversa only: one notification, never two.
+itself, and a lançamento that comes later is told when it is recorded, with its name and amount: it takes the place of the first
+on the screen (the same `tag`), and sounds again (`inbox.notified` is 2 in between). A message that comes to none is told once.
 While the queue is held for lack of credits, messages do not wait. Several lançamentos from one message
 are one notification, with the first three. A tapped answer is told only for the lançamento it completes.
 

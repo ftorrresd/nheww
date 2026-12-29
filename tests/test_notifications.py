@@ -95,7 +95,7 @@ async def test_while_nheww_works_on_a_message_nothing_is_told_yet(casa):
     assert his.told == [("Ana", "Registrou Sabor Mineiro, R$ 45,00")]
 
 
-async def test_a_message_nheww_takes_long_over_is_told_by_itself_and_what_it_comes_to_is_not(casa):
+async def test_a_message_nheww_takes_long_over_is_told_by_itself_and_then_what_it_comes_to(casa):
     ana = await casa.logged_in()
     _, his = await casa.notified_phone("Bruno")
     go = asyncio.Event()
@@ -109,15 +109,37 @@ async def test_a_message_nheww_takes_long_over_is_told_by_itself_and_what_it_com
     casa.pass_time(seconds=31)
     await casa.notifications.look()
     await casa.notifications.idle()
+    await casa.notifications.look()  # and is told once, however long it takes
     go.set()
     await casa.notify()
-    assert his.told == [("Ana", "paguei 45 no almoço")]
+    assert his.told == [("Ana", "paguei 45 no almoço"), ("Ana", "Registrou Sabor Mineiro, R$ 45,00")]
+    # The second takes the place of the first on the screen.
+    assert his.got[0]["tag"] == his.got[1]["tag"] is not None
     # The next message of the same subject is told as ever.
     casa.llm.respond = None
     casa.llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54})), say("✅ Corrigi."))
     await write(ana, "foi 54", "b")
     await casa.notify()
-    assert his.told[1:] == [("Ana", "Atualizou Sabor Mineiro, R$ 54,00")]
+    assert his.told[2:] == [("Ana", "Atualizou Sabor Mineiro, R$ 54,00")]
+
+
+async def test_a_long_wait_that_comes_to_no_lancamento_is_told_once(casa):
+    ana = await casa.logged_in()
+    _, his = await casa.notified_phone("Bruno")
+    go = asyncio.Event()
+
+    async def slow(messages):
+        await go.wait()
+        return say("Foram R$ 0,00.")
+
+    casa.llm.respond = slow
+    await write(ana, "@nheww quanto gastamos?", "a")
+    casa.pass_time(seconds=31)
+    await casa.notifications.look()
+    go.set()
+    await casa.notify()
+    await casa.notify()
+    assert his.told == [("Ana", "@nheww quanto gastamos?")]
 
 
 async def test_without_credits_messages_do_not_wait_for_nheww(casa):
