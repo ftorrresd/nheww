@@ -120,6 +120,7 @@
 }
 /* Not registered yet, or still to come */
 :is(.conversa .pending, .entries .expects, .entries .ahead) .line:is(.conversa .line, :has(> button[aria-expanded="true"])),
+.painel .card.is-entry.is-pale,
 .is-entry.is-pale {
   --small: var(--quiet);
   --alarm: var(--danger);
@@ -2344,6 +2345,27 @@ form.dates :is(button, .error) {
 }
 [aria-pressed="true"].coming .grown {
   box-shadow: inset 0 0 0 2.5px var(--money);
+}
+
+/* What is still to come (ahead.tsx): under what happened this month, and on top of its column */
+.until-the-end {
+  margin-top: 8px;
+}
+.until-the-end li:first-child {
+  flex: 1 0 100%;
+  margin-bottom: 4px;
+}
+.grown.to-come {
+  margin-bottom: 2px;
+  background: var(--expected);
+  box-shadow: inset 0 0 0 1.5px var(--expected-edge);
+}
+[aria-pressed="true"]:not(.coming) .grown.to-come {
+  background: var(--expected);
+  box-shadow: inset 0 0 0 2.5px var(--money);
+}
+.painel h2.recorded {
+  margin-top: 22px;
 }
 
 /* What was spent on each: the bars of one list are on one scale */

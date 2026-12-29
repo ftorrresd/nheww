@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./api-types";
+import { aheadName, COMING_WORDS, Foreseen, inOneSentence, Plan, pointedAt, stillToGo, UntilTheEnd } from "./ahead";
 import { CartaoList, FaturaPage, inFatura } from "./cartoes";
 import { CategoryList } from "./categories";
 import { dayAndHour, really } from "./clock";
@@ -160,13 +161,19 @@ function Figures({
       </div>
       {/* Said when it changes, also by the other person. */}
       <p class="hidden" aria-live="polite">
-        {name}: {cameBack(seen.spending) ? "voltou" : "saiu"} R$ {positive(seen.spending)}, entrou R${" "}
-        {seen.income}
+        {name}: {period.state === "coming" ? inOneSentence(seen) : `${cameBack(seen.spending) ? "voltou" : "saiu"} R$ ${positive(seen.spending)}, entrou R$ ${seen.income}`}
       </p>
       {(chat.connected || other) && <Problem of={figures} />}
       <Choice period={period} />
       <div class={other ? "waiting" : ""} aria-busy={other && !figures.problem}>
-        {seen.entries || seen.coming ? <Summary seen={seen} /> : <Empty period={period} />}
+        {period.state === "coming" && holds(seen) ? (
+          <Plan seen={seen} />
+        ) : seen.entries || seen.coming ? (
+          <Summary seen={seen} />
+        ) : (
+          <Empty period={period} />
+        )}
+        <UntilTheEnd seen={seen} />
         <div class="ledger">
           <Add panel={panel} onAdd={onAdd} />
           <a class="quiet" href={placeOf({})} data-of={ALL} aria-label="Buscar lançamentos">
@@ -185,7 +192,7 @@ function Figures({
         </section>
         <CartaoList panel={panel} seen={seen} onEdit={onCartao} />
         <Months months={seen.months} period={period} />
-        <Shares title="Gastos por categoria" parts={seen.categories} period={period}>
+        <Shares title={period.state === "coming" ? "Por categoria" : "Gastos por categoria"} parts={seen.categories} period={period}>
           <a class="link" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
             Editar categorias
           </a>
@@ -196,6 +203,9 @@ function Figures({
     </>
   );
 }
+
+/** Is there anything recorded or expected in it? */
+const holds = ({ entries, income, spending }: Painel) => entries > 0 || income !== "0,00" || spending !== "0,00";
 
 /** The button that adds a lançamento, and what became of it. */
 export function Add({ panel, onAdd }: { panel: Panel; onAdd: () => void }) {
@@ -339,7 +349,8 @@ function inShort(amount: string): string {
   return `${cameBack(amount) ? "+" : ""}${(number < 100_000 ? rounded : short).format(number)}`;
 }
 
-/** What was spent each month, as columns: past ones filled, coming ones pale. */
+/** What was spent each month, as columns: past ones filled, coming ones pale, and in this one what is still
+ * expected, pale, on top of what was spent. */
 function Months({ months, period }: { months: MonthShown[]; period: PeriodShown }) {
   const strip = useRef<HTMLDivElement>(null);
   const [about, setAbout] = useState<string | null>(null); // the one being pointed at
@@ -367,12 +378,7 @@ function Months({ months, period }: { months: MonthShown[]; period: PeriodShown 
       <div class="head">
         <h2 id="by-month">Gastos por mês</h2>
         <p class="note caption" aria-hidden="true">
-          {pointed && (
-            <>
-              {fullMonth(pointed.month)}: {cameBack(pointed.spending) && `${BACK[pointed.state]} `}
-              {positive(pointed.spending)}
-            </>
-          )}
+          {pointed && pointedAt(pointed, BACK[pointed.state])}
         </p>
       </div>
       <div
@@ -397,14 +403,16 @@ function Months({ months, period }: { months: MonthShown[]; period: PeriodShown 
           >
             <span class="column">
               <span class="sum" aria-hidden="true">
-                {inShort(shown.spending)}
+                {inShort(shown.total)}
               </span>
+              {shown.still_size > 0 && <span class="grown to-come" style={{ height: `${shown.still_size / 10}px` }} />}
               {shown.size > 0 && <span class="grown" style={{ height: `${shown.size / 10}px` }} />}
             </span>
             <span class="hidden">
               {cameBack(shown.spending)
                 ? `${fullMonth(shown.month)}: ${BACK[shown.state]} R$ ${positive(shown.spending)}`
-                : `${fullMonth(shown.month)}: R$ ${shown.spending} ${SPENT[shown.state]}`}
+                : `${fullMonth(shown.month)}: ${shown.estimate && !shown.still ? "cerca de " : ""}R$ ${shown.spending} ${SPENT[shown.state]}`}
+              {stillToGo(shown)}
             </span>
             <span aria-hidden="true">{shortMonth(shown.month)}</span>
             <span aria-hidden="true">{(n === 0 || shown.month.endsWith("-01")) && shown.month.slice(0, 4)}</span>
@@ -424,7 +432,7 @@ const WORDS = {
     left: "Sobra até agora",
     short: "Falta até agora",
   },
-  coming: { income: "Entra", spending: "Sai", back: "Volta", left: "Sobra", short: "Falta" },
+  coming: COMING_WORDS,
 };
 
 const COMING = "Próximos meses";
@@ -467,12 +475,16 @@ function Empty({ period: { kind, state } }: { period: PeriodShown }) {
   return (
     <div class="nothing">
       <p>
-        <b>Nenhum lançamento {HERE[kind]}.</b>
+        <b>
+          {state === "coming" ? "Nada previsto" : "Nenhum lançamento"} {HERE[kind]}.
+        </b>
       </p>
       <p class="note">
         {state === "over"
           ? "Faltou registrar algum? Escreva na conversa com o dia, como “dia 12 paguei 45 no mercado, no débito”."
-          : "Escreva na conversa o que gastou ou recebeu, como “mercado 120 no débito”, e aparece aqui."}
+          : state === "coming"
+            ? "Os fixos e as parcelas aparecem aqui assim que forem registrados."
+            : "Escreva na conversa o que gastou ou recebeu, como “mercado 120 no débito”, e aparece aqui."}
       </p>
     </div>
   );
@@ -495,11 +507,12 @@ function Shares({ title, parts, period, children }: SharesProps) {
       </div>
       {parts.length > 0 && (
         <ul class="shares" aria-label={title}>
-          {parts.map(({ of, name, amount, size }) => (
+          {parts.map(({ of, name, amount, size, estimate }) => (
             <li key={of}>
               <a href={listOf(period, of)} data-of={of}>
                 <span>{name}</span>{" "}
                 <b>
+                  {estimate && "cerca de "}
                   <Spending amount={amount} state={period.state} />
                 </b>
                 {size > 0 && <span class="bar" style={{ "--part": `${size / 10}%` }} />}
@@ -525,7 +538,7 @@ function List({ panel, onEdit }: Pick<PainelPageProps, "panel" | "onEdit">) {
       </>
     );
   }
-  const { entries, count, today, of } = seen;
+  const { entries, count, today, of, previstos } = seen;
   const [amount, period] = [seen.amount!, seen.period!]; // a figure has them
   const { name, note } = figureName(seen);
   const estornos = entries.some(({ kind }) => kind === "refund");
@@ -534,6 +547,7 @@ function List({ panel, onEdit }: Pick<PainelPageProps, "panel" | "onEdit">) {
     <>
       <h1 tabIndex={-1}>{name}</h1>
       <p class="total">
+        {previstos.some(({ estimate }) => estimate) && "Cerca de "}
         {seen.name !== null || of === "coming" ? (
           <Spending amount={amount} state={of === "coming" ? "coming" : period.state} />
         ) : (
@@ -544,13 +558,18 @@ function List({ panel, onEdit }: Pick<PainelPageProps, "panel" | "onEdit">) {
         )}
       </p>
       <p class="note">
-        {periodName(period, today)}, {howMany(count, spendings || (of === "coming" && !estornos) ? "gasto" : "lançamento")}
+        {periodName(period, today)}
+        {(count > 0 || !previstos.length) &&
+          `, ${howMany(count, spendings || (of === "coming" && !estornos) ? "gasto" : "lançamento")}`}
+        {previstos.length > 0 && `, ${howMany(previstos.length, "previsto")}`}
         {note && `. ${note}`}
         {estornos &&
           of !== "left" &&
           `. ${taken(cameBack(amount))}`}
       </p>
       {panel.chat.connected && <Problem of={list} />}
+      <Foreseen {...{ previstos, today }} />
+      {previstos.length > 0 && count > 0 && <h2 class="recorded">Registrados</h2>}
       <Lines {...{ panel, seen, onEdit }} />
     </>
   );
@@ -621,10 +640,12 @@ export function howMany(count: number, what: string): string {
 
 function figureName({ of, name, amount, period, entries }: Behind): { name: string; note?: string } {
   const words = WORDS[period!.state];
+  const ahead = aheadName(of, amount!, period!.state);
+  if (ahead) return ahead;
   if (of === "income") return { name: words.income };
   if (of === "spending") return { name: cameBack(amount!) ? words.back : words.spending };
   if (of === "coming") {
-    return { name: COMING, note: "O que já está registrado para depois deste mês. Não entra no que saiu até agora" };
+    return { name: COMING, note: "O que já está comprometido para depois deste mês. Não entra no que saiu até agora" };
   }
   if (of === "left") {
     const back = entries.some(({ kind }) => kind === "refund") ? " ou voltou" : "";

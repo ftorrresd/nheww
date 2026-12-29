@@ -1,5 +1,5 @@
-"""The Painel over HTTP: the figures of a period and the lançamentos behind each of them. All of
-them come from money.py; here they are only put into words. A device asks again when the live
+"""The Painel over HTTP: the figures of a period and what is behind each of them. All of them come from
+money.py and ahead.py; here they are only put into words. A device asks again when the live
 feed (conversa.py) says that the ledger changed, or that it is another day."""
 
 from __future__ import annotations
@@ -15,15 +15,17 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .. import previstos
+from ..ahead import Ahead, Column, Still, Sum
 from ..cartoes import Cartoes
 from ..cotas import Cotas, Use, named
 from ..cotas import Month as MonthOfCotas
-from ..money import Money, Month, NoSuchFigure, Part, Period, Wanted
+from ..money import Money, NoSuchFigure, Part, Period, Wanted
 from ..store import Store
 from ..text import fmt_cents
 from .cartoes import cartao_shown
 from .entries import entry_shown, previsto_shown
 from .wire import (
+    Amount,
     Behind,
     CotaShown,
     CotasShown,
@@ -39,6 +41,7 @@ from .wire import (
     answer,
     read,
 )
+from .wire import Still as StillShown
 
 LONGEST_LIST = 10_000  # lançamentos
 
@@ -46,7 +49,7 @@ NOT_SAID = {"category": "Sem categoria", "person": "Sem pessoa", "method": "Não
 
 
 def routes(store: Store) -> list[Route]:
-    money, cotas, db = Money(store), Cotas(store), store.db
+    money, ahead, cotas, db = Money(store), Ahead(store), Cotas(store), store.db
     cartoes = Cartoes(store)
 
     def shown(period: Period) -> PeriodShown:
@@ -73,7 +76,9 @@ def routes(store: Store) -> list[Route]:
 
     async def painel(request: Request) -> Response:
         period = _period(request) or Period.month(db.today())
-        figures, months = money.figures(period), _months(money.all_months(), db.today())
+        seen, months = ahead.of(period), _months(ahead.columns(), db.today())
+        figures, begun = seen.recorded, period.state(db.today()) != "coming"
+        sums = {"income": seen.income, "spending": seen.spending, "left": seen.left, "coming": seen.coming}  # fmt: skip
         this = Period.month(db.today())
         now = cotas.of(this, figures if period == this else None)
         kept = now if period == this else cotas.of(period, figures)
@@ -87,14 +92,16 @@ def routes(store: Store) -> list[Route]:
                 month_gone=db.today().day * 1000 // this.last.day,
                 months=months,
                 period=shown(period),
-                income=fmt_cents(figures.income),
-                spending=fmt_cents(figures.spending),
-                left=fmt_cents(figures.left),
-                coming=fmt_cents(figures.coming) if figures.coming else None,
+                income=fmt_cents(seen.income.cents),
+                spending=fmt_cents(seen.spending.cents),
+                left=fmt_cents(seen.left.cents),
+                coming=fmt_cents(seen.coming.cents) if seen.coming.cents else None,
+                estimates=[name for name, one in sums.items() if one.estimate],  # type: ignore[misc]
+                still=_still(seen.still),
                 entries=figures.entries,
-                categories=_shares(figures.categories),
-                people=_shares(figures.people),
-                methods=_shares(figures.methods),
+                categories=_shares(seen.categories),
+                people=_shares(figures.people) if begun else [],
+                methods=_shares(figures.methods) if begun else [],
                 previstos=expected(period),
                 cartoes=[cartao_shown(cartoes, one) for one in cartoes.all()]
                 if period == this
@@ -113,7 +120,7 @@ def routes(store: Store) -> list[Route]:
             if by == "cota":
                 found = cotas.behind(period, key, int(size))
             else:
-                found = money.behind(period, of, int(size))
+                found = ahead.behind(period, of, int(size))
         except NoSuchFigure as exc:
             raise HTTPException(404, "Isso não está mais no painel.") from exc
         return answer(
@@ -128,6 +135,7 @@ def routes(store: Store) -> list[Route]:
                 pending=[],
                 count=found.count,
                 entries=await lines(found.entries),
+                previstos=[previsto_shown(one, db.today()) for one in found.previstos],
             )
         )
 
@@ -168,6 +176,7 @@ def routes(store: Store) -> list[Route]:
                 ],
                 count=found.count,
                 entries=await lines(found.entries),
+                previstos=[],
             )
         )
 
@@ -204,14 +213,30 @@ def _size(cents: int, largest: int) -> int:
     return max(1, cents * 1000 // largest)
 
 
-def _months(months: Sequence[Month], today: date) -> list[MonthShown]:
-    largest = max(month.spending for month in months)
+def _amount(of: Sum) -> Amount:
+    return Amount(amount=fmt_cents(of.cents), estimate=of.estimate)
+
+
+def _still(of: Still | None) -> StillShown | None:
+    if of is None:
+        return None
+    return StillShown(
+        income=_amount(of.income), spending=_amount(of.spending), left=_amount(of.left)
+    )
+
+
+def _months(months: Sequence[Column], today: date) -> list[MonthShown]:
+    largest = max(max(month.spending.cents, 0) + month.still.cents for month in months)
     return [
         MonthShown(
             month=month.period.text,
-            spending=fmt_cents(month.spending),
-            size=_size(month.spending, largest),
+            spending=fmt_cents(month.spending.cents),
+            size=_size(month.spending.cents, largest),
             state=month.period.state(today),
+            still=fmt_cents(month.still.cents) if month.still.cents else None,
+            still_size=_size(month.still.cents, largest),
+            total=fmt_cents((month.spending + month.still).cents),
+            estimate=(month.spending + month.still).estimate,
         )
         for month in months
     ]
@@ -236,6 +261,8 @@ def _cotas(month: MonthOfCotas) -> CotasShown:
             amount=fmt_cents(month.outside),
             size=0,
             entries=month.outside_entries,
+            previstos=0,
+            estimate=False,
         )
     each = [
         CotaShown(id=one.terms.id, of=f"cota:{one.terms.id}", name=one.terms.name, **_use(one))
@@ -253,6 +280,8 @@ def _shares(parts: Sequence[Part]) -> list[Share]:
             amount=fmt_cents(part.spending),
             size=_size(part.spending, largest),
             entries=part.entries,
+            previstos=part.previstos,
+            estimate=part.estimate,
         )
         for part in parts
     ]

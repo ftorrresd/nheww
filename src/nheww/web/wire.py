@@ -618,8 +618,12 @@ class PeriodShown(Wire):
 class MonthShown(Wire):
     month: str  # "2026-12"
     spending: str  # "1.234,56"; "-50,00" when more came back in estornos than was spent
-    size: int  # 1000 is the month with the most
-    state: State
+    size: int  # 1000 is the month with the most, with what it still expects
+    state: State  # of a coming one, `spending` is what is committed: recorded for it, or expected
+    still: str | None  # what this month still expects to spend until its end; None: nothing
+    still_size: int  # of the same 1000, on top of the other
+    total: str  # the two together, which is how high the column is
+    estimate: bool  # an amount that nobody knows yet is in one of the two
 
 
 class Share(Wire):
@@ -630,6 +634,8 @@ class Share(Wire):
     amount: str  # "-50,00" when more came back in estornos than was spent
     size: int  # 1000 is the largest of its list; 0 for nothing and for less
     entries: int
+    previstos: int  # how many are in it, in a period that has not begun
+    estimate: bool  # nobody knows yet the amount of one of them
 
 
 class Fresh(Wire):
@@ -686,6 +692,20 @@ class CartaoShown(Wire):
     faturas: list[FaturaShown]
 
 
+class Amount(Wire):
+    amount: str
+    estimate: bool  # an amount that nobody knows yet is in it
+
+
+class Still(Wire):
+    """What this month still expects until its end, late or not. What is behind each figure is asked
+    for with "still-income", "still-spending" and "still-left"."""
+
+    income: Amount
+    spending: Amount
+    left: Amount  # at its end, with what happened; "-500,05" when more goes out than comes in
+
+
 class Painel(Fresh):
     this_month: MonthShown  # for the line at the top of the conversa, whatever the period
     cotas_now: CotaUse | None  # the same: this month's cotas together; None: there are none
@@ -693,16 +713,20 @@ class Painel(Fresh):
     month_gone: int  # of 1000: how far this month is, today included
     months: list[MonthShown]
     period: PeriodShown
+    # Of a period that has not begun: what is expected in, what is committed and what is free.
     income: str
     spending: str  # less than nothing when more came back in estornos
     left: str  # "-500,05" when more went out than came in
-    coming: str | None  # already recorded for the months after this one, and in none of the others
+    coming: str | None  # committed in the months after this one, and in none of the others
+    estimates: list[Literal["income", "spending", "left", "coming"]]  # which of the four
+    still: Still | None  # None: this is not the month that runs, or it expects nothing more
     entries: int
     categories: list[Share]
+    # Empty in a period that has not begun: nobody knows who will pay what is expected, or how.
     people: list[Share]
     methods: list[Share]
     # What the fixos give in a month, by day, and in this one what is late from the ones before. None
-    # of it is in the figures but through the lançamentos of the confirmed. None: not a month.
+    # of it is in what happened but through the lançamentos of the confirmed. None: not a month.
     previstos: list[Previsto] | None
     # Of now, whatever the ones of other months were. A fatura covers other days than the month: none of
     # its totals is in a figure or comes from one. None: this is not the month that runs.
@@ -745,8 +769,9 @@ class Behind(Fresh):
     amount: str | None
     totals: Totals | None
     pending: list[int]  # the places of the entries that wait for a detail, and are not in it
-    count: int
+    count: int  # of the lançamentos
     entries: list[Entry]
+    previstos: list[Previsto]  # the ones that are in the amount, all of them, by day
 
 
 class CotaOf(Wire):

@@ -3,7 +3,8 @@
 A fixo gives one previsto in each month from its first to its last. This module only reads, and works
 them out for any month, past or to come, without a row for each: `of_month` is what a month expects,
 with what became of each, and `waiting` everything that is not settled up to a day. None of it is in
-any total of what was spent, received or committed (money.py): it has not happened.
+any total of what was spent or received (money.py): it has not happened. What waits is in what a month
+to come has committed, and in what this one still expects (ahead.py).
 
 What is done to one is in confirming.py, and to a fixo in fixos.py.
 
@@ -140,18 +141,22 @@ def one(db: Database, fixo: int, month: str) -> Previsto | None:
     return next(iter(of_month(db, month, fixo)), None)
 
 
-def waiting(db: Database, until: date) -> list[Previsto]:
-    """What is not settled, of every month so far and up to a day, by day."""
-    end = month_of(until)
+def waiting(db: Database, until: date, since: date | None = None) -> list[Previsto]:
+    """What is not settled, of every month so far (or only from a day on) and up to a day, by day."""
+    end, begin = month_of(until), month_of(since) if since else ""
 
     def months(fixo: Fixo) -> Iterable[str]:
-        month, last = fixo.first, min(end, fixo.last or end)
+        month, last = max(fixo.first, begin), min(end, fixo.last or end)
         while month <= last:
             yield month
             month = months_after(month, 1)
 
     found = _worked_out(db, fixos(db), months)
-    return [one for one in found if one.status == "waiting" and one.day <= until]
+    return [
+        one
+        for one in found
+        if one.status == "waiting" and (since is None or since <= one.day) and one.day <= until
+    ]
 
 
 def of_transactions(db: Database, numbers: Iterable[int]) -> list[Previsto]:

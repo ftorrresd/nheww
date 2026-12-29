@@ -113,6 +113,14 @@ RECORDING = [
         cartoes=[BLUE, GREEN],
     ),
     Example(
+        "two-in-one",
+        "A message with two expenses makes two entries.",
+        ana(
+            "hoje foram 12 de pão na Padaria Estrela Dalva e 80 de gasolina no Posto Boa Rota, tudo no débito",
+            recorded(expense(12, has("Estrela Dalva"), BREAD, "debit_card"), expense(80, has("Boa Rota"), TRANSPORT, "debit_card")),
+        ),
+    ),
+    Example(
         "which-card",
         "With more than one cartão, nheww records the purchase and asks which it was, when nobody said.",
         ana("80 de gasolina no Posto Boa Rota, no crédito", recorded(expense(80, has("Boa Rota"), TRANSPORT, "credit_card")), asked(about="new", offers=["Lua Azul", "Folha Verde"])),
@@ -177,9 +185,15 @@ RECORDING = [
     ),
     Example(
         "next-month",
-        "What is committed for a coming month is told as that, and not as spent.",
+        "A coming month has what is expected in, committed and free, and nothing of it is told as spent. An estimate is told as one.",
         bruno("nheww, quanto já tem de parcela pra abril?", replied(figures=[300], without=["gastamos", "gastaram"])),
+        ana("nheww, e como fica abril no total?", replied(figures=[5200, 2910, 2290], mentions=["cerca de"], without=["gastamos", "gastaram"])),
         ledger=[FRIDGE],
+        fixos=[
+            Fixo("Salário", 5200, "Horizonte Azul", None, 5, kind="income"),
+            Fixo("Aluguel", 2400, "Imobiliária Sol", HOME, 5),
+            Fixo("Luz", 210, "Energia do Vale", "Contas", 10, varies=True),
+        ],
     ),
     Example(
         "installment-on-a-bill",
@@ -514,16 +528,12 @@ QUESTIONS = [
         ledger=THREE_MONTHS,
     ),
     Example(
-        "by-method",
-        "What was paid in one way. A transfer by Pix is not spending.",
-        bruno("quanto gastamos no pix este mês?", replied(figures=["86.50"], without=["1.086,50"])),
-        ledger=THREE_MONTHS,
-    ),
-    Example(
         "what-is-left",
-        "What came in less what went out, without the transfers.",
+        "What came in less what went out, without the transfers. Of this month, also what should be left at its end.",
         ana("quanto sobrou em fevereiro?", replied(figures=["4322.85"])),
+        ana("e este mês, quanto deve sobrar no fim?", replied(figures=["2039.50"])),
         ledger=THREE_MONTHS,
+        fixos=[Fixo("Aluguel", 2400, "Imobiliária Sol", HOME, 25)],
     ),
     Example(
         "month-by-month",

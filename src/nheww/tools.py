@@ -21,7 +21,7 @@ import inspect
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -29,6 +29,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, WithJsonSchema
 
 from . import previstos
+from .ahead import Ahead, InMonth, Outlook
 from .cartoes import Cartao, Cartoes, Fatura
 from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
@@ -50,7 +51,7 @@ from .models import (
     OutQuestion,
     User,
 )
-from .money import Figures, Money, Month, Part, Period
+from .money import Part, Period
 from .parcelas import MOST, AmountIs, Plan, plan
 from .pending import alike, conflict
 from .previstos import Previsto, Terms, month_of, months_after, offer_said
@@ -404,7 +405,9 @@ def _period(value: Any) -> Any:
 
 class GetFigures(_Args):
     """What was spent, what came in and what is left in a period, with the spending by category, \
-by person and by payment method, and month by month when it has several whole months. For one month, \
+by person and by payment method, and month by month when it has several whole months. Of a period \
+that has not begun ("como fica janeiro?"): what is expected in, what is already committed and what \
+is free. Of this month also what it still expects until its end. For one month, \
 `cotas` are the most the household means to spend on some categories. The app shows these same \
 figures, so whatever is among them comes from here. Call it once for each period to compare. Transfers and deleted entries are in none of them."""
 
@@ -560,7 +563,7 @@ entries of one go to the other, and it leaves the list."""
 
 class OfferFixo(_Args):
     """Shows in the chat the button that creates, changes or ends a fixo. It does nothing by itself: only a \
-person can, by pressing it."""
+person can, by pressing it. The bill of a credit card is no fixo, because its purchases already count."""
 
     what: Literal["create", "change", "end"]
     fixo: FixoNumber | None = Field(None, description="Which one to change or end (2 for F2).")
@@ -900,12 +903,31 @@ def _reais(cents: int) -> str:
     return f"{'-' if cents < 0 else ''}{abs(cents) // 100}.{abs(cents) % 100:02d}"
 
 
-def _three(figures: Figures | Month) -> dict[str, str]:
-    return {
-        "income": _reais(figures.income),
-        "spending": _reais(figures.spending),
-        "left": _reais(figures.left),
-    }
+def _three(seen: Outlook | InMonth, state: str) -> dict[str, Any]:
+    """The figures the Painel shows of a period, by the names they have in it."""
+    names = ("income", "spending", "left")
+    if state == "coming":
+        names = ("expected_income", "committed", "free")
+    sums = dict(zip(names, (seen.income, seen.spending, seen.left), strict=True))
+    told: dict[str, Any] = {name: _reais(one.cents) for name, one in sums.items()}
+    if estimates := [name for name, one in sums.items() if one.estimate]:
+        told["estimates"] = estimates
+    return told
+
+
+def _expected(found: Sequence[Previsto]) -> list[dict[str, Any]]:
+    """The previstos in a figure, as the model is told of them."""
+    return [
+        {"name": one.name, "kind": one.kind, "day": str(one.day), "amount": _reais(one.cents)}
+        | ({"estimate": True} if one.estimate else {})
+        for one in found
+    ]
+
+
+ESTIMATES_NOTE = (
+    "Each figure named in `estimates` has an amount in it that nobody knows yet, so the total is not "
+    'certain either: write "cerca de" before that total too, also in a table.'
+)
 
 
 def describe_entry(tx: dict) -> str:
@@ -948,7 +970,7 @@ class Toolbox:
         self.settings = settings
         self.run = run
         self.users = users
-        self.money, self.cotas, self.cartoes = Money(store), Cotas(store), Cartoes(store)
+        self.ahead, self.cotas, self.cartoes = Ahead(store), Cotas(store), Cartoes(store)
         self.calls = 0
         self.refused = 0  # entries that were not recorded: the model was told what is wrong
 
@@ -1678,8 +1700,13 @@ class Toolbox:
             only["person"] = self._person(a.person).id
         if a.method:
             only["method"] = a.method
-        figures = self.money.figures(period, today, **only)
-        self.run.found = self.run.found or figures.entries > 0 or figures.coming > 0
+        month = Period.month(period.first)
+        if (period.first, period.last) == (month.first, month.last):
+            period = month  # with all that is told of one
+        seen = self.ahead.of(period, today, **only)
+        figures, still, coming = seen.recorded, seen.still, seen.coming
+        self.run.found = self.run.found or figures.entries > 0 or coming.cents > 0
+        self.run.found = self.run.found or bool(seen.previstos or still)
 
         def shares(parts: list[Part]) -> list[list[str]]:
             return [
@@ -1693,11 +1720,34 @@ class Toolbox:
             "last": str(period.last),
             "state": state,
             "entries": figures.entries,
-            **_three(figures),
-            "spending_by_category": shares(figures.categories),
-            "spending_by_person": shares(figures.people),
-            "spending_by_method": shares(figures.methods),
+            **_three(seen, state),
         }
+        if state == "coming":
+            told["committed_by_category"] = shares(seen.categories)
+            if period.kind == "month":
+                told["still_to_be_confirmed"] = _expected(seen.previstos)
+        else:
+            told |= {
+                "spending_by_category": shares(figures.categories),
+                "spending_by_person": shares(figures.people),
+                "spending_by_method": shares(figures.methods),
+            }
+        if still:
+            told["still_expected"] = {
+                "income": _reais(still.income.cents),
+                "spending": _reais(still.spending.cents),
+                "left_at_the_end": _reais(still.left.cents),
+                "estimates": [
+                    name
+                    for name, one in (
+                        ("income", still.income),
+                        ("spending", still.spending),
+                        ("left_at_the_end", still.left),
+                    )
+                    if one.estimate
+                ],
+                "what": _expected(still.previstos),
+            }
         if kept := self.cotas.of(period, today=today):
             told["cotas"] = [
                 {
@@ -1721,18 +1771,32 @@ class Toolbox:
             )
         if state == "coming":
             told["note"] = (
-                "This period has not begun: none of it was spent or received yet. It is what the "
-                "ledger already holds for it, such as the installments that fall in it."
+                "This period has not begun: none of it was spent or received yet. `committed` is "
+                "what the ledger already holds for it, such as installments, with the fixos that are "
+                "expected; `free` is the expected income less that. Asked how it looks, give the "
+                "three. Credit card bills are in none of them, because their purchases already are: "
+                "never add one."
             )
-        if figures.coming:
-            told["coming"] = _reais(figures.coming)
+            if a.person or a.method:
+                told["note"] += (
+                    " Fixos are left out here: who will pay them, and how, is not known yet."
+                )
+        if still:
+            told["note"] += (
+                " `still_expected` is what the fixos still bring until the end of the month, late "
+                "ones too, and is in no other figure: say it apart from what happened."
+            )
+        if coming.cents:
+            told["coming"] = _reais(coming.cents)
             told["note"] = (
-                f"{told.get('note', '')} `coming` is what the ledger already holds for the months "
-                "after this one, such as installments: it is not spent yet and is in no other "
-                'figure. Say it apart, if at all ("janeiro já tem R$ 300,00 em parcelas").'
+                f"{told.get('note', '')} `coming` is what the months after this one already have "
+                "committed, such as installments and fixos: it is not spent yet and is in no other "
+                'figure. Say it apart, if at all ("janeiro já tem R$ 300,00 comprometidos").'
             ).strip()
-        parts = [*figures.categories, *figures.people, *figures.methods]
-        if any(one.spending < 0 for one in (figures, *parts)):
+        if coming.estimate:
+            told.setdefault("estimates", []).append("coming")
+        parts = [*seen.categories, *figures.people, *figures.methods]
+        if any(cents < 0 for cents in (seen.spending.cents, *(one.spending for one in parts))):
             told["note"] = (
                 f"{told.get('note', '')} A spending below zero means that shops gave back more in "
                 "refunds than was spent. Write every figure without a minus sign, in a table too, and say in words what it is: "
@@ -1745,18 +1809,23 @@ class Toolbox:
             ).strip()
         whole = Period.month(period.first).first == period.first
         whole = whole and Period.month(period.last).last == period.last
-        months = self.money.months(period.first, period.last, **only) if whole else []
-        if len(months) > 1:
+        if whole and Period.month(period.last) != Period.month(period.first):
             told["by_month"] = [
-                {"month": month.period.text, **_three(month)}
-                | ({"state": "coming"} if month.period.state(today) == "coming" else {})
-                for month in months
-                if month.period.state(today) != "coming" or month.income or month.spending
+                {"month": each.period.text, **_three(each, each.period.state(today))}
+                | ({"state": "coming"} if each.period.state(today) == "coming" else {})
+                for each in self.ahead.by_month(period.first, period.last, today, **only)
             ]
-        if a.category or a.method:
-            # Nothing comes in through a category of expenses: this would only mislead.
-            for one in (told, *told.get("by_month", ())):
-                del one["left"]
+        for one in (told, told.get("still_expected", {}), *told.get("by_month", ())):
+            gone = {"free"} if a.person else set()
+            if a.category or a.method:
+                # Nothing comes in through a category of expenses: this would only mislead.
+                gone = {"left", "free", "left_at_the_end"}
+            for name in gone & one.keys():
+                del one[name]
+            if "estimates" in one:
+                one["estimates"] = [name for name in one["estimates"] if name not in gone]
+        if any(one.get("estimates") for one in (told, told.get("still_expected", {}), *told.get("by_month", ()))):  # fmt: skip
+            told["note"] = f"{told.get('note', '')} {ESTIMATES_NOTE}".strip()
         return {"ok": True, **told}
 
     async def _get_faturas(self, a: GetFaturas) -> dict:
