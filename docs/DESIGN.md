@@ -2034,7 +2034,12 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
   instead of silently becoming part of it (and being undone with it, or committing half of
   it). `BEGIN IMMEDIATE` takes the write lock when the transaction starts, so two writers
   never deadlock upgrading a read lock.
-- **WAL mode**, `synchronous = NORMAL`, foreign keys on, a 5-second busy timeout: readers (the
+- **On the disk before it is answered.** `synchronous = FULL`: SQLite waits for the disk at the end of each
+  transaction. With `NORMAL` it does so only now and then, and a power cut could lose the last messages,
+  which the phones had been told are saved and do not send again. Measured on 29 December 2026 on an SSD: taking a message
+  in went from 0.2 to 1.9 ms, and all that nheww writes for one with a lançamento from 17 to 30 ms, spread over the
+  seconds the model takes. A server's disk may be slower; it was not measured there.
+- **WAL mode**, foreign keys on, a 5-second busy timeout: readers (the
   model's queries, a backup, a SQL prompt) never wait for the writer, nor the writer for them;
   a write from another process waits for nheww's, and nheww's for it. That wait happens
   in the event loop, so a script holding a write transaction for long would hold nheww up

@@ -237,6 +237,12 @@ async def _seed(store):
         )
 
 
+async def test_what_a_phone_was_told_is_saved_is_on_the_disk(db):
+    """SQLite waits for the disk at the end of every transaction (2 = FULL), not only at checkpoints:
+    a power cut a moment after the answer loses nothing."""
+    assert (db.value("PRAGMA journal_mode"), db.value("PRAGMA synchronous")) == ("wal", 2)
+
+
 async def test_report_query_returns_columns_and_json_safe_rows(db, store):
     await _seed(store)
     result = await db.query_readonly(

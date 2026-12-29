@@ -238,7 +238,7 @@ class Database:
         conn.row_factory = sqlite3.Row
         # WAL: readers (the model's queries, a backup) never wait for the writer, nor it for them.
         conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA synchronous = NORMAL")  # durable at every checkpoint, safe on crash
+        conn.execute("PRAGMA synchronous = FULL")  # what was answered survives a power cut
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
         conn.execute("PRAGMA secure_delete = ON")  # what is erased for good is overwritten
