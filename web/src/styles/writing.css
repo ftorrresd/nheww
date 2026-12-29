@@ -302,3 +302,17 @@
 .calling li[aria-selected="true"] {
   background: var(--active);
 }
+/* The keyboard of a small phone, also of one that makes the page itself smaller, leaves so little that most of it should be the messages. */
+[data-low]:has(.box textarea:focus) :is(.header, .this-month, .install) {
+  display: none;
+}
+[data-low]:has(.box textarea:focus) .box {
+  padding: 2px 6px;
+}
+[data-low]:has(.box textarea:focus) .writing {
+  padding-bottom: 4px;
+}
+[data-low]:has(.box textarea:focus) .box textarea {
+  min-height: 40px;
+  padding-bottom: 6px;
+}

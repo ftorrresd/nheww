@@ -32,6 +32,7 @@ from tests.test_browser import (  # noqa: F401
     dev,
     enter,
     field,
+    go,
     many,
     new_page,
     playwright,
@@ -200,7 +201,7 @@ async def with_things_unsent(casa, page: Page) -> None:
 async def test_logging_out_says_what_was_not_sent_and_leaves_nothing_for_the_next_person(casa, bruno, new_page):
     page = await new_page()
     await with_things_unsent(casa, page)
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await page.get_by_role("button", name="Sair neste aparelho").click()
     question = page.get_by_role("alertdialog")
     await expect(question).to_contain_text("2 mensagens ainda não foram enviadas")
@@ -227,7 +228,7 @@ async def test_logging_out_says_what_was_not_sent_and_leaves_nothing_for_the_nex
 async def test_logging_out_with_everything_sent_asks_nothing(casa, new_page):
     page = await new_page()
     await enter(page)
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await page.get_by_role("button", name="Sair neste aparelho").click()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     assert await on_the_device(page) == "[]"
@@ -273,7 +274,7 @@ async def test_logging_out_empties_the_other_tabs_too(casa, new_page):
     other = await page.context.new_page()
     await other.goto("/")
     await expect(bubbles(other)).to_have_count(3)
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await page.get_by_role("button", name="Sair neste aparelho").click()
     await page.get_by_role("button", name="Sair mesmo assim").click()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
@@ -290,7 +291,7 @@ async def test_a_tab_that_was_not_told_puts_nothing_back(casa, new_page):
     await asleep.goto("/")
     await expect(asleep.get_by_role("status")).to_have_text("Ana")
     await asleep.route("**/api/**", lambda route: route.abort())
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await page.get_by_role("button", name="Sair neste aparelho").click()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     await expect(asleep.get_by_role("status")).to_have_text("Sem conexão")
@@ -316,8 +317,8 @@ def version(tmp_path_factory):
         page = web / "index.html"
         page.write_text(page.read_text().replace("<body>", f'<body data-version="{name}">'))
         if script:
-            (web / "src" / "main.tsx").write_text(f'import "./style.css";\n{script}\n')
-        with (web / "src" / "style.css").open("a") as style:
+            (web / "src" / "main.tsx").write_text(f'import "./styles/all.css";\n{script}\n')
+        with (web / "src" / "styles" / "base.css").open("a") as style:
             style.write(f"\n.version-{name} {{ color: red; }}\n")  # so that its files have other names
         subprocess.run(["node", "build.mjs", home / "static"], cwd=web, check=True, env={**os.environ, "WORKER": worker}, capture_output=True)
         return home / "static"
@@ -376,7 +377,7 @@ async def test_the_new_version_is_there_when_the_app_is_opened_again(casa, new_p
     await deploy(casa, two)
     page = await opened_again(page)
     await is_version(page, "two")
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_visible()
     await installed(page)
     await casa.stop()
     page = await opened_again(page)  # and it is all there without internet
@@ -452,7 +453,7 @@ async def test_an_app_that_does_not_even_start_is_replaced_by_the_next_version(c
     await has_ready(page, two)
     page = await opened_again(page)
     await is_version(page, "two")
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_visible()
 
 
 async def test_going_back_to_an_earlier_version(casa, new_page, one, two):
@@ -476,7 +477,7 @@ async def test_going_back_to_an_earlier_version(casa, new_page, one, two):
     await stored(page)
     page = await opened_again(page)
     await is_version(page, "two")
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await page.get_by_role("button", name="Sair neste aparelho").click()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     assert await on_the_device(page) == "[]"
@@ -506,7 +507,7 @@ async def test_the_way_out_of_a_broken_service_worker(casa, new_page, one, versi
     await until(page, "caches.keys().then(all => all.length === 0)")
     answer = await page.reload()
     assert not answer.from_service_worker
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_visible()
 
 
 @pytest.mark.parametrize("dev", [DevMode(logins=["Ana"], password=PASSWORD, assistant=False)], ids=["dev-mode"])
@@ -570,7 +571,7 @@ async def test_on_an_iphone_safari_says_how_to_install_until_told_not_now(casa, 
     await expect(field(page)).to_be_visible()
     await expect(hint).to_have_count(0)
     # Whoever changes their mind finds it in their account.
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await expect(page.get_by_role("heading", name="Instalar o app")).to_be_visible()
     await expect(page.get_by_text("Adicionar à Tela de Início")).to_be_visible()
 
@@ -610,7 +611,7 @@ async def test_it_does_not_explain_that_where_it_is_of_no_use(new_page, where):
         await page.reload()
     await enter(page)
     await expect(page.get_by_role("region", name="Instale o nheww")).to_have_count(0)
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await expect(page.get_by_role("heading", name="Sua conta")).to_be_visible()
     await expect(page.get_by_role("heading", name="Instalar o app")).to_have_count(0)
 
@@ -635,7 +636,7 @@ async def test_on_android_the_app_offers_to_install_itself(new_page):
     assert await page.evaluate("window.prompted")
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 async def test_what_installing_and_leaving_show_is_accessible(casa, new_page, scheme):
     page = await new_page(**SAFARI, color_scheme=scheme)
 
@@ -659,7 +660,7 @@ async def test_what_installing_and_leaving_show_is_accessible(casa, new_page, sc
     await expect(page.get_by_role("status")).to_have_text("Sem conexão")
     await check("offline")
     await page.context.set_offline(False)
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await page.get_by_role("button", name="Sair neste aparelho").click()
     await expect(page.get_by_role("alertdialog")).to_be_visible()
     await check("leaving")

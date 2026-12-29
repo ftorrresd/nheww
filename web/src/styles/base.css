@@ -14,7 +14,6 @@ body {
   background: var(--bg);
   color: var(--ink);
   font: 1rem/1.5 "Public Sans", system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
   -webkit-text-size-adjust: 100%;
   transition: background 0.25s;
@@ -55,6 +54,17 @@ h2 {
 }
 a {
   color: var(--blue);
+}
+/* Figures of one width, only where amounts are under each other or a clock runs: in a text they look spaced out. */
+:is(.line, .result, .fatura, .replying) .amount,
+.figures td,
+.left > span,
+:is(.no-cota, .shares) b,
+.purchase .cost,
+.months .sum,
+.sums dd,
+.recording .clock {
+  font-variant-numeric: tabular-nums;
 }
 .note,
 .done:not(:empty),

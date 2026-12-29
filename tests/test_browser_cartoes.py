@@ -23,6 +23,7 @@ from tests.test_browser import (  # noqa: F401
     enter,
     new_page,
     playwright,
+    top,
 )
 from tests.test_browser_look import right
 from tests.test_browser_notifications import pushed, tapped, with_worker
@@ -64,8 +65,7 @@ def part(page: Page) -> Locator:
 
 async def opened(page: Page) -> None:
     await enter(page)
-    if (page.viewport_size or {})["width"] < 1000:
-        await page.locator(".month-line").click()
+    await top(page).click()
     await expect(heading(page, "Dezembro")).to_be_visible()
 
 
@@ -129,19 +129,16 @@ async def test_a_fatura_opens_with_what_is_on_it_and_back_returns_to_it(december
     await expect(faturas(page).nth(1)).to_be_focused()
 
 
-async def test_paying_fills_the_card_and_says_what_is_left(december, new_page):
+async def test_paying_says_what_is_left(december, new_page):
     card = cartao(december)
     await bought(december, "100", "2026-12-05", card)
     page = await new_page(**COMPUTER)
     await opened(page)
     closed = faturas(page).first
-    colour = "e => getComputedStyle(e).backgroundColor"
-    pale = await closed.evaluate(colour)
     await bought(december, "30", "2026-12-12", card, kind="transfer", category=None, method="pix", shop="Banco Lua")
     await expect(closed).to_contain_text("Já foram pagos R$ 30,00. Faltam R$ 70,00.")
     await bought(december, "70", "2026-12-12", card, kind="transfer", category=None, method="pix", shop="Banco Lua Azul")
     await expect(closed).to_contain_text("Fatura paga")
-    assert await closed.evaluate(colour) != pale
     await expect(page.locator(".summary .spending")).to_contain_text("R$ 100,00")
 
 
@@ -274,7 +271,7 @@ async def test_the_notification_opens_the_fatura(december, new_page):
     await expect(heading(page, "Dezembro")).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_cartoes_are_accessible(december, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)

@@ -16,6 +16,11 @@
     grid-template: "rail header" auto "rail told" auto "rail room" minmax(0, 1fr) / clamp(248px, 21vw, 324px) minmax(0, 1fr);
   }
 }
+@media (max-width: 850px) {
+  .casa > .rail {
+    display: none; /* until the program takes it away */
+  }
+}
 .room {
   grid-area: room;
   position: relative;
@@ -192,13 +197,10 @@
   min-width: 0;
 }
 .header :is(h1, .where) {
-  overflow: hidden;
   font-size: 1.0625rem;
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: -0.035em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .header .status {
   overflow: hidden;

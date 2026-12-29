@@ -314,7 +314,7 @@ async def test_what_was_recorded_when_it_stops_by_itself_waits_for_the_person(ca
         await show(page, "visible")
     elif how == "the Painel is opened":
         await page.evaluate("location.hash = '#/painel'")
-        await expect(page.get_by_role("heading", name="Casa")).to_have_count(0)
+        await expect(page.get_by_role("heading", name="Conversa")).to_have_count(0)
         await page.go_back()
     else:
         await page.evaluate("mic.track.dispatchEvent(new Event('mute'))")
@@ -451,7 +451,7 @@ async def test_what_a_real_microphone_hears_arrives_as_it_sounded(casa, llm, new
 # --- how it looks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_recording_is_accessible(casa, llm, bruno, new_page, screen, scheme):
     page = await with_microphone(new_page, **screen, color_scheme=scheme)

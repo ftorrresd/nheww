@@ -61,7 +61,7 @@ ENDS = """all => all.map(cell => { const range = document.createRange(); range.s
     return Math.round(range.getBoundingClientRect().right) })"""
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_amounts_end_at_the_same_place(casa, new_page, screen, scheme):
     await says(casa, SPENDING)
@@ -94,7 +94,7 @@ async def test_the_amounts_end_at_the_same_place(casa, new_page, screen, scheme)
         lines = """all => all.map(e => { const range = document.createRange(); range.selectNodeContents(e); return range.getClientRects().length })"""
         assert max(await page.locator("td").evaluate_all(lines)) == 1
     await page.set_viewport_size(screen["viewport"])
-    await accessible(page, "Casa", screen, scheme)
+    await accessible(page, "Conversa", screen, scheme)
 
 
 async def test_a_screen_reader_gets_each_name_with_its_amount(casa, new_page):

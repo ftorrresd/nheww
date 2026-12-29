@@ -138,7 +138,7 @@ async def test_scrolling_up_slowly_never_meets_the_top(casa, new_page):
 
 async def test_rounds_that_do_not_fill_the_screen_go_on_until_they_do(casa, new_page):
     await said(casa, 1, *many(1, 300))
-    page = await new_page(viewport={"width": 1280, "height": 5000})
+    page = await new_page(viewport={"width": 1280, "height": 7000})
     rounds = await watched(page)
     await enter(page)
     await expect(bubbles(page)).to_have_count(150)
@@ -184,7 +184,7 @@ async def test_a_round_that_fails_is_asked_for_again_only_by_scrolling(casa, new
 
 async def test_a_round_that_fails_on_a_screen_it_does_not_fill(casa, new_page):
     await said(casa, 1, *many(1, 200))
-    page = await new_page(viewport={"width": 1280, "height": 5000})
+    page = await new_page(viewport={"width": 1280, "height": 7000})
     rounds = await watched(page)
     rounds.fails = True
     await enter(page)

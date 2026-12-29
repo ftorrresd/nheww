@@ -1,4 +1,4 @@
-"""The look of the app (#57) in a real browser: green for money only, what is close and what is apart, the
+"""The look of the app (#58) in a real browser: strong colour in few places, what is close and what is apart, the
 order of the Painel, and sizes at every width. How the colours differ is in test_browser_colours.py."""
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
@@ -22,11 +22,13 @@ from tests.test_browser import (  # noqa: F401
     dev,
     enter,
     field,
+    go,
     llm,
     new_page,
     playwright,
     recorded,
     said,
+    top,
 )
 from tests.test_browser_colours import busy  # noqa: F401
 from tests.test_browser_cotas import made
@@ -36,7 +38,7 @@ from tests.test_painel_page import december, heading  # noqa: F401 - a fixture t
 
 pytestmark = pytest.mark.browser
 
-WIDTHS = [320, 390, 820, 1280]
+WIDTHS = [320, 390, 820, 1024, 1280, 1440]
 
 
 @pytest.fixture
@@ -64,8 +66,7 @@ def painel(page: Page) -> Locator:
 
 async def opened(page: Page) -> None:
     await enter(page)
-    if (page.viewport_size or {})["width"] < 1000:
-        await page.locator(".month-line").click()
+    await top(page).click()
     await expect(heading(page, "Dezembro")).to_be_visible()
 
 
@@ -104,7 +105,6 @@ async def test_the_painel_begins_with_the_total_and_ends_with_the_categorias(mon
         page.get_by_role("group", name="Período"),
         painel(page).get_by_role("link", name=re.compile("^Saiu")),
         painel(page).get_by_role("link", name=re.compile("^Entrou")),
-        page.get_by_role("button", name="Adicionar lançamento"),
         page.get_by_role("heading", name="Cotas"),
         page.get_by_role("heading", name="Fixos"),
         page.get_by_role("heading", name="Gastos por mês"),
@@ -129,47 +129,51 @@ async def test_what_is_left_of_a_cota_comes_first_and_a_month_has_its_amount(mon
     await expect(november).to_contain_text("3.410")
 
 
-# Every ground that is green, with what it is on. Greys lean a little to green: they have next to no colour.
-GREEN = """() => [...document.querySelectorAll('body *')].flatMap(e => {
-    const found = [getComputedStyle(e).backgroundColor, getComputedStyle(e).color];
-    return found.filter(c => {
-        const [r, g, b, a = 1] = c.match(/[\\d.]+/g).map(Number);
-        return a && g > r && g >= b && (Math.max(r, g, b) - Math.min(r, g, b)) > 24;
-    }).length && e.offsetWidth && !e.closest(MONEY) ? [e.outerHTML.slice(0, 160)] : [];
-})"""
-MONEY = ".line, .is-entry, .month-line, .card, .meter, .months, .money, .amount-field"
+# Every ground with a strong colour, by what has it: the quiet yellow of a lançamento has 102 in dim, which is not asked here.
+STRONG = """() => [...new Set([...document.querySelectorAll('body *')].flatMap(e => {
+    const [r, g, b, a = 1] = getComputedStyle(e).backgroundColor.match(/[\\d.]+/g).map(Number);
+    const strong = a && Math.max(r, g, b) - Math.min(r, g, b) > 60;
+    return strong && e.checkVisibility() && !e.closest('[inert]') && !e.matches(HERE) ? [e.outerHTML.slice(0, 160)] : [];
+}))]"""
+HERE = ".shape, .symbol, .grown, .art *"  # the places, nheww, and the month that is shown
 
 
-async def only_money_is_green(page: Page) -> None:
-    assert await page.evaluate(GREEN.replace("MONEY", repr(MONEY))) == []
+async def is_quiet(page: Page) -> None:
+    assert await page.evaluate(STRONG.replace("HERE", repr(HERE))) == []
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-async def test_green_is_on_money_and_nowhere_else(busy, new_page, scheme):
+async def test_strong_colour_is_in_few_places(busy, new_page, scheme):
     page = await new_page(**COMPUTER, color_scheme=scheme)
-    await only_money_is_green(page)  # the login
+    await is_quiet(page)  # the login
     await enter(page)
     await expect(line(page, "Luz")).to_be_visible()
     await field(page).fill("oi @")
-    await only_money_is_green(page)
+    await is_quiet(page)
     await page.keyboard.press("Escape")
     await bubble(page, "caiu o salário").click(button="right")
-    await only_money_is_green(page)
+    await is_quiet(page)
     await page.keyboard.press("Escape")
     await page.get_by_role("button", name="Adicionar lançamento").click()
     await expect(page.get_by_label("Valor em reais")).to_be_visible()
-    await only_money_is_green(page)
-    # The main button of what is about money is green, and any other has the colour of one's own messages.
-    save = page.get_by_role("dialog").get_by_role("button", name="Salvar")
-    own = await page.locator(".message.mine .bubble").first.evaluate("e => getComputedStyle(e).backgroundColor")
-    assert await save.evaluate("e => getComputedStyle(e).backgroundColor") != own
+    await is_quiet(page)
     await page.keyboard.press("Escape")
-    for name in ("Adicionar lançamento", "Mês"):
-        button = page.get_by_role("button", name=name, exact=True)
-        assert await button.evaluate("e => getComputedStyle(e).backgroundColor") == own
-    await page.goto("/#conta")
+    await top(page).click()
+    await expect(heading(page, "Dezembro")).to_be_visible()
+    await is_quiet(page)
+    await go(page, "Sua conta")
     await expect(page.get_by_role("heading", name="Sua conta")).to_be_visible()
-    await only_money_is_green(page)
+    await is_quiet(page)
+
+
+async def test_nothing_has_a_gradient_and_figures_of_one_width_are_where_they_line_up(busy, new_page):
+    page = await new_page(**COMPUTER)
+    await enter(page)
+    assert await page.evaluate("[...document.querySelectorAll('*')].filter(e => getComputedStyle(e).backgroundImage.includes('gradient')).length") == 0
+    # Amounts under each other have figures of one width; those in a sentence do not.
+    of = "e => getComputedStyle(e).fontVariantNumeric"
+    assert await line(page, "Sabor Mineiro").locator(".amount").evaluate(of) == "tabular-nums"
+    assert await page.locator(".nheww .text strong").first.evaluate(of) == "normal"
 
 
 async def test_a_lancamento_is_close_to_its_message_and_what_is_apart_is_further(casa, llm, bruno, new_page):
@@ -184,9 +188,10 @@ async def test_a_lancamento_is_close_to_its_message_and_what_is_apart_is_further
     await expect(bubble(page, "que delícia")).to_be_visible()
     card = await line(page, "Sabor Mineiro").locator(".line").bounding_box()
     above, below = await page.locator(".mine .bubble").bounding_box(), await bubble(page, "que delícia").bounding_box()
-    assert card["x"] == 12 and card["width"] == PHONE["viewport"]["width"] - 24
-    assert card["y"] - (above["y"] + above["height"]) == pytest.approx(4, abs=1)
-    assert below["y"] - (card["y"] + card["height"]) == pytest.approx(14, abs=1)
+    assert card["x"] == 16 and card["width"] == PHONE["viewport"]["width"] - 32
+    assert card["y"] - (above["y"] + above["height"]) == pytest.approx(10, abs=1)
+    assert below["y"] - (card["y"] + card["height"]) > 24
+    assert above["width"] <= card["width"] * 0.85 + 1
 
 
 RECORD = {
@@ -194,19 +199,32 @@ RECORD = {
 }  # fmt: skip
 
 
-async def test_names_are_in_the_ordinary_weight_and_nheww_has_its_mark(casa, bruno, new_page):
+async def test_a_name_is_over_its_message_and_nheww_has_its_symbol_and_no_bubble(casa, bruno, new_page):
     await said(casa, 2, "bom dia")
     await StoredConversa(casa.store).say("Bom dia!")
     page = await new_page(**PHONE)
     await enter(page)
     names = page.locator(".message .who")
-    await expect(names).to_have_text(["Bruno", "nheww"])
-    for name in await names.all():
-        await expect(name).to_have_css("font-weight", "400")
-    await expect(names.nth(0).locator("svg")).to_have_count(0)
-    await expect(names.nth(1).locator("svg")).to_have_count(1)
-    account = page.get_by_role("link", name="Ana, sua conta")
-    await expect(account).to_have_text("A")
+    await expect(names).to_have_text(["Bruno", re.compile("^nheww")])
+    await expect(names.nth(0).locator(".symbol")).to_have_count(0)
+    await expect(names.nth(1).locator(".symbol")).to_have_count(1)
+    his, answer = page.locator(".bubble").nth(0), page.locator(".bubble").nth(1)
+    over, under = await names.nth(0).bounding_box(), await his.bounding_box()
+    assert over["y"] + over["height"] <= under["y"]
+    assert await his.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(255, 255, 255)"
+    await expect(answer).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+
+
+async def test_the_keyboard_of_a_small_phone_leaves_most_of_the_screen_to_the_conversa(busy, new_page):
+    page = await new_page(viewport={"width": 320, "height": 568}, has_touch=True, is_mobile=True)
+    await enter(page)
+    await field(page).click()
+    await page.set_viewport_size({"width": 320, "height": 260})  # an Android phone makes the page smaller
+    await expect(page.locator("header")).to_be_hidden()
+    assert (await page.locator(".messages").bounding_box())["height"] > 130
+    await expect(field(page)).to_be_in_viewport(ratio=1)
+    await page.set_viewport_size({"width": 320, "height": 568})
+    await expect(page.locator("header")).to_be_visible()
 
 
 async def test_the_form_begins_with_the_amount_and_few_options_are_buttons(month, new_page):
@@ -259,7 +277,7 @@ BROKEN = r"""() => {
             range.setStart(words.currentNode, one.index);
             range.setEnd(words.currentNode, one.index + one[0].length);
             if (new Set([...range.getClientRects()].map(r => Math.round(r.top))).size > 1) found.push(one[0]);
-            const paper = of.closest('.line, .bubble, .card, .month-line')?.getBoundingClientRect();
+            const paper = of.closest('.conversa .line, .message:not(.nheww) .bubble, .this-month')?.getBoundingClientRect();
             if (paper && range.getBoundingClientRect().right > paper.right - 4) found.push(`${one[0]} sticks out`);
         }
     }
@@ -270,7 +288,7 @@ BROKEN = r"""() => {
 WRONG = """() => {
     const wide = document.documentElement.clientWidth, found = [];
     if (document.documentElement.scrollWidth > wide) found.push('the page scrolls sideways');
-    for (const box of document.querySelectorAll('.painel, .messages, .edit, .page'))
+    for (const box of document.querySelectorAll('.messages, .edit, .page, .rail'))
         if (box.scrollWidth > box.clientWidth) found.push(`${box.className} scrolls sideways`);
     const seen = [...document.querySelectorAll('button, a, input, select, textarea, b, h1, h2, .amount, .says, .note')]
         .filter(e => e.offsetWidth > 1 && !e.closest('.months, .hidden, [inert]') && e.checkVisibility());
@@ -288,7 +306,7 @@ WRONG = """() => {
 
 
 async def right(page: Page) -> None:
-    await page.evaluate("Promise.all(document.getAnimations().map(one => one.finished))")
+    await page.evaluate("Promise.all(document.getAnimations().map(one => one.finished.catch(() => {})))")
     assert await page.evaluate(BROKEN) == []
     assert await page.evaluate(WRONG) == []
 
@@ -302,8 +320,7 @@ async def every_screen(page: Page, looks) -> None:
     await line(page, "Construtora").get_by_role("button", expanded=False).click()
     await expect(line(page, "Construtora").get_by_text(re.compile("^Registrado (por|em)"))).to_be_visible()
     await looks("open")
-    if (page.viewport_size or {})["width"] < 1000:
-        await page.locator(".month-line").click()
+    await top(page).click()
     await expect(heading(page, "Dezembro")).to_be_visible()
     await looks("painel")
     await page.get_by_role("button", name="Adicionar lançamento").click()
@@ -365,7 +382,7 @@ MARKS = """() => {
         }
         return [255, 255, 255];
     };
-    return [...document.querySelectorAll('svg')].filter(e => !e.matches('.mark') && e.checkVisibility({ opacityProperty: true }) && !e.closest('[aria-disabled=true]')).flatMap(e => {
+    return [...document.querySelectorAll('svg')].filter(e => !e.closest('.logo, .art') && e.checkVisibility({ opacityProperty: true }) && !e.closest('[aria-disabled=true]')).flatMap(e => {
         const { stroke, fill } = getComputedStyle(e), used = stroke === 'none' ? fill : stroke;
         const [a, b] = [light(colour(used)), light(behind(e))].sort((x, y) => y - x);
         const ratio = (a + 0.05) / (b + 0.05);
@@ -374,7 +391,7 @@ MARKS = """() => {
 }"""
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 async def test_every_drawing_stands_out_from_its_ground(full, new_page, scheme):
     page = await new_page(**PHONE, color_scheme=scheme)
 
@@ -394,7 +411,7 @@ async def test_the_bars_of_the_categorias_are_under_the_figures_and_on_one_scale
     found = await rows.evaluate_all("""all => all.map(row => {
         const figure = row.querySelector('b').getBoundingClientRect(), bar = row.querySelector('.bar');
         const cents = Number(row.querySelector('b').textContent.replace(/[^\\d]/g, ''));
-        return [bar.getBoundingClientRect().top - figure.bottom, parseFloat(getComputedStyle(bar, '::before').width) / cents];
+        return [bar.getBoundingClientRect().top - figure.bottom, parseFloat(getComputedStyle(bar).width) / cents];
     })""")
     assert len(found) >= 2 and all(under >= 0 for under, _ in found)
     assert found[1][1] == pytest.approx(found[0][1], rel=0.02)

@@ -13,10 +13,17 @@ import type { Where } from "./shell";
 const NEAR = 1; // screens from the end of the list, where the next round is asked for
 const NAME = "Buscar na conversa";
 
-/** In the header: the conversa is searched from the conversa, and the lançamentos from the Painel. Where one can
- * already search there is none. */
+/** In the header: the conversa is searched from the conversa, and the lançamentos from the Painel. In the search it
+ * is the way out of it, and where one can already search there is none. */
 export function SearchButton({ where, searching }: { where: Where; searching: boolean }) {
-  if (searching || where === "entries") return null;
+  if (searching) {
+    return (
+      <a class="icon" href="#" aria-label={CLOSE} title={CLOSE} onClick={(event) => backTo(event, "#")}>
+        <Cross />
+      </a>
+    );
+  }
+  if (where === "entries") return null;
   const [name, href] = where === "painel" ? ["Buscar lançamentos", placeOf({})] : [NAME, SEARCH];
   return (
     <a class="icon" href={href} aria-label={name} title={name} onClick={(event) => backTo(event, href)}>
@@ -47,12 +54,18 @@ export function BackToSearch({ onClose }: { onClose: () => void }) {
   );
 }
 
+const CLOSE = "Fechar a busca";
+
+const Cross = () => (
+  <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
+    <path d="M4 4l12 12M16 4L4 16" />
+  </svg>
+);
+
 function Close({ onClose }: { onClose: () => void }) {
   return (
-    <button type="button" class="close icon" aria-label="Fechar a busca" title="Fechar a busca" onClick={onClose}>
-      <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
-        <path d="M4 4l12 12M16 4L4 16" />
-      </svg>
+    <button type="button" class="icon" aria-label={CLOSE} title={CLOSE} onClick={onClose}>
+      <Cross />
     </button>
   );
 }

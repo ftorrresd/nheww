@@ -32,6 +32,7 @@ from tests.test_browser import (  # noqa: F401
     recorded,
     said,
     stored,
+    top,
 )
 from tests.test_browser_look import RECORD, right
 from tests.test_painel_page import december, heading  # noqa: F401 - a fixture too
@@ -59,10 +60,6 @@ def results(page: Page) -> Locator:
 
 def status(page: Page) -> Locator:
     return page.locator(".finding").get_by_role("status")
-
-
-def pane(page: Page) -> Locator:
-    return page.get_by_role("region", name="Busca na conversa")
 
 
 async def marks(page: Page, *words: str) -> None:
@@ -107,10 +104,9 @@ async def test_a_result_leads_to_its_message_however_old_and_back(talk, new_page
     old = bubble(page, "a Padaria do Zé abriu")
     await expect(old).to_be_in_viewport()
     await marks(page, "Padaria")
-    if screen is PHONE:
-        await expect(box(page)).to_have_count(0)
-        await page.get_by_role("link", name="Voltar para a busca").click()
-        await expect(results(page)).to_be_focused()
+    await expect(box(page)).to_have_count(0)
+    await page.get_by_role("link", name="Voltar para a busca").click()
+    await expect(results(page)).to_be_focused()
     await expect(box(page)).to_have_value("padária")
     await expect(status(page)).to_have_text("1 resultado")
 
@@ -132,7 +128,7 @@ async def test_back_returns_to_the_same_place_of_the_list_and_then_to_the_conver
     assert await page.locator(".finding").evaluate("e => e.scrollTop") == pytest.approx(top, abs=2)
     await expect(box(page)).to_have_value("mensagem")
 
-    await page.get_by_role("link", name="Conversa", exact=True).click()
+    await page.get_by_role("link", name="Fechar a busca").click()
     await expect(field(page)).to_be_visible()
     await expect(page.locator(".finding")).to_have_count(0)
     await marks(page)
@@ -146,7 +142,7 @@ async def test_closing_it_from_a_message_stays_there_and_leaves_no_search_behind
     await look_for(page, "padaria", "1 resultado")
     await results(page).click()
     await page.get_by_role("button", name="Fechar a busca").click()
-    await expect(page.locator(".month-line")).to_be_visible()
+    await expect(top(page)).to_be_visible()
     await expect(bubble(page, "a Padaria do Zé abriu")).to_be_in_viewport()
     await marks(page)
     assert (await page.evaluate("location.hash")) == ""
@@ -330,48 +326,6 @@ async def test_the_words_are_in_no_address_and_no_storage(casa, new_page, screen
     await expect(page.locator(".finding")).to_have_count(0)
 
 
-# --- beside the conversa --------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("shut", [False, True], ids=["open", "closed"])
-async def test_it_takes_the_place_of_the_painel_which_comes_back_as_it_was(december, new_page, shut):
-    await said(december, 1, "padaria")
-    page = await new_page(**COMPUTER)
-    await enter(page)
-    painel = page.get_by_role("region", name="Painel")
-    if shut:
-        await painel.get_by_role("button", name="Fechar o Painel").click()
-    else:
-        await page.get_by_role("button", name="Mês anterior").click()
-        await expect(heading(page, "Novembro")).to_be_visible()
-    await look_for(page, "padaria", "1 resultado")
-    await expect(painel).to_have_count(0)
-    await expect(field(page)).to_be_visible()
-    await results(page).click()
-    await expect(results(page)).to_have_attribute("aria-current", "true")
-    await pane(page).get_by_role("button", name="Fechar a busca").click()
-    await expect(pane(page)).to_have_count(0)
-    await expect(button(page)).to_be_focused()
-    if shut:
-        await expect(page.locator(".painel")).to_have_count(0)
-    else:
-        await expect(heading(page, "Novembro")).to_be_visible()
-    await page.reload()  # the device keeps what it kept before
-    await expect(field(page)).to_be_visible()
-    await expect(painel).to_have_count(0 if shut else 1)
-
-
-async def test_the_line_of_the_month_brings_the_painel_back(december, new_page):
-    page = await new_page(**COMPUTER)
-    await enter(page)
-    await button(page).click()
-    await expect(pane(page)).to_be_visible()
-    await page.locator(".month-line").click()
-    await expect(pane(page)).to_have_count(0)
-    await expect(page.get_by_role("region", name="Painel")).to_be_visible()
-    await expect(page.locator(".month-line")).to_be_focused()
-
-
 # --- the keyboard, and every look -----------------------------------------------------------------
 
 
@@ -395,7 +349,7 @@ async def test_with_the_keyboard_alone(talk, new_page, screen):
     await expect(field(page)).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @SCREENS
 async def test_it_is_accessible_in_light_and_dark(talk, new_page, screen, scheme):
     await recorded(talk)
@@ -416,10 +370,10 @@ async def test_it_is_accessible_in_light_and_dark(talk, new_page, screen, scheme
     await check()
     await results(page).click()
     await marks(page, "Padaria")
-    await check("Casa")
+    await check("Conversa")
 
 
-@pytest.mark.parametrize("width", [320, 390, 820, 1280])
+@pytest.mark.parametrize("width", [320, 390, 820, 1024, 1280])
 @pytest.mark.parametrize("letters", [16, 32])
 async def test_nothing_is_cut_or_covered_at_any_width(casa, new_page, width, letters):
     await recorded(casa, amount="123456.78", counterparty="Construtora Horizonte Azul e Filhos")

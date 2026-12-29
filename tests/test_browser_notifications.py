@@ -26,6 +26,7 @@ from tests.test_browser import (  # noqa: F401
     dev,
     enter,
     field,
+    go,
     many,
     new_page,
     playwright,
@@ -78,7 +79,7 @@ def hint(page: Page):
 
 
 async def account(page: Page) -> None:
-    await page.get_by_role("link", name="Ana, sua conta").click()
+    await go(page, "Sua conta")
     await expect(page.get_by_role("heading", name="Notificações")).to_be_visible()
 
 
@@ -366,7 +367,7 @@ async def test_coming_to_the_conversa_takes_them_off_the_screen(casa, new_page):
 # --- how it looks -----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", ["phone", "computer"])
 async def test_they_are_accessible(casa, new_page, screen, scheme):
     size = {"phone": PHONE, "computer": COMPUTER}[screen]

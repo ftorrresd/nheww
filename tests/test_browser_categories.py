@@ -21,9 +21,10 @@ from tests.test_browser import (  # noqa: F401
     new_page,
     playwright,
     stored,
+    top,
 )
 from tests.test_painel import entry
-from tests.test_painel_page import figure, heading, top
+from tests.test_painel_page import figure, heading
 
 pytestmark = pytest.mark.browser
 
@@ -41,8 +42,7 @@ async def used(casa, bruno):
 
 async def listed(page: Page, screen: dict = PHONE) -> None:
     await enter(page)
-    if screen is PHONE:
-        await top(page).click()
+    await top(page).click()
     await figure(page, "Editar categorias").click()
     await expect(heading(page, "Categorias")).to_be_focused()
 
@@ -59,6 +59,7 @@ async def test_one_is_added_and_renamed_and_every_device_shows_it(used, new_page
     page, other = await new_page(**PHONE), await new_page(**COMPUTER)
     await listed(page)
     await enter(other)
+    await top(other).click()
     await figure(other, "Editar categorias").click()
     await button(page, "Nova categoria").click()
     form = page.get_by_role("dialog", name="Nova categoria")
@@ -156,7 +157,7 @@ async def test_without_a_connection_what_was_typed_stays(used, new_page):
     await expect(row(page, "Entregas")).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_list_is_accessible(used, new_page, screen, scheme):
     used.store.add_category("Uma categoria de nome comprido que não cabe em uma linha só", "Uma descrição que também ocupa mais de uma linha")
@@ -166,9 +167,8 @@ async def test_the_list_is_accessible(used, new_page, screen, scheme):
     await enter(page)
     await page.locator(".message").get_by_role("button", name="Juntar", exact=True).click()
     await expect(page.get_by_role("alertdialog")).to_be_visible()
-    await accessible(page, "Casa", screen, scheme)
-    if screen is PHONE:
-        await top(page).click()
+    await accessible(page, "Conversa", screen, scheme)
+    await top(page).click()
     await figure(page, "Editar categorias").click()
     await accessible(page, "Categorias", screen, scheme)
     await row(page, "Delivery").click()

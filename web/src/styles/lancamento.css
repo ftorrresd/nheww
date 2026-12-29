@@ -54,7 +54,7 @@
   gap: 0 12px;
   width: 100%;
   min-height: 48px;
-  padding: 7px 0;
+  padding: 7px 22px 7px 0; /* the arrow is there, or would be: the amounts are in one column */
   text-align: left;
 }
 .line > button:focus-visible {
@@ -116,7 +116,7 @@
 }
 .line .opens {
   position: absolute;
-  right: -14px; /* in the margin, so that every amount ends where the other figures do */
+  right: 0;
   top: calc(50% - 7px);
   stroke: var(--dim);
   transition: transform 0.18s ease;
@@ -152,7 +152,7 @@
 
 /* What opens from it (entry.tsx) */
 .details {
-  padding: 4px 0 1px 26px;
+  padding: 4px 22px 1px 26px;
   font-size: 0.875rem;
   line-height: 1.4;
 }
@@ -266,7 +266,7 @@
   position: absolute;
   bottom: auto;
   top: 16px;
-  right: calc(14px + 7.4rem);
+  right: calc(42px + 7.4rem);
   margin: 0;
 }
 .message.entry.near > :is(.react, .reply) {
@@ -276,7 +276,7 @@
   top: 2px;
 }
 .message.entry > .react {
-  right: calc(54px + 7.4rem);
+  right: calc(86px + 7.4rem);
 }
 [data-sliding].entry > .reply {
   right: auto;
@@ -287,7 +287,7 @@
     min-width: 7.4rem;
   }
   .message.entry:has(> .reply) .what {
-    padding-right: 84px;
+    padding-right: 94px;
   }
 }
 /* A small window has no room there: they are over the edge of the row. */
@@ -335,6 +335,18 @@
   font-size: 1.25rem;
   font-weight: 700;
   color: var(--ink);
+}
+/* Among the other figures of the Painel the amounts end where those do, and the arrow is in the margin. */
+.expected-ones .line > :is(button, .row) {
+  padding-right: 0;
+}
+.expected-ones .line .opens {
+  right: -15px;
+}
+.expected-ones .line:has(> button[aria-expanded="true"]) {
+  margin: 0;
+  padding: 0;
+  background: none;
 }
 .expected-ones .message.entry {
   content-visibility: visible;

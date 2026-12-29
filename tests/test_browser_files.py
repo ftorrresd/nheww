@@ -398,7 +398,7 @@ async def test_a_phone_uses_its_camera_app_and_says_how_to_allow_it(casa, new_pa
 # --- how it looks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_files_are_accessible(casa, bruno, new_page, screen, scheme):
     casa.llm = FakeLLM()

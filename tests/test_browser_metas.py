@@ -23,6 +23,7 @@ from tests.test_browser import (  # noqa: F401
     chromium,
     dev,
     enter,
+    go,
     new_page,
     playwright,
     replying,
@@ -285,7 +286,7 @@ async def test_removing_says_what_happens_to_the_money(december, new_page):
     await expect(part(page).get_by_role("status")).to_have_text("Você removeu a meta Viagem. R$ 400,00 voltaram a ficar livres.")
     await expect(part(page).get_by_role("group")).to_have_count(0)
     # Its line in the conversa says so, and offers nothing.
-    await page.get_by_role("link", name="Conversa").click()
+    await go(page, "Conversa")
     last = moved(page).last
     await expect(last).to_contain_text("Meta removida")
     await last.get_by_role("button", expanded=False).click()
@@ -324,7 +325,7 @@ async def test_reached_and_late_are_said(december, new_page):
     await expect(goal(page, "Reserva")).to_contain_text("O dia 20 de dezembro já passou, e faltam R$ 700,00.")
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_metas_are_accessible(december, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -395,8 +396,7 @@ async def test_metas_are_accessible(december, new_page, screen, scheme):
     await expect(page.get_by_label("Valor em reais")).to_have_value("450,50")
     await check("form-correct")
     await page.keyboard.press("Escape")
-    if screen is PHONE:
-        await page.goto(f"{base}#")
+    await page.goto(f"{base}#")
     line = moved(page).filter(has_text=re.compile("450,50"))
     await line.get_by_role("button", expanded=False).click()
     await expect(line.locator("dl")).to_contain_text("Quem guardou")

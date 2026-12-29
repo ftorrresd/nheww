@@ -7,7 +7,7 @@ import { Art, Logo } from "./logo";
 import { overlay } from "./overlay";
 import type { Panel } from "./painel";
 import { MonthFigure, useFigures } from "./painel-line";
-import { backTo, parts, SEARCH } from "./place";
+import { backTo, parts, SEARCH, searchAt } from "./place";
 import { ALL, placeOf } from "./search";
 import { ThemeSwitch } from "./theme-button";
 
@@ -150,7 +150,8 @@ export function Header({ chat, panel, rail, where, place, onAdd }: HeaderProps) 
         )}
         {where === "conversa" && !searching && <Status chat={chat} />}
       </div>
-      <SearchButton {...{ where, searching }} />
+      {/* Over a message that was found there is a line with the way back. */}
+      {searchAt(place).found === null && <SearchButton {...{ where, searching }} />}
       {rail ? (
         <ThemeSwitch />
       ) : (

@@ -19,6 +19,8 @@ export function useVisibleScreen(element: RefObject<HTMLElement | null>) {
       else delete dataset.zoomed;
       if (covered) dataset.keyboard = "";
       else delete dataset.keyboard;
+      if (visible.scale < 1.01 && visible.height < 340) dataset.low = "";
+      else delete dataset.low;
     };
     fit();
     visible.addEventListener("resize", fit);

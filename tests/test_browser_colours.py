@@ -107,8 +107,8 @@ def apart(one: tuple[int, ...], other: tuple[int, ...], eyes: str = "all colours
 async def grounds(page: Page) -> dict[str, tuple[int, ...]]:
     return {
         "one's own": await ground(page.locator(".message.mine .bubble")),
-        "the others'": await ground(page.locator(".message:not(.mine) .bubble")),
-        "the conversa": await ground(page.locator(".messages")),
+        "the others'": await ground(page.locator(".message:not(.mine, .nheww) .bubble")),
+        "the conversa": await ground(page.locator(".casa")),
     }
 
 
@@ -116,7 +116,7 @@ async def edge(of: Locator) -> bool:
     return await of.first.evaluate("e => getComputedStyle(e).boxShadow") != "none"
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 async def test_a_lancamento_has_a_colour_no_message_has_and_is_filled_once_it_is_registered(busy, new_page, scheme):
     page = await new_page(**PHONE, color_scheme=scheme)
     await enter(page)
@@ -136,7 +136,7 @@ async def test_a_lancamento_has_a_colour_no_message_has_and_is_filled_once_it_is
     # What is expected is told by its edge too, which stands out from all that is around it.
     assert [await edge(cards[name]) for name in FILLED] == [False] * len(FILLED)
     assert [await edge(cards[name]) for name in EXPECTED] == [True] * len(EXPECTED)
-    assert await ground(cards[OUT]) == expected and not await edge(cards[OUT])
+    assert await ground(cards[OUT]) == expected and await edge(cards[OUT])
     # And always by its words.
     for name, words in (("Luz", "Previsto para"), ("Loja Verde", "ainda não registrado"), (OUT, "excluído")):
         await expect(cards[name]).to_contain_text(words)
@@ -165,7 +165,7 @@ async def test_a_lancamento_that_is_quoted_is_recognised_by_the_same_colour(busy
     assert await ground(replying(page)) == await ground(luz.locator(".line")) != own
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_all_that_is_on_a_lancamento_can_be_read(busy, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -174,7 +174,7 @@ async def test_all_that_is_on_a_lancamento_can_be_read(busy, new_page, screen, s
 
     async def check() -> None:
         # What moves or fades is not of its colour yet.
-        await page.evaluate("Promise.all(document.getAnimations().map(one => one.finished))")
+        await page.evaluate("Promise.all(document.getAnimations().map(one => one.finished.catch(() => {})))")
         found = await page.evaluate("axe.run()")
         assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == []
 
@@ -210,4 +210,4 @@ async def test_with_high_contrast_a_lancamento_still_has_an_edge(busy, new_page)
     paper = line(page, "Sabor Mineiro").locator(".line")
     await expect(paper).to_have_css("border", re.compile("^1px solid"))
     await expect(line(page, "Luz").locator(".line")).to_have_css("border", re.compile("^1px dashed"))
-    assert (await paper.bounding_box())["width"] == PHONE["viewport"]["width"] - 24
+    assert (await paper.bounding_box())["width"] == PHONE["viewport"]["width"] - 32
