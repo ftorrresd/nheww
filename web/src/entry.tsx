@@ -34,6 +34,17 @@ export function roles(kind: Entry["kind"] | null) {
     : { person: "Quem pagou", counterparty: "Quem recebeu" };
 }
 
+/** At the end of the button that is the line of a lançamento: it opens what is under the line. */
+export function Arrow() {
+  return (
+    <span class="end" aria-hidden="true">
+      <svg class="opens" viewBox="0 0 20 20" width="16" height="16">
+        <path d="M4 7l6 6 6-6" />
+      </svg>
+    </span>
+  );
+}
+
 /** `entry` is as the list has it. When that changes, so does what is shown here. */
 export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => void }) {
   const [detail, setDetail] = useState<EntryDetail>();

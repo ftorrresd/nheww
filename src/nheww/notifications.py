@@ -59,7 +59,7 @@ from .previstos import Previsto, amount_said
 from .push import ServerKey, Unreachable, check, encrypt, new_key, reader
 from .showing import Showing
 from .store import Store
-from .text import amount_shown, day_in_words, fmt_cents, shortened, to_plain
+from .text import amount_shown, day_in_words, fmt_cents, in_one_line, shortened
 
 log = logging.getLogger(__name__)
 
@@ -553,7 +553,7 @@ def _reminder(waiting: Sequence[Mapping[str, Any]], now: datetime) -> Notice:
         known = [draft.get("counterparty") or draft.get("description")]
         known.append(amount_shown(draft) if draft.get("amount") is not None else None)
         about = ", ".join(part for part in known if part)
-        question = " ".join(to_plain(first["text"]).split())
+        question = in_one_line(first["text"])
         start = (
             f"Ainda não registrei {about}." if about else "Um lançamento ainda não foi registrado."
         )

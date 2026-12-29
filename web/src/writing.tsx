@@ -2,6 +2,7 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 import { Attach, Tray } from "./attach";
 import { RecordingBar, RecordingSaid, Talk, useRecorder } from "./audio";
+import { Calling, useCalling } from "./calling";
 import type { Chat } from "./chat";
 import { brief } from "./quote";
 
@@ -34,6 +35,12 @@ export function Writing({ chat, field, onWrite }: Props) {
     recorder.forgetWhatWasSaid();
     chat.kept.draft = next;
   }
+
+  function write(next: string) {
+    put(next);
+    if (next.trim() && chat.connected) chat.mineDoing.tells("writing");
+  }
+  const calling = useCalling(chat, field, text, write);
 
   // As high as its text, up to what the style sheet allows.
   useLayoutEffect(() => {
@@ -70,6 +77,7 @@ export function Writing({ chat, field, onWrite }: Props) {
   }
 
   function key(event: KeyboardEvent) {
+    if (calling.key(event, hasMouse.matches)) return;
     if (event.key === "Escape" && !event.isComposing && quoted) dropReply();
     // While an accent or a word is being composed, Enter belongs to that.
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || !hasMouse.matches) return;
@@ -93,13 +101,14 @@ export function Writing({ chat, field, onWrite }: Props) {
           {recorder.hint}
         </p>
       )}
+      <Calling of={calling} />
       <RecordingSaid recorder={recorder} />
       <p class="outside" aria-live="polite">
         {chat.fromOutside && something && "Veio de outro app. Confira antes de enviar."}
       </p>
       <div class="box">
         {quoted && (
-          <div class="replying" role="group" aria-label="Respondendo a">
+          <div class={`replying${quoted.entry ? " is-entry" : ""}`} role="group" aria-label="Respondendo a">
             <p id="replying">
               <strong>{quoted.name}</strong> <span>{quoted.text}</span>
             </p>
@@ -122,11 +131,13 @@ export function Writing({ chat, field, onWrite }: Props) {
             placeholder={chosen.length ? "Legenda" : "Mensagem"}
             value={text}
             onInput={(event) => {
-              put(event.currentTarget.value);
-              if (event.currentTarget.value.trim() && chat.connected) {
-                chat.mineDoing.tells("writing");
-              }
+              write(event.currentTarget.value);
+              calling.look();
             }}
+            aria-autocomplete="list"
+            {...calling.aria}
+            onFocus={calling.look}
+            onBlur={calling.left}
             onKeyDown={key}
           />
           <Attach chat={chat} camera={!text} onProblem={setError} />

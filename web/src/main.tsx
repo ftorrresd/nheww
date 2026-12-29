@@ -2,6 +2,7 @@ import { render } from "preact";
 import { App } from "./app";
 import { Dev } from "./dev";
 import "./style.css";
+import { followTheme } from "./theme";
 import { keepUpToDate } from "./update";
 
 render(
@@ -11,4 +12,5 @@ render(
   document.getElementById("app")!,
 );
 
+followTheme();
 keepUpToDate();

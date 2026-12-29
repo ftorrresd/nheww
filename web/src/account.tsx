@@ -6,6 +6,7 @@ import { Field } from "./field";
 import { InstallSection } from "./install";
 import type { Kept } from "./kept";
 import { NotifySection } from "./notifications";
+import { ThemeSection } from "./theme-button";
 import { Title } from "./title";
 
 /** `unsent`: how many messages were written on this device and not sent yet. */
@@ -20,6 +21,7 @@ export function Account({ unsent, kept }: { unsent: () => Promise<number>; kept:
       </a>
       <Title>Sua conta</Title>
       <NotifySection kept={kept} />
+      <ThemeSection />
       <DeviceList unsent={unsent} />
       <InstallSection />
       <Password />

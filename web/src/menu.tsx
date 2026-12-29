@@ -1,5 +1,6 @@
-// What a person can do with a message: react, reply, copy, delete. It opens over the page from a
-// finger held on the message (gestures.ts), its own button, or the right mouse button (conversa.tsx).
+// What a person can do with a message: react, reply, copy, delete. It opens over the page. A finger
+// held on the message (gestures.ts) opens all of it. With a mouse or the keyboard the reactions are
+// apart, behind the face beside the message, and its arrow and the right button open the rest.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { came, Refused, words } from "./api";
@@ -9,10 +10,10 @@ import { SpokenMark } from "./audio";
 import type { Chat } from "./chat";
 import type { Waiting } from "./kept";
 import type { Editable } from "./entry";
-import { withLinks } from "./links";
 import { audioOf } from "./messages";
 import { overlay } from "./overlay";
 import { brief } from "./quote";
+import { Words } from "./tables";
 
 const FACES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const LETTING_GO = 300; // ms after the finger that held is lifted, in which it presses nothing
@@ -27,13 +28,13 @@ export interface Subject {
   onEdit: (what: Editable) => void; // of a lançamento
 }
 
-/** `held`: by a finger, which is still on the screen. */
+/** `held`: by a finger, which is still on the screen, and has no other way to the reactions. */
 export function openMenu(subject: Subject, held: boolean) {
   const { chat, item, row } = subject;
   if (held) ignoreLettingGo();
   overlay(
     item?.entry || item?.pending || item?.previsto ? "Opções do lançamento" : "Opções da mensagem",
-    (close) => <Menu {...subject} close={close} />,
+    (close) => <Menu {...subject} held={held} close={close} />,
     { look: `menu${!item || chat.mine(item) ? " mine" : ""}`, shut: "Fechar as opções" },
   );
   // Where the finger was is now something else, and the page under it does not scroll.
@@ -57,7 +58,7 @@ function ignoreLettingGo() {
   addEventListener("touchcancel", up, how);
 }
 
-function Menu({ close, ...subject }: Subject & { close: () => void }) {
+function Menu({ held, close, ...subject }: Subject & { held: boolean; close: () => void }) {
   const { chat, item, message, row, onReply, onEdit } = subject;
   const [stays, setStays] = useState<Came | null>(null); // what does, once the person wants to delete
   const [busy, setBusy] = useState(false);
@@ -105,7 +106,7 @@ function Menu({ close, ...subject }: Subject & { close: () => void }) {
   }
   return (
     <div class="choices" ref={box}>
-      {item && (
+      {item && held && (
         <Faces
           mine={reactionOf(chat, item)}
           onChoose={(emoji) => then(() => void chat.react(item.id, emoji))()}
@@ -191,6 +192,53 @@ async function copy(chat: Chat, text: string) {
   }
 }
 
+/** The reactions alone, beside the button that opens them. */
+export function openFaces(chat: Chat, item: Item, button: HTMLElement) {
+  overlay("Reagir", (close) => <Reacting {...{ chat, item, button, close }} />, {
+    look: "menu reacting",
+    shut: "Fechar as reações",
+  });
+}
+
+interface ReactingProps {
+  chat: Chat;
+  item: Item;
+  button: HTMLElement;
+  close: () => void;
+}
+
+function Reacting({ chat, item, button, close }: ReactingProps) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Above the button, or below it when there is no room, and all of it on the screen.
+    const put = () => {
+      const { offsetWidth: width, offsetHeight: height, style } = box.current!;
+      const at = button.getBoundingClientRect();
+      const farthest = document.documentElement.clientWidth - width - MARGIN;
+      const left = (at.left + at.right - width) / 2;
+      style.left = `${Math.max(MARGIN, Math.min(left, farthest))}px`;
+      style.top = `${at.top - height >= MARGIN ? at.top - height : at.bottom}px`;
+    };
+    put();
+    const sizes = new ResizeObserver(put); // words that did not fit
+    sizes.observe(box.current!);
+    addEventListener("resize", put);
+    return () => {
+      sizes.disconnect();
+      removeEventListener("resize", put);
+    };
+  }, [button]);
+  const choose = (emoji: string | null) => {
+    close();
+    void chat.react(item.id, emoji);
+  };
+  return (
+    <div class="choices" ref={box}>
+      <Faces mine={reactionOf(chat, item)} onChoose={choose} />
+    </div>
+  );
+}
+
 const reactionOf = (chat: Chat, item: Item) =>
   item.reactions.find(({ person }) => person.id === chat.person.id)?.emoji ?? null;
 
@@ -250,7 +298,7 @@ function Preview({ chat, item, message }: Pick<Subject, "chat" | "item" | "messa
   if (item && (item.entry || item.pending || item.previsto)) {
     const { name, text } = brief(chat, item.id);
     return (
-      <p class="bubble">
+      <p class="bubble is-entry">
         <b>{name}</b> {text}
       </p>
     );
@@ -265,7 +313,7 @@ function Preview({ chat, item, message }: Pick<Subject, "chat" | "item" | "messa
         <Files files={files} whose={mine ? "sua" : `de ${item?.author?.name ?? "nheww"}`} />
       )}
       {audio && <SpokenMark audio={audio} />}
-      {text && <span class="text">{withLinks(text)}</span>}
+      {text && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
     </div>
   );
 }

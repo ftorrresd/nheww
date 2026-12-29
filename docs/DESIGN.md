@@ -339,6 +339,13 @@ else the first message on the screen stays where it is, whatever changes around 
 messages, a new one, the keyboard, a taller text field. What arrives while the page is hidden or
 disconnected is not followed: the first unread message is marked and brought into view.
 
+What stays is a message, never the day or the "Carregando…" above it: those remain first when older messages arrive under
+them, and the page would stay at the top and ask for the next round, and the next. **One round comes
+for each time the person scrolls** towards an end, from a screen and a half before it, or is brought near one (the first
+unread message, a quoted one). Nothing else asks, except a page too short to scroll. A round that fails is not repeated until they
+scroll again after a pause of 200 ms. At the very end nothing moves and the browser tells of no scroll, so the
+wheel, the finger and the keys are listened to there.
+
 **Replying.** A message is slid to the right, or its reply button pressed; the reply carries the
 place of the original (`reply_to`) and nothing of its text.
 
@@ -358,13 +365,50 @@ place of the original (`reply_to`) and nothing of its text.
   goes clearly sideways in its first 8 pixels, begins more than 30 pixels from the side of the
   screen (there the phone's "back" begins), did not rest first and no text is selected. At 56 pixels
   it replies. One that stays where it is for 450 ms holds, and opens the menu (below). Tried with simulated touches in Chromium, not on a phone.
-- **With the keyboard**, only the last message's reply button is a stop of the Tab key, or there
-  would be fifty before the text field. The up and down arrows go from one message's to the next.
+- **With the keyboard**, only the last message's buttons (its menu, the face, the reply) are stops of
+  the Tab key, or there would be three for each before the text field. The up and down arrows go from
+  one message's to the next, and left and right from one button to the other. The line of a lançamento is
+  a button itself, and always a stop.
 - A message can be replied to once the program has it: until then it has no place.
 
-**Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. The right
-mouse button does the same, and so does a button on the message that appears under the mouse and that the
-keyboard reaches from the reply button with the left and right arrows.
+**Calling somebody with "@"** (`web/src/calling.tsx`). An "@" at the beginning of a word shows nheww and the other people
+over the text field, and what is typed after it narrows them. The name that is picked goes into the message as text: "@nheww"
+calls nheww by the same rule as when it is typed (`_CALLED` in `router.py`), and a person's name does nothing
+more than say it. The focus never leaves the field, so a phone's keyboard stays open; a screen reader follows the
+chosen name with `aria-activedescendant`. On a computer Enter picks while the list is open. On a phone it breaks the line,
+unless the arrows of a keyboard were used. The people come with every event of the live feed, so whoever joins the casa is there within
+15 seconds, and the names are on the device without a connection.
+
+**The tables in nheww's answers** (`web/src/tables.tsx`). The model writes light HTML, and the app gets
+only text, with the lines that were in a `<pre>` (`blocks`). It aligns with spaces, badly, and Figtree's letters have
+different widths anyway, so the app takes the figures at the end of each line for columns, however many
+spaces come before them, and shows a real table: a screen reader reads each name with its amounts.
+
+- Without a `<pre>`, two or more lines that end in a figure after a wide gap are a table too. People's own messages never
+  are: they stay as typed.
+- A block that is not made of such lines is shown as it was written, in letters of one width. All of it is
+  text, never markup.
+- Names wrap and figures do not. Where a row has no room for both, the figures go under the name, still
+  in columns. The width is estimated from the characters, so that nothing is measured on the page.
+- The model also lines up the digits after the currency sign ("R$   800,45"). Those spaces belong to the figure, which
+  is shown with one; so do the ones between a minus and its amount.
+- "R$ 300,00 de R$ 500,00", what was used of a cota, is one figure. It breaks after its "de", and only on a phone
+  too narrow for it.
+- Copying gives the text as nheww wrote it. A quote, a reminder and what a screen reader says of a new
+  message have it on one line, with the rows set apart ("Mercado R$ 45,00; Casa R$ 20,00").
+
+**Holding a message** (`web/src/menu.tsx`) opens a row of emojis and what can be done with it. With a mouse
+or the keyboard reacting is apart, as in WhatsApp Web, and no arrow shows reactions:
+
+| Beside the item, under the mouse | On | Opens |
+|---|---|---|
+| An arrow | A message | The menu below, without the emojis. So does the right mouse button, also on a lançamento |
+| An arrow, which turns | A lançamento, a pending one, a line of the Painel | What is under the line. It is part of the button that the whole line is, so a screen reader meets one button, which says whether it is open. A lançamento has no button for the menu: it is replied to beside the line, and "Editar" is under it |
+| A smiling face | Both | The emojis alone |
+
+The room for them beside an amount is always kept where there is a mouse, so the amounts stay in their
+column. A touch screen shows only the arrow of a lançamento, in the margin of the line, where it takes nothing from
+the name and the amount.
 
 | On | There is |
 |---|---|
@@ -602,6 +646,15 @@ many were seen; opening a list is a step, and "back" returns to the figure that 
 1000 pixels on, the Painel is beside the conversa; below that it covers it. The conversa stays as it
 was, out of reach, and what arrives meanwhile counts as unread.
 
+**Closing it.** On a wide screen the Painel is there until somebody closes it, with its own button or with the line of
+the month, which opens it again; the arrow on that line points where the Painel goes. The device keeps the choice for the person who is
+logged in, with the address it was closed at (`painelClosed` in `kept.ts`), so it opens at the same period and
+list, and without a reload in between at the same height. An address of the Painel always shows it: a link opens
+a closed one, and closing takes the address back to the conversa's, which is what a window made narrow then shows. A
+narrow screen neither uses nor changes the choice. Closing gives the focus to the line of the month, and opening leaves it there.
+`Casa` in `app.tsx` decides what is beside the conversa: something else that needs the place for a while is shown
+instead of `PainelPage` and leaves `closed` alone.
+
 **The charts** are plain HTML. Columns are filled for months that began and outlined for those to
 come, so the difference is not one of colour, and the month shown has its name in bold. Each column is a
 button whose name says month and amount; the arrow keys go along them, and the Tab key stops once.
@@ -673,6 +726,15 @@ wait, and audio, go with their message in `Waiting`. The installed app asks the 
 - With messages not sent, "Sair" says how many would be lost, and asks. Logging out needs a
   connection: without one the device would stay valid on the server.
 - It is as protected as the phone is: the browser does not encrypt it on its own.
+
+**Light and dark** (`web/src/theme.ts`) follow the device until somebody presses the moon or the sun in the
+top bar. The choice is kept in localStorage: it belongs to the device and not to a login, stays after logging out, and can
+be read at once, which IndexedDB cannot. A small script of its own (`early.ts`), which the page asks for before the style
+sheet, writes it into the page (`data-theme`) before anything is drawn. It is a file because the content policy
+allows nothing inline, and no module because browsers do not wait for those; the service worker keeps it with the
+rest. The style sheet has each colour once and never asks the device, so there is one answer for the page, for what the browser draws
+(`color-scheme`) and for the system's bar (`theme-color`). "Aparência", under the person's name, says which is in
+use and goes back to following the device. An open picture and the camera are dark in both.
 
 **Installing.** Chromium tells the page when it can be installed, and the app offers it, once, above
 the messages. An iPhone tells nothing, so in Safari, and only there and while it is not installed, the
@@ -1337,7 +1399,7 @@ are shown the entry, by the program; the model takes no part. In the conversa it
 (see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
 struck through once excluded, with the word; hollow and followed by the question while it is
 pending), who was paid, category and method, and the amount
-at the right. After the name comes its day, when that is not the day of the message it came from (below). Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
+at the right, with an arrow after it. After the name comes its day, when that is not the day of the message it came from (below). Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
 history, with the buttons to edit and exclude it. It is
 replied to and slid like a message, and changes when the entry does. A pending one's coin fills
 when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none
@@ -1377,6 +1439,16 @@ has no line of its own. The date is the day the entry happened (`occurred_on`), 
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
 message, which is the day the entry will get. The method is named as people name it, with
 the parcelas ("Crédito em 10x de R$ 300,00", or "Crédito, parcela 2 de 10" for one of them).
+
+**Its colour.** In the conversa a lançamento has a background no message has, the slate of the disc in nheww's
+mark (`--entry` in `style.css`): its line in every state, a quote of it, and the menu that opens on it. Green is
+one's own messages, white (dark grey in dark mode) those of the others, and yellow is a mark or a warning. Both a lighter and a
+darker slate were tried, and lilac: the lighter one had to be looked for, the mark's own dark disc was heavy
+with many lines in a row, and lilac belongs to nothing nheww has. It differs from the bubbles and from the conversa behind them in lightness as well as
+in hue, so it does not depend on telling red from green; `test_browser_colours.py` measures that for three
+kinds of eyes. The small print, links, buttons and rules on it have tones of their own (`--entry-quiet`
+and the others), because the usual ones are too faint there. Where the system takes the colours away (forced colours) the
+line has a border above and below. The lists of the Painel have no bubbles beside them, and no such colour.
 
 | Case | What is shown |
 |---|---|

@@ -182,19 +182,20 @@ async def test_with_the_mouse_and_with_the_keyboard(casa, bruno, new_page):
     await page.keyboard.press("Escape")
     await page.get_by_role("link", name="https://example.com/a").click(button="right")
     await expect(menu(page)).to_have_count(0)
-    # From the field: the last message's two buttons, and the arrows between and along them.
+    # From the field: the last message's buttons, and the arrows between and along them.
     await field(page).focus()
     await page.keyboard.press("Shift+Tab")
     await expect(page.get_by_role("button", name="Responder a Bruno: três")).to_be_focused()
+    await page.keyboard.press("ArrowLeft")
     await page.keyboard.press("ArrowLeft")
     await expect(page.get_by_role("button", name="Opções da mensagem de Bruno: três")).to_be_focused()
     await page.keyboard.press("ArrowUp")
     await page.keyboard.press("ArrowUp")
     await page.keyboard.press("Enter")
     await expect(menu(page).locator(".bubble")).to_have_text("um")
-    await expect(action(page, "Reagir com 👍")).to_be_focused()
+    await expect(action(page, "Responder")).to_be_focused()
     await page.keyboard.press("Enter")
-    await expect(page.get_by_role("button", name="Você reagiu com 👍")).to_be_visible()
+    await expect(replying(page)).to_contain_text("Bruno um")
 
 
 # --- what it does ---------------------------------------------------------------------------------
@@ -414,8 +415,14 @@ async def test_the_menu_and_the_reactions_are_accessible(casa, llm, bruno, new_p
         else:
             await what.click(button="right")
 
-    await open_on(mine)
-    await action(page, "Reagir com 😂").click()
+    if screen is PHONE:
+        await open_on(mine)
+    else:
+        await mine.hover()
+        await page.locator('[data-place="2"] .react').click()
+        await shot("reagir")
+        await fits()
+    await page.get_by_role("button", name="Reagir com 😂").click()
     await expect(page.locator('[data-place="2"] .pill')).to_have_text("👍😂2")
     await shot("conversa")
     await open_on(page.locator(f'[data-place="{first}"] .bubble'))

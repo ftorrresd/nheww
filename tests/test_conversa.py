@@ -41,7 +41,7 @@ async def opened(phone, **asked) -> dict:
 
 def event(casa: Casa, **told) -> dict:
     """One piece of news, with what most of them say unless `told` otherwise."""
-    return {"items": [], "quoted": [], "working": False, "doing": [], "reached": [], "ledger": casa.db.ledger, "today": "2026-12-01", "timezone": "America/Sao_Paulo", "restored": "", **told}
+    return {"items": [], "quoted": [], "working": False, "doing": [], "people": [{"id": 1, "name": "Ana"}, {"id": 2, "name": "Bruno"}], "reached": [], "ledger": casa.db.ledger, "today": "2026-12-01", "timezone": "America/Sao_Paulo", "restored": "", **told}
 
 
 def texts(answer: dict) -> list[str]:
@@ -278,6 +278,19 @@ async def test_a_reply_that_arrives_brings_its_original(served):
         assert (await anext(news))["quoted"] == []
         sent = await reply(ana, "oi?", "b", original["id"])
         assert await anext(news) == event(served, at=sent["changed"], items=[sent], quoted=[original])
+
+
+async def test_somebody_who_joins_the_casa_is_told_to_the_feeds_that_are_open(served):
+    served.beat = 0.01
+    await served.restart()
+    ana = await served.logged_in()
+    async with live(ana, 0) as news:
+        assert [one["name"] for one in (await anext(news))["people"]] == ["Ana", "Bruno"]
+        await served.store.add_person("Carla")
+        async for piece in news:
+            if len(piece["people"]) == 3:
+                assert piece["people"][-1]["name"] == "Carla"
+                break
 
 
 async def test_a_device_catches_up_from_the_last_thing_it_had(served):

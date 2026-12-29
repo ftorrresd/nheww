@@ -7,6 +7,7 @@ import type { Chat } from "./chat";
 import { dayOf, today } from "./clock";
 import { previstoSaid } from "./fixos";
 import { daySaid } from "./periods";
+import { inLine } from "./tables";
 
 const list = new Intl.ListFormat("pt-BR");
 const LONGEST = 200; // more than two lines on any screen
@@ -17,15 +18,16 @@ export const DELETED = "Mensagem apagada";
 export interface Brief {
   name: string;
   text: string;
+  entry?: boolean; // of a lançamento, whatever became of it: it has a colour of its own
 }
 
 export function brief(chat: Chat, place: number): Brief {
   const item = chat.original(place);
   // Only for a message that waits to be sent on a device that was just opened.
   if (!item) return { name: "Mensagem anterior", text: "Carregando…" };
-  if (item.entry) return { name: item.entry.counterparty, text: says(item) };
-  if (item.pending) return { name: titleOf(item.pending), text: says(item) };
-  if (item.previsto) return { name: item.previsto.name, text: previstoSaid(item.previsto, chat) };
+  if (item.entry) return { name: item.entry.counterparty, text: says(item), entry: true };
+  if (item.pending) return { name: titleOf(item.pending), text: says(item), entry: true };
+  if (item.previsto) return { name: item.previsto.name, text: previstoSaid(item.previsto, chat), entry: true };
   return { name: chat.mine(item) ? "Você" : (item.author?.name ?? "nheww"), text: says(item) };
 }
 
@@ -35,7 +37,7 @@ function says(item: Item): string {
   if (item.pending) return amountAndState(item.pending);
   if (item.deleted) return DELETED;
   if (item.audio && !item.text) return saysAudio(item.audio);
-  return shorten(withFiles(item.text, item.files));
+  return shorten(withFiles(inLine(item), item.files));
 }
 
 /** "Foto: almoço de ontem", "2 fotos e fatura.pdf", "Comprovante apagado" */
@@ -88,7 +90,7 @@ export function announce(item: Item): string {
   if (pending) return `${titleOf(pending)}${when}, ${amountAndState(pending)}. ${text}`.trim();
   if (item.previsto) return `${text}.`;
   if (audio) return `${author?.name ?? "nheww"}: ${text || saysAudio(audio)}`;
-  if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(text, files)}`;
+  if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(inLine(item), files)}`;
   const done = entry.done === "a excluir" ? "para excluir" : entry.done;
   if (item.by) return `${item.by.name} adicionou: ${entry.counterparty}${when}, ${amountAndCategory(entry)}`;
   return `Lançamento ${done}: ${entry.counterparty}${when}, ${amountAndCategory(entry)}`;
