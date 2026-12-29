@@ -474,6 +474,8 @@ async def test_recording_is_accessible(casa, llm, bruno, new_page, screen, schem
         await page.set_viewport_size({"width": 320, "height": 568})
         assert await page.evaluate("document.documentElement.scrollWidth") == 320, name
         await page.set_viewport_size(screen["viewport"])
+        if screen is COMPUTER:  # the Painel comes back beside the conversa, and moves the microphone
+            await expect(page.get_by_role("region", name="Painel")).to_be_visible()
 
     await check("messages")
     box = await microphone(page).bounding_box()
