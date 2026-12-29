@@ -213,7 +213,7 @@ export function Expected({ previstos, today }: { previstos: Previsto[]; today: s
       {previstos.some(({ state, month }) => state === "waiting" && month <= today.slice(0, 7)) && (
         <p class="note">Só conta como gasto ou receita depois que alguém confirma.</p>
       )}
-      <ul class="entries expected-ones" aria-label="Fixos">
+      <ul class="entries expected-ones in-margin" aria-label="Fixos">
         {previstos.map((one) => (
           <li key={`${one.fixo} ${one.month}`} class={`message entry${LOOKS[one.state]}`}>
             <PrevistoLine {...{ one, today }} folded />
@@ -273,7 +273,7 @@ export function FixoList({ panel }: { panel: Panel }) {
                 <li key={one.id}>
                   <button type="button" onClick={() => show(one.id)}>
                     <b>{one.name}</b>{" "}
-                    <span class="note">
+                    <span class="amount">
                       {one.kind === "income" && "+"}
                       {about(one)}
                     </span>{" "}

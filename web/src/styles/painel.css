@@ -23,6 +23,12 @@
 .page > .back {
   margin-top: -14px;
 }
+/* Under it is a list, whose figure is larger than its name */
+.back ~ h1,
+.back ~ .head h1 {
+  font-size: min(1.5rem, 9vw);
+  letter-spacing: -0.035em;
+}
 /* The name of the page, or of a part of it, and what goes with it at the end of the line */
 .head {
   display: flex;
@@ -253,6 +259,10 @@ li:first-child > :is(.cota, .fatura),
 .loose {
   margin-top: 12px;
 }
+:is(.loose, .passed) > .link {
+  display: flex;
+  width: fit-content;
+}
 .so-far {
   display: flex;
   flex-wrap: wrap;
@@ -285,6 +295,9 @@ li:first-child > :is(.cota, .fatura),
 
 /* The months. Past, they are grey; the one that is shown is yellow; coming, they are hollow, like all that is only
    expected. */
+.head:has(.caption) > h2 {
+  flex-basis: auto;
+}
 .caption {
   font-size: 0.8125rem;
   text-align: right;
@@ -445,6 +458,9 @@ li:first-child > :is(.cota, .fatura),
 }
 .kept-list li:first-child button {
   border-top: 0;
+}
+.kept-list .amount {
+  font-weight: 700;
 }
 .kept-list .note:last-child:not(:nth-child(2)) {
   flex: 1 0 100%;

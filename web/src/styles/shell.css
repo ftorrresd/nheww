@@ -111,6 +111,9 @@
   .places a:hover {
     background: var(--active);
   }
+  .places a:hover .about {
+    color: var(--ink);
+  }
 }
 .places a > * {
   overflow-wrap: break-word;

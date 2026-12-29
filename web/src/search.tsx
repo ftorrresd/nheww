@@ -136,7 +136,7 @@ function Waiting({ places }: { places: number[] }) {
       {places.length === 1
         ? "1 lançamento ainda espera um detalhe. Ele não está nesta lista nem no total."
         : `${places.length} lançamentos ainda esperam um detalhe. Eles não estão nesta lista nem no total.`}{" "}
-      <a href={`#/mensagem/${places[0]}`}>Ver na conversa</a>
+      <a class="link" href={`#/mensagem/${places[0]}`}>Ver na conversa</a>
     </p>
   );
 }

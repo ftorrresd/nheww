@@ -178,7 +178,7 @@ too, because the history is just the ledger counted again. When neither your mes
 history says what a payment was for ("pix de 150 pra Ronalda", the first time), nheww asks
 before recording: "Esse Pix de R$ 150,00 para a Ronalda foi referente a quê?".
 
-**Pending entries.** What nheww asks before recording is shown as a pale card, the
+**Pending entries.** What nheww asks before recording is shown as a row that is not filled in, the
 question and answers to tap:
 
 ```
@@ -190,7 +190,7 @@ Ana:    pix de 150 pra Ronalda
 
 It is in no total until somebody answers. It waits as long as it takes, and several can wait at once.
 Either of you can answer, by tapping, by replying to the line, or in words that say which one it is
-("o pix da Ronalda foi a faxina"). Then the card turns green, in the same place, and the entry has the day
+("o pix da Ronalda foi a faxina"). Then the row fills with colour, in the same place, and the entry has the day
 it was told. If both answer, the first counts and nheww tells the other. "Deixa pra lá", or
 "Descartar" inside the line, gives it up.
 

@@ -337,13 +337,13 @@
   color: var(--ink);
 }
 /* Among the other figures of the Painel the amounts end where those do, and the arrow is in the margin. */
-.expected-ones .line > :is(button, .row) {
+.in-margin .line > :is(button, .row) {
   padding-right: 0;
 }
-.expected-ones .line .opens {
+.in-margin .line .opens {
   right: -15px;
 }
-.expected-ones .line:has(> button[aria-expanded="true"]) {
+.in-margin .line:has(> button[aria-expanded="true"]) {
   margin: 0;
   padding: 0;
   background: none;
