@@ -194,7 +194,8 @@ async def test_the_installed_app_on_android_leads_to_the_settings_and_has_them_o
     await stored(page)
     await hide(page)
     await allowed(page)
-    await (page.reload() if closed else hide(page, False))
+    async with page.expect_response(lambda answer: answer.request.method == "PUT" and answer.url.endswith("/api/notifications")):
+        await (page.reload() if closed else hide(page, False))
     await expect(page.get_by_role("button", name="Desativar neste aparelho")).to_be_visible()
     await expect(to_settings(page)).to_have_count(0)
     await casa.notifications.idle()

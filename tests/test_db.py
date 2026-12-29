@@ -24,7 +24,7 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
     assert tables == {
         "users", "categories", "counterparties", "threads", "messages", "inbox", "attachments", "transactions",
         "questions", "notes", "audit_log", "runs", "jobs", "documents", "document_lines", "pages_read", "entry_changes",
-        "devices", "files", "pending_entries", "former_categories", "merge_offers", "push_key", "push_subscriptions", "purchases",
+        "devices", "atalhos", "files", "pending_entries", "former_categories", "merge_offers", "push_key", "push_subscriptions", "purchases",
         "reactions", "cotas", "cota_terms", "cota_categories", "cota_alerts",
         "fixos", "fixo_terms", "previstos", "fixo_offers",
         "cartoes", "cartao_terms", "fatura_notices",
