@@ -607,7 +607,8 @@ so from there on, the limits, the parts of a long document and its lines are the
   each page (`apart.pdf_page`). A page gets the 5 million points a photo is kept with, and is cut into
   pieces like one. A long, narrow one gets more, up to 20 million, so that it is at least 700 points wide:
   a till receipt of 8 cm × 1.6 m stays readable. A page of A4 scanned at 300 dpi takes some 0.1 s and
-  85 MB. A page larger than 5 m is refused, and a picture in it that takes all the memory costs that process.
+  85 MB. A page larger than 5 m is refused, and one with a picture
+  that does not fit in the memory is a page that was not read.
 - **Empty pages** are recognised there, without the model: nowhere are 24 points close together that stand
   out from the paper around them, which leaves aside its shade, a shadow and dust, and still sees a single
   printed digit. When in doubt the model is asked, and may answer that the page is empty. A picture that cannot
