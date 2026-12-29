@@ -22,7 +22,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from . import word
+from . import unfold, word
 from .confine import confine
 from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES
 from .formats import FORMATS, blanked, decoded, identify
@@ -385,6 +385,28 @@ def ofx_lines(data: bytes) -> dict[str, Any]:
     return table_lines([ofx_table(decoded(data) or "")])
 
 
+def unfolded_lines(data: bytes) -> dict[str, Any]:
+    """Read an XML or a JSON record by record, whatever its layout, as text_lines does a text. Its lines are in no
+    program that opens it, so where the reading stopped is told by the words there."""
+    found, more = unfold.lines(decoded(data) or "")
+    lines: list[tuple[dict[str, Any], str]] = []
+    whole: list[str] = []
+    chars = 0
+    above = "/"
+    for within, line in found:
+        chars += len(line) + (len(within) if within != above else 0)
+        if len(lines) == MAX_LINES or chars > MAX_CHARS:
+            stopped = {"words": shortened(line)}
+            return {"text": "\n".join(whole), "lines": lines, "stopped": stopped}
+        if within != above:
+            whole.append(f"[{within}]")
+            above = within
+        whole.append(line)
+        lines.append(({"within": within}, line))
+    stopped = {"words": shortened(lines[-1][1])} if more and lines else None
+    return {"text": "\n".join(whole), "lines": lines, "stopped": stopped}
+
+
 def _word(format: str, data: bytes) -> tuple[list[tuple[dict[str, int], str]], int]:
     def enough(lines: int, chars: int) -> bool:
         return lines > MAX_LINES or chars > MAX_CHARS
@@ -429,6 +451,8 @@ READERS: dict[str, tuple[Callable[[bytes], Any], Callable[[bytes], dict[str, Any
     "text": (text, text_lines),
     "csv": (text, csv_lines),
     "ofx": (text, ofx_lines),
+    "xml": (text, unfolded_lines),
+    "json": (text, unfolded_lines),
     "docx": (partial(word_opens, "docx"), partial(word_lines, "docx")),
     "odt": (partial(word_opens, "odt"), partial(word_lines, "odt")),
 }

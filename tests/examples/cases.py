@@ -5,6 +5,7 @@ not hold yet, for the reason given: it is told apart from the ones that stopped 
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 from tests.examples.example import (
@@ -29,6 +30,7 @@ from tests.examples.example import (
     fixo_offered,
     has,
     income,
+    made,
     merge_offered,
     meta,
     nothing,
@@ -43,6 +45,7 @@ from tests.examples.example import (
     sent_receipt,
     transfer,
 )
+from tests.made_by_programs import nota
 
 # The casa starts with the list of migrations/0012, and has besides whatever its ledger uses.
 FOOD, HEALTH, TRANSPORT, HOME = "Restaurantes", "Saúde", "Transporte", "Casa"
@@ -796,6 +799,40 @@ LEGIBILITY: good"""),
                 refund("79.90", has("gina Clara"), "Educação", "credit_card", date="2026-03-14", receipt=True),
             ),
             replied(),
+        ),
+    ),
+    Example(
+        "files-of-programs",
+        "The XML of a nota fiscal is one expense, each purchase of a list in JSON is one, and a file about something else is none.",
+        ana(
+            "nota do mercado",
+            made(nota(6, "2026-03-16"), "xml"),
+            recorded(expense("58.77", has("Girassol"), "Mercado", "pix", date="2026-03-16", time="18:42", receipt=True)),
+        ),
+        ana(
+            "exportei do app do cartão de crédito, registra",
+            made(
+                json.dumps({
+                    "cartao": {"titular": "Ana", "limite": 4000.0},
+                    "compras": [
+                        {"id": "550e8400-e29b-41d4-a716-446655440000", "quando": "2026-03-12T20:15:00-03:00", "loja": "Restaurante Sabor Mineiro", "valor": 96.5},
+                        {"id": "550e8400-e29b-41d4-a716-446655440001", "quando": "2026-03-13T08:10:00-03:00", "loja": "Padaria Estrela Dalva", "valor": 8.0},
+                        {"id": "550e8400-e29b-41d4-a716-446655440002", "quando": "2026-03-13T16:40:00-03:00", "loja": "Padaria Estrela Dalva", "valor": 8.0},
+                    ],
+                    "total": 112.5,
+                }),
+                "json",
+            ),
+            recorded(
+                expense("96.50", has("Sabor Mineiro"), FOOD, "credit_card", date="2026-03-12", time="20:15", receipt=True),
+                expense(8, has("Estrela Dalva"), BREAD, "credit_card", date="2026-03-13", time="08:10", receipt=True),
+                expense(8, has("Estrela Dalva"), BREAD, "credit_card", date="2026-03-13", time="16:40", receipt=True),
+            ),
+        ),
+        ana(
+            "nheww, tem algo pra registrar aqui?",
+            made('{"rede": {"nome": "casa", "canal": 6, "banda": "5 GHz"}, "aparelhos": [{"nome": "tv", "ip": "192.0.2.7"}, {"nome": "notebook", "ip": "192.0.2.8"}]}', "json"),
+            replied(mentions=["rede"]),
         ),
     ),
     Example(

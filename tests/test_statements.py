@@ -250,8 +250,8 @@ async def test_a_table_without_a_heading_and_a_row_longer_than_it_are_read_as_th
         "Almoço, ontem\nFoi 45,90 no Sabor Mineiro, pix",
         "Oi, Ana\nPaguei 45,00\nBeijo",
         "01/11 LOJA 1 1,01\n02/11 LOJA 2 2,02\n03/11 LOJA 3 3,03",
-        '{"data": "02/11/2026", "valor": 45,\n"x": 2,\n"y": 3}',
-        "<nota>\n<a>1</a>;<b>2</b>\n</nota>",
+        '{"data": "02/11/2026", "valor": 45,\n"x": 2,\n"y": 3',
+        "<nota>\n<a>1</a>;<b>2</b>\n",
     ],
 )
 async def test_what_only_has_commas_in_it_is_a_text(casa, ana, text):

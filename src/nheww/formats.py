@@ -29,6 +29,10 @@ class Format:
     endings: dict[str, str]
     # Of a table (tables.py): how the model is to read its rows. Each is accounted for by itself, also in a short one.
     rows: str = ""
+    # Of any other: what the model is to know of its lines, and what to make of them.
+    guide: str = ""
+    # Letters that one run takes of it, when more than of the others (documents.PART_CHARS).
+    room: int = 0
 
     @property
     def ending(self) -> str:
@@ -70,6 +74,19 @@ _IN_A_TABLE = (
     'What came in and what went out: a column or a word of its own tells ("Crédito", "Débito", "D").'
 )
 
+_BY_A_PROGRAM = (
+    "A program made it for other programs. Each line is one record of it, or what is told once: what is in "
+    "parentheses belongs to the name before them, a number after a name tells the records of a list apart, and what is in "
+    "brackets over the lines is where in the file they stand. Decide from its names and values what the file is.\n"
+    "- One purchase, such as a nota fiscal, is one entry: what was paid in all, with the shop, the day and the hour, and the way of "
+    "paying when it is there. Its items, taxes and payments are no entries. When you see only a part without the total, set its items "
+    "aside: the total comes in a later one.\n"
+    "- In a list of purchases or movements each one is an entry, and two equal ones are two. An hour that is midnight, or the same in all of them, is not "
+    "known.\n"
+    "- When none of it is money that the casa spent or received, record nothing, and say in one sentence what the file seems to be."
+)
+_ROOM = 24_000  # a nota of some 35 items, which is then read whole: names and codes make it long, not entries
+
 FORMATS = {
     "pdf": Format("PDF", "o", "PDF", "extracted text", {"pdf": "application/pdf"}),
     "text": Format(
@@ -109,6 +126,24 @@ FORMATS = {
         rows=_IN_A_TABLE
         + " In an OFX that is Tipo (DEBIT, CREDIT) and the sign: a minus is money that went out, and in the statement "
         "of a credit card, a purchase.",
+    ),
+    "xml": Format(
+        "arquivo XML",
+        "o",
+        "XML file",
+        "what is in it, a record to a line",
+        {"xml": "text/xml", "txt": "text/plain"},
+        guide=_BY_A_PROGRAM,
+        room=_ROOM,
+    ),
+    "json": Format(
+        "arquivo JSON",
+        "o",
+        "JSON file",
+        "what is in it, a record to a line",
+        {"json": "application/json", "txt": "text/plain"},
+        guide=_BY_A_PROGRAM,
+        room=_ROOM,
     ),
     # Of Word and of whatever else saves as it does. A template (dotx, ott) is one too, and so is one with macros:
     # it keeps its ending, or Word would not open it, and Word asks before it runs any.
@@ -237,8 +272,9 @@ def identify(data: bytes) -> str:
         return "unknown"
     if data.startswith(b"{\\rtf"):
         return "rtf"
-    from .ofx import is_ofx  # these two need `blanked`
+    from .ofx import is_ofx  # these need `blanked`
     from .tables import csv_separator
+    from .unfold import is_unfolded
 
     text = decoded(data)
     if text is None:
@@ -247,7 +283,9 @@ def identify(data: bytes) -> str:
         return "empty"
     if is_ofx(text):
         return "ofx"
-    return "csv" if csv_separator(text) else "text"
+    if csv_separator(text):
+        return "csv"
+    return is_unfolded(text) or "text"
 
 
 def _packed(data: bytes) -> str:

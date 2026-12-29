@@ -335,6 +335,11 @@ def csv(*rows: str) -> File:
     return File("document", "\r\n".join(rows).encode("cp1252"), "csv")
 
 
+def made(text: str, format: str) -> File:
+    """An "xml" or a "json", as a program writes it."""
+    return File("document", text.encode(), format)
+
+
 @dataclass(frozen=True)
 class Message:
     sender: User

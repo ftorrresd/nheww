@@ -466,7 +466,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 140
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 141
     for example in EXAMPLES:
         assert example.about and example.conversa, example.name
         for message in example.conversa:
@@ -545,6 +545,15 @@ AS_IT_SHOULD = {
             record(96.5, "Sabor Mineiro", "credit_card", lines="3", printed_date="2026-03-12"), record(79.9, "Livraria Página Clara", "credit_card", "Educação", lines="4", printed_date="2026-03-13"),
             record(79.9, "Livraria Página Clara", "credit_card", "Educação", kind="refund", lines="5", printed_date="2026-03-14"),
         ), say("ok"), say("✅ Li a fatura e registrei as compras, Ana."),
+    ],
+    "files-of-programs": [
+        use(record(58.77, "Supermercado Girassol", "pix", "Mercado", receipt=1, printed_date="2026-03-16", printed_time="18:42")), say("-"),
+        use(
+            record(96.5, "Sabor Mineiro", "credit_card", receipt=2, printed_date="2026-03-12", printed_time="20:15"),
+            record(8, "Padaria Estrela Dalva", "credit_card", receipt=2, printed_date="2026-03-13", printed_time="08:10"),
+            record(8, "Padaria Estrela Dalva", "credit_card", receipt=2, printed_date="2026-03-13", printed_time="16:40"),
+        ), say("-"),
+        say("Não: parece a configuração da rede da casa, com os aparelhos ligados nela."),
     ],
     "given-back": [
         use(record(200, "Loja Moda Clara", "credit_card", "Roupas", kind="refund")), say("-"),

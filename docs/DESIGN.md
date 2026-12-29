@@ -1068,7 +1068,7 @@ it is: only the program can tell.
   old Office format hold many things, and text has no mark, so those are looked at whole, in the separate process.
 - **Text** is what decodes as UTF-8, UTF-16 or Windows-1252 and has next to no control characters. Lines are numbered as an editor
   numbers them, with the empty ones, so "linha 12" can be found. A line of more than 1,000 characters is taken as several with
-  the same number: the XML of a nota fiscal is often a single one.
+  the same number.
 - **A page or a script is text too**, and is read as such. It is given back with ".txt" after its name, so that no
   computer runs it when it is opened. Endings such as `.xml` and `.csv` stay.
 - **Word documents** are DOCX and ODT, a ZIP with XML each, read with Python's own library (`word.py`). The old `.doc` and
@@ -1090,7 +1090,7 @@ it is: only the program can tell.
 - **An audio is only one that was recorded in the app.** The app says which files were chosen (`?chosen`), because a WAV
   of another app can look the same.
 - **A picture of several pages** (TIFF, from a scanner or a fax) is refused: only its first page would be read.
-- **A table is read row by row** (next section).
+- **A table is read row by row** (next section), **and an XML or a JSON record by record** (the one after it).
 - **A file is refused when it is sent, not when it is chosen.** The message then goes back to the text field with the
   other files, and says which file it was. Of two that are refused, the second is told when the message is sent again.
 
@@ -1119,7 +1119,36 @@ only has to give its rows.
   same in a whole column of three rows or more. A payment at exactly noon loses its hour, never its day.
 - **OFX** is read tag by tag, so both its forms, and what is left of a damaged file, go the same way. Each row has the day, the amount,
   the type, `NAME` and `MEMO`, and the account. Its number is that of the transaction, because many of these files are a single line. `FITID` is not
-  used: the check for repeated entries also finds what was told in the conversa. One with trades of investments is read as text.
+  used: the check for repeated entries also finds what was told in the conversa. One with trades of investments is no table: it is read as the XML it is, or as text.
+
+### XML and JSON
+
+`unfold.py` turns either into the same tree, and the tree into lines. A program made these files for programs: their layout says
+nothing, and their names, codes and nesting cost more than what they tell. No kind of file has rules of its own, the nota fiscal
+included. The program only unfolds, and the model makes sense of it (`Format.guide` tells it how to read the lines and what to make of them).
+
+- **A record is one line**, with every value after its name: `det 3: nItem: 3; prod (xProd: CAFÉ; vProd: 9.90); imposto › ICMS (vBC: 9.90)`. A
+  record is what holds values under a name that is repeated beside it, or stands in a list, and it is counted. What is no record has a line too
+  (`emit: …`), when no record is in it. A record inside another has a line of its own, "compras 3 › itens 2", because a line is one lançamento at most.
+- **The path is said once.** What a line stands in is its place (`Place.within`), shown to the model over the lines, once in each part: `[in "nfeProc › NFe › infNFe"]`.
+  The line itself begins at the outermost record, so it says by itself which item its values belong to.
+- **No line is longer than 1,000 characters,** unless one value alone is. A record that is longer has several, each with its name and number, and a list of
+  plain values repeats its name. No value is cut.
+- **What only machines use is told by the value,** never by the name (`_is_code`): 24 characters or more without a space that are a hexadecimal number with letters, or
+  small letters, capitals and digits mixed as no word is; also in lines, or as a picture in base64. "(código omitido)" stands in its
+  place. What has only digits always stays, so the 44 of a chave de acesso do. Of XML, the addresses it declares (`xmlns`) become "(endereço omitido)".
+- **Everything else is given as written:** numbers with all their digits (JSON is read here and not by Python's `json`, which would make 1.5 of 1.50 and forget a name that
+  comes twice), `null`, "(vazio)" for what is empty, comments, attributes as values like the others.
+- **It is read whole when it fits one run,** and line by line when not. A nota is one lançamento from many lines, and a list of purchases is many: the
+  structure of both is the same, so only the model can tell, and it does so best with all of it before it. A run takes 24,000 characters of these
+  (`Format.room`) and not 6,000, as what limits a run is how many entries it writes, which is the 50 lines. So a nota of some 35 items is one reading. In a
+  longer one the total comes in a later part than the items, and the model is told to set those aside.
+- **The letters are those of the file** (`decoded`), whatever the XML declares.
+- **What cannot be unfolded is text:** a damaged one, a web page, one with more than 60 things within each other, and an XML with a DOCTYPE, where entities come from. As text
+  nothing in it is expanded or looked for. Nothing is refused for its form.
+- **Reading stops at 200,000 values,** far more than the limits of one file let through. So a file of 25 MB takes no more memory for having millions of small
+  records, and damage after that point is not noticed: nothing there is read, and the reply says from where on.
+- **Where the reading stopped** is told by the first words there, "de “item 1501: loja: Loja 1501” em diante". Many of these files are a single line, so a number would help nobody.
 
 ### When a message was written
 
@@ -2913,7 +2942,7 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 - They spend credits, so they never run with the tests. The run stops when the credits end or the
   key is refused, and the key is never written out.
 
-There are 140 examples, the most the test allows (`tests/test_examples.py`). Each covers something that nothing else does, so
+There are 141 examples, the most the test allows (`tests/test_examples.py`). Each covers something that nothing else does, so
 one is replaced only when another says the same.
 
 They replace the tests that looked for sentences in the instructions and the tool descriptions.
@@ -3119,6 +3148,9 @@ Verified here, with the automated tests and manual runs:
 - **Statements in CSV and OFX:** the three separators, quotes that hold them or a line break or are never closed, both ways to write
   amounts and days, several tables in one file, both forms of OFX and damaged ones; 400 rows, a stop in the middle, two
   statements that overlap, equal rows. With a scripted model and invented files: no real bank's has been tried.
+- **XML and JSON:** an invented nota of 80 items and a JSON of 200 purchases, on one line and indented; five ways to write the letters, against what the XML declares; lists within
+  lists, names that come twice, empty values; codes left out, and names, days and numbers that look like them kept; damaged ones, entities that grow or point outside, and files of
+  25 MB with millions of values. With a scripted model: no real nota has been tried.
 - **Asking before recording:** a run that only asks ends at the question, with one call to the
   model, the question as the only message and nothing in the ledger; the turns a model would have
   taken after it (a record on a guess, a remark about the question) are never requested;
@@ -3361,6 +3393,7 @@ Not verified:
 - The text of a PDF comes in the order the file stores it. A statement laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.
 - The hour of a CSV or an OFX that a bank fills with anything but midnight or noon, in a file of one or two rows, is taken for a real one.
+- A code of an XML or a JSON that looks like a word, or is shorter than 24 characters, is read with the rest: it costs a little and loses nothing.
 - One line of a long document makes one entry. A second purchase printed on the same line is refused.
 - While a long document is worked through, the same person's next messages wait.
 - A fixo is monthly. What is paid every week, every two months or once a year is not one.

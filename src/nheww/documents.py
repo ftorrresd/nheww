@@ -69,11 +69,12 @@ class Content:
     skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     stopped: Place | None = None  # from here on nothing was read, past the limits
     table: bool = False  # its lines are rows (tables.py)
+    room: int = PART_CHARS  # letters that one run takes of it
     pictures: int = 0  # in it, and not read; those of a PDF are not counted
 
     def kept(self) -> dict[str, Any]:
         """As Store.keep_readings takes it: the lines only of one that is worked through line by line."""
-        by_line = self.table or not fits_one_run(self.lines)
+        by_line = self.table or not fits_one_run(self.lines, self.room)
         return vars(self) | {"lines": self.lines if by_line else []}
 
 
@@ -116,8 +117,8 @@ class Document:
         return sorted({line.entry for line in self.having(outcome) if line.entry is not None})
 
 
-def fits_one_run(lines: Sequence[tuple[Place, str]]) -> bool:
-    return len(lines) <= PART_LINES and sum(len(text) for _, text in lines) <= PART_CHARS
+def fits_one_run(lines: Sequence[tuple[Place, str]], room: int = PART_CHARS) -> bool:
+    return len(lines) <= PART_LINES and sum(len(text) for _, text in lines) <= room
 
 
 _DAY = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(?:\d{4}|\d{2}))?(?![\d/])")
@@ -147,7 +148,7 @@ def next_part(document: Document) -> list[Line]:
     chars = 0
     for line in document.open[:PART_LINES]:
         chars += len(line.text)
-        if part and chars > PART_CHARS:
+        if part and chars > (document.words.room or PART_CHARS):
             break
         part.append(line)
     return part
@@ -201,7 +202,7 @@ def part_context(document: Document, part: Sequence[Line]) -> str:
     }
     out = [
         f"# The document: attachment #{document.id} ({document.words.model}), {_measured(document)}",
-        *document.words.rows.splitlines(),
+        *(document.words.rows or document.words.guide).splitlines(),
     ]
     if reference:
         out += ["", "# Lines for reference (already accounted for: do not handle them again)"]
@@ -240,7 +241,7 @@ def _numbered(lines: Iterable[Line]) -> list[str]:
 def summary(document: Document) -> list[str]:
     """What the model knows of a document in the runs that converse with the person: for a
     long one, what became of its lines instead of the lines; for any, what was not read."""
-    out = []
+    out = [] if document.lines else document.words.guide.splitlines()
     if document.lines:
         made, had = document.entries(), document.entries("existing")
         shown = "shown whole here" if document.short else "too long to show here"

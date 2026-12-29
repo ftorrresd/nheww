@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from xml.dom import minidom
+import re
 
 GOODS = ["ARROZ TIPO 1 5KG", "FEIJÃO CARIOCA 1KG", "CAFÉ TORRADO 500G", "PÃO DE FORMA", "SABÃO EM PÓ 1,6KG"]
 SHOPS = ["PADARIA SABOR MINEIRO", "FARMÁCIA GIRASSOL", "POSTO CENTRAL"]
@@ -16,7 +16,7 @@ def price(number: int) -> float:
     return 5 + number * 1.37
 
 
-def nota(items: int) -> str:
+def nota(items: int, day: str = "2026-12-01") -> str:
     total = sum(round(price(n), 2) for n in range(1, items + 1))
     rows = "".join(
         f'<det nItem="{n}"><prod><cProd>{7000 + n}</cProd><cEAN>789{n:010d}</cEAN><xProd>{GOODS[n % 5]}</xProd><NCM>10063021</NCM>'
@@ -28,7 +28,7 @@ def nota(items: int) -> str:
     )
     return (
         '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe1326" versao="4.00">'
-        "<ide><cUF>13</cUF><natOp>VENDA</natOp><mod>65</mod><nNF>4821</nNF><dhEmi>2026-12-01T18:42:10-03:00</dhEmi></ide>"
+        f"<ide><cUF>13</cUF><natOp>VENDA</natOp><mod>65</mod><nNF>4821</nNF><dhEmi>{day}T18:42:10-03:00</dhEmi></ide>"
         "<emit><CNPJ>00000000000191</CNPJ><xNome>SUPERMERCADO GIRASSOL LTDA</xNome><xFant>GIRASSOL</xFant>"
         "<enderEmit><xLgr>RUA DAS FLORES</xLgr><nro>10</nro><xMun>BELO HORIZONTE</xMun><UF>MG</UF></enderEmit></emit>"
         f"{rows}<total><ICMSTot><vProd>{total:.2f}</vProd><vDesc>0.00</vDesc><vNF>{total:.2f}</vNF></ICMSTot></total>"
@@ -40,7 +40,7 @@ def nota(items: int) -> str:
 
 
 def indented(xml: str) -> str:
-    return minidom.parseString(xml).toprettyxml(indent="  ")
+    return re.sub(r">(?=<)", ">\n    ", xml)
 
 
 def purchases(count: int) -> str:
