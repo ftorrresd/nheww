@@ -89,8 +89,11 @@ function amountAndState(pending: Pending): string {
   return [pending.amount && amountOf(pending), state].filter(Boolean).join(", ");
 }
 
+// What nheww writes over the line of a lançamento when all there is to say is that it was done (engine.py, prompts.py).
+const ONLY_DONE = /^✅ (Registrei [^.:,\n]+(, [^.:,\n]+)?|(Atualizei|Restaurei) o lançamento|Salvei os lançamentos)\.$/;
+
 /** What a screen reader says of an item that arrives, of a pending lançamento that is settled, and
- * of an audio that has its words. */
+ * of an audio that has its words. Nothing where the line that comes with it says the same and more. */
 export function announce(item: Item, today: string): string {
   const { author, entry, pending, text, files, audio, deleted } = item;
   if (deleted) return `${author?.name}: ${DELETED}`;
@@ -100,6 +103,7 @@ export function announce(item: Item, today: string): string {
   if (item.previsto) return `${text}.`;
   if (item.saving) return text;
   if (audio) return `${author?.name ?? "nheww"}: ${text || saysAudio(audio)}`;
+  if (!entry && !author && ONLY_DONE.test(text)) return "";
   if (!entry) return `${author?.name ?? "nheww"}: ${withFiles(inLine(item), files)}`;
   const done = entry.done === "a excluir" ? "para excluir" : entry.done;
   if (item.by) return `${item.by.name} adicionou: ${entry.counterparty}${when}, ${amountAndCategory(entry)}`;
