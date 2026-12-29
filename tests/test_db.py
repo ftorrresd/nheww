@@ -264,10 +264,10 @@ async def test_report_query_sums_without_binary_noise(db, store):
 async def test_report_query_sees_the_household_wall_clock(db, store):
     await _seed(store)  # 21:30 at home is already the next day in UTC
     result = await db.query_readonly(
-        "SELECT occurred_at, date(occurred_at) AS day, CAST(strftime('%H', occurred_at) AS integer) AS hour,"
+        "SELECT occurred_on, time, CAST(substr(time, 1, 2) AS integer) AS hour,"
         " strftime('%Y-%m', occurred_on) AS month FROM ledger ORDER BY id LIMIT 1"
     )
-    assert result["rows"] == [["2026-11-01 21:30:00", "2026-11-01", 21, "2026-11"]]
+    assert result["rows"] == [["2026-11-01", "21:30", 21, "2026-11"]]
     # today() is the household's date, whatever SQLite's own UTC clock says.
     today = dt.datetime.now(store.tz).date().isoformat()
     assert (await db.query_readonly("SELECT today()"))["rows"] == [[today]]

@@ -33,7 +33,7 @@ from tests.examples.example import (
 )
 
 # What may not change in an entry without the example saying so.
-WATCHED = ("kind", "amount", "date", "counterparty", "category", "method", "person", "installments", "installment", "notes", "status")
+WATCHED = ("kind", "amount", "date", "time", "counterparty", "category", "method", "person", "installments", "installment", "notes", "status")
 
 
 # ---- values --------------------------------------------------------------------------------------

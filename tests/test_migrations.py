@@ -546,3 +546,56 @@ async def test_what_is_in_the_ledger_gets_its_moment_of_recording_and_keeps_its_
         "2026-11-07 12:01",
     ]
     await db.close()
+
+
+async def test_the_hours_there_are_stay_except_those_of_the_lines_of_documents(db_path, release):
+    """0020 (#47). A line had the hour of the message that its document came with."""
+    before = {f"m{file.stem}": file.read_text() for file in sorted(FOLDER.glob("*.sql"))[:19]}
+    await start(db_path, release(**before))
+    conn = sqlite3.connect(db_path)
+    row = "INSERT INTO transactions (id, amount_cents, kind, recorded_at, counterparty_id, search, attachment_id, description, occurred_on, occurred_at, purchase_id, parcela, status) VALUES"
+    made = "1000, 'expense', '2026-12-01 13:00:00.000000', 1, 'x'"
+    conn.executescript(f"""
+        INSERT INTO counterparties (name, slug) VALUES ('Loja Azul', 'loja azul');
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
+        INSERT INTO messages (changed, turn, direction, kind) VALUES (1, 1, 'in', 'media');
+        INSERT INTO purchases (parcelas, month, day_of_month) VALUES (2, '2026-11', 5), (2, '2026-11', 6);
+        INSERT INTO attachments (id, message_id, kind, file) VALUES (1, 1, 'pdf', 'a'), (2, 1, 'pdf', 'b'), (3, 1, 'image', 'c');
+        INSERT INTO documents (attachment_id, pages) VALUES (1, 2);
+        {row}
+            (1, {made}, NULL, 'Contado', '2026-11-30', '2026-11-30 21:10:09', NULL, NULL, 'confirmed'),
+            (2, {made}, 1, 'Linha', '2026-11-05', '2026-11-05 09:00:07', NULL, NULL, 'confirmed'),
+            (3, {made}, 1, 'Linha em parcelas', '2026-11-05', '2026-11-05 09:00:07', 1, 1, 'confirmed'),
+            (4, {made}, 1, 'Linha em parcelas', '2026-12-05', '2026-12-05 09:00:07', 1, 2, 'confirmed'),
+            (5, {made}, NULL, 'Já registrado, e uma linha o confirma', '2026-11-07', '2026-11-07 12:00:00', NULL, NULL, 'confirmed'),
+            (6, {made}, 1, 'Linha que alguém corrigiu', '2026-11-08', '2026-11-08 20:00:00', NULL, NULL, 'confirmed'),
+            (7, {made}, 1, 'Linha excluída', '2026-11-09', '2026-11-09 09:00:07', NULL, NULL, 'void'),
+            (8, {made}, 2, 'Fatura curta', '2026-11-10', '2026-11-10 09:30:11', NULL, NULL, 'confirmed'),
+            (9, {made}, 2, 'Fatura curta', '2026-11-11', '2026-11-11 09:30:11', NULL, NULL, 'confirmed'),
+            (10, {made}, 2, 'Fatura curta, com hora impressa', '2026-11-12', '2026-11-12 18:45:00', NULL, NULL, 'confirmed'),
+            (11, {made}, 3, 'Foto de um comprovante, em parcelas', '2026-11-13', '2026-11-13 14:35:00', 2, 1, 'confirmed'),
+            (12, {made}, 3, 'Foto de um comprovante, em parcelas', '2026-12-13', '2026-12-13 14:35:00', 2, 2, 'confirmed');
+        INSERT INTO document_lines (attachment_id, line, page, text, outcome, transaction_id) VALUES
+            (1, 1, 1, 'x', 'recorded', 2), (1, 2, 1, 'x', 'recorded', 3), (1, 3, 1, 'x', 'existing', 5), (1, 4, 1, 'x', 'recorded', 6),
+            (1, 5, 1, 'x', 'recorded', 7), (1, 6, 1, 'x', 'nothing', NULL);
+        INSERT INTO entry_changes (transaction_id, done, fields, at) VALUES
+            (2, 'atualizado', '[{{"field": "amount", "before": "9.00", "after": "10.00"}}]', '2026-12-02 13:00:00.000000'),
+            (6, 'atualizado', '[{{"field": "time", "before": "09:00", "after": "20:00"}}]', '2026-12-02 13:00:00.000000');
+    """)
+    conn.close()
+    others = "SELECT id, amount_cents, occurred_on, recorded_at, description, attachment_id, purchase_id, parcela, status FROM transactions ORDER BY id"
+    months = "SELECT strftime('%Y-%m', occurred_on), sum(amount) FROM ledger GROUP BY 1"
+    was = ask(db_path, others), ask(db_path, months)
+
+    db = Database(db_path, "America/Manaus")
+    await db.connect()
+    assert "0020_hour" in await db.initialize()
+    assert (ask(db_path, others), ask(db_path, months)) == was
+    store = Store(db)
+    hours = {number: (await store.get_transaction(number))["time"] for number in range(1, 13)}
+    assert hours == {
+        1: "21:10", 2: None, 3: None, 4: None, 5: "12:00", 6: "20:00", 7: None, 8: None, 9: None, 10: "18:45",
+        11: "14:35", 12: "14:35",
+    }  # fmt: skip
+    assert ask(db_path, "SELECT occurred_at FROM transactions WHERE id = 1") == [("2026-11-30 21:10:09",)]
+    await db.close()

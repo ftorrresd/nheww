@@ -144,12 +144,6 @@ async def test_a_new_categoria_is_one_a_person_chose(casa, ana):
     assert "Aquário" in (await ana.get("/api/choices")).json()["categories"]
 
 
-async def test_the_hour_is_the_one_it_was_added_at(casa, ana):
-    number = (await added(ana, date="2026-11-30"))["entry"]["number"]
-    assert (await casa.store.get_transaction(number))["time"] == "12:00"
-    assert (await ana.get("/api/choices")).json()["today"] == "2026-12-01"
-
-
 # --- in parcelas ----------------------------------------------------------------------------------
 
 

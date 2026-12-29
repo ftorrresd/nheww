@@ -26,7 +26,7 @@ from nheww.parcelas import plan
 from nheww.router import names_nheww
 from nheww.store import _FIRST, Store
 from nheww.text import normalize, to_plain
-from tests.examples.example import Entry, Example, Message
+from tests.examples.example import NO_HOUR, Entry, Example, Message
 from tests.helpers import ANA, BRUNO, FakeFiles, excluded, let_in
 
 
@@ -115,7 +115,8 @@ class Casa:
 
     async def _insert(self, entry: Entry, people: Mapping[str, int]) -> None:
         now = self._clock[0]
-        when = datetime.fromisoformat(f"{entry.date or now.date()} {entry.time or '12:00'}")
+        known = entry.time != NO_HOUR
+        when = datetime.fromisoformat(f"{entry.date or now.date()} {(known and entry.time) or '12:00'}")
         category = (await self.store.resolve_category(entry.category))[0] if entry.category else None
         person = people[entry.person or ANA.name]
         # When it was recorded is the clock's to say: as a rule, when it happened.
@@ -123,7 +124,7 @@ class Casa:
         self._clock[0] = min(recorded.replace(tzinfo=self.tz), now)
         saved = await self.store.insert_transaction(
             kind=entry.kind, amount=entry.amount, currency="BRL",
-            occurred_at=when.replace(tzinfo=self.tz),
+            occurred_on=when.date(), hour=when.time() if known else None,
             description=entry.description or entry.counterparty, counterparty=entry.counterparty,
             method=entry.method, user_id=person, category_id=category,
             installments=None if entry.installment else entry.installments,

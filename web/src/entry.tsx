@@ -68,6 +68,7 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
 
   const rows = [
     [whole ? "Começa em" : "Data", fullDay(entry.date)],
+    ...(detail?.time ? [["Hora", detail.time]] : []),
     ["Categoria", entry.category ?? "Sem categoria"],
     ["Pagamento", entry.method ?? "Não informado"],
     [roles(entry.kind).person, entry.person ?? "Não informado"],
@@ -145,7 +146,12 @@ function HistoryItem({ one }: { one: Happened }) {
       {who} <time dateTime={one.at}>{dayAndHour(one.at)}</time>
       {one.changes.map(({ what, before, after }) => (
         <span key={what}>
-          {what}: {before === null ? after : `de ${before} para ${after ?? "nada"}`}
+          {what}:{" "}
+          {before === null
+            ? after
+            : after === null
+              ? `era ${before}, agora está em branco`
+              : `de ${before} para ${after}`}
         </span>
       ))}
     </li>
