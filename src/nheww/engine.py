@@ -82,7 +82,7 @@ from .prompts import DOCUMENT_PROMPT, SYSTEM_PROMPT, build_context, said_by_peop
 from .router import TALK, Router
 from .store import Queued, Store, TooLate
 from .text import METHOD_NAMES, fmt_money, to_html
-from .tools import RunState, Toolbox, entry_change
+from .tools import RunState, Toolbox, entry_change, entry_numbers
 
 log = logging.getLogger(__name__)
 
@@ -1044,6 +1044,9 @@ class Engine:
         if run.moved_before and INTERRUPTED not in hints:
             hints = [*hints, INTERRUPTED]
         moved_before = bool(run.moved_before)
+        if ev.attachments:
+            run.with_file = True
+            run.about = entry_numbers(ev.text) | await self.store.entries_about(thread_id, ev.reply_to)
         toolbox = Toolbox(self.store, self.settings, run, users)
         transcript = await self.store.thread_transcript(thread_id)
         # What this message may be a follow-up of: the subjects settled in the last few minutes,

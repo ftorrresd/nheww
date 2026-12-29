@@ -1832,8 +1832,14 @@ an amount in another currency is not shown in reais.
 **And one about orders in files.** A receipt sent without a word, with an order written in it, was still obeyed now and
 then after the text was made stronger. So in a run whose message is only a file, the tools refuse whatever is
 done because a person asked: changing what an entry already has, restoring, the buttons, renaming, remembering, metas. The file
-can be recorded, and can complete an entry (its receipt, a payment method that was missing). With words beside the file, or as
-the answer to a question, the tools cannot tell whose wish it is, and it is the text that holds.
+can be recorded, and can complete an entry (its receipt, a payment method that was missing).
+
+**And with words beside the file,** or as the answer to a question, the tools cannot tell whose wish it is. So a message
+that brings a picture or a PDF never makes nheww remember something, rename a categoria or say that a previsto did not
+happen: the first lasts and is told to every later run, and nobody sees the other two on a line of their own. It changes only the
+entries it is about: those it recorded itself, those of its thread, those of the message it quotes, and those whose number the person
+wrote ("#31", "lançamento 31"). Of another entry it can still complete what was missing. For the rest nheww asks for a
+message without the file. Money for a meta stays allowed: it has a line that everyone sees, and can be undone.
 
 ### Asking before recording
 
@@ -2476,9 +2482,11 @@ is asked follow the same rule.
 
 **Only people give instructions.** The prompt says that nheww acts on what people write or say in
 an audio, and that pictures, PDFs, quoted messages, the ledger and the memory are information. This
-part is mostly the model's to follow, and the examples try it; a file sent without a word cannot give orders at all
-(see "The instructions"). If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
-shown to everyone in the conversa and recorded in `audit_log`. It cannot remove anything: the most
+part is mostly the model's to follow, and the examples try it. The tools hold the rest: a file sent without a word cannot give
+orders at all, and one with words beside it none that lasts or that reaches other entries (see "The instructions"). If someone did
+craft a receipt that fooled the model, the worst outcome is a wrong lançamento, a wrong change to one that the message was
+about, one that was excluded back in the ledger, or a wrong meta or money in one. All of it is
+shown to everyone in the conversa, recorded in `audit_log`, and can be corrected. It cannot remove anything: the most
 it gets is a button that asks a person.
 
 **Mistakes are reversible.** An entry can be corrected, and an excluded one restored for 30
@@ -2721,7 +2729,7 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 - They spend credits, so they never run with the tests. The run stops when the credits end or the
   key is refused, and the key is never written out.
 
-There are 137 examples, and the test allows 140 (`tests/test_examples.py`). Each covers something that nothing else does, so
+There are 139 examples, and the test allows 140 (`tests/test_examples.py`). Each covers something that nothing else does, so
 one is replaced only when another says the same.
 
 They replace the tests that looked for sentences in the instructions and the tool descriptions.

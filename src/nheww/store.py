@@ -1563,6 +1563,21 @@ class Store:
         )
         return self._told(rows)
 
+    async def entries_about(self, thread_id: int, quoted: int | None) -> set[int]:
+        """The numbers of the entries a message is about, whatever it says: those of its thread and
+        those of the item of the conversa it quotes. Every parcela of a purchase counts."""
+        item = self.db.row("SELECT thread_id, transaction_id FROM messages WHERE id = ?1", quoted)
+        threads = {thread_id, item["thread_id"] if item and not item["transaction_id"] else None}
+        found = {entry["id"] for t in threads if t for entry in await self.thread_entries(t)}
+        if item and item["transaction_id"]:
+            found.add(item["transaction_id"])
+        rows = self.db.rows(
+            "SELECT id FROM transactions WHERE id IN (SELECT value FROM json_each(?1)) OR purchase_id IN"
+            " (SELECT purchase_id FROM transactions WHERE id IN (SELECT value FROM json_each(?1)))",
+            sorted(found),
+        )
+        return {row["id"] for row in rows}
+
     # --- the queue -------------------------------------------------------------------------------
 
     async def receive(self, ev: Inbound) -> Queued | None:

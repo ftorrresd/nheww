@@ -391,7 +391,7 @@ make flood         # apart from the others: two people go on writing while stran
 minutes, of which 40 seconds of flood. It needs [podman](https://podman.io), or a Docker your user
 can reach.
 
-How well nheww follows its instructions is tried apart from the tests, on the real model, with 137
+How well nheww follows its instructions is tried apart from the tests, on the real model, with 139
 short invented conversas (`tests/examples/cases.py`), each with what should come of it. This
 needs the key in `.env` and spends credits (US$0.65 for the whole set at the list price, less with what the provider has cached):
 
