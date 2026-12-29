@@ -56,8 +56,8 @@ Agora ative as notificações.
 3. O celular pergunta se o nheww pode enviar notificações. Toque em **Permitir**.
 4. Confira: em alguns segundos chega a notificação "As notificações estão ativas neste aparelho."
 
-**O aviso não apareceu?** Toque no seu nome, no alto da conversa. Em **Notificações**, toque em
-**Ativar neste aparelho**.
+**O aviso não apareceu?** Toque no **menu**, os três risquinhos no alto da tela, e em **Sua conta**. Em
+**Notificações**, toque em **Ativar neste aparelho**.
 
 **A notificação não chegou, ou o nheww diz que elas estão bloqueadas?** Permita nos ajustes do celular e
 abra o nheww de novo:
@@ -109,7 +109,7 @@ Instale de novo, seguindo os passos do seu celular, e ative as notificações ou
 ### Troquei de celular
 
 1. Instale o nheww no celular novo e ative as notificações nele.
-2. No celular antigo, abra o nheww e toque no seu nome, no alto da conversa.
+2. No celular antigo, abra o nheww, toque no **menu**, os três risquinhos no alto da tela, e em **Sua conta**.
 3. Em **Aparelhos conectados**, toque em **Sair**, na linha **Este aparelho**.
 
 Não tem mais o celular antigo? Faça como em "Perdi o celular".
@@ -120,7 +120,8 @@ Faça isto logo, para que ninguém leia a conversa por ele:
 
 1. Abra o nheww em outro celular ou computador. Se preciso, abra o endereço no navegador e entre com seu
    login e sua senha.
-2. Toque no seu nome, no alto da conversa.
+2. Toque no **menu**, os três risquinhos no alto da tela, e em **Sua conta**. No computador, **Sua conta** já está
+   à esquerda.
 3. Em **Aparelhos conectados**, ache o celular perdido pelo nome e pela data do último uso.
 4. Toque em **Desconectar**. Se ele aparecer em mais de uma linha, desconecte todas.
 

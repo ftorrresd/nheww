@@ -258,7 +258,7 @@ what there is now, and goes on only if you type `restore`. A wrong key or a dama
 nothing. nheww is stopped only for the last moment.
 
 - **Passwords and devices are those of the copy.** A device disconnected since then is logged in
-  again: look at the list under your name, at the top of the conversa.
+  again: look at the list in "Sua conta".
 - **What was there before** is kept in `/data/before-restore-...` for 30 days, or until you delete it:
   `ssh nheww@192.0.2.10 "docker exec nheww-prod-nheww-1 sh -c 'rm -r /data/before-restore-*'"`.
 - **From this computer**, without Google: `make restore FROM=backups`, or `FROM=` one file.

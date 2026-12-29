@@ -1474,7 +1474,7 @@ parcela counts in its month, and what is pending, excluded or only expected coun
   (`Cotas.follow`). If the one that stays is in no cota, it takes the place of the one that goes; if it is
   in another cota, the spending counts there. No limit changes. A cota left with no categoria ends. The
   person reads which of these it will be before confirming.
-- **At the top of the conversa** all the cotas together, once there is one; until then, what was spent.
+- **In the line of the month**, over the conversa or in the rail, all the cotas together, once there is one; until then, what was spent.
 
 **Who is told, and when.** At 80% and at 100%, everyone, whoever spent it, once for each cota, threshold
 and month (`cota_alerts`). It is looked for where the notifications look for everything else, after the
@@ -1584,7 +1584,8 @@ something was done to it after that, its history, with the buttons to edit and e
 replied to and slid like a message, and changes when the entry does. A pending one's row fills
 when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none
 for whoever asked their device for less motion. The state is always said in words too ("Falta uma informação",
-"Registrado", "Descartado"), and what was just recorded is announced to a screen reader. Where an entry has to be text, it is
+"Registrado", "Descartado"), and what was just recorded is announced to a screen reader, once: a sentence of nheww's over the line that only
+says that it was done is on the screen and is not announced (`ONLY_DONE` in `quote.ts`). Where an entry has to be text, it is
 always the same six lines, in the same order (`text.entry_card`): in the quote the model reads
 when someone replies to an entry, and in what the router reads of a question about one.
 
@@ -1940,7 +1941,8 @@ may be fainter than 3:1.
 
 **Measured** in the three modes (`test_browser_look.py`, `test_browser_colours.py`): contrast; that a lançamento
 is told from a message, and filled from hollow, for three kinds of eyes; and that at 320, 390, 820 and 1280 px, and with letters twice as large, nothing is cut, overlaps, scrolls sideways
-or can only be pressed on less than 44 px. Where the system takes the colours away (forced colours) every row of money has
+or can only be pressed on less than 44 px. `test_browser_long.py` puts all of it together, at 851 and 1024 px too: long names, amounts of
+seven figures, also below zero, and large letters, on every screen. Where the system takes the colours away (forced colours) every row of money has
 a border, and a dashed one when it is only expected.
 
 ## 3. Data model
