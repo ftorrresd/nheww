@@ -673,8 +673,8 @@ same rule as two columns, `spent` and `received`.
 - **An entry in a list** opens as in the conversa, with the same line, details, form and exclusion. The list
   and its total follow what is done. One that is excluded after it was opened there stays in its place,
   crossed out and not counted, until the person leaves the list, so that it can be undone at once
-  (`Panel.lines`); one corrected into another category or period goes. The form belongs to neither page
-  (`app.tsx`), so turning a tablet does not lose what was typed.
+  (`Panel.lines`); one corrected into another category or period goes. The form is part of neither
+  place (`app.tsx`): it follows what both hear of the entry.
 - **A parcela counts in its month**, from the first day of it, whichever day it falls on. The same
   holds for anything recorded with a day of this month that did not come yet. A month that did not
   begin shows what is recorded for it: with hollow shapes, "já comprometidos", never as spent. A period that began and
@@ -1628,7 +1628,7 @@ only when it is not the day of the message, both on the casa's clock. An ordinar
   "ontem, Pix, atualizado" is not read as corrected yesterday. A screen reader hears it there too, and
   when the line arrives. In the Painel the lines are under their days and do not repeat them.
 
-The first line of the card says which way the money went ("Pago a" for an expense, "Recebido de" for an
+The first of those lines says which way the money went ("Pago a" for an expense, "Recebido de" for an
 income, "Transferido para" for a transfer, "Devolvido por" for an estorno), so it also tells the kind of entry, which
 has no line of its own. The date is the day the entry happened (`occurred_on`), always with
 its year; for an entry not recorded yet it is the day the model passed, or the day of the

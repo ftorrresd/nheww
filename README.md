@@ -610,13 +610,16 @@ src/nheww/
   web/           the HTTP interface: guard.py (every request passes it), account.py (login,
                  password, devices), conversa.py (messages and the live feed), files.py (sending and
                  opening files), notifications.py, wire.py (what is sent and received), strangers.py
-                 (what requests without a login may take), app.py, server.py
+                 (what requests without a login may take), entries.py (the forms of a lançamento),
+                 painel.py, remembered.py, one for each part of the Painel, app.py, server.py
+  cli.py         the commands            config.py    the settings
   identity.py    logins, passwords, devices, limits on guessing
   dev.py         dev mode: what it refuses, its database, its two people
   conversa.py    the one way nheww writes in the conversa
   files.py       the files people sent: taking them in, keeping, listing and erasing them
   audio.py       what an audio has to be, and how long it is
-  apart.py       opening those files, in a process of its own
+  apart.py       opening those files, in a process of its own   confine.py  how little one may use
+  model_query.py a query the model wrote, in such a process too
   engine.py      the queue (people in parallel, each person in order) -> the first step -> one
                  agent run -> the reply, the entries, the question
   router.py      the first step: is a message for nheww, and which thread does it continue?
@@ -645,26 +648,29 @@ src/nheww/
   exclusion.py   what a person excludes, and what is erased 30 days later
   deletion.py    a message its writer deletes for everyone     reactions.py  reactions to messages
   credits.py     the warning before the model's credits run out
-  scheduler.py   expiry, credit          migrations/  the database schema, step by step
-                 retries, reminders
+  scheduler.py   expiry, credit retries, reminders
+  text.py        amounts, days and entries in words             models.py  what goes between the parts
+  migrations/    the database schema, step by step
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
 Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static
   worker/        the service worker: opens the app without internet, shows notifications, takes
                  what other apps share
+  src/app.tsx    what is open, and the forms over it
+  src/chat.ts    the conversa as the device has it; conversa.tsx, messages.tsx and writing.tsx show it
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
   src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/menu.tsx   what holding a message opens  src/gestures.ts  telling a hold, a slide and a scroll apart
   src/edit.tsx   the form of a lançamento      src/search.tsx  the full list: words and filters
   src/finder.ts, finding.tsx   the search of the conversa
-  src/painel-page.tsx the Painel, with ahead.tsx, cotas.tsx, fixos.tsx, metas.tsx, cartoes.tsx and categories.tsx
+  src/account.tsx  "Sua conta": password, devices, what nheww remembers
+  src/painel-page.tsx the Painel (its data: painel.ts), with ahead.tsx, cotas.tsx, fixos.tsx, metas.tsx, cartoes.tsx and categories.tsx
   src/early.ts   what cannot wait for the app: light or dark, and who is logged in
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`
 tests/           unit tests, database tests, a conversa that records, and a fake DeepSeek;
-                 test_login.py and test_files.py are over HTTP; test_browser.py, test_browser_files.py
-                 and test_installed.py in a browser
-                 (phones.py)
+                 most are over HTTP, as a phone would (phones.py), and test_browser*.py and
+                 test_installed.py in a browser
   examples/      conversas for the real model, with what should come of each (`make examples`)
 ```

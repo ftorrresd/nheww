@@ -24,7 +24,7 @@ import pytest
 from nheww.engine import MSG_EMPTY, MSG_ERROR
 from nheww.models import Inbound, OutQuestion
 from nheww.router import Router
-from nheww.text import entry_card, to_plain
+from nheww.text import entry_card
 from nheww.tools import RunState, Toolbox
 from tests.helpers import ANA, BRUNO, TEST_TZ, card, excluded, say, use
 
@@ -70,18 +70,16 @@ def last_turn(conversa) -> tuple[str, list[str]]:
 def test_a_card_is_always_the_same_six_lines():
     entry = {"id": 31, "kind": "expense", "amount": "45.00", "currency": "BRL", "date": "2026-12-01", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "installments": None}
     assert entry_card(entry) == (
-        "• Pago a: <b>Sabor Mineiro</b>\n"
-        "• Valor: <b>R$ 45,00</b>\n"
-        "• Data: <b>01/12/2026</b>\n"
-        "• Categoria: <b>Restaurantes</b>\n"
-        "• Forma de pagamento: <b>Pix</b>\n"
-        "• Lançamento: <b>#31</b>"
+        "• Pago a: Sabor Mineiro\n"
+        "• Valor: R$ 45,00\n"
+        "• Data: 01/12/2026\n"
+        "• Categoria: Restaurantes\n"
+        "• Forma de pagamento: Pix\n"
+        "• Lançamento: #31"
     )
     assert entry_card(entry) == card("Sabor Mineiro", "R$ 45,00", "Restaurantes", "Pix", 31, date=D1)
     # The day is the one the entry happened on, as a date or as the store's text.
-    assert "• Data: <b>28/02/2027</b>" in entry_card(entry | {"date": dt.date(2027, 2, 28)})
-    # Without the markup it is what a terminal, or a client that refuses HTML, shows.
-    assert to_plain(entry_card(entry)).splitlines()[0] == "• Pago a: Sabor Mineiro"
+    assert "• Data: 28/02/2027" in entry_card(entry | {"date": dt.date(2027, 2, 28)})
 
 
 def test_the_first_label_says_which_way_the_money_went():
@@ -94,34 +92,29 @@ def test_payment_methods_are_named_as_people_name_them():
     def method(**entry) -> str:
         return entry_card({"id": 7, "kind": "expense", "amount": 100, "counterparty": "Loja", "category": "Compras"} | entry).splitlines()[4]
 
-    assert method(method="credit_card") == "• Forma de pagamento: <b>Crédito</b>"
-    assert method(method="credit_card", installments=3) == "• Forma de pagamento: <b>Crédito em 3x</b>"
-    assert method(method="credit_card", installments=1) == "• Forma de pagamento: <b>Crédito</b>"
-    assert method(method="direct_debit") == "• Forma de pagamento: <b>Débito automático</b>"
-    assert method(method="ted") == "• Forma de pagamento: <b>TED</b>"
+    assert method(method="credit_card") == "• Forma de pagamento: Crédito"
+    assert method(method="credit_card", installments=3) == "• Forma de pagamento: Crédito em 3x"
+    assert method(method="credit_card", installments=1) == "• Forma de pagamento: Crédito"
+    assert method(method="direct_debit") == "• Forma de pagamento: Débito automático"
+    assert method(method="ted") == "• Forma de pagamento: TED"
     # Recorded without one: said as it is, not as a blank.
-    assert method(method="unknown") == "• Forma de pagamento: <i>não informada</i>"
+    assert method(method="unknown") == "• Forma de pagamento: não informada"
 
 
 def test_what_is_not_known_yet_is_marked_and_so_is_an_entry_not_recorded_yet():
     assert entry_card({"kind": "expense", "amount": 45, "currency": "BRL", "date": dt.date(2026, 12, 2), "counterparty": None, "category": "Restaurantes", "method": "pix"}) == (
-        "• Pago a: <i>a informar</i>\n"
-        "• Valor: <b>R$ 45,00</b>\n"
-        "• Data: <b>02/12/2026</b>\n"
-        "• Categoria: <b>Restaurantes</b>\n"
-        "• Forma de pagamento: <b>Pix</b>\n"
-        "• Lançamento: <i>ainda não registrado</i>"
+        "• Pago a: a informar\n"
+        "• Valor: R$ 45,00\n"
+        "• Data: 02/12/2026\n"
+        "• Categoria: Restaurantes\n"
+        "• Forma de pagamento: Pix\n"
+        "• Lançamento: ainda não registrado"
     )
     # Nothing known at all, not even whether it was paid or received.
     assert entry_card({}).splitlines() == [
-        "• Contraparte: <i>a informar</i>", "• Valor: <i>a informar</i>", "• Data: <i>a informar</i>",
-        "• Categoria: <i>a informar</i>", "• Forma de pagamento: <i>a informar</i>", "• Lançamento: <i>ainda não registrado</i>",
+        "• Contraparte: a informar", "• Valor: a informar", "• Data: a informar",
+        "• Categoria: a informar", "• Forma de pagamento: a informar", "• Lançamento: ainda não registrado",
     ]
-
-
-def test_names_cannot_break_the_markup():
-    shown = entry_card({"id": 1, "kind": "expense", "amount": 10, "counterparty": "H&M <b>loja", "category": "Roupas & calçados", "method": "cash"})
-    assert "• Pago a: <b>H&amp;M &lt;b&gt;loja</b>" in shown and "• Categoria: <b>Roupas &amp; calçados</b>" in shown
 
 
 # ---- recording, changing, restoring -------------------------------------------------------------
@@ -136,7 +129,7 @@ async def test_a_recorded_entry_is_shown_under_what_the_model_said(engine, llm, 
     reply, shown = conversa.items
     assert reply["text"] == "✅ Registrei o almoço, Ana.\n\nCriei a categoria Restaurantes."
     assert (shown["kind"], shown["person"], shown["done"], shown["entry"]) == ("entry", ana.id, "registrado", 1)
-    assert "• Data: <b>01/12/2026</b>" in LUNCH_CARD and TODAY != D1
+    assert "• Data: 01/12/2026" in LUNCH_CARD and TODAY != D1
     assert cards(conversa) == [LUNCH_CARD]
     # What is kept is a reference: the entry is read from the ledger, as it is now.
     await store.update_transaction(1, {"amount": Decimal("54")})
@@ -174,7 +167,7 @@ async def test_several_entries_get_one_card_each_in_the_order_they_were_saved(en
     llm.queue(use(("update_transaction", {"transaction_id": 1, "amount": 54}), ("update_transaction", {"transaction_id": 3, "method": "pix"})), say(""))
     await engine.handle(text(11, "o almoço foi 54 e o uber foi no pix"))
     said, shown = last_turn(conversa)
-    assert said == "✅ Salvei os lançamentos." and shown[0].startswith("• Pago a: <b>Sabor Mineiro</b>\n• Valor: <b>R$ 54,00</b>")
+    assert said == "✅ Salvei os lançamentos." and shown[0].startswith("• Pago a: Sabor Mineiro\n• Valor: R$ 54,00")
     assert len(cards(conversa)) == 5
 
 
@@ -284,7 +277,7 @@ async def test_a_run_shows_each_entry_once_and_says_what_else_it_changed(engine,
     # The entries are the ledger's, so the lunch is already in the category's new name.
     assert cards(conversa) == [
         card("Empresa X", "R$ 3.200,00", "Salário", "TED", 1, label="Recebido de", date=D1),
-        card("Sabor Mineiro", "R$ 54,00", "Comer &amp; beber", "Pix", 2, date=D1),
+        card("Sabor Mineiro", "R$ 54,00", "Comer & beber", "Pix", 2, date=D1),
     ]
     # What is not an entry is said in a line, by the program, so that everyone knows.
     assert [(i["kind"], i["person"], i["text"]) for i in conversa.sent] == [
@@ -338,8 +331,8 @@ async def test_an_entry_that_cannot_be_recorded_yet_is_shown_with_the_question(e
     draft = card("", "R$ 45,00", "Restaurantes", "Pix", date=TODAY)
     assert cards(conversa) == [draft]
     assert draft == (
-        f"• Pago a: <i>a informar</i>\n• Valor: <b>R$ 45,00</b>\n• Data: <b>{TODAY}</b>\n• Categoria: <b>Restaurantes</b>\n"
-        "• Forma de pagamento: <b>Pix</b>\n• Lançamento: <i>ainda não registrado</i>"
+        f"• Pago a: a informar\n• Valor: R$ 45,00\n• Data: {TODAY}\n• Categoria: Restaurantes\n"
+        "• Forma de pagamento: Pix\n• Lançamento: ainda não registrado"
     )
     assert question["text"] == "Onde foi o almoço, Ana?"
     assert question["options"] == ["Sabor Mineiro", "iFood"]

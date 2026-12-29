@@ -53,7 +53,7 @@ from .config import Settings
 from .confirming import said_of
 from .conversa import Conversa
 from .documents import (
-    CARDS,
+    FEW,
     INSTRUCTIONS,
     Document,
     Line,
@@ -978,7 +978,7 @@ class Engine:
         for number, document in enumerate(documents, start=1):
             found = [await self.store.as_recorded(i) for i in document.entries()]
             entries = [entry for entry in found if entry is not None]
-            few = len(entries) <= CARDS
+            few = len(entries) <= FEW
             if few:
                 shown += [entry | {"done": "registrado"} for entry in entries]
             name = "PDF" if len(documents) == 1 else f"PDF {number}"

@@ -1864,7 +1864,7 @@ class Store:
         for r in rows:
             entry = self._transaction(r["entry"], whole=bool(r["whole"])) if r["entry"] else None
             parts = [entry_card(entry)] if entry else []
-            question = to_plain("\n\n".join([*parts, r["question"]])) if r["question"] else None
+            question = "\n\n".join([*parts, to_plain(r["question"])]) if r["question"] else None
             waiting.append(dict(r) | {"question": question})
         return waiting
 
@@ -2339,7 +2339,7 @@ class Store:
         done = "e depois foi excluído" if entry["status"] == "void" else "e já está registrado"
         return (
             f"Adicionei o lançamento #{tx_id} pelo formulário do Painel, {done}: {entry['description']}\n"
-            + to_plain(entry_card(entry))
+            + entry_card(entry)
         )
 
     async def quote(self, message_id: int) -> dict | None:
@@ -2714,11 +2714,11 @@ class Store:
             return None
         said = to_plain(row["text"] or "") if row["direction"] == "out" else row["text"]
         if row["status"] is not None:  # it is a lançamento by now, or never will be one
-            said = "" if row["status"] == "recorded" else to_plain(entry_card(row["draft"]))
+            said = "" if row["status"] == "recorded" else entry_card(row["draft"])
         parts = [said, *(a["extracted"] for a in await self.attachments(message_id))]
         if row["transaction_id"] is not None:
             entry = self._transaction(row["transaction_id"], whole=bool(row["whole"]))
-            parts.append(to_plain(entry_card(entry)))
+            parts.append(entry_card(entry))
         if (saving := metas.shown_at(self.db, message_id or 0)) is not None:
             parts.append(f"(S{saving.id})")  # how the model names it
         return "\n".join(part for part in parts if part) or None

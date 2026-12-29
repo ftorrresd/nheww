@@ -37,7 +37,9 @@ HEADER_LINES = 15  # the start of a document names its holder, its period, its d
 HEADINGS = 15  # the latest lines set aside: the heading a part's lines stand under
 PREVIOUS_LINES = 5
 
-CARDS = 8  # up to this many entries are shown as cards; more, as a list of one line each
+FEW = (
+    8  # up to this many entries have a line each in the conversa; more are one list, in the report
+)
 QUOTED_LINES = 20  # lines quoted to the person under each kind of problem
 
 
@@ -277,7 +279,7 @@ def reading_in_parts(document: Document) -> str:
 
 
 def entry_line(entry: Mapping[str, Any]) -> str:
-    """An entry in one line, for a list too long for cards."""
+    """An entry in one line, for the list of a document with more than FEW."""
     parts = [
         f"<b>#{entry['id']}</b> {fmt_day(entry['date'])[:5]}",
         html.escape(entry.get("counterparty") or entry["description"], quote=False),
@@ -306,7 +308,7 @@ def _quoted(lines: Sequence[Line]) -> str:
 
 def report(document: Document, entries: Sequence[Mapping[str, Any]], name: str = "PDF") -> str:
     """What became of a document, whatever the model writes about it: the entries made from it
-    (when they are not shown as cards), and everything in it that was not read or recorded."""
+    (when they have no line each in the conversa), and everything in it that was not read or recorded."""
     blocks = []
     if entries:
         blocks.append(

@@ -387,7 +387,7 @@ class FindTransactions(_Args):
 listed once, by the installment of now: for the one of another month, give the dates of that month."""
 
     text: str | None = Field(
-        None, description="Part of the description, of the merchant's name or of the notes."
+        None, description="Part of the description, of the counterparty's name or of the notes."
     )
     date_from: dt.date | None = None
     date_to: dt.date | None = None

@@ -44,7 +44,9 @@ _Avoid_: password, encryption key
 **Lançamento**:
 One item of the household's ledger: an amount on a day, with its contraparte, category, payment
 method and the person it belongs to. "Entry" is its English rendering.
-_Avoid_: transaction (ambiguous between lançamento and movimento), record
+_Avoid_: transaction (ambiguous between lançamento and movimento), record. Names in the program that are older than
+this word keep it (the table `transactions`, `record_transaction`, `transaction_id`): they are in the database and in what
+the model was tested with, and always mean a lançamento.
 
 **When it happened**:
 The moment of the purchase, payment or receipt that a lançamento is about. It always has its day, by which every

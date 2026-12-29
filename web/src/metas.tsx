@@ -581,11 +581,10 @@ interface AmountFieldProps {
   onValue: (value: string) => void;
   error?: string;
   hint?: string;
-  plan?: boolean; // it is no money yet
   children?: ComponentChildren;
 }
 
-function AmountField({ plan = false, children, ...given }: AmountFieldProps) {
+function AmountField({ children, ...given }: AmountFieldProps) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div class="field">
@@ -798,7 +797,7 @@ function MetaForm({ base, begun, today, onLearn, onDone, onCancel, children }: F
           {changedMeanwhile(base.changed_by, "esta meta")}
         </p>
       )}
-      <AmountField plan label={AMOUNT} value={value.amount} onValue={type("amount")} error={errorOf("amount")}>
+      <AmountField label={AMOUNT} value={value.amount} onValue={type("amount")} error={errorOf("amount")}>
         {theirs("amount", AMOUNT, `R$ ${is.amount}`)}
       </AmountField>
       <div class="field">

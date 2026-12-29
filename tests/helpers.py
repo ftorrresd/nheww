@@ -198,16 +198,16 @@ def card(party: str, amount: str, category: str, method: str, number: int | None
     """The card of an entry (text.entry_card). `method` and `party` as shown; "" for one
     that is still to be given (or, for the method of a recorded entry, not given). `date` as
     shown ("01/12/2026"); left out, it is today's: the day of a message sent now."""
-    missing = "<i>a informar</i>"
-    paid = f"<b>{method}</b>" if method else ("<i>não informada</i>" if number else missing)
+    missing = "a informar"
+    paid = method or ("não informada" if number else missing)
     day = date or f"{datetime.now(TEST_TZ):%d/%m/%Y}"
     return "\n".join([
-        f"• {label}: " + (f"<b>{party}</b>" if party else missing),
-        "• Valor: " + (f"<b>{amount}</b>" if amount else missing),
-        f"• Data: <b>{day}</b>",
-        "• Categoria: " + (f"<b>{category}</b>" if category else missing),
+        f"• {label}: " + (party or missing),
+        "• Valor: " + (amount or missing),
+        f"• Data: {day}",
+        "• Categoria: " + (category or missing),
         f"• Forma de pagamento: {paid}",
-        "• Lançamento: " + (f"<b>#{number}</b>" if number else "<i>ainda não registrado</i>"),
+        "• Lançamento: " + (f"#{number}" if number else "ainda não registrado"),
     ])
 
 

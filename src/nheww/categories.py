@@ -7,8 +7,8 @@ this module: a test looks. What nheww can do is to put the button in the convers
 
 `merge` is the one place where lançamentos go from one categoria to another together, and removing one
 that is in use is a merge too. Whatever else points at a categoria moves there, in the same transaction:
-the cotas do (cotas.Cotas.follow says how, and `cota_of` tells the person before). A stop in the middle leaves everything as it was, and asking again for one
-that was done finds nothing to do.
+the cotas do (cotas.Cotas.follow says how). A stop in the middle leaves everything as it was, and asking
+again for one that was done finds nothing to do.
 """
 
 from __future__ import annotations
