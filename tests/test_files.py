@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from nheww import exclusion
-from nheww.files import LARGEST_FILE
+from nheww.formats import LARGEST_FILE
 from nheww.scheduler import Scheduler
 from tests.helpers import FakeLLM, rows_with, say, use
 from tests.over_http import ana  # noqa: F401 - fixtures
@@ -53,12 +53,12 @@ def on_disk(casa: Casa) -> list[str]:
 # --- what may come in -----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("kind", ["JPEG", "PNG", "WEBP", "GIF", "HEIF"])
+@pytest.mark.parametrize("kind", ["JPEG", "PNG", "WEBP", "GIF", "HEIF", "AVIF", "TIFF", "BMP"])
 async def test_pictures_of_every_format_phones_make_can_be_sent_and_opened(casa, ana, kind):
     casa.llm.queue(say("ok"))
     item = (await send(ana, receipt(kind))).json()
     [file] = item["files"]
-    assert file == {"id": file["id"], "kind": "image", "name": None, "size": file["size"], "width": 600, "height": 800, "kept": True, "erased": False}
+    assert file == {"id": file["id"], "kind": "image", "what": None, "name": None, "size": file["size"], "width": 600, "height": 800, "kept": True, "erased": False}
     answer = await ana.get(f"/api/files/{file['id']}")
     assert answer.headers["content-type"] == "image/jpeg" and len(answer.content) == file["size"]
     assert opened(answer.content).size == (600, 800) and upright(opened(answer.content))
@@ -96,7 +96,7 @@ async def test_a_pdf_is_opened_as_a_file_and_never_by_the_browser(casa, ana):
     casa.llm.queue(say("ok"))
     data = pdf([["SABOR MINEIRO", "TOTAL 70,50"]])
     [file] = (await send(ana, data, name="../../etc/fatura\r\nx: y\u202e.html")).json()["files"]
-    assert file["kind"] == "pdf" and file["size"] == len(data) and file["name"] == ".._.._etc_fatura__x_ y_.html.pdf"
+    assert (file["kind"], file["what"]) == ("document", "PDF") and file["size"] == len(data) and file["name"] == ".._.._etc_fatura__x_ y_.html.pdf"
     answer = await ana.get(f"/api/files/{file['id']}")
     assert answer.content == data and answer.headers["content-type"] == "application/pdf"
     assert answer.headers["content-disposition"].startswith("attachment;")
@@ -109,10 +109,6 @@ async def test_a_pdf_is_opened_as_a_file_and_never_by_the_browser(casa, ana):
 @pytest.mark.parametrize(
     ("data", "status", "why"),
     [
-        (b"", 415, "Não consigo ler este tipo de arquivo. Envie uma imagem ou um PDF."),
-        (b"<html><script>alert(1)</script>", 415, "Não consigo ler este tipo de arquivo. Envie uma imagem ou um PDF."),
-        (b"<svg xmlns='http://www.w3.org/2000/svg'/>", 415, "Não consigo ler este tipo de arquivo. Envie uma imagem ou um PDF."),
-        (b"PK\x03\x04planilha", 415, "Não consigo ler este tipo de arquivo. Envie uma imagem ou um PDF."),
         (b"\xff\xd8\xff\xe0<script>", 422, "Não consegui abrir esta imagem. Tire outra foto ou envie outro arquivo."),
         (receipt()[:9000], 422, "Não consegui abrir esta imagem. Tire outra foto ou envie outro arquivo."),
         (b"%PDF-1.7 nada", 422, "Não consegui abrir este PDF. Envie outro arquivo ou uma foto."),
@@ -156,7 +152,7 @@ async def test_a_file_that_is_too_big_is_refused_before_it_is_read_whole(casa, a
     for headers in ({}, {"content-length": str(LARGEST_FILE + 1)}):
         read = 0
         answer = await ana.post("/api/files", content=endless(), headers=headers)
-        assert answer.status_code == 413 and answer.json() == {"error": "O arquivo passa de 25 MB, o máximo que aceito."}
+        assert answer.status_code == 413 and answer.json() == {"error": "O arquivo passa de 25 MB, o máximo que aceito. Envie só a parte que importa, em PDF ou foto."}
         assert read <= LARGEST_FILE + (2 << 20)
     assert on_disk(casa) == []
 
@@ -178,7 +174,7 @@ async def test_several_pictures_and_their_note_are_one_message(casa, ana):
     answer = await send(ana, receipt(), receipt(width=500), pdf([["TOTAL 9,00"]]), text="almoço de ontem")
     item = answer.json()
     assert answer.status_code == 201 and item["text"] == "almoço de ontem"
-    assert [file["kind"] for file in item["files"]] == ["image", "image", "pdf"]
+    assert [file["kind"] for file in item["files"]] == ["image", "image", "document"]
     await casa.engine.idle()
     assert len(casa.llm.requests) == 1 and len(casa.llm.images) == 2
     context = casa.llm.last_context

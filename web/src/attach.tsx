@@ -11,8 +11,9 @@ import { inTheMiddle } from "./update";
 
 export const MOST = 10; // MOST_FILES in web/wire.py
 
-// An iPhone gives its HEIC pictures as JPEG when only other formats are asked for. An Android
-// phone would hide them: there anything that is a picture can be chosen.
+// Only the camera asks for pictures. An iPhone gives its HEIC ones as JPEG when only other formats are asked
+// for; an Android phone would hide them. The clip asks for nothing, so that every file can be chosen: what an
+// iPhone does with a list that has both is in docs/DESIGN.md, "Pictures and documents".
 const PICTURES = isApple ? "image/jpeg,image/png,image/webp" : "image/*";
 
 interface Props {
@@ -85,13 +86,7 @@ export function Attach({ chat, onProblem }: Props) {
   const field = { type: "file", hidden: true, onChange: chosen, onCancel: nothing } as const;
   return (
     <>
-      <input
-        {...field}
-        ref={files}
-        data-for="files"
-        multiple
-        accept={`${PICTURES},application/pdf`}
-      />
+      <input {...field} ref={files} data-for="files" multiple />
       <button
         type="button"
         class="icon"
@@ -124,7 +119,7 @@ export function Tray({ chat, onEmpty }: { chat: Chat; onEmpty: () => void }) {
   const [said, setSaid] = useState("");
   const { chosen, inPreparation } = chat;
   const list = useRef<HTMLUListElement>(null);
-  const what = (n: number) => (chosen[n]!.kind === "pdf" ? chosen[n]!.name : `Foto ${n + 1}`);
+  const what = (n: number) => (chosen[n]!.kind === "image" ? `Foto ${n + 1}` : chosen[n]!.name || "Documento");
 
   function takeOut(n: number) {
     setSaid(`${what(n)} não vai mais.`);
@@ -145,7 +140,7 @@ export function Tray({ chat, onEmpty }: { chat: Chat; onEmpty: () => void }) {
       {(chosen.length > 0 || inPreparation > 0) && (
         <ul ref={list} class="tray" aria-label="Vai com a mensagem">
           {chosen.map((file, n) => (
-            <li key={file.original} class={file.kind}>
+            <li key={file.original} class={file.kind === "image" ? "image" : "document"}>
               <Thumbnail file={file} />
               <span class={file.kind === "image" ? "hidden" : "what"}>
                 <b>{what(n)}</b> <span>{size(file.blob.size)}</span>

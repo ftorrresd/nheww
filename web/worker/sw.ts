@@ -92,7 +92,7 @@ async function shared(request: Request): Promise<Response> {
     const form = await request.formData();
     const texts = (name: string) =>
       form.getAll(name).filter((value) => typeof value === "string" && value.trim() !== "") as string[];
-    const files = form.getAll("files").filter((value) => value instanceof File && value.size > 0);
+    const files = form.getAll("files").filter((value) => value instanceof File && (value.size > 0 || value.name));
     const text = [...texts("text"), ...texts("url")].join("\n") || (files.length ? "" : texts("title").join("\n"));
     if (text || files.length) await keepShared(text.replaceAll("\r\n", "\n").trim(), files as File[]);
   } catch {

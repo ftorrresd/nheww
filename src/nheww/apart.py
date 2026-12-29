@@ -23,6 +23,7 @@ from typing import Any
 
 from .confine import confine
 from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES
+from .formats import FORMATS, blanked, decoded, identify
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +35,9 @@ KEPT_POINTS = (
     5_000_000  # what a picture is reduced to; the web app has the same (web/src/picture.ts)
 )
 LONGEST_SIDE = 8000
-FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "HEIF")  # of the dozens Pillow knows
+PICTURES = (  # of the dozens Pillow knows
+    "JPEG", "PNG", "WEBP", "GIF", "HEIF", "AVIF", "TIFF", "BMP",
+)  # fmt: skip
 SMALL = (520, 780)  # what the conversa shows: twice as wide as on the screen, and only the top
 
 # DeepSeek scales a picture down to about the points of one of 1300 x 1300, whatever its shape
@@ -55,11 +58,14 @@ NEAR = 15  # to each side
 
 
 class NotOpened(Exception):
-    """`why`: "broken", "large" (too many points), "password", or "stopped" (time or memory)."""
+    """`why`: "broken", "large" (too many points), "pages" (a picture of several), "password", "stopped" (time
+    or memory), or one of formats.REFUSED: it is nothing nheww reads. `format`: of a document, once it is known.
+    The words for the person are there too (formats.refusal)."""
 
-    def __init__(self, why: str) -> None:
+    def __init__(self, why: str, format: str | None = None) -> None:
         super().__init__(why)
         self.why = why
+        self.format = format
 
 
 # --- in nheww ------------------------------------------------------------------------------------
@@ -110,7 +116,7 @@ async def apart(work: str, data: bytes | Path, *which: int) -> dict[str, Any]:
         raise NotOpened("stopped") from None
     answer = json.loads(said)
     if why := answer.get("why"):
-        raise NotOpened(why)
+        raise NotOpened(why, answer.get("format"))
     return answer
 
 
@@ -120,21 +126,36 @@ async def apart(work: str, data: bytes | Path, *which: int) -> dict[str, Any]:
 def _open_picture(data: bytes) -> Any:
     import pi_heif
     from PIL import (  # noqa: F401 - each format is known once its module is there
+        AvifImagePlugin,
+        BmpImagePlugin,
         GifImagePlugin,
         Image,
         JpegImagePlugin,
         PngImagePlugin,
+        TiffImagePlugin,
         WebPImagePlugin,
     )
 
     pi_heif.register_heif_opener()
     try:
-        image = Image.open(io.BytesIO(data), formats=FORMATS)
+        image = Image.open(io.BytesIO(data), formats=PICTURES)
     except Image.DecompressionBombError:
         raise NotOpened("large") from None
     if image.width * image.height > LARGEST_PICTURE:
         raise NotOpened("large")
+    if image.format == "TIFF" and _pages_of(image) > 1:
+        raise NotOpened("pages")  # what a scanner or a fax makes: only the first would be seen
     return image
+
+
+def _pages_of(image: Any) -> int:
+    """How many pictures there are in a TIFF, without the small ones that only stand for another."""
+    pages = 0
+    for number in range(min(image.n_frames, 10)):
+        image.seek(number)
+        pages += not image.tag_v2.get(254, 0) & 1
+    image.seek(0)
+    return pages
 
 
 def _jpeg(image: Any, quality: int) -> bytes:
@@ -196,6 +217,9 @@ def _cut(image: Any) -> list[str]:
     return [base64.b64encode(_jpeg(piece, 90)).decode() for piece in cut]
 
 
+# --- documents: a reader for each format ------------------------------------------------------------
+
+
 def _open_pdf(data: bytes) -> Any:
     from pypdf import PdfReader
 
@@ -207,7 +231,6 @@ def _open_pdf(data: bytes) -> Any:
 
 
 def pdf(data: bytes) -> dict[str, Any]:
-    """Can it be opened at all? Asked when it arrives, before anyone waits for it to be read."""
     if not len(_open_pdf(data).pages):
         raise NotOpened("broken")
     return {}
@@ -286,11 +309,79 @@ def _check_pictures(page: Any) -> None:
         picture.get_bitmap()  # raises
 
 
+def text(data: bytes) -> dict[str, Any]:
+    return {}  # who found out what it is (formats.identify) has read it
+
+
+# A line longer than this is taken as several, in the same place: programs write whole files, such as the
+# XML of a nota fiscal, without one line break.
+LONGEST_LINE = 1000
+
+
+def text_lines(data: bytes) -> dict[str, Any]:
+    """Read a text as it is written, until a line would pass a limit: from there on nothing is read.
+
+    -> what every format but the PDF gives (perception.py): the `text`, for a document that fits one run; its
+    `lines` that have something in them, each with its place (places.py); and the place where the
+    reading `stopped`, or None."""
+    lines: list[tuple[dict[str, int], str]] = []
+    whole: list[str] = []
+    chars = 0
+    for row, written in enumerate(io.StringIO(decoded(data), newline=None), start=1):
+        line = "" if written == "\n" else blanked(written)
+        if not line:
+            if whole[-2:] != ["", ""]:  # two empty lines say as much as a million
+                whole.append("")
+            continue
+        whole.append(line)
+        for piece in _divided(line):
+            chars += len(piece)
+            if len(lines) == MAX_LINES or chars > MAX_CHARS:
+                return {"text": "\n".join(whole[:-1]), "lines": lines, "stopped": {"row": row}}
+            lines.append(({"row": row}, piece))
+    return {"text": "\n".join(whole), "lines": lines, "stopped": None}
+
+
+def _divided(line: str) -> list[str]:
+    """In pieces of at most LONGEST_LINE, between two tags or two words if there are any."""
+    pieces = []
+    while len(line) > LONGEST_LINE:
+        start = line[:LONGEST_LINE]
+        end = start.rfind("><") + 1 or start.rfind(" ") + 1 or LONGEST_LINE
+        pieces.append(line[:end])
+        line = line[end:]
+    return [piece for piece in (*pieces, line) if piece.strip()]
+
+
+# Of each format, whether it can be opened at all, asked when it arrives, before anyone waits for it to be
+# read; and how it is read into lines.
+READERS: dict[str, tuple[Callable[[bytes], Any], Callable[[bytes], dict[str, Any]]]] = {
+    "pdf": (pdf, pdf_pages),
+    "text": (text, text_lines),
+}
+
+
+def document(data: bytes) -> dict[str, Any]:
+    """What is it, and can it be read? Asked when a file that is no picture arrives. -> its `format`."""
+    format = identify(data)
+    if format not in FORMATS:
+        raise NotOpened(format)
+    try:
+        READERS[format][0](data)
+    except NotOpened as exc:
+        raise NotOpened(exc.why, format) from exc
+    except MemoryError:
+        raise NotOpened("stopped", format) from None
+    except Exception as exc:
+        raise NotOpened("broken", format) from exc
+    return {"format": format}
+
+
 WORKS: dict[str, Callable[..., dict[str, Any]]] = {
     "picture": picture,
     "pieces": pieces,
-    "pdf": pdf,
-    "pdf_pages": pdf_pages,
+    "document": document,
+    **{f"read {format}": read for format, (_, read) in READERS.items()},
     "pdf_page": pdf_page,
 }
 
@@ -300,7 +391,7 @@ def main() -> None:
     try:
         answer = WORKS[sys.argv[1]](sys.stdin.buffer.read(), *map(int, sys.argv[2:]))
     except NotOpened as exc:
-        answer = {"why": exc.why}
+        answer = {"why": exc.why, "format": exc.format}
     except MemoryError:
         answer = {"why": "stopped"}
     except Exception:

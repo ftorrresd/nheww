@@ -20,7 +20,7 @@ export const FIXOS = "fixos";
 export const positive = (amount: string) => amount.replace("-", "");
 /** Of a spending: did more come back in estornos than was spent? */
 export const cameBack = (spending: string) => spending.startsWith("-");
-const APART = 1000; // ms between two answers about the same, while a long PDF is being recorded
+const APART = 1000; // ms between two answers about the same, while a long document is being recorded
 
 /** Something the program was asked, kept up to date for as long as it is wanted. */
 export class Current<T extends Fresh> {

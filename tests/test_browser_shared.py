@@ -11,6 +11,7 @@ import json
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.office import packed
 from tests.pdfs import pdf
 from tests.phones import PASSWORD
 from tests.pictures import receipt
@@ -75,7 +76,7 @@ async def texts_sent(casa) -> list[str]:
     return [item["text"] for item in await casa.store.conversa()]
 
 
-NOT_RECEIVED = "Não recebi o que você compartilhou. Compartilhe de novo. Pode ser foto, PDF ou texto."
+NOT_RECEIVED = "Não recebi o que você compartilhou. Compartilhe de novo."
 OUTSIDE = "Veio de outro app. Confira antes de enviar."
 PIX = pdf([["TOTAL 9,00"]])
 
@@ -94,7 +95,7 @@ async def test_what_was_shared_is_shown_with_a_place_for_a_note_and_goes_when_to
     await send(page)
     await expect(page.locator("progress, .time [aria-label='Esperando para enviar']")).to_have_count(0)
     [item] = (await bruno.get("/api/conversa")).json()["items"]
-    assert (item["text"], [f["kind"] for f in item["files"]]) == ("almoço", ["image", "pdf"])
+    assert (item["text"], [f["kind"] for f in item["files"]]) == ("almoço", ["image", "document"])
     await expect(page.get_by_text(OUTSIDE)).to_have_count(0)
     await stored(page)
     await page.reload()  # nothing is there a second time
@@ -178,8 +179,13 @@ async def test_shared_files_follow_the_rules_of_attached_ones(casa, new_page):
     page = await new_page()
     await enter(page)
     await installed(page)
-    await share(page, file("notas.docx", b"PK\x03\x04", "application/zip"), file("a.jpg", receipt()))
-    await expect(page.get_by_role("alert")).to_have_text("Não consigo ler “notas.docx”. Envie uma imagem ou um PDF.")
+    await share(page, file("fotos.zip", packed(a_jpg="x"), "application/zip"), file("vazio.txt", b"", "text/plain"), file("a.jpg", receipt()))
+    await expect(tray(page)).to_have_count(3)  # whatever it is, it was shared: the program says what it does not read
+    await send(page)
+    await expect(page.get_by_role("alert")).to_have_text("“fotos.zip”: Não abro arquivos compactados. Descompacte e envie o que está dentro.")
+    await expect(tray(page)).to_have_count(2)
+    await send(page)
+    await expect(page.get_by_role("alert")).to_have_text("“vazio.txt”: Este arquivo está vazio. Veja se é o certo e envie de novo.")
     await expect(tray(page)).to_have_count(1)
     await stored(page)
     await share(page, *(file(f"{n}.jpg", receipt(width=300 + n)) for n in range(12)))
@@ -307,6 +313,7 @@ async def test_the_browser_takes_the_manifest(casa, new_page):
     read = await session.send("Page.getAppManifest")
     target = json.loads(read["data"])["share_target"]
     assert read["errors"] == [] and target["action"] == "/compartilhar"
+    assert [files["accept"] for files in target["params"]["files"]] == [["*/*"]]
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

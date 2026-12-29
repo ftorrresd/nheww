@@ -194,8 +194,8 @@ export const write = (sent: NewMessage, at: number) =>
 
 const STALLED = 45_000; // without a byte going out, or an answer once all of them are there
 
-/** Send a file. `onProgress` is told how many of its bytes are gone: fetch cannot tell. */
-export function upload(file: Blob, onProgress: (sent: number) => void): Promise<Uploaded> {
+/** Send a file. `chosen`: from what is on the device, so an audio was not recorded here. `onProgress` is told how many of its bytes are gone: fetch cannot tell. */
+export function upload(file: Blob, chosen: boolean, onProgress: (sent: number) => void): Promise<Uploaded> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     let timer: ReturnType<typeof setTimeout>;
@@ -218,7 +218,7 @@ export function upload(file: Blob, onProgress: (sent: number) => void): Promise<
     };
     request.onerror = request.onabort = () => reject(new Refused(NO_CONNECTION, 0));
     request.onloadend = () => clearTimeout(timer);
-    request.open("POST", "/api/files");
+    request.open("POST", `/api/files${chosen ? "?chosen" : ""}`);
     request.setRequestHeader("content-type", "application/octet-stream");
     alive();
     request.send(file);

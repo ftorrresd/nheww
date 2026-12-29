@@ -13,7 +13,7 @@ import type { Item, Painel, Person, PersonReach, Piece } from "./api-types";
 
 /** A picture or a document (picture.ts) or an audio (recorder.ts) that is ready to be sent. */
 export interface Chosen {
-  kind: "image" | "pdf" | "voice"; // an audio is alone in its message, which has no text
+  kind: "image" | "document" | "voice"; // an audio is alone in its message, which has no text
   name: string | null; // of a document
   blob: Blob;
   original: string; // the hash of what was chosen, by which the same one is recognised; "" of an audio
@@ -330,6 +330,9 @@ export class Kept {
         reactions: item.reactions ?? [],
         deleted: item.deleted ?? false,
         message_at: item.message_at ?? item.sent_at,
+        files: (item.files ?? []).map((file) =>
+          file.kind === "image" ? file : { ...file, kind: "document" as const, what: file.what ?? "PDF" },
+        ),
       });
       this.last = { ...last, items: last.items.map(whole), quoted: last.quoted.map(whole) };
     });

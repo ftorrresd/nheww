@@ -343,7 +343,7 @@ async def test_a_lancamento_that_is_erased_leaves_nothing_of_itself_or_of_its_re
     )
     await write(ana, "@nheww acha aquele", "b")
     await engine.idle()
-    await store.add_message(kind="notice", text=documents.report(documents.Document(9, 1), [await store.get_transaction(1)]))
+    await store.add_message(kind="notice", text=documents.report(documents.Document(9, 1, "pdf"), [await store.get_transaction(1)]))
     secrets = ("Tinta especial", "Zebra Azul", "zebra", "Verniz", "87,13", "8713", "87.13")
     assert [word for word in secrets if not rows_with(casa.db, word)] == []
 
