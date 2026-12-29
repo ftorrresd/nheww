@@ -214,7 +214,8 @@ async def test_the_process_warns_that_the_credits_are_running_low_and_logs_neith
     [warning] = await store.conversa()
     assert "restam US$ 0,37." in warning["text"] and "https://platform.deepseek.com/top_up" in warning["text"]
     assert process.returncode == 0 and "Traceback" not in log
-    assert not any(secret in log for secret in ("sk-smoke", "0.37", "0,37"))
+    said = re.sub(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} ", "", log, flags=re.M)  # "10:20:30,371" is no amount
+    assert said != log and not any(secret in said for secret in ("sk-smoke", "0.37", "0,37")), said
 
 
 async def test_a_second_process_on_the_same_database_refuses_to_start(deepseek, tmp_path):

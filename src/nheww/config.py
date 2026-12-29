@@ -13,6 +13,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # When the nightly copy is made, on the household's clock (NHEWW_TIMEZONE).
 BACKUP_HOUR = 3
+# The folders restore.py leaves what was there in, next to the database.
+ASIDE = "before-restore-"
 
 
 class Settings(BaseSettings):

@@ -119,7 +119,7 @@ async def pulled(settings: Settings, folder: Path) -> list[str]:
 
 def without_files(seen: dict) -> dict:
     """The same casa, where each file says that it is no longer there."""
-    gone = {"kept": False, "size": None, "width": None, "height": None}
+    gone = {"kept": False, "until": None, "size": None, "width": None, "height": None}
     items = [{**item, "files": [file | gone for file in item["files"]]} for item in seen["items"]]
     return {**seen, "items": items, "files": []}
 
@@ -556,3 +556,93 @@ async def test_a_new_server_asks_for_the_approval_before_it_restores(left, key, 
     before, after = "\n".join(said).split("\nRestored.\n")
     assert "0 of 2 will be there" in before and "2 are not on this server" in before and "cannot be recovered" not in before
     assert "2 pictures and documents did not come back: only the database goes to Google Drive" in after
+
+
+# --- the 6 months of a file (#65) ------------------------------------------------------------------
+
+
+def days(settings: Settings, day: str) -> datetime:
+    return datetime.fromisoformat(f"{day} 12:00").replace(tzinfo=settings.tz)
+
+
+async def test_a_restore_brings_back_no_file_whose_months_are_over(casa, key, google, tmp_path, monkeypatch):
+    """The files were sent on 1 December and are in a copy on somebody's computer; it is June."""
+    settings = await copied(casa, key, google)
+    phone = await casa.logged_in()
+    casa.now = days(settings, "2026-12-20")
+    phone = await casa.logged_in()
+    await with_receipt(phone, receipt("JPEG", lines=["DEPOIS", "TOTAL R$ 5,00"]), "d")
+    await pulled(settings, tmp_path / "pulled")
+    new = settings_of(tmp_path / "second")
+    source = InFolder(tmp_path / "pulled")
+    [name] = records(await source.names())
+    monkeypatch.setattr(restore, "_now", lambda settings: days(settings, "2027-06-02"))
+    ready = await prepare(new, source, key, name)
+    assert (ready.receipts, ready.missing) == (1, 0)
+    await swap(new, days(new, "2027-06-02"))
+    assert len(list(new.files.iterdir())) == 1
+    back = Casa(new.database)
+    back.now = days(new, "2027-06-02")
+    await back.start()
+    try:
+        assert "recuperar" not in await last_said(back)
+        items = (await (await back.logged_in()).get("/api/conversa")).json()["items"]
+        found = [(file["kept"], file["expired"], file["until"]) for item in items for file in item["files"]]
+        assert found == [(False, True, None), (False, True, None), (True, False, "2027-06-20")]
+    finally:
+        await back.stop()
+
+
+async def test_a_restore_leaves_none_on_the_server_either_nor_later_in_what_it_put_aside(casa, key, google):
+    settings = await copied(casa, key, google)
+    ana = await casa.logged_in()
+    casa.now = days(settings, "2027-05-20")
+    ana = await casa.logged_in()
+    await with_receipt(ana, receipt("JPEG", lines=["DEPOIS", "TOTAL R$ 5,00"]), "d")
+    await casa.stop()
+    async with nightly.drive_of(settings) as drive:
+        source = InDrive(drive, key)
+        [name] = records(await source.names())
+        await prepare(settings, source, key, name)
+        aside = await swap(settings, casa.now)
+    assert len(list((aside / "files").glob("*"))) == 5
+    casa.now = days(settings, "2027-06-01")
+    await casa.start()
+    await casa.tick()
+    assert len(list((aside / "files").glob("*"))) == 5  # the last day of the first two
+    casa.now = days(settings, "2027-06-02")
+    await casa.tick()
+    assert list(settings.files.iterdir()) == [] and len(list((aside / "files").glob("*"))) == 2
+    assert (aside / "nheww.db").is_file()
+
+
+async def test_what_was_put_aside_and_cannot_be_read_is_left_as_it_is(casa, key, google):
+    settings = settings_of(casa.path.parent)
+    for number, content in enumerate((b"no database", b"")):
+        aside = settings.database.parent / f"before-restore-2026-12-0{number + 1}_120000"
+        (aside / "files").mkdir(parents=True)
+        (aside / "nheww.db").write_bytes(content)
+        (aside / "files" / f"{'a' * 64}.jpg").write_bytes(b"x")
+    casa.now = days(settings, "2027-06-10")
+    await casa.tick()
+    assert len(list(settings.database.parent.glob("before-restore-*/files/*"))) == 2
+    assert list(settings.files.iterdir()) == []
+
+
+async def test_files_kept_before_there_was_a_limit_have_the_day_of_their_message(tmp_path):
+    """A clock that was behind for one of them does not make it old."""
+    from nheww.migrations import FOLDER, load
+
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, created_at TIMESTAMP, attachment_id INTEGER)")
+    conn.execute("CREATE TABLE transactions (id INTEGER PRIMARY KEY, attachment_id INTEGER)")
+    conn.execute("CREATE TABLE attachments (id INTEGER PRIMARY KEY, message_id INTEGER)")
+    moments = ("2026-12-01 10:00:00.000000", "2020-01-01 00:00:00.000000", "2026-12-05 10:00:00.000000")
+    for number, at in enumerate(moments, start=1):
+        conn.execute("INSERT INTO messages (id, created_at) VALUES (?, ?)", (number, at))
+        conn.execute("INSERT INTO attachments VALUES (?, ?)", (number, number))
+    [migration] = [one for one in load(FOLDER) if one.name.endswith("six_months")]
+    for statement in migration.statements():
+        conn.execute(statement)
+    assert [at for [at] in conn.execute("SELECT sent_at FROM attachments ORDER BY id")] == [moments[0], moments[0], moments[2]]
+    conn.close()
