@@ -56,6 +56,11 @@ OVERLAP = 100  # points of height two pieces share, so that no line is cut in bo
 NARROWEST = 700
 LARGEST_DRAWING = 20_000_000
 LARGEST_PAGE = 14_400  # a side, in points of 1/72 inch: the most that PDF programs make (5 m)
+# A page with some text is a scan all the same when pictures cover this much of it, and it has no more
+# text than this: what a scanning app or a signature puts at an edge. The layer of recognised text that
+# some apps add is longer, except of a small receipt, and then the page is only read twice over.
+MOSTLY_PICTURE = 0.5
+LITTLE_TEXT = 300  # letters, of all its lines
 # What counts as print on a drawn page: points this much darker or lighter than what is around them,
 # so many of them close together. Dust is in more than one place; a single digit in small print has 30.
 CONTRAST = 20
@@ -245,8 +250,8 @@ def pdf(data: bytes) -> dict[str, Any]:
 def pdf_pages(data: bytes) -> dict[str, Any]:
     """Read the text of the pages in order, whole, until one would pass a limit: from that page on
     none is read, so that what was read is always the beginning of the document without a gap.
-    -> how many there are in all (`total`), the `texts`, the pages that have none (`scanned`: made
-    of pictures, or empty) and the ones past the limit (`beyond`)."""
+    -> how many there are in all (`total`), the `texts`, the pages to look at (`scanned`: made
+    of pictures, or empty; some have a little text too) and the ones past the limit (`beyond`)."""
     reader = _open_pdf(data)
     total = len(reader.pages)
     texts: dict[int, str] = {}
@@ -266,6 +271,8 @@ def pdf_pages(data: bytes) -> dict[str, Any]:
         if not filled:
             scanned.append(number)
             continue
+        if sum(map(len, filled)) <= LITTLE_TEXT and _mostly_picture(data, number):
+            scanned.append(number)
         lines += len(filled)
         chars += sum(len(line) for line in filled)
         if lines > MAX_LINES or chars > MAX_CHARS:
@@ -275,9 +282,41 @@ def pdf_pages(data: bytes) -> dict[str, Any]:
     return {"total": total, "texts": texts, "scanned": scanned, "beyond": beyond}
 
 
-def pdf_page(data: bytes, number: int) -> dict[str, Any]:
-    """One page (from 1) drawn, in pieces as those of a picture. None when nothing is on it."""
+def _mostly_picture(data: bytes, number: int) -> bool:
+    """Do pictures cover most of the page? Asked at points spread over it, because scanners cut a page
+    in strips and lay pictures on each other."""
     import pypdfium2
+    from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE
+
+    try:
+        page = pypdfium2.PdfDocument(data)[number - 1]
+        left, bottom, right, top = page.get_bbox()
+        places = []
+        for picture in page.get_objects(filter=[FPDF_PAGEOBJ_IMAGE]):
+            place, inside = picture.get_bounds(), picture.container
+            while inside is not None:  # its place is told in the drawing it is part of
+                place, inside = inside.get_matrix().on_rect(*place), inside.container
+            places.append(place)
+    except pypdfium2.PdfiumError:
+        return False  # its text is all there is to go by
+    across = [left + (right - left) * (n + 0.5) / 40 for n in range(40)]
+    upwards = [bottom + (top - bottom) * (n + 0.5) / 40 for n in range(40)]
+    covered = {
+        (x, y)
+        for x0, y0, x1, y1 in set(places)
+        for x in across
+        if x0 <= x <= x1
+        for y in upwards
+        if y0 <= y <= y1
+    }
+    return len(covered) >= MOSTLY_PICTURE * 40 * 40
+
+
+def pdf_page(data: bytes, number: int) -> dict[str, Any]:
+    """One page (from 1) drawn, in pieces as those of a picture. None when nothing is on it,
+    or only text, which is read without drawing it."""
+    import pypdfium2
+    from pypdfium2.raw import FPDF_PAGEOBJ_TEXT
 
     page = pypdfium2.PdfDocument(data)[number - 1]
     width, height = page.get_size()
@@ -287,7 +326,12 @@ def pdf_page(data: bytes, number: int) -> dict[str, Any]:
     scale = max(math.sqrt(KEPT_POINTS / points), NARROWEST / width)
     scale = min(scale, math.sqrt(LARGEST_DRAWING / points), LONGEST_SIDE / width)
     image = page.render(scale=scale).to_pil().convert("RGB")
-    if _nothing_on(image):
+    empty = _nothing_on(image)
+    if not empty and (text := [o for o in page.get_objects([FPDF_PAGEOBJ_TEXT], max_depth=1)]):
+        for one in text:
+            page.remove_obj(one)
+        empty = _nothing_on(page.render(scale=scale).to_pil().convert("RGB"))
+    if empty:
         _check_pictures(page)
         return {"pieces": None}
     return {"pieces": _cut(image)}

@@ -7,12 +7,14 @@ import asyncio
 import csv
 import io
 import re
+from datetime import timedelta
 
 import pytest
 
 from tests.helpers import say, use
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.test_files import casa, entry, recorded, send  # noqa: F401 - the casa is a fixture
+from tests.test_keeping import go_to
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -439,6 +441,14 @@ async def test_a_short_table_is_shown_to_the_run_that_answers_with_what_became_o
     await given(casa, ana, BANK)
     last = casa.llm.last_context
     assert "(table, CSV):\n  | Extrato de conta corrente" in last and "New entries, recorded from it just now: 1" in last
+
+
+async def test_after_six_months_the_rows_are_left_without_the_file(casa, ana):
+    file = (await given(casa, ana, BANK)).file
+    await go_to(casa, ana, casa.now + timedelta(days=200))
+    assert (await ana.get(f"/api/files/{file['id']}")).status_code == 404
+    [thread] = {document.id for document in await casa.store.documents(message_id=1) if len(document.lines) == 8}
+    assert thread == file["id"] and (await entry(ana))["receipt"]["expired"]
 
 
 async def test_what_is_written_in_a_table_cannot_pass_for_something_of_nhewws(casa, ana):

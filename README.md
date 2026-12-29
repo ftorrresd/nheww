@@ -80,7 +80,7 @@ nheww looks at what is in a file, and not at its name, to decide what to do with
 | It is | nheww |
 |---|---|
 | A picture: JPEG, PNG, WebP, GIF, HEIC, AVIF, TIFF, BMP | Reads it. One in TIFF with several pages is refused |
-| A PDF | Reads its text |
+| A PDF | Reads its text, and its scanned pages as photos |
 | A statement from the bank or the card, exported as CSV or OFX, or any other table in CSV | Goes through it row by row. A CSV that is no table, or an OFX without a transaction that can be read, is read as text |
 | A spreadsheet from Excel, Google Sheets or LibreOffice: XLSX, XLS, ODS | Goes through it row by row, sheet by sheet, as its cells show. It does not read hidden sheets, and names them. What a bank calls `.xls` and is text inside is read as what it is |
 | A Word document: DOCX, or ODT, which LibreOffice and Google make | Reads its text and its tables, but not the pictures inside it: the reply says how many there are, so that you send a photo of one that matters |
@@ -348,7 +348,7 @@ writing.
 
 What a device keeps (the last messages, the last Painel, and what was not sent) is removed when you log out of it,
 when it is disconnected, and when your password is reset. If it is offline at that moment, it is
-removed when it next connects. If some messages were not sent yet, logging out says so first.
+removed when it next connects. Logging out always asks first, and says how many messages were not sent yet.
 
 ## Notifications
 
@@ -471,8 +471,8 @@ name is the login, however it is capitalized; it is also how nheww and the other
 person, and two people cannot have the same one. (Dev mode makes its own two people.)
 
 Each browser or phone logs in once, and stays logged in until it goes 90 days without use. In
-"Sua conta" you see your devices, disconnect one you lost, and change
-your password.
+"Sua conta" you log out with "Sair da conta", at the top, see your devices, disconnect one you lost, and change
+your password. Logging out is for the device in use only, and needs a connection.
 
 After three wrong passwords in a row each attempt takes longer, and after ten that login is
 refused for 15 minutes, from anywhere; an address is refused after thirty. Devices already logged
@@ -711,7 +711,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/edit.tsx   the form of a lançamento      src/search.tsx  the full list: words and filters
   src/finder.ts, finding.tsx   the search of the conversa
   src/form.tsx   what the forms of the Painel share
-  src/account.tsx  "Sua conta": password, devices, what nheww remembers
+  src/account.tsx  "Sua conta": logging out, password, devices, what nheww remembers
   src/painel-page.tsx the Painel (its data: painel.ts), with ahead.tsx, cotas.tsx, fixos.tsx, metas.tsx, cartoes.tsx and categories.tsx
   src/early.ts   what cannot wait for the app: light or dark, and who is logged in
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version

@@ -168,6 +168,14 @@ export const forget = (id: number) => ask("DELETE", `/api/notes/${id}`);
 /** A phone that changes networks can leave a request without an answer for minutes. */
 const soon = () => AbortSignal.timeout(20_000);
 
+/** Disconnects the device in use. The program knows which one that is, and the page may not have heard yet. */
+export async function logOut(): Promise<void> {
+  const signal = soon();
+  const all = await read<Devices>(ask("GET", "/api/devices", undefined, signal));
+  const here = all.devices.find((device) => device.this);
+  if (here) await ask("DELETE", `/api/devices/${here.id}`, undefined, signal);
+}
+
 /** When the person made what is being sent, by this device's clock, and what that clock says now: the
  * program counts back from its own, so this one may be wrong. Headers, which a program of another
  * version ignores: a field it does not know is refused (`made_at` in web/wire.py). */

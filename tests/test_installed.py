@@ -33,6 +33,7 @@ from tests.test_browser import (  # noqa: F401
     enter,
     field,
     go,
+    log_out,
     many,
     new_page,
     playwright,
@@ -202,18 +203,16 @@ async def test_logging_out_says_what_was_not_sent_and_leaves_nothing_for_the_nex
     page = await new_page()
     await with_things_unsent(casa, page)
     await go(page, "Sua conta")
-    await page.get_by_role("button", name="Sair neste aparelho").click()
-    question = page.get_by_role("alertdialog")
-    await expect(question).to_contain_text("2 mensagens ainda não foram enviadas")
-    await expect(question.get_by_role("button", name="Ficar")).to_be_focused()
-    await question.get_by_role("button", name="Ficar").click()
+    button = page.get_by_role("button", name="Sair da conta")
+    await button.click()
+    question = page.get_by_role("alertdialog", name="Sair da conta?")
+    await expect(question).to_contain_text("2 mensagens ainda não foram enviadas e vão se perder.")
+    await question.get_by_role("button", name="Cancelar").click()
     await expect(question).to_have_count(0)
-    await expect(page.get_by_role("button", name="Sair neste aparelho")).to_be_focused()
+    await expect(button).to_be_focused()
     assert "um segredo" in await on_the_device(page)
 
-    await page.get_by_role("button", name="Sair neste aparelho").click()
-    await question.get_by_role("button", name="Sair mesmo assim").click()
-    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await log_out(page)
     assert await on_the_device(page) == "[]"
     await page.context.unroute("**/api/conversa")
     casa.pass_time(seconds=10)  # Ana is not seen writing any more
@@ -225,12 +224,27 @@ async def test_logging_out_says_what_was_not_sent_and_leaves_nothing_for_the_nex
     await expect(field(page)).to_have_value("")
 
 
-async def test_logging_out_with_everything_sent_asks_nothing(casa, new_page):
+async def test_without_a_connection_nobody_is_logged_out(casa, new_page):
     page = await new_page()
-    await enter(page)
+    await with_things_unsent(casa, page)
     await go(page, "Sua conta")
-    await page.get_by_role("button", name="Sair neste aparelho").click()
-    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await page.context.set_offline(True)
+    question = page.get_by_role("alertdialog", name="Sair da conta?")
+    await page.get_by_role("button", name="Sair da conta").click()
+    await question.get_by_role("button", name="Sair da conta").click()
+    await expect(question.get_by_role("alert")).to_have_text("Não deu para sair da conta. Veja se você está com internet.")
+    await expect(question.get_by_role("button", name="Sair da conta")).to_be_focused()  # to try again
+    assert "um segredo" in await on_the_device(page)
+    await question.get_by_role("button", name="Cancelar").click()
+    await expect(page.get_by_role("alert").filter(has_text="Não deu para sair")).to_have_count(0)
+
+    # Still logged in, here and for the program; and once there is internet it works.
+    page = await opened_again(page)
+    await expect(bubbles(page)).to_have_count(3)
+    await page.context.set_offline(False)
+    await page.reload()
+    await go(page, "Sua conta")
+    await log_out(page)
     assert await on_the_device(page) == "[]"
 
 
@@ -275,9 +289,7 @@ async def test_logging_out_empties_the_other_tabs_too(casa, new_page):
     await other.goto("/")
     await expect(bubbles(other)).to_have_count(3)
     await go(page, "Sua conta")
-    await page.get_by_role("button", name="Sair neste aparelho").click()
-    await page.get_by_role("button", name="Sair mesmo assim").click()
-    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await log_out(page)
     await expect(other.get_by_role("button", name="Entrar")).to_be_visible()
     assert await on_the_device(page) == "[]"
     assert [item["text"] for item in await casa.store.conversa()] == ["o segredo da casa"]
@@ -292,8 +304,7 @@ async def test_a_tab_that_was_not_told_puts_nothing_back(casa, new_page):
     await expect(asleep.get_by_role("status")).to_have_text("Ana")
     await asleep.route("**/api/**", lambda route: route.abort())
     await go(page, "Sua conta")
-    await page.get_by_role("button", name="Sair neste aparelho").click()
-    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await log_out(page)
     await expect(asleep.get_by_role("status")).to_have_text("Sem conexão")
     await field(asleep).fill("um segredo")
     await asleep.get_by_role("button", name="Enviar").click()
@@ -478,8 +489,7 @@ async def test_going_back_to_an_earlier_version(casa, new_page, one, two):
     page = await opened_again(page)
     await is_version(page, "two")
     await go(page, "Sua conta")
-    await page.get_by_role("button", name="Sair neste aparelho").click()
-    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await log_out(page)
     assert await on_the_device(page) == "[]"
 
 
@@ -685,6 +695,10 @@ async def test_what_installing_and_leaving_show_is_accessible(casa, new_page, sc
     await check("offline")
     await page.context.set_offline(False)
     await go(page, "Sua conta")
-    await page.get_by_role("button", name="Sair neste aparelho").click()
+    await page.get_by_role("button", name="Sair da conta").click()
     await expect(page.get_by_role("alertdialog")).to_be_visible()
     await check("leaving")
+    await page.context.set_offline(True)
+    await page.get_by_role("alertdialog").get_by_role("button", name="Sair da conta").click()
+    await expect(page.get_by_role("alertdialog").get_by_role("alert")).to_be_visible()
+    await check("not-left")

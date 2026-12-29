@@ -22,6 +22,7 @@ from tests.test_browser import (  # noqa: F401
     enter,
     go,
     log_in,
+    log_out,
     new_page,
     playwright,
     top,
@@ -158,8 +159,7 @@ async def test_the_other_one_is_never_seen_first_also_without_internet_and_at_th
     await casa.start()
 
     await go(page, "Sua conta")
-    await page.get_by_role("button", name="Sair neste aparelho").click()
-    await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
+    await log_out(page)
     await page.reload()
     await expect(page.get_by_role("button", name="Entrar")).to_be_visible()
     await only_dark()

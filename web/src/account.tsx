@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { changePassword, devices, disconnect, forget, LOGGED_OUT, Refused, remembered, words } from "./api";
+import { changePassword, devices, disconnect, forget, LOGGED_OUT, logOut, Refused, remembered, words } from "./api";
 import type { DeviceInfo, Note } from "./api-types";
 import { dayAndHour } from "./clock";
 import { Field } from "./field";
@@ -17,25 +17,100 @@ export function Account({ name, unsent, kept }: { name: string; unsent: () => Pr
       <h1 ref={heading} tabIndex={-1}>
         Sua conta
       </h1>
-      <p class="note">Você entrou como {name}.</p>
+      <LogOut name={name} unsent={unsent} />
       <NotifySection kept={kept} />
       <ThemeSection />
       <Remembered />
       <KeptSection />
-      <DeviceList unsent={unsent} />
+      <DeviceList />
       <InstallSection />
       <Password />
     </main>
   );
 }
 
-function DeviceList({ unsent }: { unsent: () => Promise<number> }) {
+/** The way out of this device. It asks first, because coming back needs the password. */
+function LogOut({ name, unsent }: { name: string; unsent: () => Promise<number> }) {
+  const [lost, setLost] = useState<number>(); // what would be, while it asks
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const start = useRef<HTMLButtonElement>(null);
+  const stay = useRef<HTMLButtonElement>(null);
+  const asking = lost !== undefined;
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asking) stay.current?.focus();
+    else if (asked.current) start.current?.focus();
+    asked.current = asking;
+  }, [asking]);
+
+  function cancel() {
+    if (busy) return;
+    setError("");
+    setLost(undefined);
+  }
+
+  async function leave() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await logOut();
+      dispatchEvent(new Event(LOGGED_OUT));
+    } catch (problem) {
+      const offline = problem instanceof Refused && problem.status === 0;
+      const why = offline ? "Veja se você está com internet." : words(problem);
+      setError(`Não deu para sair da conta. ${why}`);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div class="logged-in">
+      <p class="note">Você entrou como {name}.</p>
+      {!asking && (
+        <button type="button" class="danger" ref={start} onClick={async () => setLost(await unsent())}>
+          Sair da conta
+        </button>
+      )}
+      {asking && (
+        <div
+          class="leaving"
+          role="alertdialog"
+          aria-labelledby="leaving"
+          aria-describedby="lost"
+          onKeyDown={(event) => event.key === "Escape" && cancel()}
+        >
+          <h2 id="leaving">Sair da conta?</h2>
+          <p id="lost">
+            {lost === 1 && "1 mensagem ainda não foi enviada e vai se perder. "}
+            {lost > 1 && `${lost} mensagens ainda não foram enviadas e vão se perder. `}
+            Para entrar de novo neste aparelho, você vai precisar da sua senha.
+          </p>
+          <div>
+            <button type="button" class="main" ref={stay} aria-disabled={busy} onClick={cancel}>
+              Cancelar
+            </button>
+            <button type="button" class="danger" aria-disabled={busy} onClick={leave}>
+              {busy ? "Saindo…" : "Sair da conta"}
+            </button>
+          </div>
+          {error && (
+            <p class="error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DeviceList() {
   const [found, setFound] = useState<DeviceInfo[]>([]);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
-  const [leaving, setLeaving] = useState<{ device: DeviceInfo; lost: number }>();
-  const leave = useRef<HTMLButtonElement>(null);
 
   async function load() {
     setFound((await devices()).devices);
@@ -50,22 +125,12 @@ function DeviceList({ unsent }: { unsent: () => Promise<number> }) {
     setDone("");
     try {
       await disconnect(device.id);
-      if (device.this) {
-        dispatchEvent(new Event(LOGGED_OUT));
-        return;
-      }
       await load();
       setDone(`Você desconectou ${device.name}.`);
       heading.current?.focus(); // the button that had it is gone
     } catch (problem) {
       setError(words(problem));
     }
-  }
-
-  async function press(device: DeviceInfo) {
-    const lost = device.this ? await unsent() : 0;
-    if (lost) setLeaving({ device, lost });
-    else await remove(device);
   }
 
   return (
@@ -85,31 +150,19 @@ function DeviceList({ unsent }: { unsent: () => Promise<number> }) {
                   : `Último uso em ${dayAndHour(device.last_used_at)}`}
               </span>
             </span>
-            <button
-              type="button"
-              class="danger"
-              ref={device.this ? leave : undefined}
-              aria-label={device.this ? "Sair neste aparelho" : `Desconectar ${device.name}`}
-              onClick={() => press(device)}
-            >
-              {device.this ? "Sair" : "Desconectar"}
-            </button>
+            {!device.this && (
+              <button
+                type="button"
+                class="danger"
+                aria-label={`Desconectar ${device.name}`}
+                onClick={() => remove(device)}
+              >
+                Desconectar
+              </button>
+            )}
           </li>
         ))}
       </ul>
-      {leaving && (
-        <Leaving
-          lost={leaving.lost}
-          onLeave={() => {
-            setLeaving(undefined);
-            void remove(leaving.device);
-          }}
-          onStay={() => {
-            setLeaving(undefined);
-            leave.current?.focus();
-          }}
-        />
-      )}
       {error && (
         <p class="error" role="alert">
           {error}
@@ -119,31 +172,6 @@ function DeviceList({ unsent }: { unsent: () => Promise<number> }) {
         {done}
       </p>
     </section>
-  );
-}
-
-/** Logging out removes what this device keeps, and with it what was not sent. */
-function Leaving(props: { lost: number; onLeave: () => void; onStay: () => void }) {
-  const stay = useRef<HTMLButtonElement>(null);
-  useEffect(() => stay.current?.focus(), []);
-  const { lost } = props;
-  return (
-    <div class="leaving" role="alertdialog" aria-labelledby="leaving" aria-describedby="lost">
-      <h3 id="leaving">Sair agora?</h3>
-      <p id="lost">
-        {lost === 1
-          ? "1 mensagem ainda não foi enviada e vai se perder."
-          : `${lost} mensagens ainda não foram enviadas e vão se perder.`}
-      </p>
-      <div>
-        <button type="button" class="main" ref={stay} onClick={props.onStay}>
-          Ficar
-        </button>
-        <button type="button" class="danger" onClick={props.onLeave}>
-          Sair mesmo assim
-        </button>
-      </div>
-    </div>
   );
 }
 
