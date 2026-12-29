@@ -16,6 +16,7 @@ from tests.test_browser import (  # noqa: F401
     COMPUTER,
     PHONE,
     SHOTS,
+    answered_late,
     bruno,
     casa,
     chromium,
@@ -157,6 +158,18 @@ async def test_what_the_other_person_changes_meanwhile_is_asked_about(december, 
     await button(dialog, "Salvar").click()
     await expect(part(page).get_by_role("status")).to_have_text("Cartão salvo.")
     assert (Cartoes(december.store).one(card).name, Cartoes(december.store).one(card).now.closes) == ("Lua Nova", 12)
+
+
+async def test_nobody_is_told_that_they_changed_it_themselves(december, new_page):
+    card = cartao(december)
+    page = await new_page(**PHONE)
+    await opened(page)
+    await button(page, "Editar o cartão Lua Azul").click()
+    alerts = await answered_late(page, f"**/api/cartoes/{card}", "/api/cartoes")
+    await page.get_by_label("Nome").fill("Lua Nova")
+    await button(page, "Salvar").click()
+    await expect(page.get_by_role("dialog")).to_have_count(0)
+    assert alerts == [] and Cartoes(december.store).one(card).name == "Lua Nova"
 
 
 async def test_removing_asks_first_and_touches_no_lancamento(december, new_page):

@@ -17,6 +17,7 @@ from tests.test_browser import (  # noqa: F401
     COMPUTER,
     PHONE,
     SHOTS,
+    answered_late,
     bruno,
     casa,
     chromium,
@@ -208,6 +209,19 @@ async def test_what_the_other_person_changes_meanwhile_is_asked_about(december, 
     await expect(form.get_by_role("alert")).to_have_text("Esta cota não existe mais.")
     await button(page, "Fechar").click()
     await expect(heading(page, "Dezembro")).to_be_focused()
+
+
+async def test_nobody_is_told_that_they_changed_it_themselves(december, new_page):
+    number = await made(december, 900, "Restaurantes")
+    page = await new_page(**PHONE)
+    await opened(page)
+    await row(page, "Restaurantes").click()
+    await button(page, "Editar a cota de Restaurantes").click()
+    alerts = await answered_late(page, f"**/api/cotas/{number}", "/api/cotas")
+    await page.get_by_label("Limite por mês em reais").fill("700")
+    await button(page, "Salvar").click()
+    await expect(page.get_by_role("dialog")).to_have_count(0)
+    assert alerts == [] and Cotas(december.store).terms()[0].limit == 70000
 
 
 async def test_the_form_hears_of_a_change_from_the_answer_too(december, new_page):

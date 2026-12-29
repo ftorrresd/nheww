@@ -785,7 +785,8 @@ function MetaForm({ base, begun, today, onLearn, onDone, onCancel, children }: F
   }
 
   // Money that went in or out changes it too, and nothing of what is in this form.
-  const meanwhile = base && begun && Object.keys(is).some((name) => is[name as "name"] !== values(begun)[name as "name"]);
+  // While it is being saved, what the live feed tells of is most likely that.
+  const meanwhile = !busy && base && begun && Object.keys(is).some((name) => is[name as "name"] !== values(begun)[name as "name"]);
   return (
     <form ref={form} method="post" noValidate onSubmit={save}>
       {meanwhile && (
@@ -1151,7 +1152,7 @@ function CorrectForm({ base, first, metas, before, onLearn, onDone }: CorrectFor
           Isso já estava registrado com o que você escreveu antes. Confira e salve o que mudou.
         </p>
       )}
-      {base.revision !== first.revision && (
+      {!busy && base.revision !== first.revision && (
         <p class="meanwhile" role="alert">
           {base.excluded
             ? `${changer} excluiu isso enquanto você editava. Para mudar, desfaça antes a exclusão.`

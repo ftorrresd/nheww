@@ -410,7 +410,10 @@ class Money:
             add("t.method = ?{n}", wanted.method)
         for word in normalize(wanted.words).split():
             add("instr(t.search, ?{n}) > 0", word)
-        which = f"FROM transactions t WHERE {' AND '.join(where)}"
+        # Over the whole ledger the rows are read in their order. An index of all of them leads to one
+        # at a time, eight times slower; those of a period or of a categoria are few.
+        whole = wanted.when is None and wanted.category is None
+        which = f"FROM transactions t{' NOT INDEXED' if whole else ''} WHERE {' AND '.join(where)}"
         amounts = {
             "spent": f"CASE WHEN {COUNTS} THEN {SPENT.format(amount='amount_cents')} ELSE 0 END",
             "received": f"CASE WHEN {COUNTS} THEN {RECEIVED.format(amount='amount_cents')} ELSE 0 END",

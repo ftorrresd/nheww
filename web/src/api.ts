@@ -87,6 +87,19 @@ export const LOGGED_OUT = "nheww:logged-out";
 
 const NO_CONNECTION = "Não deu para falar com o nheww. Veja se você está com internet.";
 
+declare global {
+  // The first question of all, which src/early.ts asks before the app is there. Taken once.
+  var whoIsHere: Promise<Response> | undefined;
+}
+
+/** The answer to it, for as long as `fetch` would wait for one of its own. */
+function early(signal: AbortSignal): Promise<Response> | undefined {
+  const { whoIsHere } = globalThis;
+  globalThis.whoIsHere = undefined;
+  const late = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  return whoIsHere && Promise.race([whoIsHere, late]);
+}
+
 async function ask(
   method: string,
   address: string,
@@ -94,20 +107,22 @@ async function ask(
   signal?: AbortSignal,
   keepalive = false, // it goes even if the page is closed meanwhile
   told: Record<string, string> = {}, // more headers
+  begun?: Promise<Response>, // it was asked already
 ): Promise<Response> {
   let answer: Response;
   try {
-    answer = await fetch(address, {
-      method,
-      signal,
-      keepalive,
-      ...(body === undefined
-        ? {}
-        : {
-            body: JSON.stringify(body),
-            headers: { "content-type": "application/json", ...told },
-          }),
-    });
+    answer = await (begun ??
+      fetch(address, {
+        method,
+        signal,
+        keepalive,
+        ...(body === undefined
+          ? {}
+          : {
+              body: JSON.stringify(body),
+              headers: { "content-type": "application/json", ...told },
+            }),
+      }));
   } catch {
     throw new Refused(NO_CONNECTION, 0);
   }
@@ -137,8 +152,10 @@ async function read<T>(asked: Promise<Response>): Promise<T> {
   }
 }
 
-export const me = (milliseconds: number) =>
-  read<LoggedIn>(ask("GET", "/api/me", undefined, AbortSignal.timeout(milliseconds)));
+export const me = (milliseconds: number) => {
+  const signal = AbortSignal.timeout(milliseconds);
+  return read<LoggedIn>(ask("GET", "/api/me", undefined, signal, false, {}, early(signal)));
+};
 export const logIn = (sent: LogIn) => read<LoggedIn>(ask("POST", "/api/login", sent));
 export const changePassword = (sent: NewPassword) => ask("PUT", "/api/password", sent);
 export const devices = () => read<Devices>(ask("GET", "/api/devices"));

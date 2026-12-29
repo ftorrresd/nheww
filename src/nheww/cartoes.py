@@ -241,9 +241,10 @@ class Cartoes:
 
     def loose(self) -> int:
         """How many purchases by credit card are of no cartão. One in parcelas is one."""
+        # NOT INDEXED: an index leads to most of the ledger one row at a time, eight times slower.
         return self._db.value(
-            f"SELECT count(DISTINCT COALESCE(-purchase_id, id)) FROM transactions WHERE {_LOOSE}"
-            " AND status = 'confirmed'"
+            "SELECT count(DISTINCT COALESCE(-purchase_id, id)) FROM transactions NOT INDEXED"
+            f" WHERE {_LOOSE} AND status = 'confirmed'"
         )
 
     def _rows(

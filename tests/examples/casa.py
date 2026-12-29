@@ -1,6 +1,6 @@
 """The way into nheww for an example: the only file that knows how a message reaches it and where
-to look for what came of it. Today that is the engine itself, as in the tests, on a database made
-for the one conversa; with the HTTP interface it will be that."""
+to look for what came of it. That is the engine itself, as in the tests, on a database made for the
+one conversa."""
 
 from __future__ import annotations
 

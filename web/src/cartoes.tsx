@@ -479,7 +479,8 @@ function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: 
       {theirs(name)}
     </DayField>
   );
-  const meanwhile = base && begun && base.revision !== begun.revision;
+  // While it is being saved, what the live feed tells of is most likely that.
+  const meanwhile = !busy && base && begun && base.revision !== begun.revision;
   return (
     <form ref={form} method="post" noValidate onSubmit={save}>
       {meanwhile && (
