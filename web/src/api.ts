@@ -5,15 +5,19 @@ import type {
   Around,
   Behind,
   Came,
+  CartaoChange,
+  CartaoOutdated,
+  CartaoSeen,
+  Cartoes,
   Categories,
   CategoryGiven,
   Choices,
+  Confirmed,
   CotaChange,
   CotaGiven,
   CotaOutdated,
   Cotas,
   CotaSeen,
-  Confirmed,
   Delete,
   Devices,
   Discard,
@@ -22,17 +26,19 @@ import type {
   Ending,
   EntryCorrection,
   EntryDetail,
+  FaturaBehind,
   FixoGiven,
   Fixos,
   Item,
   LoggedIn,
   LogIn,
   Merging,
+  NewCartao,
   NewEntry,
+  Newer,
   NewFixo,
   NewMessage,
   NewPassword,
-  Newer,
   News,
   OfferTaken,
   OnScreen,
@@ -57,7 +63,7 @@ export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly answer?: Partial<Outdated & CotaOutdated & Unfit & Alike>, // what else the program said
+    readonly answer?: Partial<Outdated & CotaOutdated & CartaoOutdated & Unfit & Alike>, // what else the program said
   ) {
     super(message);
   }
@@ -97,7 +103,7 @@ async function ask(
 
 function refused(status: number, answer: string): Refused {
   if (status === 401) dispatchEvent(new Event(LOGGED_OUT));
-  let said: Problem & Partial<Outdated & CotaOutdated & Unfit & Alike> = {
+  let said: Problem & Partial<Outdated & CotaOutdated & CartaoOutdated & Unfit & Alike> = {
     error: "O nheww teve um problema. Tente de novo em alguns instantes.",
   };
   try {
@@ -243,6 +249,19 @@ export const changeCota = (id: number, sent: CotaChange) =>
   read<Cotas>(ask("PATCH", `/api/cotas/${id}`, sent, soon()));
 export const removeCota = (id: number, sent: CotaSeen) =>
   read<Cotas>(ask("POST", `/api/cotas/${id}/remove`, sent, soon()));
+
+/** The credit cards. Whatever is done to one is answered with all of them. */
+export const cartoes = () => read<Cartoes>(ask("GET", "/api/cartoes", undefined, soon()));
+export const addCartao = (sent: NewCartao) => read<Cartoes>(ask("POST", "/api/cartoes", sent, soon()));
+export const changeCartao = (id: number, sent: CartaoChange) =>
+  read<Cartoes>(ask("PATCH", `/api/cartoes/${id}`, sent, soon()));
+export const removeCartao = (id: number, sent: CartaoSeen) =>
+  read<Cartoes>(ask("POST", `/api/cartoes/${id}/remove`, sent, soon()));
+export const fatura = (cartao: string, month: string) =>
+  read<FaturaBehind>(ask("GET", `/api/cartoes/${cartao}/faturas/${month}`, undefined, soon()));
+/** How the cartão is, when somebody changed it meanwhile and so nothing was done to it. */
+export const cartaoNow = (problem: unknown) =>
+  problem instanceof Refused ? problem.answer?.cartao : undefined;
 
 /** How the cota is, when somebody changed it meanwhile and so nothing was done to it. */
 export const cotaNow = (problem: unknown) =>
