@@ -19,7 +19,9 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
-from ..files import LARGEST_FILE, TOO_LARGE, KeptFiles, Refused
+from .. import formats
+from ..files import KeptFiles, Refused
+from ..formats import FORMATS, LARGEST_FILE, TOO_LARGE
 from ..store import Store
 from .wire import File, Uploaded, answer
 
@@ -35,7 +37,9 @@ def routes(store: Store, files: KeptFiles) -> list[Route]:
         if length.isdigit() and int(length) > LARGEST_FILE:
             raise HTTPException(413, TOO_LARGE)
         try:
-            kept = await files.receive(request.stream())
+            # An audio that was recorded here says nothing (web/src/api.ts), nor does an older app.
+            chosen = "chosen" in request.query_params
+            kept = await files.receive(request.stream(), chosen=chosen)
         except Refused as exc:
             raise HTTPException(exc.status, str(exc)) from exc
         except ClientDisconnect:
@@ -55,9 +59,10 @@ def routes(store: Store, files: KeptFiles) -> list[Route]:
             raise HTTPException(404, "Este arquivo não está mais guardado.") from exc
         if found["kind"] == "image":
             return FileResponse(path, media_type="image/jpeg", headers=NOTHING)
-        name = found["name"] or "documento.pdf"
+        name = found["name"] or formats.named("documento", found["format"])
         # As a file to save: a browser that showed it would run what it runs inside a PDF.
-        return FileResponse(path, media_type="application/pdf", headers=NOTHING, filename=name)
+        type = formats.media_type(name, found["format"])
+        return FileResponse(path, media_type=type, headers=NOTHING, filename=name)
 
     return [
         Route("/api/files", upload, methods=["POST"], max_body_size=UNLIMITED),
@@ -68,16 +73,16 @@ def routes(store: Store, files: KeptFiles) -> list[Route]:
 
 def file_shown(file: Mapping[str, Any]) -> File:
     """A file of the store (Store.receipt, or one of an item's) as the app gets it."""
-    return File(**{name: file[name] for name in File.model_fields})
+    what = FORMATS[file["format"]].title if file["format"] else None
+    return File(what=what, **{name: file[name] for name in File.model_fields if name != "what"})
 
 
-def harmless(name: str | None, kind: str) -> str | None:
+def harmless(name: str | None, format: str | None) -> str | None:
     """What a person called a file, fit to be shown and to be a name on another computer. It is
     never one on this one. A picture needs none: phones call them IMG_2041."""
-    if not name or kind == "image":
+    if not name or format is None:
         return None
     kept = "".join(
         "_" if c in '/\\:*?"<>|' or unicodedata.category(c)[0] == "C" else c for c in name
     )
-    stem = kept.strip()[:100].removesuffix(".pdf").removesuffix(".PDF")
-    return f"{stem or 'documento'}.pdf"
+    return formats.named(kept.strip(), format)

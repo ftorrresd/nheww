@@ -260,7 +260,7 @@ class Casa:
         attachments = []
         for file in message.files:
             self.files[file.name] = file.data
-            attachments.append(Attachment(file.kind, file.name))
+            attachments.append(Attachment(file.kind, file.name, format=file.format))
         reply_to = None if message.reply_to is None else self._places[message.reply_to]
         return Inbound(
             **sent, key=str(self._sent), text=message.text, attachments=attachments,

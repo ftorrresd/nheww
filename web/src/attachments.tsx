@@ -15,7 +15,8 @@ export interface Shown extends Omit<Sent, "id"> {
 }
 
 export const waiting = (file: Chosen): Shown => ({
-  kind: file.kind as Sent["kind"], // an audio is shown by audio.tsx
+  kind: file.kind === "image" ? "image" : "document", // an audio is shown by audio.tsx
+  what: null, // the program says it, once it has it
   name: file.name,
   size: file.blob.size,
   width: file.width,
@@ -28,7 +29,7 @@ export const waiting = (file: Chosen): Shown => ({
 /** The files of a message. `whose`: "de Ana", for who does not see them. */
 export function Files({ files, whose }: { files: Shown[]; whose: string }) {
   const pictures = files.filter((file) => file.kind === "image");
-  const documents = files.filter((file) => file.kind === "pdf");
+  const documents = files.filter((file) => file.kind === "document");
   return (
     <>
       {pictures.length > 0 && (
@@ -83,7 +84,13 @@ function Gone({ file }: { file: Shown }) {
 export function Thumbnail({ file }: { file: Chosen }) {
   const address = useAddress(file.kind === "image" ? file.blob : undefined);
   const [failed, setFailed] = useState(false);
-  if (file.kind === "pdf") return <span class="paper">PDF</span>;
+  if (file.kind !== "image") {
+    return (
+      <span class="paper">
+        <Icon of="paper" size={24} />
+      </span>
+    );
+  }
   if (failed) return <span class="paper">Foto</span>; // HEIC, outside an iPhone
   return address ? <img src={address} alt="" onError={() => setFailed(true)} /> : null;
 }
@@ -169,7 +176,7 @@ function Document({ file }: { file: Shown }) {
       <span>
         <span class="hidden">Documento </span>
         <b>{name}</b>
-        <span class="meta">{`PDF${file.size ? `, ${size(file.size)}` : ""}`}</span>
+        <span class="meta">{[file.what, file.size && size(file.size)].filter(Boolean).join(", ")}</span>
       </span>
     </>
   );
@@ -182,14 +189,15 @@ function Document({ file }: { file: Shown }) {
       </a>
     );
   }
-  // The installed app on an iPhone shows a downloaded PDF in its own place, with no way back
+  // The installed app on an iPhone shows a downloaded file in its own place, with no way back
   // (https://bugs.webkit.org/show_bug.cgi?id=290847). The system's sheet opens and saves it.
   const share = async () => {
     setError("");
     try {
       const answer = await fetch(`/api/files/${id}`);
       if (!answer.ok) throw new Error(String(answer.status));
-      const files = [new File([await answer.blob()], name, { type: "application/pdf" })];
+      const blob = await answer.blob();
+      const files = [new File([blob], name, { type: blob.type })];
       await navigator.share({ files });
     } catch (problem) {
       const { name: kind } = problem as Error;

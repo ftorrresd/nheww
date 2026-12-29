@@ -317,7 +317,8 @@ export interface FaturaShown {
 
 export interface File {
   id: number;
-  kind: "image" | "pdf";
+  kind: "image" | "document";
+  what: string | null;
   name: string | null;
   size: number | null;
   width: number | null;
@@ -766,7 +767,7 @@ export interface Result {
   place: number;
   file: number | null;
   kind: "message" | "entry" | "file";
-  file_kind: "image" | "pdf" | null;
+  file_kind: "image" | "document" | null;
   author: Person | null;
   at: string;
   title: Array<Span>;

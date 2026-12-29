@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 
-AttachmentKind = Literal["image", "voice", "pdf"]
+AttachmentKind = Literal["image", "voice", "document"]
 # What a person can be seen doing in the conversa. The words for it are in web/src/doing.ts.
 Activity = Literal["writing", "recording"]
 
@@ -44,6 +44,7 @@ class Attachment:
     # The hash of what the device made it from: the same picture reduced by two devices is two
     # files, and this tells that they are one receipt.
     original: str | None = None
+    format: str | None = None  # of a document: one of formats.FORMATS
 
 
 @dataclass

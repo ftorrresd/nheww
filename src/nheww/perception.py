@@ -1,4 +1,4 @@
-"""Turning what people send (photo, audio, PDF) into text the agent can read."""
+"""Turning what people send (photo, audio, document) into text the agent can read."""
 
 from __future__ import annotations
 
@@ -7,12 +7,15 @@ import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from .apart import NotOpened, apart
-from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES, MAX_SCANNED
+from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES, MAX_SCANNED, Content
 from .files import Files
+from .formats import FORMATS
 from .llm import LLM, NotWhole, OutOfCredits, Unacceptable
 from .models import Attachment
+from .places import Place
 from .prompts import VISION_INSTRUCTIONS, VISION_PAGE, VISION_PIECES
 from .text import normalize
 
@@ -21,7 +24,7 @@ log = logging.getLogger(__name__)
 # After so many in a row that the model did not answer, or in all that ended the process that draws
 # them, the other pages of a PDF are not tried: they would go the same way, and each takes minutes.
 FAILURES = 2
-MAX_EXTRACTED_CHARS = 6000  # of a photo or an audio; a PDF has the limits of documents.py
+MAX_EXTRACTED_CHARS = 6000  # of a photo or an audio; a document has the limits of documents.py
 
 
 # Above the text a scanned page has of its own, under what the model read in its picture.
@@ -62,6 +65,16 @@ class PdfPages:
     skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     beyond: list[int] = field(default_factory=list)  # not read: past the limits of one file
 
+    @property
+    def content(self) -> Content:
+        lines = [
+            (Place(page=page), line)
+            for page, text in self.texts.items()
+            for line in text.splitlines()
+            if line
+        ]
+        return Content(lines, self.total, self.beyond, self.blank, self.unread, self.skipped)
+
 
 @dataclass
 class ReadBefore:
@@ -75,20 +88,19 @@ class ReadBefore:
 @dataclass
 class Reading:
     text: str
-    pdf: PdfPages | None = None
+    document: Content | None = None  # None: a photo
 
 
 async def perceive(
     llm: LLM, files: Files, attachment: Attachment, names: Sequence[str], before: ReadBefore
 ) -> Reading:
-    """Return the reading of one picture or PDF. (An audio is heard before: `hear`.)
+    """Return the reading of one picture or document. (An audio is heard before: `hear`.)
 
     `names` are the people of the household, so the reader can recognise them on a receipt.
     OutOfCredits is not a reading failure: it passes through, and the message waits in the queue.
     """
-    if attachment.kind == "pdf":
-        pages = await _read_pdf(llm, files, attachment.file, names, before)
-        return Reading("\n".join(pages.texts.values()), pages)
+    if attachment.format is not None:
+        return await _read_document(llm, files, attachment.file, attachment.format, names, before)
     try:
         text = await _look(llm, await files.pieces(attachment.file), names)
     except OutOfCredits:
@@ -113,17 +125,34 @@ async def _look(
     return await llm.read_image(pieces, instructions, whole=page is not None)
 
 
-async def _read_pdf(
-    llm: LLM, files: Files, file: str, names: Sequence[str], before: ReadBefore
-) -> PdfPages:
-    """The pages in their order: the text of those that have it, and the others as pictures."""
+async def _read_document(
+    llm: LLM, files: Files, file: str, format: str, names: Sequence[str], before: ReadBefore
+) -> Reading:
     try:
-        found = await apart("pdf_pages", await files.read(file))
+        found = await apart(f"read {format}", await files.read(file))
     except Exception as exc:
-        log.exception("could not read pdf")
+        log.exception("could not read a document")
         raise PerceptionError(
-            "❌ Não consegui abrir o PDF. Envie uma foto do comprovante."
+            f"❌ Não consegui abrir {FORMATS[format].the}. Envie uma foto do comprovante."
         ) from exc
+    if format == "pdf":
+        pages = await _read_pdf(llm, files, file, found, names, before)
+        return Reading("\n".join(pages.texts.values()), pages.content)
+    lines = [(Place(**place), line) for place, line in found["lines"]]
+    stopped = found["stopped"] and Place(**found["stopped"])
+    return Reading(found["text"], Content(lines, stopped=stopped))
+
+
+async def _read_pdf(
+    llm: LLM,
+    files: Files,
+    file: str,
+    found: Mapping[str, Any],
+    names: Sequence[str],
+    before: ReadBefore,
+) -> PdfPages:
+    """The pages in their order: the text of those that have it, and the others as pictures.
+    `found`: what apart.py read of it."""
     texts = {int(page): text for page, text in found["texts"].items()}
     pages = PdfPages(found["total"], beyond=found["beyond"])
     looked = unanswered = stopped = lines = chars = 0

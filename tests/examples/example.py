@@ -308,6 +308,7 @@ def either(*outcomes: Sequence[Expected]) -> Either:
 class File:
     kind: AttachmentKind
     data: bytes
+    format: str | None = None
 
     @property
     def name(self) -> str:
@@ -326,7 +327,7 @@ def audio(transcription: str) -> File:
 
 def pdf(*pages: Sequence[str]) -> File:
     """A real PDF with these lines on these pages. More than 50 lines are read in parts."""
-    return File("pdf", pdfs.pdf(pages))
+    return File("document", pdfs.pdf(pages), "pdf")
 
 
 @dataclass(frozen=True)

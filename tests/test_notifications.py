@@ -204,11 +204,11 @@ async def test_an_answer_that_completes_a_lancamento_is_told_and_a_tap_that_chan
     assert len(his.told) == 1
 
 
-@pytest.mark.parametrize(("kind", "told"), [("image", "Enviou uma foto"), ("pdf", "Enviou um PDF")])
-async def test_a_file_without_words_is_told_as_what_it_is(casa, kind, told):
+@pytest.mark.parametrize(("kind", "format", "told"), [("image", None, "Enviou uma foto"), ("document", "pdf", "Enviou um PDF"), ("document", "text", "Enviou um arquivo de texto")])
+async def test_a_file_without_words_is_told_as_what_it_is(casa, kind, format, told):
     _, his = await casa.notified_phone("Bruno")
     casa.engine.files = FakeFiles()  # it has no such file: nheww cannot read it, and the message stays one
-    await casa.engine.receive(Inbound(1, key="a", attachments=[Attachment(kind, "one", "")]))
+    await casa.engine.receive(Inbound(1, key="a", attachments=[Attachment(kind, "one", format=format)]))
     await casa.notify()
     assert his.told == [("Ana", told)]
 

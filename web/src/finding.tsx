@@ -141,7 +141,7 @@ export function Finding({ chat, finder, onOpen }: FindingProps) {
             <p class="note">
               {typed.trim()
                 ? "Buscando…"
-                : "Encontre o que vocês escreveram, os lançamentos e o que está dentro das fotos e dos PDFs."}
+                : "Encontre o que vocês escreveram, os lançamentos e o que está dentro das fotos e dos documentos."}
             </p>
           )
         ) : count > 0 ? (

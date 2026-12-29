@@ -4,9 +4,10 @@ They are kept in one folder next to the database. A file's name is made of its c
 never of what anybody called it, so the same bytes are one file however often they are sent.
 Next to a picture is a small one, for the conversa; it can be missing.
 
-A file from outside is hostile until proven otherwise. What it is, is decided by its content. A
-picture is drawn again (apart.py), so what is kept is our own JPEG of its points, without what
-else the file had in it. A PDF is kept as it came, and given only as a file to be saved.
+A file from outside is hostile until proven otherwise. What it is, is decided by its content
+(formats.py). A picture is drawn again (apart.py), so what is kept is our own JPEG of its points, without
+what else the file had in it. A document is kept as it came, and given only as a file to be saved. One that
+is refused leaves nothing: it never had more than its `.part`.
 
 Every file has its row in the table `files`, from before it has its name on the disk until after
 it is gone. So a stop at any moment leaves at most a `.part`, which goes at the next start, or a
@@ -22,7 +23,6 @@ import asyncio
 import base64
 import logging
 import os
-import re
 import uuid
 from collections.abc import AsyncIterable
 from dataclasses import dataclass
@@ -31,17 +31,14 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
 
-from . import audio
+from . import audio, formats
 from .apart import NotOpened, apart
+from .formats import LARGEST_FILE, REFUSED, TOO_LARGE, refusal
 from .store import Store
 
 log = logging.getLogger(__name__)
 
-LARGEST_FILE = 25 * 1024 * 1024  # the web app has the same number (web/src/picture.ts)
 UNSENT = timedelta(days=1)  # how long a file waits for the message it came for
-
-_NAME = re.compile(r"[0-9a-f]{64}\.(jpg|pdf|wav)")
-_HEIF_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"}
 
 
 class Files(Protocol):
@@ -77,36 +74,13 @@ class Kept:
     file: str
     kind: str  # an AttachmentKind
     size: int
+    format: str | None = None  # of a document: one of formats.FORMATS
     width: int | None = None  # of a picture
     height: int | None = None
     seconds: int | None = None  # of an audio
 
 
-def kind_of(head: bytes) -> str | None:
-    """What a file is, by how it begins."""
-    if head.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"GIF87a", b"GIF89a")):
-        return "image"
-    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        return "image"
-    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
-        return "voice"
-    if head[4:8] == b"ftyp" and head[8:12] in _HEIF_BRANDS:
-        return "image"
-    return "pdf" if head.startswith(b"%PDF-") else None
-
-
-TOO_LARGE = f"O arquivo passa de {LARGEST_FILE // 1024**2} MB, o máximo que aceito."
 TOO_LONG = f"O áudio passa de {audio.LONGEST // 60} minutos, que é o máximo. Grave um mais curto."
-_UNKNOWN = "Não consigo ler este tipo de arquivo. Envie uma imagem ou um PDF."
-_WHY = {
-    ("image", "broken"): "Não consegui abrir esta imagem. Tire outra foto ou envie outro arquivo.",
-    ("image", "large"): "Esta imagem é grande demais. Envie uma com menos resolução.",
-    ("image", "stopped"): "Esta imagem é pesada demais para mim. Envie uma com menos resolução.",
-    ("voice", "broken"): "Não consegui abrir este áudio. Grave de novo.",
-    ("pdf", "broken"): "Não consegui abrir este PDF. Envie outro arquivo ou uma foto.",
-    ("pdf", "password"): "Este PDF tem senha. Envie uma cópia sem senha ou uma foto.",
-    ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida em partes ou envie uma foto.",
-}
 
 
 async def page_of(data: bytes | Path, number: int) -> list[bytes] | None:
@@ -130,54 +104,66 @@ class KeptFiles:
 
     # --- taking one in ---------------------------------------------------------------------------
 
-    async def receive(self, content: AsyncIterable[bytes]) -> Kept:
-        """Take in one file, as it arrives. Raises Refused."""
+    async def receive(self, content: AsyncIterable[bytes], *, chosen: bool = False) -> Kept:
+        """Take in one file, as it arrives. `chosen`: from what the person has on the device, so an audio is
+        not one they spoke here. Raises Refused."""
         if self._tidied is None or self._store.db.clock() - self._tidied >= UNSENT:
             await self.tidy()
         part = self.folder / f"{uuid.uuid4().hex}.part"
         try:
-            kind, size, digest = await self._write_down(content, part)
+            found, size, digest = await self._write_down(content, part, chosen)
             try:
-                if kind == "image":
+                if found == "image":
                     return await self._keep_picture(part)
-                if kind == "voice":
-                    kept = Kept(f"{digest}.wav", kind, size, seconds=_seconds(part, size))
+                if found == "voice":
+                    kept = Kept(f"{digest}.wav", found, size, seconds=_seconds(part, size))
                 else:
-                    await apart("pdf", part)
-                    kept = Kept(f"{digest}.pdf", kind, size)
+                    format = (await apart("document", part))["format"]
+                    ending = formats.FORMATS[format].ending
+                    kept = Kept(f"{digest}.{ending}", "document", size, format)
             except NotOpened as exc:
-                raise Refused(422, _WHY[kind, exc.why]) from exc
+                status = 415 if exc.why in REFUSED else 422
+                raise Refused(status, refusal(exc.why, exc.format or found)) from exc
             await self._keep(kept, {kept.file: part})
             return kept
         finally:
             part.unlink(missing_ok=True)
 
-    async def _write_down(self, content: AsyncIterable[bytes], part: Path) -> tuple[str, int, str]:
-        """-> its kind, its size and its hash. It is on the disk, and never whole in memory."""
+    async def _write_down(
+        self, content: AsyncIterable[bytes], part: Path, chosen: bool
+    ) -> tuple[str | None, int, str]:
+        """-> what it is by how it begins (formats.begins), its size and its hash. It is on the disk, and never
+        whole in memory. What is going to be refused is not waited for."""
+
+        def begins() -> str | None:
+            found = formats.begins(head)
+            if found == "voice" and chosen:
+                found = "audio"
+            if found in REFUSED:
+                raise Refused(415, refusal(found))
+            return found
+
         head, size, digest = b"", 0, sha256()
         with part.open("wb") as out:
             async for piece in content:
                 size += len(piece)
                 if size > LARGEST_FILE:
                     raise Refused(413, TOO_LARGE)
-                if len(head) < 12:
-                    head += piece[:12]
-                    if len(head) >= 12 and kind_of(head) is None:
-                        raise Refused(415, _UNKNOWN)
-                if size > audio.LARGEST and kind_of(head) == "voice":
+                if len(head) < formats.HEAD:
+                    head += piece[: formats.HEAD]
+                    if len(head) >= formats.HEAD:
+                        begins()
+                if size > audio.LARGEST and begins() == "voice":
                     raise Refused(413, TOO_LONG)
                 digest.update(piece)
                 out.write(piece)
-        kind = kind_of(head)
-        if kind is None:
-            raise Refused(415, _UNKNOWN)
-        return kind, size, digest.hexdigest()
+        return begins(), size, digest.hexdigest()
 
     async def _keep_picture(self, sent: Path) -> Kept:
         made = await apart("picture", sent)
         large, small = base64.b64decode(made["kept"]), base64.b64decode(made["small"])
         name = sha256(large).hexdigest()
-        kept = Kept(f"{name}.jpg", "image", len(large), made["width"], made["height"])
+        kept = Kept(f"{name}.jpg", "image", len(large), width=made["width"], height=made["height"])
         parts = {
             file: self.folder / f"{uuid.uuid4().hex}.part"
             for file in (f"{name}.small.jpg", kept.file)
@@ -207,7 +193,7 @@ class KeptFiles:
 
         async with self._changing:
             await self._store.keep_file(
-                kept.file, kept.kind, kept.size, kept.width, kept.height, kept.seconds
+                kept.file, kept.kind, kept.size, kept.format, kept.width, kept.height, kept.seconds
             )
             await asyncio.to_thread(name_them)
 
@@ -215,7 +201,7 @@ class KeptFiles:
 
     def path(self, file: str, *, small: bool = False) -> Path:
         """Where a file is. Raises FileNotFoundError for what is no name of one, or not there."""
-        if not _NAME.fullmatch(file):
+        if not formats.FILE_NAME.fullmatch(file):
             raise FileNotFoundError(file)
         path = self.folder / file
         if small and (smaller := path.with_suffix(".small.jpg")).is_file():
@@ -263,7 +249,7 @@ class KeptFiles:
         async with self._changing:
             # It may have been sent, or have arrived again, since it was found.
             arrived = (await self._store.unwanted_files()).get(file)
-            if arrived is None or arrived + UNSENT >= now or not _NAME.fullmatch(file):
+            if arrived is None or arrived + UNSENT >= now or not formats.FILE_NAME.fullmatch(file):
                 return
             path = self.folder / file
             path.with_suffix(".small.jpg").unlink(missing_ok=True)

@@ -6,7 +6,7 @@ note) and it keeps the ledger, asks when something is unclear, and answers quest
 money. It talks in Brazilian Portuguese.
 
 It is an app of its own, which installs from the browser. In it people write to each other and to nheww, with words, audio,
-pictures and PDFs, see where the money goes in the Painel, and are notified of what the others did.
+pictures and documents, see where the money goes in the Painel, and are notified of what the others did.
 
 ```
 Bruno:  busca as crianças às 17h?
@@ -66,15 +66,23 @@ with its pictures and documents, for everyone and for good. nheww does not read 
 nothing about it if it had not begun. A lançamento made from it stays, with its receipt: exclude it by itself.
 A message that waits with the small clock can be taken back with "Cancelar envio".
 
-**Pictures and documents.** The clip chooses pictures and PDFs from the device, several at once if you
+**Pictures and documents.** The clip chooses any file from the device, several at once if you
 like; the camera takes a picture. What you chose is shown above the text field, where each one can be
 taken out, and what you write goes with it as one message (up to 10 files of 25 MB). A picture is
 made smaller before it leaves the device, without where it was taken. If the connection drops, what
 you sent waits with a small clock and goes when it is back, also if you closed the app: open it again.
 What you chose and did not send is still there when you open the app again. Tap a picture to see it large; a
-PDF is saved or opened by the device. The receipt of an entry is among its details: tap its line.
-Long paper receipt? Fill the picture with it from side to side, and take two if it does not fit. A
-PDF with a password is refused: save a copy without it.
+document is saved or opened by the device. The receipt of an entry is among its details: tap its line.
+Long paper receipt? Fill the picture with it from side to side, and take two if it does not fit.
+
+nheww looks at what is in a file, and not at its name, to decide what to do with it:
+
+| It is | nheww |
+|---|---|
+| A picture: JPEG, PNG, WebP, GIF, HEIC, AVIF, TIFF, BMP | Reads it. One in TIFF with several pages is refused |
+| A PDF | Reads its text, and its scanned pages as photos |
+| Text: a TXT, the XML of a nota fiscal, a list from another program, for now also CSV and OFX | Reads it as it is written |
+| A spreadsheet, a Word document, a video, an audio from another app, a compressed file, a program, a file with a password, an empty one, one over 25 MB, or anything else | Refuses it, says why and what to send instead, and keeps nothing of it. The other files and what you wrote stay ready to be sent |
 
 On an Android phone with the app installed, nheww is also in the Share menu of the other apps, such as
 the bank's. What you share waits above the text field, with what you were writing, until you send it.
@@ -116,10 +124,10 @@ the device.
 | You do | nheww does |
 |---|---|
 | Write an expense or income, in your own words, or say it in a voice note | Records it: amount, when, who, who was paid or who paid, method (Pix, TED, crédito, débito, dinheiro, boleto...), category, notes. If it cannot tell who was paid or what it was for, it asks first and records when you answer. An amount in another currency is asked for in reais |
-| Send a receipt photo or PDF | Reads the receipt and records it, on the day and hour printed on it; the receipt stays linked to the entry |
+| Send a receipt as a photo, a PDF or a text | Reads the receipt and records it, on the day and hour printed on it; the receipt stays linked to the entry |
 | "almoço de ontem", with a receipt of another day | Records nothing yet: it asks which day is right, with the two as buttons |
 | Send a scanned PDF | Reads its pages as it reads photos, up to 10 in one file, and names the others |
-| Send a long PDF, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages it did not read (past 60 pages or 1,500 lines, or that it could not read) and quotes the lines it could not record |
+| Send a long PDF or text, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages, or the line from which on, it did not read (past 60 pages, 1,500 lines or 150,000 characters, or that it could not read) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
 | "geladeira 3.000 em 10x no cartão", "10x de 300", "faltam 4 de 10" | Records one lançamento a month, each in its month, and shows the purchase as one line. Months to come are outlined in the Painel: committed, not spent |
 | "a loja devolveu 200 do casaco", or an estorno on a statement | Records an estorno, in the category of the purchase when it finds it, and asks when it cannot tell. Money that somebody else pays back (a friend, your employer) is income |
@@ -419,7 +427,7 @@ another nheww is already running on ...". Short visits from other programs are f
 runs: `make prod-sql`, `make backup`, a script. Their writes and nheww's wait for each other for
 up to 5 seconds; nothing is ever read half-written.
 
-Pictures and PDFs are in the folder `files` next to the database (`/data/files` in production). The
+Pictures and documents are in the folder `files` next to the database (`/data/files` in production). The
 nightly copies do not have them, neither on the server nor on Google Drive (see "Backups").
 
 ## People
@@ -631,9 +639,11 @@ src/nheww/
                  agent run -> the reply, the entries, the question
   router.py      the first step: is a message for nheww, and which thread does it continue?
   happened.py    the day and hour of an entry, from what is said and what a receipt prints
-  perception.py  receipt photo / voice note / PDF -> text
+  formats.py     what a file is, what it is called, and why one is not taken
+  perception.py  receipt photo / voice note / document -> text
   pending.py     which pending entry a message may settle
-  documents.py   a PDF too long for one run: its parts, and what is said of it
+  documents.py   a document too long for one run: its parts, and what is said of it
+  places.py      where a line of a document is: its page, or its number in the file
   agent.py       the model loop          llm.py      DeepSeek client
   tools.py       what the model may do   prompts.py  what the model is told (in English)
   store.py       most of the SQL         db.py       SQLite: types, upgrades, the

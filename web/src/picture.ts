@@ -1,9 +1,9 @@
 // What a person chose, made ready to be sent, here on the device: a picture is reduced, turned
-// upright and stripped of everything but its points (so also of where it was taken); a PDF goes
-// as it is. The program looks at all of it again, and decides (nheww/files.py).
+// upright and stripped of everything but its points (so also of where it was taken); anything else
+// goes as it is. What it is, and whether nheww reads it, only the program says (nheww/formats.py).
 import type { Chosen } from "./kept";
 
-const LARGEST = 25 * 1024 * 1024; // LARGEST_FILE in files.py
+const LARGEST = 25 * 1024 * 1024; // LARGEST_FILE in formats.py
 const LARGEST_ORIGINAL = 200 * 1024 * 1024; // of a picture that is going to be reduced
 const POINTS = 5_000_000; // KEPT_POINTS in apart.py: a long receipt stays readable
 const LONGEST_SIDE = 8000;
@@ -14,7 +14,8 @@ export class Unusable extends Error {}
 
 export async function prepare(file: File): Promise<Chosen> {
   const named = file.name ? `“${file.name}”` : "este arquivo";
-  if (file.size > LARGEST_ORIGINAL) throw new Unusable(`Não posso enviar ${named}: é grande demais.`);
+  // A picture may be larger, because it is reduced. A video is not even read into memory.
+  if (file.size > LARGEST_ORIGINAL || (file.size > LARGEST && !(await isPicture(file)))) throw tooLarge(named);
   let bytes: Uint8Array<ArrayBuffer>;
   try {
     // In memory from here on: a phone may take back the permission to read the file.
@@ -23,12 +24,9 @@ export async function prepare(file: File): Promise<Chosen> {
     throw new Unusable(`Não consegui abrir ${named} neste aparelho.`);
   }
   const original = await hash(bytes);
-  if (begins(bytes, "%PDF-")) {
-    limit(bytes, named);
-    const blob = new Blob([bytes], { type: "application/pdf" });
-    return { kind: "pdf", name: file.name, blob, original, width: null, height: null };
-  }
-  const picture = await reduce(new Blob([bytes], { type: file.type }));
+  // One in TIFF can have several pages, and a browser that opens it would show the first.
+  const isTiff = begins(bytes, "II*\0") || begins(bytes, "MM\0*");
+  const picture = isTiff ? null : await reduce(new Blob([bytes], { type: file.type }));
   if (picture) return { kind: "image", name: null, original, ...picture };
   // Only an iPhone's browser opens HEIC, and Android phones make it too: the program opens it.
   if (begins(bytes, "ftyp", 4) && /^(he|mif1|msf1)/.test(text(bytes, 8, 12))) {
@@ -36,12 +34,30 @@ export async function prepare(file: File): Promise<Chosen> {
     const blob = new Blob([withoutPlace(bytes)], { type: "image/heic" });
     return { kind: "image", name: null, blob, original, width: null, height: null };
   }
-  throw new Unusable(`Não consigo ler ${named}. Envie uma imagem ou um PDF.`);
+  limit(bytes, named);
+  return { kind: "document", name: file.name, blob: new Blob([bytes]), original, width: null, height: null };
 }
 
 function limit(bytes: Uint8Array, named: string) {
-  if (bytes.length > LARGEST) {
-    throw new Unusable(`Não posso enviar ${named}: passa de ${LARGEST / 1024 ** 2} MB.`);
+  if (bytes.length > LARGEST) throw tooLarge(named);
+}
+
+const tooLarge = (named: string) =>
+  new Unusable(
+    `Não posso enviar ${named}: passa de ${LARGEST / 1024 ** 2} MB. Envie só a parte que importa, em PDF ou foto.`,
+  );
+
+async function isPicture(file: File): Promise<boolean> {
+  const address = URL.createObjectURL(file);
+  const image = new Image();
+  image.src = address;
+  try {
+    await image.decode();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    URL.revokeObjectURL(address);
   }
 }
 
