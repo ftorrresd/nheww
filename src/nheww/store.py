@@ -2384,7 +2384,7 @@ class Store:
     async def keep_readings(self, readings: Sequence[tuple[int, str, dict | None]]) -> None:
         """Keep what was read of the attachments of a message, all of them or none: (its
         number, the text, and for a document how many `pages` it has, the ones that gave nothing (`beyond`,
-        `blank`, `unread`, `skipped`: see Document), the place from which nothing was read (`stopped`), and
+        `blank`, `unread`, `skipped`: see Document), the place from which nothing was read (`stopped`), how many `pictures` in it were not, and
         its `lines` (Place, text) when it is too long for one run: then each line is accounted for)."""
         with self.db.transaction():
             for attachment_id, extracted, read in readings:
@@ -2395,8 +2395,8 @@ class Store:
                 if read is None:
                     continue
                 self.db.run(
-                    "INSERT INTO documents (attachment_id, pages, beyond, blank, unread, skipped, stopped)"
-                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    "INSERT INTO documents (attachment_id, pages, beyond, blank, unread, skipped, stopped, pictures)"
+                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                     attachment_id,
                     read["pages"],
                     list(read["beyond"]),
@@ -2404,6 +2404,7 @@ class Store:
                     list(read["unread"]),
                     list(read["skipped"]),
                     read["stopped"] and read["stopped"].kept(),
+                    read["pictures"],
                 )
                 for number, (place, text) in enumerate(read["lines"], start=1):
                     self.db.run(
@@ -2587,6 +2588,7 @@ class Store:
                 unread=r["unread"],
                 skipped=r["skipped"],
                 stopped=r["stopped"] and Place(**r["stopped"]),
+                pictures=r["pictures"],
                 lines=[
                     Line(**dict(line) | {"place": Place(**line["place"])})
                     for line in self.db.rows(

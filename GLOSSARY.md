@@ -62,7 +62,7 @@ figure uses it. All the parcelas of a purchase have the same one. "Registrado po
 _Avoid_: input time, created at, when the message was written (that is about a message)
 
 **Comprovante**:
-A picture or a document (a PDF, a text) that shows a payment. Its day, and its hour if it prints one, are those of the lançamento, on the casa's clock,
+A picture or a document (a PDF, a text, a Word document) that shows a payment. Its day, and its hour if it prints one, are those of the lançamento, on the casa's clock,
 unless a person says another. "Receipt" is its English rendering.
 _Avoid_: nota, anexo (any file somebody sends)
 

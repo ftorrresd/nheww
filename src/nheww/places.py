@@ -1,12 +1,17 @@
 """Where a line of a document is, so that a person finds it: its page, or its number in a file that has
 no pages. The one place that says it, to people and to the model, and to the database (as JSON).
 
-Another way to be somewhere, such as the sheet of a spreadsheet, is another field, with its words."""
+Another way to be somewhere, such as the sheet of a spreadsheet, is another field, with its words. A line of a
+Word document that is in no table has no place at all: its pages are only made on the screen, and nobody counts
+paragraphs. It is quoted instead."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
+from typing import Any
+
+from .text import quoted
 
 
 @dataclass(frozen=True)
@@ -14,7 +19,11 @@ class Place:
     page: int | None = None  # from 1
     row: int | None = None  # the line, from 1, as a program that opens the file counts them
 
-    def kept(self) -> dict[str, int]:
+    table: int | None = None  # of a document that has several; `row` is then the row in it
+    # Some of what is written there, for a place nothing else tells. A line that is quoted needs none.
+    words: str | None = None
+
+    def kept(self) -> dict[str, Any]:
         """As the database has it: Place(**kept) is the same one."""
         return {name: value for name, value in asdict(self).items() if value is not None}
 
@@ -25,10 +34,30 @@ class Place:
 
     @property
     def for_model(self) -> str:
-        return self.heading or f"line {self.row} of the file"
+        if self.table:
+            return f"row {self.row} of table {self.table}"
+        if self.row:
+            return f"line {self.row} of the file"
+        return self.heading or (quoted(self.words) if self.words else "in the text")
+
+    @property
+    def onward(self) -> str:
+        """ "da linha 12 em diante" """
+        return f"de “{self.words}” em diante" if self.words else f"da {self} em diante"
 
     def __str__(self) -> str:
-        return f"página {self.page}" if self.page else f"linha {self.row}"
+        """ "página 3"; "" when only its words tell a line."""
+        if self.page:
+            return f"página {self.page}"
+        if self.table:
+            return f"linha {self.row} da tabela {self.table}"
+        return f"linha {self.row}" if self.row else ""
+
+
+def shortened(line: str) -> str:
+    """The first words of a line, by which a person finds it."""
+    words = " ".join(line.split())
+    return words if len(words) <= 60 else words[:60].rpartition(" ")[0] or words[:60]
 
 
 def ranges(numbers: Iterable[int], last: str = ", ") -> str:
@@ -67,4 +96,6 @@ def lines_at(places: Sequence[Place]) -> str:
     """How many lines these are, and where: "50 linhas, nas páginas 3 e 4", "as linhas 71 a 120"."""
     if on := [place.page for place in places if place.page]:
         return f"{count(len(places), 'linha', 'linhas')}, n{pages(on)}"
-    return _the([place.row for place in places if place.row], "linha")
+    if all(place.row and not place.table for place in places):
+        return _the([place.row for place in places if place.row], "linha")
+    return count(len(places), "linha", "linhas")

@@ -68,6 +68,7 @@ class Content:
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
     skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     stopped: Place | None = None  # from here on nothing was read, past the limits
+    pictures: int = 0  # in it, and not read; those of a PDF are not counted
 
     def kept(self) -> dict[str, Any]:
         """As Store.keep_readings takes it: the lines only of one too long for one run."""
@@ -87,6 +88,7 @@ class Document:
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
     skipped: list[int] = field(default_factory=list)  # without text, past MAX_SCANNED
     stopped: Place | None = None
+    pictures: int = 0
     lines: list[Line] = field(default_factory=list)
 
     @property
@@ -271,6 +273,8 @@ def summary(document: Document) -> list[str]:
             f"Scanned pages not read, past the first {MAX_SCANNED} of the file: "
             f"{ranges(document.skipped)}."
         )
+    if document.pictures:
+        out.append(f"Pictures inside it, which nobody read: {document.pictures}.")
     if document.blank:
         out.append(f"Pages with nothing on them: {ranges(document.blank)}.")
     return out
@@ -312,7 +316,8 @@ def _quoted(lines: Sequence[Line]) -> str:
     out = []
     for line in lines[:QUOTED_LINES]:
         note = f" ({html.escape(line.note, quote=False)})" if line.note else ""
-        out.append(f"• {line.place}: {html.escape(line.text[:200], quote=False)}{note}")
+        where = f"{line.place}: " if str(line.place) else ""
+        out.append(f"• {where}{html.escape(line.text[:200], quote=False)}{note}")
     if rest := lines[QUOTED_LINES:]:
         out.append(f"• e mais {places.lines_at([line.place for line in rest])}")
     return "\n".join(out)
@@ -359,7 +364,7 @@ def report(
         )
     if document.stopped:
         blocks.append(
-            f"⚠️ Não li {document.words.the}{of.removeprefix(document.words.of)} da {document.stopped} em diante: "
+            f"⚠️ Não li {document.words.the}{of.removeprefix(document.words.of)} {html.escape(document.stopped.onward, quote=False)}: "
             f"leio até {MAX_LINES} linhas ou {MAX_CHARS // 1000} mil letras por arquivo. "
             "Envie o resto em outro arquivo, por favor."
         )
@@ -374,5 +379,12 @@ def report(
         blocks.append(
             f"⚠️ Não consegui ler {places.pages(document.unread)} {of}. Se tiver algo para registrar, "
             f"envie uma foto {'dela' if one else 'delas'}, por favor."
+        )
+    if document.pictures:
+        one = document.pictures == 1
+        blocks.append(
+            f"⚠️ Não li {'a imagem' if one else f'as {document.pictures} imagens'} que "
+            f"{'está' if one else 'estão'} dentro {of}. Se tiver algo para registrar "
+            f"{'nela' if one else 'nelas'}, envie uma foto, por favor."
         )
     return "\n\n".join(blocks)
