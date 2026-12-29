@@ -1015,7 +1015,7 @@ What the services and browsers ask for, as read in December 2026:
 
 A card statement can have hundreds of lines. One run cannot take them: the model writes a
 limited amount per answer, a run has a limited number of steps, and nothing would show which
-lines it skipped. So a document of more than 50 lines or 6,000 characters is handled as follows
+lines it skipped. So a document of more than 50 lines or 6,000 characters, and a table of any length, is handled as follows
 (`documents.py`, and `_read_in_parts` in `engine.py`).
 
 - **Every line is a row** in `document_lines`, with its number, its place (its page, or its number in a file without pages) and its outcome:
@@ -1045,7 +1045,7 @@ document is written by the program,** from the rows, under what the model wrote:
 items of the conversa up to 8, one line each beyond that), how many lines had none, and, quoted
 or named, the lines not recorded and the pages not read.
 
-At most 60 pages, 1,500 lines and 150,000 characters are read of a file. The page, or the line of a text, that would
+At most 60 pages, 1,500 lines and 150,000 characters are read of a file. The page, or the line of any other document, that would
 pass a limit is left out whole, with those after it. The daily limit of runs is checked before
 the first part only: a document is not left halfway.
 
@@ -1059,11 +1059,11 @@ instead. The model is not asked, so it costs nothing and the same file always ge
 | | Where |
 |---|---|
 | What a file is, what it is called (in the app, in notifications, to the model), its endings, and the reasons for refusing one | `formats.py` |
-| How a document is opened and read into lines | `READERS` in `apart.py`. Only a PDF needs more: its scanned pages (above) |
+| How a document is opened and read into lines | `READERS` in `apart.py`; Word documents in `word.py`. Only a PDF needs more: its scanned pages (above) |
 | Where a line of it is, in words | `places.py` |
 
 An attachment is an `image`, a `voice` or a `document`, and a document has a format. The app gets that in words (`what`:
-"PDF", "Arquivo de texto") and knows no list of them. Before a document is sent the app shows its name and its size, and not what
+"PDF", "Documento do Word") and knows no list of them. Before a document is sent the app shows its name and its size, and not what
 it is: only the program can tell.
 
 - **How it begins says what most files are**, and what is refused for that is not even received whole. ZIP and the
@@ -1073,11 +1073,55 @@ it is: only the program can tell.
   the same number: the XML of a nota fiscal is often a single one.
 - **A page or a script is text too**, and is read as such. It is given back with ".txt" after its name, so that no
   computer runs it when it is opened. Endings such as `.xml` and `.csv` stay.
+- **Word documents** are DOCX and ODT, a ZIP with XML each, read with Python's own library (`word.py`). The old `.doc` and
+  RTF are refused, and the reason asks for DOCX or PDF.
+  - *What is read:* paragraphs, lists and tables in the order in which they stand. A row of a table is one line with " | "
+    between its cells, also the empty ones. A table inside a cell has rows of its own, in their place, and a cell alone in
+    its row is taken for a frame around paragraphs. A text box or a footnote follows its paragraph. Headers come first and
+    footers last, each once, and only those that are shown: templates leave others behind.
+  - *What is not:* what was deleted while changes were tracked, comments, and the numbers of a numbered list, which are not in the text.
+  - *Where a line is.* The pages of such a document are only made on the screen, and nobody counts paragraphs. So a line in a table is
+    "linha 5 da tabela 2", any other is only quoted, and where the reading stopped is told by the first words there.
+  - *Pictures* are counted, those in headers too (`documents.pictures`), and the reply says that nobody read them. A document with nothing else is refused.
+  - *Nothing is run or fetched.* Macros, links, linked files and the instructions of fields are passed over. A document with macros
+    keeps its ending `.docm`, or Word would not open it; Word asks before it runs any. One that contains another document in another
+    format (`altChunk`) is refused, rather than read without it.
+  - *What is made to break it.* An XML that declares a DOCTYPE, where entities come from, is refused before anything
+    is expanded. Each part is counted while it unpacks and stopped at 64 MB, whatever size it claims, and only the paragraph or table being read is
+    in memory. A document of 60,000 paragraphs took 5 s and 180 MB, a table of 60,000 rows 300 MB (on a development computer).
 - **An audio is only one that was recorded in the app.** The app says which files were chosen (`?chosen`), because a WAV
   of another app can look the same.
 - **A picture of several pages** (TIFF, from a scanner or a fax) is refused: only its first page would be read.
+- **A table is read row by row** (next section).
 - **A file is refused when it is sent, not when it is chosen.** The message then goes back to the text field with the
   other files, and says which file it was. Of two that are refused, the second is told when the message is sent again.
+
+### Statements and other tables
+
+A CSV or an OFX is a table (`tables.py`, `ofx.py`). A `Table` is its rows, each with its place, and its heading when the format
+knows it; `rendered` makes one line of each row, and from there on it is a document like the others. A new kind of table
+only has to give its rows.
+
+- **Every cell stands after the heading of its column** ("Data: 02/12/2026; Histórico: PIX; Débito: 45,00"), and empty cells are
+  left out. So a row says by itself what it is in any part of a long file, and what came in cannot pass for
+  what went out because a cell was miscounted. It costs some text, which counts towards the 150,000 characters.
+- **The heading is looked for:** two names or more, over a row that has a day or a number. What banks write above it (the holder, the
+  period) stays as lines without one. After an empty row or a title another table may begin, with its own. A row with more cells than
+  its heading is given as it is written.
+- **A table is always worked through line by line**, also a short one: that is what tells two equal purchases
+  from one that was told before, and what lets the program say which rows were not recorded. The run that answers sees a short one whole,
+  with what became of it. An entry of the ledger can be one row of a table only: a second one set aside as the same is sent back.
+- **What separates the cells** is whichever of `;`, tab and comma makes a table of the start of the file, or what Excel's `sep=`
+  says. When none does, the file is text. A quote that is never closed would swallow rows, so in a file whose quotes are not right they
+  are letters like the others.
+- **Rows are counted as a spreadsheet program counts them:** the empty ones too, and a line break inside a cell begins none.
+- **The program does not interpret amounts or signs of a CSV.** Their meaning depends on whose statement it is (in an
+  account's a minus is money out, in a card's it is a payment or an estorno), so the model is told both, in `Format.rows`.
+- **An hour that says nothing is taken out:** midnight and noon, with which banks fill in the one they do not give, and one that is the
+  same in a whole column of three rows or more. A payment at exactly noon loses its hour, never its day.
+- **OFX** is read tag by tag, so both its forms, and what is left of a damaged file, go the same way. Each row has the day, the amount,
+  the type, `NAME` and `MEMO`, and the account. Its number is that of the transaction, because many of these files are a single line. `FITID` is not
+  used: the check for repeated entries also finds what was told in the conversa. One with trades of investments is read as text.
 
 ### When a message was written
 
@@ -2111,7 +2155,7 @@ a border, and a dashed one when it is only expected.
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
 | `attachments` | For each file of a message, what it is (a document has a format), its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay), and when it was sent and when its 6 months ended; of an audio, its seconds and what became of it. Not the file. |
 | `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
-| `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was. |
+| `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was, and how many pictures in it. |
 | `pages_read` | What the model read of the scanned pages of a PDF, until all the files of its message are read. |
 | `document_lines` | The lines of a document too long for one run: place, text, what became of each, and the entry it is. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
@@ -2323,8 +2367,8 @@ person, and the answer counts in the same way.
 
 **What the program notices.** Two calls are sent back once, each with a hint, and the model has the last word:
 
-- in a long document, an entry with no day, or with one that its own lines do not print (the day of the line above
-  or below), when they print one as dd/mm;
+- in a document read line by line, an entry with no day, or with one that its own lines do not print (the day of the line above
+  or below), when they print one, as dd/mm or as 2026-12-02;
 - an installment after the first with only a printed day, when that may be the day of the purchase: counted from it,
   this installment would not be later than the month of the message.
 
@@ -2871,7 +2915,7 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 - They spend credits, so they never run with the tests. The run stops when the credits end or the
   key is refused, and the key is never written out.
 
-There are 139 examples, and the test allows 140 (`tests/test_examples.py`). Each covers something that nothing else does, so
+There are 140 examples, the most the test allows (`tests/test_examples.py`). Each covers something that nothing else does, so
 one is replaced only when another says the same.
 
 They replace the tests that looked for sentences in the instructions and the tool descriptions.
@@ -3074,6 +3118,9 @@ Verified here, with the automated tests and manual runs:
   answering and one that does a line at a time; equal lines, and one the ledger already had; a
   line that needs the person's answer. All with a scripted model: how well the real one reads
   real statements has not been tried.
+- **Statements in CSV and OFX:** the three separators, quotes that hold them or a line break or are never closed, both ways to write
+  amounts and days, several tables in one file, both forms of OFX and damaged ones; 400 rows, a stop in the middle, two
+  statements that overlap, equal rows. With a scripted model and invented files: no real bank's has been tried.
 - **Asking before recording:** a run that only asks ends at the question, with one call to the
   model, the question as the only message and nothing in the ledger; the turns a model would have
   taken after it (a record on a guess, a remark about the question) are never requested;
@@ -3315,6 +3362,7 @@ Not verified:
   not drawn and only that text is read. So is one with a layer of badly recognised text.
 - The text of a PDF comes in the order the file stores it. A statement laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.
+- The hour of a CSV or an OFX that a bank fills with anything but midnight or noon, in a file of one or two rows, is taken for a real one.
 - One line of a long document makes one entry. A second purchase printed on the same line is refused.
 - While a long document is worked through, the same person's next messages wait.
 - A fixo is monthly. What is paid every week, every two months or once a year is not one.

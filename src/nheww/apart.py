@@ -17,13 +17,18 @@ import json
 import logging
 import math
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from . import word
 from .confine import confine
 from .documents import MAX_CHARS, MAX_LINES, MAX_PAGES
 from .formats import FORMATS, blanked, decoded, identify
+from .ofx import ofx_table
+from .places import shortened
+from .tables import Table, csv_separator, csv_table, rendered
 
 log = logging.getLogger(__name__)
 
@@ -58,8 +63,8 @@ NEAR = 15  # to each side
 
 
 class NotOpened(Exception):
-    """`why`: "broken", "large" (too many points), "pages" (a picture of several), "password", "stopped" (time
-    or memory), or one of formats.REFUSED: it is nothing nheww reads. `format`: of a document, once it is known.
+    """`why`: "broken", "large" (too many points), "pages" (a picture of several), "pictures" (a document of
+    nothing else), "password", "stopped" (time or memory), or one of formats.REFUSED: it is nothing nheww reads. `format`: of a document, once it is known.
     The words for the person are there too (formats.refusal)."""
 
     def __init__(self, why: str, format: str | None = None) -> None:
@@ -323,7 +328,7 @@ def text_lines(data: bytes) -> dict[str, Any]:
 
     -> what every format but the PDF gives (perception.py): the `text`, for a document that fits one run; its
     `lines` that have something in them, each with its place (places.py); and the place where the
-    reading `stopped`, or None."""
+    reading `stopped`, or None. One that may have pictures in it says how many (`pictures`)."""
     lines: list[tuple[dict[str, int], str]] = []
     whole: list[str] = []
     chars = 0
@@ -343,8 +348,10 @@ def text_lines(data: bytes) -> dict[str, Any]:
 
 
 def _divided(line: str) -> list[str]:
-    """In pieces of at most LONGEST_LINE, between two tags or two words if there are any."""
+    """In pieces of at most LONGEST_LINE, between two tags or two words if there are any. Of a line
+    that passes the limits by itself only the beginning is, which passes them too."""
     pieces = []
+    line = line[: MAX_CHARS + LONGEST_LINE]
     while len(line) > LONGEST_LINE:
         start = line[:LONGEST_LINE]
         end = start.rfind("><") + 1 or start.rfind(" ") + 1 or LONGEST_LINE
@@ -353,11 +360,77 @@ def _divided(line: str) -> list[str]:
     return [piece for piece in (*pieces, line) if piece.strip()]
 
 
+def table_lines(tables: Iterable[Table]) -> dict[str, Any]:
+    """Read tables row by row, one after the other, within the limits of one file: as text_lines does a text."""
+    lines: list[tuple[dict[str, Any], str]] = []
+    whole: list[str] = []
+    chars = 0
+    for table in tables:
+        for place, line in rendered(table, MAX_LINES + 1):
+            pieces = _divided(line)
+            chars += sum(map(len, pieces))
+            if len(lines) + len(pieces) > MAX_LINES or chars > MAX_CHARS:
+                return {"text": "\n".join(whole), "lines": lines, "stopped": place}
+            whole.append(line)
+            lines += [(place, piece) for piece in pieces]
+    return {"text": "\n".join(whole), "lines": lines, "stopped": None}
+
+
+def csv_lines(data: bytes) -> dict[str, Any]:
+    written = decoded(data) or ""
+    return table_lines([csv_table(written, csv_separator(written) or ";")])
+
+
+def ofx_lines(data: bytes) -> dict[str, Any]:
+    return table_lines([ofx_table(decoded(data) or "")])
+
+
+def _word(format: str, data: bytes) -> tuple[list[tuple[dict[str, int], str]], int]:
+    def enough(lines: int, chars: int) -> bool:
+        return lines > MAX_LINES or chars > MAX_CHARS
+
+    try:
+        return word.read(format, data, enough)
+    except word.Refused as exc:
+        raise NotOpened(exc.why) from None
+
+
+def word_opens(format: str, data: bytes) -> None:
+    """Can it be read, and is there anything in it that nheww reads?"""
+    lines, pictures = _word(format, data)
+    if not lines:
+        raise NotOpened("pictures" if pictures else "empty")
+
+
+def word_lines(format: str, data: bytes) -> dict[str, Any]:
+    """As `text_lines`. It has no numbers that a person could count, so where the reading stopped is told
+    by the words there, unless it is in a table."""
+    found, pictures = _word(format, data)
+    lines: list[tuple[dict[str, int], str]] = []
+    chars = 0
+    stopped: dict[str, Any] | None = None
+    for place, line in found:
+        for piece in _divided(line):
+            chars += len(piece)
+            if len(lines) == MAX_LINES or chars > MAX_CHARS:
+                stopped = place or {"words": shortened(line)}
+                break
+            lines.append((place, piece))
+        if stopped:
+            break
+    whole = "\n".join(line for _, line in found)
+    return {"text": whole, "lines": lines, "stopped": stopped, "pictures": pictures}
+
+
 # Of each format, whether it can be opened at all, asked when it arrives, before anyone waits for it to be
 # read; and how it is read into lines.
 READERS: dict[str, tuple[Callable[[bytes], Any], Callable[[bytes], dict[str, Any]]]] = {
     "pdf": (pdf, pdf_pages),
     "text": (text, text_lines),
+    "csv": (text, csv_lines),
+    "ofx": (text, ofx_lines),
+    "docx": (partial(word_opens, "docx"), partial(word_lines, "docx")),
+    "odt": (partial(word_opens, "odt"), partial(word_lines, "odt")),
 }
 
 

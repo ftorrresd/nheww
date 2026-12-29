@@ -1,0 +1,202 @@
+"""Files that are tables, such as the statement a bank exports: each row becomes one line, with every cell
+under the heading of its column. So a row says by itself what it is, in whatever part of a long
+file it is read, and an amount in "Débito" cannot pass for one in "Crédito".
+
+A format gives a `Table` for each table it has: its rows in order, each with its place (places.py), and `rendered`
+does the rest. This runs in the process of apart.py: it reads what somebody sent.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from .formats import blanked
+
+Row = tuple[dict[str, Any], Sequence[str]]  # its place, as Place.kept() gives it, and its cells
+
+
+@dataclass
+class Table:
+    rows: Iterable[Row]  # the empty ones too: what comes after one may have a heading of its own
+    heading: Sequence[str] = ()  # when the format knows it. Otherwise it is looked for in the rows
+    separator: str = " | "  # of a row with more cells than its heading: it is given as written
+
+
+# --- what a cell is ---------------------------------------------------------------------------------
+
+_DATE = (
+    r"(?:\d{1,2}/\d{1,2}(?:/(?:\d{4}|\d{2}))?|\d{1,2}[.-]\d{1,2}[.-](?:\d{4}|\d{2})"
+    r"|\d{4}[/-]\d{1,2}[/-]\d{1,2})"
+)
+_HOUR = r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?"
+_ZONE = r"(?:Z|[+-]\d{2}:?\d{2})?"
+_DAY = re.compile(rf"{_DATE}(?:(?:T| +(?:às )?|, )({_HOUR}) ?{_ZONE})?", re.IGNORECASE)
+_NUMBER = re.compile(
+    r"[(+−-]? ?(?:R\$|US\$|BRL)? ?[+−-]? ?\d[\d.,]*(?: ?[+−-]| ?[CD]|\))?", re.IGNORECASE
+)
+_NO_HOUR = re.compile(r"(?:00|12):00(?::00(?:[.,]0+)?)?")
+
+
+def _is_day(cell: str) -> bool:
+    return _DAY.fullmatch(cell) is not None
+
+
+def _is_number(cell: str) -> bool:
+    return _NUMBER.fullmatch(cell) is not None
+
+
+def _filled(cells: Sequence[str]) -> int:
+    return sum(map(bool, cells))
+
+
+# --- rows into lines --------------------------------------------------------------------------------
+
+AHEAD = 3  # rows after a heading among which its first one is: a title may come between
+LONGEST_HEADING = 80
+SHOWN_HEADING = 40
+
+
+def rendered(table: Table, most: int) -> Iterator[tuple[dict[str, Any], str]]:
+    """Each row with something in it, as (its place, its line). At most `most` of them are looked at."""
+    rows: list[tuple[dict[str, Any], list[str], bool]] = []
+    after_break = True
+    for place, written in table.rows:
+        cells = _clean(written)
+        while cells and not cells[-1]:
+            cells.pop()
+        if not cells:
+            after_break = True
+            continue
+        rows.append((place, cells, after_break))
+        after_break = _filled(cells) == 1  # the title of what follows
+        if len(rows) == most:
+            break
+    _without_empty_hours([cells for _, cells, _ in rows])
+    heading = list(table.heading)
+    for number, (place, cells, apart) in enumerate(rows):
+        after = [cells for _, cells, _ in rows[number + 1 : number + 1 + AHEAD]]
+        wider = _filled(cells) > _filled(heading)
+        if not table.heading and (apart or wider) and _is_heading(cells, after):
+            heading = cells
+            yield place, " | ".join(filter(None, cells))
+        else:
+            yield place, _line(cells, heading, table.separator)
+
+
+def _clean(cells: Sequence[str]) -> list[str]:
+    return [" ".join(blanked(cell).split()) for cell in cells]
+
+
+def _is_heading(cells: Sequence[str], after: Sequence[Sequence[str]]) -> bool:
+    """Two names or more, over a row that has a day or a number."""
+    if _filled(cells) < 2 or any(
+        len(cell) > LONGEST_HEADING or _is_day(cell) or _is_number(cell) for cell in cells
+    ):
+        return False
+    first = next((row for row in after if _filled(row) > 1), ())
+    return any(_is_day(cell) or _is_number(cell) for cell in first)
+
+
+def _line(cells: Sequence[str], heading: Sequence[str], separator: str) -> str:
+    if _filled(cells) == 1 and cells[0]:
+        return cells[0]  # a title, or a remark
+    if not heading:
+        return " | ".join(filter(None, cells))
+    if len(cells) > len(heading):
+        return separator.join(cells)  # nobody knows which cell is under which heading
+    return "; ".join(
+        f"{name[:SHOWN_HEADING]}: {cell}" if name else cell
+        for name, cell in zip(heading, cells, strict=False)
+        if cell
+    )
+
+
+def _without_empty_hours(rows: Sequence[list[str]]) -> None:
+    """Take out the hours that say nothing: midnight and noon, with which programs fill in one they do not know,
+    and one that is the same in a whole column."""
+    for column in range(max(map(len, rows), default=0)):
+        found = {
+            number: day
+            for number, cells in enumerate(rows)
+            if column < len(cells) and (day := _DAY.fullmatch(cells[column])) and day[1]
+        }
+        same = len(found) > 2 and len({day[1] for day in found.values()}) == 1
+        for number, day in found.items():
+            if same or _NO_HOUR.fullmatch(day[1]):
+                rows[number][column] = re.match(_DATE, day[0])[0]  # type: ignore[index]
+
+
+# --- CSV --------------------------------------------------------------------------------------------
+
+_SEPARATORS = ";\t,"
+_SAMPLE = 100_000  # letters at the start of a text, enough to know what it is
+
+
+def csv_separator(text: str) -> str | None:
+    """What separates the cells of a text that is a table. None: it is none."""
+    text = text[: len(text) - len(text.lstrip()) + _SAMPLE]
+    if text.lstrip()[:1] in tuple("<{["):  # XML and the like
+        return None
+    if told := _told_separator(text):
+        return told
+    rows = {separator: _rows_in(text, separator) for separator in _SEPARATORS}
+    best = max(rows, key=lambda separator: rows[separator])
+    return best if rows[best] else None
+
+
+def _told_separator(text: str) -> str | None:
+    """Excel's own way to say it, in a first line that it does not count as a row."""
+    told = re.match(r'"?sep=(.)"?[ \t]*(?=\n|\r|$)', text, re.IGNORECASE)
+    return told[1] if told else None
+
+
+def _rows_in(text: str, separator: str) -> int:
+    """How many rows of a table there are when this separates its cells; 0 when it is no table."""
+    records = [cells for _, written in _records(text, separator) if any(cells := _clean(written))]
+    width = 0
+    good = others = 0
+    for number, cells in enumerate(records):
+        if _filled(cells) > max(1, width) and _is_heading(
+            cells, records[number + 1 : number + 1 + AHEAD]
+        ):
+            width, others = len(cells), 0
+        elif width:
+            fits = 1 < _filled(cells) and len(cells) <= width
+            good, others = good + fits, others + (not fits)
+        elif any(map(_is_day, cells)) and any(map(_is_number, cells)) and len(cells) > 2:
+            good += 1  # a table without a heading
+        else:
+            others += 1
+    # A comma is also in what people write, and in the amounts.
+    enough = 2 if separator == "," and width < 3 else 1
+    return good if good >= enough and good >= others else 0
+
+
+def csv_table(text: str, separator: str) -> Table:
+    if _told_separator(text):
+        text = text.partition("\n")[2] if "\n" in text else text.partition("\r")[2]
+    rows = (({"row": row}, cells) for row, cells in _records(text, separator))
+    return Table(rows, separator=separator)
+
+
+def _records(text: str, separator: str) -> Iterator[tuple[int, list[str]]]:
+    """The rows with their numbers, as a spreadsheet program counts them: a line break inside quotes begins none.
+
+    A quote that is never closed would swallow the rows after it, so when the quotes of a file are not right
+    they are taken as letters like the others."""
+    reader = csv.reader(io.StringIO(text, newline=None), delimiter=separator, strict=True)
+    try:
+        for _ in reader:
+            pass
+    except csv.Error:
+        for row, line in enumerate(io.StringIO(text, newline=None), start=1):
+            yield row, [cell.strip().strip('"') for cell in line.rstrip("\n").split(separator)]
+        return
+    yield from enumerate(
+        csv.reader(io.StringIO(text, newline=None), delimiter=separator, strict=True), start=1
+    )

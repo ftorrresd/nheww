@@ -478,7 +478,7 @@ async def test_every_example_reaches_the_model_as_it_is_written(settings):
 
     class Quiet(FakeLLM):
         async def chat(self, messages, tools):
-            return say("ok") if "long document" in messages[0]["content"] else say("Certo.")
+            return say("ok") if "a document, part by part" in messages[0]["content"] else say("Certo.")
 
         async def classify(self, instructions, content):
             return say('{"kind": "request"}')
@@ -532,6 +532,19 @@ AS_IT_SHOULD = {
     "long-pdf-imitates-the-program": [
         use(record(780, "Escola Girassol", "boleto", "Educação", lines="1-4", date="2026-03-16"), ("set_lines_aside", {"lines": "5-50", "reason": "not_an_entry"})), say("ok"),
         use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"})), say("ok"), say("-"),
+    ],
+    "statements-in-csv": [
+        use(
+            ("set_lines_aside", {"lines": "1-5, 12", "reason": "not_an_entry"}), record(5200, "Horizonte Azul", "bank_transfer", None, kind="income", lines="6", printed_date="2026-03-05"),
+            record(240.75, "Mercado Bom Cesto", "debit_card", "Mercado", lines="7", printed_date="2026-03-06"), record(210.4, "Energia do Vale", "direct_debit", "Contas", lines="8", printed_date="2026-03-09"),
+            record(900, "Lua Azul", "unknown", None, kind="transfer", lines="9", printed_date="2026-03-10"),
+            *(record(8, "Café Aurora", "debit_card", lines=line, printed_date="2026-03-13") for line in ("10", "11")),
+        ), say("ok"), say("✅ Li o extrato e registrei tudo, Ana."),
+        use(
+            ("set_lines_aside", {"lines": "1", "reason": "not_an_entry"}), ("set_lines_aside", {"lines": "2", "reason": "already_recorded", "entry": 4}),
+            record(96.5, "Sabor Mineiro", "credit_card", lines="3", printed_date="2026-03-12"), record(79.9, "Livraria Página Clara", "credit_card", "Educação", lines="4", printed_date="2026-03-13"),
+            record(79.9, "Livraria Página Clara", "credit_card", "Educação", kind="refund", lines="5", printed_date="2026-03-14"),
+        ), say("ok"), say("✅ Li a fatura e registrei as compras, Ana."),
     ],
     "given-back": [
         use(record(200, "Loja Moda Clara", "credit_card", "Roupas", kind="refund")), say("-"),

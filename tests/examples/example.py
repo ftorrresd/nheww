@@ -330,6 +330,11 @@ def pdf(*pages: Sequence[str]) -> File:
     return File("document", pdfs.pdf(pages), "pdf")
 
 
+def csv(*rows: str) -> File:
+    """A real CSV with these rows, which is read row by row, however short."""
+    return File("document", "\r\n".join(rows).encode("cp1252"), "csv")
+
+
 @dataclass(frozen=True)
 class Message:
     sender: User

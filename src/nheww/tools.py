@@ -2216,6 +2216,8 @@ class Toolbox:
             a.entry is None or await self.store.get_transaction(a.entry) is None
         ):
             raise StoreError("Pass in `entry` the number of the entry the ledger already has.")
+        if a.reason == "already_recorded":
+            await self._refuse_as_one_entry(a)
         if a.reason == "needs_person" and not a.note:
             raise StoreError("Say in `note`, in Portuguese, what is missing.")
         outcome = {
@@ -2231,6 +2233,27 @@ class Toolbox:
             note=a.note if a.reason == "needs_person" else None,
         )
         return {"ok": True}
+
+    async def _refuse_as_one_entry(self, a: SetLinesAside) -> None:
+        """Two rows of a table are two purchases, however equal, so an entry of the ledger is one of them
+        only. Calls made in the same turn are each told of the same entry."""
+        documents = await self.store.documents(thread_id=self.run.thread_id)
+        document = next((one for one in documents if one.id == self.run.document), None)
+        if document is None or not document.words.rows:
+            return
+        others = [line.number for line in document.lines if line.entry == a.entry]
+        if len(a.lines) == 1 and not set(others) - set(a.lines):
+            return
+        there = (
+            f"Entry #{a.entry} is line {others[0]} already"
+            if others
+            else f"Entry #{a.entry} is one line only"
+        )
+        raise StoreError(
+            f"Nothing was set aside: {there}, and each line of this table is a purchase of its own. Set aside the one "
+            "that is that entry, if none is yet, and record every other with record_transaction. A line that only gives "
+            "details of an entry is not_an_entry."
+        )
 
     async def _stay_quiet(self, a: StayQuiet) -> dict:
         if self.run.called:
