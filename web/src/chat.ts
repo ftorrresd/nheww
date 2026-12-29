@@ -16,6 +16,7 @@ import {
   write,
 } from "./api";
 import type { Item, News, Person, PersonDoing, PersonReach, Piece } from "./api-types";
+import { setClock, today } from "./clock";
 import { Doing } from "./doing";
 import type { Chosen, Kept, Raw, Tap, Waiting } from "./kept";
 import { Telling } from "./reach";
@@ -192,6 +193,11 @@ export class Chat {
     }
   }
 
+  /** The day it is in the casa: by the program's clock, and without it by this device's. */
+  get day(): string {
+    return (this.connected && this.today) || today();
+  }
+
   /** -> what stops it. */
   start(): () => void {
     const back = () => {
@@ -327,6 +333,8 @@ export class Chat {
 
   private take(news: News, missed: boolean) {
     this.at = news.at;
+    this.kept.timezone = news.timezone;
+    setClock(news.timezone);
     const { working, ledger, today } = this;
     this.working = news.working;
     this.ledger = news.ledger;

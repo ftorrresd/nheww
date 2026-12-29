@@ -75,6 +75,10 @@ async def test_a_message_written_without_a_connection_counts_from_then(casa, llm
     await page.context.set_offline(False)
     await expect(page.locator(".entry")).to_have_count(1, timeout=10_000)
     assert await happened(casa) in about(written)
+    # It arrived after midnight, and has the hour of its arrival: so its line says of which day it is (#45).
+    # "Ontem" is told from the phone's own today, so with a clock a year off it is a date.
+    day = "1 de dezembro de 2026" if wrong else "ontem"
+    await expect(page.locator(".entry .meta")).to_have_text(f"{day}, Restaurantes, Pix")
 
 
 async def test_an_option_tapped_without_a_connection_counts_from_then(casa, llm, bruno, new_page):

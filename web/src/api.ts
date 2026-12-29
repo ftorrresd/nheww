@@ -25,6 +25,7 @@ import type {
   FixoGiven,
   Fixos,
   Item,
+  LoggedIn,
   LogIn,
   Merging,
   NewEntry,
@@ -39,7 +40,6 @@ import type {
   Outdated,
   Page,
   Painel,
-  Person,
   Problem,
   PushAddress,
   PushKey,
@@ -118,8 +118,8 @@ async function read<T>(asked: Promise<Response>): Promise<T> {
 }
 
 export const me = (milliseconds: number) =>
-  read<Person>(ask("GET", "/api/me", undefined, AbortSignal.timeout(milliseconds)));
-export const logIn = (sent: LogIn) => read<Person>(ask("POST", "/api/login", sent));
+  read<LoggedIn>(ask("GET", "/api/me", undefined, AbortSignal.timeout(milliseconds)));
+export const logIn = (sent: LogIn) => read<LoggedIn>(ask("POST", "/api/login", sent));
 export const changePassword = (sent: NewPassword) => ask("PUT", "/api/password", sent);
 export const devices = () => read<Devices>(ask("GET", "/api/devices"));
 export const disconnect = (id: number) => ask("DELETE", `/api/devices/${id}`);

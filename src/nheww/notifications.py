@@ -4,7 +4,8 @@ A person is told what the others did and nothing they did themselves:
 
 - a message somebody else wrote;
 - a lançamento somebody else recorded, edited, excluded or restored, with its name and amount.
-  When it comes from a message there is one notification for both, the lançamento's: a message
+  It says its day when that is not the day of the message, or of the tap, that did it, both on the
+  casa's clock. When it comes from a message there is one notification for both, the lançamento's: a message
   that nheww is working on waits for what it comes to, up to WAIT, and then goes by itself, and
   what it comes to later is told by the conversa alone;
 - a reaction to a message of theirs, once for each person who reacts, whatever that person does with
@@ -58,7 +59,7 @@ from .previstos import Previsto, amount_said
 from .push import ServerKey, Unreachable, check, encrypt, new_key, reader
 from .showing import Showing
 from .store import Store
-from .text import amount_shown, fmt_cents, in_one_line, shortened
+from .text import amount_shown, day_in_words, fmt_cents, in_one_line, shortened
 
 log = logging.getLogger(__name__)
 
@@ -439,7 +440,9 @@ class Notifications:
         entries = [
             await self._store.get_transaction(number, whole=number in whole) for number in done
         ]
-        named = [_named(entry) for entry in entries if entry is not None]
+        # When it was written, not when nheww was done with it: midnight may be in between.
+        day = event.get("received_at", at).astimezone(self._store.tz).date()
+        named = [_named(entry, day) for entry in entries if entry is not None]
         if not named:
             return None
         did = _DID[done[changes[0]["transaction_id"]]] if len(set(done.values())) == 1 else "Salvou"
@@ -520,9 +523,13 @@ def _tag_of(place: int) -> str:
     return f"mensagem-{place}"
 
 
-def _named(entry: Mapping[str, Any]) -> str:
+def _named(entry: Mapping[str, Any], told_on: date) -> str:
+    """With its day, when that is not the one it was `told_on`. A notification may be read on the next
+    day, so it never says "ontem"."""
     sign = "+" if entry["kind"] == "income" else ""  # as on its line
-    return f"{shortened(entry['counterparty'], 60)}, {sign}{amount_shown(entry)}"
+    named = f"{shortened(entry['counterparty'], 60)}, {sign}{amount_shown(entry)}"
+    day = date.fromisoformat(entry["date"])
+    return named if day == told_on else f"{named}, de {day_in_words(day, told_on)}"
 
 
 def _due(expected: Sequence[Previsto], now: datetime) -> Notice:

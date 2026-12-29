@@ -1,39 +1,25 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { Entry, Item } from "./api-types";
 import { saysAudio, type Spoken, SpokenMark } from "./audio";
 import { Merge } from "./categories";
 import type { Chat } from "./chat";
+import { dayOf, hourOf, useToday } from "./clock";
 import { Files, type Shown, waiting as notSent } from "./attachments";
 import { Arrow, type Editable, EntryDetails, Exclusion } from "./entry";
 import type { Waiting } from "./kept";
 import { FixoOffer, PrevistoLine } from "./fixos";
 import { openFaces, Reactions } from "./menu";
+import { Meta } from "./meta";
+import { dayName, daySaid } from "./periods";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
-import { amountOf, type Brief, brief, DELETED, shorten, titleOf, withFiles } from "./quote";
+import { amountOf, type Brief, brief, DELETED, otherDay, shorten, titleOf, withFiles } from "./quote";
 import { inLine, Words } from "./tables";
 import { Ticks } from "./ticks";
 
-const clock = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
-const date = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long" });
-const dateOfAnotherYear = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" });
-
-/** The day it is, also after midnight on a page that stays open. */
-function useToday(): Date {
-  const midnight = () => new Date().setHours(0, 0, 0, 0);
-  const [today, setToday] = useState(midnight);
-  useEffect(() => {
-    const timer = setInterval(() => setToday(midnight()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  return new Date(today);
-}
-
-function dayName(day: Date, today: Date): string {
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  if (day.toDateString() === today.toDateString()) return "Hoje";
-  if (day.toDateString() === yesterday.toDateString()) return "Ontem";
-  return (day.getFullYear() === today.getFullYear() ? date : dateOfAnotherYear).format(day);
+/** Of the messages under it. */
+function dayTitle(day: string, today: string): string {
+  const said = daySaid(day, today);
+  return said === "hoje" ? "Hoje" : said === "ontem" ? "Ontem" : dayName(day, today);
 }
 
 interface Message {
@@ -104,12 +90,12 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
   let before: Message | undefined; // the one right above, with nothing in between
   let day = "";
   for (const message of messages) {
-    if (message.at.toDateString() !== day) {
-      day = message.at.toDateString();
+    if (dayOf(message.at) !== day) {
+      day = dayOf(message.at);
       before = undefined;
       rows.push(
         <li key={`day ${message.key}`} class="day">
-          <span>{dayName(message.at, today)}</span>
+          <span>{dayTitle(day, today)}</span>
         </li>,
       );
     }
@@ -243,7 +229,7 @@ function Expected({ chat, item, last, onReply }: AskedProps) {
       data-place={item.id}
       tabIndex={-1}
     >
-      <PrevistoLine one={one} today={chat.today || one.date}>
+      <PrevistoLine one={one} today={chat.day}>
         <Reactions chat={chat} item={item} />
       </PrevistoLine>
       <React to={`ao previsto ${one.name}`} {...{ chat, item, last }} />
@@ -276,7 +262,7 @@ function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: Bub
           {first && <strong class={mine ? "hidden" : ""}>{name}</strong>}
           <span class="text">{DELETED}</span>
           <span class="time">
-            <time dateTime={at.toISOString()}>{clock.format(at)}</time>
+            <time dateTime={at.toISOString()}>{hourOf(at)}</time>
           </span>
         </div>
       </li>
@@ -296,7 +282,7 @@ function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: Bub
         {audio && <SpokenMark audio={audio} />}
         {(text || !(files.length || audio)) && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
         <span class="time">
-          <time dateTime={at.toISOString()}>{clock.format(at)}</time>
+          <time dateTime={at.toISOString()}>{hourOf(at)}</time>
           {progress !== undefined && (
             <progress value={progress} aria-label="Enviando" title="Enviando" />
           )}
@@ -349,6 +335,8 @@ export function Line(props: LineProps) {
   const came = kind === "income" || kind === "refund";
   const later = came ? "a receber" : "a vencer";
   const told = done === "restaurado" ? done : (edited || done === "atualizado") && "atualizado";
+  // First, so that it is next to the name on any screen. The Painel lists them under their days.
+  const day = item && otherDay(item);
   const meta = [
     kind === "transfer" && "Transferência",
     kind === "refund" && "Estorno",
@@ -371,7 +359,7 @@ export function Line(props: LineProps) {
         <button type="button" aria-expanded={open} onClick={toggle}>
           <span class="coin" role="img" aria-label={excluded ? "Excluído" : coming ? "Ainda não chegou" : "Registrado"} />
           <span>
-            <b>{counterparty}</b> <span class="meta">{meta.filter(Boolean).join(", ")}</span>
+            <b>{counterparty}</b> <Meta day={day} rest={meta} />
           </span>
           <span class="amount">
             <span class="hidden">

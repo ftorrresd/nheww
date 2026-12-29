@@ -8,9 +8,9 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { addEntry, alikeOf, choices, correct, entryDetail, now, Refused, restore, unfit } from "./api";
 import type { Added, Choices, Entry, EntryCorrection, EntryDetail, NewEntry, Previsto } from "./api-types";
-import { dayInWords, type Editable, roles, whyNot } from "./entry";
+import { type Editable, roles, whyNot } from "./entry";
 import { stateOf } from "./fixos";
-import { monthsBetween } from "./periods";
+import { fullDay, monthsBetween } from "./periods";
 
 type Name =
   | "amount"
@@ -755,7 +755,7 @@ function AlikeOnes({ alike, busy, onAnyway, onNone }: AlikeProps) {
               {counterparty}, R$ {amount}
             </b>
             <br />
-            {[dayInWords(date), category, method, person].filter(Boolean).join(", ")}
+            {[fullDay(date), category, method, person].filter(Boolean).join(", ")}
           </li>
         ))}
       </ul>

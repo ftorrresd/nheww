@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./api-types";
 import { CategoryList } from "./categories";
+import { dayAndHour } from "./clock";
 import { CotaList } from "./cotas";
 import type { Editable } from "./entry";
 import { Expected, FixoList } from "./fixos";
@@ -10,8 +11,6 @@ import { useFigures } from "./painel-line";
 import { dayName, fullMonth, periodName, shortMonth } from "./periods";
 import { backTo, parts, swap } from "./place";
 import { ALL, FullList, placeOf } from "./search";
-
-const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
 interface PainelPageProps {
   panel: Panel;
@@ -105,7 +104,7 @@ export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota
         <Figures panel={panel} onCota={onCota} onAdd={onAdd} />
       )}
       {!chat.connected && chat.offline && there && !managed && (
-        <p class="note offline">Sem conexão. Valores de {moment.format(panel.at)}.</p>
+        <p class="note offline">Sem conexão. Valores de {dayAndHour(panel.at)}.</p>
       )}
     </div>
   );

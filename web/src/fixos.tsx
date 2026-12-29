@@ -706,5 +706,5 @@ export function FixoOffer({ item, what }: { item: Item; what: NonNullable<Item["
 export const previstoSaid = (one: Previsto, chat: Chat) =>
   one.state === "dismissed"
     ? `não teve em ${monthName(one.month)}`
-    : `${amountSaid(one)}, ${lower(stateOf(one, chat.today || one.date))}`;
+    : `${amountSaid(one)}, ${lower(stateOf(one, chat.day))}`;
 const lower = (text: string) => text[0]!.toLowerCase() + text.slice(1);

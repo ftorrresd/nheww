@@ -332,7 +332,7 @@ async def test_a_login_is_made_on_the_server_and_works_in_the_running_program(de
             # This client, unlike a browser, does not take localhost for secure.
             assert "Secure" in answer.headers["set-cookie"].split("; ")
             cookie = {"cookie": answer.headers["set-cookie"].partition(";")[0]}
-            assert (await browser.get("/api/me", headers=cookie)).json() == {"id": 1, "name": "Ana"}
+            assert (await browser.get("/api/me", headers=cookie)).json()["name"] == "Ana"
             assert await login("ana", "margarida branca") == (0, "Changed the password of Ana. Devices logged out: 1.\n")
             assert (await browser.get("/api/me", headers=cookie)).status_code == 401
 

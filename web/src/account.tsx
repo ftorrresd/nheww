@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { changePassword, devices, disconnect, LOGGED_OUT, Refused, words } from "./api";
 import type { DeviceInfo } from "./api-types";
+import { dayAndHour } from "./clock";
 import { Field } from "./field";
 import { InstallSection } from "./install";
 import type { Kept } from "./kept";
 import { NotifySection } from "./notifications";
 import { ThemeSection } from "./theme-button";
 import { Title } from "./title";
-
-const moment = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
 /** `unsent`: how many messages were written on this device and not sent yet. */
 export function Account({ unsent, kept }: { unsent: () => Promise<number>; kept: Kept }) {
@@ -83,7 +82,7 @@ function DeviceList({ unsent }: { unsent: () => Promise<number> }) {
               <span class="note">
                 {device.this
                   ? "Este aparelho"
-                  : `Último uso em ${moment.format(new Date(device.last_used_at))}`}
+                  : `Último uso em ${dayAndHour(device.last_used_at)}`}
               </span>
             </span>
             <button
