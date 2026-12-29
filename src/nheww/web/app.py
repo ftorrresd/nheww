@@ -21,7 +21,18 @@ from ..files import KeptFiles
 from ..identity import Identity
 from ..notifications import Notifications
 from ..store import Store
-from . import account, categories, conversa, cotas, entries, fixos, notifications, painel, share
+from . import (
+    account,
+    cartoes,
+    categories,
+    conversa,
+    cotas,
+    entries,
+    fixos,
+    notifications,
+    painel,
+    share,
+)
 from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
 from .wire import DevMode, problem
@@ -76,6 +87,7 @@ def create_app(
             *categories.routes(store),
             *cotas.routes(store),
             *fixos.routes(store),
+            *cartoes.routes(store),
             *share.routes(),
             *files,
         ],

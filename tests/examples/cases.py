@@ -9,6 +9,7 @@ from dataclasses import replace
 
 from tests.examples.example import (
     NO_HOUR,
+    Cartao,
     Example,
     Fixo,
     ana,
@@ -44,6 +45,8 @@ from tests.examples.example import (
 FOOD, HEALTH, TRANSPORT, HOME = "Restaurantes", "Saúde", "Transporte", "Casa"
 BREAD = ("Mercado", "Restaurantes")  # from a bakery
 CLEANED = ("Diarista", "Casa")  # the casa's own, and the one of the list that covers it
+# The fatura of one closes on the 20th and is due on the 27th; of the other on the 5th and on the 12th.
+BLUE, GREEN = Cartao("Lua Azul", 20, 27), Cartao("Folha Verde", 5, 12)
 LUNCH = expense(45, "Sabor Mineiro", "Restaurantes", "pix", description="Almoço")
 
 # Three months of a household. March, up to the 18th: 760,50 spent (Ana 485,20, Bruno 275,30).
@@ -105,22 +108,23 @@ RECORDING = [
     ),
     Example(
         "card-bill",
-        "Paying the credit card bill is a transfer: its purchases are the spending.",
-        ana("paguei a fatura do cartão Lua Azul, 1.890,35, no débito automático", recorded(transfer("1890.35", has("Lua Azul"), None, "direct_debit"))),
+        "Paying the credit card bill is a transfer, on that cartão: its purchases are the spending.",
+        ana("paguei a fatura do cartão Lua Azul, 1.890,35, no débito automático", recorded(transfer("1890.35", has("Lua Azul"), None, "direct_debit", card="Lua Azul"))),
+        cartoes=[BLUE, GREEN],
     ),
     Example(
-        "two-in-one",
-        "A message with two expenses makes two entries.",
-        ana(
-            "hoje foram 12 de pão na Padaria Estrela Dalva e 80 de gasolina no Posto Boa Rota, tudo no débito",
-            recorded(expense(12, has("Estrela Dalva"), BREAD, "debit_card"), expense(80, has("Boa Rota"), TRANSPORT, "debit_card")),
-        ),
+        "which-card",
+        "With more than one cartão, nheww records the purchase and asks which it was, when nobody said.",
+        ana("80 de gasolina no Posto Boa Rota, no crédito", recorded(expense(80, has("Boa Rota"), TRANSPORT, "credit_card")), asked(about="new", offers=["Lua Azul", "Folha Verde"])),
+        bruno.taps("Folha Verde", changed(1, card="Folha Verde")),
+        cartoes=[BLUE, GREEN],
     ),
     Example(
         "yesterday-evening",
-        "The day and the hour are the ones the message gives. Of another day without an hour, nobody knows it.",
-        bruno("ontem às 20h jantei no Sabor Mineiro, 132,40 no crédito", recorded(expense("132.40", "Sabor Mineiro", FOOD, "credit_card", date="2026-03-17", time="20:00"))),
+        "The day, the hour and the cartão are the ones the message gives. Of another day without an hour, nobody knows it.",
+        bruno("ontem às 20h jantei no Sabor Mineiro, 132,40 no cartão folha verde", recorded(expense("132.40", "Sabor Mineiro", FOOD, "credit_card", date="2026-03-17", time="20:00", card="Folha Verde"))),
         ana("ontem almocei no Sabor Mineiro, 38 no pix", recorded(expense(38, "Sabor Mineiro", FOOD, "pix", date="2026-03-17", time=NO_HOUR))),
+        cartoes=[BLUE, GREEN],
     ),
     Example(
         "late-purchase",
@@ -217,9 +221,15 @@ RECORDING = [
         ana("o Bruno pagou 90 de remédio na Drogaria Vida Nova, no pix", recorded(expense(90, has("Vida Nova"), HEALTH, "pix", person="Bruno"))),
     ),
     Example(
-        "worth-keeping",
-        "A remark about the expense goes into its notes.",
-        ana("paguei 150 no jantar no Sabor Mineiro no pix, aniversário da minha mãe", recorded(expense(150, "Sabor Mineiro", FOOD, "pix", notes=has("mãe")))),
+        "what-the-bill-comes-to",
+        "What is on a fatura is asked for by its cartão, and is not what was spent in the month.",
+        ana("nheww, quanto está a fatura do Lua Azul?", replied(figures=[380], mentions=[("27/03", "dia 27")], without=["500,00"])),
+        ledger=[
+            expense(300, "Loja Moda Clara", "Roupas", "credit_card", date="2026-02-25", card="Lua Azul"),
+            expense(80, "Posto Boa Rota", TRANSPORT, "credit_card", date="2026-03-04", card="Lua Azul"),
+            expense(120, "Mercado Bom Cesto", "Mercado", "credit_card", date="2026-03-05", card="Folha Verde"),
+        ],
+        cartoes=[BLUE, GREEN],
     ),
     Example(
         "nobody-to-name",
@@ -554,8 +564,9 @@ QUESTIONS = [
     ),
     Example(
         "cotas-are-of-people",
-        "nheww sets no cota: it says where people do.",
+        "nheww sets no cota and registers no cartão: it says where people do.",
         bruno("nheww, põe uma cota de 500 por mês pro mercado", replied(mentions=["Painel"], without=["criei", "defini a", "cadastrei", "Editar categorias"])),
+        bruno("nheww, cadastra meu cartão Lua Azul, fecha dia 20 e vence dia 27", replied(mentions=["Painel"], without=["criei", "cadastrei", "Editar categorias"])),
         ledger=THREE_MONTHS,
     ),
 ]

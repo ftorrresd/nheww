@@ -613,6 +613,7 @@ src/nheww/
   health.py      what Docker asks to know whether nheww works
   previstos.py   what the fixos make each month expect   confirming.py  what becomes of it
   fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
+  cartoes.py     the credit cards, and what is on each fatura
   exclusion.py   what a person excludes, and what is erased 30 days later
   deletion.py    a message its writer deletes for everyone     reactions.py  reactions to messages
   credits.py     the warning before the model's credits run out

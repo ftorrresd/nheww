@@ -568,7 +568,7 @@ async def test_an_offer_for_one_that_ended_goes_with_it(casa, ana):
 def test_nheww_has_no_way_to_a_fixo_of_its_own():
     """Whatever the model is told, nothing it can reach creates, changes or ends one."""
     source = Path(__file__).parents[1] / "src" / "nheww"
-    knows = {file.stem for file in source.rglob("*.py") if re.search(r"^\s*(from|import) .*\bfixos\b", file.read_text(), re.M)}
+    knows = {file.stem for file in source.rglob("*.py") if re.search(r"^\s*(from|import) [^(\n]*(\([^)]*)?\bfixos\b", file.read_text(), re.M)}
     assert knows == {"app", "fixos"}  # the HTTP interface
     writes = {file for file in source.rglob("*.py") if re.search(r"(INTO fixos|INTO fixo_terms|UPDATE fixos)\b", file.read_text())}
     assert writes == {source / "fixos.py"}

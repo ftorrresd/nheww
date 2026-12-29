@@ -17,7 +17,8 @@ A person is told what the others did and nothing they did themselves:
   because anyone may answer;
 - once, on the morning before, an expense that is expected (previstos.py) and that nobody confirmed. A
   nheww that was off that morning tells it on the day itself, and not later: the conversa and the
-  Painel show what is late. That one is for everyone too.
+  Painel show what is late. That one is for everyone too;
+- the same of a fatura with something to pay (cartoes.py), unless somebody said that it was paid.
 
 That the model's credits are running low or ran out is told to everyone too (credits.py), and that a cota
 reached 80% or 100% of its limit, whoever spent it and also with the conversa on the screen, because
@@ -51,6 +52,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
+from .cartoes import Cartoes, Fatura
 from .confirming import take_due
 from .cotas import Cota, Cotas
 from .identity import DEVICE_DAYS
@@ -142,6 +144,7 @@ class Notifications:
         self._in_line: dict[int, int] = {}
         self._ended = False
         self._cotas = Cotas(store)
+        self._cartoes = Cartoes(store)
         # The ledger and the day at the last look at the cotas: with the same two they are as they were.
         self._weighed: tuple[int, date] | None = None
 
@@ -476,7 +479,7 @@ class Notifications:
 
     def remind(self, now: datetime) -> datetime:
         """Remind everyone, once, of the questions of the days before that nobody answered, and of
-        the expenses that are due (the scheduler calls this). `now` is on the casa's clock. -> when
+        the expenses and the faturas that are due (the scheduler calls this). `now` is on the casa's clock. -> when
         to look again.
 
         A nheww that was not running at that hour does it when it starts, if that is not at night."""
@@ -498,6 +501,9 @@ class Notifications:
             due = take_due(self._store, now.date())
             for day in sorted({one.day for one in due}):
                 self.send(_due([one for one in due if one.day == day], now))
+            faturas = self._cartoes.take_due(now.date())
+            for day in sorted({one.due for one in faturas}):
+                self.send(_of_faturas([one for one in faturas if one.due == day], now))
         return today + timedelta(days=1)
 
 
@@ -542,6 +548,21 @@ def _due(expected: Sequence[Previsto], now: datetime) -> Notice:
         each = "; ".join(f"{one.name}, {amount_said(one)}" for one in expected)
         body = shortened(f"Vencem {when}: {each}.", LONGEST)
     return Notice("nheww", body, now, first.place, f"previstos-{first.day}")
+
+
+def _of_faturas(due: Sequence[Fatura], now: datetime) -> Notice:
+    """Of one day, which is today or tomorrow. The bank may have charged what nobody told nheww of."""
+    first = due[0]
+    when = "hoje" if first.due == now.date() else "amanhã"
+    if len(due) == 1:
+        left = f"R$ {fmt_cents(first.left)}"
+        owed = f"ainda faltam {left}" if first.paid else f"são {left}"
+        body = f"{first.cartao.name}: a fatura vence {when}. Pelo que foi registrado, {owed}."
+    else:
+        each = "; ".join(f"{one.cartao.name}, R$ {fmt_cents(one.left)}" for one in due)
+        body = f"Faturas que vencem {when}, pelo que foi registrado: {each}."
+    tag = f"faturas-{first.due}"
+    return Notice("nheww", shortened(body, LONGEST), now, tag=tag, address="#/painel")
 
 
 def _reminder(waiting: Sequence[Mapping[str, Any]], now: datetime) -> Notice:

@@ -38,7 +38,8 @@ from .text import entry_card, normalize, shortened, to_plain
 # are, and `installment` is None.
 _TX_SELECT = """
 SELECT t.id, t.kind, t.amount_cents AS amount, t.currency, t.occurred_on AS date, t.occurred_at,
-       t.description, p.name AS counterparty, t.method, u.name AS person, c.name AS category,
+       t.description, p.name AS counterparty, t.method, k.name AS card, t.cartao_id, u.name AS person,
+       c.name AS category,
        CASE WHEN q.id IS NULL THEN t.installments WHEN q.parcelas > 1 THEN q.parcelas END AS installments,
        CASE WHEN q.parcelas > 1 THEN t.parcela END AS installment, t.purchase_id AS purchase,
        t.notes, t.status, t.attachment_id AS receipt, t.recorded_at
@@ -47,6 +48,7 @@ LEFT JOIN purchases q ON q.id = t.purchase_id
 LEFT JOIN users u ON u.id = t.user_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN counterparties p ON p.id = t.counterparty_id
+LEFT JOIN cartoes k ON k.id = t.cartao_id
 """
 
 # Columns update_transaction may set directly. When an entry happened is changed through its
@@ -64,6 +66,7 @@ _TX_COLUMNS = (
     "installments",
     "notes",
     "attachment_id",
+    "cartao_id",
 )
 
 
@@ -80,6 +83,7 @@ _TOLD = (
     "counterparty",
     "category",
     "method",
+    "card",
     "installments",
     "person",
     "notes",
@@ -700,7 +704,10 @@ class Store:
         the purchase and the days and amounts of the plan. (`installments` alone divides the
         `amount` into so many.) Parcelas that a purchase of the ledger lacks join that purchase: the
         line of a fatura after the one of the month before. They take its moment of recording too: a
-        purchase has one."""
+        purchase has one.
+
+        `cartao_id` is which credit card it was paid with, or None for one that is not registered;
+        left out, nobody said (see _cartao)."""
         if (moment := f.get("occurred_at")) is not None:
             moment = moment.astimezone(self.tz)
             f |= {"occurred_on": moment.date(), "hour": moment.time()}
@@ -731,6 +738,7 @@ class Store:
                 "thread_id": f.get("thread_id"),
                 "attachment_id": f.get("attachment_id"),
                 "created_by": f.get("created_by"),
+                "cartao_id": self._cartao(f["kind"], f["method"], f),
             }
             if divided is None:
                 tx_id = self._add_row(
@@ -742,7 +750,7 @@ class Store:
                     }
                 )
             else:
-                joined = self._lacking(divided, f["kind"], counterparty_id)
+                joined = self._lacking(divided, f["kind"], counterparty_id, f.get("cartao_id"))
                 if joined is not None:
                     there = self.db.row(
                         "SELECT recorded_at, occurred_at FROM transactions WHERE purchase_id = ?1"
@@ -759,6 +767,13 @@ class Store:
                     divided.day_of_month,
                 )
                 columns["purchase_id"] = purchase
+                if "cartao_id" not in f and (
+                    its := self.db.value(
+                        "SELECT max(cartao_id) FROM transactions WHERE purchase_id = ?1", joined
+                    )
+                ):
+                    f["cartao_id"] = its
+                columns["cartao_id"] = self._cartao(f["kind"], f["method"], f)
                 tx_id, *others = [
                     self._add_row(
                         columns
@@ -790,6 +805,28 @@ class Store:
         assert saved is not None  # noqa: S101 - it was added above
         return saved
 
+    def live_cartoes(self) -> dict[int, str]:
+        """The credit cards of the casa, by number (what is worked out of them is in cartoes.py)."""
+        rows = self.db.rows("SELECT id, name FROM cartoes WHERE removed_at IS NULL ORDER BY id")
+        return {row["id"]: row["name"] for row in rows}
+
+    @staticmethod
+    def _on_a_card(kind: str, method: str) -> bool:
+        return kind in IN_CATEGORIES and method == "credit_card"
+
+    def _cartao(self, kind: str, method: str, said: Mapping[str, Any]) -> int | None:
+        """The cartão of an entry. An expense or an estorno by credit card, and nothing else that was
+        spent, is of the one that was `said`; when nobody said, of the only one there is. A transfer
+        is of the one whose fatura it is said to have paid."""
+        if kind == "transfer":
+            return said.get("cartao_id")
+        if not self._on_a_card(kind, method):
+            return None
+        if "cartao_id" in said:
+            return said["cartao_id"]
+        there = list(self.live_cartoes())
+        return there[0] if len(there) == 1 else None
+
     def _add_row(self, columns: dict[str, Any]) -> int:
         places = ", ".join(f"?{i}" for i in range(1, len(columns) + 1))
         return self.db.value(
@@ -797,15 +834,19 @@ class Store:
             *columns.values(),
         )
 
-    def _lacking(self, divided: Plan, kind: str, counterparty_id: int) -> int | None:
+    def _lacking(
+        self, divided: Plan, kind: str, counterparty_id: int, cartao: int | None = None
+    ) -> int | None:
         """The purchase these parcelas belong to: with the same counterparty, in as many parcelas of
         the same amount, begun in the same month (or the one next to it: a fatura may have a day
-        of its own), and without any of them. The oldest, when two are alike."""
+        of its own), on the same cartão as far as is known, and without any of them. The oldest, when
+        two are alike."""
         first = divided.parcelas[0]
         for row in self.db.rows(
             "SELECT DISTINCT q.id, q.month, q.day_of_month FROM purchases q"
             " JOIN transactions t ON t.purchase_id = q.id"
             " WHERE q.parcelas = ?1 AND t.status = 'confirmed' AND t.kind = ?2"
+            " AND (?6 IS NULL OR COALESCE(t.cartao_id, ?6) = ?6)"
             " AND t.counterparty_id = ?3 AND abs(t.amount_cents - ?4) < q.parcelas"
             f" AND NOT EXISTS (SELECT 1 FROM transactions e WHERE e.purchase_id = q.id AND e.parcela {_IN_LIST.format(n=5)})"
             " ORDER BY q.id",
@@ -814,6 +855,7 @@ class Store:
             counterparty_id,
             divided.parcelas[-1].cents,
             [one.number for one in divided.parcelas],
+            cartao,
         ):
             expected = day_of(row["month"], row["day_of_month"], first.number)
             if abs((expected - first.day).days) <= _MONTH:
@@ -1129,7 +1171,12 @@ class Store:
         counterparty = self.db.value(
             "SELECT name FROM counterparties WHERE id = ?1", now["counterparty_id"]
         )
+        # What it was of stays, unless it is said, or it only now is something by credit card.
+        was = (row["kind"] == "transfer", self._on_a_card(row["kind"], row["method"]))
+        same = was == (now["kind"] == "transfer", self._on_a_card(now["kind"], now["method"]))
+        said = {"cartao_id": now["cartao_id"]} if same or "cartao_id" in changes else {}
         columns = changes | {
+            "cartao_id": self._cartao(now["kind"], now["method"], said),
             "occurred_at": _moment(day, hour),
             "occurred_on": day,
             "search": _search_text(now["description"], counterparty, now["notes"]),

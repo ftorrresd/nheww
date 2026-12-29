@@ -13,6 +13,8 @@ import re
 
 import pytest
 
+from nheww.cartoes import Cartao
+from nheww.cartoes import Terms as CardTerms
 from nheww.documents import Document, Line, part_context
 from nheww.models import Inbound, User
 from nheww.previstos import Fixo, Previsto, Terms, Told
@@ -29,7 +31,7 @@ def context(text: str) -> str:
     entry = {
         "id": 7, "kind": "expense", "amount": "45.00", "currency": "BRL", "date": "2026-12-01", "time": "12:30",
         "description": text, "method": "pix", "category": text, "person": "Ana", "counterparty": text,
-        "installments": 2, "notes": text, "receipt": 3, "status": "confirmed",
+        "card": text, "installments": 2, "notes": text, "receipt": 3, "status": "confirmed",
     }
     lines = [
         Line(1, 1, text, "nothing"), Line(2, 1, text, "pending", note=text), Line(3, 2, text), Line(4, 2, text),
@@ -50,7 +52,7 @@ def context(text: str) -> str:
         {"direction": "in", "kind": "text", "person": "Ana", "text": text, "attachments": []},
         {"direction": "in", "kind": "media", "person": "Ana", "text": text, "attachments": [], "spoken": True},
     ]
-    draft = {"kind": "expense", "amount": "45.00", "counterparty": text, "category": text, "description": text, "method": "pix", "date": "2026-12-01", "notes": text}
+    draft = {"kind": "expense", "amount": "45.00", "counterparty": text, "category": text, "description": text, "method": "pix", "card": text, "date": "2026-12-01", "notes": text}
     pending = {
         "id": 5, "thread_id": 1, "draft": draft, "person": "Ana", "told_at": NOW.astimezone(), "subject": text, "question": text, "options": [text, text],
     }
@@ -68,7 +70,7 @@ def context(text: str) -> str:
             {"person": "Bruno", "text": text, "at": NOW, "state": state} for state in (None, "waiting", "handled", "failed")
         ] + [{"person": None, "text": text, "at": NOW, "state": None}],
         part=part_context(long, lines[2:]), pending=[pending, pending], pending_count=9, thread_id=1, answers=5,
-        fixos=[Told(fixo, "2026-12", terms, ((waits, False), (waits, True)))],
+        fixos=[Told(fixo, "2026-12", terms, ((waits, False), (waits, True)))], cards=[Cartao(1, text, 1, "Ana", (CardTerms("1900-01", 10, 17),))],
     )
 
 

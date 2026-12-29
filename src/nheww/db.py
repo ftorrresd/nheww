@@ -420,6 +420,8 @@ class Database:
             ("cotas", "INSERT"),  # cotas.py writes here with every change to one
             ("cotas", "UPDATE"),
             ("cotas", "DELETE"),
+            ("cartoes", "INSERT"),  # and cartoes.py here
+            ("cartoes", "UPDATE"),
             ("pending_entries", "INSERT"),  # in no figure: a list says that they wait
             ("pending_entries", "UPDATE"),
             ("pending_entries", "DELETE"),

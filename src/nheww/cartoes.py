@@ -1,0 +1,416 @@
+"""Cartões and their faturas: on which fatura a purchase falls, what each comes to and when it is due.
+
+A cartão is registered by hand, with the day its fatura closes and the day it is due. No fatura is
+stored: which one a lançamento is on is worked out here from its day and those two, for any month, also to
+come (`Cartoes.fatura`). A fatura is called by the month it closes in ("2026-12").
+
+**The rule.** What is bought before the closing day is on the fatura that closes then. What is bought on
+that day or later is on the one after it. A month without the closing day, or the due day, has it on its
+last one. The due day is the first of its number after the closing.
+
+**Parcelas** go one to a fatura: the first by the day of the purchase, and each of the others on the one
+that follows. By the days alone it comes to the same, but for the months that lack one: with the closing on
+30, a purchase of the 29th would have its parcelas of February and of March on the same fatura. One that
+was moved by itself to another day is on the fatura of that day.
+
+**When the days change** (`change`), what is on a fatura that closed stays on it. The new days count from the
+month after the last closed one that has anything, and so for all of them while there is none: whoever
+corrects the days they have just typed has them right everywhere.
+
+**What it comes to** is the spending on it, with the rule of db.py: an estorno lowers it. Purchases are
+spending on the day they were made (money.py), and never again when the fatura is paid: paying it is a
+transfer, which counts nowhere. A transfer that says which cartão it paid (`cartao_id`) pays the fatura that
+had closed last by then, and that one is not told of any more.
+
+**Which cartão** a purchase is of is in `transactions.cartao_id`. The store fills it in (Store._cartao): with one
+cartão it is that one, and with several it is nobody's until somebody says.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+from typing import Any, Literal
+
+from .db import SPENT
+from .parcelas import day_of
+from .previstos import month_of, months_after
+from .store import Store
+from .text import normalize
+
+State = Literal["closed", "open", "coming"]
+SINCE_EVER = "1900-01"
+
+
+def is_month(text: str) -> bool:
+    """One that a calendar has, and the one beside it too."""
+    return re.fullmatch(r"(19|2[01])\d\d-(0[1-9]|1[0-2])", text, re.ASCII) is not None
+
+
+class Gone(LookupError):
+    """There is no such cartão, or not any more."""
+
+
+class Changed(Exception):
+    """Somebody changed it since the person looked. Nothing was done."""
+
+
+class NameTaken(ValueError):
+    """Another cartão has that name."""
+
+
+@dataclass(frozen=True)
+class Terms:
+    month: str  # of the closing of the first fatura that has them
+    closes: int
+    due: int
+
+    def closing(self, month: str) -> date:
+        return day_of(month, self.closes, 1)
+
+    def due_day(self, month: str) -> date:
+        due = day_of(month, self.due, 1 if self.due > self.closes else 2)
+        # In a short month both may be its last day.
+        return max(due, self.closing(month) + timedelta(days=1))
+
+
+@dataclass(frozen=True)
+class Cartao:
+    id: int
+    name: str
+    revision: int
+    changed_by: str | None
+    terms: tuple[Terms, ...]  # the first month first
+
+    @property
+    def now(self) -> Terms:
+        return self.terms[-1]
+
+    def in_month(self, month: str) -> Terms:
+        return next((one for one in reversed(self.terms) if one.month <= month), self.terms[0])
+
+    def closing(self, month: str) -> date:
+        return self.in_month(month).closing(month)
+
+    def month_of(self, day: date) -> str:
+        """The fatura on which a purchase of a day falls."""
+        month = month_of(day)
+        return month if day < self.closing(month) else months_after(month, 1)
+
+
+@dataclass(frozen=True)
+class Fatura:
+    cartao: Cartao
+    month: str  # in which it closes
+    first: date  # the days a purchase falls on it, both included
+    last: date
+    closes: date
+    due: date
+    state: State  # "open": the one that what is bought today goes on
+    total: int  # cents; less than nothing when more came back in estornos
+    paid: int  # by transfers that say so
+    entries: tuple[int, ...]  # the numbers of its lançamentos
+
+    @property
+    def left(self) -> int:
+        """What is still to be paid, as far as anybody said."""
+        return max(0, self.total - self.paid)
+
+
+@dataclass(frozen=True)
+class _Row:
+    id: int
+    day: date
+    spent: int
+    first: date | None  # of a parcela on its own day, the day of the purchase
+    parcela: int
+
+    def month(self, cartao: Cartao) -> str:
+        if self.first is None:
+            return cartao.month_of(self.day)
+        return months_after(cartao.month_of(self.first), self.parcela - 1)
+
+
+class Cartoes:
+    def __init__(self, store: Store) -> None:
+        self._store, self._db = store, store.db
+
+    # --- what they are ---------------------------------------------------------------------------
+
+    def all(self) -> list[Cartao]:
+        """In the order they were registered, without the removed ones."""
+        terms: dict[int, list[Terms]] = {}
+        for row in self._db.rows("SELECT * FROM cartao_terms ORDER BY month"):
+            terms.setdefault(row["cartao_id"], []).append(
+                Terms(row["month"], row["closes"], row["due"])
+            )
+        return [
+            Cartao(row["id"], row["name"], row["revision"], row["person"], tuple(terms[row["id"]]))
+            for row in self._db.rows(
+                "SELECT k.*, u.name AS person FROM cartoes k LEFT JOIN users u ON u.id = k.changed_by"
+                " WHERE k.removed_at IS NULL ORDER BY k.id"
+            )
+        ]
+
+    def one(self, number: int) -> Cartao:
+        for cartao in self.all():
+            if cartao.id == number:
+                return cartao
+        raise Gone
+
+    def named(self, name: str) -> Cartao | None:
+        """ "o cartão Lua Azul" is "Lua Azul", if it is the only one that can be meant."""
+        words = normalize(name).split()
+        found = [one for one in self.all() if normalize(one.name).split() == words]
+        if not found:
+            found = [one for one in self.all() if _in(normalize(one.name).split(), words)]
+        if not found:
+            found = [one for one in self.all() if _in(words, normalize(one.name).split())]
+        return found[0] if len(found) == 1 else None
+
+    # --- their faturas ---------------------------------------------------------------------------
+
+    def fatura(self, cartao: Cartao, month: str, today: date | None = None) -> Fatura:
+        """The one that closes in a month, past or to come. `today`: as of another day than this one."""
+        return self.faturas(cartao, [month], today)[0]
+
+    def faturas(
+        self, cartao: Cartao, months: Sequence[str], today: date | None = None
+    ) -> list[Fatura]:
+        """`months` follow each other."""
+        today = today or self._db.today()
+        on: dict[str, list[_Row]] = {month: [] for month in months}
+        # The one a lançamento is on closes in its month or in the next.
+        for row in self._rows(cartao, months_after(months[0], -1), months[-1]):
+            if (month := row.month(cartao)) in on:
+                on[month].append(row)
+        open_now = cartao.month_of(today)
+        found = []
+        for month in months:
+            closes, terms = cartao.closing(month), cartao.in_month(month)
+            found.append(
+                Fatura(
+                    cartao=cartao,
+                    month=month,
+                    first=cartao.closing(months_after(month, -1)),
+                    last=closes - timedelta(days=1),
+                    closes=closes,
+                    due=terms.due_day(month),
+                    state="closed"
+                    if month < open_now
+                    else "open"
+                    if month == open_now
+                    else "coming",
+                    total=sum(row.spent for row in on[month]),
+                    paid=self._db.value(
+                        "SELECT COALESCE(sum(amount_cents), 0) FROM transactions"
+                        " WHERE cartao_id = ?1 AND kind = 'transfer' AND status = 'confirmed'"
+                        " AND occurred_on >= ?2 AND occurred_on < ?3",
+                        cartao.id,
+                        closes,
+                        cartao.closing(months_after(month, 1)),
+                    ),
+                    entries=tuple(row.id for row in on[month]),
+                )
+            )
+        return found
+
+    def current(self, cartao: Cartao, today: date | None = None) -> list[Fatura]:
+        """The one that is to be paid, if it has anything, until its due day; the open one; and the
+        next."""
+        today = today or self._db.today()
+        now = cartao.month_of(today)
+        closed, *others = self.faturas(cartao, [months_after(now, n) for n in (-1, 0, 1)], today)
+        return [closed, *others] if closed.entries and today <= closed.due else others
+
+    def of_entry(self, number: int) -> tuple[Cartao, str] | None:
+        """The fatura of a lançamento: its cartão and its month. None: it is on none, or its cartão was
+        removed."""
+        row = self._db.row(
+            f"{_ROWS} WHERE t.id = ?1 AND t.cartao_id IS NOT NULL AND t.kind <> 'transfer'", number
+        )
+        if row is None:
+            return None
+        try:
+            cartao = self.one(row["cartao_id"])
+        except Gone:
+            return None
+        return cartao, _row(row).month(cartao)
+
+    def loose(self) -> int:
+        """How many purchases by credit card are of no cartão. One in parcelas is one."""
+        return self._db.value(
+            f"SELECT count(DISTINCT COALESCE(-purchase_id, id)) FROM transactions WHERE {_LOOSE}"
+            " AND status = 'confirmed'"
+        )
+
+    def _rows(
+        self, cartao: Cartao, first: str, last: str, *, excluded: bool = False
+    ) -> Iterable[_Row]:
+        """What was bought with it in the months from `first` to `last`, by day."""
+        return map(
+            _row,
+            self._db.rows(
+                f"{_ROWS} WHERE t.cartao_id = ?1 AND t.kind <> 'transfer'"
+                " AND (?4 OR t.status = 'confirmed') AND t.occurred_on BETWEEN ?2 AND ?3"
+                " ORDER BY t.occurred_on, t.id",
+                cartao.id,
+                f"{first}-01",
+                f"{last}-31",
+                excluded,
+            ),
+        )
+
+    # --- what a person does to them --------------------------------------------------------------
+
+    def add(self, name: str, closes: int, due: int, by: int, *, take: bool = False) -> Cartao:
+        """`take`: the purchases by credit card that are of none are of this one from now on."""
+        with self._db.transaction():
+            self._free(name)
+            number = self._db.value(
+                "INSERT INTO cartoes (name, slug, changed_by) VALUES (?1, ?2, ?3) RETURNING id",
+                name,
+                normalize(name),
+                by,
+            )
+            self._write(number, SINCE_EVER, closes, due)
+            if take:
+                self._store.entries_changed(f"cartao_id IS ?1 AND {_LOOSE}", None)
+                self._db.run(
+                    f"UPDATE transactions SET cartao_id = ?1, updated_at = now() WHERE {_LOOSE}",
+                    number,
+                )
+            self._log(by, "add_cartao", number, {"name": name, "closes": closes, "due": due})
+            return self.one(number)
+
+    def change(
+        self,
+        number: int,
+        revision: int,
+        by: int,
+        *,
+        name: str | None = None,
+        closes: int | None = None,
+        due: int | None = None,
+    ) -> None:
+        """What is None stays as it is."""
+        with self._db.transaction():
+            was = self._current(number, revision)
+            if name is not None:
+                self._free(name, but=number)
+            now = replace(was.now, closes=closes or was.now.closes, due=due or was.now.due)
+            if now != was.now:
+                since = self._not_settled(was)
+                self._db.run(
+                    "DELETE FROM cartao_terms WHERE cartao_id = ?1 AND month >= ?2", number, since
+                )
+                self._write(number, since, now.closes, now.due)
+            name = name or was.name
+            self._db.run(
+                "UPDATE cartoes SET name = ?2, slug = ?3, revision = revision + 1, changed_by = ?4"
+                " WHERE id = ?1",
+                number,
+                name,
+                normalize(name),
+                by,
+            )
+            self._log(
+                by, "change_cartao", number, {"name": name, "closes": now.closes, "due": now.due}
+            )
+
+    def remove(self, number: int, revision: int, by: int) -> None:
+        """Its lançamentos stay, and go on saying that they are of it."""
+        with self._db.transaction():
+            was = self._current(number, revision)
+            self._db.run(
+                "UPDATE cartoes SET removed_at = now(), revision = revision + 1, changed_by = ?2"
+                " WHERE id = ?1",
+                number,
+                by,
+            )
+            self._log(by, "remove_cartao", number, {"name": was.name})
+
+    def _not_settled(self, cartao: Cartao) -> str:
+        """The month of the first fatura that new days may change: after the last closed one that has
+        something, also something excluded, which can come back."""
+        open_now = cartao.month_of(self._db.today())
+        closed = {
+            month
+            for row in self._rows(cartao, SINCE_EVER, open_now, excluded=True)
+            if (month := row.month(cartao)) < open_now
+        }
+        return months_after(max(closed), 1) if closed else SINCE_EVER
+
+    def _current(self, number: int, revision: int) -> Cartao:
+        found = self.one(number)
+        if found.revision != revision:
+            raise Changed
+        return found
+
+    def _free(self, name: str, but: int | None = None) -> None:
+        slug = normalize(name)
+        if any(normalize(one.name) == slug and one.id != but for one in self.all()):
+            raise NameTaken(name)
+
+    def _write(self, number: int, month: str, closes: int, due: int) -> None:
+        self._db.run(
+            "INSERT INTO cartao_terms (cartao_id, month, closes, due) VALUES (?1, ?2, ?3, ?4)",
+            number,
+            month,
+            closes,
+            due,
+        )
+
+    def _log(self, by: int, what: str, number: int, how: dict[str, Any]) -> None:
+        self._store.log(None, by, what, {"cartao": number, **how}, True, "in the app")
+
+    # --- who is told -----------------------------------------------------------------------------
+
+    def take_due(self, today: date) -> list[Fatura]:
+        """The faturas due today or tomorrow with something to pay that nobody was told of, marked as
+        told."""
+        with self._db.transaction():
+            told = {
+                (row["cartao_id"], row["month"])
+                for row in self._db.rows("SELECT cartao_id, month FROM fatura_notices")
+            }
+            due = [
+                one
+                for cartao in self.all()
+                for one in self.current(cartao, today)
+                if one.state == "closed"
+                and one.due - today <= timedelta(days=1)
+                and one.left
+                and (cartao.id, one.month) not in told
+            ]
+            for one in due:
+                self._db.run(
+                    "INSERT INTO fatura_notices (cartao_id, month) VALUES (?1, ?2)",
+                    one.cartao.id,
+                    one.month,
+                )
+        return due
+
+
+# A purchase by credit card of which nobody knows the cartão.
+_LOOSE = "cartao_id IS NULL AND method = 'credit_card' AND kind IN ('expense', 'refund')"
+
+_ROWS = (
+    f"SELECT t.id, t.cartao_id, t.occurred_on, t.parcela, {SPENT.format(amount='t.amount_cents')} AS spent,"
+    " q.month, q.day_of_month FROM transactions t LEFT JOIN purchases q ON q.id = t.purchase_id"
+)
+
+
+def _row(row: Any) -> _Row:
+    first = None
+    if row["parcela"] is not None and row["occurred_on"] == day_of(
+        row["month"], row["day_of_month"], row["parcela"]
+    ):
+        first = day_of(row["month"], row["day_of_month"], 1)
+    return _Row(row["id"], row["occurred_on"], row["spent"], first, row["parcela"] or 1)
+
+
+def _in(some: Collection[str], words: Collection[str]) -> bool:
+    return bool(some) and set(some) <= set(words)
