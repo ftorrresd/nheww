@@ -33,6 +33,7 @@ from .wire import (
     read,
 )
 
+SAME_DAY = "O vencimento não pode ser no mesmo dia em que a fatura fecha."
 GONE = "Este cartão não está mais na lista."
 CHANGED = "Este cartão mudou enquanto você olhava. Confira como ficou."
 
@@ -61,6 +62,8 @@ def routes(store: Store) -> list[Route]:
             raise HTTPException(404, GONE) from exc
         except cartoes.NameTaken:
             return answer(Unfit(field="name", error="Já existe um cartão com esse nome."), 422)
+        except cartoes.SameDay:
+            return answer(Unfit(field="due", error=SAME_DAY), 422)
         return listed()
 
     def unnamed(name: str | None) -> Response | None:

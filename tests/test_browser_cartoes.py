@@ -161,6 +161,24 @@ async def test_what_the_other_person_changes_meanwhile_is_asked_about(december, 
     assert (Cartoes(december.store).one(card).name, Cartoes(december.store).one(card).now.closes) == ("Lua Nova", 12)
 
 
+async def test_a_day_that_cannot_be_is_said_at_its_field(december, new_page):
+    cartao(december)
+    page = await new_page(**PHONE)
+    await opened(page)
+    await button(page, "Editar o cartão Lua Azul").click()
+    dialog = page.get_by_role("dialog", name="Editar cartão")
+    due, closes = dialog.get_by_label("Dia em que a fatura vence"), dialog.get_by_label("Dia em que a fatura fecha")
+    await closes.select_option(await due.input_value())
+    await button(dialog, "Salvar").click()
+    await expect(dialog.get_by_role("alert")).to_have_text("O vencimento não pode ser no mesmo dia em que a fatura fecha.")
+    await expect(due).to_be_focused()
+    # Either of the two puts it right.
+    await closes.select_option("9")
+    await expect(dialog.get_by_role("alert")).to_have_count(0)
+    await button(dialog, "Salvar").click()
+    await expect(part(page).get_by_role("status")).to_have_text("Cartão salvo.")
+
+
 async def test_nobody_is_told_that_they_changed_it_themselves(december, new_page):
     card = cartao(december)
     page = await new_page(**PHONE)

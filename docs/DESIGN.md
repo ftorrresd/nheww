@@ -1515,7 +1515,7 @@ second step. A fatura is called by the month it closes in.
   An estorno lowers the fatura of its own day. The parcelas go one to a fatura, from the one of the
   purchase on; a parcela moved by itself to another day goes by that day.
 - **Days a month does not have** are its last day: closing on the 31st closes on the 28th of February. It is due
-  on the first due day after it closed, which may be in the next month, or in the next year.
+  on the first due day after it closed, which may be in the next month, or in the next year. The same day for both is refused (`SameDay`).
 - **New days** (`cartao_terms`) count from the month after the last closed fatura that has something on it, so
   no closed fatura changes. With none closed, they count for all, which is how a typing mistake is put right.
 - **Which cartão** is `transactions.cartao_id`. With one cartão the store fills it in. With several, a purchase

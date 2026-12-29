@@ -411,7 +411,7 @@ function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: 
 
   const type = (name: Name) => (text: string) => {
     setTyped((had) => ({ ...had, [name]: text }));
-    if (wrong?.field === name) setWrong(undefined);
+    if (wrong?.field === name || (wrong?.field === "due" && name === "closes")) setWrong(undefined);
   };
   const errorOf = (name: Name) => (wrong?.field === name ? wrong.error : undefined);
 

@@ -387,6 +387,7 @@ class Unfit(Wire):
         "date",
         "time",
         "day",
+        "due",
         "cartao",
     ]
 

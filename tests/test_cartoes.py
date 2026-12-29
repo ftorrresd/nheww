@@ -134,7 +134,7 @@ async def test_each_parcela_is_on_a_fatura_of_its_own_across_the_year(casa, ana)
     (5, 31, "2027-02", ("2027-02-05", "2027-02-28")),
     (28, 5, "2026-12", ("2026-12-28", "2027-01-05")),
     (30, 31, "2027-02", ("2027-02-28", "2027-03-01")),  # never due before it is closed
-    (10, 10, "2026-12", ("2026-12-10", "2027-01-10")),
+    (10, 9, "2026-12", ("2026-12-10", "2027-01-09")),
 ])
 async def test_days_that_a_month_does_not_have_and_the_turn_of_the_year(casa, ana, closes, due, month, expected):
     seen = (await fatura(ana, await made(ana, closes=closes, due=due), month))["fatura"]
@@ -175,6 +175,21 @@ async def test_what_a_cartao_needs(casa, ana, given, field, error):
     answer = await create(ana, **{"name": "Outro", **given})
     assert (answer.status_code, answer.json()) == (422, {"field": field, "error": error})
     assert (await create(ana, "Zero", closes=0)).status_code == 422
+
+
+async def test_a_fatura_is_not_due_on_the_day_it_closes(casa, ana):
+    same = {"field": "due", "error": "O vencimento não pode ser no mesmo dia em que a fatura fecha."}
+    refused = await create(ana, closes=10, due=10)
+    assert (refused.status_code, refused.json()) == (422, same)
+    assert (await cartoes(ana))["cartoes"] == []
+    cartao = await made(ana)
+    for days in ({"closes": 17}, {"due": 10}, {"closes": 3, "due": 3}):
+        refused = await change(ana, cartao, **days)
+        assert (refused.status_code, refused.json()) == (422, same)
+    # One from before this was refused can still have another name.
+    casa.db.run("UPDATE cartao_terms SET due = closes")
+    [now] = (await change(ana, cartao, name="Lua Nova")).json()["cartoes"]
+    assert (now["name"], now["closes"], now["due"]) == ("Lua Nova", 10, 10)
 
 
 # --- which cartão -----------------------------------------------------------------------------------
