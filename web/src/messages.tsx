@@ -301,8 +301,9 @@ function Bubble({ chat, message, first, near, last, onQuote, onReply, onOptions 
   const said = shorten(audio && !text ? saysAudio(audio) : withFiles(item ? inLine(item) : text, files), 60);
   const time = <time dateTime={at.toISOString()}>{hourOf(at)}</time>;
   // nheww's name is over every answer: there is no bubble that would tell where one begins.
-  const who = (first || isNheww) && (
-    <span class={`who${mine ? " hidden" : ""}`}>
+  // Of the others it is seen over the first of several, and heard with each.
+  const who = (
+    <span class={`who${mine || !(first || isNheww) ? " hidden" : ""}`}>
       {isNheww && <Symbol />}
       {name}
       {isNheww && <span class="time">{time}</span>}

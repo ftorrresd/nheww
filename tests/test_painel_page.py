@@ -484,3 +484,32 @@ async def test_the_painel_is_accessible(december, new_page, screen, scheme):
     await page.get_by_role("button", name="Ver", exact=True).click()
     await expect(page.get_by_role("alert")).to_have_text("Escolha as duas datas.")
     await check("27 de dezembro de 2026 a 2 de janeiro de 2027")
+
+
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_back_and_forward_change_the_address_and_the_page_together(december, new_page, screen):
+    page = await new_page(**screen)
+    await opened(page)
+    await figure(page, "Energia").click()
+    await expect(heading(page, "Energia")).to_be_focused()
+    await page.locator(".painel").get_by_role("link", name="Painel", exact=True).click()
+    await figure(page, "Editar categorias").click()
+    await expect(heading(page, "Categorias")).to_be_focused()
+    await go(page, "Lançamentos")
+    await expect(heading(page, "Lançamentos")).to_be_focused()
+    await go(page, "Sua conta")
+    way = [("", "Conversa"), ("#/painel", "Dezembro"), ("/categorias", "Categorias"), ("/lancamentos", "Lançamentos"), ("#conta", "Sua conta")]
+
+    async def at(place: int) -> None:
+        end, name = way[place]
+        await expect(heading(page, name)).to_be_visible()
+        await expect(page.locator("h1")).to_have_count(1)
+        assert (await page.evaluate("location.hash")).endswith(end)
+
+    await at(4)
+    for place in (3, 2, 1, 0):
+        await page.go_back()
+        await at(place)
+    for place in (1, 2, 3, 4):
+        await page.go_forward()
+        await at(place)

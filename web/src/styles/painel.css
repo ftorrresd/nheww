@@ -370,8 +370,7 @@ li:first-child > :is(.cota, .fatura),
 .total::first-letter {
   text-transform: uppercase; /* "Voltou 120,00" */
 }
-.painel > .entries,
-.waiting-list .entries {
+.painel > .entries {
   margin-top: 22px;
 }
 .recorded {
