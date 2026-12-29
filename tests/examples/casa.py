@@ -108,11 +108,11 @@ class Casa:
         for cota in example.cotas:
             of = [(await self.store.resolve_category(name))[0] for name in cota.categories]
             Cotas(self.store).add(cota.limit * 100, of, ANA.id)
-        for goal in example.metas:
-            made = Metas(self.store).create(goal.name, goal.amount * 100, date.fromisoformat(goal.until) if goal.until else None, ANA.id)
-            if goal.saved:
+        for meta in example.metas:
+            made = Metas(self.store).create(meta.name, meta.amount * 100, date.fromisoformat(meta.until) if meta.until else None, ANA.id)
+            if meta.saved:
                 day = self._clock[0].date() - timedelta(days=1)
-                Metas(self.store).put(made.id, goal.saved * 100, day, None, person=people[ANA.name], by=people[ANA.name])
+                Metas(self.store).put(made.id, meta.saved * 100, day, None, person=people[ANA.name], by=people[ANA.name])
         for note in example.memory:
             await self.store.add_note(note, ANA.id)
         now = self._clock[0]
@@ -164,7 +164,7 @@ class Casa:
                 raise ValueError("a message is written before it comes")
         await self.engine.sweep()
         before, notes, categories, last = await self._state()
-        waited, goals = self._waiting(written), self._metas()
+        waited, metas = self._waiting(written), self._metas()
         awaited = bool(await self.store.open_questions())
         await self.engine.handle(await self._inbound(message, written))
         after, all_notes, all_categories, _ = await self._state()
@@ -179,7 +179,7 @@ class Casa:
             after=after,
             notes=all_notes[len(notes) :],
             categories=(categories, all_categories),
-            metas=(goals, self._metas()),
+            metas=(metas, self._metas()),
         )
         for one in previstos.of_month(self.store.db, seen.day[:7]):
             if one.name in waited and one.status != "waiting":

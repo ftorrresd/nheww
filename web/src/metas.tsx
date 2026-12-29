@@ -123,7 +123,7 @@ export function MetaList({ panel, seen: { metas, today }, onEdit, onSaving }: Me
     onEdit(which);
   };
   return (
-    <section class="goals" aria-labelledby={id}>
+    <section class="metas" aria-labelledby={id}>
       <div class="head">
         <h2 id={id}>Metas</h2>
         <button type="button" class="link" onClick={() => edit("new")}>
@@ -140,7 +140,7 @@ export function MetaList({ panel, seen: { metas, today }, onEdit, onSaving }: Me
         </p>
       )}
       {metas.map((one) => (
-        <div key={one.id} class="goal" role="group" aria-label={one.name}>
+        <div key={one.id} class="one-meta" role="group" aria-label={one.name}>
           <div class="head">
             <h3>{one.name}</h3>
             <button type="button" class="link" aria-label={`Editar a meta ${one.name}`} onClick={() => edit(one.id)}>
@@ -222,7 +222,7 @@ export function MetaPage({ panel, onSaving }: { panel: Panel; onSaving: (what: M
   const { today, savings } = seen;
   const one = seen.meta.meta;
   return (
-    <div class="goals">
+    <div class="metas">
       <h1 tabIndex={-1}>{one.name}</h1>
       <p class="total">
         <span class="hidden">R$ </span>

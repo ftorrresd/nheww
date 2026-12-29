@@ -352,7 +352,7 @@ def history(db: Database, number: int) -> list[dict[str, Any]]:
 # --- in words -------------------------------------------------------------------------------------
 
 
-def goal_said(name: str, cents: int, until: date | None) -> str:
+def meta_said(name: str, cents: int, until: date | None) -> str:
     """ "Viagem, R$ 5.000,00 até 31/07/2027"."""
     return f"{name}, R$ {fmt_cents(cents)}" + (f" até {until:%d/%m/%Y}" if until else "")
 
@@ -444,7 +444,7 @@ class Metas:
                 until,
                 by,
             )
-            if amount > now.saved:  # it is another goal, to be reached by itself
+            if amount > now.saved:  # it is another meta, to be reached by itself
                 self._db.run("UPDATE metas SET announced_in = NULL WHERE id = ?1", number)
             if name != now.name:
                 for row in self._db.rows("SELECT id FROM savings WHERE meta_id = ?1", number):

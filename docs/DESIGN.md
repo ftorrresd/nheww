@@ -1567,7 +1567,7 @@ works everything out, and `web/metas.py` is what a person does.
   Once it has, the months that follow divide the rest. A meta for the 1st of July has no July to save in. After the day, with money
   missing, it says that the date has passed.
 - **Reached** is said once, by the program, right after what filled it (`metas.announced_in`). Taking money out and putting it back
-  does not repeat it. A higher amount is another goal. If it was only a mistake that filled it, putting that right changes the
+  does not repeat it. A higher amount is another meta. If it was only a mistake that filled it, putting that right changes the
   words of the announcement, and the meta can be reached again.
 - **Mistakes** are put right as those of a lançamento are: on its line in the conversa, with its history, a correction, or an exclusion
   that can be undone for 30 days and then erases it for good. nheww can correct one, and not exclude it.

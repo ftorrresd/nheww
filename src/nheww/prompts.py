@@ -655,7 +655,7 @@ def build_context(
     tapped: bool = False,
     fixos: Sequence[Told] = (),
     cards: Sequence[Cartao] = (),
-    goals: Sequence[Meta] = (),
+    metas: Sequence[Meta] = (),
     savings: Sequence[Saving] = (),
 ) -> str:
     """Everything the agent needs for one run, rebuilt from the database each time. Text from
@@ -675,7 +675,7 @@ def build_context(
     the `pending_count` there are, `thread_id` tells the ones of this conversation, and `answers`
     is the one that the new message certainly answers. `tapped`: it is a tap on an option.
     `fixos` are what the casa pays or receives every month, with what is expected (previstos.told).
-    `cards` are the credit cards the casa registered. `goals` are its metas, and `savings` the latest
+    `cards` are the credit cards the casa registered. `metas` are what it saves for, and `savings` the latest
     money put into them or taken out.
     """
     out = [
@@ -721,8 +721,8 @@ def build_context(
     if cards:
         out += ["", CARDS_HEADING, CARDS_NOTE, *map(_card_line, cards)]
 
-    if goals:
-        out += ["", METAS_HEADING, METAS_NOTE, *(_meta_line(one, now.date()) for one in goals)]
+    if metas:
+        out += ["", METAS_HEADING, METAS_NOTE, *(_meta_line(one, now.date()) for one in metas)]
         if savings:
             out += ["The latest that was put in or taken out, the newest first:"]
             out += map(_saving_line, savings)

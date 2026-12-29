@@ -12,7 +12,7 @@ from tests.examples.example import (
     Cartao,
     Example,
     Fixo,
-    Goal,
+    SavedFor,
     ana,
     asked,
     audio,
@@ -583,7 +583,7 @@ QUESTIONS = [
     ),
 ]
 
-GOALS = [Goal("Geladeira", 2500, saved=150), Goal("Férias na praia", 6000, until="2026-12-20")]
+SAVED_FOR = [SavedFor("Geladeira", 2500, saved=150), SavedFor("Férias na praia", 6000, until="2026-12-20")]
 
 METAS = [
     Example(
@@ -599,26 +599,26 @@ METAS = [
         ana("na verdade foram 300", meta("Geladeira", saved=450)),
         bruno("tirei 100 da meta da geladeira, precisei", meta("Geladeira", saved=350)),
         ana("nheww, quanto falta pra geladeira?", replied(figures=[2150])),
-        metas=GOALS,
+        metas=SAVED_FOR,
     ),
     Example(
         "more-than-the-meta-has",
         "Nobody takes out more than there is: nheww says how much that is.",
         bruno("tirei 400 da meta da geladeira", either([replied(figures=[150])], [asked(mentions=["150"])])),
-        metas=GOALS,
+        metas=SAVED_FOR,
     ),
     Example(
         "which-meta",
         "When it is not said for what they saved, nheww asks which meta, and a tap answers.",
         ana("guardei 200 este mês", asked(offers=["Geladeira", "Férias na praia"])),
         bruno.taps("Férias na praia", meta("Férias na praia", saved=200)),
-        metas=GOALS,
+        metas=SAVED_FOR,
     ),
     Example(
         "invested-without-a-meta",
         "Money that goes to an investment that is for none of the metas is a transfer, as it is in a casa without any.",
         ana("apliquei 800 no CDB do Banco Lua, pix, é a aposentadoria", recorded(transfer(800, has("Banco Lua"), method="pix"))),
-        metas=GOALS,
+        metas=SAVED_FOR,
     ),
 ]
 

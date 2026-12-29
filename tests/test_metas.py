@@ -299,7 +299,7 @@ async def test_reaching_the_amount_is_announced_once(casa, ana, bruno):
     assert (await lines(ana)).count(REACHED) == 1
 
 
-async def test_a_higher_amount_is_another_goal(casa, ana):
+async def test_a_higher_amount_is_another_meta(casa, ana):
     trip = await create(ana)
     await moved(ana, trip, "5.000")
     assert (await change(ana, await the(ana), amount="6.000")).status_code == 200

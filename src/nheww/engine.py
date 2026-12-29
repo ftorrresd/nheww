@@ -1114,7 +1114,7 @@ class Engine:
             answers=target,
             tapped=tapped,
             fixos=previstos.told(self.store.db, moment.date()),
-            goals=metas.metas(self.store.db, moment.date()),
+            metas=metas.metas(self.store.db, moment.date()),
             savings=metas.latest(self.store.db, SAVINGS_SHOWN),
             cards=toolbox.cartoes.all(),
         )

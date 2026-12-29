@@ -2396,7 +2396,7 @@ class Toolbox:
                 f"Nothing was saved: there is a meta called {a.name!r} already. To change it, pass it in `meta`."
             ) from exc
         self.run.changes.append(
-            Change(f"Meta {did}: {metas.goal_said(one.name, one.amount, one.until)}.")
+            Change(f"Meta {did}: {metas.meta_said(one.name, one.amount, one.until)}.")
         )
         return {
             "ok": True,

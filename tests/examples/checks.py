@@ -20,7 +20,7 @@ from tests.examples.example import (
     Entry,
     Expected,
     FixoOffered,
-    GoalIs,
+    MetaIs,
     MergeOffered,
     Nothing,
     Offered,
@@ -110,7 +110,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     if sorted(merges) != sorted(seen.merges):
         found.append(f"merges offered: {', '.join(seen.merges) or 'none'}, not {', '.join(merges) or 'none'}")
     found += _fixos(of(FixoOffered), seen)
-    found += _metas(of(GoalIs), seen)
+    found += _metas(of(MetaIs), seen)
     settled = {one.name: one.status for one in of(Settled)}
     if settled != seen.settled:
         found.append(f"previstos settled: {seen.settled or 'none'}, not {settled or 'none'}")
@@ -140,7 +140,7 @@ def _fixos(wanted: list[FixoOffered], seen: Seen) -> list[str]:
     ]
 
 
-def _metas(wanted: list[GoalIs], seen: Seen) -> list[str]:
+def _metas(wanted: list[MetaIs], seen: Seen) -> list[str]:
     before, after = seen.metas
     changed = {number: one for number, one in after.items() if before.get(number) != one}
     found = [f"meta removed: {one['name']}" for number, one in before.items() if number not in after]
@@ -474,7 +474,7 @@ def describe_expected(expected: Sequence[Expected], seen: Seen) -> list[str]:
                 out.append(f"category created: {_say(name) if name else 'any'}")
             case MergeOffered(category, into):
                 out.append(f"offered to merge: {category} into {into}")
-            case GoalIs(name, fields):
+            case MetaIs(name, fields):
                 out.append(f"meta {_say(name)}: " + ", ".join(f"{key} {_say(value)}" for key, value in fields.items()))
             case Nothing():
                 out.append("nothing at all")

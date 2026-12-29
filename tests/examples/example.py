@@ -172,7 +172,7 @@ class Settled:
 
 
 @dataclass(frozen=True)
-class GoalIs:
+class MetaIs:
     name: Any
     fields: dict[str, Any]
 
@@ -188,7 +188,7 @@ class Either:
 
 
 Expected = (
-    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Settled | GoalIs | Nothing | Either
+    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Settled | MetaIs | Nothing | Either
 )
 
 
@@ -285,10 +285,10 @@ def dismissed(name: str) -> Settled:
     return Settled(name, "dismissed")
 
 
-def meta(name: Any, **fields: Any) -> GoalIs:
+def meta(name: Any, **fields: Any) -> MetaIs:
     """This meta was created, or it or what is in it changed: it has this `amount`, `until` and `saved` now, in
     reais. What is left out is as it was, or in a new one not checked."""
-    return GoalIs(name, fields)
+    return MetaIs(name, fields)
 
 
 def nothing() -> Nothing:
@@ -377,7 +377,7 @@ class Cartao:
 
 
 @dataclass(frozen=True)
-class Goal:
+class SavedFor:
     """A meta the casa has."""
 
     name: str
@@ -404,7 +404,7 @@ class Example:
     cotas: Sequence[Cota] = field(default=())  # since before anything here happened
     fixos: Sequence[Fixo] = field(default=())
     cartoes: Sequence[Cartao] = field(default=())
-    metas: Sequence[Goal] = field(default=())
+    metas: Sequence[SavedFor] = field(default=())
     before: str | None = None  # an old message of Ana's, which nheww did not answer
     now: str = NOW
     clock: str = "America/Sao_Paulo"  # the time zone of the casa
