@@ -3,6 +3,7 @@
 Most tests bring migrations of their own, in a folder like the one nheww ships: what is tested
 is the upgrading, not what any one migration does."""
 
+import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -12,7 +13,8 @@ import pytest
 from nheww import cli, exclusion
 from nheww.cartoes import Cartoes
 from nheww.db import FOLDER, Database, MigrationFailed, SchemaMismatch, backup_now
-from nheww.models import User
+from nheww.models import Attachment, Inbound, User
+from nheww.places import Place
 from nheww.store import Store
 
 PEOPLE = "-- People.\nCREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL);\nINSERT INTO people (name) VALUES ('Ana');\n"
@@ -629,4 +631,39 @@ async def test_what_was_bought_by_credit_card_before_there_were_cartoes_is_of_no
     assert (kept.all(), kept.loose()) == ([], 1)
     kept.add("Lua Azul", 10, 17, 1, take=True)
     assert ask(db_path, "SELECT id, card FROM ledger ORDER BY id") == [(1, "Lua Azul"), (2, None)]
+    await db.close()
+
+
+async def test_the_pdfs_there_are_become_documents_with_all_that_was_read_of_them(db_path, release):
+    """(#60), on a casa with a long PDF that was read, a short one and a photo, and a PDF that waits in the queue."""
+    files = sorted(FOLDER.glob("*.sql"))
+    [this] = [n for n, file in enumerate(files) if file.stem.endswith("_documents_of_every_format")]
+    await start(db_path, release(**{f"m{file.stem}": file.read_text() for file in files[:this]}))
+    conn = sqlite3.connect(db_path)
+    said = 'o texto "kind": "pdf" fica'
+    payload = json.dumps({"key": "k", "text": said, "attachments": [{"kind": "pdf", "file": "c", "duration": None, "name": None, "original": None}]})
+    conn.executescript("""
+        INSERT INTO users (name, name_key) VALUES ('Ana', 'ana');
+        INSERT INTO messages (changed, turn, direction, user_id, kind) VALUES (1, 1, 'in', 1, 'media'), (2, 2, 'in', 1, 'media');
+        INSERT INTO files (file, kind, size, kept_at) VALUES ('a', 'pdf', 9, '2026-12-01 13:00:00.000000'), ('b', 'image', 9, '2026-12-01 13:00:00.000000');
+        INSERT INTO attachments (id, message_id, kind, file, name, original, extracted) VALUES
+            (4, 1, 'pdf', 'a', 'fatura.pdf', 'x', 'linhas'), (5, 1, 'image', 'b', NULL, NULL, 'TOTAL: 9'), (9, 2, 'pdf', 'c', NULL, NULL, NULL);
+        INSERT INTO documents (attachment_id, pages, beyond, blank) VALUES (4, 70, '[61, 62]', '[2]');
+        INSERT INTO document_lines (attachment_id, line, page, text, outcome) VALUES (4, 1, 1, 'Fatura', 'nothing'), (4, 2, 3, 'Total', NULL);
+    """)
+    conn.execute("INSERT INTO inbox (user_id, message_id, payload, received_at) VALUES (1, 2, ?, '2026-12-01 13:00:00.000000')", (payload,))
+    conn.commit()
+    conn.close()
+    db = Database(db_path)
+    await db.connect()
+    await db.initialize()
+    store = Store(db)
+    first, photo = (await store.conversa_item(1))["files"]
+    assert (first["kind"], first["format"], first["name"], first["kept"]) == ("document", "pdf", "fatura.pdf", True)
+    assert (photo["kind"], photo["format"], photo["kept"]) == ("image", None, True)
+    [document] = await store.documents(message_id=1)
+    assert (document.id, document.pages, document.format, document.beyond, document.blank, document.stopped) == (4, 70, "pdf", [61, 62], [2], None)
+    assert [(line.number, line.place, line.text, line.outcome) for line in document.lines] == [(1, Place(page=1), "Fatura", "nothing"), (2, Place(page=3), "Total", None)]
+    waits = Inbound.from_queue(await store.next_queued())
+    assert waits.text == said and waits.attachments == [Attachment("document", "c", format="pdf")]
     await db.close()

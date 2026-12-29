@@ -269,9 +269,12 @@ def text_lines(data: bytes) -> dict[str, Any]:
     whole: list[str] = []
     chars = 0
     for row, written in enumerate(io.StringIO(decoded(data), newline=None), start=1):
-        line = blanked(written)
-        if line or whole[-2:] != ["", ""]:  # two empty lines say as much as a thousand
-            whole.append(line)
+        line = "" if written == "\n" else blanked(written)
+        if not line:
+            if whole[-2:] != ["", ""]:  # two empty lines say as much as a million
+                whole.append("")
+            continue
+        whole.append(line)
         for piece in _cut(line):
             chars += len(piece)
             if len(lines) == MAX_LINES or chars > MAX_CHARS:
