@@ -186,6 +186,14 @@ class Parcela(Wire):
     state: State  # of its month
 
 
+class OnFatura(Wire):
+    """The fatura a lançamento is on."""
+
+    cartao: int
+    month: str
+    due: str
+
+
 class EntryDetail(Wire):
     """All there is about a lançamento, and what the form to correct it begins with."""
 
@@ -193,6 +201,9 @@ class EntryDetail(Wire):
     description: str
     notes: str | None
     method_code: str
+    cartao: str | None  # of a purchase by credit card, or whose fatura a transfer paid
+    cartao_id: int | None
+    fatura: OnFatura | None  # of one lançamento, not of a whole purchase in parcelas
     installments: int | None
     person_id: int | None
     time: str | None  # the hour it happened, "20:14"; None when nobody knows it
@@ -208,6 +219,9 @@ class EntryDetail(Wire):
 
 
 Revision = Annotated[int, Field(strict=True, ge=1, le=10**15)]
+
+
+CartaoId = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 
 
 class EntryCorrection(Wire):
@@ -230,6 +244,7 @@ class EntryCorrection(Wire):
         ""  # the name of one, or of a new one
     )
     method: Method = "unknown"
+    cartao: CartaoId | None = None  # None: another one, that is not registered
     installments: Annotated[int, Field(strict=True, ge=1, le=120)] | None = None
     person: Annotated[int, Field(strict=True, ge=1, le=10**15)] = 0
     # The whole purchase, and not only this parcela: then `amount` is what all of them cost, and
@@ -263,6 +278,9 @@ class NewEntry(Wire):
     ]
     category: Annotated[str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)]
     method: Method
+    # The credit card it was paid with, or whose fatura a transfer paid. None: one that is not registered.
+    # Not sent: nobody said, which is the only one there is.
+    cartao: CartaoId | None = None
     person: Annotated[int, Field(strict=True, ge=1, le=10**15)]
     # In parcelas: how many it was divided into, how many of them are still to be paid ("faltam 4 de
     # 10": only those are recorded, the next one on `date`), and whether `amount` is of each one.
@@ -302,6 +320,11 @@ class MethodName(Wire):
     name: str
 
 
+class WhichCartao(Wire):
+    id: int
+    name: str
+
+
 class Choices(Wire):
     """What a form for a lançamento can offer."""
 
@@ -309,6 +332,7 @@ class Choices(Wire):
     counterparties: list[str]
     methods: list[MethodName]
     people: list[Person]
+    cartoes: list[WhichCartao]
     today: str  # in the casa
     now: str  # there too, "20:14"
 
@@ -328,6 +352,7 @@ class Unfit(Wire):
         "date",
         "time",
         "day",
+        "cartao",
     ]
 
 
@@ -428,6 +453,42 @@ class Item(Wire):
     # When the message it came from was sent, or `sent_at` when it came from none. The line of a
     # lançamento says its day when that is another one than this one's.
     message_at: datetime
+
+
+class Find(Wire):
+    """What somebody looks for in the conversa. In the body, like `Search`."""
+
+    words: Typed
+    before: Annotated[int, Field(strict=True, ge=1, le=10**15)] | None = None  # Finds.before
+
+
+class Span(Wire):
+    text: str
+    match: bool  # it is one of the words
+
+
+class Result(Wire):
+    """One thing that has the words, and the item of the conversa to go to."""
+
+    place: int
+    file: int | None  # with `place`, what tells this result from the others
+    kind: Literal["message", "entry", "file"]
+    file_kind: Literal["image", "pdf"] | None
+    author: Person | None  # None is nheww. Of an "entry": who told it
+    at: datetime
+    title: list[Span]  # the contraparte, or what a file is called; empty when it has no name
+    amount: list[Span]  # of an "entry"; empty while it is not known
+    text: list[Span]  # the words around the match; empty when only the title has it
+    state: Literal["excluded", "pending", "discarded"] | None  # of an "entry"
+
+
+class Finds(Wire):
+    results: list[Result]  # the newest first
+    count: int  # of all there are, and not only these
+    before: int | None  # what to ask for to get the next ones; None: there are none
+    # The words as they were looked for, to mark them in the conversa: small, without accents, and
+    # an amount in every way it can be written.
+    words: list[str]
 
 
 class Tap(Wire):
@@ -599,6 +660,32 @@ class CotasShown(Wire):
     outside: Share | None  # what was spent in no cota, called by its categorias; None: nothing
 
 
+class FaturaShown(Wire):
+    """What was charged to a cartão between two closing days."""
+
+    month: str  # the one it closes in: what it is asked for with
+    state: Literal["closed", "open", "coming"]  # open: what is bought today goes on it
+    first: str  # the days whose purchases are on it, both included
+    last: str
+    closes: str
+    due: str
+    total: str  # "-50,00" when more came back in estornos
+    paid: str | None  # what people said they paid of it; None: nothing
+    left: str  # still to be paid, never below zero
+    entries: int
+
+
+class CartaoShown(Wire):
+    id: int
+    revision: int
+    name: str
+    closes: int  # the days of the month, as they were said: a month without one has it on its last
+    due: int
+    changed_by: str | None  # who registered it, or changed it last
+    # The closed one until the day it is due, the open one, and the next.
+    faturas: list[FaturaShown]
+
+
 class Painel(Fresh):
     this_month: MonthShown  # for the line at the top of the conversa, whatever the period
     cotas_now: CotaUse | None  # the same: this month's cotas together; None: there are none
@@ -617,6 +704,9 @@ class Painel(Fresh):
     # What the fixos give in a month, by day, and in this one what is late from the ones before. None
     # of it is in the figures but through the lançamentos of the confirmed. None: not a month.
     previstos: list[Previsto] | None
+    # Of now, whatever the ones of other months were. A fatura covers other days than the month: none of
+    # its totals is in a figure or comes from one. None: this is not the month that runs.
+    cartoes: list[CartaoShown] | None
 
 
 class Search(Wire):
@@ -745,6 +835,56 @@ class CotaOutdated(Wire):
 
     error: str
     cota: CotaTerms
+
+
+CartaoName = Annotated[str, StringConstraints(max_length=40, strip_whitespace=True)]
+DayOfMonth = Annotated[int, Field(strict=True, ge=1, le=31)]
+
+
+class Cartoes(Fresh):
+    """In the order they were registered."""
+
+    cartoes: list[CartaoShown]
+    loose: int  # purchases by credit card that are of no cartão, one in parcelas as one
+
+
+class NewCartao(Wire):
+    name: CartaoName
+    closes: DayOfMonth
+    due: DayOfMonth
+    take: bool = False  # the `loose` ones are of this one
+
+
+class CartaoChange(Wire):
+    """What the person changed, and nothing else. `revision` is the one they last saw."""
+
+    revision: Revision
+    name: CartaoName | None = None
+    closes: DayOfMonth | None = None
+    due: DayOfMonth | None = None
+
+
+class CartaoSeen(Wire):
+    """What the person had before them when they decided to remove it."""
+
+    revision: Revision
+
+
+class CartaoOutdated(Wire):
+    """Somebody changed the cartão meanwhile, and nothing was done. `cartao` is how it is."""
+
+    error: str
+    cartao: CartaoShown
+
+
+class FaturaBehind(Fresh):
+    """One fatura, past, present or to come, with all that is on it, the latest first."""
+
+    cartao: str  # its name
+    fatura: FaturaShown
+    earlier: str  # the months of the ones beside it
+    later: str
+    entries: list[Entry]
 
 
 class Fixo(Wire):

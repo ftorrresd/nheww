@@ -186,6 +186,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         trusted_proxies=settings.trusted_proxies,
         dev=told,
     )
+    background.append(asyncio.create_task(app.state.search.refresh()))
     web = WebServer(app)
     serving = asyncio.create_task(web.serve(listening))
     serving.add_done_callback(lambda _: stop.set())  # without it nobody can reach nheww

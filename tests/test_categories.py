@@ -256,7 +256,7 @@ async def test_only_a_device_that_is_logged_in_reaches_the_list(casa):
 
 def test_nothing_that_runs_the_model_knows_how_to_merge():
     source = Path(categories.__file__).parent
-    knows = {str(file.relative_to(source)) for file in source.rglob("*.py") if re.search(r"^\s*(from|import) .*\bcategories\b", file.read_text(), re.M)}
+    knows = {str(file.relative_to(source)) for file in source.rglob("*.py") if re.search(r"^\s*(from|import) [^(\n]*(\([^)]*)?\bcategories\b", file.read_text(), re.M)}
     assert knows == {"web/categories.py", "web/app.py"}
     deletes = {file.stem for file in source.rglob("*.py") if "DELETE FROM categories" in file.read_text()}
     assert deletes == {"categories"}

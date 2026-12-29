@@ -222,6 +222,9 @@ class Database:
         # its transaction: look only after awaiting something.
         self.ledger = time.time_ns() // 1000
         self.on_ledger: list[Callable[[], None]] = []
+        # The messages whose files were read, or lost some of what was read, since search.py looked:
+        # it empties this. Everything else it searches is in the conversa's own sequence.
+        self.files_read: set[int] = set()
         self._conn: sqlite3.Connection | None = None
         self._depth = 0  # transactions in progress, outermost first
         self._owner: asyncio.Task | None = None  # the task whose transaction is open
@@ -404,7 +407,7 @@ class Database:
 
     def _watch_ledger(self) -> None:
         """SQLite itself tells of every change to a lançamento, or to a name it is shown with,
-        whichever part of the program makes it. The triggers belong to this connection only and
+        whichever part of the program makes it, and of what is read from files. The triggers belong to this connection only and
         are not in the file: nheww is the one that writes to it."""
         self.conn.create_function("ledger_changed", 0, self._ledger_changed)
         tables = {row["name"] for row in self.rows("SELECT name FROM sqlite_master")}
@@ -420,6 +423,8 @@ class Database:
             ("cotas", "INSERT"),  # cotas.py writes here with every change to one
             ("cotas", "UPDATE"),
             ("cotas", "DELETE"),
+            ("cartoes", "INSERT"),  # and cartoes.py here
+            ("cartoes", "UPDATE"),
             ("pending_entries", "INSERT"),  # in no figure: a list says that they wait
             ("pending_entries", "UPDATE"),
             ("pending_entries", "DELETE"),
@@ -436,6 +441,24 @@ class Database:
                     f"CREATE TEMP TRIGGER IF NOT EXISTS watch_{table}_{event.split()[0]}"
                     f" AFTER {event} ON main.{table} BEGIN SELECT ledger_changed(); END"
                 )
+
+        self.conn.create_function("file_read", 1, self._file_read)
+        for table, column, message in (
+            ("attachments", "extracted", "NEW.message_id"),
+            (
+                "document_lines",
+                "text",
+                "(SELECT message_id FROM attachments WHERE id = NEW.attachment_id)",
+            ),
+        ):
+            if table in tables:
+                self.conn.execute(
+                    f"CREATE TEMP TRIGGER IF NOT EXISTS watch_{column}_of_{table}"
+                    f" AFTER UPDATE OF {column} ON main.{table} BEGIN SELECT file_read({message}); END"
+                )
+
+    def _file_read(self, message_id: int) -> None:
+        self.files_read.add(message_id)
 
     def _ledger_changed(self) -> None:
         self.ledger += 1

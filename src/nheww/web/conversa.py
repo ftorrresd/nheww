@@ -27,6 +27,8 @@ from ..deletion import NotTheirs, came_of
 from ..identity import Identity
 from ..models import Attachment, AttachmentKind, Device, Inbound
 from ..reactions import is_one_emoji, react
+from ..search import Search
+from ..search import Span as Matched
 from ..store import Store, StoreError, TooLate
 from ..text import fmt_money, laid_out, method_shown
 from .entries import entry_shown, previsto_shown
@@ -39,6 +41,8 @@ from .wire import (
     Discard,
     Doing,
     File,
+    Find,
+    Finds,
     Item,
     Lines,
     MergeOffer,
@@ -55,6 +59,8 @@ from .wire import (
     Reach,
     React,
     Reaction,
+    Result,
+    Span,
     Tap,
     answer,
     made_at,
@@ -157,7 +163,9 @@ Receive = Callable[[Inbound], Awaitable[tuple[int, bool]]]
 Withdraw = Callable[[int, int], None]
 
 
-def routes(store: Store, receive: Receive, withdraw: Withdraw, feeds: Feeds) -> list[Route]:
+def routes(
+    store: Store, receive: Receive, withdraw: Withdraw, feeds: Feeds, search: Search
+) -> list[Route]:
     async def open_it(request: Request) -> Response:
         # The device may have read on without a connection, and the person on another device.
         reached = [PersonReach(**one) for one in await store.reached()]
@@ -291,6 +299,32 @@ def routes(store: Store, receive: Receive, withdraw: Withdraw, feeds: Feeds) -> 
         react(store, sent.place, request.state.device.person.id, sent.emoji)
         return await one(sent.place)
 
+    async def find(request: Request) -> Response:
+        sent = await read(request, Find)
+        found = await search.find(sent.words, sent.before)
+        return answer(
+            Finds(
+                results=[
+                    Result(
+                        place=one.place,
+                        file=one.file,
+                        kind=one.kind,
+                        file_kind=one.file_kind,
+                        author=Person(id=one.author[0], name=one.author[1]) if one.author else None,
+                        at=one.at,
+                        title=_spans(one.title),
+                        amount=_spans(one.amount),
+                        text=_spans(one.text),
+                        state=one.state,
+                    )
+                    for one in found.results
+                ],
+                count=found.count,
+                before=found.before,
+                words=found.words,
+            )
+        )
+
     async def reach(request: Request) -> Response:
         sent = await read(request, Reach)
         person = request.state.device.person.id
@@ -323,8 +357,13 @@ def routes(store: Store, receive: Receive, withdraw: Withdraw, feeds: Feeds) -> 
         Route("/api/conversa/older", older),
         Route("/api/conversa/newer", newer),
         Route("/api/conversa/around", around),
+        Route("/api/conversa/search", find, methods=["POST"]),
         Route("/api/conversa/live", live),
     ]
+
+
+def _spans(said: list[Matched]) -> list[Span]:
+    return [Span(text=one.text, match=one.match) for one in said]
 
 
 @contextmanager

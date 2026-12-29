@@ -33,7 +33,7 @@ from tests.examples.example import (
 )
 
 # What may not change in an entry without the example saying so.
-WATCHED = ("kind", "amount", "date", "time", "counterparty", "category", "method", "person", "installments", "installment", "notes", "status")
+WATCHED = ("kind", "amount", "date", "time", "counterparty", "category", "method", "card", "person", "installments", "installment", "notes", "status")
 
 
 # ---- values --------------------------------------------------------------------------------------
@@ -159,7 +159,7 @@ def _fields(entry: Entry, seen: Seen) -> dict[str, Any]:
     fields = {
         "kind": entry.kind, "amount": entry.amount, "counterparty": entry.counterparty,
         "category": entry.category, "time": entry.time, "description": entry.description,
-        "notes": entry.notes,
+        "notes": entry.notes, "card": entry.card,
     }
     fields = {name: value for name, value in fields.items() if value is not None}
     return _wanted(fields) | {

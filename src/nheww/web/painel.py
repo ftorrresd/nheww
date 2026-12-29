@@ -15,11 +15,13 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .. import previstos
+from ..cartoes import Cartoes
 from ..cotas import Cotas, Use, named
 from ..cotas import Month as MonthOfCotas
 from ..money import Money, Month, NoSuchFigure, Part, Period, Wanted
 from ..store import Store
 from ..text import fmt_cents
+from .cartoes import cartao_shown
 from .entries import entry_shown, previsto_shown
 from .wire import (
     Behind,
@@ -45,6 +47,7 @@ NOT_SAID = {"category": "Sem categoria", "person": "Sem pessoa", "method": "Não
 
 def routes(store: Store) -> list[Route]:
     money, cotas, db = Money(store), Cotas(store), store.db
+    cartoes = Cartoes(store)
 
     def shown(period: Period) -> PeriodShown:
         day = period.day_in(db.today())
@@ -93,6 +96,9 @@ def routes(store: Store) -> list[Route]:
                 people=_shares(figures.people),
                 methods=_shares(figures.methods),
                 previstos=expected(period),
+                cartoes=[cartao_shown(cartoes, one) for one in cartoes.all()]
+                if period == this
+                else None,
             )
         )
 

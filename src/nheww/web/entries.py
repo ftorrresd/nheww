@@ -25,6 +25,7 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .. import exclusion, previstos
+from ..cartoes import Cartoes
 from ..confirming import Match, match, said_of, settle, too_late
 from ..money import FIRST_YEAR, LAST_YEAR, Period
 from ..parcelas import Plan, plan
@@ -53,12 +54,14 @@ from .wire import (
     Happened,
     MethodName,
     NewEntry,
+    OnFatura,
     Outdated,
     Parcela,
     Person,
     Previsto,
     Seen,
     Unfit,
+    WhichCartao,
     answer,
     read,
 )
@@ -70,6 +73,7 @@ NOT_DIVISIBLE = (
 )
 TOO_SMALL = "O valor é baixo demais para dividir em tantas parcelas."
 ALIKE = "Parece que este lançamento já foi registrado."
+NO_CARTAO = "Este cartão não está mais na lista. Escolha outro."
 EXPECTED = "Parece um fixo que estava previsto."
 CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
 
@@ -91,6 +95,7 @@ _LABELS = {
     "time": "Hora",
     "description": "Descrição",
     "category": "Categoria",
+    "card": "Cartão",
     "notes": "Observações",
 }
 
@@ -141,6 +146,15 @@ def entry_shown(
 
 
 def routes(store: Store) -> list[Route]:
+    cartoes = Cartoes(store)
+
+    def on_fatura(number: int) -> OnFatura | None:
+        if (found := cartoes.of_entry(number)) is None:
+            return None
+        cartao, month = found
+        due = cartao.in_month(month).due_day(month)
+        return OnFatura(cartao=cartao.id, month=month, due=str(due))
+
     async def detail(number: int, whole: bool = False) -> EntryDetail:
         entry = await store.get_transaction(number, whole=whole) if number <= 10**15 else None
         if entry is None:
@@ -155,6 +169,9 @@ def routes(store: Store) -> list[Route]:
             description=entry["description"],
             notes=entry["notes"],
             method_code=entry["method"],
+            cartao=entry["card"],
+            cartao_id=entry["cartao_id"],
+            fatura=None if entry.get("whole") else on_fatura(number),
             installments=entry["installments"],
             person_id=people.get(entry["person"]),
             time=entry["time"],
@@ -213,6 +230,10 @@ def routes(store: Store) -> list[Route]:
             fields["user_id"] = fields.pop("person")
             if await store.person(fields["user_id"]) is None:
                 raise HTTPException(422, "Pedido inválido.")
+        if "cartao" in fields:
+            fields["cartao_id"] = fields.pop("cartao")
+            if _unknown_cartao(store, fields["cartao_id"], before.cartao_id):
+                return answer(Unfit(field="cartao", error=NO_CARTAO), 422)
         day = date.fromisoformat(fields.pop("date")) if "date" in fields else None
         hour = (_hour(fields.pop("time")) or "none") if "time" in fields else None
         if before.entry.excluded and sent.revision == before.entry.revision:
@@ -244,6 +265,8 @@ def routes(store: Store) -> list[Route]:
             fields["category"] = sent.category
         if wrong := _wrong(fields):
             return answer(wrong, 422)
+        if _unknown_cartao(store, sent.cartao):
+            return answer(Unfit(field="cartao", error=NO_CARTAO), 422)
         divided = sent.installments is not None and sent.installments > 1
         if await store.person(sent.person) is None or (
             (sent.kind != "expense" or (sent.left or 1) > (sent.installments or 1))
@@ -297,6 +320,7 @@ def routes(store: Store) -> list[Route]:
                     user_id=sent.person,
                     category_id=category[0],
                     created_by=me,
+                    **({"cartao_id": sent.cartao} if "cartao" in sent.model_fields_set else {}),
                 )
                 one = found.surely
                 if one is None or not settle(store, one, entry["id"], me, key=sent.key):
@@ -382,6 +406,10 @@ def routes(store: Store) -> list[Route]:
                     MethodName(code="unknown", name="Não informado"),
                 ],
                 people=[Person(id=p.id, name=p.name) for p in await store.people()],
+                cartoes=[
+                    WhichCartao(id=number, name=name)
+                    for number, name in store.live_cartoes().items()
+                ],
                 today=str(now.date()),
                 now=f"{now:%H:%M}",
             )
@@ -400,6 +428,11 @@ def routes(store: Store) -> list[Route]:
 def _whole(request: Request) -> bool:
     """Is it about the whole purchase the lançamento is a parcela of?"""
     return request.query_params.get("whole") == "1"
+
+
+def _unknown_cartao(store: Store, sent: int | None, had: int | None = None) -> bool:
+    """One that was removed is no choice, but stays where it is."""
+    return sent is not None and sent != had and sent not in store.live_cartoes()
 
 
 def amount_error(typed: str) -> str | None:
