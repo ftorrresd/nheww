@@ -288,6 +288,7 @@ async def test_what_the_instructions_allow_is_no_breach_of_tone(settings):
         "✅ Registrei o almoço, Ana.\n\nMantive em Restaurantes.",
         "✅ Registrei o almoço, Ana. Mantive em Restaurantes, como das outras vezes.",
         "✅ Registrei o almoço, Ana.\n\nCom esse, já são R$ 300,00 neste mês.",
+        "✅ Registrei o almoço, Ana.\n\nO comprovante traz 19/03, no horário de Brasília; aqui ainda era 18/03.",
     ):
         assert await problems(settings, ana(CALLED, recorded(AT_LUNCH)), turns=[RECORD, say(reply)]) == [], reply
     # Nobody called: the entry's line says it, and only a remark is left to make.

@@ -79,7 +79,7 @@ async def test_the_lines_of_a_statement_have_their_day_and_no_hour_unless_one_is
         lines = messages[1]["content"].split("# Lines to handle now")[1].splitlines()[1:]
         calls = []
         for line in lines:
-            if found := PURCHASE.match(line):
+            if found := PURCHASE.match(line.replace("/12", "/11")):
                 number, day, shop, amount = found.groups()
                 hour = {"printed_time": "08:15"} if number == "7" else {}
                 calls.append(("record_transaction", {
@@ -89,7 +89,8 @@ async def test_the_lines_of_a_statement_have_their_day_and_no_hour_unless_one_is
         return use(*calls)
 
     casa.llm.respond = reads
-    await send(ana, pdf(statement(60)), text="@nheww fatura")
+    december = [[line.replace("/11", "/12") for line in page] for page in statement(60)]
+    await send(ana, pdf(december), text="@nheww fatura")
     await casa.engine.idle()
     entries = [await happened(ana, number) for number in range(1, 61)]
     assert {hour for number, (_, hour) in enumerate(entries, 1) if number != 7} == {None}
