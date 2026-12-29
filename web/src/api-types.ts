@@ -324,6 +324,8 @@ export interface File {
   height: number | null;
   kept: boolean;
   erased: boolean;
+  expired: boolean;
+  until: string | null;
 }
 
 export interface Find {
@@ -773,6 +775,7 @@ export interface Result {
   amount: Array<Span>;
   text: Array<Span>;
   state: "excluded" | "pending" | "discarded" | null;
+  gone: "expired" | "lost" | null;
 }
 
 export interface SavingCorrection {

@@ -259,7 +259,7 @@ class Casa:
                         return Inbound(**sent, button=(question["id"], number))
         attachments = []
         for file in message.files:
-            self.files[file.name] = file.data
+            await self.files.arrive(self.store, file.name, file.data, file.kind)
             attachments.append(Attachment(file.kind, file.name))
         reply_to = None if message.reply_to is None else self._places[message.reply_to]
         return Inbound(

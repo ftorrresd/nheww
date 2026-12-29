@@ -81,6 +81,8 @@ the bank's. What you share waits above the text field, with what you were writin
 An iPhone does not offer this to web apps: there you save the receipt and attach it.
 [docs/INSTALAR.md](docs/INSTALAR.md) has the steps for both.
 
+They are kept for 6 months, and until which day is said where they are opened: see "What is kept, and for how long".
+
 **Audio.** Hold the microphone, speak, and let go to send. Slide to the side to cancel, or up to go on
 without holding. A tap works too: tap to start, and tap again to send; on a keyboard, Enter and Esc. The
 browser asks for the microphone the first time. What you said appears as the text of your message, and
@@ -285,8 +287,8 @@ parcelas you choose between one parcela and all of it, and the form says which m
 would change too. "Excluir" asks once more and leaves the entry out of every answer and total. For
 30 days anyone can bring it back as it was, with "Restaurar" or by asking nheww ("restaura
 o #2"). It cannot be corrected while excluded. After that the entry, its history and its receipt are
-erased for good; what you wrote about it in the conversa stays, and so do the copies in the backups
-(see "Backups"). Both need a connection.
+erased for good; what you wrote about it in the conversa stays
+(see "What is kept, and for how long"). Both need a connection.
 
 Asked to merge two categories, nheww puts a "Juntar" button in the conversa, and a person taps and
 confirms. It cannot forget something it was asked to remember either: "Sua conta" has the list, where anyone
@@ -418,8 +420,29 @@ another nheww is already running on ...". Short visits from other programs are f
 runs: `make prod-sql`, `make backup`, a script. Their writes and nheww's wait for each other for
 up to 5 seconds; nothing is ever read half-written.
 
-Pictures and PDFs are in the folder `files` next to the database (`/data/files` in production). The
+Pictures and PDFs are in the folder `files` next to the database (`/data/files` in production), for 6 months. The
 nightly copies do not have them, neither on the server nor on Google Drive (see "Backups").
+
+## What is kept, and for how long
+
+These are all the rules. "Sua conta" in the app has them in Portuguese.
+
+| What | How long |
+|---|---|
+| Lançamentos | Forever. One that a person excludes can be restored for 30 days, and is then erased for good |
+| Messages | Forever, until whoever wrote one deletes it |
+| Pictures and documents | 6 months from the day they were sent, also as the receipt of a lançamento. Sooner if their message is deleted, or, for a receipt, when its lançamento is erased for good |
+| What nheww read in a file | Stays with the message, so the search still finds it, until the message is deleted or the lançamento is erased |
+| Audio | Until it is transcribed. Its words are the text of the message |
+| Backups on the server and on Google Drive | 30 days. They have the database and no pictures or documents |
+| Copies on your computer (`make backup-pull`) | Until you delete them. nheww does not reach them |
+
+The 6 months are of the calendar, on the household's clock: what was sent on 31 August can be opened until the last day
+of February. The same file sent again counts from the last time. One that nheww has yet to read, because the
+credits ended, waits until it is read. To have a file for longer, open it and save it.
+
+What was deleted or erased is still in the backups made before that, until the last of them goes, and a file is
+still in the copies on your computer.
 
 ## People
 
@@ -487,7 +510,7 @@ messages and the text it read in each file are in it:
 - **On your Google Drive**, once `make backup-setup` was done: the same, encrypted before it leaves the server.
   Nothing else goes there. What an earlier version sent is deleted there at the next copy.
 
-Both are kept 30 days (`NHEWW_BACKUP_KEEP_DAYS`). If a copy fails, or nheww was off that night, it
+Both are kept 30 days (`NHEWW_BACKUP_KEEP_DAYS`; "Sua conta" says 30 whatever you set). If a copy fails, or nheww was off that night, it
 says so in the conversa, and what to do.
 
 **The pictures and documents people sent are in neither, and are lost with the server.** `make backup-pull`
@@ -504,9 +527,8 @@ server or gets into the Drive cannot read them. The key is shown once, during `m
 replacing anything, and keeps what was there aside for 30 days. [docs/SERVER.md](docs/SERVER.md)
 sets all of this up, step by step, and says how to open a copy without nheww.
 
-A deleted message, or an entry that was excluded and erased for good, is still in the copies made before that, until the last
-of them goes: 30 days, or until you delete them for those on your computer. Its receipt can be only in those
-on your computer. Restoring one of them brings it back as it was in that copy.
+What was deleted or erased is still in the copies made before that (see "What is kept, and for how long").
+Restoring one of them brings it back as it was in that copy, but for the pictures and documents whose 6 months are over.
 
 A copy from an earlier version of nheww is upgraded when it is restored. One from a newer version is
 refused. Dev mode makes no copies and never contacts Google.
@@ -652,6 +674,7 @@ src/nheww/
   cartoes.py     the credit cards, and what is on each fatura
   metas.py       what the casa saves for, and the money put into it and taken out
   exclusion.py   what a person excludes, and what is erased 30 days later
+  keeping.py     how long pictures and documents are kept
   deletion.py    a message its writer deletes for everyone     reactions.py  reactions to messages
   credits.py     the warning before the model's credits run out
   scheduler.py   expiry, credit retries, reminders

@@ -22,7 +22,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from math import inf
 from typing import Any, Literal, NamedTuple
 
-from . import metas, previstos
+from . import keeping, metas, previstos
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .models import Activity, Device, Inbound, User
@@ -1649,8 +1649,9 @@ class Store:
         )
         for attachment in ev.attachments:
             self.db.run(
-                "INSERT INTO attachments (message_id, kind, file, name, original, seconds)"
-                " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO attachments (message_id, kind, file, name, original, seconds, sent_at)"
+                # Never before what was sent earlier: a clock that is behind must not make it old.
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, (SELECT max(created_at) FROM messages))",
                 message_id,
                 attachment.kind,
                 attachment.file,
@@ -1658,6 +1659,17 @@ class Store:
                 attachment.original,
                 attachment.duration,
             )
+            # The other messages with the same file have it for as long as this one.
+            others = "file = ?1 AND message_id <> ?2 AND erased_at IS NULL"
+            if self.db.value(
+                f"SELECT 1 FROM attachments WHERE {others}", attachment.file, message_id
+            ):
+                self.db.run(
+                    f"UPDATE attachments SET expired_at = NULL WHERE {others}",
+                    attachment.file,
+                    message_id,
+                )
+                self.file_changed(attachment.file)
         return message_id
 
     async def next_queued(self, user_id: int | None = None) -> dict | None:
@@ -2437,8 +2449,9 @@ class Store:
 
     async def get_attachment(self, attachment_id: int) -> dict | None:
         row = self.db.row(
-            "SELECT a.id, a.kind, a.file, a.name, a.erased_at, m.thread_id FROM attachments a"
-            " JOIN messages m ON m.id = a.message_id WHERE a.id = ?1",
+            "SELECT a.id, a.kind, a.file, a.name, a.erased_at, a.expired_at, m.thread_id,"
+            " f.file IS NOT NULL AS there FROM attachments a JOIN messages m ON m.id = a.message_id"
+            " LEFT JOIN files f ON f.file = a.file WHERE a.id = ?1",
             attachment_id,
         )
         return dict(row) if row else None
@@ -2468,18 +2481,29 @@ class Store:
 
     def _files(self, which: str, *args: Any) -> list[dict]:
         """Attachments as the conversa shows them. `which`: a condition on attachments `a`.
-        `kept`: can it be opened? `erased`: it went with its lançamento. Its file may still be
-        on the disk, because it was sent twice or is about to go, and it is not shown any more."""
-        return [
-            dict(r) | {"kept": bool(r["kept"]), "erased": bool(r["erased"])}
-            for r in self.db.rows(
-                "SELECT a.id, a.kind, a.file, a.name, a.seconds, a.heard, f.size, f.width, f.height,"
-                " f.file IS NOT NULL AS kept, a.erased_at IS NOT NULL AS erased"
-                " FROM attachments a LEFT JOIN files f ON f.file = a.file AND a.erased_at IS NULL"
-                f" WHERE {which}",
-                *args,
+        `kept`: can it be opened, and `until` which day? None: not known, or it is over and nheww has
+        yet to read it. Why not: `expired`, its 6 months were over (also if its lançamento was erased
+        after that), or `erased`, it went with its lançamento, or else it was lost. Its file may still
+        be on the disk, because it was sent twice or is about to go, and it is not shown any more."""
+        found = []
+        for r in self.db.rows(
+            "SELECT a.id, a.kind, a.file, a.name, a.seconds, a.heard, f.size, f.width, f.height,"
+            " f.file IS NOT NULL AS kept, a.expired_at IS NOT NULL AS expired,"
+            " a.erased_at IS NOT NULL AND a.expired_at IS NULL AS erased,"
+            " (SELECT CASE WHEN count(*) = count(b.sent_at) THEN CAST(max(b.sent_at) AS TEXT) END"
+            "  FROM attachments b WHERE b.file = f.file AND b.erased_at IS NULL"
+            "  AND b.expired_at IS NULL) AS sent"
+            " FROM attachments a LEFT JOIN files f ON f.file = a.file AND a.erased_at IS NULL"
+            f" AND a.expired_at IS NULL WHERE {which}",
+            *args,
+        ):
+            until = keeping.last_day(parse_utc(r["sent"]), self.tz) if r["sent"] else None
+            found.append(
+                dict(r)
+                | {name: bool(r[name]) for name in ("kept", "expired", "erased")}
+                | {"until": until.isoformat() if until and until >= self.db.today() else None}
             )
-        ]
+        return found
 
     # --- the files on the disk: only files.py changes them, and these rows with them ---------------
 
@@ -2518,27 +2542,52 @@ class Store:
         return [row["file"] for row in rows]
 
     async def unwanted_files(self) -> dict[str, datetime]:
-        """The files that no message has, or only as receipts that were erased, and when each
-        last arrived. An audio that was listened to is not waited for: it arrived long ago."""
+        """The files that no message has any more, or only as one that was erased with its
+        lançamento or whose months are over, and when each last arrived. An audio that was listened to is not waited for: it arrived long ago."""
         rows = self.db.rows(
             "SELECT file, kept_at, kind = 'voice' AND EXISTS"
             " (SELECT 1 FROM attachments a WHERE a.file = f.file) AS heard FROM files f WHERE NOT EXISTS"
-            " (SELECT 1 FROM attachments a WHERE a.file = f.file AND a.erased_at IS NULL)"
+            " (SELECT 1 FROM attachments a WHERE a.file = f.file AND a.erased_at IS NULL"
+            " AND a.expired_at IS NULL)"
         )
         return {row["file"]: LONG_AGO if row["heard"] else row["kept_at"] for row in rows}
+
+    def sent_files(self) -> list[keeping.Sent]:
+        """Every picture and document that can be opened, and until when."""
+        return keeping.sent_files(self.db.rows(keeping.SENT), self.tz)
+
+    def expire_files(self, today: date) -> None:
+        """From here on nobody can open the ones whose months are over, and what shows them says
+        why. The files themselves are `unwanted_files` now, and go from the disk after this."""
+        due = [one.file for one in self.sent_files() if one.over(today) and not one.unread]
+        with self.db.transaction():
+            for file in due:
+                self.db.run(
+                    "UPDATE attachments SET expired_at = now()"
+                    " WHERE file = ?1 AND erased_at IS NULL AND expired_at IS NULL",
+                    file,
+                )
+                self.file_changed(file)
 
     async def forget_file(self, file: str) -> None:
         """It is gone from the disk. What shows it says so from now on."""
         with self.db.transaction():
             self.db.run("DELETE FROM files WHERE file = ?1", file)
+            self.file_changed(file)
+
+    def file_changed(self, file: str) -> None:
+        """Whether it can be opened, or until when: every item that shows it is another one."""
+        self.items_changed(
+            row["id"]
             for row in self.db.rows(
-                "SELECT m.id FROM messages m WHERE EXISTS (SELECT 1 FROM attachments a"
-                " WHERE a.file = ?1 AND (a.message_id = m.id OR a.id = m.attachment_id"
-                " OR a.id = (SELECT attachment_id FROM transactions WHERE id = m.transaction_id)))"
-                " ORDER BY m.id",
+                "SELECT message_id AS id FROM attachments WHERE file = ?1"
+                " UNION SELECT m.id FROM attachments a JOIN messages m ON m.attachment_id = a.id"
+                " WHERE a.file = ?1"
+                " UNION SELECT m.id FROM attachments a JOIN transactions t ON t.attachment_id = a.id"
+                " JOIN messages m ON m.transaction_id = t.id WHERE a.file = ?1 ORDER BY 1",
                 file,
-            ):
-                self._changed(row["id"])
+            )
+        )
 
     # --- documents: the PDFs, and the lines of the long ones --------------------------------------
 
@@ -2674,8 +2723,9 @@ class Store:
             limit,
         )
         attachments = self.db.rows(
-            "SELECT a.id, a.message_id, a.kind, a.extracted, a.erased_at FROM attachments a"
-            " JOIN messages m ON m.id = a.message_id WHERE m.thread_id = ?1 ORDER BY a.id",
+            "SELECT a.id, a.message_id, a.kind, a.extracted, a.erased_at, a.expired_at,"
+            " f.file IS NOT NULL AS there FROM attachments a JOIN messages m ON m.id = a.message_id"
+            " LEFT JOIN files f ON f.file = a.file WHERE m.thread_id = ?1 ORDER BY a.id",
             thread_id,
         )
         # The words of an audio are the text of its message.

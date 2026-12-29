@@ -329,7 +329,7 @@ async def test_a_lancamento_that_is_erased_leaves_nothing_of_itself_or_of_its_re
     ana = await casa.logged_in()
     store, engine = casa.store, casa.engine
     files = engine.files = FakeFiles()
-    files["recibo"] = b"photo"
+    await files.arrive(store, "recibo", b"photo")
     receipt = Inbound(1, key="photo", text="@nheww registra", attachments=(Attachment("image", "recibo", "image/jpeg"),))
     casa.llm.reading = "Recibo Zebra Azul: R$ 87,13"
     entry = {"kind": "expense", "amount": 87.13, "description": "Tinta especial", "counterparty": "Zebra Azul", "category": "Casa", "method": "pix", "receipt": 1}

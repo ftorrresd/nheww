@@ -220,6 +220,11 @@ class FakeFiles:
     def __setitem__(self, file: str, data: bytes) -> None:
         self.kept[file] = data
 
+    async def arrive(self, store: Store, file: str, data: bytes, kind: str = "image") -> None:
+        """One that can also be shown again, which takes its row in the database."""
+        self[file] = data
+        await store.keep_file(file, kind, len(data), None, None)
+
     async def read(self, file: str) -> bytes:
         return self.kept[file]
 

@@ -322,6 +322,8 @@ def _erase_receipt(store: Store, attachment_id: int) -> None:
     )
     shown_again = db.rows("SELECT id FROM messages WHERE attachment_id = ?1", attachment_id)
     store.items_changed([message_id, *(row["id"] for row in shown_again)])
+    # Another message may have the same file, perhaps for less time now.
+    store.file_changed(db.value("SELECT file FROM attachments WHERE id = ?1", attachment_id))
     # Its message was deleted, and the lançamento was all that still had it.
     if db.value("SELECT deleted_at FROM messages WHERE id = ?1", message_id):
         forget_attachment(store, attachment_id)

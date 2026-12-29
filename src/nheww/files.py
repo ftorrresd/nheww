@@ -13,6 +13,9 @@ it is gone. So a stop at any moment leaves at most a `.part`, which goes at the 
 file that nobody has. `tidy` finds those in the database and erases them, a day after they arrived:
 until then the device may still send the message.
 
+A picture or a document is here for 6 months from the day it was last sent (keeping.py). Then nobody
+can open it any more, and it is one of those that nobody has.
+
 An audio is here only until it was listened to: its message has its words then, and it goes at once.
 """
 
@@ -23,16 +26,19 @@ import base64
 import logging
 import os
 import re
+import sqlite3
 import uuid
 from collections.abc import AsyncIterable
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from typing import Protocol
 
-from . import audio
+from . import audio, keeping
 from .apart import NotOpened, apart
+from .config import ASIDE
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -230,8 +236,9 @@ class KeptFiles:
         return await self._store.files()
 
     async def tidy(self, now: datetime | None = None) -> datetime | None:
-        """Erase for good the files nobody has any more: the receipts that were erased with their
-        lançamento (exclusion.py), and what was sent for a message that never came. One that
+        """Erase for good the files nobody has any more: those whose 6 months are over, the receipts
+        that were erased with their lançamento (exclusion.py), and what was sent for a message that
+        never came. One that
         arrived in the last day stays, because its message may be on the way; an audio that was
         listened to had its message, and does not. -> when the next
         one is due.
@@ -241,11 +248,47 @@ class KeptFiles:
         a file arrives on another day."""
         now = now or self._store.db.clock()
         self._tidied = now
+        self._store.expire_files(now.astimezone(self._store.tz).date())
         for file, arrived in (await self._store.unwanted_files()).items():
             if arrived + UNSENT < now:
                 await self._erase(file, now)
         left = (await self._store.unwanted_files()).values()
-        return min((arrived + UNSENT for arrived in left), default=None)
+        looks = [arrived + UNSENT for arrived in left]
+        looks.append(keeping.next_look(self._store.sent_files(), now, self._store.tz))
+        looks.append(await asyncio.to_thread(self._tidy_asides, now))
+        return min((look for look in looks if look is not None), default=None)
+
+    def _tidy_asides(self, now: datetime) -> datetime | None:
+        """What a restore put aside has a database of its own, which says when its files were sent.
+        They have their 6 months and no more, though the rest of it stays longer. One that cannot be
+        read, or that is from before files had a day, is left as it is: it goes as a whole within
+        weeks (nightly.py)."""
+        looks, tz = [], self._store.tz
+        for aside in self.folder.parent.glob(f"{ASIDE}*"):
+            database = aside / self._store.db.path.name
+            wal = database.with_name(f"{database.name}-wal")
+            if not database.is_file() or (wal.exists() and wal.stat().st_size):
+                continue  # what was not in the file yet might say that one was sent again
+            try:
+                with closing(
+                    sqlite3.connect(f"{database.absolute().as_uri()}?mode=ro&immutable=1", uri=True)
+                ) as conn:
+                    conn.row_factory = sqlite3.Row
+                    sent = keeping.sent_files(conn.execute(keeping.SENT), tz)
+            except sqlite3.Error:
+                continue
+            left = []
+            for one in sent:
+                path = aside / "files" / one.file
+                if not _NAME.fullmatch(one.file) or not path.is_file():
+                    continue
+                if not one.over(now.astimezone(tz).date()):
+                    left.append(one)
+                elif not one.unread:
+                    path.with_suffix(".small.jpg").unlink(missing_ok=True)
+                    path.unlink(missing_ok=True)
+            looks.append(keeping.next_look(left, now, tz))
+        return min((look for look in looks if look is not None), default=None)
 
     async def _erase(self, file: str, now: datetime) -> None:
         async with self._changing:

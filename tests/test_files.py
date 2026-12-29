@@ -58,7 +58,7 @@ async def test_pictures_of_every_format_phones_make_can_be_sent_and_opened(casa,
     casa.llm.queue(say("ok"))
     item = (await send(ana, receipt(kind))).json()
     [file] = item["files"]
-    assert file == {"id": file["id"], "kind": "image", "name": None, "size": file["size"], "width": 600, "height": 800, "kept": True, "erased": False}
+    assert file == {"id": file["id"], "kind": "image", "name": None, "size": file["size"], "width": 600, "height": 800, "kept": True, "erased": False, "expired": False, "until": "2027-06-01"}
     answer = await ana.get(f"/api/files/{file['id']}")
     assert answer.headers["content-type"] == "image/jpeg" and len(answer.content) == file["size"]
     assert opened(answer.content).size == (600, 800) and upright(opened(answer.content))
