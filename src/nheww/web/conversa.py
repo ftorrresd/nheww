@@ -319,6 +319,7 @@ def routes(
                         amount=_spans(one.amount),
                         text=_spans(one.text),
                         state=one.state,
+                        gone=one.gone,
                     )
                     for one in found.results
                 ],

@@ -6,6 +6,7 @@ import { Icon } from "./icons";
 import { isApple, isInstalled } from "./install";
 import type { Chosen } from "./kept";
 import { overlay } from "./overlay";
+import { fullDay, shortDay } from "./periods";
 
 /** One that was sent has an `id`; one of this device has the file itself, for as long as the page
  * is open. */
@@ -23,6 +24,8 @@ export const waiting = (file: Chosen): Shown => ({
   height: file.height,
   kept: true,
   erased: false,
+  expired: false,
+  until: null,
   blob: file.blob,
 });
 
@@ -71,12 +74,16 @@ function useAddress(blob: Blob | undefined): string | undefined {
   return address;
 }
 
-/** In the place of a file that cannot be opened any more, on any device. */
+/** In the place of a file that cannot be opened any more, on any device: which of three ways it went. */
 function Gone({ file }: { file: Shown }) {
-  const what = file.kind === "image" ? "Esta foto" : "Este documento";
+  const picture = file.kind === "image";
+  const what = picture ? "Esta foto" : "Este documento";
+  const over = picture ? "ficou guardada por 6 meses e foi apagada" : "ficou guardado por 6 meses e foi apagado";
   return (
     <span class="gone">
-      {file.erased ? "Comprovante apagado com o lançamento" : `${what} não está mais no nheww`}
+      {file.erased
+        ? "Comprovante apagado com o lançamento"
+        : `${what} ${file.expired ? over : "não está mais no nheww"}`}
     </span>
   );
 }
@@ -96,7 +103,7 @@ export function Thumbnail({ file }: { file: Chosen }) {
 }
 
 function Picture({ file, label }: { file: Shown; label: string }) {
-  const { id, width, height, kept } = file;
+  const { id, width, height, kept, until } = file;
   // One this browser could not open was not measured either: the program's is shown instead.
   const blob = width || id === undefined ? file.blob : undefined;
   const own = useAddress(blob);
@@ -119,7 +126,7 @@ function Picture({ file, label }: { file: Shown; label: string }) {
     );
   }
   const open = () =>
-    overlay(label, () => <Large blob={blob} address={`/api/files/${id}`} label={label} />);
+    overlay(label, () => <Large blob={blob} address={`/api/files/${id}`} label={label} until={until} />);
   return (
     <button type="button" class="picture" aria-label={`${label}, abrir`} onClick={open}>
       {small && (
@@ -137,7 +144,8 @@ function Picture({ file, label }: { file: Shown; label: string }) {
 }
 
 /** As wide as the screen: a long receipt scrolls, and two fingers make it larger. */
-function Large({ blob, address, label }: { blob?: Blob; address: string; label: string }) {
+function Large(props: { blob?: Blob; address: string; label: string; until: string | null }) {
+  const { blob, address, label, until } = props;
   const own = useAddress(blob);
   const [state, setState] = useState<"loading" | "there" | "failed">("loading");
   const from = blob ? own : address;
@@ -156,6 +164,9 @@ function Large({ blob, address, label }: { blob?: Blob; address: string; label: 
           />
         )
       )}
+      {state === "there" && until && (
+        <p>Guardada até {fullDay(until)}. Para ficar com ela por mais tempo, salve uma cópia.</p>
+      )}
     </div>
   );
 }
@@ -167,7 +178,7 @@ export function size(bytes: number): string {
 }
 
 function Document({ file }: { file: Shown }) {
-  const { id, kept } = file;
+  const { id, kept, until } = file;
   const [error, setError] = useState("");
   const name = file.name ?? "Documento";
   const inside = (
@@ -177,6 +188,7 @@ function Document({ file }: { file: Shown }) {
         <span class="hidden">Documento </span>
         <b>{name}</b>
         <span class="meta">{[file.what, file.size && size(file.size)].filter(Boolean).join(", ")}</span>
+        {until && <span class="meta">Guardado até {shortDay(until)}</span>}
       </span>
     </>
   );

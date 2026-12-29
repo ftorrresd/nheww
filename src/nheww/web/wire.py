@@ -136,6 +136,8 @@ class File(Wire):
     height: int | None
     kept: bool  # False: there is nothing to open
     erased: bool  # it went for good with the last lançamento it documented
+    expired: bool  # its 6 months were over. Neither of the two: it was lost in a restore
+    until: str | None  # the last day it can be opened: "2027-05-31"; None also if none is certain
 
 
 State = Literal["over", "running", "coming"]
@@ -518,6 +520,9 @@ class Result(Wire):
     amount: list[Span]  # of an "entry"; empty while it is not known
     text: list[Span]  # the words around the match; empty when only the title has it
     state: Literal["excluded", "pending", "discarded"] | None  # of an "entry"
+    # The file it is, or the one `text` was read from, cannot be opened any more: its 6 months were
+    # over, or it was lost in a restore.
+    gone: Literal["expired", "lost"] | None
 
 
 class Finds(Wire):

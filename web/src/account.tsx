@@ -21,6 +21,7 @@ export function Account({ name, unsent, kept }: { name: string; unsent: () => Pr
       <NotifySection kept={kept} />
       <ThemeSection />
       <Remembered />
+      <KeptSection />
       <DeviceList />
       <InstallSection />
       <Password />
@@ -278,6 +279,42 @@ function Remembered() {
       <p class="done" role="status">
         {done}
       </p>
+    </section>
+  );
+}
+
+/** The same rules as in the README ("What is kept, and for how long"). */
+const KEPT: [string, string][] = [
+  [
+    "Lançamentos",
+    "Ficam para sempre. Se alguém excluir um, dá para restaurar em até 30 dias. Depois disso, ele é apagado de vez.",
+  ],
+  ["Mensagens", "Ficam para sempre, a não ser que quem escreveu apague."],
+  [
+    "Fotos e documentos",
+    "Ficam por 6 meses a partir do dia do envio, mesmo os comprovantes. Se você precisar por mais tempo, salve uma cópia. Antes disso, só somem se a mensagem for apagada ou, no caso de um comprovante, se o lançamento for apagado de vez. O que o nheww leu neles continua aparecendo na busca.",
+  ],
+  ["Áudios", "São apagados assim que viram texto."],
+  [
+    "Backups",
+    "Cada um fica por 30 dias. Eles têm os lançamentos e as mensagens, mas não as fotos nem os documentos. O que vocês apagam ainda fica nos backups já feitos, até eles serem apagados também.",
+  ],
+];
+
+function KeptSection() {
+  return (
+    <section>
+      <h2 id="kept">O que fica guardado</h2>
+      <ul aria-labelledby="kept">
+        {KEPT.map(([what, how]) => (
+          <li key={what} class="kept">
+            <span>
+              <strong>{what}</strong>
+              <span class="note">{how}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
