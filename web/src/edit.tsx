@@ -9,6 +9,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { addEntry, alikeOf, choices, correct, entryDetail, now, Refused, restore, unfit } from "./api";
 import type { Added, Choices, Entry, EntryCorrection, EntryDetail, NewEntry, Previsto } from "./api-types";
 import { type Editable, roles, whyNot } from "./entry";
+import { Chips, lettersOf } from "./field";
 import { stateOf } from "./fixos";
 import { fullDay, monthsBetween } from "./periods";
 
@@ -24,6 +25,9 @@ type Name =
   | "description";
 type Values = Record<Name, string>;
 
+const FEW = 3; // of the categorias, the most used, have a button of their own
+const METHODS = ["pix", "debit_card", "credit_card", "cash"]; // and these
+const UNKNOWN = "unknown";
 const NEW = "+"; // the choice that is no category: a name of only this is not one
 
 const values = (detail: EntryDetail): Values => ({
@@ -499,22 +503,6 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
           mudou.
         </p>
       )}
-      {adding && (
-        <div class="choice" role="group" aria-label="Tipo">
-          {KINDS.map(([one, name]) => (
-            <button
-              type="button"
-              aria-pressed={kind === one}
-              onClick={() => {
-                setKind(one);
-                another();
-              }}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-      )}
       {meanwhile && (
         <div class="meanwhile" role="alert">
           {base.entry.excluded ? (
@@ -535,26 +523,38 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
           )}
         </div>
       )}
+      <Labelled
+        {...field("amount", whole ? "Valor da compra em reais" : "Valor em reais")}
+        look="amount-field"
+        letters={lettersOf(value.amount)}
+      >
+        {(more) => <input {...more} {...input("amount")} inputMode="decimal" placeholder="0,00" autocomplete="off" />}
+      </Labelled>
       {onChoose && base.entry.parcelas > 1 && (
         <fieldset class="scope">
           <legend>O que você quer mudar?</legend>
-          {[false, true].map((all) => (
-            <label key={String(all)}>
-              <input type="radio" name="whole" checked={whole === all} onChange={() => choose(all)} />
-              {all ? `A compra toda (${base.entry.parcelas} parcelas)` : "Só esta parcela"}
-            </label>
-          ))}
+          <div class="ones">
+            {[false, true].map((all) => (
+              <label key={String(all)}>
+                <input type="radio" name="whole" checked={whole === all} onChange={() => choose(all)} />
+                {all ? `A compra toda (${base.entry.parcelas} parcelas)` : "Só esta parcela"}
+              </label>
+            ))}
+          </div>
         </fieldset>
       )}
-      <Labelled {...field("amount", whole ? "Valor da compra em reais" : "Valor em reais")}>
-        {(more) => <input {...more} {...input("amount")} inputMode="decimal" autocomplete="off" />}
-      </Labelled>
-      <Labelled {...field("date", inParts && whole ? firstDay(base) : remaining ? "Data da próxima parcela" : "Data")}>
-        {(more) => <input {...more} {...input("date")} type="date" required />}
-      </Labelled>
-      <Labelled {...field("time", "Hora (opcional)")}>
-        {(more) => <input {...more} {...input("time")} type="time" />}
-      </Labelled>
+      {adding && (
+        <Group label="Tipo">
+          <Chips
+            value={kind}
+            options={KINDS}
+            onChoose={(one) => {
+              setKind(one as Entry["kind"]);
+              another();
+            }}
+          />
+        </Group>
+      )}
       <Labelled {...field("counterparty", counterparty)}>
         {(more) => (
           <input {...more} {...input("counterparty")} list={list} maxLength={80} autocomplete="off" />
@@ -565,33 +565,32 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
           <option key={name} value={name} />
         ))}
       </datalist>
-      <Labelled {...field("category", "Categoria")}>
+      <Labelled {...field("category", "Categoria")} group>
         {(more) => (
           <>
-            <select
-              {...(naming ? { id: more.id } : { ...more, name: "category" })}
+            <Chips
+              name={naming ? undefined : "category"}
               value={naming ? NEW : value.category}
-              onChange={({ currentTarget }) => {
-                const isNew = currentTarget.value === NEW;
-                setNaming(isNew);
-                type("category")(isNew ? "" : currentTarget.value);
+              options={[
+                ...options(offer.categories, is.category).map((name) => [name, name] as const),
+                ...(is.category
+                  ? []
+                  : [["", adding && (kind === "expense" || kind === "refund") ? "Escolha uma categoria" : "Sem categoria"] as const]),
+                [NEW, "Nova categoria…"],
+              ]}
+              few={options(offer.categories.slice(0, FEW), is.category)}
+              other="Outra"
+              others="Outra categoria"
+              none={is.category ? undefined : ""}
+              onChoose={(one) => {
+                setNaming(one === NEW);
+                type("category")(one === NEW ? "" : one);
               }}
-            >
-              {!is.category && (
-                <option value="">
-                  {adding && (kind === "expense" || kind === "refund") ? "Escolha uma categoria" : "Sem categoria"}
-                </option>
-              )}
-              {options(offer.categories, is.category).map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-              <option value={NEW}>Nova categoria…</option>
-            </select>
+            />
             {naming && (
               <input
                 {...input("category")}
-                aria-invalid={more["aria-invalid"]}
-                aria-describedby={more["aria-describedby"]}
+                {...more}
                 aria-label="Nome da nova categoria"
                 placeholder="Nome da nova categoria"
                 maxLength={60}
@@ -601,15 +600,18 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
           </>
         )}
       </Labelled>
-      <Labelled {...field("method", "Pagamento")}>
-        {(more) => (
-          <select {...more} {...select("method")}>
-            {offer.methods.map(({ code, name }) => (
-              <option key={code} value={code}>
-                {name}
-              </option>
-            ))}
-          </select>
+      <Labelled {...field("method", "Pagamento")} group>
+        {() => (
+          <Chips
+            name="method"
+            value={value.method}
+            options={offer.methods.map(({ code, name }) => [code, name] as const)}
+            few={[...METHODS, ...(is.method === UNKNOWN ? [] : [is.method])]}
+            other="Outro"
+            others="Outro pagamento"
+            none={is.method === UNKNOWN ? UNKNOWN : undefined}
+            onChoose={type("method")}
+          />
         )}
       </Labelled>
       {divided && (
@@ -628,14 +630,16 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
       )}
       {adding && inParcelas && (
         <>
-          <Plain label="O valor é">
-            {(id) => (
-              <select id={id} value={each ? "each" : ""} onChange={(e) => setEach(!!e.currentTarget.value)}>
-                <option value="">da compra toda</option>
-                <option value="each">de cada parcela</option>
-              </select>
-            )}
-          </Plain>
+          <Group label="O valor é">
+            <Chips
+              value={each ? "each" : ""}
+              options={[
+                ["", "da compra toda"],
+                ["each", "de cada parcela"],
+              ]}
+              onChoose={(one) => setEach(!!one)}
+            />
+          </Group>
           <Plain label="Quanto falta pagar">
             {(id) => (
               <select id={id} value={remaining} onChange={(e) => setLeft(e.currentTarget.value)}>
@@ -652,18 +656,26 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
           </Plain>
         </>
       )}
-      <Labelled {...field("person", person)}>
-        {(more) => (
-          <select {...more} {...select("person")}>
-            {!is.person && <option value="">Não informado</option>}
-            {offer.people.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
+      <Labelled {...field("person", person)} group>
+        {() => (
+          <Chips
+            name="person"
+            value={value.person}
+            options={offer.people.map(({ id, name }) => [String(id), name] as const)}
+            none={is.person ? undefined : ""}
+            onChoose={type("person")}
+          />
         )}
       </Labelled>
+      {/* What says when it was stands side by side where there is room. */}
+      <div class="when-it-was">
+        <Labelled {...field("date", inParts && whole ? firstDay(base) : remaining ? "Data da próxima parcela" : "Data")}>
+          {(more) => <input {...more} {...input("date")} type="date" required />}
+        </Labelled>
+        <Labelled {...field("time", "Hora (opcional)")}>
+          {(more) => <input {...more} {...input("time")} type="time" />}
+        </Labelled>
+      </div>
       <Labelled {...field("description", "Descrição")}>
         {(more) => <input {...more} {...input("description")} maxLength={200} autocomplete="off" />}
       </Labelled>
@@ -678,7 +690,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
         {over && `Os gastos de ${over} também vão mudar.`}
       </p>
       <div class="buttons">
-        <button type="submit" class="main" aria-disabled={busy || base.entry.excluded}>
+        <button type="submit" class="money" aria-disabled={busy || base.entry.excluded}>
           {busy ? "Salvando…" : "Salvar"}
         </button>
         <button type="button" onClick={onDone}>
@@ -845,10 +857,26 @@ function Plain({ label, children }: { label: string; children: (id: string) => C
   );
 }
 
+/** The same, of a choice made with buttons. */
+function Group({ label, children }: { label: string; children: ComponentChildren }) {
+  const id = useId();
+  return (
+    <div class="field" role="group" aria-labelledby={id}>
+      <span class="label" id={id}>
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 interface LabelledProps {
   name: Name;
   label: string;
   error?: string;
+  group?: boolean; // a choice made with buttons
+  look?: string; // more classes of the whole of it
+  letters?: number; // how long its text is, when it is as large as it can be
   theirs?: string; // what somebody else made of it while the person was typing something else
   onTheirs: () => void;
   onMine: () => void;
@@ -859,12 +887,26 @@ interface LabelledProps {
   }) => ComponentChildren;
 }
 
-function Labelled({ name, label, error, theirs, onTheirs, onMine, children }: LabelledProps) {
+function Labelled(props: LabelledProps) {
+  const { name, label, group, look = "", letters, error, theirs, onTheirs, onMine, children } = props;
   const id = useId();
   const note = `${id}-note`;
   return (
-    <div class="field" data-field={name}>
-      <label for={id}>{label}</label>
+    <div
+      class={`field ${look}`}
+      style={letters ? { "--letters": letters } : undefined}
+      data-field={name}
+      role={group ? "group" : undefined}
+      aria-labelledby={group ? `${id}-label` : undefined}
+      aria-describedby={group && (error || theirs !== undefined) ? note : undefined}
+    >
+      {group ? (
+        <span class="label" id={`${id}-label`}>
+          {label}
+        </span>
+      ) : (
+        <label for={id}>{label}</label>
+      )}
       {children({
         id,
         "aria-invalid": error ? true : undefined,

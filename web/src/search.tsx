@@ -244,13 +244,13 @@ function Looking({ panel, filters }: { panel: Panel; filters: Filters }) {
             onInput={(event) => type(event.currentTarget.value)}
           />
         </label>
-        <button type="button" class="more-filters" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" class="link" aria-expanded={open} onClick={() => setOpen(!open)}>
           Filtros{active > 0 && ` (${active})`}
         </button>
         {active > 0 && (
           <button
             type="button"
-            class="more-filters"
+            class="link"
             onClick={() => {
               setDating(false);
               swap(placeOf({ words: typed }));

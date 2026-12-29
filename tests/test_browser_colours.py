@@ -40,7 +40,9 @@ from tests.test_files import send
 
 pytestmark = pytest.mark.browser
 
-LINES = ["Sabor Mineiro", "Horizonte Azul", "Loja Azul", "Fogão Bom", "Loja Verde", "Luz", "Café Aurora", "Padaria Sol"]
+FILLED = ["Sabor Mineiro", "Horizonte Azul", "Loja Azul", "Fogão Bom", "Padaria Sol"]  # registered
+EXPECTED = ["Loja Verde", "Luz"]  # it waits for a detail, or for somebody to confirm it
+OUT = "Café Aurora"  # excluded
 
 
 @pytest.fixture
@@ -110,17 +112,34 @@ async def grounds(page: Page) -> dict[str, tuple[int, ...]]:
     }
 
 
+async def edge(of: Locator) -> bool:
+    return await of.first.evaluate("e => getComputedStyle(e).boxShadow") != "none"
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-async def test_every_kind_of_lancamento_has_a_colour_no_message_has(busy, new_page, scheme):
+async def test_a_lancamento_has_a_colour_no_message_has_and_is_filled_once_it_is_registered(busy, new_page, scheme):
     page = await new_page(**PHONE, color_scheme=scheme)
     await enter(page)
     await expect(line(page, "Luz")).to_be_visible()
-    colours = {name: await ground(line(page, name).locator(".line")) for name in LINES}
-    assert len(set(colours.values())) == 1, colours
-    own = colours["Luz"]
-    for name, other in (await grounds(page)).items():
-        for eyes in EYES:
-            assert apart(own, other, eyes) > 10, f"{name}, {eyes}"
+    cards = {name: line(page, name).locator(".line") for name in (*FILLED, *EXPECTED, OUT)}
+    filled = {await ground(cards[name]) for name in FILLED}
+    pale = {await ground(cards[name]) for name in EXPECTED}
+    assert len(filled) == len(pale) == 1
+    [own], [expected] = filled, pale
+    others = await grounds(page)
+    for eyes in EYES:
+        for name, other in others.items():
+            # Whoever sees no green has the light green 9.9 away from the conversa behind it, which no
+            # message is; from every message it is further.
+            assert apart(own, other, eyes) > (9.5 if name == "the conversa" else 10), f"{name}, {eyes}"
+        assert apart(own, expected, eyes) > 9.5, eyes
+    # What is expected is told by its edge too, which stands out from all that is around it.
+    assert [await edge(cards[name]) for name in FILLED] == [False] * len(FILLED)
+    assert [await edge(cards[name]) for name in EXPECTED] == [True] * len(EXPECTED)
+    assert await ground(cards[OUT]) == expected and not await edge(cards[OUT])
+    # And always by its words.
+    for name, words in (("Luz", "Previsto para"), ("Loja Verde", "ainda não registrado"), (OUT, "excluído")):
+        await expect(cards[name]).to_contain_text(words)
 
 
 async def test_a_lancamento_that_is_quoted_is_recognised_by_the_same_colour(busy, new_page):
@@ -138,6 +157,12 @@ async def test_a_lancamento_that_is_quoted_is_recognised_by_the_same_colour(busy
     await page.get_by_role("button", name="Responder", exact=True).click()
     await expect(replying(page)).to_contain_text("caiu o salário")
     assert await ground(replying(page)) != own
+    # And one that is only expected is quoted as that.
+    luz = page.locator(".conversa .entry").filter(has_text="Luz")
+    await luz.click(button="right")
+    await page.get_by_role("button", name="Responder", exact=True).click()
+    await expect(replying(page)).to_contain_text("Luz")
+    assert await ground(replying(page)) == await ground(luz.locator(".line")) != own
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -156,7 +181,7 @@ async def test_all_that_is_on_a_lancamento_can_be_read(busy, new_page, screen, s
     lunch, power = line(page, "Sabor Mineiro"), line(page, "Luz")
     own = await ground(lunch.locator(".line"))
     await lunch.get_by_role("button", expanded=False).click()
-    await expect(lunch.get_by_role("list", name="Histórico")).to_be_visible()
+    await expect(lunch.get_by_text(re.compile("^Registrado (por|em)"))).to_be_visible()
     await line(page, "Loja Verde").get_by_role("button", expanded=False).click()
     await line(page, "Café Aurora").get_by_role("button", expanded=False).click()
     await line(page, "Fogão Bom").get_by_role("button", expanded=False).click()
@@ -179,10 +204,10 @@ async def test_all_that_is_on_a_lancamento_can_be_read(busy, new_page, screen, s
         await check()
 
 
-async def test_with_high_contrast_a_lancamento_still_goes_across_between_two_lines(busy, new_page):
+async def test_with_high_contrast_a_lancamento_still_has_an_edge(busy, new_page):
     page = await new_page(**PHONE, forced_colors="active")
     await enter(page)
     paper = line(page, "Sabor Mineiro").locator(".line")
-    sizes = await paper.evaluate("e => [getComputedStyle(e).borderTopWidth, getComputedStyle(e).borderBottomWidth]")
-    assert sizes == ["1px", "1px"]
-    assert (await paper.bounding_box())["width"] == PHONE["viewport"]["width"]
+    await expect(paper).to_have_css("border", re.compile("^1px solid"))
+    await expect(line(page, "Luz").locator(".line")).to_have_css("border", re.compile("^1px dashed"))
+    assert (await paper.bounding_box())["width"] == PHONE["viewport"]["width"] - 24

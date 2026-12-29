@@ -10,7 +10,7 @@ import { ThemeSection } from "./theme-button";
 import { Title } from "./title";
 
 /** `unsent`: how many messages were written on this device and not sent yet. */
-export function Account({ unsent, kept }: { unsent: () => Promise<number>; kept: Kept }) {
+export function Account({ name, unsent, kept }: { name: string; unsent: () => Promise<number>; kept: Kept }) {
   return (
     <main class="page">
       <a class="back" href="#">
@@ -20,6 +20,7 @@ export function Account({ unsent, kept }: { unsent: () => Promise<number>; kept:
         Conversa
       </a>
       <Title>Sua conta</Title>
+      <p class="note">Você entrou como {name}.</p>
       <NotifySection kept={kept} />
       <ThemeSection />
       <DeviceList unsent={unsent} />

@@ -1,7 +1,8 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./api-types";
 import { CategoryList } from "./categories";
-import { dayAndHour } from "./clock";
+import { dayAndHour, really } from "./clock";
 import { CotaList } from "./cotas";
 import type { Editable } from "./entry";
 import { Expected, FixoList } from "./fixos";
@@ -77,7 +78,7 @@ export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota
       }}
     >
       {onClose && (
-        <button type="button" class="close" aria-label="Fechar o Painel" title="Fechar o Painel" onClick={onClose}>
+        <button type="button" class="close icon" aria-label="Fechar o Painel" title="Fechar o Painel" onClick={onClose}>
           <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
             <path d="M4 4l12 12M16 4L4 16" />
           </svg>
@@ -104,7 +105,7 @@ export function PainelPage({ panel, wide, quiet = false, onClose, onEdit, onCota
         <Figures panel={panel} onCota={onCota} onAdd={onAdd} />
       )}
       {!chat.connected && chat.offline && there && !managed && (
-        <p class="note offline">Sem conexão. Valores de {dayAndHour(panel.at)}.</p>
+        <p class="note offline">Sem conexão. Valores de {dayAndHour(really(panel.at))}.</p>
       )}
     </div>
   );
@@ -117,7 +118,7 @@ export function Problem({ of }: { of: Panel["figures" | "list" | "categories" | 
       <p class="error" role="alert">
         {of.problem.message}
       </p>
-      <button type="button" onClick={of.retry}>
+      <button type="button" class="quiet" onClick={of.retry}>
         Tentar de novo
       </button>
     </div>
@@ -142,9 +143,12 @@ function Figures({ panel, onCota, onAdd }: Pick<PainelPageProps, "panel" | "onCo
   const other = figures.answers !== figures.wanted; // the one asked for is on its way
   return (
     <>
-      <h1 tabIndex={-1} class={period.kind}>
-        {name}
-      </h1>
+      <div class="head">
+        <h1 tabIndex={-1} class={period.kind}>
+          {name}
+        </h1>
+        <Around period={period} />
+      </div>
       {/* Said when it changes, also by the other person. */}
       <p class="hidden" aria-live="polite">
         {name}: {cameBack(seen.spending) ? "voltou" : "saiu"} R$ {positive(seen.spending)}, entrou R${" "}
@@ -153,23 +157,29 @@ function Figures({ panel, onCota, onAdd }: Pick<PainelPageProps, "panel" | "onCo
       {(chat.connected || other) && <Problem of={figures} />}
       <Choice period={period} />
       <div class={other ? "waiting" : ""} aria-busy={other && !figures.problem}>
-        <Months months={seen.months} period={period} />
         {seen.entries || seen.coming ? <Summary seen={seen} /> : <Empty period={period} />}
         <div class="ledger">
           <Add panel={panel} onAdd={onAdd} />
-          <a class="manage" href={placeOf({})} data-of={ALL}>
-            Buscar lançamentos
+          <a class="quiet" href={placeOf({})} data-of={ALL} aria-label="Buscar lançamentos">
+            Buscar
           </a>
         </div>
         <CotaList panel={panel} seen={seen} onEdit={onCota} />
-        <Expected previstos={seen.previstos ?? []} today={today} />
-        <a class="manage" href={listOf(period, FIXOS)} data-of={FIXOS}>
-          Editar fixos
-        </a>
-        <Shares title="Gastos por categoria" parts={seen.categories} period={period} />
-        <a class="manage" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
-          Editar categorias
-        </a>
+        <section>
+          <div class="head">
+            <h2>Fixos</h2>
+            <a class="link" href={listOf(period, FIXOS)} data-of={FIXOS}>
+              Editar fixos
+            </a>
+          </div>
+          <Expected previstos={seen.previstos ?? []} today={today} />
+        </section>
+        <Months months={seen.months} period={period} />
+        <Shares title="Gastos por categoria" parts={seen.categories} period={period}>
+          <a class="link" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
+            Editar categorias
+          </a>
+        </Shares>
         <Shares title="Gastos por pessoa" parts={seen.people} period={period} />
         <Shares title="Gastos por forma de pagamento" parts={seen.methods} period={period} />
       </div>
@@ -188,7 +198,7 @@ export function Add({ panel, onAdd }: { panel: Panel; onAdd: () => void }) {
       <p class="done" role="status">
         {panel.told}
       </p>
-      <button type="button" class="new" onClick={add}>
+      <button type="button" class="main" onClick={add}>
         Adicionar lançamento
       </button>
     </>
@@ -197,6 +207,33 @@ export function Add({ panel, onAdd }: { panel: Panel; onAdd: () => void }) {
 
 const goTo = (period: string) => swap(`#/painel/${period}`);
 const listOf = (period: PeriodShown, of: string) => `#/painel/${period.text}/${of}`;
+
+const AROUND = {
+  month: ["Mês anterior", "Próximo mês"],
+  week: ["Semana anterior", "Próxima semana"],
+  year: ["Ano anterior", "Próximo ano"],
+  dates: null, // nothing comes before or after two dates
+};
+
+/** To the period before and the one after, beside the name of this one. */
+function Around({ period }: { period: PeriodShown }) {
+  const names = AROUND[period.kind];
+  if (!names) return null;
+  return (
+    <div class="around">
+      <button type="button" class="icon" aria-label={names[0]} title={names[0]} onClick={() => goTo(period.earlier)}>
+        <svg aria-hidden="true" viewBox="0 0 18 18" width="20" height="20">
+          <path d="M11.5 3.5L6 9l5.5 5.5" />
+        </svg>
+      </button>
+      <button type="button" class="icon" aria-label={names[1]} title={names[1]} onClick={() => goTo(period.later)}>
+        <svg aria-hidden="true" viewBox="0 0 18 18" width="20" height="20">
+          <path d="M6.5 3.5L12 9l-5.5 5.5" />
+        </svg>
+      </button>
+    </div>
+  );
+}
 
 /** Which period: a month, a week, a year or two dates. */
 function Choice({ period }: { period: PeriodShown }) {
@@ -225,16 +262,6 @@ function Choice({ period }: { period: PeriodShown }) {
         </button>
       </div>
       {dates && <Dates period={period} onChoose={goTo} />}
-      {!dates && kind !== "month" && (
-        <div class="around">
-          <button type="button" onClick={() => goTo(period.earlier)}>
-            {kind === "week" ? "Semana anterior" : "Ano anterior"}
-          </button>
-          <button type="button" onClick={() => goTo(period.later)}>
-            {kind === "week" ? "Próxima semana" : "Próximo ano"}
-          </button>
-        </div>
-      )}
     </>
   );
 }
@@ -293,7 +320,16 @@ function Spending({ amount, state }: { amount: string; state: PeriodShown["state
 
 const SPENT = { over: "gastos", running: "gastos até agora", coming: "já comprometidos" };
 
-/** What was spent each month, as columns: past ones filled, coming ones outlined. */
+/** Over a column there is no room for the cents, nor for all the figures of a very large amount: they are
+ * in its name, and beside the title of the chart when somebody points at it. */
+const rounded = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+const short = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
+function inShort(amount: string): string {
+  const number = Number(positive(amount).replaceAll(".", "").replace(",", "."));
+  return `${cameBack(amount) ? "+" : ""}${(number < 100_000 ? rounded : short).format(number)}`;
+}
+
+/** What was spent each month, as columns: past ones filled, coming ones pale. */
 function Months({ months, period }: { months: MonthShown[]; period: PeriodShown }) {
   const strip = useRef<HTMLDivElement>(null);
   const [about, setAbout] = useState<string | null>(null); // the one being pointed at
@@ -317,22 +353,23 @@ function Months({ months, period }: { months: MonthShown[]; period: PeriodShown 
   };
   const pointed = months.find(({ month }) => month === about);
   return (
-    <>
-      <p class="note caption" aria-hidden="true">
-        {pointed ? (
-          <>
-            {fullMonth(pointed.month)}: {cameBack(pointed.spending) && `${BACK[pointed.state]} `}
-            {positive(pointed.spending)}
-          </>
-        ) : (
-          "Gastos por mês"
-        )}
-      </p>
+    <section>
+      <div class="head">
+        <h2 id="by-month">Gastos por mês</h2>
+        <p class="note caption" aria-hidden="true">
+          {pointed && (
+            <>
+              {fullMonth(pointed.month)}: {cameBack(pointed.spending) && `${BACK[pointed.state]} `}
+              {positive(pointed.spending)}
+            </>
+          )}
+        </p>
+      </div>
       <div
         class="months"
         ref={strip}
         role="group"
-        aria-label="Gastos por mês"
+        aria-labelledby="by-month"
         onKeyDown={along}
         onPointerLeave={() => setAbout(null)}
       >
@@ -349,7 +386,10 @@ function Months({ months, period }: { months: MonthShown[]; period: PeriodShown 
             onBlur={() => setAbout(null)}
           >
             <span class="column">
-              {shown.size > 0 && <span style={{ height: `${shown.size / 10}%` }} />}
+              <span class="sum" aria-hidden="true">
+                {inShort(shown.spending)}
+              </span>
+              {shown.size > 0 && <span class="grown" style={{ height: `${shown.size / 10}px` }} />}
             </span>
             <span class="hidden">
               {cameBack(shown.spending)
@@ -361,7 +401,7 @@ function Months({ months, period }: { months: MonthShown[]; period: PeriodShown 
           </button>
         ))}
       </div>
-    </>
+    </section>
   );
 }
 
@@ -382,33 +422,32 @@ const COMING = "Próximos meses";
 function Summary({ seen: { period, today, income, spending, left, coming } }: { seen: Painel }) {
   const words = WORDS[period.state];
   const rows = [
-    { of: "income", name: words.income, amount: income },
     {
       of: "spending",
       name: cameBack(spending) ? words.back : words.spending,
       amount: positive(spending),
     },
+    { of: "income", name: words.income, amount: income },
     { of: "left", name: left.startsWith("-") ? words.short : words.left, amount: positive(left) },
     ...(coming ? [{ of: "coming", name: COMING, amount: coming }] : []),
   ];
+  const untilToday = period.state === "running" && period.first !== period.last;
   return (
-    <>
-      {period.state === "running" && period.first !== period.last && (
-        <p class="note until">Até hoje, {dayName(today, today)}.</p>
-      )}
-      <ul class="summary">
-        {rows.map(({ of, name, amount }) => (
-          <li key={of} class={of}>
-            <a href={listOf(period, of)} data-of={of}>
-              <span>{name}</span>{" "}
-              <b>
-                <Spending amount={amount} state="coming" />
-              </b>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </>
+    <ul class="card summary">
+      {rows.map(({ of, name, amount }) => (
+        <li key={of} class={of}>
+          <a href={listOf(period, of)} data-of={of}>
+            <span>
+              {name}
+              {of === "spending" && untilToday && ` até hoje, ${dayName(today, today)}`}
+            </span>{" "}
+            <b class={of === "spending" ? "largest" : ""} style={{ "--letters": amount.length }}>
+              <Spending amount={amount} state="coming" />
+            </b>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -433,27 +472,33 @@ interface SharesProps {
   title: string;
   parts: Share[];
   period: PeriodShown;
+  children?: ComponentChildren; // what goes with the title
 }
 
-function Shares({ title, parts, period }: SharesProps) {
-  if (!parts.length) return null;
+function Shares({ title, parts, period, children }: SharesProps) {
+  if (!parts.length && !children) return null;
   return (
-    <>
-      <h2>{title}</h2>
-      <ul class="shares" aria-label={title}>
-        {parts.map(({ of, name, amount, size }) => (
-          <li key={of}>
-            <a href={listOf(period, of)} data-of={of}>
-              <span>{name}</span>{" "}
-              <b>
-                <Spending amount={amount} state={period.state} />
-              </b>
-              <span class="bar" style={{ width: `${size / 10}%` }} />
-            </a>
-          </li>
-        ))}
-      </ul>
-    </>
+    <section>
+      <div class="head">
+        <h2>{title}</h2>
+        {children}
+      </div>
+      {parts.length > 0 && (
+        <ul class="shares" aria-label={title}>
+          {parts.map(({ of, name, amount, size }) => (
+            <li key={of}>
+              <a href={listOf(period, of)} data-of={of}>
+                <span>{name}</span>{" "}
+                <b>
+                  <Spending amount={amount} state={period.state} />
+                </b>
+                {size > 0 && <span class="bar" style={{ "--part": `${size / 10}%` }} />}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -546,7 +591,7 @@ export function Lines({ panel, seen, onEdit }: { panel: Panel; seen: Behind; onE
             {all ? " de " : " mais recentes de "}
             {count.toLocaleString("pt-BR")}. O total é de todos.
           </p>
-          <button type="button" onClick={() => panel.showMore()}>
+          <button type="button" class="quiet" onClick={() => panel.showMore()}>
             Mostrar mais
           </button>
         </div>

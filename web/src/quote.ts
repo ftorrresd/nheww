@@ -18,16 +18,23 @@ export const DELETED = "Mensagem apagada";
 export interface Brief {
   name: string;
   text: string;
-  entry?: boolean; // of a lançamento, whatever became of it: it has a colour of its own
+  /** Of a lançamento, which has a colour of its own: registered, expected or pending, or of no account. */
+  entry?: "filled" | "pale" | "out";
 }
+
+/** The classes of what refers to it (style.css). */
+export const lookOf = ({ entry }: Brief) => (entry ? ` is-entry is-${entry}` : "");
 
 export function brief(chat: Chat, place: number): Brief {
   const item = chat.original(place);
   // Only for a message that waits to be sent on a device that was just opened.
   if (!item) return { name: "Mensagem anterior", text: "Carregando…" };
-  if (item.entry) return { name: item.entry.counterparty, text: says(item), entry: true };
-  if (item.pending) return { name: titleOf(item.pending), text: says(item), entry: true };
-  if (item.previsto) return { name: item.previsto.name, text: previstoSaid(item.previsto, chat), entry: true };
+  if (item.entry) return { name: item.entry.counterparty, text: says(item), entry: item.entry.excluded ? "out" : "filled" };
+  if (item.pending) return { name: titleOf(item.pending), text: says(item), entry: item.pending.discarded_by ? "out" : "pale" };
+  if (item.previsto) {
+    const entry = { waiting: "pale", confirmed: "filled", dismissed: "out" } as const;
+    return { name: item.previsto.name, text: previstoSaid(item.previsto, chat), entry: entry[item.previsto.state] };
+  }
   return { name: chat.mine(item) ? "Você" : (item.author?.name ?? "nheww"), text: says(item) };
 }
 

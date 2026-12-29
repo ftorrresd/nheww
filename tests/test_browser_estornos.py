@@ -66,7 +66,7 @@ async def test_more_back_than_spent_is_said_in_words(casa, new_page):
     if SHOTS:
         await page.screenshot(path=f"{SHOTS}/top-phone-light.png")
     await top.click()
-    await expect(page.locator(".summary .spending")).to_have_text("Voltou R$ 120,00")
+    await expect(page.locator(".summary .spending")).to_have_text("Voltou até hoje, 1 de dezembro R$ 120,00")
     await expect(figure(page, "Roupas")).to_be_visible()
     await expect(figure(page, "Sobra até agora R$ 120,00")).to_be_visible()
     for part in ("Roupas", "Ana", "Pix"):

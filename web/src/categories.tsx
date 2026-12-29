@@ -84,10 +84,10 @@ export function CategoryList({ panel }: { panel: Panel }) {
       </p>
       {seen ? (
         <>
-          <button type="button" class="new" onClick={() => show("new")}>
+          <button type="button" class="main" onClick={() => show("new")}>
             Nova categoria
           </button>
-          <ul class="categories" aria-label="Categorias">
+          <ul class="kept-list" aria-label="Categorias">
             {seen.categories.map((one) => (
               <li key={one.id}>
                 <button type="button" onClick={() => show(one.id)}>
@@ -372,7 +372,7 @@ export function Merge({ offer }: { offer: MergeOffer }) {
   if (!asking) {
     return (
       <div class="answers">
-        <button type="button" ref={start} aria-disabled={busy} onClick={() => act(look)}>
+        <button type="button" class="main" ref={start} aria-disabled={busy} onClick={() => act(look)}>
           Juntar
         </button>
         {problem}

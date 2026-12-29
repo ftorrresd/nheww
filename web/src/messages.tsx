@@ -5,14 +5,16 @@ import { Merge } from "./categories";
 import type { Chat } from "./chat";
 import { dayOf, hourOf, really, useMidnight } from "./clock";
 import { Files, type Shown, waiting as notSent } from "./attachments";
-import { Arrow, type Editable, EntryDetails, Exclusion } from "./entry";
+import { Arrow, type Editable, EntryDetails, Exclusion, State } from "./entry";
 import type { Waiting } from "./kept";
+import { inOnePiece } from "./links";
+import { Mark } from "./logo";
 import { FixoOffer, PrevistoLine } from "./fixos";
 import { openFaces, Reactions } from "./menu";
 import { Meta } from "./meta";
 import { dayName, daySaid } from "./periods";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
-import { amountOf, type Brief, brief, DELETED, otherDay, shorten, titleOf, withFiles } from "./quote";
+import { amountOf, type Brief, brief, DELETED, lookOf, otherDay, shorten, titleOf, withFiles } from "./quote";
 import { inLine, Words } from "./tables";
 import { Ticks } from "./ticks";
 
@@ -87,12 +89,13 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
     })),
   ];
   const rows = [];
-  let before: Message | undefined; // the one right above, with nothing in between
+  let before: Message | undefined; // the message right above, with nothing in between
+  let above: Message | undefined; // the item right above, whatever it is, on the same day
   let day = "";
   for (const message of messages) {
     if (dayOf(message.at) !== day) {
       day = dayOf(message.at);
-      before = undefined;
+      before = above = undefined;
       rows.push(
         <li key={`day ${message.key}`} class="day">
           <span>{dayTitle(day, chat.day)}</span>
@@ -100,7 +103,7 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
       );
     }
     if (message.place !== undefined && message.place === chat.mark) {
-      before = undefined;
+      before = above = undefined;
       rows.push(
         <li key="unread" class="unread">
           <span>Mensagens não lidas</span>
@@ -108,22 +111,24 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
       );
     }
     const last = message.place === chat.items.at(-1)?.id;
+    const near = before?.name === message.name || cameFrom(message, above);
+    above = message;
     if (message.entry) {
       before = undefined;
       const filled = chat.filled.has(message.place!);
       rows.push(
-        <Line key={message.key} {...{ chat, message, last, onReply, onEdit, filled }} entry={message.entry} />,
+        <Line key={message.key} {...{ chat, message, near, last, onReply, onEdit, filled }} entry={message.entry} />,
       );
       continue;
     }
     if (message.item?.pending) {
       before = undefined;
-      rows.push(<Asked key={message.key} {...{ chat, last, onReply }} item={message.item} />);
+      rows.push(<Asked key={message.key} {...{ chat, near, last, onReply }} item={message.item} />);
       continue;
     }
     if (message.item?.previsto) {
       before = undefined;
-      rows.push(<Expected key={message.key} {...{ chat, last, onReply }} item={message.item} />);
+      rows.push(<Expected key={message.key} {...{ chat, near, last, onReply }} item={message.item} />);
       continue;
     }
     const first = before?.name !== message.name;
@@ -133,6 +138,7 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
         chat={chat}
         message={message}
         first={first}
+        near={near}
         last={last}
         onQuote={(place) => void chat.show(place)}
         onReply={onReply}
@@ -149,6 +155,11 @@ export function Messages({ chat, onReply, onEdit, onOptions }: MessagesProps) {
     </ul>
   );
 }
+
+/** Is it what nheww made of the message above it, or of the one that the item above it came from too?
+ * What came from none (added by hand, expected on this day) stands by itself. */
+const cameFrom = ({ item }: Message, above: Message | undefined) =>
+  !!item && !item.author && !item.by && !item.previsto && above?.item?.message_at === item.message_at;
 
 export function audioOf({ files }: Waiting): Spoken | null {
   const seconds = files?.find(({ kind }) => kind === "voice")?.seconds;
@@ -193,19 +204,20 @@ function alongButtons(event: KeyboardEvent) {
 interface AskedProps {
   chat: Chat;
   item: Item;
+  near: boolean; // it belongs with what is above it
   last: boolean;
   onReply: (place: number) => void;
 }
 
 /** A lançamento that waits for a detail, or that was given up. */
-function Asked({ chat, item, last, onReply }: AskedProps) {
+function Asked({ chat, item, near, last, onReply }: AskedProps) {
   const pending = item.pending!;
   const gone = pending.discarded_by ? " excluded" : "";
   const reply = () => onReply(item.id);
   const title = shorten(titleOf(pending), 60);
   return (
     <li
-      class={`message entry pending${gone}${reacted(item)}${chat.goal?.place === item.id ? " found" : ""}`}
+      class={`message entry pending${gone}${room(item, near)}${chat.goal?.place === item.id ? " found" : ""}`}
       data-place={item.id}
       tabIndex={-1}
     >
@@ -219,13 +231,13 @@ function Asked({ chat, item, last, onReply }: AskedProps) {
 }
 
 /** What a fixo gives this month, until somebody confirms it: then it is the line of its lançamento. */
-function Expected({ chat, item, last, onReply }: AskedProps) {
+function Expected({ chat, item, near, last, onReply }: AskedProps) {
   const one = item.previsto!;
   const reply = () => onReply(item.id);
   const gone = one.state === "dismissed" ? " excluded" : "";
   return (
     <li
-      class={`message entry pending${gone}${reacted(item)}${chat.goal?.place === item.id ? " found" : ""}`}
+      class={`message entry pending${gone}${room(item, near)}${chat.goal?.place === item.id ? " found" : ""}`}
       data-place={item.id}
       tabIndex={-1}
     >
@@ -242,24 +254,33 @@ interface BubbleProps {
   chat: Chat;
   message: Message;
   first: boolean; // the one above is from someone else, so the name is said
+  near: boolean;
   last: boolean;
   onQuote: (place: number) => void;
   onReply: (place: number) => void;
   onOptions: (row: HTMLElement) => void;
 }
 
-/** The pill of the reactions needs room under the item. */
-const reacted = (item?: Item) => (item?.reactions.length ? " reacted" : "");
+/** What the room around an item depends on: the pill of its reactions, and whether it belongs with
+ * what is above it. */
+const room = (item: Item | undefined, near: boolean) =>
+  `${item?.reactions.length ? " reacted" : ""}${near ? " near" : ""}`;
 
-function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: BubbleProps) {
+function Bubble({ chat, message, first, near, last, onQuote, onReply, onOptions }: BubbleProps) {
   const { place, item, mine, name, text, at, quote, found, files, audio, progress } = message;
-  const kind = `message${mine ? " mine" : ""}${first ? " first" : ""}${reacted(item)}${found ? " found" : ""}`;
+  const kind = `message${mine ? " mine" : ""}${room(item, near)}${found ? " found" : ""}`;
   const said = shorten(audio && !text ? saysAudio(audio) : withFiles(item ? inLine(item) : text, files), 60);
+  const who = first && (
+    <span class={`who${mine ? " hidden" : ""}${name === "nheww" ? " nheww" : ""}`}>
+      {name === "nheww" && <Mark />}
+      {name}
+    </span>
+  );
   if (item?.deleted) {
     return (
       <li class={`${kind} deleted`} data-place={place} tabIndex={-1}>
         <div class="bubble">
-          {first && <strong class={mine ? "hidden" : ""}>{name}</strong>}
+          {who}
           <span class="text">{DELETED}</span>
           <span class="time">
             <time dateTime={at.toISOString()}>{hourOf(at)}</time>
@@ -271,11 +292,11 @@ function Bubble({ chat, message, first, last, onQuote, onReply, onOptions }: Bub
   return (
     <li class={kind} data-place={place} data-sending={message.sending} tabIndex={-1}>
       <div class="bubble">
-        {first && <strong class={mine ? "hidden" : name === "nheww" ? "nheww" : ""}>{name}</strong>}
+        {who}
         {quote && (
-          <button type="button" class={`quote${quote.entry ? " is-entry" : ""}`} onClick={() => onQuote(quote.place)}>
+          <button type="button" class={`quote${lookOf(quote)}`} onClick={() => onQuote(quote.place)}>
             <span class="hidden">Em resposta a </span>
-            <b>{quote.name}</b> <span class="said">{quote.text}</span>
+            <b>{quote.name}</b> <span class="said">{inOnePiece(quote.text)}</span>
           </button>
         )}
         {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${name}`} />}
@@ -316,6 +337,7 @@ interface LineProps {
   chat?: Chat;
   message?: Pick<Message, "place" | "found" | "item">; // where it is in the conversa; the Painel has none
   entry: Entry;
+  near?: boolean;
   filled?: boolean; // it was pending until this moment
   last?: boolean;
   onReply?: (place: number) => void;
@@ -325,12 +347,12 @@ interface LineProps {
 
 /** A lançamento: one line, which opens to show the rest of it. */
 export function Line(props: LineProps) {
-  const { message, entry, filled = false, last = false, onReply, onEdit, onOpen } = props;
+  const { message, entry, near = false, filled = false, last = false, onReply, onEdit, onOpen } = props;
   const { chat } = props;
   const { place, found, item } = message ?? {};
   const [open, setOpen] = useState(false);
   const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
-  // In the conversa a hollow coin is one that waits for a detail.
+  // In the conversa what is pale waits for a detail, or for somebody to confirm it.
   const coming = !message && entry.coming && !excluded;
   const came = kind === "income" || kind === "refund";
   const later = came ? "a receber" : "a vencer";
@@ -349,7 +371,7 @@ export function Line(props: LineProps) {
     if (!open) onOpen?.(entry.number);
     setOpen(!open);
   };
-  const state = `message entry${excluded ? " excluded" : ""}${coming ? " ahead" : ""}${reacted(item)}${found ? " found" : ""}${filled ? " filled" : ""}`;
+  const state = `message entry${excluded ? " excluded" : ""}${coming ? " ahead" : ""}${room(item, near)}${found ? " found" : ""}${filled ? " filled" : ""}`;
   return (
     <li class={state} data-place={place} tabIndex={-1}>
       <div class="line">
@@ -357,8 +379,8 @@ export function Line(props: LineProps) {
           <p class="by">{item.by.id === chat?.person.id ? "Você" : item.by.name} adicionou</p>
         )}
         <button type="button" aria-expanded={open} onClick={toggle}>
-          <span class="coin" role="img" aria-label={excluded ? "Excluído" : coming ? "Ainda não chegou" : "Registrado"} />
-          <span>
+          <State is={excluded ? "Excluído" : coming ? "Ainda não chegou" : "Registrado"} />
+          <span class="what">
             <b>{counterparty}</b> <Meta day={day} rest={meta} />
           </span>
           <span class="amount">

@@ -408,7 +408,8 @@ or the keyboard reacting is apart, as in WhatsApp Web, and no arrow shows reacti
 | A smiling face | Both | The emojis alone |
 
 The room for them beside an amount is always kept where there is a mouse, so the amounts stay in their
-column. A touch screen shows only the arrow of a lançamento, in the margin of the line, where it takes nothing from
+column. On a card the face and the reply are between the name and the amount, and in a small window over the edge of the card.
+A touch screen shows only the arrow of a lançamento, in the margin of the card, where it takes nothing from
 the name and the amount.
 
 | On | There is |
@@ -646,12 +647,12 @@ same rule as two columns, `spent` and `received`.
   (`app.tsx`), so turning a tablet does not lose what was typed.
 - **A parcela counts in its month**, from the first day of it, whichever day it falls on. The same
   holds for anything recorded with a day of this month that did not come yet. A month that did not
-  begin shows what is recorded for it: outlined, "já comprometidos", never as spent. A period that began and
+  begin shows what is recorded for it: pale and with an edge, "já comprometidos", never as spent. A period that began and
   goes on into later months (a year, a week, two dates) counts up to the end of this month, and
   says apart what is still to come ("Próximos meses", `Figures.coming`), with a list of its own: so the
   spending of a year is never more than was spent. In the model's `ledger` the same rule is the
   column `coming`: `spent` and `received` are 0 after this month.
-- **A month that is not over** says "Até hoje" and "Sobra até agora", and is compared with nothing.
+- **A month that is not over** says "Saiu até hoje, 5 de dezembro" and "Sobra até agora", and is compared with nothing.
   For a comparison in words, nheww is told to take the same days of the other month.
 
 **Live.** The live feed says two more things: `ledger`, a number that grows with every change that can
@@ -693,9 +694,15 @@ narrow screen neither uses nor changes the choice. Closing gives the focus to th
 `Casa` in `app.tsx` decides what is beside the conversa: something else that needs the place for a while is shown
 instead of `PainelPage` and leaves `closed` alone.
 
-**The charts** are plain HTML. Columns are filled for months that began and outlined for those to
-come, so the difference is not one of colour, and the month shown has its name in bold. Each column is a
-button whose name says month and amount; the arrow keys go along them, and the Tab key stops once.
+**In this order:** the period with an arrow to the one before and the one after (a month, a week or a year; two dates have
+none), what went out in the largest figures with what came in and what is left, adding and looking for, the cotas with what is left of
+each first, the fixos still to come, the months, then the spending by categoria, person and method.
+
+**The charts** are plain HTML. The months are columns: filled in grey when they began, green for the one shown, whose name is
+also in bold, and pale with an edge for those to come, so no difference is one of colour alone. The figure over a column has no
+cents, and from 100,000 on it is in thousands ("124 mil"); the button that the column is says all of it, with the month. The
+arrow keys go along them, and the Tab key stops once. The bars of the categorias are grey and on one scale, that of the largest;
+the bar of a cota is green and on its own, which ends at the limit.
 Amounts are written beside every bar. Dates are in words, and less than nothing is "Faltou", not a sign. A spending below zero, with
 more back in estornos than was spent, is "Voltou 120,00": a categoria, a person or a method like that has no bar,
 and a month has no column but a small mark below the line, which is not to scale. The API gives such an amount
@@ -1396,8 +1403,8 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
   recorded already, that lançamento is taken for it, so nobody is asked to pay twice.
 - **Merging two categories** moves the fixos too, and they are in the number the person confirms. **Deleting a message** takes
   the button away that it had led to; a fixo that a person created and a previsto that was confirmed stay.
-- **Three hollow coins.** A pending lançamento says "Ainda não registrado", a parcela to come "a vencer", and a previsto
-  "Previsto para", "Atrasado" or "Ainda não caiu". The coin is the same because all three are money that is not in the figures.
+- **Three that are only expected.** A pending lançamento says "Ainda não registrado", a parcela to come "a vencer", and a previsto
+  "Previsto para", "Atrasado" or "Ainda não caiu". They look the same, pale and with an edge, because all three are money that is not in the figures.
 
 ### Cotas
 
@@ -1465,13 +1472,13 @@ day are one notification. The amount is what the ledger has, and the text says s
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
 are shown the entry, by the program; the model takes no part. In the conversa it is a reference
-(see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
-struck through once excluded, with the word; hollow and followed by the question while it is
-pending), who was paid, category and method, and the amount
+(see "The conversa"), and in the app it is a card as wide as the conversa (pale and
+struck through once excluded, with the word; pale, with an edge and followed by the question while it is
+pending): who was paid, category and method, and the amount
 at the right, with an arrow after it. After the name comes its day, when that is not the day of the message it came from (below).
-Tapped, it opens and shows the date, the payment, the person, the number, when it was recorded, its receipt and its
-history, with the buttons to edit and exclude it. It is
-replied to and slid like a message, and changes when the entry does. A pending one's coin fills
+Tapped, it opens and shows the date, the payment, the person, the number, who recorded it and when, its receipt and, if
+something was done to it after that, its history, with the buttons to edit and exclude it. It is
+replied to and slid like a message, and changes when the entry does. A pending one's card fills
 when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none
 for whoever asked their device for less motion. The state is always said in words too ("Falta uma informação",
 "Registrado", "Descartado"), and what was just recorded is announced to a screen reader. Where an entry has to be text, it is
@@ -1510,15 +1517,7 @@ its year; for an entry not recorded yet it is the day the model passed, or the d
 message, which is the day the entry will get. The method is named as people name it, with
 the parcelas ("Crédito em 10x de R$ 300,00", or "Crédito, parcela 2 de 10" for one of them).
 
-**Its colour.** In the conversa a lançamento has a background no message has, the slate of the disc in nheww's
-mark (`--entry` in `style.css`): its line in every state, a quote of it, and the menu that opens on it. Green is
-one's own messages, white (dark grey in dark mode) those of the others, and yellow is a mark or a warning. Both a lighter and a
-darker slate were tried, and lilac: the lighter one had to be looked for, the mark's own dark disc was heavy
-with many lines in a row, and lilac belongs to nothing nheww has. It differs from the bubbles and from the conversa behind them in lightness as well as
-in hue, so it does not depend on telling red from green; `test_browser_colours.py` measures that for three
-kinds of eyes. The small print, links, buttons and rules on it have tones of their own (`--entry-quiet`
-and the others), because the usual ones are too faint there. Where the system takes the colours away (forced colours) the
-line has a border above and below. The lists of the Painel have no bubbles beside them, and no such colour.
+**Its look** is a card, filled once it is registered and pale with an edge while it is only expected: see "The look".
 
 | Case | What is shown |
 |---|---|
@@ -1758,6 +1757,60 @@ means more questions, and one more run per entry that needs one, mostly while th
 young: in the live check four of the first eight entries needed a question, and the ones
 that repeated a known counterparty did not.
 
+### The look
+
+What was agreed in #57, after a colour that had to be looked for and one that meant nothing. The two sets of colours are variables at the top of
+`style.css`, each once; nothing else in the app has a colour of its own but the mark and what is always dark (an open
+picture, the camera).
+
+**What a colour means.** Green is money, and nothing else is green. So a button is green only when pressing it changes the
+accounts ("Já paguei", "Salvar" in the form of a lançamento), and "Adicionar lançamento", which only opens a form, is not.
+
+| Colour | Variables | Is |
+|---|---|---|
+| Green, filled | `--entry` | A lançamento that is registered, and what sums them: the strip at the top, the total of the Painel, the amount of the form |
+| Pale green, with an edge | `--expected`, `--expected-edge` | Money that is in no figure yet: pending, a previsto, a parcela or a month to come |
+| Pale green, without the edge, struck through | `--expected` | An excluded lançamento |
+| Strong green | `--money` | A button that changes the accounts, how much of a cota is used, the column of the month shown |
+| The dark of the mark (light, in dark mode) | `--mine` | One's own messages, the main button of anything else, and the one that is chosen among several |
+| Quiet grey | `--field` | A field, a button that is not the main one, a notice |
+| Grey | `--bar` | A bar or a column that only compares |
+| Blue | `--name` | A person: their name, the ticks once they have read, what one was just taken to |
+| Red | `--danger` | What removes, what went wrong, a cota that was passed |
+
+**What a shape means.** A pill is pressed; one of a row of them is the answer. Underlined words lead somewhere. A bubble is
+what somebody said, narrower than the conversa and with one corner almost square on the side of who said it. A card with four round corners
+(14 px) is a lançamento, as wide as the conversa. In the lists of the Painel there are no messages to tell it from, so
+it is a plain row, and becomes the card when it opens.
+
+**What a distance means.** 4 px: it came from what is right above it, as a lançamento from its message, and so do two messages
+in a row of the same person. 14 px: it is something else. In the Painel a part begins 22 px under the one before. The
+rule is `near` in `messages.tsx`, and `test_browser_look.py` measures it.
+
+**Amounts** are the last thing on their line and end in one column, 20 px and bold on a card. They never break, whatever the width or the
+size of the letters: the name beside them gives way, or they go to a line of their own. `inOnePiece` keeps "R$" with its
+figures in a sentence. The largest figures (44 px) get smaller by themselves when they would not fit (`.largest`). Every state that a
+colour shows is said in words too, and no figure is told by a bar alone. That is why the grey bars, and in light mode
+the edge of what is only expected, may be fainter than the 3:1 that every other mark has.
+
+**Where a thing lies decides the tones on it.** Small print, an error, a rule, a quiet button and the focus are written
+once, with `--small`, `--alarm`, `--rule`, `--press` and `--focus`; each ground says what they are on it ("The
+grounds" in `style.css`). So what is new only has to choose its ground:
+
+- *Anything that is money and counts* (a fatura that is paid): a card, `--entry`. *That does not count yet* (a fatura that is open, a
+  month to come): the same card, pale and with the edge, and a word that says so.
+- *Something about the ledger that is no money* (a card of the bank, a categoria): the quiet grey, never green.
+- *A form* begins with its amount, if it has one (`.amount-field`): on green for a lançamento, on grey for what is only a plan
+  (a cota, a fixo). A choice among a few is made with buttons (`Chips`); of many, the ones used most are buttons and the
+  others are behind "Outra".
+- *The top bar* has room for one more button of 44 px, before the moon, also at 320 px (tested): the search of #54.
+
+**Measured** in light and dark (`test_browser_look.py`, `test_browser_colours.py`): text 4.5:1 and drawings 3:1; that a lançamento
+is far from everything a message can be for three kinds of eyes, in lightness as well as in hue, and that filled is far from
+pale; and that at 320, 390, 820 and 1280 px, and with letters twice as large, nothing is cut, overlaps, scrolls sideways
+or can only be pressed on less than 44 px. Where the system takes the colours away (forced colours) every card has
+a border, and a dashed one when it is only expected.
+
 ## 3. Data model
 
 | Table | Holds |
@@ -1939,7 +1992,7 @@ household that stays put.
   entry happened when it was told and is recorded when it is completed.
 - *A purchase in parcelas has one.* Parcelas that a correction adds get that of the others, and so does a
   parcela that joins its purchase later, from the next fatura. The history says when that one came.
-- *No figure uses it.* The details show it as "Registrado em", apart from "Data" and "Hora".
+- *No figure uses it.* The details show it with who did it, "Registrado por Ana" ("Registrado em" when that is not known), apart from "Data" and "Hora".
 - *In the model's queries* it has the same name and is on the household's clock, like the other times there:
   the copy of the ledger they run on converts it (`Database._read_only`). Whoever opens the file and
   reads the view `ledger` sees UTC.

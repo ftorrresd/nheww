@@ -93,7 +93,7 @@ there for you to send it.
 
 **The Painel.** The line at the top of the conversa says what was spent this month (or how the cotas are, below), and opens the
 Painel: what came in, what went out and what is left, the spending of each month as columns, and by
-category, person and payment method. Tap a month to see it, or choose a week, a year or two dates. Tap
+category, person and payment method. Tap a month to see it, go to the one before or after with the arrows, or choose a week, a year or two dates. Tap
 any figure to see the entries behind it, which add up to it, and tap one of those to correct or
 exclude it. Transfers, such as paying the card
 bill or saving, are neither spending nor income. An estorno, money that a shop gave back, lowers what was
@@ -174,19 +174,19 @@ too, because the history is just the ledger counted again. When neither your mes
 history says what a payment was for ("pix de 150 pra Ronalda", the first time), nheww asks
 before recording: "Esse Pix de R$ 150,00 para a Ronalda foi referente a quê?".
 
-**Pending entries.** What nheww asks before recording is shown as a line with a hollow coin, the
+**Pending entries.** What nheww asks before recording is shown as a pale card, the
 question and answers to tap:
 
 ```
 Ana:    pix de 150 pra Ronalda
-        ○ Ronalda  Ainda não registrado                      150,00
-          Esse Pix foi referente a quê?
-          ( Diarista ) ( Jardinagem ) ( Outra resposta )
+        Ronalda  Ainda não registrado                        150,00
+        Esse Pix foi referente a quê?
+        ( Diarista ) ( Jardinagem ) ( Outra resposta )
 ```
 
 It is in no total until somebody answers. It waits as long as it takes, and several can wait at once.
 Either of you can answer, by tapping, by replying to the line, or in words that say which one it is
-("o pix da Ronalda foi a faxina"). Then the coin fills, in the same place, and the entry has the day
+("o pix da Ronalda foi a faxina"). Then the card turns green, in the same place, and the entry has the day
 it was told. If both answer, the first counts and nheww tells the other. "Deixa pra lá", or
 "Descartar" inside the line, gives it up.
 
@@ -205,8 +205,8 @@ comer fora?" and nheww answers with the same number.
 the Painel. On its day it appears in the conversa:
 
 ```
-        ○ Aluguel  Previsto para hoje                      2.400,00
-          ( Já paguei ) ( Não teve este mês )
+        Aluguel  Previsto para hoje                        2.400,00
+        ( Já paguei ) ( Não teve este mês )
 ```
 
 It is in no figure until one of you taps "Já paguei" ("Já caiu" for an income); then the line becomes the lançamento, once, even if
@@ -256,7 +256,7 @@ sent them.
 **Editing and excluding.** Tap an entry to see all of it: who recorded, edited or excluded it, when,
 and what changed. "Data" is the day it happened, which you can correct and which every figure goes by; "Hora" is there when it is
 known, and the form can change it or leave it empty;
-"Registrado em" is when nheww put it in the ledger, which nobody can change. "Editar" opens a form. If someone else changes the same entry while you type,
+"Registrado por Ana" has when nheww put it in the ledger, which nobody can change. "Editar" opens a form. If someone else changes the same entry while you type,
 the form shows what they changed, keeps what you wrote and lets you choose. Of a purchase in
 parcelas you choose between one parcela and all of it, and the form says which months that are over
 would change too. "Excluir" asks once more and leaves the entry out of every answer and total. For
