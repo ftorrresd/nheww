@@ -37,6 +37,7 @@ class FakeGoogle:
         self.troubles: list[httpx.Response | Exception] = []
         self.drop_uploads = 0  # how many pieces arrive by half before the line drops
         self.full = False
+        self.freed_by_deleting = False  # is there room again once a file was deleted?
         self.page = 1000
         self._ids = count(1)
         self._server: asyncio.Server | None = None
@@ -64,6 +65,21 @@ class FakeGoogle:
         [found] = [f for f in self.files.values() if f["name"] == name]
         return found
 
+    def by_hand(self, name: str, folder: str) -> None:
+        """The owner puts a file of their own in a folder of nheww's. With `drive.file`, nheww does
+        not see it; deleting the folder would delete it all the same."""
+        [parent] = [f["id"] for f in self.files.values() if f["name"] == folder]
+        self._new({"name": name, "parents": [parent]}, b"mine")
+        self.named(name)["by_hand"] = True
+
+    def is_by_hand(self, name: str) -> bool:
+        return "by_hand" in self.named(name)
+
+    def sent_before(self, name: str, folder: str, content: bytes = b"age-encryption.org/v1") -> None:
+        """A picture or document that a nheww from before #66 sent."""
+        [parent] = [f["id"] for f in self.files.values() if f["name"] == folder]
+        self._new({"name": name, "parents": [parent]}, content)
+
     # --- what nheww asks -------------------------------------------------------------------------------
 
     def answer(self, request: httpx.Request) -> httpx.Response:
@@ -86,17 +102,11 @@ class FakeGoogle:
         if path == "/drive/v3/files":
             return self._list(request) if request.method == "GET" else self._new(json.loads(body), b"")
         found = self.files.get(path.removeprefix("/drive/v3/files/"))
-        if found is None:
+        if found is None or "by_hand" in found:
             return error(404, "notFound")
         if request.method == "DELETE":
             self._delete(found["id"])
             return httpx.Response(204)
-        if request.method == "PATCH":
-            for key, value in json.loads(body)["appProperties"].items():
-                found["appProperties"][key] = value
-                if value is None:
-                    del found["appProperties"][key]
-            return httpx.Response(200, json=_shown(found))
         assert request.method == "GET" and request.url.params["alt"] == "media"
         start = int(re.fullmatch(r"bytes=(\d+)-", request.headers.get("range", "bytes=0-"))[1])
         return httpx.Response(206 if start else 200, content=found["content"][start:])
@@ -118,7 +128,7 @@ class FakeGoogle:
 
     def _list(self, request: httpx.Request) -> httpx.Response:
         q = request.url.params["q"]
-        found = list(self.files.values())
+        found = [f for f in self.files.values() if "by_hand" not in f]
         for clause in q.split(" and "):
             if parent := re.fullmatch(r"'(\w+)' in parents", clause):
                 found = [f for f in found if parent[1] in f["parents"]]
@@ -136,11 +146,12 @@ class FakeGoogle:
         number = f"id{next(self._ids)}"
         self.files[number] = {
             "id": number, "name": meta["name"], "mimeType": meta.get("mimeType", "application/octet-stream"),
-            "parents": meta.get("parents", ["root"]), "appProperties": meta.get("appProperties", {}), "content": content,
+            "parents": meta.get("parents", ["root"]), "content": content,
         }
         return httpx.Response(200, json=_shown(self.files[number]))
 
     def _delete(self, number: str) -> None:
+        self.full = self.full and not self.freed_by_deleting
         del self.files[number]
         for inside in [f["id"] for f in self.files.values() if number in f["parents"]]:
             self._delete(inside)

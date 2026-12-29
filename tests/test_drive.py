@@ -49,15 +49,11 @@ async def test_a_file_goes_and_comes_back_and_only_its_owner_can_read_the_approv
     folder = await drive.new_folder("nheww")
     await drive.upload(folder, file, "a.age")
     [kept] = await drive.files(folder)
-    assert (kept.name, kept.gone) == ("a.age", None) and google.named("a.age")["content"] == file.read_bytes()
+    assert kept.name == "a.age" and google.named("a.age")["content"] == file.read_bytes()
     await drive.download(kept, tmp_path / "back")
     assert (tmp_path / "back").read_bytes() == file.read_bytes()
     assert [one.name for one in await drive.folders()] == ["nheww"]
 
-    await drive.mark(kept, "2026-12-02")
-    assert (await drive.files(folder))[0].gone == "2026-12-02"
-    await drive.mark(kept, None)
-    assert (await drive.files(folder))[0].gone is None
     await drive.delete(kept.id)
     await drive.delete(kept.id)  # it is gone already
     assert await drive.files(folder) == []

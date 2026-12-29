@@ -237,7 +237,7 @@ class KeptFiles:
     # --- all of them -----------------------------------------------------------------------------
 
     async def names(self) -> list[str]:
-        """Every file but the audios: what a backup has to have, with `path` for where each is.
+        """Every file but the audios: what `make backup-pull` brings, with `path` for where each is.
         The small pictures are not among them: without one, the picture itself is shown."""
         return await self._store.files()
 

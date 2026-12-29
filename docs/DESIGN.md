@@ -2627,21 +2627,25 @@ check, the balance and the page to add credits are DeepSeek-specific).
 
 Every night at 03:00 (household clock), or at the first start after it, `nightly.py` copies the database
 with SQLite's online backup into `/data/backups/nheww-YYYY-MM-DD_HHMM.db`, while nheww works. After
-`nheww backup-setup` it then closes that copy and sends it to the owner's Google Drive, with the
-pictures and PDFs. `nheww backup` (`make backup`) does the same at once, from a second process.
-It has a task of its own, apart from the scheduler: the first night can take hours.
+`nheww backup-setup` it then closes that copy and sends it to the owner's Google Drive. `nheww backup` (`make backup`) does the same at once, from a second process.
+It has a task of its own, apart from the scheduler: a Google that is busy is waited for.
+
+**What goes where** (#66). Only the database goes to Google Drive. The lançamentos, the messages and the text
+nheww read in each file are in it, so what is lost with the server is the pictures and documents themselves.
+The household decided that they are not worth a second place that keeps them. `make backup-pull` brings them
+too, to the computer of whoever runs it, and is the only way to have them away from the server.
 
 **What a copy is** (`copies.py`, which knows nothing of Drive).
 
 - The records are the whole database, `gzip` and then [age](https://age-encryption.org), in one file. A
-  receipt is one file closed with age. Nothing is of our own making, and `age` and `gunzip` open them
+  picture or document (a "receipt" in the names) is one file closed with age. Nothing is of our own making, and `age` and `gunzip` open them
   without nheww. `pyrage` is the binding of `rage`, an implementation of age in Rust.
 - age's X25519 keys have two halves. The server has the public one (`/data/backup-key.txt`), which only
   closes. The recovery key is shown once, by `backup-setup`, which goes on only after two groups of it
   were typed back. It has a checksum, so a letter copied wrong is noticed.
 - A receipt is called `receipt-<HMAC of its name>.jpg.age`, with the public half as the key. The name on the
-  server is the hash of the content, by which Google could tell that the casa has a file it knows. The
-  same receipt always has the same name, so what is on Drive already is known from the list alone.
+  server is the hash of the content, which would tell whoever has the same file that the casa has it. The
+  same receipt always has the same name, so `backup-pull` knows from a list what the computer has already.
 - Everything goes from file to file in pieces: closing and opening 400 MB peaked at 35 MiB of memory for the whole
   process, the same as before it began.
 - The newest closed copy also stays in `/data/backups`.
@@ -2660,14 +2664,14 @@ It has a task of its own, apart from the scheduler: the first night can take hou
 - There is one folder for each recovery key, so that a new key never meets copies of the old one. What is
   there is asked of Drive every night and kept nowhere here. A file somebody deleted goes again, and
   after a restore there is nothing to put right.
-- The records go first. A receipt goes once. Uploads are resumable: after a line that drops, nheww asks how
-  much arrived and goes on from there, within a night's try; a file cut off by a restart begins again,
-  and those that arrived stay.
-- **What leaves.** Records go after `NHEWW_BACKUP_KEEP_DAYS` (30). A receipt the casa no longer has is marked
-  on Drive with that day, and deleted once no copy of the records can show it. So what was erased
-  for good is on Drive at most as long as the copies made before. The folder of an old key goes with
-  the last of its records. Deleted means deleted, not moved to the trash. What was erased while a copy
-  was being made, or while nheww was off, counts from the next one.
+- Uploads are resumable: after a line that drops, nheww asks how
+  much arrived and goes on from there, within a night's try; one cut off by a restart begins again.
+- **What leaves.** Copies go after `NHEWW_BACKUP_KEEP_DAYS` (30), in the folders of old keys too. So what was
+  erased for good is on Drive at most as long as the copies made before. Deleted means deleted, not moved to
+  the trash. The pictures and documents that versions before #66 sent are deleted, in all folders, by the
+  first copy that finds them, and before anything is sent: a Drive they had filled has room again.
+- The folder of an old key stays, empty. Deleting a folder deletes what others put in it too, and with
+  `drive.file` nheww cannot see whether anybody did.
 
 **When it does not work.** Being busy (429, 5xx, rate limits) and dropped connections are tried again within the
 run, with pauses that double, for about two minutes without progress. Then the conversa is told, once a night,
@@ -2678,9 +2682,11 @@ off is told at the next start, if that is after 06:00; a start before that is st
 **Restoring** (`restore.py`, `nheww restore`, `make restore`) has two steps.
 
 1. *Get ready*, in a folder of its own, while nheww may be running: fetch the copy, open it, have SQLite check
-   it, run the migrations it is missing, and fetch the receipts, except those the server still has. Each is
-   compared with its hash. Another key, a damaged copy or one from a newer nheww ends here, with nothing changed.
-   A receipt that is missing or damaged does not: the owner is told how many and decides.
+   it, run the migrations it is missing, and gather the pictures and documents: those the server still has, also in
+   what an earlier restore put aside, and the others from where the copy is. Each is compared with its hash. Another key, a damaged copy or one from a newer nheww ends here, with nothing changed.
+   A receipt that is missing or damaged does not: the owner is told how many and decides. From Google Drive
+   none is expected, so it is told before and after what the copy goes without, and nobody is asked about it.
+   Either way the app says of each file that it is no longer there (`Store.forget_file`).
 2. *Swap*, with nheww stopped (it takes the lock of "One nheww per database"). What was there gets second names
    (hard links) in `/data/before-restore-...`, the restored receipts join the others, and one rename
    changes the database. A stop anywhere leaves the old database or the restored one, whole, and running
@@ -2817,9 +2823,9 @@ Verified here, with the automated tests and manual runs:
   the cent; a copy that is a complete database, and copies older than the kept days
   removed while the rest of the folder is left.
 - **Copies**, against a stand-in for Google that keeps files in memory (`tests/google.py`): the whole round, from a
-  casa with lançamentos and receipts to an empty server that shows the same figures, conversa and
-  pictures; one a night across restarts; 30 days kept; receipts sent once and gone with the last copy
-  that shows them; uploads and downloads whose line drops; every failure told once a night, and its end;
+  casa with lançamentos and receipts to an empty server that shows the same figures and conversa, with its
+  files from the owner's computer and without them from Drive; one a night across restarts; 30 days kept; only
+  the database on Drive, what earlier versions sent deleted and the owner's own files untouched; uploads and downloads whose line drops; every failure told once a night, and its end;
   the nights nheww was off; a swap stopped at each of its steps; wrong keys, damaged and newer copies
   that change nothing; the real program sending its copy, with no secret in its log; dev mode, set up for
   copies, asking Google for nothing. On 28 December 2026 the `make` commands were run against real Docker

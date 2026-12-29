@@ -197,8 +197,10 @@ Caddy goes on trying by itself, so there is nothing to restart.
 
 ## 8. Copies on Google Drive
 
-Every night at 03:00 nheww copies its database on the server's own disk. This step sends a copy to
-your Google Drive too, with the pictures and PDFs, so that losing the server does not lose the data. The
+Every night at 03:00 nheww copies its database on the server's own disk. This step sends that copy to
+your Google Drive too, so that losing the server does not lose the lançamentos, the messages and what
+nheww read in each file. **The pictures and documents themselves do not go there**: they are lost with the server,
+unless you bring them to your computer now and then ("A copy on this computer", below). The
 copies are encrypted on the server, which cannot open them: **only the recovery key can, and you get
 it in this step, once.** nheww reaches only the files it made itself, not the rest of your Drive.
 
@@ -234,8 +236,9 @@ make backup-setup
   the whole address of that page and paste it in the terminal.
 
 It makes the first copy at once and ends with `Done`. On your Drive there is now a folder "nheww" with
-eight letters and digits, the name of your key. Do not change what is in it; nheww deletes what is
-older than 30 days by itself.
+eight letters and digits, the name of your key, and in it one file for each night. Do not change them; nheww
+deletes what is older than 30 days by itself, and the pictures and documents that an earlier version sent.
+The folder of a key you replaced stays there, empty in the end: delete it yourself if you like.
 
 **Try it once**, now that there is little to lose: `make restore` (below), with your key, choosing the
 newest copy.
@@ -257,11 +260,14 @@ there are, gets the one you choose and checks it. If nheww is in use, it says wh
 what there is now, and goes on only if you type `restore`. A wrong key or a damaged copy changes
 nothing. nheww is stopped only for the last moment.
 
+- **Pictures and documents** are not in the copies on Google Drive. Those that are still on the server stay; it
+  says how many are not, and in the app each says that it is no longer there. Everything else comes back.
 - **Passwords and devices are those of the copy.** A device disconnected since then is logged in
   again: look at the list in "Sua conta".
 - **What was there before** is kept in `/data/before-restore-...` for 30 days, or until you delete it:
   `ssh nheww@192.0.2.10 "docker exec nheww-prod-nheww-1 sh -c 'rm -r /data/before-restore-*'"`.
-- **From this computer**, without Google: `make restore FROM=backups`, or `FROM=` one file.
+- **From this computer**, without Google and with the pictures and documents: `make restore FROM=backups`. With
+  `FROM=` one file, only the database.
 
 ## A copy on this computer
 
@@ -270,23 +276,24 @@ make backup-pull
 ```
 
 It makes a copy at that moment and puts it in `backups/`, encrypted like the others:
-`nheww-2026-12-02_0300.db.gz.age` is the records, and each `receipt-....age` a picture or PDF. Those that
-are here already do not come again. Nothing here is deleted by itself.
+`nheww-2026-12-02_0300.db.gz.age` is the database, and each `receipt-....age` a picture or document. Those that
+are here already do not come again. Nothing here is deleted by itself. This is the only copy of the
+pictures and documents away from the server.
 
 ## Opening a copy without nheww
 
 The files are in the [age](https://age-encryption.org) format, and any program that knows it opens
-them. Copies on Drive can be downloaded with the browser. Install age (`apt install age`,
+them. Copies on Drive can be downloaded with the browser; those have no `receipt-....age`. Install age (`apt install age`,
 `brew install age`), and write the recovery key, the whole `AGE-SECRET-KEY-1...` on one line without
 spaces, in a file `key.txt`. Then:
 
 ```sh
 age -d -i key.txt nheww-2026-12-02_0300.db.gz.age | gunzip > nheww.db      # a SQLite database
-for f in receipt-*.age; do age -d -i key.txt "$f" > "${f%.age}"; done      # pictures and PDFs
+for f in receipt-*.age; do age -d -i key.txt "$f" > "${f%.age}"; done      # pictures and documents
 rm key.txt
 ```
 
-age may warn about quantum computers: the copy opens all the same. `sha256sum` of a picture or PDF gives the name it has in the database, in the table `attachments`.
+age may warn about quantum computers: the copy opens all the same. `sha256sum` of a picture or document gives the name it has in the database, in the table `attachments`.
 
 ## If the recovery key is lost
 
