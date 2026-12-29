@@ -27,7 +27,7 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 |---|---|---|
 | Interface | A chat app of its own (issue #1) | The household shares one conversa with nheww, next to the figures. People also use it to talk to each other, so nheww acts only on what is for it (section 2, "The first step"). nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone. |
 | HTTP | Starlette on uvicorn, inside `nheww run` | Two small packages (most of what they need was already here), on the same event loop as the queue and the scheduler, so a live feed is one more coroutine. uvicorn knows how to take a client's address from a proxy that is trusted. |
-| The web app | TypeScript and Preact, bundled by esbuild into static files | A page, a script, a style sheet, a font and a mark, some 95 KB in all as they travel, which a service worker keeps on the device (section 2, "The app on a device"), and the icons. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
+| The web app | TypeScript and Preact, bundled by esbuild into static files | A page, a script, a style sheet, a font and a mark, some 100 KB in all as they travel, which a service worker keeps on the device (section 2, "The app on a device"), and the icons. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
 | Notifications | Web Push, sent by nheww itself | The standard all browsers share: no app store, no account and no service of ours in the middle. `cryptography` encrypts them and `httpcore` delivers them (section 2, "Notifications"). |
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
@@ -2649,7 +2649,7 @@ trip or two:
 
 | | Time | Bytes |
 |---|---|---|
-| The first time, until the login can be used | 2.0 s | 95 KB |
+| The first time, until the login can be used | 2.0 s | 100 KB |
 | From the login to the messages | 1.4 s | 18 KB |
 | Opened again, until the messages | 0.9 s | 18 KB |
 | From there to the Painel | 0.2–0.5 s | nothing: it came with the conversa |
