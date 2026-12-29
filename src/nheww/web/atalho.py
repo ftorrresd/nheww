@@ -11,10 +11,11 @@ people read it over the app they shared from, without nheww on the screen.
 
 from __future__ import annotations
 
-import hashlib
 import logging
+import uuid
 from collections import Counter
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from typing import cast
 
 from starlette.requests import ClientDisconnect, Request
@@ -48,6 +49,11 @@ TEXT = "texto"  # the field with the words; any other has a file
 MOST_READ = 64 * 1024 * 1024
 
 RECEIVED = "Recebido"
+# The same file with the same words within AGAIN is the same message, and this says so. The iPhone may send a
+# request again by itself, people share again after an error, and Atalhos was seen sending the first of
+# several photos every time (docs/DESIGN.md): then it is how the person knows that the others did not come.
+ALREADY = "Já recebi este arquivo agora há pouco."
+AGAIN = timedelta(minutes=10)
 NO_FILE = (
     "Não recebi nenhum arquivo. Compartilhe uma foto ou um documento. "
     "Se já era um, confira os passos do atalho em Sua conta, no nheww."
@@ -123,8 +129,7 @@ def routes(identity: Identity, store: Store, files: KeptFiles, receive: Receive)
             raise Refused(429, TOO_MANY)
         kept: list[tuple[Kept, str | None]] = []
         text = ""
-        content_type = request.headers.get("content-type", "")
-        async for part in parts(body, content_type):
+        async for part in sent(request, body):
             if part.name.strip().casefold() == TEXT:
                 text = await words(part)
                 continue
@@ -137,31 +142,37 @@ def routes(identity: Identity, store: Store, files: KeptFiles, receive: Receive)
                 raise Refused(exc.status, f"{not_taken(part.filename)} {why}") from exc
         if not kept:
             raise Refused(422, NO_FILE)
-        for number, (file, name) in enumerate(kept):
-            # From here on nothing waits: neither the files, nor the code, nor how many there were
-            # today is another one when the message is there.
-            now = await identity.atalho_of(atalho.person)
-            if now is None or now.id != atalho.id:
-                raise Refused(401, NO_ATALHO)
-            message = Inbound(
-                atalho.person.id,
-                key=key(content_type, number, file, text),
-                text=text,
-                attachments=[
-                    Attachment(
-                        cast(AttachmentKind, file.kind),
-                        file.file,
-                        name=harmless(name, file.format),
-                        original=file.original,
-                        format=file.format,
-                    )
-                ],
-                atalho=atalho.id,
-            )
-            if await store.place_of(message) is None and await over(atalho):
+        # From here on nothing waits: neither the files, nor the code, nor what came through it today is
+        # another one when the message is there.
+        now = await identity.atalho_of(atalho.person)
+        if now is None or now.id != atalho.id:
+            raise Refused(401, NO_ATALHO)
+        answers = []
+        for file, name in kept:
+            since = store.db.clock() - AGAIN
+            if await store.came_again(atalho.person.id, file.original, text, since):
+                answers.append(ALREADY)
+                continue
+            if await over(atalho):
                 raise Refused(429, TOO_MANY)
-            await receive(message)
-        return told(200, RECEIVED)
+            attachment = Attachment(
+                cast(AttachmentKind, file.kind),
+                file.file,
+                name=harmless(name, file.format),
+                original=file.original,
+                format=file.format,
+            )
+            await receive(
+                Inbound(
+                    atalho.person.id,
+                    key=f"atalho-{uuid.uuid4().hex}",
+                    text=text,
+                    attachments=[attachment],
+                    atalho=atalho.id,
+                )
+            )
+            answers.append(RECEIVED)
+        return told(200, "\n".join(answers))
 
     async def over(atalho: Atalho) -> bool:
         now = store.db.clock().astimezone(store.tz)
@@ -189,6 +200,25 @@ def routes(identity: Identity, store: Store, files: KeptFiles, receive: Receive)
     ]
 
 
+async def sent(request: Request, body: _Body) -> AsyncIterator[Part]:
+    """The parts of a form, which is what the steps for people make. Or the bare file, with its name and the text
+    in the address (`nome`, `texto`): Atalhos was seen sending the first of several photos every time with a
+    form, and never like this. Raises NoForm."""
+    kind = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if kind == "multipart/form-data":
+        async for part in parts(body, request.headers["content-type"]):
+            yield part
+    elif kind == "application/x-www-form-urlencoded":  # a form without any file
+        raise NoForm
+    else:
+        yield Part(TEXT, None, _bytes(request.query_params.get("texto", "")))
+        yield Part("arquivo", request.query_params.get("nome"), body)
+
+
+async def _bytes(text: str) -> AsyncIterator[bytes]:
+    yield text.encode("utf-8", "replace")
+
+
 async def words(part: Part) -> str:
     data = b""
     async for piece in part.content:
@@ -204,10 +234,3 @@ async def words(part: Part) -> str:
 def not_taken(name: str | None) -> str:
     called = shortened(printable(name or ""), 60)
     return f"Não recebi “{called}”." if called else "Não recebi o arquivo."
-
-
-def key(content_type: str, number: int, file: Kept, text: str) -> str:
-    """The same for the same request, which an iPhone sends again by itself when the connection was lost.
-    Its form has the same boundary then, and another one when the person shares the file again."""
-    said = repr((content_type, number, file.original, text))
-    return f"atalho-{hashlib.sha256(said.encode()).hexdigest()[:48]}"

@@ -41,8 +41,9 @@ def iphone(casa: Casa, code: str | None, **where) -> httpx.AsyncClient:
     return phone
 
 
-def form(data: bytes, text: str | None = "", name: str | None = "comprovante.pdf", *, field: str = "arquivo", text_first: bool = False, boundary: str = "Boundary-7D6C") -> dict:
+def form(data: bytes, text: str | None = "", name: str | None = "comprovante.pdf", *, field: str = "arquivo", text_first: bool = False) -> dict:
     """What it sends: the names as they are, in UTF-8, and no name at all for what has none."""
+    boundary = "Boundary-7D6C"
     called = "" if name is None else f'; filename="{name}"'
     file = f'Content-Disposition: form-data; name="{field}"{called}\r\nContent-Type: application/octet-stream\r\n\r\n'.encode() + data
     parts = [file] if text is None else [file, f'Content-Disposition: form-data; name="texto"\r\n\r\n{text}'.encode()]
@@ -168,13 +169,14 @@ async def test_the_text_comes_before_the_file_or_after_it_in_pieces_of_any_size(
     casa.llm.queue(say("ok"), say("ok"))
     phone = iphone(casa, await new_code(ana))
     for first in (True, False):
-        sent = form(PIX, "pão de açúcar 🥐\r\ne café", text_first=first, boundary=f"B{first}")
+        sent = form(PIX, "pão de açúcar 🥐\r\ne café", text_first=first)
 
         async def slowly(body: bytes = sent["content"]):
             for at in range(0, len(body), 7):
                 yield body[at : at + 7]
 
         assert (await phone.post("/atalho", content=slowly(), headers=sent["headers"])).text == "Recebido"
+        casa.pass_time(hours=1)
     assert [message["text"] for message in await shown(ana)] == ["pão de açúcar 🥐\ne café"] * 2
 
 
@@ -182,20 +184,32 @@ async def test_several_files_are_one_message_each_with_the_same_text(casa, ana):
     casa.llm.queue(*[say("ok")] * 3)
     phone = iphone(casa, await new_code(ana))
     for n in range(3):
-        assert (await share(phone, receipt(width=600 + n), "da viagem", boundary=f"B{n}")).text == "Recebido"
+        assert (await share(phone, receipt(width=600 + n), "da viagem")).text == "Recebido"
     assert [(message["text"], len(message["files"])) for message in await shown(ana)] == [("da viagem", 1)] * 3
 
 
-async def test_the_same_request_again_is_the_same_message_and_the_same_file_shared_again_is_recognised(casa, ana):
-    casa.llm.queue(say("ok"), say("ok"))
-    phone = iphone(casa, await new_code(ana))
-    answers = await asyncio.gather(*(share(phone, text="almoço", boundary="B1") for _ in range(3)))
-    assert {answer.text for answer in answers} == {"Recebido"}
-    await casa.engine.idle()
-    assert len(await shown(ana)) == 1 and len(casa.llm.requests) == 1
+ALREADY = "Já recebi este arquivo agora há pouco."
 
-    assert (await share(phone, text="almoço", boundary="B2")).text == "Recebido"
-    assert len(await shown(ana)) == 2
+
+async def test_the_same_file_again_within_minutes_is_one_message_and_said_so(casa, ana):
+    """The iPhone may send a request again by itself, a person shares again after an error, and Atalhos was seen
+    sending the first photo of several every time."""
+    casa.llm.respond = lambda messages: asyncio.sleep(0, say("ok"))
+    phone = iphone(casa, await new_code(ana))
+    answers = await asyncio.gather(*(share(phone, text="almoço") for _ in range(3)))
+    assert sorted((answer.status_code, answer.text) for answer in answers) == [(200, ALREADY), (200, ALREADY), (200, "Recebido")]
+    casa.pass_time(minutes=9)
+    assert (await share(phone, text="almoço")).text == ALREADY
+    await casa.engine.idle()
+    [message] = await shown(ana)
+    assert len(casa.llm.requests) == 1
+
+    assert (await share(phone, text="almoço de domingo")).text == "Recebido"  # what they add is not lost
+    assert (await ana.post("/api/conversa/delete", json={"place": message["id"]})).status_code == 200
+    assert (await share(phone, text="almoço")).text == "Recebido"
+    casa.pass_time(minutes=11)
+    assert (await share(phone, text="almoço")).text == "Recebido"
+    assert len(await messages(casa)) == 4
 
 
 async def test_a_photo_that_was_sent_from_the_app_is_recognised(casa, ana):
@@ -206,6 +220,26 @@ async def test_a_photo_that_was_sent_from_the_app_is_recognised(casa, ana):
     await share(iphone(casa, await new_code(ana)), photo, name="IMG_2041.HEIC")
     await casa.engine.idle()
     assert "already sent before. Entries already made from it: #1" in casa.llm.last_context
+
+
+@pytest.mark.parametrize("kind", ["application/pdf", "image/heic", "application/octet-stream", None])
+async def test_the_bare_file_is_taken_too(casa, ana, kind):
+    """For a shortcut whose form would send the wrong photo: the name and the text are in the address then."""
+    casa.llm.queue(say("ok"))
+    params = {"nome": "Comprovante São João.pdf", "texto": "pão de açúcar"} if kind else {}
+    headers = {"content-type": kind} if kind else {}
+    answer = await iphone(casa, await new_code(ana)).post("/atalho", content=PIX, params=params, headers=headers)
+    assert (answer.status_code, answer.text) == (200, "Recebido")
+    [message] = await shown(ana)
+    assert (message["text"], message["files"][0]["name"]) == (("pão de açúcar", "Comprovante São João.pdf") if kind else ("", None))
+
+
+async def test_a_bare_file_is_refused_like_one_in_a_form(casa, ana):
+    phone = iphone(casa, await new_code(ana))
+    answer = await phone.post("/atalho", content=b"PK\x03\x04" + bytes(3000), params={"nome": "fotos.zip"})
+    assert (answer.status_code, answer.text) == (415, "Não recebi “fotos.zip”. Não abro arquivos compactados. Descompacte e envie o que está dentro.")
+    assert (await phone.post("/atalho", content=PIX, params={"texto": "a" * 10_001})).status_code == 422
+    assert await messages(casa) == [] and on_disk(casa) == []
 
 
 # --- what is not taken ----------------------------------------------------------------------------
@@ -233,8 +267,7 @@ async def test_what_is_no_file_says_what_to_look_at(casa, ana):
     only_text = form(b"oi", None, None, field="texto")
     for sent in (
         only_text,
-        {"json": {"arquivo": "x"}},
-        {"content": PIX, "headers": {"content-type": "application/pdf"}},
+        {"data": {"texto": "oi"}},  # a form without any file, as Atalhos is said to send it
         {"content": b"nada", "headers": whole["headers"]},
         {"content": whole["content"][:-20], "headers": whole["headers"]},  # cut
         {"content": b"", "headers": {"content-type": "multipart/form-data"}},
@@ -274,22 +307,22 @@ async def test_thirty_files_a_day_by_the_clock_of_the_casa(casa, ana):
     casa.now = casa.now.replace(day=2, hour=2, minute=0)  # 23:00 of the first of December
     code = await new_code(ana)
     phone = iphone(casa, code)
-    tried = [share(phone, receipt(width=600 + n), boundary=f"B{n}") for n in range(3)]
+    tried = [share(phone, receipt(width=600 + n)) for n in range(3)]
     assert (await share(phone, b"%PDF- nada")).status_code == 422  # does not count
     for n in range(28):
-        assert (await share(phone, boundary=f"C{n}")).status_code == 200
+        assert (await share(phone, text=f"compra {n}")).status_code == 200
     first = (await shown(ana))[0]["id"]
     await casa.engine.idle()
     assert (await ana.post("/api/conversa/delete", json={"place": first})).status_code == 200  # counts still
     answers = await asyncio.gather(*tried)  # at the same moment
     assert sorted(answer.status_code for answer in answers) == [200, 200, 429]
-    refused = await share(phone, boundary="D")
+    refused = await share(phone, text="mais uma")
     assert (refused.status_code, refused.text) == (429, "Você já enviou 30 arquivos pelo atalho hoje, o máximo por dia. Envie este pelo app do nheww.")
     assert len(await messages(casa)) == 30
     assert (await send(ana, PIX, key="app")).status_code == 201
 
     casa.pass_time(hours=1)
-    assert (await share(phone, boundary="E")).text == "Recebido"
+    assert (await share(phone, text="outra")).text == "Recebido"
 
 
 # --- the code -------------------------------------------------------------------------------------
@@ -332,6 +365,7 @@ async def test_a_code_that_is_worth_nothing_is_refused_before_the_file_is_read(c
         answer = await iphone(casa, code).post("/atalho", content=body(), headers=form(PIX)["headers"] | {"content-length": "25000000"})
         assert (answer.status_code, answer.text) == (401, WORTHLESS)
         assert answer.headers["content-type"] == "text/plain; charset=utf-8"
+        assert "www-authenticate" not in answer.headers  # the iPhone could ask for a password
     assert read == 0
 
 
@@ -339,7 +373,7 @@ async def test_the_code_can_be_typed_with_bearer_or_a_space_around_it(casa, ana)
     casa.llm.respond = lambda messages: asyncio.sleep(0, say("ok"))
     code = await new_code(ana)
     for n, typed in enumerate((code, f"Bearer {code}", f"bearer  {code}")):
-        assert (await share(iphone(casa, typed), boundary=f"B{n}")).text == "Recebido"
+        assert (await share(iphone(casa, typed), text=str(n))).text == "Recebido"
 
 
 async def test_a_code_that_is_cancelled_while_the_file_comes_in_sends_nothing(casa, ana):
@@ -370,8 +404,8 @@ async def test_each_person_has_one_and_sees_and_cancels_only_their_own(casa, ana
 
     assert (await bruno.delete("/api/atalho")).status_code == 204
     assert (await bruno.delete("/api/atalho")).status_code == 204  # on another device, at the same time
-    assert (await share(iphone(casa, his), boundary="B2")).status_code == 401
-    assert (await share(iphone(casa, hers), boundary="B2")).text == "Recebido"
+    assert (await share(iphone(casa, his), text="2")).status_code == 401
+    assert (await share(iphone(casa, hers), text="2")).text == "Recebido"
 
 
 async def test_it_lasts_until_the_password_is_reset_on_the_server(casa, ana):
@@ -387,7 +421,7 @@ async def test_it_lasts_until_the_password_is_reset_on_the_server(casa, ana):
 
     reset = await casa.identity.set_login("Ana", PASSWORD)
     assert reset.atalho
-    assert (await share(iphone(casa, code), boundary="B2")).status_code == 401
+    assert (await share(iphone(casa, code), text="2")).status_code == 401
     again = await casa.logged_in("Ana")
     assert (await again.get("/api/atalho")).json() == {"atalho": None}
     assert not (await casa.identity.set_login("Ana", PASSWORD)).atalho
@@ -399,7 +433,7 @@ async def test_only_a_hash_of_the_code_is_kept_and_no_log_has_it(casa, ana, capl
     casa.llm.queue(say("ok"))
     await share(iphone(casa, code))
     monkeypatch.setattr(casa.files, "receive", None)
-    broken = await share(iphone(casa, code), boundary="B2")
+    broken = await share(iphone(casa, code), text="2")
     assert (broken.status_code, broken.text) == (500, "Deu um problema no nheww. Compartilhe de novo daqui a pouco.")
     await casa.engine.idle()
     assert caplog.records and code not in caplog.text and rows_with(casa.db, code) == []
@@ -429,11 +463,11 @@ async def test_one_atalho_has_so_many_requests_at_a_time(casa, ana):
 
     waiting = [asyncio.create_task(phone.post("/atalho", content=slow(), headers=sent["headers"])) for _ in range(4)]
     await asyncio.sleep(0.1)
-    refused = await share(phone, boundary="B2")
+    refused = await share(phone, text="2")
     assert (refused.status_code, refused.text) == (429, "Ainda estou recebendo outros arquivos seus. Compartilhe este de novo daqui a pouco.")
     go_on.set()
-    assert {answer.text for answer in await asyncio.gather(*waiting)} == {"Recebido"}
-    assert (await share(phone, boundary="B3")).text == "Recebido"
+    assert {answer.status_code for answer in await asyncio.gather(*waiting)} == {200}
+    assert (await share(phone, text="3")).text == "Recebido"
 
 
 def test_the_proxy_lets_the_iphone_through_and_answers_it_in_words():

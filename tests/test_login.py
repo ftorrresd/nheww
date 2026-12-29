@@ -117,7 +117,7 @@ async def test_resetting_a_password_logs_out_all_of_that_persons_devices_and_no_
     hers = [await casa.logged_in(), await casa.logged_in()]
     his = await casa.logged_in("Bruno", "bicicleta azul")
 
-    person, created, logged_out = await casa.identity.set_login("Ana", "margarida branca")
+    person, created, logged_out, _ = await casa.identity.set_login("Ana", "margarida branca")
 
     assert (person.name, created, logged_out) == ("Ana", False, 2)
     assert [(await p.get("/api/me")).status_code for p in [*hers, his]] == [401, 401, 200]

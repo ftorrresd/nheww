@@ -69,6 +69,10 @@
 .account form .main {
   justify-self: start;
 }
+.account .steps ul {
+  padding-left: 18px;
+  list-style: disc;
+}
 .account .steps li {
   display: list-item;
   min-height: 0;
@@ -77,6 +81,39 @@
 .account .steps strong {
   display: inline;
   font-weight: 700;
+}
+/* What goes in the shortcut, each with its button */
+.account .copied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  width: 100%;
+  margin-block: 6px;
+  border-radius: 12px;
+  padding: 8px 8px 8px 14px;
+  background: var(--side);
+}
+.account .copied > :first-child {
+  flex: 1 1 0;
+  min-width: 8rem;
+}
+.account .copied strong {
+  display: block;
+  font-weight: 550;
+}
+.account .copied code {
+  font: inherit;
+  font-size: 0.875rem;
+  word-break: break-all;
+  user-select: all;
+}
+.account .copied > .failed {
+  width: 100%;
+}
+.account .atalho > .leaving {
+  width: 100%;
 }
 
 /* A page before there is a casa to show */

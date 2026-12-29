@@ -893,8 +893,7 @@ notifications on asks for one that does nothing else (`/sw.js?dev`): it keeps no
 
 On Android the installed app is in the Share menu of the others (`share_target` in
 `web/manifest.json`), for text and every kind of file. An iPhone does not offer this to web apps
-([WebKit bug 194593](https://bugs.webkit.org/show_bug.cgi?id=194593)), so there a receipt is saved
-and attached.
+([WebKit bug 194593](https://bugs.webkit.org/show_bug.cgi?id=194593)): there it is an atalho (next section).
 
 **The way in.** Chrome opens the app with a form, `POST /compartilhar`. The service worker takes it
 (`web/worker/sw.ts`), keeps it in the store `shared` of `kept.ts` and leads to `#/compartilhado`. The
@@ -916,7 +915,7 @@ questions, and text goes after what is written. "Veio de outro app. Confira ante
   one from before this, the program reads it, keeps and logs nothing, and leads to the same page. That
   finds nothing and asks the person to share again, which then works. It has to read it all: Chrome
   shows a redirect only after everything was sent. This is the only address that takes a POST from
-  outside the app, and it changes nothing. Without a device's cookie the proxy stops at 4 KB and says
+  outside the app and without a code, and it changes nothing. Without a device's cookie the proxy stops at 4 KB and says
   the same in plain words, since Chrome does show a refusal that comes early.
 
 **What Chrome does**, read in its source and documentation in December 2026
@@ -936,6 +935,45 @@ questions, and text goes after what is written. "Veio de outro app. Confira ante
 - **An app that is installed already learns of a new manifest late**: Chrome looks at most once a day,
   when the app is opened, and changes the installed app when it is closed and the phone is charging on
   an unmetered network ([web.dev](https://web.dev/articles/manifest-updates)). Installing it again does it at once.
+
+### The atalho of an iPhone
+
+A shortcut of Apple's app, Atalhos, can be in the share list, take files and send them to a server. Each person builds
+one by hand, with the steps in "Sua conta" and in docs/INSTALAR.md, and puts in it a code that nheww made. A shortcut
+that is shared by link takes the code along, so there is no ready one to pass on. A real app would need Apple's paid
+account and would have to do again what the web app does; this way in would serve one too.
+
+**The way in** is `POST /atalho` (`web/atalho.py`), with the code in `Authorization`, "Bearer" or not. It is never in the
+address, and Caddy leaves that header out of what it logs. `web/guard.py` looks the code up before anything of the file is read.
+What comes in is one message for each file, by the way of any other (`KeptFiles.receive`, `Engine.receive`), with
+the hash of the file as it came, by which the same receipt is recognised. So everything that is done with a message
+is done with it too. `messages.atalho` says that it came this way, for whoever wants to know.
+
+- **What is sent**: a form with the field `texto` and, in any other field, the file (the steps call it `arquivo`). The text can be
+  empty or missing, the file without a name, and `Texto` with a capital, as the iPhone's keyboard writes it. `web/form.py` reads the
+  form as it arrives: Starlette would put the file in `/tmp`, which is 64 MB of memory in production.
+- **The second way**, for which there are no steps yet: the bare file as the body, with `?nome=` and `?texto=` in the address. One
+  project saw Atalhos send the first of several photos every time with a form inside a loop, and never with the bare file
+  ([lairdrop](https://github.com/igb/lairdrop)). If a real iPhone does so, only the shortcut has to change. Caddy
+  leaves what follows the `?` out of its logs.
+- **The same file with the same text within 10 minutes** is the same message, and the answer is "Já recebi este
+  arquivo agora há pouco." So nothing is recorded twice when the iPhone or the person tries again, and the fault above does
+  not go unnoticed. After that, or with another text, it is a new message, and nheww recognises the file.
+- **30 files a day** come from counting the messages of that atalho since midnight on the casa's clock, those that were deleted
+  included. What was refused does not count: it reaches no model. 4 requests of one atalho are taken at a time.
+- **The answers** are plain text that the shortcut shows. Refusals have the usual 4xx: that Atalhos shows their text is what most
+  reports say, not Apple. If one day it does not, `told` in `web/wire.py` is the line to change. What Caddy answers
+  by itself at this address (too large, nheww not there) is text too.
+- **With a good code, what is refused is read to its end** (64 MB at most) and forgotten, so that the reason arrives. **With a wrong
+  one nothing is read**, and an iPhone that is still sending could show an error of the network in its place. With a
+  real Caddy (2.11, 29 December 2026) and `curl`, the text arrived every time: files of 24 bytes and 24 MB, at full speed and at 3 MB/s, over
+  HTTP/1.1 and, turned on for this, HTTP/2, and also to a program that reads only after it could send no more. The answer took under 0.1 s,
+  also with 150 slow requests with wrong codes open. The guide says what to look at if the iPhone speaks of the network.
+- **Accents**: an iPhone may write "ã" as two characters. Names are put together again (NFC).
+
+What Apple's app is called and does was looked up on 29 December 2026 in the guide in Portuguese
+([Atalhos](https://support.apple.com/pt-br/guide/shortcuts/welcome/ios)) and in the texts of iOS 26 and 27. **Not verified:** any of it on a
+real iPhone.
 
 ### Notifications
 
@@ -2216,6 +2254,7 @@ a border, and a dashed one when it is only expected.
 |---|---|
 | `users` | The people of the casa: their name, the same name in lower case (unique), which is also their login, their password's hash, and how far they have the conversa: delivered and read. |
 | `devices` | The browsers each person is logged in with: the token's hash, a name such as "Chrome no Android", and when it was last used. |
+| `atalhos` | The way in for the files a person shares from an iPhone, at most one each: its code's hash, when it was made and when it was last used. A message that came through one has its id in `messages.atalho`. |
 | `push_subscriptions` | For each device with notifications on: the address they go to and the keys to encrypt them with. It goes with the device. |
 | `push_key` | The one key pair push services know nheww by, made at the first start. |
 | `categories` | The household's list: name, accent-free slug (unique), what belongs in it. |
@@ -2543,7 +2582,12 @@ rules are in `identity.py`, and `web/guard.py` applies them to every request:
   over HTTPS. The only exception is dev mode (below), and `Cookie` in `guard.py` is the one place
   that says so. The browser is told to keep it for 90 days, again at most once an
   hour while it is used.
-- **Other sites.** (One address is an exception, and changes nothing: "Sharing from another app".) A request that changes something must have the `Origin` of the app itself, scheme
+- **An atalho** has a code of 256 random bits, of which the database has the SHA-256. It is looked at in one address
+  only, which takes a file and gives nothing: in any other it is a request without a device. That address looks at nothing but
+  the code, not even at the cookie. It does not end by itself: a person cancels it or makes another, which replaces it, and the command on the
+  server that resets a password ends it.
+- **Other sites.** (Two addresses are exceptions: one changes nothing, "Sharing from another app", and the other needs
+  the code of an atalho, which no page has.) A request that changes something must have the `Origin` of the app itself, scheme
   included, and carry JSON. Behind a proxy the scheme is the one the proxy reports, so the proxy has
   to be named in `NHEWW_TRUSTED_PROXIES`, or nobody can log in.
 - **Passwords** are kept as scrypt hashes (32 MB and about 0.2 s each), calculated one at a time so
@@ -2659,6 +2703,7 @@ Three places have a limit each, and each file gives the reason for its numbers:
 |---|---|
 | The firewall, `server/nftables.conf` | Connections: at a time and per second for each address (an IPv6 /64 is one), and 4000 in all, which is what fits in Caddy's memory. |
 | Caddy, `Caddyfile` | Whoever is slow, silent, does not read the answer, or sends too much. nheww gets a request when it is complete. Of requests without a device's cookie, 100 at a time go through. Whoever is refused has to connect again. |
+| Caddy, for `POST /atalho` | Nothing waits there: nheww sees the code first, and with a wrong one Caddy ends the connection after the answer, however much was still to come. 100 at a time, apart from the logins. |
 | nheww, `web/strangers.py` and `identity.py` | Requests without a login: 300 for each address and then 10 a second, and 64 at a time in all. Logins: the line above. |
 
 - **A device that is logged in is not counted by nheww**, wherever it is: a stranger behind the same
@@ -3032,6 +3077,9 @@ Verified here, with the automated tests and manual runs:
   29 with that stand-in, and the real `age` opened a copy. **Not verified:** Google itself, from the
   console's pages to a night's copy, and whether nheww still reaches its files after an approval was
   withdrawn and given again. If not, it makes a new folder and sends everything again.
+- The atalho, over HTTP with requests written as an iPhone's (`test_atalho.py`): names with accents and without, HEIC, refusals, the
+  limit of a day, wrong and cancelled codes, and every other address refusing the code. The section in "Sua conta" in Chromium
+  (`test_browser_atalho.py`). Caddy by hand, as section 2 says. **Not verified:** the shortcut on a real iPhone, and what each bank's app shares.
 - What strangers can take, over HTTP against the real application (`test_flood.py`), and the whole of
   it on a stand-in for the server (`make flood`; section 4, "Under a flood"). **Not verified:** a
   flood over the internet, and what the provider's own filter does.

@@ -85,7 +85,69 @@ para mostrá-la. Para não esperar, [remova o app e instale de novo](#removi-o-a
 
 ### No iPhone
 
-O iPhone não deixa compartilhar direto com o nheww. Salve o comprovante e anexe:
+O iPhone não mostra o nheww na lista de compartilhar. Quem resolve isso é um atalho, que cada pessoa monta
+uma vez no app **Atalhos**, da Apple, com um código só dela. Até lá, ou se você não quiser montar, dá para
+[salvar o comprovante e anexar](#sem-o-atalho).
+
+#### Montar o atalho
+
+No iPhone, abra o nheww, toque em **Mais**, no pé da tela, e em **Sua conta**. Em **Atalho do iPhone**, toque em
+**Criar código**. Os passos aparecem ali mesmo, com botões para copiar o que vai no atalho. O código só aparece essa vez:
+deixe o nheww aberto e vá e volte entre os dois apps. São estes os passos:
+
+1. Abra o app **Atalhos** e toque em **+**, no alto, à direita. Se aparecer **Descrever um atalho**, não
+   escreva nada ali e siga para as ações.
+2. Toque em **Novo Atalho**, no alto, e em **Renomear**. Escreva "Enviar ao nheww" e toque em **OK**.
+3. Abra os **Detalhes** do atalho, ligue **Mostrar ao Compartilhar** e toque em **OK**.
+4. Uma linha nova aparece no começo. Nela, toque em **Qualquer** e em **Limpar**. Ligue **Imagens**, **PDFs** e
+   **Arquivos** e toque em **OK**.
+5. Adicione a ação **Pedir Entrada**, do tipo **Texto**. Na pergunta, escreva "Quer escrever algo junto?".
+6. Adicione a ação **Repetir com Cada**. O que se repete tem que ser **Entrada do Atalho**: se for outra coisa,
+   toque nela e troque.
+7. Dentro da repetição, adicione a ação **Obter Conteúdo do URL**. No lugar do URL, cole o endereço que o
+   nheww mostra, que termina em `/atalho`.
+8. Nessa mesma ação, toque em **Mostrar Mais**, que pode ser só uma setinha. Em **Método**, escolha **POST**.
+9. Em **Cabeçalhos**, adicione um. Cole a chave de um lado, que é `Authorization`, e o código do outro.
+10. Em **Pedir Corpo**, escolha **Formulário** e adicione dois campos:
+    - um de **Arquivo**, com a chave "arquivo" e o valor **Item de Repetição**;
+    - um de **Texto**, com a chave "texto" e, como valor, a resposta de **Pedir Entrada**, que pode se chamar
+      **Entrada Fornecida**.
+11. Depois do fim da repetição, adicione a ação **Mostrar Conteúdo**, com **Resultados de Repetição**. Toque
+    em **OK**.
+12. Para testar, compartilhe uma foto e escolha **Enviar ao nheww**. Se o iPhone pedir permissão, toque em
+    **Permitir Sempre**.
+
+**Não passe este atalho para ninguém**, nem por link: o seu código está nele, e o que enviarem por ele chega em
+seu nome. Cada pessoa da casa monta o seu. Com o iCloud ligado, o atalho aparece também nos seus outros
+aparelhos da Apple.
+
+#### Usar
+
+1. No app do banco, abra o comprovante e toque em **Compartilhar**.
+2. Toque em **Enviar ao nheww**. Se não estiver à vista, role a lista para baixo.
+3. Se quiser, escreva algo junto, como "almoço de domingo". Pode deixar em branco.
+4. Aparece **Recebido**, e o comprovante está na conversa. Ele vai na hora, sem mostrar antes.
+
+Vários arquivos de uma vez viram uma mensagem cada um, todos com o mesmo texto. São até 30 por dia; depois disso,
+envie pelo app. Se um arquivo não for aceito, aparece o motivo. Só vão fotos e arquivos: textos e links você cola na
+conversa.
+
+#### Se o atalho não funcionar
+
+- **Enviar ao nheww não está na lista:** aquele app pode estar compartilhando um texto ou um link. Se ele tiver
+  **Salvar em Arquivos**, salve e compartilhe de lá. Se não aparece em app nenhum, confira os passos 3 e 4.
+- **"Este atalho não vale mais":** ele foi desativado, trocado, ou o código não foi colado inteiro. Em **Sua
+  conta**, crie outro código e troque-o no atalho, em **Cabeçalhos**.
+- **"Não recebi nenhum arquivo":** confira os passos 6 e 10.
+- **"Já recebi este arquivo agora há pouco":** ele já está na conversa. Se eram fotos diferentes, só a primeira
+  chegou: compartilhe as outras uma de cada vez.
+- **O iPhone fala em rede ou conexão:** sem internet, nada fica esperando. Compartilhe de novo quando ela voltar. Se a
+  internet está boa, confira o endereço, no passo 7, e veja em **Sua conta**, no nheww, se o atalho ainda está lá.
+- **O iPhone fala em grandes quantidades de dados:** abra **Ajustes**, **Apps**, **Atalhos**, **Avançado** e ligue
+  **Permitir o Compartilhamento de Grandes Quantidades de Dados**. Em versões mais antigas, **Atalhos** fica direto em
+  **Ajustes**.
+
+#### Sem o atalho
 
 1. No app do banco, toque em **Compartilhar** e depois em **Salvar Imagem** ou, se for PDF, em
    **Salvar em Arquivos**. Se não houver essas opções, tire um print da tela.
@@ -113,6 +175,9 @@ Instale de novo, seguindo os passos do seu celular, e ative as notificações ou
 2. No celular antigo, abra o nheww, toque em **Mais**, no pé da tela, e em **Sua conta**.
 3. Toque em **Sair da conta**, no alto da página, e de novo em **Sair da conta** para confirmar.
 
+Se o atalho do iPhone passou para o celular novo, continua funcionando. Se não vai mais usá-lo, toque em **Desativar
+atalho**, em **Sua conta**.
+
 Não tem mais o celular antigo? Faça como em "Perdi o celular".
 
 ### Perdi o celular
@@ -125,6 +190,8 @@ Faça isto logo, para que ninguém leia a conversa por ele:
    à esquerda.
 3. Em **Aparelhos conectados**, ache o celular perdido pelo nome e pela data do último uso.
 4. Toque em **Desconectar**. Se ele aparecer em mais de uma linha, desconecte todas.
+5. Se era um iPhone com o atalho, faça mais isto: em **Atalho do iPhone**, na mesma página, toque em **Desativar
+   atalho**. Desconectar o celular não desativa o atalho.
 
 Se o celular perdido estiver sem internet, ele ainda mostra as últimas mensagens até se conectar.
 
@@ -138,4 +205,5 @@ O app instalado continua no endereço antigo e deixa de funcionar.
 
 ### Esqueci a senha
 
-Peça uma nova a quem cuida do nheww. Todos os seus aparelhos vão pedir para entrar de novo.
+Peça uma nova a quem cuida do nheww. Todos os seus aparelhos vão pedir para entrar de novo, e o atalho do iPhone,
+se você tem um, precisa de outro código.

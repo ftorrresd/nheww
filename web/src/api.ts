@@ -3,6 +3,7 @@ import type {
   Added,
   Alike,
   Around,
+  AtalhoShown,
   Behind,
   Came,
   CartaoChange,
@@ -40,6 +41,7 @@ import type {
   MetaOutdated,
   Metas,
   MetaSeen,
+  NewAtalho,
   NewCartao,
   NewEntry,
   Newer,
@@ -161,6 +163,11 @@ export const logIn = (sent: LogIn) => read<LoggedIn>(ask("POST", "/api/login", s
 export const changePassword = (sent: NewPassword) => ask("PUT", "/api/password", sent);
 export const devices = () => read<Devices>(ask("GET", "/api/devices"));
 export const disconnect = (id: number) => ask("DELETE", `/api/devices/${id}`);
+
+export const atalho = () => read<AtalhoShown>(ask("GET", "/api/atalho"));
+/** Makes one, in the place of the one there was. The code is told this once. */
+export const makeAtalho = () => read<NewAtalho>(ask("POST", "/api/atalho"));
+export const cancelAtalho = () => ask("DELETE", "/api/atalho");
 
 export const remembered = () => read<Notes>(ask("GET", "/api/notes"));
 export const forget = (id: number) => ask("DELETE", `/api/notes/${id}`);

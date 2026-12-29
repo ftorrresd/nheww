@@ -32,8 +32,13 @@
 	}
 	grace_period 5s # a live feed never ends by itself
 
-	# Only the first lines a minute of each kind: strangers can cause as many as they like.
+	# Only the first lines a minute of each kind: strangers can cause as many as they like. An error has the
+	# address that was asked for, which may hold what somebody wrote (web/atalho.py). Caddy itself leaves
+	# out cookies and codes.
 	log {
+		format filter {
+			request>uri regexp \?.* ""
+		}
 		sampling {
 			interval 1m
 			first 20

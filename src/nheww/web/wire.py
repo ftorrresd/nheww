@@ -1231,7 +1231,9 @@ def problem(status: int, error: str, headers: dict[str, str] | None = None) -> R
 
 
 def told(status: int, text: str, headers: dict[str, str] | None = None) -> Response:
-    """An answer that people read as it is, without the app."""
+    """What an iPhone shows of what came through an atalho, as it is. Every answer of nheww's to it is made
+    here. Atalhos is said to show the text of a refusal too. If one ever hides it, answering 200 to all of
+    them, on the next line, is enough: the shortcut looks at nothing but the text."""
     return PlainTextResponse(text, status, headers)
 
 

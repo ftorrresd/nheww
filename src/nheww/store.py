@@ -428,6 +428,22 @@ class Store:
             since,
         )
 
+    async def came_again(
+        self, user_id: int, original: str | None, text: str, since: datetime
+    ) -> bool:
+        """Did this file come through this person's atalho with these words, and is it still there?"""
+        return bool(
+            self.db.value(
+                "SELECT 1 FROM messages m JOIN attachments a ON a.message_id = m.id"
+                " WHERE m.user_id = ?1 AND a.original = ?2 AND COALESCE(m.text, '') = ?3"
+                " AND m.created_at >= ?4 AND m.atalho IS NOT NULL AND m.deleted_at IS NULL LIMIT 1",
+                user_id,
+                original,
+                text.strip(),
+                since,
+            )
+        )
+
     # --- categories ------------------------------------------------------------------------------
 
     async def list_categories(self) -> list[dict]:

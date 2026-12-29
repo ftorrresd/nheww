@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { changePassword, devices, disconnect, forget, LOGGED_OUT, logOut, Refused, remembered, words } from "./api";
 import type { DeviceInfo, Note } from "./api-types";
 import { dayAndHour } from "./clock";
+import { AtalhoSection } from "./atalho";
 import { Field } from "./field";
 import { InstallSection } from "./install";
 import type { Kept } from "./kept";
@@ -19,6 +20,7 @@ export function Account({ name, unsent, kept }: { name: string; unsent: () => Pr
       </h1>
       <LogOut name={name} unsent={unsent} />
       <NotifySection kept={kept} />
+      <AtalhoSection />
       <ThemeSection />
       <Remembered />
       <KeptSection />

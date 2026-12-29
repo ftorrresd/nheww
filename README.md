@@ -90,7 +90,11 @@ nheww looks at what is in a file, and not at its name, to decide what to do with
 
 On an Android phone with the app installed, nheww is also in the Share menu of the other apps, such as
 the bank's. What you share waits above the text field, with what you were writing, until you send it.
-An iPhone does not offer this to web apps: there you save the receipt and attach it.
+An iPhone does not offer this to web apps. There each person builds an *atalho* once, a shortcut in Apple's own app, with the
+steps and the code that "Sua conta" gives. From then on "Enviar ao nheww" is in the share list: it sends the file at once,
+with a few words if you like, and the iPhone shows "Recebido" or why it was not taken.
+Several files become one message each, up to 30 a day. The code sends in your name and reads nothing. It works until
+you turn it off in "Sua conta", make another, or your password is reset on the server.
 [docs/INSTALAR.md](docs/INSTALAR.md) has the steps for both.
 
 They are kept for 6 months, and until which day is said where they are opened: see "What is kept, and for how long".
@@ -468,7 +472,7 @@ make prod-login NAME=Ana
 ```
 
 It asks for the password, which has at least 10 characters. The same command on a login that exists
-resets its password and logs out all of that person's devices. nheww may be running meanwhile. The
+resets its password, logs out all of that person's devices and turns off their atalho. nheww may be running meanwhile. The
 name is the login, however it is capitalized; it is also how nheww and the others refer to that
 person, and two people cannot have the same one. (Dev mode makes its own two people.)
 
@@ -653,7 +657,7 @@ and can be deleted.
 src/nheww/
   web/           the HTTP interface: guard.py (every request passes it), account.py (login,
                  password, devices), conversa.py (messages and the live feed), files.py (sending and
-                 opening files), notifications.py, wire.py (what is sent and received), strangers.py
+                 opening files), atalho.py (files shared from an iPhone), form.py, notifications.py, wire.py (what is sent and received), strangers.py
                  (what requests without a login may take), entries.py (the forms of a lançamento),
                  painel.py, remembered.py, one for each part of the Painel, app.py, server.py
   cli.py         the commands            config.py    the settings
