@@ -158,13 +158,19 @@ async def test_only_the_newest_lancamento_has_its_buttons_open(busy, new_page):
     await recorded(busy, counterparty="Bom Cesto", category="Mercado")
     page = await new_page(**PHONE)
     await enter(page)
-    await expect(page.locator(".conversa .entry").get_by_role("button", name="Editar")).to_have_count(1)
+    edit = page.locator(".conversa .entry").get_by_role("button", name="Editar")
+    await expect(edit).to_have_count(1)
     newest = line(page, "Bom Cesto")
     await newest.get_by_role("button", name="Excluir").click()
     await expect(newest.get_by_text("Excluir este lançamento?")).to_be_visible()
     await newest.get_by_role("button", name="Cancelar").click()
+    await expect(newest.get_by_role("button", name="Excluir")).to_be_focused()
     await said(busy, 2, "anotado")  # it is not the newest thing any more
-    await expect(page.locator(".conversa .entry").get_by_role("button", name="Editar")).to_have_count(0)
+    await expect(page.get_by_text("anotado", exact=True)).to_be_visible()
+    await expect(edit).to_have_count(1)  # but what somebody is at does not go from under them
+    await page.get_by_role("textbox", name="Mensagem").focus()
+    await said(busy, 2, "beleza")
+    await expect(edit).to_have_count(0)
 
 
 async def test_a_lancamento_that_is_quoted_is_a_piece_of_paper_there_too(busy, new_page):
