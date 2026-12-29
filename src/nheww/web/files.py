@@ -52,7 +52,8 @@ def routes(store: Store, files: KeptFiles) -> list[Route]:
         if found is None or found["kind"] == "voice" or (small and found["kind"] != "image"):
             raise HTTPException(404)
         try:
-            if found["erased_at"]:  # the file may be there: another message can have it
+            # The file may be there: another message can have it, or it is about to go.
+            if found["erased_at"] or found["expired_at"]:
                 raise FileNotFoundError(found["file"])
             path = files.path(found["file"], small=small)
         except FileNotFoundError as exc:

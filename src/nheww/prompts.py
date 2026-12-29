@@ -579,6 +579,8 @@ def _message_block(msg: dict, is_new: bool) -> str:
         lines.append(f"  attachment #{att['id']} ({_attachment_label(att)}):")
         if att["extracted"]:
             lines += barred(att["extracted"], "  ")
+            if att.get("expired_at"):
+                lines.append("  (only this text is left: the file was erased after 6 months)")
         else:
             erased = "  (erased with the entry it documented, which a person excluded)"
             unread = erased if att.get("erased_at") else "  (could not be read)"

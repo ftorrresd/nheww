@@ -595,10 +595,24 @@ everything else go before them.
   message has. A file on the disk that the database does not know is never
   touched. A restore (section 5) leaves none.
 - `KeptFiles.names` lists them, for the copies (section 5), and `KeptFiles.tidy` is the one place that erases
-  them: a file goes when no attachment has it, or only ones that were erased with their entry, and a day
+  them: a file goes when no attachment has it, or only ones that were erased with their entry or whose 6 months are over, and a day
   has passed since it last arrived (its message may be on the way). The database says which those are, so
   nothing has to be remembered: `tidy` runs at every start, when the scheduler erases an entry, when a
   message is deleted (its files do not wait for the day), and on the first upload of a day.
+- **They are kept for 6 months** (#65, `keeping.py`), and the rest of the casa's data has no limit; README, "What is kept, and
+  for how long", has the rules. The last day is the same day of the month 6 months later, or the last of a shorter
+  month, in the casa's time zone. A file has the day of the last message that has it (`attachments.sent_at`), and not of its last
+  upload: deleting that message gives the others their own day back.
+  - First one transaction marks what is due (`attachments.expired_at`), and from then on nobody can open it and every
+    device is told; then the bytes go, small picture first, and last the row in `files`. A stop anywhere leaves that for the next `tidy`,
+    and the scheduler wakes at the midnight after a last day.
+  - What is not certain keeps a file. One that an event in the queue has yet to read waits, and is looked at every hour. One without
+    a day stays. `sent_at` is never before what was sent earlier, so a server that ran for a while with a clock that was behind did not
+    receive files that are old already. A clock that is ahead cannot be told from time that passed.
+  - Where a file was, the app says which of three ways it went: `erased` (with its entry), `expired` (its 6 months) or neither
+    (lost in a restore). The first that happened counts. The same file sent again takes `expired_at` away everywhere.
+  - What was read of it stays. The search says that the file is gone, of a lançamento too when the words found are its receipt's;
+    `send_receipt` refuses with the reason, and the context says so next to the text.
 - Next to each picture is one of 520 points across, some 30 KB, which is what the conversa shows.
 - **The same receipt** is recognised by its content, or by the hash of the file the device made it from:
   two browsers reduce the same picture to different bytes. A second photo of the same paper is
@@ -2109,7 +2123,7 @@ a border, and a dashed one when it is only expected.
 | `reactions` | The reaction of each person to an item, and whether its writer was told. It stays without its emoji once it is taken back. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
-| `attachments` | For each file of a message, what it is (a document has a format), its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay); of an audio, its seconds and what became of it. Not the file. |
+| `attachments` | For each file of a message, what it is (a document has a format), its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay), and when it was sent and when its 6 months ended; of an audio, its seconds and what became of it. Not the file. |
 | `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
 | `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was, and how many pictures in it. |
 | `pages_read` | What the model read of the scanned pages of a PDF, until all the files of its message are read. |
@@ -2752,14 +2766,16 @@ off is told at the next start, if that is after 06:00; a start before that is st
    what an earlier restore put aside, and the others from where the copy is. Each is compared with its hash. Another key, a damaged copy or one from a newer nheww ends here, with nothing changed.
    A receipt that is missing or damaged does not: the owner is told how many and decides. From Google Drive
    none is expected, so it is told before and after what the copy goes without, and nobody is asked about it.
-   Either way the app says of each file that it is no longer there (`Store.forget_file`).
+   Either way the app says of each file that it is no longer there (`Store.forget_file`). Files whose 6 months are over
+   are marked first: they are looked for nowhere, do not count as missing, and the swap takes them from the server.
 2. *Swap*, with nheww stopped (it takes the lock of "One nheww per database"). What was there gets second names
    (hard links) in `/data/before-restore-...`, the restored receipts join the others, and one rename
    changes the database. A stop anywhere leaves the old database or the restored one, whole, and running
    the step again finishes it. The test stops it at every step.
 
 If anything is there, even one login, it goes on only when the owner types `restore`. What was put aside is a copy like
-any other and goes after 30 days. The restored conversa says in it from when it is. Passwords and devices are
+any other and goes after 30 days; its files go sooner if their 6 months end, by the days its own database has
+(`KeptFiles._tidy_asides`). The restored conversa says in it from when it is. Passwords and devices are
 the copy's too, so a device disconnected since then is connected again; docs/SERVER.md says to look.
 Copies on the owner's computer (`make backup-pull`) go back the same way: they travel over SSH as a tar, of
 which only files with the name of a copy are taken.

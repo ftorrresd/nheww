@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
-from .config import Settings
+from .config import ASIDE, Settings
 from .conversa import StoredConversa
 from .copies import (
     CannotOpen,
@@ -41,7 +41,7 @@ from .copies import (
 )
 from .db import Database, MigrationFailed, SchemaMismatch, parse_utc
 from .drive import Drive, OnDrive
-from .nightly import ASIDE, alone, folder_of
+from .nightly import alone, folder_of
 from .store import Store
 
 READY = "ready.json"
@@ -206,9 +206,9 @@ async def _make_usable(
             await db.initialize(copy=False)
         except (SchemaMismatch, MigrationFailed) as exc:
             raise NotRestored(f"This nheww cannot use the database in this copy: {exc}") from exc
-        held, store = _held(db.conn, db.tz), Store(db)
+        held, store, now = _held(db.conn, db.tz), Store(db), _now(settings)
+        store.expire_files(now.date())  # nobody looks for those, and nobody misses them
         receipts, missing = await _receipts(settings, source, key, store, say)
-        now = datetime.now(settings.tz)
         # Nights since the copy are no nights without one, and nothing of then is failing now.
         await store.set_job_key("backup missed", f"{now:%Y-%m-%d}")
         await store.set_job_key("backup broken", "no")
@@ -229,6 +229,10 @@ async def _make_usable(
         await db.close()  # and all of it is in the one file
 
 
+def _now(settings: Settings) -> datetime:
+    return datetime.now(settings.tz)
+
+
 async def _receipts(
     settings: Settings,
     source: Source,
@@ -236,12 +240,16 @@ async def _receipts(
     store: Store,
     say: Callable[[str], None],
 ) -> tuple[int, int]:
-    """-> how many there are, and how many could not be had. Those the server still has are not
+    """-> how many there are, and how many could not be had. Those whose months are over
+    (`expire_files`) do not count: they come from nowhere, and `swap` takes them from the server. Those the server still has are not
     fetched, also when only an earlier restore put them aside: a file's name says what is in it."""
     folder, part = settings.restoring / "files", settings.restoring / "receipt.age"
     folder.mkdir()
     places = [settings.files, *settings.database.parent.glob(f"{ASIDE}*/files")]
-    wanted, there, missing = await store.files(), None, 0
+    over = await store.unwanted_files()
+    wanted, there, missing = [one for one in await store.files() if one not in over], None, 0
+    for file in over:
+        await store.forget_file(file)
     for number, file in enumerate(wanted, start=1):
         if number % 100 == 0:
             say(f"{number} of {len(wanted)} pictures and documents")

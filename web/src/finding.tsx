@@ -190,6 +190,15 @@ export function Finding({ chat, finder, onOpen }: FindingProps) {
 const STATES = { excluded: "excluído", pending: "ainda não registrado", discarded: "descartado" };
 const LOOKS = { excluded: " is-out", pending: " is-pale", discarded: " is-out" };
 
+/** The words are found, and the file they were read from is not there to be opened. */
+function goneSaid({ kind, file_kind, gone }: Result): string {
+  if (!gone) return "";
+  const [what, erased] =
+    kind === "entry" ? ["Comprovante ", "apagado"] : ["", file_kind === "image" ? "Apagada" : "Apagado"];
+  if (gone === "expired") return `${what}${erased} depois de 6 meses`;
+  return what ? `${what}não está mais no nheww` : "Não está mais no nheww";
+}
+
 function Found({ one, chat, onOpen }: { one: Result; chat: Chat; onOpen: () => void }) {
   const { kind, file_kind, author, at, title, amount, text, state } = one;
   const who = author ? (author.id === chat.person.id ? "Você" : author.name) : "nheww";
@@ -226,6 +235,7 @@ function Found({ one, chat, onOpen }: { one: Result; chat: Chat; onOpen: () => v
           <Marked spans={text} />
         </span>
       )}{" "}
+      {one.gone && <span class="when is-gone">{goneSaid(one)}</span>}{" "}
       {entry && <span class="when">{[who, when, state && STATES[state]].filter(Boolean).join(", ")}</span>}
     </button>
   );
