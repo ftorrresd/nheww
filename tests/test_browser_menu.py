@@ -275,8 +275,8 @@ async def test_deleting_ones_own_message_after_a_confirmation(casa, bruno, new_p
     await action(page, "Apagar para todos").tap()
     asked = page.get_by_role("alertdialog", name="Apagar esta mensagem para todos?")
     await expect(asked).to_have_accessible_description("Não dá para desfazer.")
-    await expect(asked.get_by_role("button", name="Manter")).to_be_focused()
-    await asked.get_by_role("button", name="Manter").tap()
+    await expect(asked.get_by_role("button", name="Cancelar")).to_be_focused()
+    await asked.get_by_role("button", name="Cancelar").tap()
     await expect(bubble(page, "a festa é sábado")).to_have_count(1)
     await hold(page, bubble(page, "a festa é sábado"))
     await action(page, "Apagar para todos").tap()
@@ -370,7 +370,7 @@ async def test_the_sending_of_one_that_waits_is_cancelled_also_when_it_had_arriv
 # --- how it looks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_menu_and_the_reactions_are_accessible(casa, llm, bruno, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -439,7 +439,7 @@ async def test_the_menu_and_the_reactions_are_accessible(casa, llm, bruno, new_p
     await expect(page.get_by_role("alertdialog")).to_be_visible()
     await shot("apagar")
     await fits()
-    await page.get_by_role("button", name="Manter").click()
+    await page.get_by_role("button", name="Cancelar").click()
     await page.locator('[data-place="2"] .reactions').click()
     await expect(page.get_by_role("dialog", name="Reações")).to_be_visible()
     await shot("quem-reagiu")

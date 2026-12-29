@@ -3,7 +3,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
-import { Symbol } from "./logo";
+import { Avatar, Star } from "./logo";
 
 const ABOVE = 8; // pixels left free between the list and the top of the screen
 
@@ -101,6 +101,7 @@ export function useCalling(
 
   return {
     names,
+    people: chat.people,
     chosen,
     look,
     pick,
@@ -125,7 +126,11 @@ export function useCalling(
 
 /** The list, over the messages. It has to be inside what it is put above (`.bottom`). */
 export function Calling({ of }: { of: ReturnType<typeof useCalling> }) {
-  const { names, chosen, said, pick, choose } = of;
+  const { names, people, chosen, said, pick, choose } = of;
+  const face = (name: string) => {
+    const person = people.find((one) => one.name === name);
+    return person ? <Avatar of={person} /> : <Star />;
+  };
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
     const visible = window.visualViewport;
@@ -164,7 +169,7 @@ export function Calling({ of }: { of: ReturnType<typeof useCalling> }) {
               onMouseMove={() => n !== chosen && choose(name)}
               onClick={() => pick(name)}
             >
-              {name === "nheww" && <Symbol />}
+              {face(name)}
               {name}
             </li>
           ))}

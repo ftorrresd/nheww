@@ -2,12 +2,13 @@
 // for as long as it takes, and the ready answers under any question.
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
+import { Amount, wayOf } from "./amount";
 import type { Item, Pending, Question } from "./api-types";
 import type { Chat } from "./chat";
 import { Arrow, roles } from "./entry";
 import { Kind } from "./kind";
 import { inOnePiece } from "./links";
-import { Meta } from "./meta";
+import { What } from "./meta";
 import { fullDay } from "./periods";
 import { otherDay, shorten, titleOf } from "./quote";
 
@@ -88,7 +89,6 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
   const { kind, amount, category, description, method, person, discarded_by: by } = pending;
   const { question } = item;
   const waits = question?.waits && !chat.taps.some((tap) => tap.place === item.id);
-  const came = kind === "income" || kind === "refund";
   const state = by ? `Descartado por ${by}` : "Ainda não registrado";
   const day = otherDay(item, chat.day);
   const begins = !day && kind !== "refund";
@@ -101,22 +101,15 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
   ].filter(([, value]) => value);
   return (
     <div class="line">
+      <p class="happened">{by ? "Descartado" : "Falta um detalhe"}</p>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Kind of={kind} hollow is={by ? "Descartado" : "Falta uma informação"} />
-        <span class="what">
-          <b>{titleOf(pending)}</b>{" "}
-          <Meta
-            day={day}
-            rest={[kind === "refund" && "Estorno", begins ? state : state[0]!.toLowerCase() + state.slice(1)]}
-          />
-        </span>
-        {amount && (
-          <span class="amount">
-            <span class="hidden">{came ? "a receber, R$ " : "R$ "}</span>
-            {came && <span aria-hidden="true">+</span>}
-            {amount}
-          </span>
-        )}
+        <Kind of={kind} category={category} state={by ? "out" : "asks"} is={by ? "Descartado" : "Falta uma informação"} />
+        <What
+          name={titleOf(pending)}
+          day={day}
+          rest={[kind === "refund" && "Estorno", begins ? state : state[0]!.toLowerCase() + state.slice(1)]}
+        />
+        {amount && <Amount of={amount} way={wayOf(kind)} says={wayOf(kind) === "in" && "a receber"} />}
         <Arrow />
       </button>
       {question && (

@@ -309,7 +309,7 @@ async def test_the_browser_takes_the_manifest(casa, new_page):
     assert read["errors"] == [] and target["action"] == "/compartilhar"
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_what_sharing_shows_is_accessible(casa, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)

@@ -17,6 +17,7 @@ declare const self: ServiceWorkerGlobalScope;
 declare const VERSION: string;
 declare const FILES: string[]; // besides the page, "/"
 declare const ICON: string;
+declare const BADGE: string; // the mark alone, which Android puts in its bar at the top
 
 // Dev mode asks for it as "/sw.js?dev", for the notifications alone (src/notifications.tsx).
 const KEEPS = self.location.search !== "?dev";
@@ -126,6 +127,7 @@ async function show({ title, body, place, address, tag, quiet }: Notice) {
   await self.registration.showNotification(title, {
     body,
     icon: ICON,
+    badge: BADGE,
     lang: "pt-BR",
     data: address ?? place,
     ...more,

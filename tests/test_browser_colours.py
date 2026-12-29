@@ -1,5 +1,5 @@
-"""The colours of the conversa in a real browser: a lançamento is told from a message at a glance, also by
-who does not tell red from green, in light and in dark."""
+"""A lançamento is told from a message at a glance, in a real browser: by its shape and its words, so also by who does not
+tell one colour from another, in light and in dark (#55, #59)."""
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from playwright.async_api import Locator, Page, expect
+from playwright.async_api import Locator, expect
 
 from nheww.conversa import StoredConversa
 from nheww.models import Inbound
@@ -78,94 +78,116 @@ async def ground(of: Locator) -> tuple[int, ...]:
     return int(red), int(green), int(blue)
 
 
-# What is left of a colour (linear light) without the cones for green, for red, and with all of them:
-# Machado, Oliveira and Fernandes, 2009, at full severity.
-EYES = {
-    "all colours": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
-    "no green": ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
-    "no red": ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
+async def edge(of: Locator) -> str:
+    return (await drawn(of))["edge"]
+
+
+async def drawn(of: Locator) -> dict:
+    """What there is to see of it when all the colours are taken away."""
+    return await of.first.evaluate("""e => {
+        const { borderTopStyle, borderTopWidth, borderTopLeftRadius, borderBottomLeftRadius, borderBottomRightRadius } = getComputedStyle(e);
+        const kind = e.querySelector('.kind');
+        return {
+            edge: borderTopWidth === '0px' ? 'none' : borderTopStyle,
+            corners: [borderTopLeftRadius, borderBottomLeftRadius, borderBottomRightRadius],
+            drawing: kind && (kind.classList.contains('hollow') ? 'a line' : 'filled'),
+            wide: Math.round(e.getBoundingClientRect().width),
+            struck: [...e.querySelectorAll('.what b, .amount')].map(one => getComputedStyle(one).textDecorationLine),
+        };
+    }""")
+
+
+# What happened to it, or did not yet: over the receipt, or at its drawing.
+SAID = {
+    "Sabor Mineiro": "Gasto registrado",
+    "Horizonte Azul": "Receita registrada",
+    "Loja Azul": "Estorno registrado",
+    "Loja Verde": "Falta um detalhe",
+    "Luz": "Previsto para",
+    OUT: "Excluído",
 }
 
 
-def apart(one: tuple[int, ...], other: tuple[int, ...], eyes: str = "all colours") -> float:
-    """How far two colours are from each other: the distance in CIELAB, where 2 can just be seen side by side."""
-
-    def lab(colour: tuple[int, ...]) -> tuple[float, float, float]:
-        light = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (n / 255 for n in colour)]
-        r, g, b = (min(1, max(0, sum(m * c for m, c in zip(row, light, strict=True)))) for row in EYES[eyes])
-        xyz = (
-            (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505,
-            0.2126 * r + 0.7152 * g + 0.0722 * b,
-            (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089,
-        )
-        x, y, z = (t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116 for t in xyz)
-        return 116 * y - 16, 500 * (x - y), 200 * (y - z)
-
-    return sum((a - b) ** 2 for a, b in zip(lab(one), lab(other), strict=True)) ** 0.5
-
-
-async def grounds(page: Page) -> dict[str, tuple[int, ...]]:
-    return {
-        "one's own": await ground(page.locator(".message.mine .bubble")),
-        "the others'": await ground(page.locator(".message:not(.mine, .nheww) .bubble")),
-        "the conversa": await ground(page.locator(".casa")),
-    }
-
-
-async def edge(of: Locator) -> bool:
-    return await of.first.evaluate("e => getComputedStyle(e).boxShadow") != "none"
-
-
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
-async def test_a_lancamento_has_a_colour_no_message_has_and_is_filled_once_it_is_registered(busy, new_page, scheme):
-    page = await new_page(**PHONE, color_scheme=scheme)
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_a_lancamento_is_told_from_a_message_without_any_colour_and_its_state_too(busy, new_page, screen):
+    page = await new_page(**screen)
     await enter(page)
     await expect(line(page, "Luz")).to_be_visible()
-    cards = {name: line(page, name).locator(".line") for name in (*FILLED, *EXPECTED, OUT)}
-    filled = {await ground(cards[name]) for name in FILLED}
-    pale = {await ground(cards[name]) for name in EXPECTED}
-    assert len(filled) == len(pale) == 1
-    [own], [expected] = filled, pale
-    others = await grounds(page)
-    for eyes in EYES:
-        for name, other in others.items():
-            # Whoever sees no green has the light green 9.9 away from the conversa behind it, which no
-            # message is; from every message it is further.
-            assert apart(own, other, eyes) > (9.5 if name == "the conversa" else 10), f"{name}, {eyes}"
-        assert apart(own, expected, eyes) > 9.5, eyes
-    # What is expected is told by its edge too, which stands out from all that is around it.
-    assert [await edge(cards[name]) for name in FILLED] == [False] * len(FILLED)
-    assert [await edge(cards[name]) for name in EXPECTED] == [True] * len(EXPECTED)
-    assert await ground(cards[OUT]) == expected and await edge(cards[OUT])
-    # And always by its words.
-    for name, words in (("Luz", "Previsto para"), ("Loja Verde", "ainda não registrado"), (OUT, "excluído")):
-        await expect(cards[name]).to_contain_text(words)
+    cards = {name: await drawn(line(page, name).locator(".line")) for name in (*FILLED, *EXPECTED, OUT)}
+    # A receipt has an edge, one kind of corner and one width; a message has none of them, and one corner is its own.
+    assert len({card["wide"] for card in cards.values()}) == 1
+    for name, card in cards.items():
+        assert len(set(card["corners"])) == 1, name
+        assert card["edge"] == ("dashed" if name in EXPECTED else "solid"), name
+        assert card["drawing"] == ("filled" if name in FILLED else "a line"), name
+        assert set(card["struck"]) == {"line-through" if name == OUT else "none"}, name
+    for whose in (".mine", ".others"):
+        message = await drawn(page.locator(f".message{whose} .bubble"))
+        assert message["edge"] == "none" and len(set(message["corners"])) == 2 and message["drawing"] is None
+        assert "3px" in message["corners"]
+    answer = await drawn(page.locator(".message.nheww .bubble"))
+    assert answer["edge"] == "none" and set(answer["corners"]) == {"0px"}
+    for name, words in SAID.items():
+        await expect(line(page, name).locator(".line")).to_contain_text(words)
 
 
-async def test_a_lancamento_that_is_quoted_is_recognised_by_the_same_colour(busy, new_page):
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_one_s_own_messages_and_those_of_the_others_have_their_own_ground(busy, new_page, scheme):
+    page = await new_page(**PHONE, color_scheme=scheme)
+    await enter(page)
+    own, others = await ground(page.locator(".message.mine .bubble")), await ground(page.locator(".message.others .bubble"))
+    assert len({own, others, await ground(page.locator(".casa"))}) == 3
+    # The others' are on paper, as a receipt is.
+    assert await ground(line(page, "Sabor Mineiro").locator(".line")) == others
+
+
+async def test_several_lancamentos_of_one_message_are_one_receipt(casa, bruno, new_page):
+    await said(casa, 1, "mercado 120 e farmácia 32, no pix")
+    for shop, category in (("Bom Cesto", "Mercado"), ("Boa Saúde", "Saúde")):
+        await recorded(casa, counterparty=shop, category=category)
+    page = await new_page(**PHONE)
+    await enter(page)
+    titles = page.locator(".conversa .happened b")
+    await expect(titles).to_have_text(["Gastos registrados"])
+    first, second = [await line(page, name).locator(".line").bounding_box() for name in ("Bom Cesto", "Boa Saúde")]
+    assert first["y"] + first["height"] == pytest.approx(second["y"], abs=1)
+    assert (first["x"], first["width"]) == (second["x"], second["width"])
+
+
+async def test_only_the_newest_lancamento_has_its_buttons_open(busy, new_page):
+    await recorded(busy, counterparty="Bom Cesto", category="Mercado")
+    page = await new_page(**PHONE)
+    await enter(page)
+    await expect(page.locator(".conversa .entry").get_by_role("button", name="Editar")).to_have_count(1)
+    newest = line(page, "Bom Cesto")
+    await newest.get_by_role("button", name="Excluir").click()
+    await expect(newest.get_by_text("Excluir este lançamento?")).to_be_visible()
+    await newest.get_by_role("button", name="Cancelar").click()
+    await said(busy, 2, "anotado")  # it is not the newest thing any more
+    await expect(page.locator(".conversa .entry").get_by_role("button", name="Editar")).to_have_count(0)
+
+
+async def test_a_lancamento_that_is_quoted_is_a_piece_of_paper_there_too(busy, new_page):
     page = await new_page(**COMPUTER)
     await enter(page)
-    own = await ground(line(page, "Sabor Mineiro").locator(".line"))
-    assert await ground(quote(page, "foi esse o do cartão?")) == own
-    # Of a message it is not.
+    assert await edge(quote(page, "foi esse o do cartão?")) == "solid"
     await line(page, "Sabor Mineiro").click(button="right")
     menu = page.get_by_role("dialog", name="Opções do lançamento")
-    assert await ground(menu.locator("p").filter(has_text="Sabor Mineiro")) == own
     await menu.get_by_role("button", name="Responder").click()
-    assert await ground(replying(page)) == own
+    assert await edge(replying(page)) == "solid"
+    # A message is not.
     await page.get_by_text("caiu o salário").click(button="right")
     await page.get_by_role("button", name="Responder", exact=True).click()
     await expect(replying(page)).to_contain_text("caiu o salário")
-    assert await ground(replying(page)) != own
+    assert await edge(replying(page)) == "none"
     # And one that is only expected is quoted as that.
-    luz = page.locator(".conversa .entry").filter(has_text="Luz")
-    await luz.click(button="right")
+    await page.locator(".conversa .entry").filter(has_text="Luz").click(button="right")
     await page.get_by_role("button", name="Responder", exact=True).click()
     await expect(replying(page)).to_contain_text("Luz")
-    assert await ground(replying(page)) == await ground(luz.locator(".line")) != own
+    assert await edge(replying(page)) == "dashed"
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_all_that_is_on_a_lancamento_can_be_read(busy, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)

@@ -297,7 +297,7 @@ async def test_a_receipt_that_was_erased_says_so_where_it_was_and_in_its_quote(c
 
     await page.get_by_role("button", name="Excluir").click()
     await page.get_by_role("alertdialog").get_by_role("button", name="Excluir").click()
-    await expect(page.get_by_role("button", name="Desfazer a exclusão")).to_be_visible()
+    await expect(page.get_by_role("button", name="Restaurar")).to_be_visible()
     await expect(page.get_by_role("button", name="Comprovante, abrir")).to_be_visible()  # until it is final
     await Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files).tick(datetime(2027, 2, 1, tzinfo=UTC))
     # The page that sent it has the picture itself, and does not show it either.
@@ -398,7 +398,7 @@ async def test_a_phone_uses_its_camera_app_and_says_how_to_allow_it(casa, new_pa
 # --- how it looks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_files_are_accessible(casa, bruno, new_page, screen, scheme):
     casa.llm = FakeLLM()
@@ -429,7 +429,7 @@ async def test_the_files_are_accessible(casa, bruno, new_page, screen, scheme):
     await page.keyboard.press("Escape")
     await page.get_by_role("button", name="Excluir").click()
     await page.get_by_role("alertdialog").get_by_role("button", name="Excluir").click()
-    await expect(page.get_by_role("button", name="Desfazer a exclusão")).to_be_visible()
+    await expect(page.get_by_role("button", name="Restaurar")).to_be_visible()
     await Scheduler(casa.engine.settings, casa.store, casa.engine, casa.files).tick(datetime(2027, 2, 1, tzinfo=UTC))
     await expect(page.get_by_text("Comprovante apagado com o lançamento")).to_be_visible()
     await look()

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Audio } from "./api-types";
 import type { Chat } from "./chat";
+import { Icon } from "./icons";
 import type { Recorder } from "./recorder";
 
 const CANCELS = 90; // pixels to the side
@@ -109,13 +110,8 @@ export function Talk({ recorder, onSent }: { recorder: Recorder; onSent: () => v
     <div class="talk">
       {active && held && (
         <span class="lock" aria-hidden="true">
-          <svg viewBox="0 0 20 20" width="20" height="20">
-            <rect x="4" y="9" width="12" height="8" rx="2" />
-            <path d="M7 9V6a3 3 0 0 1 6 0v3" />
-          </svg>
-          <svg viewBox="0 0 20 20" width="14" height="14">
-            <path d="M4 13l6-6 6 6" />
-          </svg>
+          <Icon of="lock" />
+          <Icon of="up" size={14} />
         </span>
       )}
       <button
@@ -136,21 +132,14 @@ export function Talk({ recorder, onSent }: { recorder: Recorder; onSent: () => v
         onClick={click}
       >
         {sends ? (
-          <Up />
+          <Icon of="send" />
         ) : (
-          <Microphone size={20} />
+          <Icon of="mic" />
         )}
       </button>
     </div>
   );
 }
-
-/** Sends. */
-export const Up = () => (
-  <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
-    <path d="M12 20V4M5 11l7-7 7 7" />
-  </svg>
-);
 
 /** In the place of the text while it records. */
 export function RecordingBar({ recorder }: { recorder: Recorder }) {
@@ -188,16 +177,6 @@ export function RecordingSaid({ recorder }: { recorder: Recorder }) {
   );
 }
 
-function Microphone({ size, label }: { size: number; label?: string }) {
-  const name = label ? ({ role: "img", "aria-label": label } as const) : { "aria-hidden": true };
-  return (
-    <svg {...name} viewBox="0 0 24 24" width={size} height={size}>
-      <rect x="9" y="3" width="6" height="11" rx="3" />
-      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />
-    </svg>
-  );
-}
-
 /** Of a message that was not sent yet the program knows nothing. */
 export type Spoken = Omit<Audio, "state"> & { state: Audio["state"] | "unsent" };
 
@@ -219,13 +198,13 @@ export function SpokenMark({ audio }: { audio: Spoken }) {
   if (audio.state === "heard") {
     return (
       <span class="spoken">
-        <Microphone size={16} label="Áudio transcrito" />
+        <Icon of="mic" size={16} label="Áudio transcrito" />
       </span>
     );
   }
   return (
     <span class="spoken">
-      <Microphone size={16} />
+      <Icon of="mic" size={16} />
       {`Áudio, ${length(audio.seconds)}`}
       {STATES[audio.state] && <span class="state">{STATES[audio.state]}</span>}
     </span>

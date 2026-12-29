@@ -660,7 +660,7 @@ async def test_on_android_the_app_offers_to_install_itself(new_page):
     assert await page.evaluate("window.prompted")
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 async def test_what_installing_and_leaving_show_is_accessible(casa, new_page, scheme):
     page = await new_page(**SAFARI, color_scheme=scheme)
 

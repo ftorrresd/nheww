@@ -1,9 +1,10 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 import { Attach, Tray } from "./attach";
-import { RecordingBar, RecordingSaid, Talk, Up, useRecorder } from "./audio";
+import { RecordingBar, RecordingSaid, Talk, useRecorder } from "./audio";
 import { Calling, useCalling } from "./calling";
 import type { Chat } from "./chat";
+import { Icon } from "./icons";
 import { brief, lookOf } from "./quote";
 
 const LONGEST = 10_000; // LONGEST_MESSAGE in web/wire.py
@@ -112,9 +113,7 @@ export function Writing({ chat, field, onWrite }: Props) {
               <strong>{quoted.name}</strong> <span>{quoted.text}</span>
             </p>
             <button type="button" aria-label="Não responder a esta mensagem" onClick={dropReply}>
-              <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16">
-                <path d="M4 4l12 12M16 4L4 16" />
-              </svg>
+              <Icon of="close" size={16} />
             </button>
           </div>
         )}
@@ -153,7 +152,7 @@ export function Writing({ chat, field, onWrite }: Props) {
               aria-disabled={!ready}
               onMouseDown={(event) => event.preventDefault()}
             >
-              <Up />
+              <Icon of="send" />
             </button>
           )}
         </div>

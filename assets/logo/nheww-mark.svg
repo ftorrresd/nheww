@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
-  <title id="title">nheww</title>
-  <!-- The mark: an "n" that is also an arch, the house, with a coin resting under it. -->
-  <circle cx="256" cy="256" r="256" fill="#191916"/>
-  <path d="M152 388V124M152 260A104 104 0 0 1 360 260V388" fill="none" stroke="#FCFBF7" stroke-width="64"/>
-  <circle cx="256" cy="344" r="44" fill="#E83D20"/>
-</svg>

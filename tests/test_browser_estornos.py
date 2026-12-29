@@ -45,8 +45,8 @@ async def test_the_line_says_in_words_that_it_is_an_estorno(casa, bruno, new_pag
     await recorded(casa, **COAT)
     page = await new_page(**PHONE)
     await enter(page)
-    await expect(line(page, SHOP).locator(".meta")).to_have_text("Estorno, Roupas, Crédito")
-    await expect(line(page, SHOP).get_by_role("button", expanded=False)).to_have_accessible_name("Registrado Loja Azul Estorno, Roupas, Crédito devolvido, R$ 200,00")
+    await expect(line(page, SHOP).locator(".meta")).to_have_text("Estorno · Roupas · Crédito · Ana")
+    await expect(line(page, SHOP).get_by_role("button", expanded=False)).to_have_accessible_name("Registrado Loja Azul Estorno · Roupas · Crédito · Ana devolvido, R$ 200,00")
     await expect(line(page, SHOP).get_by_role("button", name="Responder ao lançamento Loja Azul, R$ 200,00 de estorno")).to_have_count(1)
     await expect(line(page, SHOP).get_by_role("button", name="Reagir ao lançamento Loja Azul, R$ 200,00 de estorno")).to_have_count(1)
     item = await open_line(page, SHOP)
@@ -89,7 +89,7 @@ async def test_a_list_with_an_estorno_says_that_it_is_taken_off(casa, new_page):
     await expect(page.get_by_text("Dezembro, 2 lançamentos. Os estornos (+) já estão descontados")).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_estornos_are_accessible(casa, bruno, new_page, screen, scheme):
     for when, amount in (("2026-07-10", "220"), ("2026-08-10", "310"), ("2026-09-10", "150"), ("2026-11-10", "300")):

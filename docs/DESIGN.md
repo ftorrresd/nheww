@@ -677,7 +677,7 @@ same rule as two columns, `spent` and `received`.
   place (`app.tsx`): it follows what both hear of the entry.
 - **A parcela counts in its month**, from the first day of it, whichever day it falls on. The same
   holds for anything recorded with a day of this month that did not come yet. A month that did not
-  begin shows what is recorded for it: with hollow shapes, "já comprometidos", never as spent. A period that began and
+  begin shows what is recorded for it: with a calendar for its drawing, "já comprometidos", never as spent. A period that began and
   goes on into later months (a year, a week, two dates) counts up to the end of this month, and
   says apart what is still to come ("Próximos meses", `Figures.coming`), with a list of its own: so the
   spending of a year is never more than was spent. In the model's `ledger` the same rule is the
@@ -719,11 +719,11 @@ conversa at every width. The conversa stays as it was, out of reach, and what ar
 none), what went out in the largest figures with what came in and what is left, adding and looking for, the cotas with what is left of
 each first, the fixos still to come, the faturas of the cartões, the metas, the months, then the spending by categoria, person and method.
 
-**The charts** are plain HTML. The months are columns: filled in grey when they began, yellow for the one shown, whose name is
+**The charts** are plain HTML. The months are columns: filled in grey when they began, in the colour of the charts for the one shown, whose name is
 also in bold, and only an edge for those to come, so no difference is one of colour alone. The figure over a column has no
 cents, and from 100,000 on it is in thousands ("124 mil"); the button that the column is says all of it, with the month. The
-arrow keys go along them, and the Tab key stops once. The bars of the categorias are grey and on one scale, that of the largest;
-the bar of a cota is ink and on its own, which ends at the limit.
+arrow keys go along them, and the Tab key stops once. The bars of the categorias have their tints and are on one scale, that of the largest;
+the bar of a cota is on its own, which ends at the limit.
 Amounts are written beside every bar. Dates are in words, and less than nothing is "Faltou", not a sign. A spending below zero, with
 more back in estornos than was spent, is "Voltou 120,00": a categoria, a person or a method like that has no bar,
 and a month has no column but a small mark below the line, which is not to scale. The API gives such an amount
@@ -793,8 +793,8 @@ wait, and audio, go with their message in `Waiting`. The installed app asks the 
   connection: without one the device would stay valid on the server.
 - It is as protected as the phone is: the browser does not encrypt it on its own.
 
-**Light, dim and dark** (`web/src/theme.ts`). The app is light or dark as the device is, until somebody chooses one of the three in the
-header, in the menu of a phone or in their account. The choice is kept in localStorage: it belongs to the device and not to a login, stays after logging out, and can
+**Light and dark** (`web/src/theme.ts`). The app is light or dark as the device is, until somebody chooses one of the two in the
+rail, under "Mais" on a phone or in their account. The choice is kept in localStorage: it belongs to the device and not to a login, stays after logging out, and can
 be read at once, which IndexedDB cannot. A small script of its own (`early.ts`), which the page asks for before the style
 sheet, writes it into the page (`data-theme`) before anything is drawn. It also asks who is logged in, before the app has arrived (section 5, "The first opening on a slow phone"). It is a file because the content policy
 allows nothing inline, and no module because browsers do not wait for those; the service worker keeps it with the
@@ -1434,7 +1434,7 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
 - **Merging two categories** moves the fixos too, and they are in the number the person confirms. **Deleting a message** takes
   the button away that it had led to; a fixo that a person created and a previsto that was confirmed stay.
 - **Three that are only expected.** A pending lançamento says "Ainda não registrado", a parcela to come "a vencer", and a previsto
-  "Previsto para", "Atrasado" or "Ainda não caiu". They look the same, hollow and with an edge, because all three are money that is not in the figures.
+  "Previsto para", "Atrasado" or "Ainda não caiu". Their drawing is only a line, with no tint, because all three are money that is not in the figures; the icon and the words tell them apart.
 
 ### The coming months
 
@@ -1488,7 +1488,7 @@ parcela counts in its month, and what is pending, excluded or only expected coun
   (`Cotas.follow`). If the one that stays is in no cota, it takes the place of the one that goes; if it is
   in another cota, the spending counts there. No limit changes. A cota left with no categoria ends. The
   person reads which of these it will be before confirming.
-- **In the line of the month**, over the conversa or in the rail, all the cotas together, once there is one; until then, what was spent.
+- **In the line of the month**, over the conversa, all the cotas together, once there is one; until then, what was spent.
 
 **Who is told, and when.** At 80% and at 100%, everyone, whoever spent it, once for each cota, threshold
 and month (`cota_alerts`). It is looked for where the notifications look for everything else, after the
@@ -1581,7 +1581,7 @@ works everything out, and `web/metas.py` is what a person does.
 bar, and in words what is missing and what each month needs. "Guardar" and "Tirar" open a form. "Histórico" is the page of one
 (`#/painel/meta/3`), with all that went in and came out by day. What was saved in a period is one of its figures while
 it is not nothing, and it and what is left open into those lines too. One that is excluded in a list stays there until the
-person leaves, to be undone. In the conversa each is a row as a lançamento is, with a square for its shape, with the same details, menu and reply: the
+person leaves, to be undone. In the conversa each is a receipt as a lançamento is, with a target for its drawing, with the same details, menu and reply: the
 question before excluding, and the way back, are one component for both (`Excluding` in `entry.tsx`). If the answer to a form is lost
 and it is sent again with something else typed, it opens what had been recorded, to be corrected.
 
@@ -1589,9 +1589,9 @@ and it is sent again with something else typed, it opens what had been recorded,
 
 Whenever an entry is recorded, changed or restored, and whenever nheww asks about one, people
 are shown the entry, by the program; the model takes no part. In the conversa it is a reference
-(see "The conversa"), and in the app it is a row as wide as the conversa (hollow and
-struck through once excluded, with the word; hollow, with an edge and followed by the question while it is
-pending): who was paid, category and method, and the amount
+(see "The conversa"), and in the app it is a receipt (struck through once excluded, with the word; with a broken edge and
+followed by the question while it is
+pending): who was paid, category, method and person, and the amount
 at the right, with an arrow after it. After the name comes its day, when that is not the day of the message it came from (below).
 Tapped, it opens and shows the date, the payment, the person, the number, who recorded it and when, its receipt and, if
 something was done to it after that, its history, with the buttons to edit and exclude it. It is
@@ -1635,7 +1635,7 @@ its year; for an entry not recorded yet it is the day the model passed, or the d
 message, which is the day the entry will get. The method is named as people name it, with
 the parcelas ("Crédito em 10x de R$ 300,00", or "Crédito, parcela 2 de 10" for one of them).
 
-**Its look** is a row on yellow with a filled shape once it is registered, and without the yellow and with a hollow one while it is only expected: see "The look".
+**Its look** is a receipt, with the drawing of its categoria on a tint once it is registered, and a broken edge and a drawing that is only a line while it is not: see "The look".
 
 | Case | What is shown |
 |---|---|
@@ -1893,76 +1893,98 @@ that repeated a known counterparty did not.
 
 ### The look
 
-It follows a guide, which is in `docs/look` with its reference page and the licence of the letters: Swiss typography puts the
-figures in order, and a few Bauhaus shapes say whose app it is. The guide was made for an assistant with sample chats; where
-it and this chapter differ, this chapter is right. The styles are in `web/src/styles`, one file for each part of the
-app, in the order of `all.css`.
+It follows the owner's second guide, which is in `docs/look`. The guide was made for a prototype with sample data, dollars and
+several chats; where it and this chapter differ, this chapter is right. The styles are in `web/src/styles`, one file for each
+part of the app, in the order of `all.css`.
 
-**Three modes**, light, dim ("Meia-luz") and dark. Every colour has the name of its role and its three values in
-`tokens.css`, and nowhere else. The exceptions are what is the same in every mode (the logo, an open picture, the
-camera) and the drawings in the rail (`shell.css`). Sizes and distances are the same in the three.
+**Two modes**, light and dark. Every colour has the name of its role and its two values in `tokens.css`, and nowhere else. The
+exceptions are what is the same in both (an open picture, the camera). Distances are there too, with their values for a
+narrow screen.
 
 | Role | Variables | Is |
 |---|---|---|
-| Grounds | `--bg`, `--side`, `--paper`, `--active` | The page; the rail and one's own messages; what lies on the page, as the field and the others' messages; what is chosen or under the mouse |
-| Ink | `--ink`, `--dim`, `--edge`, `--rim` | Text and the main button; small print; a rule; the edge of a field in a form |
-| Red | `--red`, `--hot` | nheww: its symbol, the place that is the conversa, and the main button under the mouse |
-| Yellow | `--yellow`, `--entry`, `--entry-rule` | Money: the column of the month that is shown, and the quiet ground of a lançamento with its rules. Never text |
-| Blue | `--blue` | Links, the focus, people's names, what one was just taken to |
-| Alarm | `--wrong` | What removes, what went wrong, a cota that was passed. Always with words |
+| Grounds | `--bg`, `--side`, `--paper`, `--active` | The page; the rail; what lies on the page, as panels, receipts, the field and the others' messages; what the mouse is on |
+| Ink | `--ink`, `--on-solid`, `--muted` | Text and the main button; what is written on it; small print |
+| Edges | `--line`, `--border` | Between two things; around a field, and around what did not happen yet |
+| Accent | `--accent`, `--plot` | nheww's star and the dot of its name, and the place one is at; how much there is of something, and the month that is shown |
+| Money | `--positive`, `--negative` | What comes in; what removes, went wrong or passed a limit. Always with a sign or words |
+| Others | `--outgoing`, `--selected`, `--link`, `--focus` | One's own messages; what was looked for; what leads somewhere; where the keyboard is |
+| Categorias | `--umber` to `--slate`, each with its `--on-` | The drawing of a categoria and the circle behind it (`data-tint`) |
 
-**Where the guide's colours were changed**, for contrast (text 4.5:1, marks that mean something 3:1):
+**The values are the guide's, all of them.** One is used in another place: the guide gives its search field the edge `--line`,
+which has 1.2:1 on the page. Here every field has `--border`, with 3.8:1, because one has to find it. Text has 4.5:1 at
+least and marks that mean something 3:1; a bar that only compares may be fainter, as its figure is always beside it.
 
-| What | The guide | Here | Why |
+**What nheww does and the guide does not have:**
+
+| In nheww | Why |
+|---|---|
+| One conversa for the two people and nheww | It is what the app is. The guide keeps the assistant apart from the chats |
+| A lançamento is registered at once when it is clear, and the receipt says so | Nobody confirms what they just said. What is not clear waits, and asks |
+| The first letter of a name in a circle, and no photos | Two people know each other |
+| Parcelas, estornos, faturas and previstos | They take the guide's receipt, rows and panels, with a word for each state |
+| No dollars, choice of model, emoji picker, list of chats or notices of a demonstration | They belong to the prototype |
+
+**What a shape means.** A bubble is what a person said: one's own is green and at the right, the others' is on paper with the
+name in it and the letter beside the last one. nheww has no bubble: its answers are on the page, under its star and name. A
+lançamento is a **receipt**, a panel with an edge: over it what happened ("Gasto registrado", "Excluído"), then the drawing of the
+categoria in its circle, the name, the details and the amount (`kind.tsx`, `.line`). Those of one message are one receipt with
+a rule between them, and each has its own details and buttons. So a lançamento is known without its colour. In the lists it is a
+row of a table, with the same drawing and amount.
+
+| State | The drawing | The panel | In words |
 |---|---|---|---|
-| Red, dim | `#cb391c` | `#b7301a` | The symbol of nheww had less than 3:1 on the page; now 3.1 |
-| The main button under the mouse | `--red` with white | `--hot`: `#cb3418`, dim `#a92b15` | White on the red of the light mode is 4.1:1; now 5.2 and 6.9. In the dark mode the red stays, with dark letters |
-| Errors | none | `--wrong`: `#b3260c`, `#651203`, `#ff9b85` | The red of nheww is too light for small text, on yellow above all |
-| Edge of a field in a form | `--edge` | `--rim` | `--edge` is 1.4:1 on the page, enough for a rule and not for finding a field |
-| Small print on `--active` | `--dim` | `--ink` | It is 4.2:1 there |
+| Registered | The icon of the categoria, on its tint | Paper, with an edge | "Gasto registrado", and the like for each kind |
+| Waits for an answer | Only a line | A broken edge, no paper | "Falta um detalhe", "Ainda não registrado" |
+| Expected (a previsto) | A clock, only a line | The same | "Previsto para …" |
+| Not due yet (a parcela) | A calendar, only a line | As in its list | "a vencer", "a receber" |
+| Given back (an estorno) | On its tint | As registered | "Estorno", "devolvido", and a "+" |
+| Excluded | Only a line | No paper, the name and amount struck out | "Excluído" |
 
-**What a shape means.** A bubble is what a person said, narrower than the conversa and with one corner almost square on the side
-of who said it. nheww has no bubble: its answers are on the page, under its symbol and name. A lançamento is a row of the
-ledger: as wide as the conversa, with square corners, on yellow, a shape at its beginning and the amount at its end
-(`kind.tsx`). Two in a row are a table, with a rule between them. The shape points down for what goes out, up for what comes in, to both
-sides for a transfer, is a quarter of a circle for an estorno and a square for a meta. **Filled is registered; hollow, on no
-yellow but with an edge, is only expected**, and says so in words. So a lançamento is known without its colour. In the lists of the
-Painel, where there are no messages to tell it from, it is a plain row, and yellow while it is open. A pill is pressed; one of a row of them
-is the answer. Blue words lead somewhere.
+**Icons** are lines of one width (`icons.tsx`). Those of the categorias the casa begins with are chosen; one that people add gets
+an icon that a word of its name asks for, or a neutral one, and always the same tint (`drawingOf`).
 
-**What is around it** (`shell.tsx`). From 851 px on there is a rail at the left with the logo, "Adicionar lançamento", the four places and a drawing at the
-foot; below that the same rail is a menu that the header opens. The header has the name of the place, the search and, on a narrow
-screen, the button to add; on a wide one, the three modes. One place is shown at a time, and the conversa stays under the others as it was. What was spent in the month, or used of the cotas,
-is always in sight in the conversa and leads to the Painel: in the rail, or in a line under the header. With the keyboard of a small phone open the
-header gives its room to the conversa (`data-low` in `screen.ts`).
+**What is around it** (`shell.tsx`). From 941 px on there is a rail at the left: Conversa, Painel and Lançamentos; the cotas, metas,
+fixos and cartões, each with a page of its own; the switch between light and dark; and the account. Below that, Conversa, Painel, Lançamentos
+and "Mais" are tabs at the foot, clear of the phone's own bar, and "Mais" opens the rest. They leave when a keyboard opens
+(`data-keyboard` in `screen.ts`). The place one is at has the accent, a heavier name and `aria-current`. The header has the search and the button to add.
+One place is shown at a time, and the conversa stays under the others as it was. What was spent in the month, or used of
+the cotas, is a line over the conversa that leads to the Painel.
 
-**What a distance means.** What came from what is right above it is near it, as a lançamento to its message, and so are two messages in a row of
-the same person; anything else has a gap. The rule is `near` in `messages.tsx`, and `test_browser_look.py`
-measures it. In the Painel a rule and a gap begin each part.
+**The Painel** is made of panels, what was spent first. From 761 px on they are two columns. The chart of the months shows as many
+whole ones as there is room for. The full list says which period its sums are of, as those of the Painel are of one month.
+
+**Forms** come from the foot of a phone as a sheet and are a box in the middle from 600 px on. The sheet has no grip, because it cannot
+be dragged: "Cancelar", the cross beside the title and Escape close it. The title and the buttons stay in view while the
+rest scrolls, also on top of an iPhone's keyboard (`useAboveKeyboard` in `screen.ts`). A question before something is removed names what it is and its amount, says
+whether it can be brought back and until when, and has "Cancelar" first. Bringing something back is "Restaurar".
+
+**What a distance means.** What came from what is right above it is near it, as a receipt to its message, and so are two messages in a row of
+the same person; anything else has a gap. The rule is `near` in `messages.tsx`, and `test_browser_look.py` measures it.
 
 **Letters** are Public Sans, one file of 17 KB with only what pt-BR needs, served by the program. Figures have one width only where amounts
 stand in a column or a clock runs; in a sentence that looks spaced out.
 
 **Amounts** are the last thing on their line and end in one column. They never break, whatever the width or the
-size of the letters: the name beside them gives way, or they go to a line of their own. `inOnePiece` keeps "R$" with its
+size of the letters: the name beside them gives way and, when the words would need more than three lines, the amount goes under them (`roomFor` in
+`meta.tsx` reckons it from the letters). "cerca de" may stand over its amount. `inOnePiece` keeps "R$" with its
 figures in a sentence. The largest figures get smaller by themselves when they would not fit (`.largest`). Every state that a
-colour shows is said in words too, and no figure is told by a bar alone. That is why a bar or a column that only compares
-may be fainter than 3:1.
+colour shows is said in words too, and no figure is told by a bar alone.
 
 **Something new** takes what there is:
 
-- *Money*: a row with its shape, filled if it counts and hollow if it does not yet, and a word that says so.
-- *Something about the ledger that is no money* (a cartão, a categoria): a plain row, with no shape and no yellow.
+- *Money*: a receipt in the conversa and a row in a list, with its drawing, on a tint if it counts and only a line if it does not, and a word that says so.
+- *Something about the ledger that is no money* (a cartão, a categoria): a row or a panel, with no amount's drawing.
 - *A form* begins with its amount, if it has one (`.amount-field`). A choice among a few is made with pills (`Chips`); of many, the ones used most are pills and the
   others are behind "Outra".
-- *Strong colour* is in the symbol, the marks and the drawing of the rail and the column of the month. Anything else is ink. No gradients, no patterned
+- *Strong colour* is in nheww's star, the place one is at, the icons, the bars and the column of the month. Anything else is ink. No gradients, no patterned
   ground, and a shadow only under what lies over the page.
-- *No colour fades* from one to another, so a mode changes at once.
+- *No colour fades* from one to another, so a mode changes at once and nothing is hard to read on the way.
 
-**Measured** in the three modes (`test_browser_look.py`, `test_browser_colours.py`): contrast; that a lançamento
-is told from a message, and filled from hollow, for three kinds of eyes; and that at 320, 390, 820 and 1280 px, and with letters twice as large, nothing is cut, overlaps, scrolls sideways
-or can only be pressed on less than 44 px. `test_browser_long.py` puts all of it together, at 851 and 1024 px too: long names, amounts of
-seven figures, also below zero, and large letters, on every screen. Where the system takes the colours away (forced colours) every row of money has
+**Measured** in both modes (`test_browser_look.py`, `test_browser_colours.py`): contrast; that a lançamento
+is told from a message, and each state from the others, for three kinds of eyes and without colour; and that on phones, tablets and computers, and with letters twice as large, nothing is cut, overlaps, scrolls sideways
+or can only be pressed on less than 44 px. `test_browser_long.py` puts all of it together, at 320, 390, 768, 941, 1024 and 1280 px: long names, amounts of
+seven figures, also below zero, and large letters, on every screen. Where the system takes the colours away (forced colours) every receipt has
 a border, and a dashed one when it is only expected.
 
 ## 3. Data model
@@ -2779,7 +2801,7 @@ Verified here, with the automated tests and manual runs:
   flood over the internet, and what the provider's own filter does.
 - Logging in, over HTTP against the real application: the limits on guessing, disconnected and
   unused devices, requests from other sites, and every address refusing a request without a
-  device. In Chromium, at phone and computer size, light, dim and dark: the pages by keyboard, their
+  device. In Chromium, at phone and computer size, light and dark: the pages by keyboard, their
   accessibility (axe-core), nothing loaded from elsewhere, and still being logged in after the
   browser closed and the server restarted.
 - The app on a device, in Chromium with real builds of it (`test_installed.py`): opening without
@@ -2812,7 +2834,7 @@ Verified here, with the automated tests and manual runs:
   tones taken and anything else refused; only the writer deletes; a database dump and the disk with nothing
   left of a deleted message; one deleted before nheww began, in the middle of a run, during a credit
   hold and while its audio waits; the notification replaced. In Chromium: simulated fingers, the mouse,
-  the keyboard, light, dim and dark (axe-core). **Not verified:** any of it on a real phone, above all that
+  the keyboard, light and dark (axe-core). **Not verified:** any of it on a real phone, above all that
   iOS shows neither its magnifier nor its menu.
 - The read-only query guard against writes (directly, inside a `WITH`, after a first statement),
   `ATTACH`, `PRAGMA` in both forms, loading an extension, and a runaway recursive query, which is
@@ -2838,12 +2860,12 @@ Verified here, with the automated tests and manual runs:
   logged-in device; the last of the 30 days on the household's clock; a database dump with nothing
   left of an erased entry or its receipt; the same file sent again after that. A scripted model
   trying every tool in random order excludes nothing. In Chromium: the form, a change arriving
-  while it is open, an exclusion meanwhile, no connection, the keyboard, light, dim and dark.
+  while it is open, an exclusion meanwhile, no connection, the keyboard, light and dark.
 - **Categories:** over HTTP with two people: the starting list, adding, renaming, two spellings of one
   name, merging with the number the person was told and with another, a stop at every statement of a
   merge, removing; a name that nobody chose refused, in a long PDF too, and the same one taken once a
   person tapped or wrote it. In Chromium: the list and its form, the button in the conversa, a number
-  that changes while the person reads, no connection, the keyboard, light, dim and dark. **Not verified:**
+  that changes while the person reads, no connection, the keyboard, light and dark. **Not verified:**
   how often the real model asks; the examples about categories are there to show it.
 - **The first step:** called by its name in several ways and not by its name in a sentence or an
   address; a reply to nheww, to a lançamento and to a person; a lone emoji; only `talk` left alone;
@@ -2879,7 +2901,7 @@ Verified here, with the automated tests and manual runs:
   not; no message, no call of the model and nothing written of it. In Chromium: each state and its
   words; what is not read with the app hidden, on another page, under a form or further down; what
   was read offline told later; read on one device and gone from the other; how many requests ten seconds of
-  chatting take; light, dim and dark. Not tried on a phone.
+  chatting take; light and dark. Not tried on a phone.
 - **Threads:** cleared when the run ends, kept while a question is open, forgotten after the
   waiting time with a notice that says the time and what became of the entry.
 - **Concurrency on SQLite:** a statement from another task while a transaction is open is

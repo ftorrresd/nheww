@@ -1,25 +1,29 @@
 import type { Pending } from "./api-types";
-
-// Down for what goes out, up for what comes in, to both sides for what only moves, and the quarter of a turn
-// for what comes back. A square is money put aside, in a meta.
-const DRAWN = {
-  expense: "M1 3h14L8 14z",
-  income: "M1 13h14L8 2z",
-  transfer: "M7 2v12L1 8zM9 2v12l6-6z",
-  refund: "M2 2h12v12A12 12 0 0 1 2 2z",
-  saving: "M2.5 2.5h11v11h-11z",
-  unknown: "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2z",
-};
+import { type Drawing, drawingOf, Icon } from "./icons";
 
 interface Props {
   of: Pending["kind"] | "saving"; // null: nobody said yet
-  hollow?: boolean; // it is not registered, or not yet
+  category?: string | null;
+  /** Why it is in no figure, or not yet: it waits for a detail, for its day, or for the month of the parcela, or it
+   * was excluded. Only what is registered has a tint. */
+  state?: "asks" | "expected" | "ahead" | "out" | false;
   is: string; // the same in words, for who does not see it
 }
 
-/** The shape at the beginning of every line about money. */
-export const Kind = ({ of, hollow = false, is }: Props) => (
-  <svg class={`kind${hollow ? " hollow" : ""}`} role="img" aria-label={is} viewBox="0 0 16 16">
-    <path d={DRAWN[of ?? "unknown"]} />
-  </svg>
-);
+const STATES = { expected: "clock", ahead: "calendar" } as const;
+
+function drawn(of: Props["of"], category: Props["category"]): Drawing {
+  if (of === "saving") return ["metas", "leaf"];
+  if (of === "transfer") return ["entries", "slate"];
+  return !category && of === "income" ? ["wallet", "leaf"] : drawingOf(category);
+}
+
+/** The drawing at the beginning of every line about money. */
+export function Kind({ of, category, state, is }: Props) {
+  const [icon, tint] = drawn(of, category);
+  return (
+    <span class={`kind${state ? " hollow" : ""}`} data-tint={state ? undefined : tint} role="img" aria-label={is}>
+      <Icon of={state && state in STATES ? STATES[state as keyof typeof STATES] : icon} />
+    </span>
+  );
+}

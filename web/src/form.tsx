@@ -7,7 +7,9 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { why } from "./api";
 import { CHOOSE_FIRST } from "./field";
+import { Icon } from "./icons";
 import type { Current } from "./painel";
+import { useAboveKeyboard } from "./screen";
 import { inTheMiddle } from "./update";
 
 // --- the dialog -----------------------------------------------------------------------------------------------
@@ -24,13 +26,19 @@ export function Frame({ dialog, title, step, onClose, children }: FrameProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
   useLayoutEffect(() => dialog.current!.showModal(), []);
+  useAboveKeyboard(dialog);
   // Not a field: on a phone that would open the keyboard at once.
   useLayoutEffect(() => heading.current!.focus(), [step]);
   return (
     <dialog ref={dialog} class="edit" aria-labelledby={id} onClose={onClose}>
-      <h2 id={id} ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
+      <div class="head">
+        <h2 id={id} ref={heading} tabIndex={-1}>
+          {title}
+        </h2>
+        <button type="button" class="icon" aria-label="Fechar" onClick={() => dialog.current!.close()}>
+          <Icon of="close" />
+        </button>
+      </div>
       {children}
     </dialog>
   );

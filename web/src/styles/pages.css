@@ -1,11 +1,16 @@
 /* --- One's account, and logging in --------------------------------------------------------------------- */
+.account {
+  --wide: 360px;
+}
 .account section {
   display: grid;
   gap: 8px;
   justify-items: start;
-  margin-top: 36px;
-  border-top: 1px solid var(--ink);
-  padding-top: 14px;
+  margin-top: var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--panel);
+  padding: var(--inside);
+  background: var(--paper);
 }
 .account section > :is(ul, form, .leaving) {
   width: 100%;
@@ -19,7 +24,7 @@
   align-items: center;
   gap: 16px;
   min-height: 60px;
-  border-top: 1px solid var(--edge);
+  border-top: 1px solid var(--line);
 }
 .account li:first-child {
   border-top: 0;
@@ -64,74 +69,107 @@
   flex-direction: column;
   min-height: 100dvh;
   overflow: hidden;
-  padding: calc(32px + env(safe-area-inset-top)) 24px 0;
+  padding: calc(24px + env(safe-area-inset-top)) var(--side-room) 32px;
 }
 .dev-mode .login {
   min-height: 100%;
 }
-.login > * {
+.login .top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.login > :not(.top) {
   width: 100%;
-  max-width: 340px;
+  max-width: 380px;
   margin-right: auto;
   margin-left: auto;
 }
-.login .logo {
-  display: block;
-  margin-top: min(7vh, 60px);
-}
-.login .logo path,
-.login .logo circle {
-  transform-box: view-box;
-}
 .login h1 {
-  margin-top: 40px;
-  margin-bottom: 24px;
+  margin-top: max(48px, 14vh);
+  margin-bottom: 28px;
+  font-size: clamp(2.125rem, 3vw, 3.125rem);
+}
+.login input {
+  min-height: 50px;
+}
+.login .main {
+  min-height: 50px;
 }
 .login .shared {
   margin-top: -12px;
   margin-bottom: 20px;
 }
-.login .art {
-  margin-top: auto;
-  padding-top: 48px;
-}
-
 /* --- The forms -------------------------------------------------------------------------------------
-   The whole screen of a phone, and a box on a computer */
+   A sheet from the foot of a phone, with a bit of the page over it, and a box on a computer */
 .edit {
+  --around: 18px;
+  --under: calc(16px + env(safe-area-inset-bottom));
+  --free: calc(100dvh - var(--covered, 0px) - var(--over, 0px)); /* what a keyboard leaves of the screen (screen.ts) */
+  inset: var(--over, 0px) 0 var(--covered, 0px);
   width: min(480px, 100%);
   max-width: none;
-  height: 100dvh;
-  max-height: none;
-  margin: 0 auto;
+  height: fit-content;
+  max-height: calc(var(--free) - max(16px, env(safe-area-inset-top)));
+  margin: auto auto 0;
   border: 0;
-  padding: calc(20px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));
+  border-radius: 22px 22px 0 0;
+  padding: 0 var(--around) var(--under);
   overscroll-behavior: contain;
-  background: var(--bg);
+  scroll-padding: 104px 0 84px; /* its first and last lines stay, and a field comes with its label */
+  background: var(--paper);
   color: var(--ink);
 }
 .edit::backdrop {
   background: var(--veil);
 }
-.edit > h2 {
-  margin-bottom: 20px;
-  font-size: min(1.75rem, 11vw);
-  font-weight: 630;
+.edit > .head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  flex-wrap: nowrap;
+  margin: 0 calc(-1 * var(--around)) 8px;
+  padding: 12px calc(var(--around) - 8px) 8px var(--around);
+  background: var(--paper);
+}
+.edit h2 {
+  font-size: min(1.5rem, 9vw);
+  font-weight: 650;
   line-height: 1.15;
   letter-spacing: -0.045em;
 }
-.edit > :is(p, .buttons) {
+.edit > p {
   margin-bottom: 14px;
+}
+/* What it can end with is always at hand, however long the form */
+.edit .buttons {
+  position: sticky;
+  z-index: 2;
+  bottom: calc(-1 * var(--under)); /* it is measured from inside the padding */
+  margin: 0 calc(-1 * var(--around));
+  border-top: 1px solid var(--line);
+  padding: 12px var(--around);
+  background: var(--paper);
+}
+.edit .buttons:last-child {
+  margin-bottom: calc(-1 * var(--under));
+  padding-bottom: var(--under);
+}
+@media (max-height: 420px) {
+  .edit > .head {
+    position: static; /* a keyboard took the room */
+  }
 }
 @media (min-width: 600px) {
   .edit {
-    height: fit-content;
-    max-height: calc(100dvh - 48px);
+    --around: 24px;
+    --under: 20px;
+    max-height: calc(var(--free) - 48px);
     margin: auto;
-    border: 1px solid var(--edge);
-    border-radius: 14px;
-    padding: 28px;
-    box-shadow: 0 8px 36px var(--shadow);
+    border-radius: 20px;
+    box-shadow: 0 18px 80px var(--shadow);
   }
 }
 .when-it-was {

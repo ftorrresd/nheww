@@ -1,5 +1,6 @@
-"""The look of the app (#58) in a real browser: strong colour in few places, what is close and what is apart, the
-order of the Painel, and sizes at every width. How the colours differ is in test_browser_colours.py."""
+"""The look of the app (#59) in a real browser: the ways to the places, the wordmark, strong colour in few places, what is
+close and what is apart, the order of the Painel, and sizes at every width. How a lançamento is told from a message is in
+test_browser_colours.py."""
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -38,7 +39,7 @@ from tests.test_painel_page import december, heading  # noqa: F401 - a fixture t
 
 pytestmark = pytest.mark.browser
 
-WIDTHS = [320, 390, 820, 1024, 1280, 1440]
+WIDTHS = [320, 390, 620, 621, 760, 768, 940, 941, 1024, 1440]  # both sides of every width where something moves
 
 
 @pytest.fixture
@@ -96,19 +97,15 @@ async def test_the_arrows_go_to_the_period_before_and_after(month, new_page):
     await expect(page.get_by_role("button", name=re.compile("anterior|Próxim"))).to_have_count(0)
 
 
-@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
-async def test_the_painel_begins_with_the_total_and_ends_with_the_categorias(month, new_page, screen):
-    page = await new_page(**screen)
+async def test_the_painel_begins_with_the_total_and_ends_with_the_categorias_on_a_phone(month, new_page):
+    page = await new_page(**PHONE)
     await opened(page)
     parts = [
         heading(page, "Dezembro"),
         page.get_by_role("group", name="Período"),
         painel(page).get_by_role("link", name=re.compile("^Saiu")),
         painel(page).get_by_role("link", name=re.compile("^Entrou")),
-        page.get_by_role("heading", name="Cotas"),
-        page.get_by_role("heading", name="Fixos"),
-        page.get_by_role("heading", name="Gastos por mês"),
-        page.get_by_role("heading", name="Gastos por categoria"),
+        *(page.get_by_role("heading", name=name, exact=True) for name in ("Gastos por mês", "Cotas", "Fixos", "Gastos por categoria")),
     ]
     tops = [(await one.bounding_box())["y"] for one in parts]
     assert tops == sorted(tops) and len(set(tops)) == len(tops)
@@ -120,6 +117,17 @@ async def test_the_painel_begins_with_the_total_and_ends_with_the_categorias(mon
     assert total == max(sizes) and sizes.count(total) == 1
 
 
+async def test_on_a_computer_the_cotas_are_beside_what_the_month_spent(month, new_page):
+    page = await new_page(**COMPUTER)
+    await opened(page)
+    spent, cotas, categorias = [
+        await painel(page).locator(one).first.bounding_box() for one in (".panel", "section:has(> .head > h2:text-is('Cotas'))", ".shares")
+    ]
+    assert cotas["y"] == pytest.approx(spent["y"], abs=1)  # the first thing of each column
+    assert cotas["x"] >= spent["x"] + spent["width"] + 14 and spent["width"] > cotas["width"]
+    assert categorias["x"] < cotas["x"] and categorias["y"] > spent["y"] + spent["height"]
+
+
 async def test_what_is_left_of_a_cota_comes_first_and_a_month_has_its_amount(month, new_page):
     page = await new_page(**PHONE)
     await opened(page)
@@ -129,13 +137,13 @@ async def test_what_is_left_of_a_cota_comes_first_and_a_month_has_its_amount(mon
     await expect(november).to_contain_text("3.410")
 
 
-# Every ground with a strong colour, by what has it: the quiet yellow of a lançamento has 102 in dim, which is not asked here.
+# Every ground with a strong colour, by what has it.
 STRONG = """() => [...new Set([...document.querySelectorAll('body *')].flatMap(e => {
     const [r, g, b, a = 1] = getComputedStyle(e).backgroundColor.match(/[\\d.]+/g).map(Number);
     const strong = a && Math.max(r, g, b) - Math.min(r, g, b) > 60;
     return strong && e.checkVisibility() && !e.closest('[inert]') && !e.matches(HERE) ? [e.outerHTML.slice(0, 160)] : [];
 }))]"""
-HERE = ".shape, .symbol, .grown, .art *"  # the places, nheww, and the month that is shown
+HERE = ".used, .bar, .grown"  # how much there is of something, and the month that is shown
 
 
 async def is_quiet(page: Page) -> None:
@@ -190,8 +198,8 @@ async def test_a_lancamento_is_close_to_its_message_and_what_is_apart_is_further
     above, below = await page.locator(".mine .bubble").bounding_box(), await bubble(page, "que delícia").bounding_box()
     assert card["x"] == 16 and card["width"] == PHONE["viewport"]["width"] - 32
     assert card["y"] - (above["y"] + above["height"]) == pytest.approx(10, abs=1)
-    assert below["y"] - (card["y"] + card["height"]) > 24
-    assert above["width"] <= card["width"] * 0.85 + 1
+    assert below["y"] - (card["y"] + card["height"]) >= 23
+    assert above["width"] <= card["width"] * 0.88 + 1
 
 
 RECORD = {
@@ -199,20 +207,133 @@ RECORD = {
 }  # fmt: skip
 
 
-async def test_a_name_is_over_its_message_and_nheww_has_its_symbol_and_no_bubble(casa, bruno, new_page):
-    await said(casa, 2, "bom dia")
+async def test_a_person_has_a_bubble_with_their_name_and_a_letter_beside_it_and_nheww_has_its_star_and_none(casa, bruno, new_page):
+    await said(casa, 2, "bom dia", "tudo bem?")
     await StoredConversa(casa.store).say("Bom dia!")
     page = await new_page(**PHONE)
     await enter(page)
-    names = page.locator(".message .who")
+    names = page.locator(".message .who:not(.hidden)")
     await expect(names).to_have_text(["Bruno", re.compile("^nheww")])
-    await expect(names.nth(0).locator(".symbol")).to_have_count(0)
-    await expect(names.nth(1).locator(".symbol")).to_have_count(1)
-    his, answer = page.locator(".bubble").nth(0), page.locator(".bubble").nth(1)
-    over, under = await names.nth(0).bounding_box(), await his.bounding_box()
-    assert over["y"] + over["height"] <= under["y"]
-    assert await his.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(255, 255, 255)"
+    first, second, answer = (bubble(page, words) for words in ("bom dia", "tudo bem?", "Bom dia!"))
+    await expect(first.locator(".who")).to_have_text("Bruno")
+    # Of several one after the other the name is in the first, and the letter beside the last.
+    letters = page.locator(".message .avatar")
+    await expect(letters).to_have_count(1)
+    await expect(letters).to_have_attribute("data-letter", "B")
+    letter, last = await letters.bounding_box(), await second.bounding_box()
+    assert (letter["width"], letter["height"]) == (32, 32) and letter["x"] + letter["width"] < last["x"]
+    assert letter["y"] + letter["height"] == pytest.approx(last["y"] + last["height"], abs=1)
+    await expect(names.nth(1).locator(".star")).to_have_count(1)
+    assert await first.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(255, 255, 255)"
     await expect(answer).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+
+
+# --- the ways to the places ------------------------------------------------------------------------
+
+
+TABS = ["Conversa", "Painel", "Lançamentos", "Mais"]
+
+
+@pytest.mark.parametrize("width", [320, 940])
+async def test_below_941_px_the_places_are_tabs_at_the_foot(month, new_page, width):
+    page = await new_page(viewport={"width": width, "height": 700}, has_touch=True, is_mobile=True)
+    await enter(page)
+    await expect(page.locator(".rail")).to_have_count(0)
+    tabs = page.get_by_role("navigation", name="Menu principal")
+    every = tabs.locator("a, button")
+    await expect(every).to_have_text(TABS)
+    boxes = [await one.bounding_box() for one in await every.all()]
+    assert all(box["y"] + box["height"] == 700 and box["width"] >= 44 and box["height"] >= 44 for box in boxes)
+    # Each name is whole, also "Lançamentos" on the narrowest phone.
+    assert await every.locator("span").evaluate_all("all => all.every(e => e.scrollWidth <= e.parentElement.clientWidth)")
+    # The text field is over them.
+    writing = await page.locator(".writing").bounding_box()
+    assert writing["y"] + writing["height"] <= boxes[0]["y"]
+    for name in TABS[:3]:
+        await tabs.get_by_role("link", name=name).click()
+        await expect(tabs.locator("[aria-current]")).to_have_text([name])
+        await expect(tabs.locator("[aria-current]")).to_have_attribute("aria-current", "page")
+
+
+async def test_mais_opens_the_menu_with_every_place_and_is_marked_in_those_that_have_no_tab(month, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    more = page.get_by_role("button", name="Mais", exact=True)
+    for name in ("Cotas", "Metas", "Fixos", "Cartões", "Sua conta"):
+        await more.click()
+        menu = page.get_by_role("dialog", name="Menu")
+        await menu.get_by_role("link", name=re.compile(f"{name}$")).click()
+        await expect(menu).to_have_count(0)
+        await expect(page.get_by_role("heading", name=name, exact=True, level=1)).to_be_focused()
+        await expect(page).to_have_title(f"{name} · nheww")
+        await expect(more).to_have_attribute("aria-current", "true")
+        await expect(page.locator(".tabs [aria-current]")).to_have_count(1)
+        await more.click()
+        await expect(menu.locator("[aria-current=page]")).to_have_accessible_name(re.compile(f"{name}$"))
+        await menu.get_by_role("button", name="Fechar o menu").click()
+        await expect(more).to_be_focused()
+
+
+async def test_from_941_px_on_the_places_are_beside_the_page(month, new_page):
+    page = await new_page(viewport={"width": 941, "height": 800})
+    await enter(page)
+    await expect(page.locator(".tabs")).to_have_count(0)
+    rail = page.get_by_role("navigation", name="Menu principal")
+    await expect(rail.get_by_role("link")).to_have_text(["Conversa", "Painel", "Lançamentos", "Cotas", "Metas", "Fixos", "Cartões", re.compile(r"Ana\s+Sua conta")])
+    for name in ("Cotas", "Metas", "Fixos", "Cartões", "Painel", "Conversa"):
+        await rail.get_by_role("link", name=name).click()
+        await expect(rail.locator("[aria-current]")).to_have_text([name])
+        await expect(page.get_by_role("heading", name="Dezembro" if name == "Painel" else name, exact=True, level=1)).to_be_focused()
+
+
+async def test_the_tabs_make_room_for_the_keyboard_and_come_back(casa, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    await field(page).click()
+    await expect(page.locator(".tabs")).to_be_visible()  # no keyboard is there yet
+    await page.set_viewport_size({"width": 390, "height": 500})  # an Android phone makes the page smaller
+    await expect(page.locator(".tabs")).to_be_hidden()
+    writing = await page.locator(".writing").bounding_box()
+    assert writing["y"] + writing["height"] == 500
+    await page.set_viewport_size(PHONE["viewport"])
+    await expect(page.locator(".tabs")).to_be_visible()
+
+
+async def test_the_wordmark_is_in_the_login_the_header_and_the_rail_and_goes_with_the_mode(casa, new_page):
+    phone, computer = await new_page(**PHONE, color_scheme="light"), await new_page(**COMPUTER, color_scheme="dark")
+    drawn = "e => [getComputedStyle(e.querySelector('path')).fill, getComputedStyle(e.querySelector('circle')).fill]"
+    light, dark = ["rgb(29, 29, 27)", "rgb(229, 67, 37)"], ["rgb(248, 246, 241)", "rgb(255, 103, 74)"]
+
+    async def right(page: Page, where: str, colours: list[str]) -> None:
+        logo = page.locator(f"{where} svg").first
+        await expect(logo).to_have_accessible_name("nheww")
+        assert await logo.evaluate(drawn) == colours
+        # Nothing is over it, or as near as the height of its letters is thick.
+        box = await logo.bounding_box()
+        assert box["width"] >= 96 and box["x"] >= 16
+
+    await right(phone, ".login", light)
+    await right(computer, ".login", dark)
+    await enter(phone)
+    await enter(computer)
+    await right(phone, ".header", light)
+    await right(computer, ".rail", dark)
+    await expect(computer.locator(".header .logo")).to_have_count(0)
+
+
+async def test_every_categoria_has_a_drawing_also_one_that_people_make(casa, new_page):
+    await recorded(casa, counterparty="Bom Cesto", category="Mercado")
+    await recorded(casa, counterparty="Clínica Patas", category="Veterinário do gato")
+    await recorded(casa, counterparty="Loja do Zé", category="Xpto")
+    page = await new_page(**PHONE)
+    await enter(page)
+    drawings = [await line(page, name).locator(".kind svg").inner_html() for name in ("Bom Cesto", "Clínica Patas", "Loja do Zé")]
+    assert len(set(drawings)) == 3 and all(drawings)
+    # The same in the list of the categorias, where the name says which it is.
+    await page.goto("/#/painel/2026-12/categorias")
+    row = page.locator(".kept-list li").filter(has_text="Mercado")
+    assert await row.locator(".kind svg").inner_html() == drawings[0]
+    await expect(row.locator(".kind")).to_have_attribute("aria-hidden", "true")
 
 
 async def test_the_keyboard_of_a_small_phone_leaves_most_of_the_screen_to_the_conversa(busy, new_page):
@@ -288,7 +409,7 @@ BROKEN = r"""() => {
 WRONG = """() => {
     const wide = document.documentElement.clientWidth, found = [];
     if (document.documentElement.scrollWidth > wide) found.push('the page scrolls sideways');
-    for (const box of document.querySelectorAll('.messages, .edit, .page, .rail'))
+    for (const box of document.querySelectorAll('.messages, .edit, .page, .rail, .tabs, .header'))
         if (box.scrollWidth > box.clientWidth) found.push(`${box.className} scrolls sideways`);
     const seen = [...document.querySelectorAll('button, a, input, select, textarea, b, h1, h2, .amount, .says, .note')]
         .filter(e => e.offsetWidth > 1 && !e.closest('.months, .hidden, [inert]') && e.checkVisibility());
@@ -362,29 +483,31 @@ async def test_with_letters_twice_as_large(full, new_page, width):
     browser = await page.context.new_cdp_session(page)
     await browser.send("Page.setFontSizes", {"fontSizes": {"standard": 32, "fixed": 26}})
     await page.reload()
-    assert await page.evaluate("getComputedStyle(document.body).fontSize") == "32px"
+    assert await page.evaluate("getComputedStyle(document.documentElement).fontSize") == "32px"
 
     async def looks(_: str) -> None:
         await right(page)
 
     await every_screen(page, looks)
-    if width == 1280:  # the names of the places are whole words, however wide the sum is
-        lines = "all => all.map(e => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))"
-        assert await page.locator(".rail .places a > .shape + span").evaluate_all(lines) == [1] * 4
+    # The names of the places are whole words.
+    lines = "all => all.map(e => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))"
+    assert await page.locator(".places li span" if width == 1280 else ".tabs span").evaluate_all(lines) == [1] * (7 if width == 1280 else 4)
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-async def test_where_the_system_takes_the_colours_away_every_word_is_still_there(full, new_page, scheme):
+@pytest.mark.parametrize("chosen", ["light", "dark"])  # in the app, which may be the other one
+async def test_where_the_system_takes_the_colours_away_every_word_is_still_there(full, new_page, scheme, chosen):
     page = await new_page(**COMPUTER, color_scheme=scheme, forced_colors="active")
+    await page.evaluate("chosen => localStorage.setItem('nheww-theme', chosen)", chosen)
+    await page.reload()
 
     # What is filled keeps its own two colours, which the system chose, and nothing is drawn in that of its ground.
-    same = """() => [...document.querySelectorAll('.main, .choice button, .rail a, .logo .name, .shape.half')].filter(e => {
+    same = """() => [...document.querySelectorAll('.main, .round, .choice button, :is(.places, .tabs) :is(a, button, a *), .logo path')].filter(e => {
         if (!e.checkVisibility()) return false;
-        const { color, stroke, backgroundColor } = getComputedStyle(e);
-        const ink = e.matches('.name') ? stroke : e.matches('.half') ? backgroundColor : color;
+        const { color, fill } = getComputedStyle(e), ink = e.matches('path') ? fill : color;
         const pill = getComputedStyle(e, '::before'); // the ground of a pill is there
         if (pill.content !== 'none' && !/^rgba.*, 0\\)$/.test(pill.backgroundColor)) return ink === pill.backgroundColor;
-        let ground = e.matches('.half') ? e.parentElement : e;
+        let ground = e;
         while (ground && /^rgba.*, 0\\)$/.test(getComputedStyle(ground).backgroundColor)) ground = ground.parentElement;
         return ink === (ground ? getComputedStyle(ground).backgroundColor : 'rgb(255, 255, 255)');
     }).map(e => e.outerHTML.slice(0, 100))"""
@@ -398,7 +521,7 @@ async def test_where_the_system_takes_the_colours_away_every_word_is_still_there
 
 # The drawings: what they are drawn with, on the ground that is seen behind them.
 MARKS = """() => {
-    const colour = text => text.match(/[\\d.]+/g).map(Number);
+    const colour = text => text.match(/[\\d.]+/g).map(n => text.startsWith('color(') ? n * 255 : Number(n)); // of a mix
     const light = ([r, g, b]) => [r, g, b].map(n => (n /= 255) <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)
         .reduce((sum, n, i) => sum + n * [0.2126, 0.7152, 0.0722][i], 0);
     const behind = e => {
@@ -408,7 +531,7 @@ MARKS = """() => {
         }
         return [255, 255, 255];
     };
-    return [...document.querySelectorAll('svg')].filter(e => !e.closest('.logo, .art') && e.checkVisibility({ opacityProperty: true }) && !e.closest('[aria-disabled=true]')).flatMap(e => {
+    return [...document.querySelectorAll('svg')].filter(e => !e.closest('.logo') && e.checkVisibility({ opacityProperty: true }) && !e.closest('[aria-disabled=true]')).flatMap(e => {
         const { stroke, fill } = getComputedStyle(e), used = stroke === 'none' ? fill : stroke;
         const [a, b] = [light(colour(used)), light(behind(e))].sort((x, y) => y - x);
         const ratio = (a + 0.05) / (b + 0.05);
@@ -417,7 +540,7 @@ MARKS = """() => {
 }"""
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 async def test_every_drawing_stands_out_from_its_ground(full, new_page, scheme):
     page = await new_page(**PHONE, color_scheme=scheme)
 
@@ -427,7 +550,7 @@ async def test_every_drawing_stands_out_from_its_ground(full, new_page, scheme):
     await every_screen(page, looks)
 
 
-# How far inside its ground a row that is open has what is in it: at the left the shape, at the right the arrow.
+# How far inside its ground a row that is open has what is in it: at the left the drawing, at the right the arrow.
 ROOM = """row => {
     const line = row.querySelector('.line'), ground = line.getBoundingClientRect(), of = row.getBoundingClientRect();
     const at = what => line.querySelector(what).getBoundingClientRect();
@@ -437,21 +560,20 @@ ROOM = """row => {
 
 
 @pytest.mark.parametrize("size", [PHONE, COMPUTER])
-async def test_an_open_row_has_the_same_room_in_a_list_as_in_the_conversa(december, new_page, size):
+async def test_a_receipt_has_room_inside_and_a_row_of_a_list_does_not_move_when_it_opens(december, new_page, size):
     await recorded(december)
     page = await new_page(**size, reduced_motion="reduce")
     await enter(page)
     row = page.locator(".conversa .entry").last
     await row.locator(".line > button").click()
-    room = (await row.evaluate(ROOM))[:2]
-    assert min(room) >= 14
+    left, right = (await row.evaluate(ROOM))[:2]
+    assert left == right >= 14
     await page.goto("/#/painel/2026-12/spending")
     row = page.locator(".page .entry").first
     before = await row.evaluate(ROOM)
     await row.locator(".line > button").click()
     await expect(row.get_by_role("button", name="Editar")).to_be_visible()
-    after = await row.evaluate(ROOM)
-    assert after[:2] == room and after[2:] == before[2:]  # and nothing moved
+    assert await row.evaluate(ROOM) == before  # nothing moved
 
 
 @pytest.mark.parametrize("size", [PHONE, COMPUTER])
@@ -459,18 +581,18 @@ async def test_the_arrows_of_the_painel_are_inside_the_column_as_in_the_lists(de
     fixo(december, POWER)
     page = await new_page(**size)
     await enter(page)
-    # From the end of the column: the amount leaves room for the arrow, which is inside, also where a row has none.
-    room = """e => {
-        const end = e.closest('ul').getBoundingClientRect().right, arrow = e.querySelector('.opens');
-        return [end - e.querySelector('.amount').getBoundingClientRect().right, arrow ? end - arrow.getBoundingClientRect().right : 0].map(Math.round);
-    }"""
-    for place in ("2026-12", "2027-01", "2027-01/spending"):
+    # The amounts leave room for the arrow, which is inside, and those of all the lists of a page are in one column.
+    room = """() => [...new Set([...document.querySelectorAll('.painel .entry')].map(e => {
+        let panel = e.parentElement;
+        while (getComputedStyle(panel).borderRightWidth === '0px') panel = panel.parentElement;
+        const end = panel.getBoundingClientRect().right, arrow = e.querySelector('.opens').getBoundingClientRect().right;
+        return [arrow - e.querySelector('.amount').getBoundingClientRect().right, end - arrow].map(Math.round).join(' ');
+    }))]"""
+    inside = 19 if size is PHONE else 25  # with the line around it
+    for place in ("2026-12", "2027-01", "2027-01/spending", "2026-12/spending"):
         await page.goto(f"/#/painel/{place}")
-        await expect(page.locator(".expected-ones .entry").first).to_be_visible()
-        assert await page.locator(".expected-ones .entry").first.evaluate(room) == [22, 0], place
-    await page.goto("/#/painel/2026-12/spending")
-    row = page.locator(".page .entry:not(.expects)").first
-    assert await row.evaluate(room) == [22, 0]
+        await expect(page.locator(".painel .entry").first).to_be_visible()
+        assert await page.evaluate(room) == [f"24 {inside}"], place
 
 
 async def test_the_bars_of_the_categorias_are_under_the_figures_and_on_one_scale(december, new_page):
@@ -483,7 +605,108 @@ async def test_the_bars_of_the_categorias_are_under_the_figures_and_on_one_scale
     found = await rows.evaluate_all("""all => all.map(row => {
         const figure = row.querySelector('b').getBoundingClientRect(), bar = row.querySelector('.bar');
         const cents = Number(row.querySelector('b').textContent.replace(/[^\\d]/g, ''));
-        return [bar.getBoundingClientRect().top - figure.bottom, parseFloat(getComputedStyle(bar).width) / cents];
+        return [bar.getBoundingClientRect().top - figure.bottom, parseFloat(getComputedStyle(bar).getPropertyValue('--part')) / cents];
     })""")
     assert len(found) >= 2 and all(under >= 0 for under, _ in found)
     assert found[1][1] == pytest.approx(found[0][1], rel=0.02)
+
+
+# --- what gives way on a narrow screen ----------------------------------------------------------------
+
+
+LONG = "Manutenção e reformas do apartamento"
+
+
+@pytest.mark.parametrize("width", [320, 390])
+async def test_the_amount_goes_below_long_words_and_stays_beside_short_ones(casa, new_page, width):
+    casa.store.add_category(LONG)
+    await recorded(casa, amount="1234.56", counterparty="Pinturas Horizonte", category=LONG)
+    await recorded(casa, amount=32, counterparty="Feira", category="Mercado")
+    page = await new_page(**PHONE | {"viewport": {"width": width, "height": 844}})
+    await enter(page)
+
+    async def of(name: str) -> tuple[dict, dict, int]:
+        row = line(page, name)
+        lines = await row.locator(".what").evaluate("""e => new Set([...e.children].flatMap(one => {
+            const range = document.createRange(); range.selectNodeContents(one);
+            return [...range.getClientRects()].map(r => Math.round(r.top / 8));
+        })).size""")
+        return await row.locator(".what").bounding_box(), await row.locator(".amount").bounding_box(), lines
+
+    words, amount, lines = await of("Pinturas Horizonte")
+    assert words["y"] + words["height"] + 3.5 <= amount["y"] and lines <= 3
+    ends = amount["x"] + amount["width"]
+    words, amount, _ = await of("Feira")
+    assert words["y"] < amount["y"] + amount["height"] / 2 < words["y"] + words["height"]
+    assert amount["x"] + amount["width"] == pytest.approx(ends, abs=0.5)  # one column all the same
+
+
+@pytest.mark.parametrize("width", [320, 390, 768, 1024, 1366])
+async def test_the_months_are_seen_whole(month, new_page, width):
+    page = await new_page(viewport={"width": width, "height": 844})
+    await opened(page)
+    seen = """box => {
+        const [from, to] = [box.getBoundingClientRect().left, box.getBoundingClientRect().right];
+        const all = [...box.children].map(e => e.getBoundingClientRect()).filter(r => r.right > from + 0.5 && r.left < to - 0.5);
+        return [all.length, all.every(r => r.left >= from && r.right <= to + 0.5)];
+    }"""
+    months = page.locator(".months")
+    count, whole = await months.evaluate(seen)
+    assert count >= 4 and whole
+    await expect(months.locator("[aria-pressed=true]")).to_be_in_viewport(ratio=1)
+
+
+async def test_a_long_form_has_its_ways_out_at_hand_also_over_a_keyboard(casa, new_page):
+    page = await new_page(**PHONE | {"viewport": {"width": 320, "height": 568}})
+    await enter(page)
+    await page.get_by_role("button", name="Adicionar lançamento").click()
+    form = page.locator(".edit")
+    outs = [form.get_by_role("button", name=name, exact=True) for name in ("Fechar", "Salvar", "Cancelar")]
+    for top_at in (0, 200, 9999):
+        await form.evaluate("(e, top) => e.scrollTo(0, top)", top_at)
+        for one in outs:
+            await expect(one).to_be_in_viewport(ratio=1)
+            box = await one.bounding_box()
+            assert min(box["width"], box["height"]) >= 44
+    await outs[1].click()  # nothing is filled in: it goes back to the first field, which comes with its label
+    await expect(form.get_by_text("Escreva o valor assim: 1.234,56.")).to_be_visible()
+    title, label = await form.locator(".head").bounding_box(), await form.get_by_text("Valor em reais").bounding_box()
+    assert label["y"] >= title["y"] + title["height"]
+    # An iPhone lays its keyboard over the page, and pushes it up.
+    await page.evaluate("""() => {
+        Object.defineProperty(visualViewport, 'height', { value: 330, configurable: true });
+        Object.defineProperty(visualViewport, 'offsetTop', { value: 40, configurable: true });
+        visualViewport.dispatchEvent(new Event('resize'));
+    }""")
+    await expect(form).to_have_js_property("offsetHeight", 330 - 16)
+    for one in outs:
+        box = await one.bounding_box()
+        assert box["y"] >= 40 and box["y"] + box["height"] <= 40 + 330
+    await outs[0].click()
+    await expect(form).to_have_count(0)
+
+
+async def test_nothing_floats_over_a_question(casa, bruno, new_page):
+    await recorded(casa)
+    await said(casa, 2, *(f"mensagem {n}" for n in range(12)))
+    page = await new_page(**PHONE | {"viewport": {"width": 320, "height": 568}})
+    await enter(page)
+    row = line(page, "Sabor Mineiro")
+    await page.locator(".messages").evaluate("e => e.scrollTo(0, 0)")
+    await expect(page.locator(".newest")).to_be_visible()
+    await row.locator(".line > button").click()
+    await row.get_by_role("button", name="Excluir").click()
+    await expect(row.get_by_role("alertdialog")).to_contain_text("Sabor Mineiro, R$ 45,00.")
+    await expect(page.locator(".newest")).to_be_hidden()
+    await row.get_by_role("button", name="Cancelar").click()
+    await expect(page.locator(".newest")).to_be_visible()
+
+
+async def test_the_line_of_the_month_is_one_line_on_the_smallest_phone_and_read_out_whole(month, new_page):
+    page = await new_page(**PHONE | {"viewport": {"width": 320, "height": 568}})
+    await enter(page)
+    await expect(top(page)).to_have_accessible_name(re.compile("^Cotas de dezembro"))
+    await expect(page.locator(".short-name")).to_be_visible()
+    assert (await top(page).bounding_box())["height"] <= 50
+    await page.set_viewport_size(PHONE["viewport"])
+    await expect(page.locator(".short-name")).to_be_hidden()

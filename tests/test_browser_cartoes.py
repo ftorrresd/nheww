@@ -125,9 +125,9 @@ async def test_a_fatura_opens_with_what_is_on_it_and_back_returns_to_it(december
     await button(shown, "Excluir").click()
     await button(shown, "Excluir").click()
     await expect(shown.locator(".total")).to_have_text("R$ 0,00")
-    await button(shown, "Desfazer a exclusão").click()
+    await button(shown, "Restaurar").click()
     await expect(shown.locator(".total")).to_have_text("R$ 40,00")
-    await page.get_by_role("link", name="Painel", exact=True).click()
+    await page.locator(".back").click()
     await expect(faturas(page).nth(1)).to_be_focused()
 
 
@@ -299,11 +299,11 @@ async def test_the_notification_opens_the_fatura(december, new_page):
     await tapped(page)
     await expect(page.get_by_role("heading", level=1)).to_have_text("Lua Azul: fatura que vence em 17 de dezembro")
     await expect(page.locator(".painel .entry")).to_have_count(1)
-    await page.get_by_role("link", name="Painel", exact=True).click()
+    await page.locator(".back").click()
     await expect(heading(page, "Dezembro")).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_cartoes_are_accessible(december, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)

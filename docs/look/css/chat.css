@@ -1,0 +1,25 @@
+#composer{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:14px;box-shadow:0 4px 14px #31280e06}
+#composer:focus-within{border-color:var(--border);box-shadow:0 0 0 1px var(--border)}
+#composer #draft{padding:3px 5px;min-height:40px;max-height:18dvh;resize:none;outline:none;background:transparent;border:none;font-size:16px}
+#composer .row{display:flex;align-items:center;gap:4px}
+#composer #emoji{margin-left:auto}
+#composer button{color:var(--muted);border-radius:var(--r-full)}
+#composer #send{color:var(--on-solid)}
+#composer .icon{width:20px;height:20px}
+#composer #model{font-size:13px;font-weight:550;gap:5px;padding:6px}
+#composer #model .icon{width:14px}
+#models:popover-open{display:grid;gap:8px}
+#picker{padding:12px}
+#picker:popover-open{display:grid;grid-template-columns:repeat(6,42px);gap:1px}
+#picker button{font-size:22px;padding:0}
+#note:not(:empty){font-size:13px;padding:5px 0 8px;overflow-wrap:anywhere;color:var(--muted)}
+#log{overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:var(--active) transparent;overscroll-behavior:contain;overflow-wrap:anywhere}
+@media(max-width:620px){
+  #composer{padding:9px;border-radius:16px}
+  #composer .row{gap:0}
+  #composer .icon-button{width:40px}
+  #composer #model{font-size:12px;padding:4px}
+  #composer #draft{min-height:33px}
+}
+@media(max-width:360px){#composer .icon-button{width:36px}#composer #mic{display:none}}
+@media(min-width:361px) and (max-width:620px){#composer .icon-button{width:44px}}

@@ -1,63 +1,104 @@
-/* The three modes. theme.ts says in data-theme which one it is, before anything is drawn. The first names are the
-   guide's; the others were measured against the grounds they are used on (test_browser_look.py). */
+/* The colours, by what they are for, in both modes, and the measures. theme.ts says in data-theme which mode it is,
+   before anything is drawn. All of it is the guide's (docs/look/); docs/DESIGN.md, "The look", says how they are used. */
 :root {
   color-scheme: light;
-  --bg: #fcfbf7; /* the page */
-  --side: #f1efe8; /* the rail, one's own messages, the track of a choice */
-  --paper: #ffffff; /* what lies on the page: the text field, the others' messages, menus */
-  --ink: #191916;
-  --dim: #696862; /* small print */
-  --edge: #dcdad2;
-  --active: #e3e0d7; /* what is chosen, and what the mouse is on */
-  --red: #e83d20; /* nheww */
+  --bg: #faf9f6; /* the page */
+  --side: #f2f1ec; /* the rail, tracks */
+  --paper: #ffffff; /* what lies on the page: panels, the text field, menus, forms */
+  --ink: #1d1d1b;
+  --on-solid: #ffffff; /* on ink */
+  --muted: #666560; /* small print */
+  --line: #e4e2dc; /* between two things; it means nothing by itself */
+  --border: #86847c; /* the edge of a field, and of what did not happen yet */
+  --active: #e5e3db; /* what the mouse is on */
+  --accent: #e54325; /* nheww, and the place one is at */
+  --positive: #166e4b; /* what comes in */
+  --negative: #ae321b; /* errors, what removes, and what is over a limit */
+  --focus: #245cb4;
+  --link: #a4321b;
+  --outgoing: #d9ede0; /* one's own messages */
+  --selected: #fceade; /* what was looked for */
+  --plot: #fb552d; /* progress, and the month that is shown */
+  --shadow: rgb(24 22 19 / 0.15);
+  --veil: rgb(23 23 17 / 0.38);
 
-  --blue: #244fba; /* links, focus, the names of people */
-  --yellow: #f5bb27; /* money: the column of the month that is shown */
-  --entry: #fbecc5; /* the ground of a lançamento that is registered */
-  --entry-rule: #e3cb8b; /* between two of them, and around one that is only expected */
-  --wrong: #b3260c; /* errors, and what removes */
-  --rim: #8a887f; /* the edge of a field in a form */
-  --hot: #cb3418; /* the main button under the mouse */
-  --on-hot: #ffffff;
-  --shadow: rgb(53 38 18 / 0.13);
-  --veil: rgb(25 25 22 / 0.45);
-}
-:root[data-theme="dim"] {
-  --bg: #c5b8a7;
-  --side: #b5a795;
-  --paper: #d5cabb;
-  --ink: #201c18;
-  --dim: #3d362e;
-  --edge: #a09180;
-  --active: #a99a87;
-  --red: #b7301a;
+  --button: 10px;
+  --panel: 18px;
+  --input: 9px;
+  --card: 16px;
+  --side-room: clamp(22px, 3.1vw, 54px); /* at both sides of a page */
+  --gap: 20px; /* between two panels */
+  --inside: 24px; /* a panel */
+  --speed: 0.16s;
 
-  --blue: #173070;
-  --entry: #e2c67c;
-  --entry-rule: #a8883a;
-  --wrong: #651203;
-  --rim: #6f6354;
-  --hot: #a92b15;
-  --shadow: rgb(32 28 24 / 0.22);
+  /* What a categoria is drawn with (icons.tsx says which): the icon, and what is behind it. */
+  --umber: #8b6746;
+  --on-umber: #f1ede9;
+  --leaf: #22795e;
+  --on-leaf: #e4efec;
+  --blue: #406ab4;
+  --on-blue: #e8edf6;
+  --clay: #b94929;
+  --on-clay: #f7e9e5;
+  --ochre: #956b17;
+  --on-ochre: #f2ede3;
+  --plum: #804879;
+  --on-plum: #f0e9ef;
+  --teal: #166e79;
+  --on-teal: #e3f0f1;
+  --slate: #515f76;
+  --on-slate: #eaecef;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #20201f;
-  --side: #292927;
-  --paper: #30302e;
-  --ink: #f7f5ee;
-  --dim: #c3bfb6;
-  --edge: #52524d;
-  --active: #41413d;
-  --red: #ff6347;
-
-  --blue: #9ab4ff;
-  --entry: #453a1f;
-  --entry-rule: #77642f;
-  --wrong: #ff9b85;
-  --rim: #8d8b83;
-  --hot: #ff6347;
-  --on-hot: #211d19;
+  --bg: #1c1c1a;
+  --side: #242422;
+  --paper: #282826;
+  --ink: #f8f6f1;
+  --on-solid: #1c1c1a;
+  --muted: #bebcb5;
+  --line: #40403c;
+  --border: #8d8d85;
+  --active: #393935;
+  --accent: #ff674a;
+  --positive: #8edbb4;
+  --negative: #ff9b82;
+  --focus: #9ac1ff;
+  --link: #ff9d81;
+  --outgoing: #234438;
+  --selected: #4b3026;
+  --plot: #ff795a;
   --shadow: rgb(0 0 0 / 0.4);
   --veil: rgb(0 0 0 / 0.6);
+
+  --umber: #e3bc98;
+  --on-umber: #41352c;
+  --leaf: #92d9b8;
+  --on-leaf: #203d33;
+  --blue: #a4c4ff;
+  --on-blue: #273650;
+  --clay: #ffa78b;
+  --on-clay: #492e25;
+  --ochre: #f3cf78;
+  --on-ochre: #423720;
+  --plum: #e3aedc;
+  --on-plum: #412c40;
+  --teal: #8ed7dc;
+  --on-teal: #203b40;
+  --slate: #bbc9df;
+  --on-slate: #303945;
+}
+@media (max-width: 1100px) {
+  :root {
+    --side-room: 22px;
+    --gap: 16px;
+  }
+}
+@media (max-width: 620px) {
+  :root {
+    --side-room: 16px;
+    --gap: 14px;
+    --panel: 15px;
+    --inside: 18px;
+  }
 }

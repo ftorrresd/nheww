@@ -224,7 +224,7 @@ async def test_a_screen_reader_hears_of_the_list(casa_of_five, new_page):
     assert await field(page).get_attribute("aria-activedescendant") is None
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_list_is_whole_and_accessible(casa_of_five, new_page, screen, scheme):
     await said(casa_of_five, 2, *many(1, 30))
@@ -234,8 +234,11 @@ async def test_the_list_is_whole_and_accessible(casa_of_five, new_page, screen, 
     await shows(page, *ALL)
 
     async def whole(top: float = 0) -> None:
-        box, text = await page.locator(".calling").bounding_box(), await page.locator(".writing .box").bounding_box()
-        assert box["y"] >= top and box["y"] + box["height"] <= text["y"]
+        # It follows the screen as soon as the browser tells that this changed.
+        await page.wait_for_function("""top => {
+            const [box, text] = ['.calling', '.writing .box'].map(one => document.querySelector(one).getBoundingClientRect());
+            return box.top >= top && box.bottom <= text.top;
+        }""", arg=top)
 
     async def shot(name: str) -> None:
         if SHOTS:

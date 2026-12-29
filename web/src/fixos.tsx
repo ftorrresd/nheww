@@ -18,12 +18,15 @@ import {
   unfit,
   why,
 } from "./api";
+import { Amount, wayOf } from "./amount";
 import type { Choices, Fixo, FixoGiven, Fixos, Item, Previsto } from "./api-types";
 import type { Chat } from "./chat";
 import { Arrow } from "./entry";
 import { Field } from "./field";
 import { Frame, Gone } from "./form";
 import { inOnePiece } from "./links";
+import { roomFor, What } from "./meta";
+import { CategoryIcon } from "./icons";
 import { Kind } from "./kind";
 import type { Panel } from "./painel";
 import { dayName, fullMonth, monthName, monthsBetween } from "./periods";
@@ -64,17 +67,15 @@ export function PrevistoLine({ one, today, folded = false, children }: PrevistoL
   const can = one.state === "dismissed" || (one.state === "waiting" && one.soon);
   const line = (
     <>
-      <Kind of={one.kind} hollow={one.state !== "confirmed"} is={STATES[one.state]} />
-      <span class="what">
-        <b>{one.name}</b> <span class="meta">{stateOf(one, today)}</span>
-      </span>
+      <Kind of={one.kind} category={one.category} state={one.state === "waiting" ? "expected" : one.state === "dismissed" && "out"} is={STATES[one.state]} />
+      <What name={one.name} rest={[stateOf(one, today)]} />
       {one.state !== "dismissed" && (
-        <span class="amount">
-          {one.estimate && "cerca de "}
-          <span class="hidden">{one.kind === "income" ? "a receber, R$ " : "R$ "}</span>
-          {one.kind === "income" && <span aria-hidden="true">+</span>}
-          {one.amount}
-        </span>
+        <Amount
+          of={one.amount}
+          way={wayOf(one.kind)}
+          says={one.kind === "income" && "a receber"}
+          about={one.estimate}
+        />
       )}
     </>
   );
@@ -274,7 +275,8 @@ export function FixoList({ panel }: { panel: Panel }) {
               {seen.fixos.map((one) => (
                 <li key={one.id}>
                   <button type="button" onClick={() => show(one.id)}>
-                    <b>{one.name}</b>{" "}
+                    <CategoryIcon of={one.category ?? one.name} />
+                    <b style={{ "--room": roomFor(one.name) }}>{one.name}</b>{" "}
                     <span class="amount">
                       {one.kind === "income" && "+"}
                       {inOnePiece(about(one))}

@@ -1,21 +1,24 @@
-/* What is around every place: the rail or, on a narrow screen, the menu that is opened from the header; the header;
+/* What is around every place: the rail or, on a narrow screen, the tabs at the foot and the menu they open; the header;
    and the room, where one place is shown at a time. The places lie on each other there, and the conversa stays under
    the others as it was. screen.ts keeps all of it above the keyboard; the same width as here is there. */
 .casa {
-  --gutter: max(16px, calc(50% - 380px)); /* beside the reading column */
+  --gutter: max(var(--side-room), calc(50% - 388px)); /* beside the reading column */
   position: fixed;
   inset: 0 0 auto;
   display: grid;
-  grid-template: "header" auto "told" auto "room" minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: "header" auto "told" auto "room" minmax(0, 1fr) "tabs" auto / minmax(0, 1fr);
   height: 100dvh;
   background: var(--bg);
 }
-@media (min-width: 851px) {
+@media (min-width: 941px) {
   .casa {
-    grid-template: "rail header" auto "rail told" auto "rail room" minmax(0, 1fr) / clamp(max(248px, 8.5rem), 21vw, 324px) minmax(0, 1fr);
+    grid-template: "rail header" auto "rail told" auto "rail room" minmax(0, 1fr) / max(clamp(226px, 18vw, 270px), 8.5rem) minmax(0, 1fr);
+  }
+  .casa > .tabs {
+    display: none;
   }
 }
-@media (max-width: 850px) {
+@media (max-width: 940px) {
   .casa > .rail {
     display: none; /* until the program takes it away */
   }
@@ -31,7 +34,19 @@
 /* What was just done, on a place where it is not seen by itself */
 .told {
   grid-area: told;
-  padding: 10px var(--gutter) 0;
+  padding: 10px var(--side-room) 0;
+}
+
+.logo {
+  flex: none;
+  display: block;
+  width: 116px;
+  height: 30px;
+  fill: var(--ink);
+  stroke: none;
+}
+.logo circle {
+  fill: var(--accent);
 }
 
 .rail {
@@ -39,154 +54,142 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: env(safe-area-inset-top) 22px 0;
-  border-right: 1px solid var(--edge);
+  border-right: 1px solid var(--line);
   background: var(--side);
 }
 .brand {
   flex: none;
   display: flex;
   align-items: center;
-  height: 86px;
-}
-.logo {
-  width: 139px;
-  height: 40px;
-  stroke: none;
-}
-.logo .disc {
-  fill: var(--ink);
-}
-.logo .arch {
-  fill: none;
-  stroke: var(--bg);
-  stroke-width: 64;
-  stroke-linecap: butt;
-  stroke-linejoin: miter;
-}
-.logo .coin {
-  fill: #e83d20; /* of the logo, the same in every mode */
-}
-.logo .name {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 19;
-  stroke-linecap: butt;
-  stroke-linejoin: miter;
-  stroke-miterlimit: 6;
-}
-.rail > .main {
-  flex: none;
-  justify-content: flex-start;
-  min-height: 45px;
-  padding: 6px 12px; /* its words are on one line in the narrowest rail */
-  text-align: left;
+  justify-content: space-between;
+  min-height: calc(94px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 26px 0;
 }
 .places {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-height: 0;
   overflow: hidden auto;
-  margin: 34px -9px 16px;
+  padding: 0 16px 15px;
   scrollbar-width: thin;
+}
+.places ul {
+  display: grid;
+  gap: 2px;
+}
+.places ul + ul {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
 }
 .places a {
   display: flex;
-  flex-wrap: wrap; /* the sum goes under the name where large letters leave it no room beside */
   align-items: center;
-  gap: 0 12px;
-  min-height: 44px;
-  border-radius: 7px;
-  padding: 10px;
+  gap: 12px;
+  min-height: 45px;
+  border-radius: var(--button);
+  padding: 10px 13px;
   font-size: 0.875rem;
-  font-weight: 550;
+  font-weight: 510;
   line-height: 1.35;
-  color: var(--ink);
+  color: var(--muted);
   text-decoration: none;
 }
 .places a:focus-visible {
   outline-offset: -2px;
 }
 .places a[aria-current] {
-  background: var(--active);
-  font-weight: 700;
+  background: var(--paper);
+  box-shadow: 0 1px 3px rgb(38 24 7 / 0.05);
+  font-weight: 650;
+  color: var(--ink);
+}
+.places ul [aria-current] svg {
+  color: var(--accent);
+}
+.places a > span {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 @media (hover: hover) {
-  .places a:hover {
+  .places a:not([aria-current]):hover {
     background: var(--active);
-  }
-  .places a:hover .about {
     color: var(--ink);
   }
 }
-.places a > :not(.shape) {
-  max-width: calc(100% - 21px);
-  overflow-wrap: break-word;
+.lower {
+  display: grid;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 13px;
 }
-/* Of the month: what it comes to beside the name of the Painel, and what that is under it */
-.places .sum {
-  margin-left: auto;
-  font-weight: 700;
-  text-align: right;
-}
-.places .about {
-  order: 1;
-  flex: 0 0 calc(100% - 21px);
-  margin-left: 21px;
-  font-size: 0.8125rem;
-  font-weight: 400;
-  color: var(--dim);
-}
-.places [aria-current] .about {
+.places .me {
+  padding: 7px 10px;
   color: var(--ink);
 }
-.places .meter {
-  order: 1;
-  flex: 0 0 calc(100% - 21px);
-  height: 4px;
-  margin: 7px 0 3px 21px;
-  background: var(--edge);
+.places .me > :last-child {
+  margin-left: auto;
+  color: var(--muted);
 }
-/* The four shapes: each place has one, and its colour */
-.shape {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  forced-color-adjust: none;
-}
-.shape.circle {
-  border-radius: 50%;
-  background: var(--red);
-}
-.shape.square {
-  background: #244fba;
-}
-[data-theme="dark"] .shape.square {
-  background: #7398ff;
-}
-.shape.triangle {
-  background: #e9ad17;
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-}
-.shape.half {
-  border-radius: 9px 9px 0 0;
-  background: var(--ink);
-}
-.art {
-  flex: none;
+.me :is(b, .note) {
   display: block;
-  width: calc(100% + 44px);
-  margin: auto -22px 0;
-  stroke: none;
-  color: #191916;
+  line-height: 1.3;
 }
-[data-theme="dim"] .art {
-  filter: brightness(0.86);
+.me b {
+  font-weight: 620;
 }
-[data-theme="dark"] .art {
-  color: #10100f;
+.me .note {
+  font-weight: 400;
 }
-@media (max-height: 560px) {
-  .rail .art {
-    display: none;
-  }
+
+/* The tabs of a narrow screen, above what the phone has at the foot */
+.tabs {
+  grid-area: tabs;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.35fr 0.8fr;
+  border-top: 1px solid var(--line);
+  padding: 0 max(6px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(6px, env(safe-area-inset-left));
+  background: var(--paper);
+}
+.tabs > * {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 66px;
+  padding: 6px 0;
+  font-size: min(0.71875rem, 3.6vw);
+  font-weight: 530;
+  line-height: 1.2;
+  color: var(--muted);
+  text-align: center;
+  text-decoration: none;
+}
+.tabs svg {
+  width: 22px;
+  height: 22px;
+}
+.tabs button svg {
+  stroke-width: 3; /* they are dots */
+}
+.tabs > *:focus-visible {
+  outline-offset: -3px;
+}
+.tabs [aria-current] {
+  font-weight: 700;
+  color: var(--ink);
+}
+.tabs a[aria-current] svg {
+  stroke-width: 2.15;
+}
+.tabs [aria-current] svg {
+  color: var(--accent);
+}
+[data-keyboard] > .tabs {
+  display: none; /* what is written, and the messages, need the room */
 }
 
 .header {
@@ -194,59 +197,70 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: calc(62px + env(safe-area-inset-top));
-  border-bottom: 1px solid var(--edge);
-  padding: calc(4px + env(safe-area-inset-top)) max(3%, 8px) 4px;
+  min-height: calc(78px + env(safe-area-inset-top));
+  border-bottom: 1px solid var(--line);
+  padding: calc(4px + env(safe-area-inset-top)) var(--side-room) 4px;
 }
-.header .name {
+.header .logo {
+  width: 100px;
+  height: 27px;
+}
+.here {
   flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
 }
-.header :is(h1, .where) {
-  font-size: min(1.0625rem, 8.4vw);
-  font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: -0.035em;
+.faces-of {
+  flex: none;
+  display: flex;
+}
+.faces-of .avatar {
+  box-sizing: content-box;
+  border: 2px solid var(--bg);
+}
+.faces-of .avatar + .avatar {
+  margin-left: -9px;
 }
 .header .status {
+  min-width: 0;
   overflow: hidden;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
+  font-weight: 600;
   line-height: 1.35;
-  color: var(--dim);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .header .status.working {
-  color: var(--ink);
+  color: var(--positive);
 }
-.header .main {
-  min-width: 44px;
-  padding: 0;
-}
-@media (min-width: 851px) {
+@media (max-width: 940px) {
   .header {
-    min-height: calc(76px + env(safe-area-inset-top));
-    padding-right: 4%;
-    padding-left: 4%;
+    min-height: calc(66px + env(safe-area-inset-top));
   }
-  .header :is(h1, .where) {
-    font-size: 1.25rem;
+  .header .here {
+    margin-left: 8px;
+  }
+  .header .status {
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .header .main {
+    padding: 0;
   }
 }
-.modes button {
-  flex: none;
-  display: grid;
-  place-items: center;
-  padding: 0;
-}
-.modes svg {
-  width: 18px;
-  height: 18px;
+@media (max-width: 620px) {
+  .header {
+    min-height: calc(60px + env(safe-area-inset-top));
+    gap: 4px;
+  }
 }
 
 /* The menu of a narrow screen is the rail, over the page */
 .drawer {
-  width: min(324px, 88vw);
+  width: min(max(310px, 9rem), 90vw);
   max-width: none;
   height: 100dvh;
   max-height: none;
@@ -261,24 +275,14 @@
 }
 .drawer .rail {
   height: 100%;
-  overflow: hidden auto;
+  border: 0;
 }
 .drawer .brand {
-  justify-content: space-between;
-  margin-right: -10px;
+  min-height: calc(72px + env(safe-area-inset-top));
+  padding-right: 14px;
 }
 .drawer .places {
-  flex: none;
-  margin-top: 6px;
-}
-.drawer .modes {
-  flex: none;
-  margin: 0 -9px 24px;
-  background: var(--active);
-}
-.drawer .modes button {
-  flex: 1 1 auto;
-  color: var(--ink);
+  padding-bottom: calc(15px + env(safe-area-inset-bottom));
 }
 
 /* --- Dev mode: a line that stays above everything ------------------------------------------------------ */
@@ -293,7 +297,7 @@
   font-size: 0.8125rem;
   font-weight: 600;
   text-align: center;
-  color: var(--bg);
+  color: var(--on-solid);
 }
 .dev-mode > div {
   position: relative;

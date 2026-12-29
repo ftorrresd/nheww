@@ -2,6 +2,7 @@
 // receipt of a lançamento.
 import { useEffect, useState } from "preact/hooks";
 import type { File as Sent } from "./api-types";
+import { Icon } from "./icons";
 import { isApple, isInstalled } from "./install";
 import type { Chosen } from "./kept";
 import { overlay } from "./overlay";
@@ -164,9 +165,7 @@ function Document({ file }: { file: Shown }) {
   const name = file.name ?? "Documento";
   const inside = (
     <>
-      <svg aria-hidden="true" viewBox="0 0 20 20" width="26" height="26">
-        <path d="M11.5 2H5.5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V6zM11.5 2v4h4M7.5 11h5M7.5 14h5" />
-      </svg>
+      <Icon of="paper" size={24} />
       <span>
         <span class="hidden">Documento </span>
         <b>{name}</b>

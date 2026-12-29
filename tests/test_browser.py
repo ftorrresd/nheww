@@ -21,7 +21,7 @@ from tests.phones import PASSWORD, ServedCasa, write
 
 pytestmark = pytest.mark.browser
 
-GROUND = {"light": "rgb(252, 251, 247)", "dim": "rgb(197, 184, 167)", "dark": "rgb(32, 32, 31)"}
+GROUND = {"light": "rgb(250, 249, 246)", "dark": "rgb(28, 28, 26)"}
 AXE = Path(__file__).parents[1] / "web" / "node_modules" / "axe-core" / "axe.min.js"
 PHONE = {"viewport": {"width": 390, "height": 844}, "has_touch": True, "is_mobile": True}
 COMPUTER = {"viewport": {"width": 1280, "height": 800}}
@@ -64,12 +64,8 @@ async def new_page(chromium, casa):
     contexts, asked, broken = [], [], []
 
     async def open_page(**options) -> Page:
-        dim = options.get("color_scheme") == "dim"  # which no device is set to: it was chosen in the app
-        options |= {"color_scheme": "light"} if dim else {}
         context = await chromium.new_context(**{"base_url": casa.site, "locale": "pt-BR", "timezone_id": "America/Manaus"} | (options or PHONE))
         contexts.append(context)
-        if dim:
-            await context.add_init_script("origin !== 'null' && localStorage.setItem('nheww-theme', 'dim')")
         page = await context.new_page()
         page.set_default_timeout(5000)
         page.on("request", lambda request: asked.append(request.url))
@@ -130,14 +126,19 @@ async def test_with_the_keyboard_only(new_page):
     await expect(page).to_have_title("Conversa · nheww")
     await page.keyboard.press("Tab")
     await expect(page.get_by_role("link", name="Buscar na conversa")).to_be_focused()
-    for name in ("Claro", "Meia-luz", "Escuro"):
+    await page.keyboard.press("Tab")
+    await expect(page.get_by_role("button", name="Adicionar lançamento")).to_be_focused()
+    # The rail comes before the page: the places are one Tab from each other, and below them are the mode and the account.
+    rail = page.locator(".rail")
+    await rail.get_by_role("link", name="Conversa").focus()
+    for name in ("Painel", "Lançamentos", "Cotas", "Metas", "Fixos", "Cartões"):
         await page.keyboard.press("Tab")
-        await expect(page.get_by_role("button", name=name)).to_be_focused()
-    # The rail comes before the page: the places are one Tab from each other.
-    await page.get_by_role("button", name="Adicionar lançamento").focus()
-    for name in ("Conversa", "Painel", "Lançamentos", "Sua conta"):
+        await expect(rail.get_by_role("link", name=name)).to_be_focused()
+    for name in ("Claro", "Escuro"):
         await page.keyboard.press("Tab")
-        await expect(page.locator(".rail").get_by_role("link", name=re.compile(f"^{name}"))).to_be_focused()
+        await expect(rail.get_by_role("button", name=name)).to_be_focused()
+    await page.keyboard.press("Tab")
+    await expect(rail.get_by_role("link", name="Ana Sua conta")).to_be_focused()
     await page.keyboard.press("Enter")
     await expect(page.get_by_role("heading", name="Sua conta")).to_be_focused()
     await page.go_back()
@@ -240,7 +241,7 @@ async def accessible(page: Page, name: str, screen: dict, scheme: str) -> None:
     await page.set_viewport_size(screen["viewport"])
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_every_page_is_accessible_in_light_and_dark(new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -260,7 +261,7 @@ async def test_every_page_is_accessible_in_light_and_dark(new_page, screen, sche
 
 
 @pytest.mark.parametrize("dev", [DevMode(logins=["Ana", "Bruno"], password=PASSWORD, assistant=False)], ids=["without-the-key"])
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_dev_mode_shows_on_every_page_and_says_who_can_log_in(casa, new_page, screen, scheme):
     page = await new_page(**screen, color_scheme=scheme)
@@ -301,15 +302,19 @@ async def bruno(casa):
 
 
 def top(page: Page) -> Locator:
-    """The way to the Painel: the line of the month on a phone, and its place in the rail on a computer."""
-    return page.locator(".this-month a, .rail a[href='#/painel']")
+    """The line of the month over the messages, which leads to the Painel."""
+    return page.locator(".this-month a")
 
 
 async def go(page: Page, place: str) -> None:
-    """To a place, as a person does it: from the rail or, on a phone, from the menu."""
-    if await page.evaluate("innerWidth") < 851:
-        await page.get_by_role("button", name="Menu", exact=True).click()
-    await page.locator(".rail").get_by_role("link", name=re.compile(f"^{place}")).click()
+    """To a place, as a person does it: from the rail or, on a phone, from the tabs, whose last one opens the others."""
+    ways = page.locator(".rail")
+    if await page.evaluate("innerWidth") < 941:
+        if place in ("Conversa", "Painel", "Lançamentos"):
+            ways = page.locator(".tabs")
+        else:
+            await page.get_by_role("button", name="Mais", exact=True).click()
+    await ways.get_by_role("link", name=re.compile(f"{place}$")).click()
 
 
 async def enter(page: Page, *, connected: bool = True) -> None:
@@ -380,11 +385,11 @@ async def test_two_people_write_to_each_other(casa, bruno, new_page):
     await expect(bubbles(page)).to_have_count(3)
     # As typed: every line, and nothing taken for markup.
     assert await bubbles(page).first.inner_text() == "mercado 120\n  farmácia 30\n<b>oi</b> 👩🏽‍👩🏽‍👧🏽 🇧🇷"
-    # Each has its name for who hears them. It is seen where the person changes, and never over one's own.
+    # Each has its name for who hears them. It is seen where the person changes, inside the bubble, and never in one's own.
     assert await page.locator(".message .who").all_inner_texts() == ["Ana", "Bruno", "Bruno"]
     assert await page.locator(".message .who:not(.hidden)").all_inner_texts() == ["Bruno"]
     mine, other = await page.locator(".bubble").nth(0).bounding_box(), await page.locator(".bubble").nth(1).bounding_box()
-    assert mine["x"] + mine["width"] > 370 and other["x"] < 20
+    assert mine["x"] + mine["width"] > 370 and other["x"] == 56  # beside the letter
     await expect(page.get_by_role("log")).to_have_text("Bruno: e a luz?")
 
 
@@ -636,7 +641,7 @@ async def test_new_messages_are_followed_at_the_end_and_counted_away_from_it(cas
     await expect(newest).to_have_accessible_name("Ir para a mensagem mais recente")
     for n in ("2", "3"):
         await write(bruno, f"longe {n}", n)
-    await expect(newest).to_have_accessible_name("Ir para as 2 mensagens novas")
+    await expect(newest).to_have_accessible_name("Ver as 2 mensagens novas")
     await expect(newest).to_have_text("2")
     await newest.click()
     await expect(page.get_by_text("longe 3", exact=True)).to_be_in_viewport()
@@ -1018,7 +1023,7 @@ async def test_an_original_thousands_of_messages_back(casa, bruno, new_page):
     # What arrives is counted, and does not appear among the old ones.
     before = await on_screen(original)
     await write(bruno, "nova", "1")
-    await expect(newest).to_have_accessible_name("Ir para a mensagem nova")
+    await expect(newest).to_have_accessible_name("Ver 1 mensagem nova")
     await expect(bubble(page, "nova")).to_have_count(0)
     assert abs(await on_screen(original) - before) < 1.5
 
@@ -1157,7 +1162,7 @@ async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
     await enter(page)
     await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro, pix")
     number = await recorded(casa)
-    button = line(page, "Sabor Mineiro").get_by_role("button", name="Registrado Sabor Mineiro Restaurantes, Pix R$ 45,00")
+    button = line(page, "Sabor Mineiro").get_by_role("button", name="Registrado Sabor Mineiro Restaurantes · Pix · Ana R$ 45,00")
     await expect(button).to_have_attribute("aria-expanded", "false")
     await expect(page.locator("dl")).to_have_count(0)
     await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Sabor Mineiro, R$ 45,00, Restaurantes")
@@ -1211,7 +1216,7 @@ async def test_nheww_at_work_is_seen_at_the_top_and_ends_with_it(casa, new_page)
     await expect(status).to_have_text("Ana", timeout=10_000)
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_lancamentos_are_accessible(casa, bruno, new_page, screen, scheme):
     await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro, pix")
@@ -1299,7 +1304,7 @@ async def test_a_lancamento_is_corrected_from_its_line(casa, bruno, new_page):
     await pick(form, "Quem pagou", "Bruno")
     await form.get_by_role("button", name="Salvar").click()
     await expect(form).to_have_count(0)
-    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("ontem, Comer fora, Crédito em 3x de R$ 351,43, atualizado")
+    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("ontem · Comer fora · Crédito em 3x de R$ 351,43 · Bruno · atualizado")
     await expect(line(page, "Sabor Mineiro").locator(".amount")).to_contain_text("1.054,30")
     await expect(line(page, "Sabor Mineiro").get_by_role("button", name="Editar")).to_be_focused()
     history = page.get_by_role("list", name="Histórico").get_by_role("listitem")
@@ -1312,7 +1317,7 @@ async def test_a_lancamento_is_corrected_from_its_line(casa, bruno, new_page):
     await pick(form, "Pagamento", "Pix")
     await form.get_by_label("Parcelas").select_option("À vista")
     await form.get_by_role("button", name="Salvar").click()
-    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("ontem, Comer fora, Pix, atualizado")
+    await expect(line(page, "Sabor Mineiro").locator(".meta")).to_have_text("ontem · Comer fora · Pix · Bruno · atualizado")
     assert (await casa.store.get_transaction(number))["installments"] is None
 
 
@@ -1404,7 +1409,7 @@ async def test_what_somebody_excludes_while_the_form_is_open_can_be_brought_back
     await excluded(casa.store, number, BRUNO)
     await expect(form.get_by_text("Bruno excluiu este lançamento enquanto você editava")).to_be_visible()
     await expect(form.get_by_role("button", name="Salvar")).to_have_attribute("aria-disabled", "true")
-    await form.get_by_role("button", name="Desfazer a exclusão").click()
+    await form.get_by_role("button", name="Restaurar").click()
     await form.get_by_role("button", name="Salvar", disabled=False).click()
     await expect(form).to_have_count(0)
     entry = await casa.store.get_transaction(number)
@@ -1418,16 +1423,16 @@ async def test_excluding_takes_a_tap_and_a_confirmation_and_can_be_undone(casa, 
     item = await open_line(page)
     await item.get_by_role("button", name="Excluir").click()
     asking = item.get_by_role("alertdialog", name="Excluir este lançamento?")
-    await expect(asking.get_by_role("button", name="Manter")).to_be_focused()
+    await expect(asking.get_by_role("button", name="Cancelar")).to_be_focused()
     await page.keyboard.press("Escape")
     await expect(asking).to_have_count(0)
     await expect(item.get_by_role("button", name="Excluir")).to_be_focused()
     assert (await casa.store.get_transaction(number))["status"] == "confirmed"
     await item.get_by_role("button", name="Excluir").click()
     await asking.get_by_role("button", name="Excluir").click()
-    await expect(item.get_by_text("Excluído. Dá para desfazer até 31 de dezembro de 2026.")).to_be_visible()
+    await expect(item.get_by_text("Excluído. Dá para restaurar até 31 de dezembro de 2026.")).to_be_visible()
     await expect(item.get_by_role("img", name="Excluído")).to_be_visible()
-    undo = item.get_by_role("button", name="Desfazer a exclusão")
+    undo = item.get_by_role("button", name="Restaurar")
     await expect(undo).to_be_focused()
     await undo.click()
     await expect(item.get_by_role("img", name="Registrado")).to_be_visible()
@@ -1449,6 +1454,7 @@ async def test_the_button_nheww_puts_there_asks_the_person(casa, bruno, new_page
     await expect(page.get_by_role("img", name="Excluído")).to_have_count(2)
     # Once it was answered, it is a line like the others: undoing is inside it.
     await expect(offered.get_by_role("button", name="Excluir")).to_have_count(0)
+    await said(casa, 2, "certo")  # the newest thing would have its buttons open
     await casa.store.restore_transaction(number, by=2)
     await expect(page.get_by_role("img", name="Registrado")).to_have_count(2)
     await expect(offered.get_by_role("button", name="Excluir")).to_have_count(0)
@@ -1482,7 +1488,7 @@ async def test_without_a_connection_it_says_so_and_keeps_what_was_typed(casa, ne
 SHOTS = os.environ.get("NHEWW_SHOTS")  # a folder, to look at what these tests see
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, screen, scheme):
     await said(casa, 1, "paguei 45 no almoço no Sabor Mineiro, pix")
@@ -1514,7 +1520,7 @@ async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, sc
     await check("details")
     await item.get_by_role("button", name="Excluir").click()
     await check("asking")
-    await item.get_by_role("button", name="Manter").click()
+    await item.get_by_role("button", name="Cancelar").click()
     await item.get_by_role("button", name="Editar").click()
     form = page.get_by_role("dialog")
     await form.get_by_label("Valor em reais", exact=True).fill("quase 50")
@@ -1528,7 +1534,7 @@ async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, sc
     await page.keyboard.press("Escape")
     await expect(form).to_have_count(0)
     await excluded(casa.store, number, BRUNO)
-    await expect(item.get_by_role("button", name="Desfazer a exclusão")).to_be_visible()
+    await expect(item.get_by_role("button", name="Restaurar")).to_be_visible()
     await check("excluded")
 
 
@@ -1566,7 +1572,7 @@ async def test_a_pending_lancamento_is_answered_with_a_tap_and_its_card_fills(ca
     await expect(waits.get_by_role("group", name="Respostas").get_by_role("button")).to_have_text(["Diarista", "Jardim", "Outra resposta"])
     await expect(page.get_by_role("log")).to_have_text("Ronalda, R$ 150,00, ainda não registrado. Foi referente a quê?")
     paper = "getComputedStyle(document.querySelector('.entry .line')).backgroundColor"
-    assert await page.evaluate(paper) == GROUND["light"]  # it has no fill yet
+    assert await page.evaluate(paper) == "rgba(0, 0, 0, 0)"  # it has no fill yet
     place = await waits.get_attribute("data-place")
 
     # While nheww is at work on the answer, the line says who gave it.
@@ -1584,12 +1590,12 @@ async def test_a_pending_lancamento_is_answered_with_a_tap_and_its_card_fills(ca
     await expect(waits.get_by_role("group", name="Respostas")).to_have_count(0)
     release.set()
     done = line(page, "Ronalda")
-    await expect(done.get_by_role("button", name="Registrado Ronalda Diarista, Pix R$ 150,00")).to_be_visible()
+    await expect(done.get_by_role("button", name="Registrado Ronalda Diarista · Pix · Bruno R$ 150,00")).to_be_visible()
     assert await done.get_attribute("data-place") == place and await page.locator("[data-place]").count() == 2
     await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Ronalda, R$ 150,00, Diarista")
     await expect(page.locator(".filled")).to_have_count(0)
     assert await page.evaluate("window.filled.filter((name) => name === 'fill').length") == 1
-    assert await page.evaluate(paper) == "rgb(251, 236, 197)"
+    assert await page.evaluate(paper) == "rgb(255, 255, 255)"
     # It fills once: not when the conversa is opened again.
     await page.reload()
     await expect(line(page, "Ronalda").get_by_role("img", name="Registrado")).to_be_visible()
@@ -1657,7 +1663,7 @@ async def test_a_tap_that_was_not_sent_survives_a_reload_and_one_too_late_says_s
     await bruno.post("/api/conversa/answer", json={"question": 1, "option": 0})
     await casa.engine.idle()
     await page.reload()
-    await expect(line(page, "Ronalda")).to_contain_text("Diarista, Pix")
+    await expect(line(page, "Ronalda")).to_contain_text("Diarista · Pix · Bruno")
     await page.unroute("**/api/conversa/answer")
     await expect(page.get_by_role("alert")).to_have_text("Bruno já respondeu: Diarista.", timeout=10_000)
     assert len(await casa.store.find_transactions()) == 1
@@ -1723,10 +1729,10 @@ async def test_any_question_is_answered_with_a_tap(casa, llm, bruno, new_page):
     llm.queue(use(("update_transaction", {"transaction_id": 1, "method": "pix"})), say("-"))
     await asked.get_by_role("button", name="Pix", exact=True).click()
     await expect(asked).to_contain_text("Você respondeu: Pix")
-    await expect(line(page, "Ronalda").first).to_contain_text("Diarista, Pix")
+    await expect(line(page, "Ronalda").first).to_contain_text("Diarista · Pix · Bruno")
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_pending_lancamentos_are_accessible(casa, llm, bruno, new_page, screen, scheme):
     salary = {"kind": "income", "amount": 5200, "category": "Salário"}
@@ -1765,7 +1771,7 @@ async def test_pending_lancamentos_are_accessible(casa, llm, bruno, new_page, sc
 # --- how it looks ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_the_conversa_is_accessible(casa, bruno, new_page, screen, scheme):
     casa.now = datetime.fromisoformat("2026-11-30T15:00:00Z")

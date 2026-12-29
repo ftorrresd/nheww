@@ -30,9 +30,10 @@ web/node_modules/.package-lock.json: web/package-lock.json
 
 icons: ## Draw the app's icons again from assets/logo (needs rsvg-convert)
 	cd web/icons && for size in 192 512; do \
-	  rsvg-convert -w $$size ../../assets/logo/nheww-mark.svg -o icon-$$size.png && \
-	  rsvg-convert -w $$size ../../assets/logo/nheww-avatar.svg -o maskable-$$size.png || exit 1; done
-	rsvg-convert -w 180 assets/logo/nheww-avatar.svg -o web/icons/iphone-180.png
+	  rsvg-convert -w $$size ../../assets/logo/app-icon.svg -o icon-$$size.png && \
+	  rsvg-convert -w $$size ../../assets/logo/app-maskable.svg -o maskable-$$size.png || exit 1; done
+	rsvg-convert -w 180 assets/logo/app-icon.svg -o web/icons/iphone-180.png
+	rsvg-convert -w 96 assets/logo/notification.svg -o web/icons/badge-96.png
 
 types: ## Write the web app's types again from src/nheww/web/wire.py
 	uv run python scripts/api_types.py

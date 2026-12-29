@@ -12,15 +12,18 @@
     --paper: Canvas;
     --active: Canvas;
     --ink: CanvasText;
-    --dim: CanvasText;
-    --edge: CanvasText;
+    --on-solid: Canvas;
+    --muted: CanvasText;
+    --line: CanvasText;
+    --border: CanvasText;
   }
-  :is(.line, .bubble, .quote, .is-entry, .choice, .box, .acts, .faces),
+  :is(.line, .bubble, .quote, .is-entry, .choice, .box, .acts, .faces, .kind, .avatar),
   :is(.main, .quiet, .danger, .round, .actions button, .buttons button) {
     border: 1px solid CanvasText;
   }
   /* Filled with ink: the system would put a ground of its own behind the words */
   .main.main,
+  .round.sends,
   .dev-mode > aside {
     forced-color-adjust: none;
   }
@@ -30,24 +33,26 @@
   :is(.pending, .expects, .ahead) .line {
     border-style: dashed;
   }
-  .entries .line:not(:has(> button[aria-expanded="true"])) {
+  .entries .line {
     border-width: 1px 0 0;
   }
-  .kind,
   .logo {
     forced-color-adjust: none;
-    color: CanvasText;
+    fill: CanvasText;
+  }
+  .kind.hollow {
+    border-style: dashed;
   }
   :is(.choice.choice, .faces, .months) button[aria-pressed="true"],
   .chips [aria-pressed="true"]::before,
   .ones label:has(:checked)::before,
   .calling [aria-selected="true"],
-  .places.places a[aria-current] {
+  :is(.places, .tabs) [aria-current][aria-current] {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
   }
-  :is(.chips [aria-pressed="true"], .ones label:has(:checked), .places.places [aria-current] *) {
+  :is(.chips [aria-pressed="true"], .ones label:has(:checked), :is(.places, .tabs) [aria-current] *) {
     forced-color-adjust: none;
     color: HighlightText;
   }
@@ -57,10 +62,14 @@
   :is(.grown, .meter) {
     border: 1px solid CanvasText;
   }
-  .bar,
   .meter > span {
     forced-color-adjust: none;
     background: CanvasText;
+  }
+  .shares .bar {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+    background: linear-gradient(CanvasText 0 0) 0 / var(--part) 100% no-repeat Canvas;
   }
   mark,
   ::highlight(found) {

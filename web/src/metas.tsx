@@ -23,6 +23,7 @@ import {
   why,
 } from "./api";
 import type { Behind, MetaBehind, Metas, MetaShown, Painel, SavingDetail, SavingShown } from "./api-types";
+import { Amount, REAIS } from "./amount";
 import { dayAndHour, hourOf, really } from "./clock";
 import { useAttention } from "./edit";
 import { Arrow, by, Excluding, HistoryItem } from "./entry";
@@ -30,7 +31,7 @@ import { Chips, changedMeanwhile, Field } from "./field";
 import { Frame, Gone, Loading, same, useAsBegun, useTyped, whyOf } from "./form";
 import { Kind } from "./kind";
 import { inOnePiece } from "./links";
-import { Meta } from "./meta";
+import { What } from "./meta";
 import type { Panel } from "./painel";
 import { Problem } from "./painel-page";
 import { dayName, fullDay, monthName } from "./periods";
@@ -110,12 +111,13 @@ export const movementOf = (one: SavingShown) =>
 interface MetaListProps {
   panel: Panel;
   seen: Painel;
+  title?: "h1" | "h2"; // the page is of the metas alone, or not
   onEdit: (which: number | "new") => void;
   onSaving: (what: Moving) => void;
 }
 
 /** The part of the Painel with the metas as they are now. A month that is not this one does not have it. */
-export function MetaList({ panel, seen: { metas, today }, onEdit, onSaving }: MetaListProps) {
+export function MetaList({ panel, seen: { metas, today }, title: Title = "h2", onEdit, onSaving }: MetaListProps) {
   const id = useId();
   if (!metas) return null;
   const edit = (which: number | "new") => {
@@ -125,7 +127,9 @@ export function MetaList({ panel, seen: { metas, today }, onEdit, onSaving }: Me
   return (
     <section class="metas" aria-labelledby={id}>
       <div class="head">
-        <h2 id={id}>Metas</h2>
+        <Title id={id} tabIndex={-1}>
+          Metas
+        </Title>
         <button type="button" class="link" onClick={() => edit("new")}>
           Nova meta
         </button>
@@ -149,11 +153,11 @@ export function MetaList({ panel, seen: { metas, today }, onEdit, onSaving }: Me
           </div>
           <p class="so-far">
             <b>
-              <span class="hidden">R$ </span>
+              {REAIS}
               {one.saved}
             </b>{" "}
             <span>
-              de <span class="hidden">R$ </span>
+              de {REAIS}
               {one.amount}
             </span>
           </p>
@@ -225,7 +229,7 @@ export function MetaPage({ panel, onSaving }: { panel: Panel; onSaving: (what: M
     <div class="metas">
       <h1 tabIndex={-1}>{one.name}</h1>
       <p class="total">
-        <span class="hidden">R$ </span>
+        {REAIS}
         {one.saved}
       </p>
       <p class="note">Guardado até agora, para uma meta de R$&nbsp;{one.amount}</p>
@@ -317,22 +321,24 @@ export function SavingLine(props: SavingLineProps) {
   return (
     <li class={`message entry saving${excluded ? " excluded" : ""}${look}`} data-place={place} tabIndex={-1}>
       <div class="line">
-        {by && (
-          <p class="by">
-            {by} {did}
+        {place !== undefined && (
+          <p class="happened">
+            <b>{excluded ? "Excluído" : movedSaid(one)}</b>{" "}
+            {by && (
+              <span class="by">
+                {by} {did}
+              </span>
+            )}
           </p>
         )}
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Kind of="saving" hollow={excluded} is={excluded ? "Excluído" : "Registrado"} />
-          <span class="what">
-            <b>{alone ? (what === "in" ? "Guardado" : "Tirado") : name}</b>{" "}
-            <Meta day={day} rest={[alone ? person : day ? lower(movedSaid(one)) : movedSaid(one), state]} />
-          </span>
-          <span class="amount">
-            <span class="hidden">{adds && "voltou, "}R$ </span>
-            {adds && <span aria-hidden="true">+</span>}
-            {amount}
-          </span>
+          <Kind of="saving" state={excluded && "out"} is={excluded ? "Excluído" : "Registrado"} />
+          <What
+            name={alone ? (what === "in" ? "Guardado" : "Tirado") : name}
+            day={day}
+            rest={place !== undefined ? [!by && person, excluded ? false : state] : [alone ? person : movedSaid(one), state]}
+          />
+          <Amount of={amount} way={adds ? "in" : null} says={adds && "voltou"} />
           <Arrow />
         </button>
         {open && <SavingDetails {...{ one, onSaving, onExclude }} />}
@@ -401,7 +407,7 @@ function SavingDetails({ one, onSaving, onExclude }: Pick<SavingLineProps, "one"
           until={detail?.restorable_until}
           ask={(busy, act, onStay) => (
             <Asking
-              {...{ busy, into, onStay }}
+              {...{ one, busy, into, onStay }}
               onExclude={() =>
                 act(async () => {
                   const now = await excludeSaving(number, { revision });
@@ -423,13 +429,14 @@ function SavingDetails({ one, onSaving, onExclude }: Pick<SavingLineProps, "one"
 }
 
 interface AskingProps {
+  one: SavingShown;
   busy: boolean;
   into: boolean;
   onExclude: () => void;
   onStay: () => void;
 }
 
-function Asking({ busy, into, onExclude, onStay }: AskingProps) {
+function Asking({ one, busy, into, onExclude, onStay }: AskingProps) {
   const stay = useRef<HTMLButtonElement>(null);
   const id = useId();
   useEffect(() => stay.current?.focus(), []);
@@ -444,14 +451,18 @@ function Asking({ busy, into, onExclude, onStay }: AskingProps) {
     >
       <strong>{title}</strong>
       <p id={id}>
+        <b>
+          {one.name}, R$&nbsp;{one.amount}
+        </b>
+        .{" "}
         {into
           ? "O dinheiro sai da meta e volta a ficar livre no mês em que foi guardado."
           : "O dinheiro volta para a meta e deixa de estar livre no mês em que foi tirado."}{" "}
-        Dá para desfazer por 30 dias.
+        Dá para restaurar em até 30 dias.
       </p>
       <div>
         <button type="button" class="main" ref={stay} onClick={onStay}>
-          Manter
+          Cancelar
         </button>
         <button type="button" class="danger" aria-disabled={busy} onClick={onExclude}>
           Excluir
@@ -1011,7 +1022,7 @@ function CorrectForm({ base, first, metas, before, onLearn, onDone }: CorrectFor
       {!busy && base.revision !== first.revision && (
         <p class="meanwhile" role="alert">
           {base.excluded
-            ? `${changer} excluiu isso enquanto você editava. Para mudar, desfaça antes a exclusão.`
+            ? `${changer} excluiu isso enquanto você editava. Para mudar, restaure antes.`
             : changedMeanwhile(changer, "isso")}
         </p>
       )}

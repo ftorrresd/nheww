@@ -68,10 +68,10 @@ async def test_a_coming_month_says_what_is_free_and_each_figure_opens(planned, n
     await expect(page.get_by_role("list", name="Lançamentos").locator(".amount")).to_have_count(2)
     # What is expected is written thinner than what is known.
     await go(page, "2027-01")
-    await expect(page.locator(".summary b").first).to_have_css("font-weight", "500")
+    await expect(page.locator(".summary b").first).to_have_css("font-weight", "450")
     await go(page, "2026-12")
-    await expect(page.locator(".summary .spending b")).to_have_css("font-weight", "700")
-    await expect(page.locator(".until-the-end b").first).to_have_css("font-weight", "500")
+    await expect(page.locator(".summary .spending b")).to_have_css("font-weight", "640")
+    await expect(page.locator(".until-the-end b").first).to_have_css("font-weight", "450")
     await go(page, "2027-01/spending")
     # One can be paid ahead from here, and no longer waits.
     await page.get_by_role("button", name="Aluguel").click()
@@ -114,7 +114,7 @@ async def test_a_month_with_nothing_and_one_with_nothing_expected_in(casa, bruno
     await expect(figure(page, "Vai faltar R$ 2.400,00")).to_be_visible()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [320, 390, 1280])
 async def test_it_fits_and_can_be_read_at_every_width(planned, new_page, width, scheme):
     page = await new_page(viewport={"width": width, "height": 844 if width < 1000 else 900}, color_scheme=scheme)

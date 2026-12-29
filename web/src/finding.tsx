@@ -4,6 +4,7 @@ import type { Result, Span } from "./api-types";
 import type { Chat } from "./chat";
 import { dayOf, hourOf } from "./clock";
 import { type Finder, keyOf, rangesIn } from "./finder";
+import { Icon } from "./icons";
 import { inOnePiece } from "./links";
 import { daySaid } from "./periods";
 import { backTo, SEARCH } from "./place";
@@ -19,34 +20,25 @@ export function SearchButton({ where, searching }: { where: Where; searching: bo
   if (searching) {
     return (
       <a class="icon" href="#" aria-label={CLOSE} title={CLOSE} onClick={(event) => backTo(event, "#")}>
-        <Cross />
+        <Icon of="close" />
       </a>
     );
   }
   if (where === "entries") return null;
-  const [name, href] = where === "painel" ? ["Buscar lançamentos", placeOf({})] : [NAME, SEARCH];
+  const [name, href] = where !== "conversa" && where !== "account" ? ["Buscar lançamentos", placeOf({})] : [NAME, SEARCH];
   return (
     <a class="icon" href={href} aria-label={name} title={name} onClick={(event) => backTo(event, href)}>
-      <Glass />
+      <Icon of="search" />
     </a>
   );
 }
-
-const Glass = () => (
-  <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20">
-    <circle cx="8.8" cy="8.8" r="5.8" />
-    <path d="M13.2 13.2L17.5 17.5" />
-  </svg>
-);
 
 /** Over a message the person went to from the list: the way back to it. */
 export function BackToSearch({ onClose }: { onClose: () => void }) {
   return (
     <nav class="back-to-search" aria-label="Busca">
       <a class="back" href={SEARCH} onClick={(event) => backTo(event, SEARCH)}>
-        <svg aria-hidden="true" viewBox="0 0 18 18" width="18" height="18">
-          <path d="M11.5 3.5L6 9l5.5 5.5" />
-        </svg>
+        <Icon of="left" size={18} />
         Voltar para a busca
       </a>
       <Close onClose={onClose} />
@@ -56,16 +48,10 @@ export function BackToSearch({ onClose }: { onClose: () => void }) {
 
 const CLOSE = "Fechar a busca";
 
-const Cross = () => (
-  <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18">
-    <path d="M4 4l12 12M16 4L4 16" />
-  </svg>
-);
-
 function Close({ onClose }: { onClose: () => void }) {
   return (
     <button type="button" class="icon" aria-label={CLOSE} title={CLOSE} onClick={onClose}>
-      <Cross />
+      <Icon of="close" />
     </button>
   );
 }
@@ -119,6 +105,7 @@ export function Finding({ chat, finder, onOpen }: FindingProps) {
         more();
       }}
     >
+      <h1>{NAME}</h1>
       <div class="top">
         <form
           role="search"
@@ -128,7 +115,8 @@ export function Finding({ chat, finder, onOpen }: FindingProps) {
             field.current!.blur(); // the keyboard goes, and the list is seen
           }}
         >
-          <label class="field">
+          <label class="field search">
+            <Icon of="search" size={18} />
             <span class="hidden">{NAME}</span>
             <input
               ref={field}

@@ -16,42 +16,43 @@
   font-size: 0.875rem;
   font-weight: 700;
 }
+.conversa:has(.leaving) .newest {
+  display: none; /* it would lie on the lines beside the question */
+}
 /* What floats over the messages */
 :is(.newest, .calling, .talk .lock, .acts, .faces, .menu.who .choices) {
-  border: 1px solid var(--edge);
+  border: 1px solid var(--line);
   background: var(--paper);
   box-shadow: 0 6px 24px var(--shadow);
 }
 .writing {
   gap: 8px;
-  padding: 0 var(--gutter) calc(16px + env(safe-area-inset-bottom));
+  padding: 0 var(--gutter) 10px; /* under it are the tabs, or a keyboard */
 }
-@media (min-width: 851px) {
+@media (min-width: 941px) {
   .writing {
-    padding-bottom: 24px;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
   }
-}
-[data-keyboard] .writing {
-  padding-bottom: 8px;
 }
 .from-outside,
 .hint {
   font-size: 0.875rem;
-  color: var(--dim);
+  color: var(--muted);
 }
 .lost {
   padding: 8px var(--gutter);
 }
 .box {
   min-width: 0;
-  border: 1px solid var(--edge);
-  border-radius: 17px;
-  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 7px;
   background: var(--paper);
-  box-shadow: 0 3px 12px color-mix(in srgb, var(--shadow) 30%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow) 30%, transparent);
 }
 .box:focus-within {
-  border-color: var(--dim);
+  border-color: var(--border);
+  box-shadow: 0 0 0 1px var(--border);
 }
 .box textarea {
   display: block;
@@ -61,6 +62,7 @@
   border: 0;
   padding: 9px 9px 8px;
   background: none;
+  font-size: 1rem; /* an iPhone zooms into a field with smaller letters */
   line-height: 1.5;
   resize: none;
   outline: none; /* the box has the edge */
@@ -85,8 +87,9 @@
 .tools > :nth-child(2) {
   margin-left: auto;
 }
-@media (min-width: 551px) {
+@media (min-width: 621px) {
   .box {
+    border-radius: 20px;
     padding: 12px;
   }
   .box textarea {
@@ -105,15 +108,14 @@
 }
 .round.sends {
   background: var(--ink) padding-box;
-  color: var(--bg);
+  color: var(--on-solid);
 }
 @media (hover: hover) {
   .round:not(.sends):hover {
     background: var(--active) padding-box;
   }
   .round.sends:not([aria-disabled="true"]):hover {
-    background: var(--hot) padding-box;
-    color: var(--on-hot);
+    background: color-mix(in srgb, var(--ink), var(--bg) 16%) padding-box;
   }
 }
 .round.out {
@@ -133,8 +135,8 @@
   translate: calc(var(--slid) * 1px);
   scale: 1.35;
   background: var(--ink) padding-box;
-  color: var(--bg);
-  transition: scale 0.15s ease;
+  color: var(--on-solid);
+  transition: scale var(--speed);
 }
 .talk .lock {
   position: absolute;
@@ -169,10 +171,10 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--dim);
+  background: var(--muted);
 }
 .recording .dot.on {
-  background: var(--wrong);
+  background: var(--negative);
   animation: listening 1.2s ease-in-out infinite alternate;
 }
 @keyframes listening {
@@ -182,7 +184,7 @@
 }
 .recording .slide {
   font-size: 0.875rem;
-  color: var(--dim);
+  color: var(--muted);
 }
 .replying {
   display: grid;
@@ -218,7 +220,7 @@
   align-items: center;
   min-height: 76px;
   overflow: hidden;
-  border: 1px solid var(--edge); /* a white receipt on white paper has none */
+  border: 1px solid var(--line); /* a white receipt on white paper has none */
   border-radius: 8px;
   background: var(--bg);
 }
@@ -256,7 +258,7 @@
   white-space: nowrap;
 }
 .tray .what span {
-  color: var(--dim);
+  color: var(--muted);
 }
 .tray button {
   position: absolute;
@@ -290,20 +292,27 @@
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  border-radius: 7px;
+  border-radius: var(--button);
   padding: 0 12px;
   font-weight: 550;
   cursor: pointer;
 }
-.calling .symbol {
-  width: 16px;
-  height: 16px;
+.calling :is(.star, .avatar) {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  font-size: 0.75rem;
+}
+.calling .star svg {
+  width: 20px;
+  height: 20px;
 }
 .calling li[aria-selected="true"] {
   background: var(--active);
 }
 /* The keyboard of a small phone, also of one that makes the page itself smaller, leaves so little that most of it should be the messages. */
-[data-low]:has(.box textarea:focus) :is(.header, .this-month, .install) {
+[data-low]:has(.box textarea:focus) :is(.header, .tabs, .this-month, .install) {
   display: none;
 }
 [data-low]:has(.box textarea:focus) .box {

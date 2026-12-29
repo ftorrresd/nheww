@@ -64,19 +64,17 @@ async def middle(what: Locator) -> tuple[float, float]:
 
 async def test_the_arrow_of_a_lancamento_opens_it_and_closes_it(casa, new_page):
     await recorded(casa)
+    await said(casa, 1, "oi")  # the newest thing would have its buttons open
     page = await new_page(**COMPUTER)
     await enter(page)
     item = line(page, "Sabor Mineiro")
-    await expect(arrow(item)).to_have_css("opacity", "0")
-    await item.hover()
-    await expect(arrow(item)).to_have_css("opacity", "1")
+    await expect(arrow(item)).to_be_visible()  # also before anybody points at it
     await expect(arrow(item)).to_have_css("transform", "none")
     await page.mouse.click(*await middle(arrow(item)))
     await expect(item.locator("dl")).to_be_visible()
     await expect(page.locator("dialog")).to_have_count(0)  # also what is left of it for a moment
     await expect(item.get_by_role("button", expanded=True)).to_have_count(1)
     await page.mouse.move(5, 5)
-    await expect(arrow(item)).to_have_css("opacity", "1")  # it says that it can be closed
     await expect(arrow(item)).to_have_css("transform", "matrix(-1, 0, 0, -1, 0, 0)")
     await page.mouse.click(*await middle(arrow(item)))
     await expect(item.locator("dl")).to_have_count(0)
@@ -175,7 +173,7 @@ async def test_a_pending_one_opens_by_its_arrow_too(casa, llm, bruno, new_page):
     await expect(item.get_by_role("button", name="Opções")).to_have_count(0)
 
 
-@pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, NARROW, COMPUTER, {"viewport": {"width": 400, "height": 700}}], ids=["phone", "narrow", "computer", "narrow-window"])
 async def test_the_amounts_form_a_column_whatever_shows_beside_them(casa, llm, bruno, new_page, screen, scheme):
     await recorded(casa)
@@ -198,17 +196,12 @@ async def test_the_amounts_form_a_column_whatever_shows_beside_them(casa, llm, b
         if mouse:
             await item.hover()
         assert await page.evaluate(ends) == before
-        around = [await one.bounding_box() for one in (item.locator(".react"), item.locator(".reply"), item.locator(".amount"), arrow(item))]
+        around = [await one.bounding_box() for one in (item.locator(".amount"), arrow(item), item.locator(".react"), item.locator(".reply"))]
         if not mouse or screen["viewport"]["width"] < 600:  # they are not in a row with the amount
-            around = around[2:]
-        if not mouse:
-            await expect(arrow(item)).to_have_css("opacity", "1")
+            around = around[:2]
         for left, right in zip(around, around[1:], strict=False):
             assert left["x"] + left["width"] <= right["x"] + 0.5
         assert around[-1]["x"] + around[-1]["width"] <= box["x"] + box["width"]
-        # Drawn on the colour of the card, both of them, where they are inside it.
-        for one in (".react", ".reply") if screen["viewport"]["width"] >= 600 else ():
-            await expect(item.locator(f"{one} svg")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
     if SHOTS:
         name = f"{SHOTS}/lines-{screen['viewport']['width']}-{'mouse' if mouse else 'touch'}-{scheme}"
         await line(page, LONG).hover() if mouse else None
@@ -236,8 +229,7 @@ async def test_the_lines_of_the_painel_open_the_same_way(casa, bruno, new_page):
     await enter(page)
     await page.goto(page.url.split("#")[0] + "#/painel/2026-12/spending")
     item = page.locator(".entries .entry")
-    await item.hover()
-    await expect(arrow(item)).to_have_css("opacity", "1")
+    await expect(arrow(item)).to_be_visible()
     row, small = await item.bounding_box(), await arrow(item).bounding_box()
     assert small["x"] + small["width"] <= row["x"] + row["width"] <= 1280  # what is outside the row is not drawn
     if SHOTS:
