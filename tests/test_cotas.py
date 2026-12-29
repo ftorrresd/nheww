@@ -10,10 +10,13 @@ import pytest
 
 from nheww.conversa import StoredConversa
 from tests.helpers import FakeLLM, excluded
+from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.phones import PASSWORD, Casa
 from tests.test_adding import added
 from tests.test_fixos import confirm, make
 from tests.test_painel import ask, behind, cents, entry, painel
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 
 @pytest.fixture
@@ -26,16 +29,6 @@ async def casa(tmp_path):
     casa.pass_time(days=17)  # the 18th of December, at noon
     yield casa
     await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
-
-
-@pytest.fixture
-async def bruno(casa):
-    return await casa.logged_in("Bruno")
 
 
 async def cotas(phone) -> dict:

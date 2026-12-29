@@ -11,10 +11,13 @@ from datetime import datetime
 import pytest
 
 from tests.helpers import FakeLLM, say, use
+from tests.over_http import ana  # noqa: F401 - fixtures
 from tests.pdfs import pdf
 from tests.phones import PASSWORD, Casa
 from tests.pictures import receipt
 from tests.test_files import upload
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 PIX = {"kind": "expense", "amount": 45, "description": "Almoço", "category": "Restaurantes", "counterparty": "Sabor Mineiro", "method": "pix", "receipt": 1}
 BRASILIA = "horário de Brasília"
@@ -40,11 +43,6 @@ async def casa(tmp_path):
     casa = await casa_in(tmp_path, "America/Manaus")
     yield casa
     await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
 
 
 def record(**more):

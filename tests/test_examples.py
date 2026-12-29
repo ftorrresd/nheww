@@ -18,7 +18,7 @@ from tests.examples.cases import EXAMPLES
 from tests.examples.checks import figures_in, tone_of
 from tests.examples.example import (
     Example,
-    Goal,
+    SavedFor,
     ana,
     asked,
     audio,
@@ -169,7 +169,7 @@ async def test_a_category_that_is_created_and_a_merge_that_is_offered_are_expect
 
 async def test_what_becomes_of_a_meta_is_expected(settings):
     move = use(("move_meta_money", {"meta": "Geladeira", "what": "in", "amount": 50}))
-    given = {"metas": [Goal("Geladeira", 2500, saved=150)]}
+    given = {"metas": [SavedFor("Geladeira", 2500, saved=150)]}
     assert await problems(settings, ana("guardei 50 na geladeira", meta("Geladeira", saved=200)), turns=[move, say("✅ Anotei na meta.")], **given) == []
     found = await problems(settings, ana("guardei 50 na geladeira", meta("Geladeira", saved=100)), turns=[move, say("✅ Anotei na meta.")], **given)
     assert found == ["meta Geladeira, saved: expected 100.00, got 200.00"]

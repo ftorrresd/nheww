@@ -13,29 +13,16 @@ from nheww.models import Attachment, Inbound
 from nheww.perception import NOT_HEARD, NOT_TRANSCRIBED
 from nheww.scheduler import Scheduler
 from nheww.store import Store
-from tests.helpers import FakeLLM, say, use
+from tests.helpers import say, use
+from tests.over_http import ana, casa  # noqa: F401 - fixtures
 from tests.phones import PASSWORD, Casa, ServedCasa, live, write
 from tests.sounds import wav
 from tests.test_files import on_disk, send, upload
 
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
+
 UBER = {"kind": "expense", "amount": 30, "description": "Uber", "category": "Transporte", "counterparty": "Uber", "method": "credit_card"}
 QUIET = '{"kind": "talk"}'
-
-
-@pytest.fixture
-async def casa(tmp_path):
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    await casa.identity.set_login("Ana", PASSWORD)
-    await casa.identity.set_login("Bruno", PASSWORD)
-    yield casa
-    await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in()
 
 
 class Stop(BaseException):

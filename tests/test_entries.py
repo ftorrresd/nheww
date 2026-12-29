@@ -16,19 +16,11 @@ from nheww import documents, exclusion
 from nheww.conversa import StoredConversa
 from nheww.models import Attachment, Inbound
 from nheww.scheduler import Scheduler
-from tests.helpers import FakeFiles, FakeLLM, excluded, rows_with, say, use
-from tests.phones import PASSWORD, Casa, write
+from tests.helpers import FakeFiles, excluded, rows_with, say, use
+from tests.over_http import casa  # noqa: F401 - fixtures
+from tests.phones import write
 
-
-@pytest.fixture
-async def casa(tmp_path):
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 
 async def lunch(casa, person: int = 1, *, shown: bool = True, **fields) -> int:
@@ -127,7 +119,7 @@ async def test_what_nheww_changed_says_who_asked_for_it(casa):
     ({"amount": ""}, "amount"), ({"amount": "0"}, "amount"), ({"amount": "-5"}, "amount"), ({"amount": "45 e 12"}, "amount"),
     ({"amount": "1,234"}, "amount"), ({"amount": "9" * 15}, "amount"), ({"counterparty": "  "}, "counterparty"), ({"category": " "}, "category"),
     ({"description": " "}, "description"), ({"person": 9}, None), ({"amount": None}, None), ({"installments": 0}, None),
-    ({"method": "cheque"}, None), ({"date": "30/11/2026"}, "date"), ({"status": "void"}, None), ({"kind": "income"}, None),
+    ({"method": "cheque"}, None), ({"date": "30/11/2026"}, "date"), ({"status": "void"}, None), ({"kind": "gift"}, None),
 ])
 async def test_what_a_lancamento_cannot_be_is_refused_whole(casa, fields, wrong):
     ana = await casa.logged_in()
@@ -159,6 +151,44 @@ async def test_a_new_categoria_is_made_with_the_correction_and_a_known_one_is_fo
     assert choices["counterparties"] == ["Sabor Mineiro"]
     assert choices["categories"][0] == "Restaurantes" and "Comer fora" in choices["categories"]
     assert {"id": 2, "name": "Bruno"} in choices["people"] and {"code": "credit_card", "name": "Crédito"} in choices["methods"]
+
+
+async def test_the_kind_is_corrected_like_anything_else(casa):
+    ana = await casa.logged_in()
+    number = await lunch(casa)
+    detail = await opened(ana, number)
+    assert not detail["kind_stays"]
+    detail = (await corrected(ana, detail["entry"], kind="transfer")).json()
+    assert (detail["entry"]["kind"], detail["entry"]["category"]) == ("transfer", "Restaurantes")
+    assert detail["history"][-1]["changes"] == [{"what": "Tipo", "before": "Gasto", "after": "Transferência"}]
+    assert (await corrected(ana, detail["entry"], kind="refund")).json()["entry"]["kind"] == "refund"
+
+
+async def test_what_becomes_a_gasto_or_an_estorno_needs_a_categoria(casa):
+    ana = await casa.logged_in()
+    number = await lunch(casa, kind="income")
+    casa.db.run("UPDATE transactions SET category_id = NULL")
+    before = await opened(ana, number)
+    for kind in ("expense", "refund"):
+        refused = await corrected(ana, before["entry"], kind=kind)
+        assert (refused.status_code, refused.json()) == (422, {"error": "Escolha uma categoria.", "field": "category"})
+    assert await opened(ana, number) == before
+    assert (await corrected(ana, before["entry"], kind="expense", category="Casa")).json()["entry"]["category"] == "Casa"
+
+
+async def test_only_a_gasto_is_divided_also_when_its_kind_changes_with_it(casa):
+    ana = await casa.logged_in()
+    number = await lunch(casa)
+    before = await opened(ana, number)
+    refused = await corrected(ana, before["entry"], kind="income", installments=3)
+    assert refused.status_code == 409
+    assert await opened(ana, number) == before
+    income = (await corrected(ana, before["entry"], kind="income")).json()["entry"]
+    bought = (await corrected(ana, income, kind="expense", method="credit_card", installments=3)).json()
+    assert (bought["entry"]["kind"], len(bought["purchase"]), bought["kind_stays"]) == ("expense", 3, True)
+    refused = await corrected(ana, bought["entry"], kind="income", whole=True)
+    assert (refused.status_code, refused.json()["error"]) == (409, "Não dá para mudar o tipo deste lançamento.")
+    assert (await opened(ana, number))["entry"]["kind"] == "expense"
 
 
 async def test_saving_what_is_already_so_changes_nothing(casa):

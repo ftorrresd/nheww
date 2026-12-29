@@ -5,7 +5,7 @@
 // The form is as the one of a cota (cotas.tsx): it holds the cartão as it is now and, apart from it, only
 // what the person typed.
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useId, useRef, useState } from "preact/hooks";
 import { addCartao, cartaoNow, changeCartao, fatura, removeCartao, unfit, why } from "./api";
 import type {
   Behind,
@@ -19,14 +19,14 @@ import type {
   Painel,
 } from "./api-types";
 import type { Editable } from "./entry";
-import { CHOOSE_FIRST, changedMeanwhile, Field } from "./field";
+import { changedMeanwhile, Field } from "./field";
+import { Frame, Gone, Loading, useAsBegun, useTyped, whyOf } from "./form";
 import { inOnePiece } from "./links";
 import { cameBack, type Panel, positive } from "./painel";
 import { howMany, Lines, Problem } from "./painel-page";
 import { dayName } from "./periods";
 import { swap } from "./place";
 import { placeOf } from "./search";
-import { inTheMiddle } from "./update";
 
 // --- the address of a fatura -----------------------------------------------------------------------------
 
@@ -264,21 +264,9 @@ interface DialogProps {
 
 export function CartaoDialog({ panel, which, onClose }: DialogProps) {
   const [removing, setRemoving] = useState(false);
-  const [begun, setBegun] = useState<Cartoes>();
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const removed = useRef(false);
-  const id = useId();
-  const { seen, behind, problem } = panel.cartoes;
-  useLayoutEffect(() => {
-    dialog.current!.showModal();
-    panel.cartoes.want("all");
-    return () => panel.cartoes.want(null);
-  }, []);
-  useLayoutEffect(() => heading.current!.focus(), [removing]); // not a field, as in edit.tsx
-  useEffect(() => {
-    if (!begun && seen && !behind) setBegun(seen);
-  });
+  const { begun, seen } = useAsBegun(panel.cartoes);
 
   const find = (list: Cartoes) => list.cartoes.find((one) => one.id === which);
   const close = () => dialog.current!.close(); // the focus goes back to where it was
@@ -294,39 +282,11 @@ export function CartaoDialog({ panel, which, onClose }: DialogProps) {
   let title = which === "new" ? "Novo cartão" : "Editar cartão";
   if (removing && now) title = `Remover o cartão ${now.name}?`;
   return (
-    <dialog ref={dialog} class="edit" aria-labelledby={id} onClose={() => onClose(removed.current)}>
-      <h2 id={id} ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
+    <Frame {...{ dialog, title }} step={removing} onClose={() => onClose(removed.current)}>
       {!begun || !seen ? (
-        <>
-          {problem ? (
-            <p class="error" role="alert">
-              {why(problem)}
-            </p>
-          ) : (
-            <p class="note">Carregando…</p>
-          )}
-          <div class="buttons">
-            {problem && (
-              <button type="button" class="main" onClick={panel.cartoes.retry}>
-                Tentar de novo
-              </button>
-            )}
-            <button type="button" onClick={close}>
-              Cancelar
-            </button>
-          </div>
-        </>
+        <Loading error={whyOf(panel.cartoes.problem)} onRetry={panel.cartoes.retry} onClose={close} />
       ) : gone ? (
-        <>
-          <p role="alert">Este cartão não está mais na lista.</p>
-          <div class="buttons">
-            <button type="button" class="main" onClick={close}>
-              Fechar
-            </button>
-          </div>
-        </>
+        <Gone said="Este cartão não está mais na lista." onClose={close} />
       ) : (
         <>
           {/* It stays, with what was typed, while the person is asked about removing. */}
@@ -358,7 +318,7 @@ export function CartaoDialog({ panel, which, onClose }: DialogProps) {
           {removing && now && <Removing one={now} onDone={finish} onBack={() => setRemoving(false)} />}
         </>
       )}
-    </dialog>
+    </Frame>
   );
 }
 
@@ -387,42 +347,15 @@ interface FormProps {
 }
 
 function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: FormProps) {
-  const [typed, setTyped] = useState<Partial<Values>>({});
-  const [kept, setKept] = useState<Partial<Values>>({}); // what it became, and the person did not want
   const [take, setTake] = useState(list.cartoes.length === 0);
-  const [wrong, setWrong] = useState<{ field?: string; error: string }>();
-  const [busy, setBusy] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
   const [is, was] = [values(base), values(begun)];
-  const value = { ...is, ...typed };
-  const changed = NAMES.filter((name) => value[name].trim() !== is[name]);
-  /** Typed here, and changed by someone else to something else. */
-  const disputed = changed.filter((name) => base && is[name] !== was[name] && kept[name] !== is[name]);
-  const editing = changed.length > 0;
-  useEffect(() => {
-    inTheMiddle("cartao", editing);
-    return () => inTheMiddle("cartao", false);
-  }, [editing]);
-  useLayoutEffect(() => {
-    if (wrong?.field) form.current!.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
-  }, [wrong]);
-
-  const type = (name: Name) => (text: string) => {
-    setTyped((had) => ({ ...had, [name]: text }));
-    if (wrong?.field === name) setWrong(undefined);
-  };
-  const errorOf = (name: Name) => (wrong?.field === name ? wrong.error : undefined);
+  const { value, changed, wrong, setWrong, busy, setBusy, form, type, errorOf, settled, theirs } = useTyped("cartao", is, was);
 
   async function save(event: Event) {
     event.preventDefault();
-    if (busy) return;
-    if (disputed.length) {
-      setWrong({ error: CHOOSE_FIRST });
-      form.current!.querySelector<HTMLElement>(".theirs button")?.focus();
-      return;
-    }
+    if (busy || !settled()) return;
     if (base && !changed.length) return onCancel();
     const missing = NAMES.find((name) => !value[name].trim());
     if (missing) {
@@ -445,38 +378,18 @@ function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: 
     }
   }
 
-  const theirs = (name: Name) => {
-    if (!disputed.includes(name)) return null;
-    const said = name === "name" ? is.name : `dia ${is[name]}`;
-    return (
-      <div class="theirs">
-        <p>Mudou para {said}</p>
-        <button
-          type="button"
-          onClick={() => setTyped(({ [name]: _, ...rest }) => rest)}
-          aria-label={`Usar ${said}: ${LABELS[name]}`}
-        >
-          Usar
-        </button>
-        <button
-          type="button"
-          onClick={() => setKept((had) => ({ ...had, [name]: is[name] }))}
-          aria-label={`Manter o meu: ${LABELS[name]}`}
-        >
-          Manter o meu
-        </button>
-      </div>
-    );
-  };
   const day = (name: "closes" | "due", note?: string) => (
     <DayField
       label={LABELS[name]}
       value={value[name]}
-      onValue={type(name)}
+      onValue={(day) => {
+        type(name)(day);
+        if (wrong?.field === "due") setWrong(undefined); // it may be about both
+      }}
       error={errorOf(name)}
       note={[note, Number(value[name]) > 28 && "Nos meses mais curtos, fica no último dia."].filter(Boolean).join(" ")}
     >
-      {theirs(name)}
+      {theirs(name, LABELS[name], `dia ${is[name]}`)}
     </DayField>
   );
   // While it is being saved, what the live feed tells of is most likely that.
@@ -499,7 +412,7 @@ function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: 
           error={errorOf("name")}
           autocomplete="off"
         />
-        {theirs("name")}
+        {theirs("name", LABELS.name, is.name)}
       </div>
       {day("closes", "O que for comprado nesse dia já vai para a fatura seguinte.")}
       {day("due")}

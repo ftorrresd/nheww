@@ -54,7 +54,7 @@ def routes(store: Store) -> list[Route]:
         for one in previstos.fixos(db):
             if one.last is not None and one.last < max(month, one.first):
                 continue
-            now = one.in_month(max(month, one.first))
+            now = previstos.about(db, one, max(month, one.first))
             later = [terms.month for terms in one.terms if terms.month > now.month]
             shown.append(
                 Fixo(

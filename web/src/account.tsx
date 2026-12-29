@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { changePassword, devices, disconnect, LOGGED_OUT, Refused, words } from "./api";
-import type { DeviceInfo } from "./api-types";
+import { changePassword, devices, disconnect, forget, LOGGED_OUT, Refused, remembered, words } from "./api";
+import type { DeviceInfo, Note } from "./api-types";
 import { dayAndHour } from "./clock";
 import { Field } from "./field";
 import { InstallSection } from "./install";
@@ -15,6 +15,7 @@ export function Account({ name, unsent, kept }: { name: string; unsent: () => Pr
       <p class="note">Você entrou como {name}.</p>
       <NotifySection kept={kept} />
       <ThemeSection />
+      <Remembered />
       <DeviceList unsent={unsent} />
       <InstallSection />
       <Password />
@@ -137,6 +138,114 @@ function Leaving(props: { lost: number; onLeave: () => void; onStay: () => void 
         </button>
       </div>
     </div>
+  );
+}
+
+/** What nheww was asked to remember, of the whole casa. */
+function Remembered() {
+  const [notes, setNotes] = useState<Note[]>();
+  const [asking, setAsking] = useState<number>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const stay = useRef<HTMLButtonElement>(null);
+  const asked = useRef<HTMLButtonElement>(null); // the button that brought the question
+
+  const load = async () => setNotes((await remembered()).notes);
+
+  useEffect(() => {
+    load().catch((problem: unknown) => setError(words(problem)));
+  }, []);
+  useEffect(() => stay.current?.focus(), [asking]);
+
+  async function remove(note: Note) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await forget(note.id).catch((problem: unknown) => {
+        if (!(problem instanceof Refused && problem.status === 404)) throw problem; // somebody else did
+      });
+      setAsking(undefined);
+      setNotes((all) => all?.filter(({ id }) => id !== note.id));
+      setDone("Apagado. O nheww não lembra mais disso.");
+      heading.current?.focus(); // the button that had it is gone
+    } catch (problem) {
+      setError(words(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section>
+      <h2 id="remembered" ref={heading} tabIndex={-1}>
+        O que o nheww lembra
+      </h2>
+      {notes?.length === 0 ? (
+        <p class="note">
+          Nada por enquanto. Peça na conversa, como em “nheww, lembra que o mercado é sempre no crédito”.
+        </p>
+      ) : (
+        <p class="note">Vocês pediram na conversa, e ele leva em conta em tudo o que faz.</p>
+      )}
+      <ul aria-labelledby="remembered">
+        {notes?.map((note) => (
+          <li key={note.id} class="remembered">
+            <span>
+              <strong>{note.text}</strong>
+              <span class="note">
+                {note.by ?? "Alguém"} pediu em {dayAndHour(note.at)}
+              </span>
+            </span>
+            <button
+              type="button"
+              class="danger"
+              ref={asking === note.id ? asked : undefined}
+              aria-label={`Apagar: ${note.text}`}
+              onClick={() => {
+                setDone("");
+                setError("");
+                setAsking(note.id);
+              }}
+            >
+              Apagar
+            </button>
+            {asking === note.id && (
+              <div class="leaving" role="alertdialog" aria-labelledby="forgetting" aria-describedby="for-all">
+                <h3 id="forgetting">Apagar isto?</h3>
+                <p id="for-all">O nheww esquece para a casa toda. O que já está registrado não muda.</p>
+                <div>
+                  <button
+                    type="button"
+                    class="main"
+                    ref={stay}
+                    onClick={() => {
+                      setAsking(undefined);
+                      asked.current?.focus();
+                    }}
+                  >
+                    Manter
+                  </button>
+                  <button type="button" class="danger" aria-disabled={busy} onClick={() => remove(note)}>
+                    Apagar
+                  </button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+      <p class="done" role="status">
+        {done}
+      </p>
+    </section>
   );
 }
 

@@ -11,34 +11,16 @@ import pytest
 from nheww import categories
 from nheww.conversa import StoredConversa
 from nheww.models import Device
-from tests.helpers import ANA, FakeLLM, excluded, say, use
-from tests.phones import PASSWORD, Casa, write
+from tests.helpers import ANA, excluded, say, use
+from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
+from tests.phones import write
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 START = [
     "Mercado", "Restaurantes", "Delivery", "Casa", "Contas", "Transporte", "Saúde", "Educação",
     "Diversão com a criança", "Assinaturas", "Outros",
 ]  # fmt: skip
-
-
-@pytest.fixture
-async def casa(tmp_path):
-    casa = Casa(tmp_path / "nheww.db")
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
-
-
-@pytest.fixture
-async def bruno(casa):
-    return await casa.logged_in("Bruno")
 
 
 async def listed(phone) -> list[dict]:

@@ -18,7 +18,10 @@ from nheww.llm import OutOfCredits
 from nheww.models import Inbound
 from nheww.store import Store
 from tests.helpers import ANA, BRUNO, FakeFiles, FakeLLM, excluded, let_in, rows_with, say, use
+from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.phones import PASSWORD, Casa, write
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 PIX = {"kind": "expense", "amount": 150, "counterparty": "Ronalda", "method": "pix"}
 ASK_WHAT = ("ask_question", {"question": "Foi referente a quê?", "options": ["Diarista", "Jardim"], "entry": PIX})
@@ -38,16 +41,6 @@ async def casa(tmp_path):
         casa.store.add_category(name)
     yield casa
     await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
-
-
-@pytest.fixture
-async def bruno(casa):
-    return await casa.logged_in("Bruno")
 
 
 async def items(phone) -> list[dict]:

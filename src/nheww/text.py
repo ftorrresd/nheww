@@ -249,7 +249,7 @@ KINDS = {
 
 # --- the card of an entry ------------------------------------------------------------------------
 
-# An entry as its person reads it whenever it is recorded, changed or asked about: always these
+# An entry where it has to be text: in what the model reads of the conversa, never on a screen. Always these
 # six lines, in this order. The first label says which way the money went, so the card also
 # tells an expense from an income.
 PARTY_LABELS = {
@@ -264,10 +264,10 @@ DATE_LABEL = "Data"
 CATEGORY_LABEL = "Categoria"
 METHOD_LABEL = "Forma de pagamento"
 NUMBER_LABEL = "Lançamento"
-TO_BE_GIVEN = "<i>a informar</i>"  # the person is being asked for it
-METHOD_NOT_GIVEN = "<i>não informada</i>"  # recorded without it
-WITHOUT_CATEGORY = "<i>nenhuma</i>"  # income or a transfer that none on the list fits
-NOT_RECORDED = "<i>ainda não registrado</i>"
+TO_BE_GIVEN = "a informar"  # the person is being asked for it
+METHOD_NOT_GIVEN = "não informada"  # recorded without it
+WITHOUT_CATEGORY = "nenhuma"  # income or a transfer that none on the list fits
+NOT_RECORDED = "ainda não registrado"
 
 
 def fmt_day(day: date | str) -> str:
@@ -291,7 +291,7 @@ def day_in_words(day: date, today: date) -> str:
 
 
 def entry_card(entry: Mapping[str, Any]) -> str:
-    """The six lines of an entry, as light HTML.
+    """The six lines of an entry.
 
     `entry` is an entry as the store gives it, or what is known so far of one that cannot be
     recorded yet (no `id`): then any of kind, amount, counterparty, category and method may be
@@ -299,7 +299,7 @@ def entry_card(entry: Mapping[str, Any]) -> str:
     """
 
     def shown(value: Any) -> str:
-        return f"<b>{html.escape(str(value), quote=False)}</b>" if value else TO_BE_GIVEN
+        return str(value) if value else TO_BE_GIVEN
 
     recorded = entry.get("id") is not None
     amount = entry.get("amount")
@@ -321,6 +321,6 @@ def entry_card(entry: Mapping[str, Any]) -> str:
             else WITHOUT_CATEGORY,
         ),
         (METHOD_LABEL, shown(method) if method or not recorded else METHOD_NOT_GIVEN),
-        (NUMBER_LABEL, f"<b>#{entry['id']}</b>" if recorded else NOT_RECORDED),
+        (NUMBER_LABEL, f"#{entry['id']}" if recorded else NOT_RECORDED),
     )
     return "\n".join(f"• {label}: {value}" for label, value in lines)

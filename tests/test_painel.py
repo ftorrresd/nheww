@@ -14,33 +14,24 @@ import pytest
 from nheww.tools import RunState, Toolbox
 from nheww.web.server import listen
 from tests.helpers import excluded
-from tests.phones import PASSWORD, Casa, ServedCasa, live
+from tests.over_http import ana, with_people  # noqa: F401 - fixtures
+from tests.phones import Casa, ServedCasa, live
 
-
-async def _with_people(casa: Casa) -> Casa:
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    return casa
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 
 @pytest.fixture
 async def casa(tmp_path):
-    casa = await _with_people(Casa(tmp_path / "nheww.db"))
+    casa = await with_people(Casa(tmp_path / "nheww.db"))
     yield casa
     await casa.stop()
 
 
 @pytest.fixture
 async def served(tmp_path):
-    casa = await _with_people(ServedCasa(tmp_path / "nheww.db"))
+    casa = await with_people(ServedCasa(tmp_path / "nheww.db"))
     yield casa
     await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in()
 
 
 async def entry(casa: Casa, amount: str, when: str = "2026-12-01", *, kind: str = "expense", shop: str = "Mercado Bom Cesto", category: str | None = "Mercado", method: str = "pix", person: int = 1) -> int:

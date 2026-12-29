@@ -66,8 +66,16 @@ def _current(store: Store, number: int, month: str) -> Fixo:
     return found
 
 
-def _write(store: Store, number: int, kind: str, month: str, given: Given) -> None:
-    """What it is from a month on. The later months have it too."""
+def _write(
+    store: Store,
+    number: int,
+    kind: str,
+    month: str,
+    given: Given,
+    said: tuple[int, str] | None = None,
+) -> None:
+    """What it is from a month on. The later months have it too. `said`: its amount and since when, if
+    nobody said another one now."""
     db = store.db
     for other in previstos.fixos(db):
         if other.id == number or (other.last is not None and other.last < month):
@@ -81,15 +89,16 @@ def _write(store: Store, number: int, kind: str, month: str, given: Given) -> No
     db.run("DELETE FROM fixo_terms WHERE fixo_id = ?1 AND month >= ?2", number, month)
     db.run(
         "INSERT INTO fixo_terms (fixo_id, month, name, counterparty_id, category_id, day,"
-        " amount_cents, varies) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        " amount_cents, varies, said_in) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         number,
         month,
         " ".join(given.name.split()),
         store.counterparty(given.counterparty),
         category["id"] if category else None,
         given.day,
-        given.cents,
+        said[0] if said else given.cents,
         int(given.varies),
+        said[1] if said and said[1] != month else None,
     )
 
 
@@ -150,8 +159,18 @@ def change(store: Store, device: Device, number: int, month: str, given: Given) 
     with store.db.transaction():
         fixo = _current(store, number, month)
         month = max(month, fixo.first)
-        _write(store, number, fixo.kind, month, given)
+        _write(store, number, fixo.kind, month, given, _as_it_was(store, fixo, month, given))
         _done(store, number, device, "change", month)
+
+
+def _as_it_was(store: Store, fixo: Fixo, month: str, given: Given) -> tuple[int, str] | None:
+    """The amount that was said of one that varies, if what is given is the one that was shown."""
+    for at in (max(_this_month(store), fixo.first), month):
+        shown = previstos.about(store.db, fixo, at)
+        if given.varies and shown.varies and given.cents == shown.cents:
+            said = fixo.in_month(at)
+            return said.cents, said.said_in
+    return None
 
 
 def end(store: Store, device: Device, number: int, month: str) -> None:
@@ -184,7 +203,7 @@ def _wanted(store: Store, row: Mapping[str, Any]) -> tuple[str, Terms | None, st
     if fixo is None or (fixo.last is not None and month > fixo.last):
         return "", None, month
     month = max(month, fixo.first)
-    now = fixo.in_month(month)
+    now = previstos.about(store.db, fixo, month)
     if "category" in said and said["category"]:
         category = store.find_category(said["category"])
         said = said | {"category": category["name"] if category else now.category}

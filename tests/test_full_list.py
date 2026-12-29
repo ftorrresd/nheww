@@ -10,8 +10,9 @@ import time
 import pytest
 
 from tests.helpers import FakeLLM, excluded, use
+from tests.over_http import ana  # noqa: F401 - a fixture
 from tests.phones import write
-from tests.test_painel import a_month, ana, casa, entry  # noqa: F401 - fixtures too
+from tests.test_painel import a_month, casa, entry  # noqa: F401 - a fixture too
 
 NOBODY = {"spent": None, "received": None, "moved": None, "to_pay": None, "to_receive": None, "to_move": None}
 

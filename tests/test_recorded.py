@@ -9,10 +9,9 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
-import pytest
-
 from nheww.tools import RunState, Toolbox
 from tests.helpers import say, use
+from tests.over_http import ana, casa  # noqa: F401 - fixtures
 from tests.pdfs import pdf
 from tests.phones import write
 from tests.test_adding import sent
@@ -20,15 +19,10 @@ from tests.test_documents import careful, statement
 from tests.test_entries import opened
 from tests.test_files import send
 from tests.test_painel import painel
-from tests.test_parcelas import FRIDGE, casa  # noqa: F401 - the fixture too
+from tests.test_parcelas import FRIDGE
 from tests.test_parcelas import tool as tool_
 
 LUNCH = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix"}
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in()  # it is 1 December 2026, noon in the casa
 
 
 async def tells(casa, phone, text: str, *turns) -> None:

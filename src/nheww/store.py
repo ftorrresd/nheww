@@ -135,6 +135,10 @@ class NotDivisible(StoreError):
     """The number of parcelas of a lançamento cannot be corrected."""
 
 
+class KindStays(StoreError):
+    """The kind of a lançamento cannot be corrected."""
+
+
 class TooSmall(StoreError):
     """There is not a cent for each parcela."""
 
@@ -997,6 +1001,11 @@ class Store:
             assert before is not None  # noqa: S101 - as just above
             if before["status"] == "void":
                 self.refuse_deleted(tx_id)
+            if changes.get("kind", before["kind"]) != before["kind"] and self.kind_stays(tx_id):
+                raise KindStays(
+                    f"Nothing was changed: the kind of #{tx_id} stays, because it is in installments or is "
+                    "what a fixo came to. A person can exclude it in the app, and then it is recorded again."
+                )
             if category is not None:
                 changes["category_id"] = self._category(category, category_description)[0]
             if renamed:
@@ -1009,7 +1018,8 @@ class Store:
             if again:
                 if before["purchase"] is None:  # one from before purchases, counted whole
                     self.db.run("UPDATE transactions SET installments = NULL WHERE id = ?1", tx_id)
-                rows = self._redivide(tx_id, rows, count or 1)
+                kind = changes.get("kind", before["kind"])
+                rows = self._redivide(tx_id, rows, count or 1, kind)
             amounts = [row["amount_cents"] for row in rows]
             total = _cents(before["amount"] if amount is None else amount)
             if each is not None:
@@ -1066,6 +1076,18 @@ class Store:
         )
         return row is None or row["parcelas"] == row["there"]
 
+    def kind_stays(self, tx_id: int) -> bool:
+        """Is its kind what it has to be? Only an expense is in parcelas, and what a fixo came to is of
+        the kind of the fixo."""
+        return bool(
+            self.db.value(
+                "SELECT COALESCE(q.parcelas, t.installments, 1) > 1"
+                " OR EXISTS (SELECT 1 FROM previstos WHERE transaction_id = t.id)"
+                " FROM transactions t LEFT JOIN purchases q ON q.id = t.purchase_id WHERE t.id = ?1",
+                tx_id,
+            )
+        )
+
     def excluded_together(self, tx_id: int, *, whole: bool = False) -> int:
         """How many lançamentos restore_transaction would bring back."""
         return self.db.value(
@@ -1077,7 +1099,9 @@ class Store:
             whole,
         )
 
-    def _redivide(self, tx_id: int, rows: list[sqlite3.Row], count: int) -> list[sqlite3.Row]:
+    def _redivide(
+        self, tx_id: int, rows: list[sqlite3.Row], count: int, kind: str
+    ) -> list[sqlite3.Row]:
         """Give a purchase another number of parcelas. New ones are like the first, and what pointed
         at one that is gone points at the first from now on."""
         if not self.divisible(tx_id):
@@ -1086,7 +1110,7 @@ class Store:
                 "them are in the ledger. Nothing was changed. A person can exclude the purchase in "
                 "the app, and then it is recorded again."
             )
-        if count > 1 and rows[0]["kind"] != "expense":
+        if count > 1 and kind != "expense":
             raise NotDivisible("Only an expense is divided into installments. Nothing was changed.")
         first = dict(rows[0])
         purchase = first["purchase_id"]
@@ -1563,6 +1587,21 @@ class Store:
         )
         return self._told(rows)
 
+    async def entries_about(self, thread_id: int, quoted: int | None) -> set[int]:
+        """The numbers of the entries a message is about, whatever it says: those of its thread and
+        those of the item of the conversa it quotes. Every parcela of a purchase counts."""
+        item = self.db.row("SELECT thread_id, transaction_id FROM messages WHERE id = ?1", quoted)
+        threads = {thread_id, item["thread_id"] if item and not item["transaction_id"] else None}
+        found = {entry["id"] for t in threads if t for entry in await self.thread_entries(t)}
+        if item and item["transaction_id"]:
+            found.add(item["transaction_id"])
+        rows = self.db.rows(
+            "SELECT id FROM transactions WHERE id IN (SELECT value FROM json_each(?1)) OR purchase_id IN"
+            " (SELECT purchase_id FROM transactions WHERE id IN (SELECT value FROM json_each(?1)))",
+            sorted(found),
+        )
+        return {row["id"] for row in rows}
+
     # --- the queue -------------------------------------------------------------------------------
 
     async def receive(self, ev: Inbound) -> Queued | None:
@@ -1626,7 +1665,7 @@ class Store:
         waits for another try (`try_later`) is not in the queue until its time has come."""
         row = self.db.row(
             "SELECT id, user_id, message_id, payload, thread_id, route, routed_by, received_at,"
-            f" tries FROM inbox WHERE {_DUE} AND (?1 IS NULL OR user_id = ?1)"
+            f" tries, begun FROM inbox WHERE {_DUE} AND (?1 IS NULL OR user_id = ?1)"
             " ORDER BY id LIMIT 1",
             user_id,
         )
@@ -1638,6 +1677,17 @@ class Store:
             f"SELECT user_id FROM inbox WHERE {_DUE} GROUP BY user_id ORDER BY min(id)"
         )
         return [r["user_id"] for r in rows]
+
+    async def interrupted_users(self) -> list[int]:
+        """The people with an event that nheww was ended in the middle of, the oldest first."""
+        rows = self.db.rows(
+            f"SELECT user_id FROM inbox WHERE {_DUE} AND begun > 0 GROUP BY user_id ORDER BY min(id)"
+        )
+        return [r["user_id"] for r in rows]
+
+    async def begin(self, inbox_id: int, times: int = 1) -> None:
+        """nheww begins to work on an event, or, with -1, leaves it as if it had not."""
+        self.db.run("UPDATE inbox SET begun = begun + ?2 WHERE id = ?1", inbox_id, times)
 
     async def queued_count(self) -> int:
         return self.db.value(f"SELECT count(*) FROM inbox WHERE {_DUE}")
@@ -1759,17 +1809,6 @@ class Store:
             inbox_id,
             status,
         )
-        # The others were told of the message before nheww was done with it: not of this again.
-        self.db.run(
-            "UPDATE entry_changes SET notified = 1 WHERE notified = 0"
-            " AND thread_id = (SELECT thread_id FROM inbox WHERE id = ?1 AND notified = 1)",
-            inbox_id,
-        )
-        self.db.run(
-            "UPDATE saving_changes SET notified = 1 WHERE notified = 0"
-            " AND thread_id = (SELECT thread_id FROM inbox WHERE id = ?1 AND notified = 1)",
-            inbox_id,
-        )
         self.news.tell()  # notifications.py waits for what a message comes to
 
     # --- threads ---------------------------------------------------------------------------------
@@ -1825,7 +1864,7 @@ class Store:
         for r in rows:
             entry = self._transaction(r["entry"], whole=bool(r["whole"])) if r["entry"] else None
             parts = [entry_card(entry)] if entry else []
-            question = to_plain("\n\n".join([*parts, r["question"]])) if r["question"] else None
+            question = "\n\n".join([*parts, to_plain(r["question"])]) if r["question"] else None
             waiting.append(dict(r) | {"question": question})
         return waiting
 
@@ -2300,7 +2339,7 @@ class Store:
         done = "e depois foi excluído" if entry["status"] == "void" else "e já está registrado"
         return (
             f"Adicionei o lançamento #{tx_id} pelo formulário do Painel, {done}: {entry['description']}\n"
-            + to_plain(entry_card(entry))
+            + entry_card(entry)
         )
 
     async def quote(self, message_id: int) -> dict | None:
@@ -2675,11 +2714,11 @@ class Store:
             return None
         said = to_plain(row["text"] or "") if row["direction"] == "out" else row["text"]
         if row["status"] is not None:  # it is a lançamento by now, or never will be one
-            said = "" if row["status"] == "recorded" else to_plain(entry_card(row["draft"]))
+            said = "" if row["status"] == "recorded" else entry_card(row["draft"])
         parts = [said, *(a["extracted"] for a in await self.attachments(message_id))]
         if row["transaction_id"] is not None:
             entry = self._transaction(row["transaction_id"], whole=bool(row["whole"]))
-            parts.append(to_plain(entry_card(entry)))
+            parts.append(entry_card(entry))
         if (saving := metas.shown_at(self.db, message_id or 0)) is not None:
             parts.append(f"(S{saving.id})")  # how the model names it
         return "\n".join(part for part in parts if part) or None
@@ -3073,6 +3112,20 @@ class Store:
         return self.db.value(
             "INSERT INTO notes (text, created_by) VALUES (?1, ?2) RETURNING id", text, user_id
         )
+
+    async def standing_notes(self) -> list[dict]:
+        """The same for people: who asked for each one (`by`) and when, the newest first."""
+        return [
+            dict(row)
+            for row in self.db.rows(
+                "SELECT n.id, n.text, u.name AS by, n.created_at AS at FROM notes n"
+                " LEFT JOIN users u ON u.id = n.created_by ORDER BY n.id DESC"
+            )
+        ]
+
+    async def delete_note(self, note_id: int) -> bool:
+        """False: it was not there any more."""
+        return self.db.run("DELETE FROM notes WHERE id = ?1", note_id) > 0
 
     # --- audit, usage, jobs ----------------------------------------------------------------------
 

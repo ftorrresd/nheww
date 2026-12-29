@@ -14,9 +14,12 @@ import pytest
 from nheww.cotas import Cotas
 from nheww.models import Inbound
 from tests.helpers import FakeLLM, say, use
+from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.phones import PASSWORD, Casa
 from tests.sounds import wav
 from tests.test_files import upload
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 LUNCH = {"kind": "expense", "amount": 45, "description": "Almoço", "category": "Restaurantes", "counterparty": "Sabor Mineiro", "method": "pix"}
 RECORDED = use(("record_transaction", LUNCH))
@@ -41,16 +44,6 @@ async def casa(tmp_path):
         await casa.identity.set_login(name, PASSWORD)
     yield casa
     await casa.stop()
-
-
-@pytest.fixture
-async def ana(casa):
-    return await casa.logged_in("Ana")
-
-
-@pytest.fixture
-async def bruno(casa):
-    return await casa.logged_in("Bruno")
 
 
 def times(casa: Casa, made: datetime, wrong: timedelta = timedelta(0)) -> dict[str, str]:

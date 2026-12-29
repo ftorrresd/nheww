@@ -14,7 +14,10 @@ from nheww.engine import Engine
 from nheww.models import Inbound
 from nheww.store import Store
 from tests.helpers import ANA, FakeFiles, FakeLLM, let_in, say, use
-from tests.phones import PASSWORD, Casa, ServedCasa, live, log_in, write
+from tests.over_http import casa  # noqa: F401 - fixtures
+from tests.phones import PASSWORD, ServedCasa, live, log_in, write
+
+# ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
 QUESTION = use(("ask_question", {"question": "Onde foi o almoço, Ana?"}))
 LUNCH = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix"}
@@ -57,17 +60,6 @@ async def test_a_conversa_happens_at_the_time_of_its_clock(db_path, settings):
 
 
 # --- the clock and the days over HTTP (#45) --------------------------------------------------------
-
-
-@pytest.fixture
-async def casa(tmp_path):
-    casa = Casa(tmp_path / "casa.db")  # on the clock of America/Sao_Paulo
-    casa.llm = FakeLLM()
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    yield casa
-    await casa.stop()
 
 
 async def test_a_device_is_told_the_casas_clock_when_it_enters_and_when_it_opens(casa):

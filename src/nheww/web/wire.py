@@ -74,6 +74,19 @@ class Devices(Wire):
     devices: list[DeviceInfo]
 
 
+class Note(Wire):
+    """Something nheww was asked to remember."""
+
+    id: int
+    text: str
+    by: str | None  # who asked for it
+    at: datetime
+
+
+class Notes(Wire):
+    notes: list[Note]  # the newest first
+
+
 # Any text this long fits LARGEST_BODY (app.py), whatever it is made of. The web app has the same
 # number (web/src/writing.tsx).
 LONGEST_MESSAGE = 10_000
@@ -233,6 +246,7 @@ class EntryDetail(Wire):
         Parcela
     ]  # all that are recorded of it, whichever is shown; empty when not in parcelas
     divisible: bool  # the number of parcelas can be corrected
+    kind_stays: bool  # and the kind cannot
     today: str  # in the casa
     together: int  # how many were excluded with it, itself included, and come back with it
 
@@ -240,6 +254,7 @@ class EntryDetail(Wire):
 Revision = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 
 
+Kind = Literal["expense", "income", "transfer", "refund"]
 CartaoId = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 
 
@@ -248,6 +263,7 @@ class EntryCorrection(Wire):
 
     revision: Revision
     # The defaults are never read: what was not sent stays as it is.
+    kind: Kind = "expense"
     amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)] = (
         ""  # as it was typed: "1.234,56"
     )
@@ -285,7 +301,7 @@ class NewEntry(Wire):
 
     # Made on the device when the form opened: sent again with the same one, it is the same lançamento.
     key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
-    kind: Literal["expense", "income", "transfer", "refund"]
+    kind: Kind
     amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]
     date: Annotated[str, StringConstraints(max_length=20)]
     time: Annotated[str, StringConstraints(max_length=20)] = ""  # empty = not known
@@ -371,6 +387,7 @@ class Unfit(Wire):
         "date",
         "time",
         "day",
+        "due",
         "cartao",
     ]
 

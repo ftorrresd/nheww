@@ -25,7 +25,7 @@
 }
 /* Under it is a list, whose figure is larger than its name */
 .back ~ h1,
-.back ~ .goals h1,
+.back ~ .metas h1,
 .back ~ .head h1 {
   font-size: min(1.5rem, 9vw);
   letter-spacing: -0.035em;
@@ -241,25 +241,25 @@ li:first-child > :is(.cota, .fatura),
 }
 
 /* The cartões and the metas: a name, and what is in each */
-:is(.cartao, .goal) {
+:is(.cartao, .one-meta) {
   margin-top: 6px;
   border-top: 1px solid var(--edge);
 }
 .cartoes .done + .cartao,
-.goals .done + .goal {
+.metas .done + .one-meta {
   margin-top: 0;
   border-top: 0;
 }
-:is(.cartao, .goal) .head {
+:is(.cartao, .one-meta) .head {
   flex-wrap: nowrap;
 }
-:is(.cartao, .goal) h3 {
+:is(.cartao, .one-meta) h3 {
   flex: 1 1 0;
   min-width: 0;
   font-size: 1rem;
   font-weight: 700;
 }
-:is(.cartao, .goal) .head .link {
+:is(.cartao, .one-meta) .head .link {
   justify-content: flex-end; /* it is narrower than what a finger needs */
 }
 .loose {
@@ -282,10 +282,10 @@ li:first-child > :is(.cota, .fatura),
 .so-far span {
   white-space: nowrap;
 }
-.goals .meter {
+.metas .meter {
   margin: 9px 0 8px;
 }
-.goals .note b {
+.metas .note b {
   color: var(--ink);
 }
 .moves {

@@ -264,8 +264,8 @@ interface EditingProps extends Editable {
   onClose: () => void;
 }
 
-/** The form to correct a lançamento of either page. It is in neither, so that it stays, with what was
- * typed, when a tablet is turned and one of them goes. */
+/** The form to correct a lançamento, from the conversa or the Painel. It is part of neither, so it follows what both
+ * hear of it. */
 function Editing({ number, whole, typed, chat, panel, onClose }: EditingProps) {
   const [, render] = useState(0);
   useEffect(() => chat.watch(() => render((n) => n + 1)), [chat]);
@@ -275,7 +275,7 @@ function Editing({ number, whole, typed, chat, panel, onClose }: EditingProps) {
   return <EditEntry {...{ number, whole, typed }} revision={heard || undefined} onClose={close} />;
 }
 
-/** The form of a cota, in neither page for the same reason. */
+/** The form of a cota. It too is no part of the Painel, which may go somewhere else under it. */
 function EditingCota({ panel, which, onClose }: { panel: Panel; which: number | "new"; onClose: () => void }) {
   useFigures(panel);
   return <CotaDialog panel={panel} which={which} onClose={(gone) => closed(onClose, gone)} />;

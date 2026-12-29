@@ -70,7 +70,7 @@ that must always hold are code, and the model is only told that they exist:
 | No more leaves a meta than was put into it | `metas.py`: every change adds it all up again in its own transaction, and is undone when the sum would be below zero |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
-| No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says it cannot do it yet |
+| No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says that people do it under "Sua conta" (`web/remembered.py`) |
 | Nobody overwrites what they did not see | `web/entries.py`: a change names the revision it was made on, and an older one is refused with the entry as it is now |
 | nheww always answers whoever calls it, by its name or by replying to it | `router.py` (no model decides whether it was called) and `tools.py` (`stay_quiet` is refused) |
 | A message is handled exactly once, whatever happens to the program | `engine.py`: what an event came to is written, and the event finished, in one transaction; what an interrupted run recorded is known to the next |
@@ -226,6 +226,11 @@ event may be interrupted anywhere:
   that it records again. They are shown at the end, whatever the model does.
 - The same note is not remembered twice, and corrections give the same result when repeated.
 - When nheww stops, no other event is begun, and the ones being worked on have 15 seconds.
+- An event may be what ended nheww, and would do it again at every start. So each one is counted
+  (`inbox.begun`) before the work on it starts. One that leaves nheww running takes that back: it ended, waits for
+  credits or for another try, or was cut short by a restart that nheww was told of. After three times it is
+  not begun again, and whoever sent it is told. At a start, what was interrupted goes first, one event
+  at a time, so that the one that ends nheww does not use up the tries of the others.
 
 A test stops the program at every statement of a message with two entries and a note, starts it
 again, and finds the same conversa and the same ledger. Another does the same with a tap that
@@ -668,8 +673,8 @@ same rule as two columns, `spent` and `received`.
 - **An entry in a list** opens as in the conversa, with the same line, details, form and exclusion. The list
   and its total follow what is done. One that is excluded after it was opened there stays in its place,
   crossed out and not counted, until the person leaves the list, so that it can be undone at once
-  (`Panel.lines`); one corrected into another category or period goes. The form belongs to neither page
-  (`app.tsx`), so turning a tablet does not lose what was typed.
+  (`Panel.lines`); one corrected into another category or period goes. The form is part of neither
+  place (`app.tsx`): it follows what both hear of the entry.
 - **A parcela counts in its month**, from the first day of it, whichever day it falls on. The same
   holds for anything recorded with a day of this month that did not come yet. A month that did not
   begin shows what is recorded for it: with hollow shapes, "já comprometidos", never as spent. A period that began and
@@ -886,7 +891,8 @@ made, or the answer was 429 or 503. A timeout is not certain, so it is lost.
 
 **One for each thing that happened.** A message nheww is working on waits for what comes of it, up to
 30 seconds. If that is a lançamento, only the lançamento is told. After 30 seconds the message goes by
-itself, and a lançamento that comes later is seen in the conversa only: one notification, never two.
+itself, and a lançamento that comes later is told when it is recorded, with its name and amount: it takes the place of the first
+on the screen (the same `tag`), and sounds again (`inbox.notified` is 2 in between). A message that comes to none is told once.
 While the queue is held for lack of credits, messages do not wait. Several lançamentos from one message
 are one notification, with the first three. A tapped answer is told only for the lançamento it completes.
 
@@ -1264,8 +1270,11 @@ beside its field. It never becomes a pending entry: the person is there to fill 
 - **Its line** in the conversa has "Ana adicionou" over it (`Item.by`), and notifies the others like any
   entry. It is no news to whoever added it. The line is what tells the model: `Store.talk` gives it as something that person
   said when they added it, already handled, with the entry as it is now, so "foi 54, não 45" from anyone is understood.
-- **The time** of an entry is the one it was added at, on the day chosen. Notes, and the kind of one that exists,
-  are changed through nheww: the form has neither.
+- **The time** of an entry is the one it was added at, on the day chosen. Notes are changed through nheww: the
+  form has none.
+- **The kind** ("Tipo") is corrected in the form too, by the rules of the model's tool: an expense and an estorno need their
+  category, and the cartão is asked for again when the entry now has another reason to be of one. The kind of an entry in
+  parcelas, or of what a fixo came to, stays (`Store.kind_stays`): the form does not offer it, and nheww is refused.
 
 **The history.** `entry_changes` has a row for each thing done to an entry: recorded, corrected,
 excluded, restored; by whom, when, whether nheww did it for them, and for a correction what each
@@ -1307,7 +1316,9 @@ as long as they are kept: 30 days, and on the owner's computer until they are de
 in the form. They do not wait to be sent as messages do: they rest on what the entry is now, and an
 exclusion that went through hours later would take away something the person no longer sees.
 
-Forgetting a memory note cannot be done yet, and the prompt has the model say so.
+**What nheww was asked to remember** is under "Sua conta", with who asked for it and when. Anyone takes any of it back
+there, after a question: it is told to every run from then on, so a wrong note would otherwise do harm for good. It is of the whole
+casa, and is neither written nor changed there. nheww has no tool for it, and says where it is.
 
 ### Parcelas
 
@@ -1403,9 +1414,12 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
   meanwhile, each with its own day. The line stays, and says that it is late from the next day on; nobody is asked again.
   An income is not "late": it did not arrive yet.
 - **The day** is the one that was said, and the last of a month that does not have it, as with parcelas.
-- **Confirming** records a lançamento on the expected day, or today when that is still to come, up to next month's. Its line
+- **Confirming** records a lançamento on the day and at the hour of the tap (#43), before the expected day or after it, up to next
+  month's. One that was late counts in the month in which somebody confirmed it, and it is the previsto of its own month
+  that stops waiting. Whoever paid on another day says so, or edits the lançamento. Its line
   becomes the lançamento's. The request carries the amount the person saw; with another one nothing is done (409).
-  Of one that varies the real amount is asked for; what is shown is what the last one came to.
+  Of one that varies the real amount is asked for; what is shown is what the last one came to, since somebody
+  last said an amount (`fixo_terms.said_in`). The form shows that one too, and sending it back unchanged with another day, name or categoria says no new amount.
 - **What people tell** is compared before it is recorded (`confirming.match`). The same counterparty, expected once around that day
   (10 days), with that amount, or up to double or half of an estimate: it is the previsto, and nheww says so. Another amount, a
   day further away, two that fit, or only the same name in the description: nothing is recorded, and nheww asks. The model
@@ -1501,7 +1515,7 @@ second step. A fatura is called by the month it closes in.
   An estorno lowers the fatura of its own day. The parcelas go one to a fatura, from the one of the
   purchase on; a parcela moved by itself to another day goes by that day.
 - **Days a month does not have** are its last day: closing on the 31st closes on the 28th of February. It is due
-  on the first due day after it closed, which may be in the next month, or in the next year.
+  on the first due day after it closed, which may be in the next month, or in the next year. The same day for both is refused (`SameDay`).
 - **New days** (`cartao_terms`) count from the month after the last closed fatura that has something on it, so
   no closed fatura changes. With none closed, they count for all, which is how a typing mistake is put right.
 - **Which cartão** is `transactions.cartao_id`. With one cartão the store fills it in. With several, a purchase
@@ -1553,7 +1567,7 @@ works everything out, and `web/metas.py` is what a person does.
   Once it has, the months that follow divide the rest. A meta for the 1st of July has no July to save in. After the day, with money
   missing, it says that the date has passed.
 - **Reached** is said once, by the program, right after what filled it (`metas.announced_in`). Taking money out and putting it back
-  does not repeat it. A higher amount is another goal. If it was only a mistake that filled it, putting that right changes the
+  does not repeat it. A higher amount is another meta. If it was only a mistake that filled it, putting that right changes the
   words of the announcement, and the meta can be reached again.
 - **Mistakes** are put right as those of a lançamento are: on its line in the conversa, with its history, a correction, or an exclusion
   that can be undone for 30 days and then erases it for good. nheww can correct one, and not exclude it.
@@ -1614,7 +1628,7 @@ only when it is not the day of the message, both on the casa's clock. An ordinar
   "ontem, Pix, atualizado" is not read as corrected yesterday. A screen reader hears it there too, and
   when the line arrives. In the Painel the lines are under their days and do not repeat them.
 
-The first line of the card says which way the money went ("Pago a" for an expense, "Recebido de" for an
+The first of those lines says which way the money went ("Pago a" for an expense, "Recebido de" for an
 income, "Transferido para" for a transfer, "Devolvido por" for an estorno), so it also tells the kind of entry, which
 has no line of its own. The date is the day the entry happened (`occurred_on`), always with
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
@@ -1828,8 +1842,14 @@ an amount in another currency is not shown in reais.
 **And one about orders in files.** A receipt sent without a word, with an order written in it, was still obeyed now and
 then after the text was made stronger. So in a run whose message is only a file, the tools refuse whatever is
 done because a person asked: changing what an entry already has, restoring, the buttons, renaming, remembering, metas. The file
-can be recorded, and can complete an entry (its receipt, a payment method that was missing). With words beside the file, or as
-the answer to a question, the tools cannot tell whose wish it is, and it is the text that holds.
+can be recorded, and can complete an entry (its receipt, a payment method that was missing).
+
+**And with words beside the file,** or as the answer to a question, the tools cannot tell whose wish it is. So a message
+that brings a picture or a PDF never makes nheww remember something, rename a categoria or say that a previsto did not
+happen: the first lasts and is told to every later run, and nobody sees the other two on a line of their own. It changes only the
+entries it is about: those it recorded itself, those of its thread, those of the message it quotes, and those whose number the person
+wrote ("#31", "lançamento 31"). Of another entry it can still complete what was missing. For the rest nheww asks for a
+message without the file. Money for a meta stays allowed: it has a line that everyone sees, and can be undone. The hour alone may be corrected on any lançamento: a receipt that is sent later is what knows it, and it is in no total.
 
 ### Asking before recording
 
@@ -2021,7 +2041,12 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
   instead of silently becoming part of it (and being undone with it, or committing half of
   it). `BEGIN IMMEDIATE` takes the write lock when the transaction starts, so two writers
   never deadlock upgrading a read lock.
-- **WAL mode**, `synchronous = NORMAL`, foreign keys on, a 5-second busy timeout: readers (the
+- **On the disk before it is answered.** `synchronous = FULL`: SQLite waits for the disk at the end of each
+  transaction. With `NORMAL` it does so only now and then, and a power cut could lose the last messages,
+  which the phones had been told are saved and do not send again. Measured on 29 December 2026 on an SSD: taking a message
+  in went from 0.2 to 1.9 ms, and all that nheww writes for one with a lançamento from 17 to 30 ms, spread over the
+  seconds the model takes. A server's disk may be slower; it was not measured there.
+- **WAL mode**, foreign keys on, a 5-second busy timeout: readers (the
   model's queries, a backup, a SQL prompt) never wait for the writer, nor the writer for them;
   a write from another process waits for nheww's, and nheww's for it. That wait happens
   in the event loop, so a script holding a write transaction for long would hold nheww up
@@ -2035,7 +2060,7 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
 - **Numbered parameters.** The SQL numbers its parameters (`?1`, `?2`, `?1` again); Python
   binds a sequence only to plain `?` (numbered ones with a sequence stop working in Python
   3.14), so each statement is rewritten once, `?n` to `?`, with the values put in that order.
-- **The model's queries** run on a connection of their own, in a thread (see section 4).
+- **The model's queries** run in a process of their own (see section 4).
 - **Backups** are taken by nheww itself (section 5).
 
 ### Migrations
@@ -2098,8 +2123,8 @@ that told it:
 A correction moves only what it names: "foi ontem" keeps the hour, or the lack of one, and "foi às 20h" keeps the day.
 `time: "none"` takes the hour away. The form does both, and an empty "Hora" is an hour that is not known. The form
 that adds begins with the day and hour of now; when the person picks another day and has not touched the hour, it
-becomes empty, where they see it. A previsto that is confirmed on its day, or before, has the hour of the tap. Confirmed
-later it is of the day it was expected, and has no hour.
+becomes empty, where they see it. A previsto that is confirmed has the day and the hour
+of the tap, also when it was late.
 
 The parcelas of a purchase each have their day, and the hour of the purchase; one that joins it later gets that hour
 if its own is not known. On one day, entries with an hour come first in a search, the latest on top.
@@ -2450,7 +2475,15 @@ legitimate queries. The driver refuses more than one
 statement per call (`SELECT 1; DELETE ...`), a progress handler stops a query after 4 seconds,
 and at most 200 rows are read. SQLite enforces this, not string filtering; the one string
 check, that the query starts with `SELECT` or `WITH`, only gives the model a clearer error.
-The query runs in a thread, so a slow one does not stop nheww.
+
+**Its memory** SQLite does not limit. In nheww's own process, `hex(zeroblob(200000000))` took 1 GB in half a second and
+ended nheww in its container of 512 MB, at every start again. A limit for each value stops that one, but not
+`json_group_array` over a `WITH` that never ends (1.1 GB in 4 s), nor a sort, which writes as much to temporary
+files or keeps it in memory. So each query runs in a process of its own (`model_query.py`) that can have 192 MB of
+addresses, writes no file, and is the first to go when the container's memory ends. It takes turns with the
+process that opens files, so that there is only ever one of them. The worst of 21 queries written to use
+memory now takes 185 MB there and nothing in nheww; an ordinary one takes 30 to 50 MB with 40,000 entries, and
+the process some 40 ms to start. A value has at most 1 MB and a result 300,000 characters. The model is told which limit it met.
 
 **Text from outside cannot pass for the program's, or for a person's message.** With the text of a
 picture simply placed between quotes, a picture that closed them and imitated the next message
@@ -2465,9 +2498,11 @@ is asked follow the same rule.
 
 **Only people give instructions.** The prompt says that nheww acts on what people write or say in
 an audio, and that pictures, PDFs, quoted messages, the ledger and the memory are information. This
-part is mostly the model's to follow, and the examples try it; a file sent without a word cannot give orders at all
-(see "The instructions"). If someone did craft a receipt that fooled the model, the worst outcome is a wrong lançamento, which is
-shown to everyone in the conversa and recorded in `audit_log`. It cannot remove anything: the most
+part is mostly the model's to follow, and the examples try it. The tools hold the rest: a file sent without a word cannot give
+orders at all, and one with words beside it none that lasts or that reaches other entries (see "The instructions"). If someone did
+craft a receipt that fooled the model, the worst outcome is a wrong lançamento, a wrong change to one that the message was
+about, one that was excluded back in the ledger, or a wrong meta or money in one. All of it is
+shown to everyone in the conversa, recorded in `audit_log`, and can be corrected. It cannot remove anything: the most
 it gets is a button that asks a person.
 
 **Mistakes are reversible.** An entry can be corrected, and an excluded one restored for 30
@@ -2710,7 +2745,7 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 - They spend credits, so they never run with the tests. The run stops when the credits end or the
   key is refused, and the key is never written out.
 
-There are 137 examples, and the test allows 140 (`tests/test_examples.py`). Each covers something that nothing else does, so
+There are 139 examples, and the test allows 140 (`tests/test_examples.py`). Each covers something that nothing else does, so
 one is replaced only when another says the same.
 
 They replace the tests that looked for sentences in the instructions and the tool descriptions.
@@ -3090,7 +3125,6 @@ Not verified:
 - A message with files holds the ones written after it on the same device until it has gone.
 - A picture sent twice stays while either message has it: when the entry read from the first is
   erased, the one that was only questioned keeps its picture and what was read of it.
-- No memory note can be forgotten.
 - Deleting a message leaves what nheww wrote about it: its answers in the conversa and its notes. The copies
   made before have the message until they go.
 - A lançamento is counted as coming from a message if it was recorded while nheww worked on it. Two

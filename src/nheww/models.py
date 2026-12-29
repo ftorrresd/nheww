@@ -39,7 +39,6 @@ MAX_CATEGORY_DESCRIPTION = 200
 class Attachment:
     kind: AttachmentKind
     file: str  # its name in `Files`, the same whenever the bytes are the same
-    mime: str = ""
     duration: int | None = None  # seconds, voice only
     name: str | None = None  # what the person called it, made harmless; only to be shown
     # The hash of what the device made it from: the same picture reduced by two devices is two

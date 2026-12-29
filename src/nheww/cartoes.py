@@ -57,6 +57,10 @@ class Changed(Exception):
     """Somebody changed it since the person looked. Nothing was done."""
 
 
+class SameDay(ValueError):
+    """It would close and be due on the same day: on that day nobody could say which fatura is due."""
+
+
 class NameTaken(ValueError):
     """Another cartão has that name."""
 
@@ -268,6 +272,8 @@ class Cartoes:
 
     def add(self, name: str, closes: int, due: int, by: int, *, take: bool = False) -> Cartao:
         """`take`: the purchases by credit card that are of none are of this one from now on."""
+        if closes == due:
+            raise SameDay
         with self._db.transaction():
             self._free(name)
             number = self._db.value(
@@ -303,6 +309,8 @@ class Cartoes:
                 self._free(name, but=number)
             now = replace(was.now, closes=closes or was.now.closes, due=due or was.now.due)
             if now != was.now:
+                if now.closes == now.due:
+                    raise SameDay
                 since = self._not_settled(was)
                 self._db.run(
                     "DELETE FROM cartao_terms WHERE cartao_id = ?1 AND month >= ?2", number, since

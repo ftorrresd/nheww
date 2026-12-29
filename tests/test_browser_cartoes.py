@@ -23,6 +23,7 @@ from tests.test_browser import (  # noqa: F401
     dev,
     enter,
     new_page,
+    pick,
     playwright,
     top,
 )
@@ -158,6 +159,24 @@ async def test_what_the_other_person_changes_meanwhile_is_asked_about(december, 
     await button(dialog, "Salvar").click()
     await expect(part(page).get_by_role("status")).to_have_text("Cartão salvo.")
     assert (Cartoes(december.store).one(card).name, Cartoes(december.store).one(card).now.closes) == ("Lua Nova", 12)
+
+
+async def test_a_day_that_cannot_be_is_said_at_its_field(december, new_page):
+    cartao(december)
+    page = await new_page(**PHONE)
+    await opened(page)
+    await button(page, "Editar o cartão Lua Azul").click()
+    dialog = page.get_by_role("dialog", name="Editar cartão")
+    due, closes = dialog.get_by_label("Dia em que a fatura vence"), dialog.get_by_label("Dia em que a fatura fecha")
+    await closes.select_option(await due.input_value())
+    await button(dialog, "Salvar").click()
+    await expect(dialog.get_by_role("alert")).to_have_text("O vencimento não pode ser no mesmo dia em que a fatura fecha.")
+    await expect(due).to_be_focused()
+    # Either of the two puts it right.
+    await closes.select_option("9")
+    await expect(dialog.get_by_role("alert")).to_have_count(0)
+    await button(dialog, "Salvar").click()
+    await expect(part(page).get_by_role("status")).to_have_text("Cartão salvo.")
 
 
 async def test_nobody_is_told_that_they_changed_it_themselves(december, new_page):
@@ -344,3 +363,69 @@ async def test_cartoes_are_accessible(december, new_page, screen, scheme):
     if SHOTS:
         await page.get_by_role("dialog").get_by_role("group", name="Cartão", exact=True).scroll_into_view_if_needed()
     await check("entry-form")
+
+
+async def test_the_kind_is_corrected_in_the_form(december, new_page):
+    _, other = cartao(december), cartao(december, "Folha Verde", 5, 12)
+    number = await bought(december, "100", "2026-12-12", kind="income", category=None, method="pix", shop="Banco Lua")
+    page = await new_page(**PHONE)
+    await opened(page)
+
+    async def form(of: str):
+        await page.goto(page.url.split("#")[0] + f"#/painel/tudo/lancamentos?tipo={of}")
+        line = page.locator(".painel .entry")
+        if not await line.locator("dl").count():
+            await line.get_by_role("button", expanded=False).click()
+        await button(line, "Editar").click()
+        return page.get_by_role("dialog")
+
+    async def has(**said) -> None:
+        await expect(page.get_by_role("dialog")).to_have_count(0)
+        entry = await december.store.get_transaction(number)
+        assert {name: entry[name] for name in said} == said
+
+    dialog = await form("income")
+    kinds = dialog.get_by_role("group", name="Tipo")
+    await expect(button(kinds, "Receita")).to_have_attribute("aria-pressed", "true")
+    await button(kinds, "Gasto").click()
+    await expect(dialog.get_by_label("Quem recebeu")).to_have_value("Banco Lua")
+    await button(dialog, "Crédito").click()
+    await button(dialog, "Salvar").click()
+    await expect(dialog.get_by_role("alert")).to_have_text("Escolha o cartão.")
+    await button(dialog, "Lua Azul").click()
+    await button(dialog, "Salvar").click()
+    await expect(dialog.get_by_role("alert")).to_have_text("Escolha uma categoria.")
+    await pick(dialog, "Categoria", "Nova categoria…")
+    await dialog.get_by_label("Nome da nova categoria").fill("Roupas")
+    await button(dialog, "Salvar").click()
+    await has(kind="expense", card="Lua Azul", category="Roupas")
+    if SHOTS:
+        await form("expense")
+        await page.screenshot(path=f"{SHOTS}/b4-kind.png")
+        await button(page.get_by_role("dialog"), "Cancelar").click()
+    # The cartão it was bought with is not one whose fatura it pays.
+    dialog = await form("expense")
+    await button(dialog, "Transferência").click()
+    await expect(button(dialog.get_by_role("group", name="Paga a fatura de qual cartão? (opcional)"), "Lua Azul")).to_have_attribute("aria-pressed", "false")
+    await button(dialog, "Salvar").click()
+    await has(kind="transfer", card=None)
+    await december.store.update_transaction(number, {"cartao_id": other}, by=1)
+    # And the other way, also when it is the same one.
+    dialog = await form("transfer")
+    await button(dialog, "Estorno").click()
+    await button(dialog, "Folha Verde").click()
+    await button(dialog, "Salvar").click()
+    await has(kind="refund", card="Folha Verde")
+
+
+async def test_the_kind_of_what_is_in_parcelas_is_not_offered(december, new_page):
+    await december.store.update_transaction(await bought(december, "300", "2026-12-12"), {"installments": 3}, by=1)
+    page = await new_page(**PHONE)
+    await opened(page)
+    await page.goto(page.url.split("#")[0] + "#/painel/2026-12/lancamentos?tipo=expense")
+    line = page.locator(".painel .entry")
+    await line.get_by_role("button", expanded=False).click()
+    await button(line, "Editar").click()
+    dialog = page.get_by_role("dialog")
+    await expect(dialog.get_by_label("Descrição")).to_be_visible()
+    await expect(dialog.get_by_role("group", name="Tipo")).to_have_count(0)

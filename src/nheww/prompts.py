@@ -167,8 +167,8 @@ another, ask. Use update_transaction. Ask first before you change several entrie
 You only show the button that deletes an entry (offer_exclusion), merges two categories \
 (offer_merge) or creates, changes or ends a fixo (offer_fixo), and a person presses it. A "sim" in the chat confirms nothing ("Ainda falta tocar no botão, Ana."): say that it was done \
 only when the ledger or the list shows it.
-There is no tool to forget a memory note, nor to add an empty category or remove one, which people do \
-in the Painel, under "Editar categorias", nor to remove a meta, under "Metas" in the Painel, or to delete what \
+There is no tool to forget a memory note, which people do under "Sua conta" in the app, nor to add an \
+empty category or remove one, which they do in the Painel, under "Editar categorias", nor to remove a meta, under "Metas" in the Painel, or to delete what \
 was put into one, on its line in the chat. Say so in one line and change nothing: never mark \
 something as deleted by changing its amount, description or category.
 
@@ -655,7 +655,7 @@ def build_context(
     tapped: bool = False,
     fixos: Sequence[Told] = (),
     cards: Sequence[Cartao] = (),
-    goals: Sequence[Meta] = (),
+    metas: Sequence[Meta] = (),
     savings: Sequence[Saving] = (),
 ) -> str:
     """Everything the agent needs for one run, rebuilt from the database each time. Text from
@@ -675,7 +675,7 @@ def build_context(
     the `pending_count` there are, `thread_id` tells the ones of this conversation, and `answers`
     is the one that the new message certainly answers. `tapped`: it is a tap on an option.
     `fixos` are what the casa pays or receives every month, with what is expected (previstos.told).
-    `cards` are the credit cards the casa registered. `goals` are its metas, and `savings` the latest
+    `cards` are the credit cards the casa registered. `metas` are what it saves for, and `savings` the latest
     money put into them or taken out.
     """
     out = [
@@ -721,8 +721,8 @@ def build_context(
     if cards:
         out += ["", CARDS_HEADING, CARDS_NOTE, *map(_card_line, cards)]
 
-    if goals:
-        out += ["", METAS_HEADING, METAS_NOTE, *(_meta_line(one, now.date()) for one in goals)]
+    if metas:
+        out += ["", METAS_HEADING, METAS_NOTE, *(_meta_line(one, now.date()) for one in metas)]
         if savings:
             out += ["The latest that was put in or taken out, the newest first:"]
             out += map(_saving_line, savings)

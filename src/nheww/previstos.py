@@ -11,7 +11,7 @@ What is done to one is in confirming.py, and to a fixo in fixos.py.
 - The day is the one that was said. A month without it has the previsto on its last day, as the
   parcelas do.
 - The amount of one that varies is what the last one that was paid came to, as an estimate; before any
-  was paid since the fixo was made or last changed, it is the amount that was said.
+  was paid since somebody last said an amount, it is that one. Another day, name or categoria changes nothing in it.
 - One is late from the day after its own, for as long as nobody says what became of it: also once the
   month is over, and once the fixo ended after that month.
 """
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Literal
 
@@ -62,8 +62,9 @@ class Terms:
     category: str | None
     category_id: int | None
     day: int
-    cents: int
+    cents: int  # as it was said: of one that varies, `about` knows better
     varies: bool
+    said_in: str = ""  # the month from which that amount was said
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,7 @@ def fixos(db: Database, which: int | None = None) -> list[Fixo]:
                 row["day"],
                 row["amount_cents"],
                 bool(row["varies"]),
+                row["said_in"] or row["month"],
             )
         )
     found = [
@@ -204,7 +206,7 @@ def _worked_out(db: Database, of: Sequence[tuple[Fixo, str]]) -> list[Previsto]:
         terms = fixo.in_month(month)
         cents = terms.cents
         if terms.varies:
-            cents = _last_paid(db, fixo.id, terms.month, month) or cents
+            cents = _last_paid(db, fixo.id, terms.said_in, months_after(month, -1)) or cents
         status: Status = "waiting"
         if counts:
             status, cents = "confirmed", row["amount_cents"]
@@ -235,14 +237,23 @@ def _worked_out(db: Database, of: Sequence[tuple[Fixo, str]]) -> list[Previsto]:
     return sorted(found, key=lambda one: (one.day, one.fixo))
 
 
-def _last_paid(db: Database, fixo: int, since: str, before: str) -> int | None:
+def about(db: Database, fixo: Fixo, month: str) -> Terms:
+    """What it is in a month, for whoever is about to change it: of one that varies, with what the last
+    one came to."""
+    terms = fixo.in_month(month)
+    if not terms.varies:
+        return terms
+    return replace(terms, cents=_last_paid(db, fixo.id, terms.said_in, month) or terms.cents)
+
+
+def _last_paid(db: Database, fixo: int, since: str, until: str) -> int | None:
     return db.value(
         "SELECT t.amount_cents FROM previstos p JOIN transactions t ON t.id = p.transaction_id"
-        " WHERE p.fixo_id = ?1 AND p.month >= ?2 AND p.month < ?3 AND t.status = 'confirmed'"
+        " WHERE p.fixo_id = ?1 AND p.month >= ?2 AND p.month <= ?3 AND t.status = 'confirmed'"
         " ORDER BY p.month DESC LIMIT 1",
         fixo,
         since,
-        before,
+        until,
     )
 
 
@@ -278,7 +289,7 @@ def told(db: Database, today: date) -> list[Told]:
     for fixo in fixos(db):
         mine = tuple((one, one.late(today)) for one in expected if one.fixo == fixo.id)
         if mine or fixo.last is None or fixo.last >= max(month, fixo.first):
-            found.append(Told(fixo, month, fixo.in_month(max(month, fixo.first)), mine))
+            found.append(Told(fixo, month, about(db, fixo, max(month, fixo.first)), mine))
     return found
 
 

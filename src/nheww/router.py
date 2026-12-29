@@ -31,7 +31,7 @@ from .llm import LLM, OutOfCredits
 from .models import Inbound, User
 from .pending import listed, may_settle, names
 from .store import Store
-from .text import entry_card, quoted, to_plain
+from .text import entry_card, quoted
 
 log = logging.getLogger(__name__)
 
@@ -235,7 +235,7 @@ class Router:
             one
             | {
                 "id": one["thread_id"],
-                "question": f"{to_plain(entry_card(one['draft']))}\n\n{one['question']}",
+                "question": f"{entry_card(one['draft'])}\n\n{one['question']}",
             }
             for one in listed(near, first, WAITING)
         ]

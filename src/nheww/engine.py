@@ -22,7 +22,8 @@ Every message takes the same path, and the order is fixed by the program:
 - While a message is being acted on the conversa is told so; it ends before the answer.
 - What a run came to is written, its thread settled and its event finished in one transaction, so
   a stop leaves either all of it or none. What it recorded before a stop is known to the next
-  attempt, which does not record it again.
+  attempt, which does not record it again. An event that nheww did not survive three times is
+  given up, and whoever sent it is told.
 - Every entry a run saved is shown in the conversa, as a reference to the ledger, whatever the
   model wrote. That is also how the others learn of it.
 - When the model has no credits every line stops where it is, the conversa says so once, and one
@@ -52,7 +53,7 @@ from .config import Settings
 from .confirming import said_of
 from .conversa import Conversa
 from .documents import (
-    CARDS,
+    FEW,
     INSTRUCTIONS,
     Document,
     Line,
@@ -81,7 +82,7 @@ from .prompts import DOCUMENT_PROMPT, SYSTEM_PROMPT, build_context, said_by_peop
 from .router import TALK, Router
 from .store import Queued, Store, TooLate
 from .text import METHOD_NAMES, fmt_money, to_html
-from .tools import RunState, Toolbox, entry_change
+from .tools import RunState, Toolbox, entry_change, entry_numbers
 
 log = logging.getLogger(__name__)
 
@@ -91,6 +92,10 @@ log = logging.getLogger(__name__)
 MSG_ERROR = (
     "❌ Tive um problema e não consegui terminar. "
     "Envie a mensagem de novo daqui a pouco, por favor."
+)
+MSG_GIVEN_UP = (
+    "❌ Tentei três vezes e não consegui terminar. "
+    "Envie de novo ou escreva de outro jeito, por favor."
 )
 MSG_UNREAD = (
     "❌ Não consegui ler esta mensagem. Se for um lançamento ou algo para mim, "
@@ -137,6 +142,11 @@ PART_ATTEMPTS = 2
 
 # How long an audio waits for each other try when it could not be transcribed. Then it is given up.
 AUDIO_PAUSES = (timedelta(minutes=1), timedelta(minutes=15))
+
+
+# How many times nheww may be ended in the middle of the same event. Then it is not begun again: it
+# may be what ends nheww.
+MOST_BEGUN = 3
 
 
 def thread_expired(until: str, recorded: bool = True) -> str:
@@ -329,7 +339,15 @@ class Engine:
     # --- entry points ----------------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Pick up where the last run stopped: whatever is still in the queue. Never raises."""
+        """Pick up where the last run stopped: whatever is still in the queue. Never raises.
+
+        If nheww was ended in the middle of some events, one of them may have done it. They come
+        first, one at a time, so that it does not take the others with it again."""
+        try:
+            for user_id in await self.store.interrupted_users():
+                await self._work_line(user_id, only_first=True)
+        except Exception:
+            log.exception("could not take up what was interrupted")
         await self.drain()
 
     async def receive(self, ev: Inbound) -> tuple[int, bool]:
@@ -497,15 +515,17 @@ class Engine:
             return
         await asyncio.gather(*(self._work_line(user_id) for user_id in people))
 
-    async def _work_line(self, user_id: int, *, attempt: bool = False) -> None:
+    async def _work_line(
+        self, user_id: int, *, attempt: bool = False, only_first: bool = False
+    ) -> None:
         """Work one person's events, oldest first, until none is left or the model has no
         credits. While the queue is held nothing is started, unless this is the `attempt` that
-        finds out whether the model answers again. Never raises."""
+        finds out whether the model answers again. `only_first`: one event and no more. Never raises."""
         async with self._lines.setdefault(user_id, asyncio.Lock()):
             try:
                 while not self._stopping and (attempt or not await self.held()):
                     job = await self.store.next_queued(user_id)
-                    if job is None or not await self._work(job):
+                    if job is None or not await self._work(job) or only_first:
                         return
             except Exception:
                 log.exception("the line of user %s stopped on an unexpected error", user_id)
@@ -532,6 +552,13 @@ class Engine:
             else:
                 await self.store.leave(job["id"], "no-model", self._deadline())
             return True
+        if job["begun"] >= MOST_BEGUN:
+            log.error("queued event %s ended nheww %s times: given up", job["id"], job["begun"])
+            await self._fail(job, MSG_GIVEN_UP)
+            return True
+        # Before anything else, because it may be the last thing nheww does. Whatever leaves the
+        # event in the queue without ending nheww takes it back.
+        await self.store.begin(job["id"])
         try:
             try:
                 # In a task of its own, which `withdraw` can end.
@@ -541,10 +568,12 @@ class Engine:
                 del self._at[job["message_id"]]
                 await self._working(job["user_id"], False)
         except _TryLater:
+            await self.store.begin(job["id"], -1)
             return True
         except asyncio.CancelledError:
             mine = cast(asyncio.Task, asyncio.current_task())
             if job["message_id"] not in self._withdrawn or mine.cancelling():
+                await self.store.begin(job["id"], -1)
                 raise  # nheww is stopping
             await self._abandon(job)
             return True
@@ -552,6 +581,7 @@ class Engine:
             await self._hold()
             return False
         except OutOfCredits:
+            await self.store.begin(job["id"], -1)
             await self._hold()  # the event stays queued, with whatever stage it reached
             return False
         except PerceptionError as exc:
@@ -948,7 +978,7 @@ class Engine:
         for number, document in enumerate(documents, start=1):
             found = [await self.store.as_recorded(i) for i in document.entries()]
             entries = [entry for entry in found if entry is not None]
-            few = len(entries) <= CARDS
+            few = len(entries) <= FEW
             if few:
                 shown += [entry | {"done": "registrado"} for entry in entries]
             name = "PDF" if len(documents) == 1 else f"PDF {number}"
@@ -1014,6 +1044,11 @@ class Engine:
         if run.moved_before and INTERRUPTED not in hints:
             hints = [*hints, INTERRUPTED]
         moved_before = bool(run.moved_before)
+        if ev.attachments:
+            run.with_file = True
+            run.about = entry_numbers(ev.text) | await self.store.entries_about(
+                thread_id, ev.reply_to
+            )
         toolbox = Toolbox(self.store, self.settings, run, users)
         transcript = await self.store.thread_transcript(thread_id)
         # What this message may be a follow-up of: the subjects settled in the last few minutes,
@@ -1079,7 +1114,7 @@ class Engine:
             answers=target,
             tapped=tapped,
             fixos=previstos.told(self.store.db, moment.date()),
-            goals=metas.metas(self.store.db, moment.date()),
+            metas=metas.metas(self.store.db, moment.date()),
             savings=metas.latest(self.store.db, SAVINGS_SHOWN),
             cards=toolbox.cartoes.all(),
         )

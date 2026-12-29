@@ -50,10 +50,10 @@ def put(casa, number: int, cents: int, day: int = 12, by: int = BRUNO) -> int:
 
 
 def part(page: Page) -> Locator:
-    return page.locator(".painel .goals")
+    return page.locator(".painel .metas")
 
 
-def goal(page: Page, name: str = "Viagem") -> Locator:
+def one_meta(page: Page, name: str = "Viagem") -> Locator:
     return part(page).get_by_role("group", name=name, exact=True)
 
 
@@ -81,9 +81,9 @@ async def test_one_is_created_and_says_how_much_is_missing(december, new_page):
     await dialog.get_by_label("Para quando (opcional)").fill("2027-04-30")
     await button(dialog, "Salvar").click()
     await expect(part(page).get_by_role("status")).to_have_text("Meta criada.")
-    await expect(goal(page)).to_contain_text("R$ 0,00 de R$ 5.000,00")
-    await expect(goal(page)).to_contain_text("Faltam R$ 5.000,00 até 30 de abril de 2027. Guarde R$ 1.000,00 por mês para chegar lá.")
-    await expect(button(goal(page), "Tirar da meta Viagem")).to_have_count(0)  # there is nothing in it
+    await expect(one_meta(page)).to_contain_text("R$ 0,00 de R$ 5.000,00")
+    await expect(one_meta(page)).to_contain_text("Faltam R$ 5.000,00 até 30 de abril de 2027. Guarde R$ 1.000,00 por mês para chegar lá.")
+    await expect(button(one_meta(page), "Tirar da meta Viagem")).to_have_count(0)  # there is nothing in it
     # A month that is over has no metas of now.
     await button(page, "Mês anterior").click()
     await expect(heading(page, "Novembro")).to_be_visible()
@@ -95,19 +95,19 @@ async def test_money_goes_in_and_comes_out_and_is_not_spent(december, new_page):
     meta(december)
     page = await new_page(**PHONE)
     await opened(page)
-    await button(goal(page), "Guardar na meta Viagem").click()
+    await button(one_meta(page), "Guardar na meta Viagem").click()
     dialog = page.get_by_role("dialog", name="Guardar na meta Viagem")
     await expect(dialog.get_by_label("Data")).to_have_value("2026-12-12")
     await dialog.get_by_label("Valor em reais").fill("300")
     await button(dialog, "Guardar").click()
     await expect(part(page).get_by_role("status")).to_have_text("R$ 300,00 guardados na meta Viagem.")
-    await expect(goal(page)).to_contain_text("R$ 300,00 de R$ 5.000,00")
+    await expect(one_meta(page)).to_contain_text("R$ 300,00 de R$ 5.000,00")
     summary = page.locator(".summary")
     await expect(summary.locator(".saved")).to_contain_text("Guardado em metas R$ 300,00")
     await expect(summary.locator(".left")).to_contain_text("R$ 1.700,00")
     await expect(summary.locator(".spending")).to_contain_text("R$ 0,00")
 
-    await button(goal(page), "Tirar da meta Viagem").click()
+    await button(one_meta(page), "Tirar da meta Viagem").click()
     dialog = page.get_by_role("dialog", name="Tirar da meta Viagem")
     await expect(dialog).to_contain_text("Esta meta tem R$ 300,00.")
     await dialog.get_by_label("Valor em reais").fill("300,01")
@@ -142,14 +142,14 @@ async def test_one_that_looks_told_already_is_asked_about(december, new_page):
     put(december, trip, 30_000)
     page = await new_page(**PHONE)
     await opened(page)
-    await button(goal(page), "Guardar na meta Viagem").click()
+    await button(one_meta(page), "Guardar na meta Viagem").click()
     dialog = page.get_by_role("dialog")
     await dialog.get_by_label("Valor em reais").fill("300")
     await button(dialog, "Guardar").click()
     await expect(dialog.get_by_role("alert")).to_contain_text("Parece que isso já está registrado:")
     await expect(dialog.get_by_role("alert")).to_contain_text("R$ 300,00 na meta Viagem")
     await button(dialog, "É outro, registrar também").click()
-    await expect(goal(page)).to_contain_text("R$ 600,00 de R$ 5.000,00")
+    await expect(one_meta(page)).to_contain_text("R$ 600,00 de R$ 5.000,00")
 
 
 async def test_a_form_sent_again_after_a_lost_answer_counts_once(december, new_page):
@@ -162,7 +162,7 @@ async def test_a_form_sent_again_after_a_lost_answer_counts_once(december, new_p
         await route.abort()
 
     await page.route("**/api/metas/*/savings", lost)
-    await button(goal(page), "Guardar na meta Viagem").click()
+    await button(one_meta(page), "Guardar na meta Viagem").click()
     dialog = page.get_by_role("dialog")
     await dialog.get_by_label("Valor em reais").fill("300")
     await button(dialog, "Guardar").click()
@@ -175,7 +175,7 @@ async def test_a_form_sent_again_after_a_lost_answer_counts_once(december, new_p
     await expect(dialog).to_contain_text("Isso já estava registrado com o que você escreveu antes.")
     await expect(dialog.get_by_label("Valor em reais")).to_have_value("350")
     await button(dialog, "Salvar").click()
-    await expect(goal(page)).to_contain_text("R$ 350,00 de R$ 5.000,00")
+    await expect(one_meta(page)).to_contain_text("R$ 350,00 de R$ 5.000,00")
 
 
 async def test_its_line_in_the_conversa_opens_is_corrected_and_excluded(december, new_page):
@@ -213,7 +213,7 @@ async def test_what_the_other_person_does_meanwhile_is_asked_about(december, new
     number = put(december, trip, 30_000)
     page = await new_page(**PHONE)
     await opened(page)
-    await button(goal(page), "Editar a meta Viagem").click()
+    await button(one_meta(page), "Editar a meta Viagem").click()
     dialog = page.get_by_role("dialog", name="Editar meta")
     await dialog.get_by_label("Valor da meta em reais").fill("6000")
     Metas(december.store).change(trip, 1, BRUNO, name="Férias", amount=700_000)
@@ -223,9 +223,9 @@ async def test_what_the_other_person_does_meanwhile_is_asked_about(december, new
     await button(dialog, "Manter o meu: Valor da meta em reais").click()
     await button(dialog, "Salvar").click()
     await expect(part(page).get_by_role("status")).to_have_text("Meta salva.")
-    await expect(goal(page, "Férias")).to_contain_text("R$ 300,00 de R$ 6.000,00")
+    await expect(one_meta(page, "Férias")).to_contain_text("R$ 300,00 de R$ 6.000,00")
     # And of what was put into it.
-    await goal(page, "Férias").get_by_role("link", name="Histórico da meta Férias").click()
+    await one_meta(page, "Férias").get_by_role("link", name="Histórico da meta Férias").click()
     line = page.locator(".painel .saving")
     await line.get_by_role("button", expanded=False).click()
     await button(line, "Editar").click()
@@ -243,13 +243,13 @@ async def test_nobody_is_told_that_they_changed_it_themselves(december, new_page
     number = put(december, trip, 30_000)
     page = await new_page(**PHONE)
     await opened(page)
-    await button(goal(page), "Editar a meta Viagem").click()
+    await button(one_meta(page), "Editar a meta Viagem").click()
     dialog = page.get_by_role("dialog", name="Editar meta")
     alerts = await answered_late(page, f"**/api/metas/{trip}", "/api/metas")
     await dialog.get_by_label("Valor da meta em reais").fill("6000")
     await button(dialog, "Salvar").click()
     await expect(dialog).to_have_count(0)
-    await goal(page).get_by_role("link", name="Histórico da meta Viagem").click()
+    await one_meta(page).get_by_role("link", name="Histórico da meta Viagem").click()
     line = page.locator(".painel .saving")
     await line.get_by_role("button", expanded=False).click()
     await button(line, "Editar").click()
@@ -268,7 +268,7 @@ async def test_the_page_of_one_has_what_went_in_and_out(december, new_page):
     put(december, trip, -5_000, day=10, by=ANA)
     page = await new_page(**PHONE)
     await opened(page)
-    await goal(page).get_by_role("link", name="Histórico da meta Viagem").click()
+    await one_meta(page).get_by_role("link", name="Histórico da meta Viagem").click()
     await expect(heading(page, "Viagem")).to_be_focused()
     lines = page.locator(".painel .saving")
     await expect(lines).to_have_count(2)
@@ -289,7 +289,7 @@ async def test_the_page_of_one_has_what_went_in_and_out(december, new_page):
     await button(page.get_by_role("dialog"), "Guardar").click()
     await expect(lines).to_have_count(3)
     await page.get_by_role("link", name="Painel", exact=True).click()
-    await expect(goal(page).get_by_role("link", name="Histórico da meta Viagem")).to_be_focused()
+    await expect(one_meta(page).get_by_role("link", name="Histórico da meta Viagem")).to_be_focused()
 
 
 async def test_with_the_keyboard_alone(december, new_page):
@@ -315,7 +315,7 @@ async def test_with_the_keyboard_alone(december, new_page):
     await keys.press("Enter")
     await expect(button(page, "Nova meta")).to_be_focused()
     for opens, amount, said in (("Guardar na", "300", "R$ 300,00 guardados na meta Viagem."), ("Tirar da", "120", "R$ 120,00 tirados da meta Viagem.")):
-        way = button(goal(page), f"{opens} meta Viagem")
+        way = button(one_meta(page), f"{opens} meta Viagem")
         await way.focus()
         await keys.press("Enter")
         await expect(dialog.get_by_role("heading", name=f"{opens} meta Viagem")).to_be_focused()
@@ -325,14 +325,14 @@ async def test_with_the_keyboard_alone(december, new_page):
         await keys.press("Enter")
         await expect(part(page).get_by_role("status")).to_have_text(said)
         await expect(way).to_be_focused()
-    way = button(goal(page), "Editar a meta Viagem")
+    way = button(one_meta(page), "Editar a meta Viagem")
     await way.focus()
     await keys.press("Enter")
     await expect(dialog.get_by_role("heading", name="Editar meta")).to_be_focused()
     await keys.press("Escape")
     await expect(way).to_be_focused()
     # Its page, back and forward.
-    way = goal(page).get_by_role("link", name="Histórico da meta Viagem")
+    way = one_meta(page).get_by_role("link", name="Histórico da meta Viagem")
     await way.focus()
     await keys.press("Enter")
     await expect(heading(page, "Viagem")).to_be_focused()
@@ -347,7 +347,7 @@ async def test_removing_says_what_happens_to_the_money(december, new_page):
     put(december, trip, 30_000)
     page = await new_page(**PHONE)
     await opened(page)
-    await button(goal(page), "Editar a meta Viagem").click()
+    await button(one_meta(page), "Editar a meta Viagem").click()
     await button(page, "Remover").click()
     dialog = page.get_by_role("dialog", name="Remover a meta Viagem?")
     await expect(dialog).to_contain_text("Os R$ 300,00 guardados nela voltam a ficar livres em dezembro. Não dá para desfazer.")
@@ -375,7 +375,7 @@ async def test_the_menu_and_a_reply_know_it(december, new_page):
     await enter(page)
     finger = Finger(page)
     await finger.down(moved(page).locator(".amount"))
-    menu = page.get_by_role("dialog", name="Opções do registro da meta")
+    menu = page.get_by_role("dialog", name="Opções do que foi guardado na meta")
     await expect(menu).to_contain_text("Viagem R$ 300,00, guardado na meta")
     await finger.up()
     await page.wait_for_timeout(350)  # letting go presses nothing for this long
@@ -383,7 +383,7 @@ async def test_the_menu_and_a_reply_know_it(december, new_page):
     await button(menu, "Editar").click()
     await expect(page.get_by_label("Valor em reais")).to_have_value("300,00")
     await page.keyboard.press("Escape")
-    await button(page, "Responder ao registro da meta Viagem, R$ 300,00").focus()
+    await button(page, "Responder ao que foi guardado na meta Viagem, R$ 300,00").focus()
     await page.keyboard.press("Enter")
     await expect(replying(page)).to_contain_text("Viagem R$ 300,00, guardado na meta")
 
@@ -396,8 +396,8 @@ async def test_reached_and_late_are_said(december, new_page):
     december.pass_time(days=9)
     page = await new_page(**PHONE)
     await opened(page)
-    await expect(goal(page)).to_contain_text("Meta alcançada")
-    await expect(goal(page, "Reserva")).to_contain_text("O dia 20 de dezembro já passou, e faltam R$ 700,00.")
+    await expect(one_meta(page)).to_contain_text("Meta alcançada")
+    await expect(one_meta(page, "Reserva")).to_contain_text("O dia 20 de dezembro já passou, e faltam R$ 700,00.")
 
 
 @pytest.mark.parametrize("scheme", ["light", "dim", "dark"])
@@ -435,7 +435,7 @@ async def test_metas_are_accessible(december, new_page, screen, scheme):
     put(december, late, 10_000)
     december.pass_time(days=1)
     await page.reload()
-    await expect(goal(page, "Reserva")).to_contain_text("já passou")
+    await expect(one_meta(page, "Reserva")).to_contain_text("já passou")
     await check("painel-summary", page.locator(".summary"))
     await check("painel-some", part(page))
     await button(page, "Nova meta").click()

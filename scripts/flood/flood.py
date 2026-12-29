@@ -41,12 +41,12 @@ LATEST = 2.0  # seconds a message may take to arrive
 
 def engine() -> str:
     for name in ("podman", "docker"):
-        if shutil.which(name) and run(name, "info", check=False, quiet=True).returncode == 0:
+        if shutil.which(name) and run(name, "info", check=False).returncode == 0:
             return name
     sys.exit("It needs podman, or a Docker that this user can reach.")
 
 
-def run(*command: object, check: bool = True, quiet: bool = False, **more) -> subprocess.CompletedProcess:
+def run(*command: object, check: bool = True, **more) -> subprocess.CompletedProcess:
     more = {"capture_output": True, "text": True, "timeout": 900} | more
     done = subprocess.run([str(part) for part in command], **more)
     if check and done.returncode != 0:

@@ -8,26 +8,20 @@ import pytest
 
 from nheww.models import Inbound
 from tests.helpers import FakeLLM
-from tests.phones import PASSWORD, Casa, ServedCasa, live, write
-
-
-async def _with_people(casa: Casa) -> Casa:
-    await casa.start()
-    for name in ("Ana", "Bruno"):
-        await casa.identity.set_login(name, PASSWORD)
-    return casa
+from tests.over_http import with_people
+from tests.phones import Casa, ServedCasa, live, write
 
 
 @pytest.fixture
 async def casa(tmp_path):
-    casa = await _with_people(Casa(tmp_path / "nheww.db"))
+    casa = await with_people(Casa(tmp_path / "nheww.db"))
     yield casa
     await casa.stop()
 
 
 @pytest.fixture
 async def served(tmp_path):
-    casa = await _with_people(ServedCasa(tmp_path / "nheww.db"))
+    casa = await with_people(ServedCasa(tmp_path / "nheww.db"))
     yield casa
     await casa.stop()
 

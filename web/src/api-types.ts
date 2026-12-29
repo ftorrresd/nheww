@@ -257,6 +257,7 @@ export interface Entry {
 
 export interface EntryCorrection {
   revision: number;
+  kind?: "expense" | "income" | "transfer" | "refund";
   amount?: string;
   date?: string;
   time?: string;
@@ -286,6 +287,7 @@ export interface EntryDetail {
   history: Array<Happened>;
   purchase: Array<Parcela>;
   divisible: boolean;
+  kind_stays: boolean;
   today: string;
   together: number;
 }
@@ -577,6 +579,17 @@ export interface News {
   now: string;
   today: string;
   timezone: string;
+}
+
+export interface Note {
+  id: number;
+  text: string;
+  by: string | null;
+  at: string;
+}
+
+export interface Notes {
+  notes: Array<Note>;
 }
 
 export interface OfferTaken {
@@ -878,7 +891,7 @@ export interface Totals {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "time" | "day" | "cartao";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "time" | "day" | "due" | "cartao";
 }
 
 export interface Uploaded {
