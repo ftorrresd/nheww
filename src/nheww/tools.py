@@ -29,7 +29,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, WithJsonSchema
 
-from . import metas, previstos
+from . import keeping, metas, previstos
 from .ahead import Ahead, InMonth, Outlook
 from .cartoes import Cartao, Cartoes, Fatura
 from .config import Settings
@@ -522,7 +522,8 @@ ledger already has it."""
 
 
 class SendReceipt(_Args):
-    """Shows again, in the conversation, the receipt (photo or document) of an entry."""
+    """Shows again, in the conversation, the receipt (photo or document) of an entry. Files are erased \
+after 6 months: only this tool knows whether one is still there."""
 
     transaction_id: int
 
@@ -2194,6 +2195,16 @@ class Toolbox:
         attachment = await self.store.get_attachment(tx["receipt"]) if tx["receipt"] else None
         if attachment is None:
             raise StoreError(f"Entry #{a.transaction_id} has no stored receipt.")
+        if attachment["expired_at"] or not attachment["there"]:
+            why = (
+                f"files are kept for {keeping.MONTHS} months, and this one was erased after that"
+                if attachment["expired_at"]
+                else "it did not come back when their data was restored from a copy"
+            )
+            raise StoreError(
+                f"Entry #{a.transaction_id} had a receipt that nobody can open any more: {why}. Say so."
+                " The entry stays as it is."
+            )
         caption = f"Comprovante do lançamento #{tx['id']}: {tx['description']}"
         self.run.outbox.append(OutFile(attachment["id"], caption))
         return {"ok": True, "status": "The receipt will be shown under your reply."}
