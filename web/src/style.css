@@ -36,6 +36,7 @@
   --track: #cfe5da;
   --danger: #a83a14;
   --name: #1d5fae;
+  --on-name: #ffffff; /* words marked with it */
   /* A bar that only compares; its figure is always written beside it */
   --bar: #c9d2ce;
   --disc: #20262e;
@@ -68,6 +69,7 @@
   --track: #24453a;
   --danger: #ff9b78;
   --name: #93bdff;
+  --on-name: #14191f;
   --bar: #46525d;
   --disc: #39424e;
 }
@@ -97,6 +99,7 @@
   --rule: var(--mine-line);
   --inset: var(--mine-inset);
   --name: var(--mine-seen);
+  --on-name: var(--mine);
   --focus: var(--mine-ink);
   background: var(--mine);
   color: var(--mine-ink);
@@ -2500,6 +2503,106 @@ form.dates :is(button, .error) {
   }
 }
 
+/* --- Searching the conversa ------------------------------------------------------------------------
+   In the place of the Painel, and as wide (finding.tsx). A lançamento is its card here too: there are
+   messages to tell it from. What was looked for is blue, like the message one was just taken to. */
+mark,
+::highlight(found) {
+  background-color: var(--name);
+  color: var(--on-name);
+}
+mark {
+  border-radius: 3px;
+}
+.finding .top {
+  position: sticky;
+  top: calc(-10px - env(safe-area-inset-top)); /* what sticks does so inside the padding of the page */
+  z-index: 1;
+  margin: calc(-10px - env(safe-area-inset-top)) -18px 0;
+  padding: calc(10px + env(safe-area-inset-top)) 18px 10px;
+  background: var(--ground);
+}
+.finding .head {
+  flex-wrap: nowrap;
+}
+.finding h1 {
+  font-size: 1.375rem;
+}
+.finding .close {
+  margin-right: -10px;
+}
+.finding form {
+  margin-top: 8px;
+}
+.finding input {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.finding .outcome {
+  margin: 2px 0 12px;
+}
+.finding li + li {
+  margin-top: 8px;
+}
+.result {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-weight: 400;
+  text-align: left;
+}
+.result:not(.is-entry) {
+  background: var(--field);
+}
+.result[aria-current] {
+  outline: 3px solid var(--name);
+  outline-offset: 1px;
+}
+.result .first {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 12px;
+}
+.result .first > :first-child {
+  flex: 1 1 min-content;
+  min-width: 0;
+}
+.result b {
+  font-weight: 700;
+}
+.result .who {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--name);
+}
+.result .who.nheww {
+  color: var(--ink);
+}
+.result .amount {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.result .when {
+  font-size: 0.875rem;
+  color: var(--small);
+}
+.result .said {
+  font-size: 0.9375rem;
+}
+.result.is-out :is(b, .amount) {
+  text-decoration: line-through;
+}
+.back-to-search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 66px; /* as high as the line of the month, whose place it takes */
+}
+
 /* --- Without movement, and without these colours -------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   * {
@@ -2533,5 +2636,13 @@ form.dates :is(button, .error) {
   .meter > span {
     forced-color-adjust: none;
     background: CanvasText;
+  }
+  mark,
+  ::highlight(found) {
+    background-color: Mark;
+    color: MarkText;
+  }
+  .result {
+    border: 1px solid CanvasText;
   }
 }

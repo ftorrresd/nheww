@@ -1,6 +1,8 @@
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
 import { saysDoing } from "./doing";
+import { SearchButton } from "./finding";
 import { useGestures } from "./gestures";
 import { InstallHint } from "./install";
 import { Mark } from "./logo";
@@ -22,6 +24,8 @@ interface ConversaProps {
   panel: Panel;
   covered: boolean;
   beside?: Beside; // on a wide screen
+  searching?: boolean; // the search is beside it
+  instead?: ComponentChildren; // of the line of the month
   onEdit: (what: Editable) => void; // of a lançamento
 }
 
@@ -29,7 +33,7 @@ const names = new Intl.ListFormat("pt-BR");
 
 /** The page of the conversa: the bar at the top, the month, the messages, the text bar. While it is
  * `covered` it stays as it is, with its place and what is being written. */
-export function Conversa({ chat, panel, covered, beside, onEdit }: ConversaProps) {
+export function Conversa({ chat, panel, covered, beside, searching = false, instead, onEdit }: ConversaProps) {
   useState(() => chat.resume()); // before the first render: what was read is known
   const [, render] = useState(0);
   const page = useRef<HTMLDivElement>(null);
@@ -79,12 +83,13 @@ export function Conversa({ chat, panel, covered, beside, onEdit }: ConversaProps
             {doing || status(chat)}
           </p>
         </div>
+        <SearchButton open={searching} />
         <ThemeButton />
         <a class="icon me" href="#conta" aria-label={`${chat.person.name}, sua conta`}>
           <span aria-hidden="true">{[...chat.person.name][0]?.toUpperCase()}</span>
         </a>
       </header>
-      <MonthLine {...{ panel, beside }} />
+      {instead ?? <MonthLine {...{ panel, beside }} />}
       <main>
         <InstallHint kept={chat.kept}>
           <NotifyHint chat={chat} />

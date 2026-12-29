@@ -22,6 +22,8 @@ import type {
   Ending,
   EntryCorrection,
   EntryDetail,
+  Find,
+  Finds,
   FixoGiven,
   Fixos,
   Item,
@@ -144,6 +146,9 @@ export const newer = (after: number) =>
 /** The messages before and after one of them, which is there as well. */
 export const around = (place: number) =>
   read<Around>(ask("GET", `/api/conversa/around?place=${place}`, undefined, soon()));
+/** What has these words. In the body: an address is something a server may write down. */
+export const find = (sent: Find) =>
+  read<Finds>(ask("POST", "/api/conversa/search", sent, soon()));
 /** `at`: when it was written or recorded, by this device's clock. */
 export const write = (sent: NewMessage, at: number) =>
   read<Item>(ask("POST", "/api/conversa", sent, soon(), false, madeAt(at)));

@@ -3,6 +3,8 @@
 //   ""                          the conversa
 //   "#/mensagem/123"            the conversa, at one of its messages: a notification leads here
 //   "#/compartilhado"           the conversa, with what another app shared next to what is being written
+//   "#/busca"                   the search of the conversa. What is looked for is not in the address
+//   "#/busca/123"               one of its messages, reached from there
 //   "#conta"                    the account
 //   "#/painel/2026-03"          the Painel of a period; without one, of this month
 //   "#/painel/2026-03/spending" the lançamentos behind a figure of it
@@ -24,6 +26,15 @@ export function parts(place: string): { painel: boolean; period: string; of?: st
 export function messageAt(place: string): number | null {
   const found = /^#\/mensagem\/(\d{1,15})$/.exec(place);
   return found && Number(found[1]);
+}
+
+export const SEARCH = "#/busca";
+export const foundAt = (place: number) => `${SEARCH}/${place}`;
+
+/** Is the conversa being searched, and which message was reached from there? */
+export function searchAt(place: string): { searching: boolean; found: number | null } {
+  const at = /^#\/busca(?:\/(\d{1,15}))?$/.exec(place);
+  return { searching: at !== null, found: at?.[1] ? Number(at[1]) : null };
 }
 
 /** Where sharing from another app leads (worker/sw.ts, and web/share.py on the server). */
