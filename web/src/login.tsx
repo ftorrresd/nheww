@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { logIn, words } from "./api";
-import type { Person } from "./api-types";
+import type { LoggedIn } from "./api-types";
 import { DevLogins } from "./dev";
 import { Field } from "./field";
 import { Logo } from "./logo";
 import { sharedWaits } from "./kept";
 import { messageAt, SHARED } from "./place";
 
-export function Login({ onDone }: { onDone: (person: Person) => void }) {
+export function Login({ onDone }: { onDone: (person: LoggedIn) => void }) {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");

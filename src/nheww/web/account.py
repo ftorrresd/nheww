@@ -19,9 +19,9 @@ from ..identity import (
     UnusablePassword,
     WrongPassword,
 )
-from ..models import Device
+from ..models import Device, User
 from .guard import Cookie
-from .wire import DeviceInfo, Devices, LogIn, NewPassword, Person, answer, busy, problem, read
+from .wire import DeviceInfo, Devices, LoggedIn, LogIn, NewPassword, answer, busy, problem, read
 
 _SYSTEMS = (
     ("iPhone", "no iPhone"),
@@ -61,7 +61,10 @@ def _too_many(exc: TooManyAttempts) -> Response:
     )
 
 
-def routes(identity: Identity, cookie: Cookie) -> list[Route]:
+def routes(identity: Identity, cookie: Cookie, timezone: str) -> list[Route]:
+    def logged_in(person: User) -> LoggedIn:
+        return LoggedIn(id=person.id, name=person.name, timezone=timezone)
+
     async def log_in(request: Request) -> Response:
         sent = await read(request, LogIn)
         try:
@@ -78,13 +81,12 @@ def routes(identity: Identity, cookie: Cookie) -> list[Route]:
             return _too_many(exc)
         except Busy:
             return busy(AGAIN_AFTER.total_seconds())
-        response = answer(Person(id=device.person.id, name=device.person.name))
+        response = answer(logged_in(device.person))
         response.headers["set-cookie"] = cookie.holding(token)
         return response
 
     async def me(request: Request) -> Response:
-        person = _device(request).person
-        return answer(Person(id=person.id, name=person.name))
+        return answer(logged_in(_device(request).person))
 
     async def change_password(request: Request) -> Response:
         sent = await read(request, NewPassword)

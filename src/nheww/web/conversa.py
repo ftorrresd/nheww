@@ -132,6 +132,7 @@ class Feeds:
                 reached=[PersonReach(**one) for one in await self._store.reached()],
                 ledger=self._store.db.ledger,
                 today=str(self._store.db.today()),
+                timezone=self._store.db.timezone,
                 **await _shown(self._store, found),
             )
             urgent = (now.working, now.ledger, now.today)
@@ -417,6 +418,7 @@ def _item(item: dict[str, Any], visible: set[int], today: date) -> Item:
             for one in item["reactions"]
         ],
         sent_at=item["created_at"],
+        message_at=item["message_at"],
     )
 
 

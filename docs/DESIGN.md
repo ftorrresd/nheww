@@ -458,6 +458,25 @@ What a new feature copies from a message has to be erased there too. Copies made
 over the page, so the conversa takes the size of what is left (`web/src/screen.ts`). That was tried
 only with a simulated keyboard, not on an iPhone.
 
+### The casa's clock in the app
+
+Every day and hour people see is on the casa's clock (`NHEWW_TIMEZONE`), never on the device's. What
+the server writes in words is on it already; this is about the app.
+
+- **One place.** `web/src/clock.ts` holds the clock and makes days and hours out of moments; `periods.ts`
+  names days, which are text ("2026-12-01") and never become moments: noon in Tokyo is still the day before
+  in Manaus. Nothing else in `web/` formats a date or asks a `Date` for its day, and a test looks for
+  whoever does (`tests/test_clock.py`).
+- **How it gets there.** The answers of `/api/login` and `/api/me` say it (`LoggedIn`), so it is known before
+  anything is shown. The device keeps it (`timezone` in `kept.ts`) for when it opens without internet. The
+  login page shows no date and is told nothing: strangers do not learn where the casa is.
+- **When the setting changes** nheww starts again, every app connects again, and the first event of the feed
+  says the clock (`News`). Everything on the screen is then shown anew. The days of the ledger do not move.
+- **A device with things kept from before this** has no clock with them. If its first opening is without
+  internet it shows its own, as it always had, until it connects.
+- "Hoje" and "Ontem" are the casa's day at the moment the device's clock says it is, so they turn at the
+  casa's midnight, also without a connection.
+
 ### Pictures and documents
 
 **On the device** (`web/src/picture.ts`, `attach.tsx`, `camera.tsx`).
@@ -779,7 +798,9 @@ questions, and text goes after what is written. "Veio de outro app. Confira ante
 ### Notifications
 
 A person is told what the *others* did while the conversa is not on their screen: a message, or a
-lançamento recorded, edited, excluded or restored, with its name and amount. They are standard Web
+lançamento recorded, edited, excluded or restored, with its name and amount, and its day when that is not
+the day of the message or of the tap ("Registrou Sabor Mineiro, R$ 45,00, de 30 de novembro"). The day is
+always a date: a notification can be read on the next morning, when "ontem" is another day. They are standard Web
 Push, sent by the program (`notifications.py`, `push.py`) to the service each browser belongs to
 (Apple's, Google's, Mozilla's), and shown by the service worker.
 
@@ -1378,7 +1399,7 @@ are shown the entry, by the program; the model takes no part. In the conversa it
 (see "The conversa"), and in the app it is one line across the conversa: a filled coin (hollow and
 struck through once excluded, with the word; hollow and followed by the question while it is
 pending), who was paid, category and method, and the amount
-at the right, with an arrow after it. Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
+at the right, with an arrow after it. After the name comes its day, when that is not the day of the message it came from (below). Tapped, it opens and shows the date, the payment, the person, the number, its receipt and its
 history, with the buttons to edit and exclude it. It is
 replied to and slid like a message, and changes when the entry does. A pending one's coin fills
 when it is recorded, once, on the devices that had shown it waiting. That is the only animation, and there is none
@@ -1396,7 +1417,23 @@ when someone replies to an entry, and in what the router reads of a question abo
 • Lançamento: #31
 ```
 
-The first line says which way the money went ("Pago a" for an expense, "Recebido de" for an
+**The day on the line.** A day that was misunderstood should be noticed at once, so the line names it, but
+only when it is not the day of the message, both on the casa's clock. An ordinary line says nothing.
+
+- *Of which message:* the last one before the line in its thread (`message_at`, from `Store._items`), by
+  the time the conversa shows for it, which is its arrival: a purchase written on the 31st and delivered on
+  the 1st is under a message of the 1st, and says "ontem". nheww may get to it after midnight; that does not count. A
+  pending entry keeps the message that told it, however late it is completed. A correction is a line under
+  a message of its own, so it names the day of what it corrects. A correction in the app changes the
+  lines that are there.
+- *In which words:* "ontem", "sábado" (the last six days), "amanhã", and otherwise "30 de novembro", with the
+  year when it is another one (`daySaid` in `periods.ts`). They are worked out from today whenever the line is
+  shown, so next week the same line says the date.
+- *Where:* right after the name and before everything else, so that it is there on the narrowest phone, and
+  "ontem, Pix, atualizado" is not read as corrected yesterday. A screen reader hears it there too, and
+  when the line arrives. In the Painel the lines are under their days and do not repeat them.
+
+The first line of the card says which way the money went ("Pago a" for an expense, "Recebido de" for an
 income, "Transferido para" for a transfer, "Devolvido por" for an estorno), so it also tells the kind of entry, which
 has no line of its own. The date is the day the entry happened (`occurred_on`), always with
 its year; for an entry not recorded yet it is the day the model passed, or the day of the
@@ -2354,6 +2391,11 @@ Verified here, with the automated tests and manual runs:
   were waiting; logged out, disconnected, another person logging in; without internet; before there is
   a service worker. The refusal for a phone without a cookie was tried by hand with the real Caddy.
   **Not verified:** any of it from a real Android phone, whose Share menu nothing here can imitate.
+- The casa's clock, in Chromium on devices in Tokyo and Los Angeles, at moments when they are on another day
+  than the casa (`test_browser_clock.py`): messages and their days, midnight with the app open, the
+  history, pending entries, exclusions, the connected devices; the Painel in Tokyo; what was kept, without
+  internet; a device from before; the setting changed under open apps; the day on the lines; the form and
+  the full list.
 - The Painel, over HTTP: figures of every kind of period against sums done by hand, what is behind each
   adding up to it, transfers and excluded entries nowhere, months ending at the casa's midnight, the
   feed telling every kind of change, and `get_figures` giving the same as the Painel. In

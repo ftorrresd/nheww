@@ -20,16 +20,19 @@ async def casa(tmp_path):
     await casa.stop()
 
 
+HER = {"id": 1, "name": "Ana", "timezone": "America/Sao_Paulo"}
+
+
 async def test_a_person_logs_in_once_and_stays_logged_in_after_a_restart(casa):
     phone = casa.phone()
     assert (await phone.get("/api/me")).status_code == 401
 
     answer = await log_in(phone, "  ana ")  # however it is capitalised or spaced
-    assert (answer.status_code, answer.json()) == (200, {"id": 1, "name": "Ana"})
-    assert (await phone.get("/api/me")).json() == {"id": 1, "name": "Ana"}
+    assert (answer.status_code, answer.json()) == (200, HER)
+    assert (await phone.get("/api/me")).json() == HER
 
     await casa.restart()
-    assert (await phone.get("/api/me")).json() == {"id": 1, "name": "Ana"}
+    assert (await phone.get("/api/me")).json() == HER
 
 
 # --- devices --------------------------------------------------------------------------------------

@@ -67,7 +67,7 @@ def create_app(
     open_to_all |= {(method, route.path) for route in files for method in ("GET", "HEAD")}
     app = Starlette(
         routes=[
-            *account.routes(identity, cookie),
+            *account.routes(identity, cookie, store.db.timezone),
             *conversa.routes(store, receive, withdraw, feeds),
             *sent_files.routes(store, kept),
             *entries.routes(store),

@@ -316,6 +316,7 @@ export interface Item {
   deleted: boolean;
   reactions: Array<Reaction>;
   sent_at: string;
+  message_at: string;
 }
 
 export interface Lines {
@@ -326,6 +327,12 @@ export interface Lines {
 export interface LogIn {
   login: string;
   password: string;
+}
+
+export interface LoggedIn {
+  id: number;
+  name: string;
+  timezone: string;
 }
 
 export interface MergeOffer {
@@ -408,6 +415,7 @@ export interface News {
   reached: Array<PersonReach>;
   ledger: number;
   today: string;
+  timezone: string;
 }
 
 export interface OfferTaken {

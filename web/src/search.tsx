@@ -178,7 +178,7 @@ function Looking({ panel, filters }: { panel: Panel; filters: Filters }) {
   const latest = useRef(look);
   latest.current = look; // with the filters as they are when the time comes
 
-  const today = panel.figures.seen?.today || panel.chat.today;
+  const today = panel.chat.day;
   const { period = "" } = filters;
   const isDates = /^\d{4}-\d\d-\d\d/.test(period);
   const dates = dating || isDates;
