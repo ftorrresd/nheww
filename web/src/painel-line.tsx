@@ -24,7 +24,7 @@ export function MonthFigure({ panel }: { panel: Panel }) {
     return (
       <>
         <span class="about">
-          {cameBack(month.spending) ? "De volta em" : "Gastos em"} {name}
+          {cameBack(month.spending) ? "Voltou em" : "Gastos em"} {name}
         </span>{" "}
         <b class="sum">
           <span class="hidden">R$ </span>
