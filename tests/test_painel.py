@@ -203,7 +203,7 @@ async def test_the_columns_and_the_month_agree_after_every_change_whoever_makes_
     seen = await painel(ana)
     assert (seen["this_month"]["spending"], seen["months"][-1]["spending"], seen["spending"]) == ("50,00", "50,00", "50,00")
     casa.pass_time(days=31)
-    assert (await painel(ana))["this_month"] == {"month": "2027-01", "spending": "0,00", "size": 0, "state": "running", "still": None, "still_size": 0, "estimate": False}
+    assert (await painel(ana))["this_month"] == {"month": "2027-01", "spending": "0,00", "size": 0, "state": "running", "still": None, "still_size": 0, "total": "0,00", "estimate": False}
 
 
 async def test_a_coming_month_is_there_only_when_something_is_recorded_for_it(casa, ana):

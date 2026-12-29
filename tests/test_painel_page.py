@@ -440,7 +440,7 @@ async def test_the_painel_is_accessible(december, new_page, screen, scheme):
     await month(page, "Janeiro de 2027").click()
     await check("Janeiro de 2027")
     await page.get_by_role("button", name="Semana", exact=True).click()
-    await expect(page.get_by_text("Nenhum lançamento nesta semana.")).to_be_visible()
+    await expect(page.get_by_text("Nada previsto nesta semana.")).to_be_visible()
     await page.get_by_role("button", name="Datas").click()
     await page.get_by_label("Até", exact=True).fill("")
     await page.get_by_role("button", name="Ver", exact=True).click()

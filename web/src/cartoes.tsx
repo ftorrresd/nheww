@@ -47,8 +47,8 @@ export async function faturaAt(name: string): Promise<FaturaList> {
   const { ledger, today, entries, cartao: named } = found;
   return {
     ...{ ledger, today, entries, name: named, fatura: found },
-    ...{ period: null, of: FATURA, amount: found.fatura.total, totals: null, pending: [], count: entries.length },
-    ...{ previstos: [], savings: [] },
+    ...{ period: null, of: FATURA, amount: found.fatura.total, totals: null, pending: [],
+    previstos: [], savings: [], count: entries.length },
   };
 }
 

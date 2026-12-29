@@ -208,8 +208,8 @@ export function Expected({ previstos, today }: { previstos: Previsto[]; today: s
   if (!previstos.length) return null;
   return (
     <>
-      {previstos.some(({ state }) => state === "waiting") && (
-        <p class="note">O que está previsto só entra nas contas depois que alguém confirma.</p>
+      {previstos.some(({ state, month }) => state === "waiting" && month <= today.slice(0, 7)) && (
+        <p class="note">O que está previsto só conta como gasto ou receita depois que alguém confirma.</p>
       )}
       <ul class="entries expected-ones" aria-label="Fixos">
         {previstos.map((one) => (

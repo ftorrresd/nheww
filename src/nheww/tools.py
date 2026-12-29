@@ -1020,7 +1020,8 @@ IN_A_META = (
 )
 
 ESTIMATES_NOTE = (
-    'What is named in `estimates` has an amount in it that nobody knows yet: say it as "cerca de".'
+    "Each figure named in `estimates` has an amount in it that nobody knows yet, so the total is not "
+    'certain either: write "cerca de" before that total too, also in a table.'
 )
 
 

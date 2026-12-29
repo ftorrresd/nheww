@@ -63,13 +63,13 @@ async def test_the_line_of_a_purchase_leads_to_its_months(casa, bruno, new_page)
     await item.get_by_text("Ver as 10 parcelas").click()
     await expect(item.locator(".purchase li")).to_have_count(10)
     await item.get_by_role("link", name="5ª, 10/02/2027, a vencer R$ 300,00").click()
-    await expect(heading(page, "Sai")).to_be_visible()
+    await expect(heading(page, "Já comprometido")).to_be_visible()
     await expect(listed(page).locator(".meta")).to_have_text("Casa, Crédito, parcela 5 de 10, a vencer")
     await expect(listed(page).get_by_role("img", name="Ainda não chegou")).to_be_visible()
     await page.get_by_role("link", name="Painel").click()
     await expect(month(page, "Fevereiro de 2027")).to_have_accessible_name("Fevereiro de 2027: R$ 300,00 já comprometidos")
     await page.get_by_role("button", name="Ano").click()
-    await expect(figure(page, "Sai R$ 2.100,00")).to_be_visible()
+    await expect(figure(page, "Já comprometido R$ 2.100,00")).to_be_visible()
 
 
 async def test_a_running_year_says_apart_what_is_still_to_come(casa, new_page):

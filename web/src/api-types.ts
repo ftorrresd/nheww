@@ -489,6 +489,7 @@ export interface MonthShown {
   state: "over" | "running" | "coming";
   still: string | null;
   still_size: number;
+  total: string;
   estimate: boolean;
 }
 
