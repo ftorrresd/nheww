@@ -492,6 +492,19 @@ async def test_nheww_that_was_off_the_day_before_tells_it_on_the_day_and_not_aft
     assert len(phone.told) == 1
 
 
+async def test_what_a_fixo_came_to_stays_of_its_kind(casa, ana):
+    await confirm(ana, await make(ana))
+    detail = (await ana.get("/api/entries/1")).json()
+    assert detail["kind_stays"]
+    refused = await ana.patch("/api/entries/1", json={"revision": detail["entry"]["revision"], "kind": "transfer"})
+    assert (refused.status_code, refused.json()["error"]) == (409, "Não dá para mudar o tipo deste lançamento.")
+    # Nor does nheww change it.
+    casa.llm.queue(use(("update_transaction", {"transaction_id": 1, "kind": "transfer"})), say("-"))
+    await write(ana, "@nheww o aluguel foi transferência", "k")
+    await casa.engine.idle()
+    assert (await ana.get("/api/entries/1")).json()["entry"]["kind"] == "expense"
+
+
 async def test_whoever_confirms_is_told_of_to_the_other_as_with_any_lancamento(casa, ana):
     rent = await make(ana)
     await go_to(casa, "2026-12-05")

@@ -257,6 +257,7 @@ export interface Entry {
 
 export interface EntryCorrection {
   revision: number;
+  kind?: "expense" | "income" | "transfer" | "refund";
   amount?: string;
   date?: string;
   time?: string;
@@ -286,6 +287,7 @@ export interface EntryDetail {
   history: Array<Happened>;
   purchase: Array<Parcela>;
   divisible: boolean;
+  kind_stays: boolean;
   today: string;
   together: number;
 }

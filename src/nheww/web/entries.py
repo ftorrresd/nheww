@@ -30,7 +30,7 @@ from ..confirming import Match, match, said_of, settle, too_late
 from ..money import FIRST_YEAR, LAST_YEAR, Period
 from ..parcelas import Plan, plan
 from ..previstos import month_of, months_after
-from ..store import IN_CATEGORIES, NotDivisible, Store, TooSmall
+from ..store import IN_CATEGORIES, KindStays, NotDivisible, Store, TooSmall
 from ..store import Outdated as ChangedMeanwhile
 from ..text import (
     KINDS,
@@ -72,6 +72,7 @@ EXCLUDED = "Este lançamento está excluído. Para mudar, desfaça antes a exclu
 NOT_DIVISIBLE = (
     "Não dá para mudar em quantas vezes foi. Se precisar, exclua e conte de novo na conversa."
 )
+KIND_STAYS = "Não dá para mudar o tipo deste lançamento."
 TOO_SMALL = "O valor é baixo demais para dividir em tantas parcelas."
 ALIKE = "Parece que este lançamento já está registrado."
 NO_CARTAO = "Este cartão não está mais na lista. Escolha outro."
@@ -205,6 +206,7 @@ def routes(store: Store) -> list[Route]:
             ],
             today=str(today),
             divisible=store.divisible(number),
+            kind_stays=store.kind_stays(number),
             together=store.excluded_together(number, whole=whole),
         )
 
@@ -223,6 +225,8 @@ def routes(store: Store) -> list[Route]:
         fields = {
             name: getattr(sent, name) for name in sent.model_fields_set - {"revision", "whole"}
         }
+        if fields.get("kind") in IN_CATEGORIES and before.entry.category is None:
+            fields.setdefault("category", "")
         if wrong := wrong_in(fields):
             return answer(wrong, 422)
         if "amount" in fields:
@@ -251,6 +255,8 @@ def routes(store: Store) -> list[Route]:
             )
         except ChangedMeanwhile:
             return await outdated(number, whole)
+        except KindStays as exc:
+            raise HTTPException(409, KIND_STAYS) from exc
         except NotDivisible as exc:
             raise HTTPException(409, NOT_DIVISIBLE) from exc
         except TooSmall:

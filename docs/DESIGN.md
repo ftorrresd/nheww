@@ -1270,8 +1270,11 @@ beside its field. It never becomes a pending entry: the person is there to fill 
 - **Its line** in the conversa has "Ana adicionou" over it (`Item.by`), and notifies the others like any
   entry. It is no news to whoever added it. The line is what tells the model: `Store.talk` gives it as something that person
   said when they added it, already handled, with the entry as it is now, so "foi 54, não 45" from anyone is understood.
-- **The time** of an entry is the one it was added at, on the day chosen. Notes, and the kind of one that exists,
-  are changed through nheww: the form has neither.
+- **The time** of an entry is the one it was added at, on the day chosen. Notes are changed through nheww: the
+  form has none.
+- **The kind** ("Tipo") is corrected in the form too, by the rules of the model's tool: an expense and an estorno need their
+  category, and the cartão is asked for again when the entry now has another reason to be of one. The kind of an entry in
+  parcelas, or of what a fixo came to, stays (`Store.kind_stays`): the form does not offer it, and nheww is refused.
 
 **The history.** `entry_changes` has a row for each thing done to an entry: recorded, corrected,
 excluded, restored; by whom, when, whether nheww did it for them, and for a correction what each

@@ -15,6 +15,7 @@ import { stateOf } from "./fixos";
 import { fullDay, monthsBetween } from "./periods";
 
 type Name =
+  | "kind"
   | "amount"
   | "date"
   | "time"
@@ -33,6 +34,7 @@ const UNKNOWN = "unknown";
 const NEW = "+"; // the choice that is no category: a name of only this is not one
 
 const values = (detail: EntryDetail): Values => ({
+  kind: detail.entry.kind,
   amount: detail.entry.amount,
   date: detail.entry.date,
   time: detail.time ?? "",
@@ -182,6 +184,7 @@ const blank = ({ today, now }: Choices, me: number): EntryDetail => ({
   history: [],
   purchase: [],
   divisible: true,
+  kind_stays: false,
   today,
   together: 1,
 });
@@ -298,10 +301,9 @@ interface FormProps {
   onDone: () => void;
 }
 
-function Form({ adding, typed: before, base: given, begun, offer, whole, onChoose, onLearn, onDone }: FormProps) {
+function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLearn, onDone }: FormProps) {
   const [typed, setTyped] = useState<Partial<Values>>(before ?? {});
   // Only of one that is being added: later on they are not changed here.
-  const [kind, setKind] = useState(given.entry.kind);
   const [left, setLeft] = useState(""); // parcelas still to be paid; "": all of them
   const [each, setEach] = useState(false); // the amount is the one of each parcela
   const [alike, setAlike] = useState<Entry[]>([]); // it may be one of these
@@ -310,31 +312,40 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
   const notThese = useRef<Previsto[]>([]);
   const isThis = useRef<Previsto>(undefined); // what the person said it is
   const tried = useRef(new Set<string>()); // what was sent, and nobody knows whether it arrived
-  const base = adding ? { ...given, entry: { ...given.entry, kind } } : given;
   const [kept, setKept] = useState<Partial<Values>>({}); // what it became, and the person did not want
   const [wrong, setWrong] = useState<{ field?: string; error: string }>();
   const [naming, setNaming] = useState(false); // a new category
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
 
+  /** What is in the form, over what the lançamento is `now`. */
+  function filled(now: Values): Values {
+    const all = { ...now, ...typed };
+    if (base.kind_stays) all.kind = now.kind;
+    // The one it has says nothing of what it is now, if that has another reason to be of one.
+    if (typed.cartao === undefined && cardOf(all) !== cardOf(now)) {
+      const only = cardOf(all) === "purchase" && offer.cartoes.length === 1;
+      all.cartao = only ? String(offer.cartoes[0]!.id) : "";
+    }
+    return all;
+  }
+
   const [is, was] = [values(base), values(begun)];
-  const value = { ...is, ...typed };
+  const value = filled(is);
+  const kind = value.kind as Entry["kind"];
   // The hour of now is no hour of another day: that one nobody said yet.
   if (adding && typed.time === undefined && value.date !== is.date) value.time = "";
   // Which cartão: of what is by credit card, and of a transfer that pays a fatura. The only one there is
   // is the one, of what was not by credit card until now.
   const cards = cartaoChoices(offer.cartoes, base);
   const hasCartao = onCartao(kind, value.method) && cards.length > 0;
-  const fresh = kind !== "transfer" && (!!adding || is.method !== "credit_card");
-  if (hasCartao && fresh && typed.cartao === undefined && offer.cartoes.length === 1) {
-    value.cartao = String(offer.cartoes[0]!.id);
-  }
+  const fresh = kind !== "transfer" && cardOf(value) !== cardOf(is);
   const unsaid = hasCartao && fresh && !value.cartao;
   const names = Object.keys(is) as Name[];
   // How a purchase is divided can be corrected when all of it is there; and only of all of it.
   const inParts = base.purchase.length > 0;
   const divided =
-    base.entry.kind === "expense" &&
+    kind === "expense" &&
     base.divisible &&
     (whole || !inParts) &&
     (value.method === "credit_card" || is.installments !== "");
@@ -343,7 +354,8 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
       (name) =>
         (name !== "installments" || divided) &&
         (name !== "cartao" || hasCartao) &&
-        !same(name, typed[name] ?? now[name], now[name]),
+        (!same(name, filled(now)[name], now[name]) ||
+          (name === "cartao" && typed.cartao !== undefined && cardOf(filled(now)) !== cardOf(now))),
     );
   /** Typed here, and changed by someone else to something else. */
   const disputed = toSave(is).filter((name) => is[name] !== was[name] && kept[name] !== is[name]);
@@ -408,7 +420,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
   }
 
   async function add({ key, onAdded, onAlready }: Adding) {
-    const { installments, person, method, cartao, ...texts } = value;
+    const { kind: _, installments, person, method, cartao, ...texts } = value;
     const sent: Omit<NewEntry, "seen"> = {
       ...texts,
       key,
@@ -513,7 +525,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
   const latest = base.history.at(-1);
   const meanwhile =
     !busy && base.entry.revision !== begun.entry.revision && latest?.done !== "restaurado";
-  const { person, counterparty } = roles(base.entry.kind);
+  const { person, counterparty } = roles(kind);
   const list = useId();
   const changer = latest?.person ?? "Alguém";
   return (
@@ -563,17 +575,10 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
           </div>
         </fieldset>
       )}
-      {adding && (
-        <Group label="Tipo">
-          <Chips
-            value={kind}
-            options={KINDS}
-            onChoose={(one) => {
-              setKind(one as Entry["kind"]);
-              another();
-            }}
-          />
-        </Group>
+      {!base.kind_stays && (
+        <Labelled {...field("kind", "Tipo")} group>
+          {() => <Chips name="kind" value={kind} options={KINDS} onChoose={type("kind")} />}
+        </Labelled>
       )}
       <Labelled {...field("counterparty", counterparty)}>
         {(more) => (
@@ -595,7 +600,7 @@ function Form({ adding, typed: before, base: given, begun, offer, whole, onChoos
                 ...options(offer.categories, is.category).map((name) => [name, name] as const),
                 ...(is.category
                   ? []
-                  : [["", adding && (kind === "expense" || kind === "refund") ? "Escolha uma categoria" : "Sem categoria"] as const]),
+                  : [["", kind === "expense" || kind === "refund" ? "Escolha uma categoria" : "Sem categoria"] as const]),
                 [NEW, "Nova categoria…"],
               ]}
               few={options(offer.categories.slice(0, FEW), is.category)}
@@ -858,9 +863,10 @@ const options = (usual: string[], own: string) =>
   !own || usual.includes(own) ? usual : [own, ...usual];
 
 function correction(revision: number, value: Values, changed: Name[]): EntryCorrection {
-  const { installments, person, method, cartao, ...texts } = value;
+  const { kind, installments, person, method, cartao, ...texts } = value;
   const all = {
     ...texts,
+    kind: kind as EntryCorrection["kind"],
     method: method as EntryCorrection["method"],
     cartao: sentCartao(cartao),
     installments: installments ? Number(installments) : null,
@@ -869,11 +875,16 @@ function correction(revision: number, value: Values, changed: Name[]): EntryCorr
   return { revision, ...Object.fromEntries(changed.map((name) => [name, all[name]])) };
 }
 
+/** Why it is of a cartão: it was bought with it, or it pays its fatura. */
+const cardOf = ({ kind, method }: Values) =>
+  kind === "transfer" ? "fatura" : kind !== "income" && method === "credit_card" ? "purchase" : "";
+
 /** What a field of the lançamento says, for people. */
 function said(name: Name, now: Values, { methods, people, cartoes }: Choices): string {
   const text = now[name];
   if (name === "amount") return `R$ ${text}`;
   if (name === "date") return text.split("-").reverse().join("/");
+  if (name === "kind") return KINDS.find(([code]) => code === text)![1];
   if (name === "method") return methods.find(({ code }) => code === text)?.name ?? text;
   if (name === "person") return people.find(({ id }) => String(id) === text)?.name ?? "não informado";
   if (name === "cartao") return cartoes.find(({ id }) => String(id) === text)?.name ?? "outro cartão";

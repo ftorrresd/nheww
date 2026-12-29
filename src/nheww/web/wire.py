@@ -246,6 +246,7 @@ class EntryDetail(Wire):
         Parcela
     ]  # all that are recorded of it, whichever is shown; empty when not in parcelas
     divisible: bool  # the number of parcelas can be corrected
+    kind_stays: bool  # and the kind cannot
     today: str  # in the casa
     together: int  # how many were excluded with it, itself included, and come back with it
 
@@ -253,6 +254,7 @@ class EntryDetail(Wire):
 Revision = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 
 
+Kind = Literal["expense", "income", "transfer", "refund"]
 CartaoId = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 
 
@@ -261,6 +263,7 @@ class EntryCorrection(Wire):
 
     revision: Revision
     # The defaults are never read: what was not sent stays as it is.
+    kind: Kind = "expense"
     amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)] = (
         ""  # as it was typed: "1.234,56"
     )
@@ -298,7 +301,7 @@ class NewEntry(Wire):
 
     # Made on the device when the form opened: sent again with the same one, it is the same lançamento.
     key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{8,64}$")]
-    kind: Literal["expense", "income", "transfer", "refund"]
+    kind: Kind
     amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]
     date: Annotated[str, StringConstraints(max_length=20)]
     time: Annotated[str, StringConstraints(max_length=20)] = ""  # empty = not known

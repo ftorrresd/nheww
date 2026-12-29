@@ -135,6 +135,10 @@ class NotDivisible(StoreError):
     """The number of parcelas of a lançamento cannot be corrected."""
 
 
+class KindStays(StoreError):
+    """The kind of a lançamento cannot be corrected."""
+
+
 class TooSmall(StoreError):
     """There is not a cent for each parcela."""
 
@@ -997,6 +1001,11 @@ class Store:
             assert before is not None  # noqa: S101 - as just above
             if before["status"] == "void":
                 self.refuse_deleted(tx_id)
+            if changes.get("kind", before["kind"]) != before["kind"] and self.kind_stays(tx_id):
+                raise KindStays(
+                    f"Nothing was changed: the kind of #{tx_id} stays, because it is in installments or is "
+                    "what a fixo came to. A person can exclude it in the app, and then it is recorded again."
+                )
             if category is not None:
                 changes["category_id"] = self._category(category, category_description)[0]
             if renamed:
@@ -1009,7 +1018,8 @@ class Store:
             if again:
                 if before["purchase"] is None:  # one from before purchases, counted whole
                     self.db.run("UPDATE transactions SET installments = NULL WHERE id = ?1", tx_id)
-                rows = self._redivide(tx_id, rows, count or 1)
+                kind = changes.get("kind", before["kind"])
+                rows = self._redivide(tx_id, rows, count or 1, kind)
             amounts = [row["amount_cents"] for row in rows]
             total = _cents(before["amount"] if amount is None else amount)
             if each is not None:
@@ -1066,6 +1076,18 @@ class Store:
         )
         return row is None or row["parcelas"] == row["there"]
 
+    def kind_stays(self, tx_id: int) -> bool:
+        """Is its kind what it has to be? Only an expense is in parcelas, and what a fixo came to is of
+        the kind of the fixo."""
+        return bool(
+            self.db.value(
+                "SELECT COALESCE(q.parcelas, t.installments, 1) > 1"
+                " OR EXISTS (SELECT 1 FROM previstos WHERE transaction_id = t.id)"
+                " FROM transactions t LEFT JOIN purchases q ON q.id = t.purchase_id WHERE t.id = ?1",
+                tx_id,
+            )
+        )
+
     def excluded_together(self, tx_id: int, *, whole: bool = False) -> int:
         """How many lançamentos restore_transaction would bring back."""
         return self.db.value(
@@ -1077,7 +1099,9 @@ class Store:
             whole,
         )
 
-    def _redivide(self, tx_id: int, rows: list[sqlite3.Row], count: int) -> list[sqlite3.Row]:
+    def _redivide(
+        self, tx_id: int, rows: list[sqlite3.Row], count: int, kind: str
+    ) -> list[sqlite3.Row]:
         """Give a purchase another number of parcelas. New ones are like the first, and what pointed
         at one that is gone points at the first from now on."""
         if not self.divisible(tx_id):
@@ -1086,7 +1110,7 @@ class Store:
                 "them are in the ledger. Nothing was changed. A person can exclude the purchase in "
                 "the app, and then it is recorded again."
             )
-        if count > 1 and rows[0]["kind"] != "expense":
+        if count > 1 and kind != "expense":
             raise NotDivisible("Only an expense is divided into installments. Nothing was changed.")
         first = dict(rows[0])
         purchase = first["purchase_id"]
