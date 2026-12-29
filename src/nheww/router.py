@@ -57,7 +57,8 @@ no mercado?", "quanto ainda dá pra gastar com roupa?"), a correction or a detai
 receipt of an entry ("me mostra o comprovante do #31"), a change to a category, something paid or received every month to be expected, changed or \
 ended ("a academia é 90 todo dia 10", "todo mês pago 90 de academia"), or that there was none of it \
 this month ("este mês não teve aula de violão"), a meta, which is an amount to save for something, to be created or \
-changed ("queremos juntar 8 mil para o carro", "a meta do carro agora é 9 mil"), or how far it is. Or it goes on from what nheww has just answered, whoever asked: \
+changed ("queremos juntar 8 mil para o carro", "a meta do carro agora é 9 mil", and only "o carro vai ser 9 mil" \
+once there is a meta for it), or how far it is. Or it goes on from what nheww has just answered, whoever asked: \
 after an answer of nheww's, a question about the household's money is to nheww, from either of them ("e em outubro?", \
 "e o que gastamos no sábado?", "e o Bruno?").
 - "answer": it answers one of the open questions of nheww, or corrects or adds to what that \
