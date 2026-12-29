@@ -20,6 +20,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from ..files import KeptFiles
 from ..identity import Identity
 from ..notifications import Notifications
+from ..search import Search
 from ..store import Store
 from . import account, categories, conversa, cotas, entries, fixos, notifications, painel, share
 from . import files as sent_files
@@ -61,6 +62,7 @@ def create_app(
     cookie = DEV_ONLY if dev else HTTPS_ONLY
     own_name = [Middleware(TrustedHostMiddleware, allowed_hosts=DEV_HOSTS)] if dev else []
     feeds = conversa.Feeds(identity, store, beat, pace)
+    search = Search(store)
     files = _files(static, dev)
     open_to_all = {("POST", "/api/login")}
     open_to_all |= share.FROM_ANYWHERE
@@ -68,7 +70,7 @@ def create_app(
     app = Starlette(
         routes=[
             *account.routes(identity, cookie, store.db.timezone),
-            *conversa.routes(store, receive, withdraw, feeds),
+            *conversa.routes(store, receive, withdraw, feeds, search),
             *sent_files.routes(store, kept),
             *entries.routes(store),
             *notifications.routes(notifying),
@@ -94,6 +96,7 @@ def create_app(
         max_body_size=LARGEST_BODY,
     )
     app.state.feeds = feeds  # server.py ends them when nheww stops
+    app.state.search = search  # cli.py has it read the conversa as nheww starts
     return app
 
 

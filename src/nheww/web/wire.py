@@ -425,6 +425,42 @@ class Item(Wire):
     message_at: datetime
 
 
+class Find(Wire):
+    """What somebody looks for in the conversa. In the body, like `Search`."""
+
+    words: Typed
+    before: Annotated[int, Field(strict=True, ge=1, le=10**15)] | None = None  # Finds.before
+
+
+class Span(Wire):
+    text: str
+    match: bool  # it is one of the words
+
+
+class Result(Wire):
+    """One thing that has the words, and the item of the conversa to go to."""
+
+    place: int
+    file: int | None  # with `place`, what tells this result from the others
+    kind: Literal["message", "entry", "file"]
+    file_kind: Literal["image", "pdf"] | None
+    author: Person | None  # None is nheww. Of an "entry": who told it
+    at: datetime
+    title: list[Span]  # the contraparte, or what a file is called; empty when it has no name
+    amount: list[Span]  # of an "entry"; empty while it is not known
+    text: list[Span]  # the words around the match; empty when only the title has it
+    state: Literal["excluded", "pending", "discarded"] | None  # of an "entry"
+
+
+class Finds(Wire):
+    results: list[Result]  # the newest first
+    count: int  # of all there are, and not only these
+    before: int | None  # what to ask for to get the next ones; None: there are none
+    # The words as they were looked for, to mark them in the conversa: small, without accents, and
+    # an amount in every way it can be written.
+    words: list[str]
+
+
 class Tap(Wire):
     """An answer chosen among the options of a question."""
 

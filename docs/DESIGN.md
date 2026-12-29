@@ -458,6 +458,38 @@ What a new feature copies from a message has to be erased there too. Copies made
 over the page, so the conversa takes the size of what is left (`web/src/screen.ts`). That was tried
 only with a simulated keyboard, not on an iPhone.
 
+### Searching the conversa
+
+`POST /api/conversa/search` finds what has all of the words, the newest first (`search.py`). It is not the
+full list of the Painel, which has filters and a total and only lançamentos.
+
+- **What is searched** is what the conversa shows: what people and nheww wrote, the words of an audio, the
+  contraparte, description, categoria and amounts of a lançamento, a pending entry with its question, and of a
+  file its name and what was read from it. The names nheww's reading of a picture gives to its lines ("PAID
+  TO:") are left out, and so are the names of people, or "Ana" would find all that Ana wrote.
+- **One result for one thing.** All the items that show a lançamento are one, and it stands for the message it came
+  from and for its receipt; what only the message says finds the message. When the words are divided between
+  them, the result is the lançamento, with the words of the message under it. A file is one result, with the
+  line that has the most of the words.
+- **How words match.** Small letters without accents, and from the beginning of a word, after anything but a letter or a
+  digit. Signs are searched as they are. "1234,5", "1.234,5" and "1234.50" are ways of writing one amount. "86" is
+  also the beginning of 860,00, as "pad" is of "padaria"; but the cents of an amount are the beginning of nothing.
+- **In memory, and nowhere else.** The words are kept as they are compared, and read again when nheww starts. In the
+  file they would be a second copy of everything that has to be erased for good, also in the backups. They are kept
+  up to date by the sequence of the conversa: a search first reads the items whose `changed` is past the last it knows,
+  which are all that were corrected, excluded, erased, deleted or renamed. What is read from a file, or erased from it,
+  changes no item, so a trigger of the connection tells of it (`Database.files_read`).
+- **What people look for** goes in the body of the request, is written nowhere, and no error repeats it. Neither nheww nor
+  uvicorn nor Caddy wrote it in a log when a search worked, was refused, was too large, failed inside nheww, or found
+  nheww stopped (tried with the real Caddyfile on 28 December 2026).
+- **A round** is 30 results, and more only so that the files of one message stay together. The next one is asked for by
+  the place of the last, so what is said meanwhile moves nothing. The answer has the count of all, and the words in every
+  way they were looked for, for the app to mark them in the conversa.
+
+With two years of an invented casa (15,600 items, 1,000 of them files with 2.9 million characters) a search takes 3 to
+30 ms on a Ryzen 5 5600GT that was busy with other work, and 70 ms with 34 words of one letter. Reading it all at
+the start takes 0.6 s, in pieces that let everything else go on, and 7 MB of memory.
+
 ### The casa's clock in the app
 
 Every day and hour people see is on the casa's clock (`NHEWW_TIMEZONE`), never on the device's. What
