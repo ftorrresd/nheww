@@ -28,6 +28,7 @@ from tests.test_browser import (  # noqa: F401
     replying,
 )
 from tests.test_browser_cartoes import button, december, opened  # noqa: F401
+from tests.test_browser_fixos import RENT, fixo
 from tests.test_browser_look import right
 from tests.test_painel import entry
 from tests.test_painel_page import heading
@@ -128,6 +129,7 @@ async def test_money_goes_in_and_comes_out_and_is_not_spent(december, new_page):
     await expect(page.locator(".painel")).to_contain_text("Dezembro, 2 movimentos")
     assert "+" not in "".join(await page.locator(".painel .saving .amount").all_inner_texts())
     await page.get_by_role("link", name="Painel", exact=True).click()
+    fixo(december, RENT)  # so that something is still expected this month
     await page.locator(".until-the-end [data-of=still-left]").click()
     await expect(page.locator(".painel")).to_contain_text("o que já entrou ou voltou e ainda deve entrar (+)")
     await expect(page.get_by_role("list", name="Metas")).to_contain_text("+120,00")
