@@ -71,7 +71,7 @@ class Place:
         return f"linha {self.row}" if self.row else ""
 
 
-def shortened(line: str) -> str:
+def first_words(line: str) -> str:
     """The first words of a line, by which a person finds it."""
     words = " ".join(line.split())
     return words if len(words) <= 60 else words[:60].rpartition(" ")[0] or words[:60]

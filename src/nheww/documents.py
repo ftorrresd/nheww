@@ -23,7 +23,7 @@ from typing import Any
 from . import places
 from .formats import FORMATS, Format
 from .places import Place, count, ranges
-from .text import KINDS, fmt_day, fmt_money, parcelas_shown, quoted
+from .text import DAY_BY_A_PROGRAM, DAY_BY_PEOPLE, KINDS, fmt_day, fmt_money, parcelas_shown, quoted
 
 # The most that is read of one file. What would pass a limit, a page of a PDF or a line of any other, is left
 # out whole, with what comes after it, and the person is told from where on.
@@ -32,6 +32,9 @@ MAX_LINES = 1500
 MAX_CHARS = 150_000
 LIMITS = f"leio até {MAX_PAGES} páginas, {MAX_LINES} linhas ou {MAX_CHARS // 1000} mil caracteres por arquivo"
 MAX_SCANNED = 10  # scanned pages: each is a picture, and a call to the model of its own
+
+# A line longer than this becomes several: programs write whole files without one line break.
+LONGEST_LINE = 1000
 
 # One run's share. A line may take a tool call of its own, and all of them have to fit in what
 # the model can write in one answer (llm.py, max_tokens). A document within it is not divided.
@@ -135,20 +138,17 @@ def fits_one_run(lines: Sequence[tuple[Place, str]], room: int = PART_CHARS) -> 
     return len(lines) <= PART_LINES and sum(len(text) for _, text in lines) <= room
 
 
-_DAY = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(?:\d{4}|\d{2}))?(?![\d/])")
-# As programs write one: 2026-12-02, and 02-12-2026 or 02.12.2026.
-_DAY_BY_A_PROGRAM = re.compile(
-    r"(?<![\d./-])(?:\d{4}[/-](?P<month>\d{1,2})[/-](?P<day>\d{1,2})|(?P<d>\d{1,2})[.-](?P<m>\d{1,2})[.-]\d{4})(?![\d/-])"
-)
+_DAY = re.compile(rf"(?<![\d/]){DAY_BY_PEOPLE}(?![\d/])")
+_DAY_BY_A_PROGRAM = re.compile(rf"(?<![\d./-]){DAY_BY_A_PROGRAM}(?![\d/-])")
 
 
 def days_in(document: Document, numbers: Iterable[int]) -> list[str]:
     """What these lines print that looks like a day, as "dd/mm". It may be something else ("PARC 03/10")."""
     wanted = set(numbers)
     text = "\n".join(line.text for line in document.lines if line.number in wanted)
-    found = [(int(day), int(month)) for day, month in _DAY.findall(text)]
+    found = [(int(one["day"]), int(one["month"])) for one in _DAY.finditer(text)]
     for one in _DAY_BY_A_PROGRAM.finditer(text):
-        found.append((int(one["day"] or one["d"]), int(one["month"] or one["m"])))
+        found.append((int(one["day1"] or one["day2"]), int(one["month1"] or one["month2"])))
     return list(
         dict.fromkeys(
             f"{day:02}/{month:02}" for day, month in found if 1 <= day <= 31 and 1 <= month <= 12

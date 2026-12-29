@@ -26,11 +26,11 @@ from itertools import groupby, islice
 from json.decoder import scanstring  # type: ignore[attr-defined]
 from xml.parsers import expat
 
+from .documents import LONGEST_LINE  # unless one value alone has more: none is ever cut
 from .formats import one_line
 
 DEEPEST = 60  # one thing within another
 MOST = 200_000  # values and what holds them: far more than what fits the limits of one file (documents.py)
-LONGEST = 1000  # letters of a line, unless one value alone has more: none is ever cut
 LONGEST_NAME = 80  # of what holds values, where it stands before them
 LONGEST_PATH = 200
 
@@ -302,7 +302,7 @@ def _lines(node: Node, within: Path, path: Path, in_record: bool) -> Iterator[tu
         path = (*path, _short(node.name))
     before = f"{_shown(path)}: " if path else ""
     where = _shown(within) or "/"
-    if not node.records and len(before) + node.size <= LONGEST:
+    if not node.records and len(before) + node.size <= LONGEST_LINE:
         yield where, before + "; ".join(_joined(node))
         return
     for line in _packed(node, before):
@@ -351,7 +351,7 @@ def _packed(node: Node, before: str) -> Iterator[str]:
     for name, value in ([("", node.value)] if node.value else []) + own:
         named = f"{name}: {value}" if name else value
         more = f" | {value}" if name == last else f"; {named}"
-        if line and len(before) + len(line) + len(more) > LONGEST:
+        if line and len(before) + len(line) + len(more) > LONGEST_LINE:
             yield before + line
             line = ""
         line = line + more if line else named

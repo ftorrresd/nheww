@@ -13,13 +13,13 @@ from pathlib import Path
 import pytest
 
 from nheww import perception
-from nheww.apart import NotOpened
-from tests.helpers import rows_with, say
+from nheww.formats import NotOpened
+from tests.helpers import rows_with, say, told
 from tests.office import formula, ods, old_office, shown_as, xlsx
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.test_deletion import delete
 from tests.test_files import casa, on_disk, send, upload  # noqa: F401 - the casa is a fixture
-from tests.test_statements import Quick, Reader, given, ledger, month, told
+from tests.test_statements import Quick, Reader, given, ledger, month
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -304,6 +304,14 @@ async def test_a_spreadsheet_that_cannot_be_read_is_refused_with_the_reason_and_
     assert answer.json() == {"error": why} and answer.status_code in (415, 422)
     assert on_disk(casa) == [] and rows_with(casa.store.db, "") == before
     assert (await upload(ana, made("ods"))).status_code == 200
+
+
+async def test_a_sheet_that_unpacks_into_far_more_than_a_text_does_is_read(casa, ana):
+    """What is merged stands after all the rows, here after 80 MB."""
+    rows = '<row><c t="str"><v>05/11/2026</v></c><c t="str"><v>CAFE</v></c></row><row><c/><c t="str"><v>FEIRA</v></c></row>'
+    sheet = f'<worksheet><sheetData>{rows}</sheetData>{" " * 80_000_000}<mergeCells><mergeCell ref="A1:A2"/></mergeCells></worksheet>'
+    reader = await given(casa, ana, xlsx({"Um": []}, more={"xl/worksheets/sheet1.xml": sheet.encode()}))
+    assert reader.rows == ["05/11/2026 | CAFE", "05/11/2026 | FEIRA"]
 
 
 async def test_one_that_can_no_longer_be_read_when_its_turn_comes_says_why(casa, ana):

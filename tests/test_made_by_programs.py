@@ -9,11 +9,11 @@ import re
 import pytest
 
 from nheww.formats import LARGEST_FILE
-from tests.helpers import say, use
+from tests.helpers import say, told, use
 from tests.made_by_programs import SIGNED, indented, nota, purchases
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.test_files import casa, entry, send, upload  # noqa: F401 - the casa is a fixture
-from tests.test_statements import given, ledger, shown, told
+from tests.test_statements import given, ledger, shown
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 

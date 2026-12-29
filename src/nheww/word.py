@@ -1,42 +1,29 @@
 """Reading a Word document (DOCX) or the like of LibreOffice and Google (ODT): its paragraphs and its tables, in the
 order in which they stand. Only called in the process of apart.py.
 
-Both are a ZIP with XML, and differ in how things are called. Each is turned into the same few blocks here
+Both are a ZIP with XML (package.py), and differ in how things are called. Each is turned into the same few blocks here
 (`_Docx`, `_Odt`), and those into lines in one place (`_Lines`).
 
 Only what is named below is read. Nothing is run, and nothing outside the file is looked for: a link, a
-linked picture or file, a macro and the instructions of a field are passed over. An XML that declares a
-type of document (DOCTYPE), which is where entities come from, is refused: no program writes one here.
-What unpacks into more than LARGEST_PART is stopped while it unpacks, whatever size it claims to have.
+linked picture or file, a macro and the instructions of a field are passed over.
 """
 
 from __future__ import annotations
 
-import io
 import posixpath
 import re
-import zipfile
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import IO, Any
-from xml.etree import ElementTree
-from xml.parsers import expat
+from typing import Any
 
-from .formats import blanked
+from .formats import NotOpened, blanked, one_line
+from .package import Element, Package
+from .package import get as _get
+from .package import tag as _name
 
-LARGEST_PART = 64 * 1024 * 1024  # of XML, unpacked; a contract of a hundred pages has some 5 MB
 REPEATED = 200  # how often one cell or space of an ODT may stand for several
 
-Element = ElementTree.Element
 Spot = dict[str, int]  # of a line, as places.Place keeps it
-
-
-class Refused(Exception):
-    """`why`: as in apart.NotOpened."""
-
-    def __init__(self, why: str) -> None:
-        super().__init__(why)
-        self.why = why
 
 
 @dataclass
@@ -48,93 +35,6 @@ class _Paragraph:
 @dataclass
 class _Table:
     rows: list[list[list[Any]]]  # each has cells, and each of those has blocks
-
-
-# --- the package ------------------------------------------------------------------------------------
-
-
-class _Limited(io.RawIOBase):
-    """A part while it is unpacked."""
-
-    def __init__(self, part: IO[bytes]) -> None:
-        self.part = part
-        self.left = LARGEST_PART
-
-    def readable(self) -> bool:
-        return True
-
-    def read(self, size: int = -1) -> bytes:
-        data = self.part.read(min(size, 1 << 16) if size > 0 else 1 << 16)
-        self.left -= len(data)
-        if self.left < 0:
-            raise Refused("stopped")
-        return data
-
-
-class _Package:
-    def __init__(self, data: bytes) -> None:
-        self.zip = zipfile.ZipFile(io.BytesIO(data))
-        self.names = set(self.zip.namelist())
-
-    def open(self, name: str) -> _Limited:
-        if self.zip.getinfo(name).flag_bits & 1:
-            raise Refused("password")
-        return _Limited(self.zip.open(name))
-
-    def _check(self, name: str) -> None:
-        """A type of document can only be declared before the first element, so no more is looked at."""
-        begun = False
-
-        def declared(*_: Any) -> None:
-            raise Refused("broken")
-
-        def first(*_: Any) -> None:
-            nonlocal begun
-            begun = True
-
-        parser = expat.ParserCreate()
-        parser.StartDoctypeDeclHandler = declared
-        parser.StartElementHandler = first
-        with self.open(name) as part:
-            while not begun and (data := part.read(4096)):
-                parser.Parse(data)
-
-    def tree(self, name: str) -> Element | None:
-        """A small part, whole. None: there is no such part."""
-        if name not in self.names:
-            return None
-        self._check(name)
-        with self.open(name) as part:
-            return ElementTree.parse(part).getroot()  # noqa: S314 - see _check
-
-    def children(self, name: str, *path: str) -> Iterator[Element]:
-        """What is directly in the element at this path, one after the other, and each forgotten after it:
-        a long document is never whole in memory."""
-        self._check(name)
-        above: list[Element] = []
-        with self.open(name) as part:
-            for event, element in ElementTree.iterparse(part, ("start", "end")):  # noqa: S314 - see _check
-                if event == "start":
-                    above.append(element)
-                    continue
-                above.pop()
-                if len(above) == len(path) and all(
-                    _name(one) == wanted for one, wanted in zip(above, path, strict=True)
-                ):
-                    yield element
-                    above[-1].remove(element)
-
-
-def _name(element: Element) -> str:
-    """Without its namespace: the strict kind of DOCX has others for the same names."""
-    return element.tag.rpartition("}")[2]
-
-
-def _get(element: Element, name: str) -> str | None:
-    for key, value in element.items():
-        if key.rpartition("}")[2] == name:
-            return value
-    return None
 
 
 def _child(element: Element | None, *path: str) -> Element | None:
@@ -170,7 +70,7 @@ class _Docx:
     PICTURES = frozenset(("pic", "imagedata", "object", "chart", "relIds"))  # relIds: a SmartArt
     SPACES = {"tab": "\t", "ptab": "\t", "br": "\n", "cr": "\n", "noBreakHyphen": "-"}
 
-    def __init__(self, package: _Package) -> None:
+    def __init__(self, package: Package) -> None:
         self.package = package
         self.pictures = 0
         self.main = next(
@@ -259,7 +159,7 @@ class _Docx:
                 case "sectPr":
                     self.sections.append(element)
                 case "altChunk":  # another document, of another format, inside this one
-                    raise Refused("broken")
+                    raise NotOpened("broken")
                 case name if name not in self.PASSED_OVER:
                     yield from self._blocks(element)
 
@@ -337,13 +237,8 @@ class _Odt:
          "caption", "measure", "g")
     )  # fmt: skip
 
-    def __init__(self, package: _Package) -> None:
-        manifest = "META-INF/manifest.xml"
-        if manifest in package.names:
-            with package.open(manifest) as part:
-                said = b"".join(iter(part.read, b""))
-            if b"encryption-data" in said:
-                raise Refused("password")
+    def __init__(self, package: Package) -> None:
+        package.check_password()
         self.package = package
         self.pictures = 0
 
@@ -493,7 +388,7 @@ class _Lines:
 
 
 def _joined(cells: list[list[str]]) -> str:
-    texts = [" ".join(blanked(" ".join(cell)).split()) for cell in cells]
+    texts = [one_line(" ".join(cell)) for cell in cells]
     return " | ".join(texts).rstrip(" |") if any(texts) else ""
 
 
@@ -501,8 +396,8 @@ def read(
     format: str, data: bytes, enough: Callable[[int, int], bool]
 ) -> tuple[list[tuple[Spot, str]], int]:
     """-> the lines that have something in them, and how many pictures are in the document. `enough`: whether,
-    with so many lines and characters, it is past what is read of one file. Raises Refused."""
-    package = _Package(data)
+    with so many lines and characters, it is past what is read of one file. Raises NotOpened."""
+    package = Package(data)
     document = (_Docx if format == "docx" else _Odt)(package)
     shown = _Lines()
     body: list[tuple[Spot, str]] = []

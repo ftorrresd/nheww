@@ -9,10 +9,10 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .apart import NotOpened, apart
+from .apart import apart
 from .documents import LIMITS, MAX_CHARS, MAX_LINES, MAX_SCANNED, PART_CHARS, Content
 from .files import Files
-from .formats import FORMATS, refusal
+from .formats import FORMATS, NotOpened, refusal
 from .llm import LLM, NotWhole, OutOfCredits, Unacceptable
 from .models import Attachment
 from .places import Place

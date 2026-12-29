@@ -1087,7 +1087,7 @@ it is: only the program can tell.
   the same number. When the limit falls inside one, the reply quotes the words there: "a partir de “…”, na linha 1".
 - **A page or a script is text too**, and is read as such. It is given back with ".txt" after its name, so that no
   computer runs it when it is opened. Endings such as `.xml` and `.csv` stay.
-- **Word documents** are DOCX and ODT, a ZIP with XML each, read with Python's own library (`word.py`). The old `.doc` and
+- **Word documents** are DOCX and ODT, a ZIP with XML each, read with Python's own library (`word.py`, and `package.py`, which opens the ZIP of spreadsheets too). The old `.doc` and
   RTF are refused, and the reason asks for DOCX or PDF.
   - *What is read:* paragraphs, lists and tables in the order in which they stand. A row of a table is one line with " | "
     between its cells, also the empty ones. A table inside a cell has rows of its own, in their place, and a cell alone in
@@ -1101,7 +1101,7 @@ it is: only the program can tell.
     keeps its ending `.docm`, or Word would not open it; Word asks before it runs any. One that contains another document in another
     format (`altChunk`) is refused, rather than read without it.
   - *What is made to break it.* An XML that declares a DOCTYPE, where entities come from, is refused before anything
-    is expanded. Each part is counted while it unpacks and stopped at 64 MB, whatever size it claims, and only the paragraph or table being read is
+    is expanded. Each part is counted while it unpacks and stopped at 64 MB (512 MB in a spreadsheet), whatever size it claims, and only the paragraph or table being read is
     in memory. A document of 60,000 paragraphs took 5 s and 180 MB, a table of 60,000 rows 300 MB (on a development computer).
 - **An audio is only one that was recorded in the app.** The app says which files were chosen (`?chosen`), because a WAV
   of another app can look the same.
@@ -1148,7 +1148,7 @@ only has to give its rows.
 `sheets.py` makes a `Table` of each visible sheet of an XLSX, an XLS or an ODS, and all of the section above holds for its rows. A
 `Place` then has the sheet beside the row ("aba Dezembro, linha 12"), and the model sees the name of the sheet over its rows.
 
-**What reads them.** An XLSX and an ODS are XML in a ZIP, and `sheets.py` reads that itself. An XLS is read by `xlrd` (BSD, Python
+**What reads them.** An XLSX and an ODS are XML in a ZIP (`package.py`), and `sheets.py` reads that itself. An XLS is read by `xlrd` (BSD, Python
 only, no longer changing, as the format is not). `python-calamine`, one library for the three, was tried first, with files made by
 LibreOffice 26.8, openpyxl and xlwt:
 

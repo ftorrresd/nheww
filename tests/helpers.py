@@ -54,6 +54,11 @@ async def let_in(store: Store, person: User) -> User:
     return added
 
 
+async def told(casa) -> str:
+    """All that the conversa of a casa says."""
+    return "\n".join(item["text"] or "" for item in await casa.store.conversa())
+
+
 def say(text: str) -> Turn:
     """A model turn that just answers."""
     return Turn(content=text, tool_calls=[], message={"role": "assistant", "content": text})

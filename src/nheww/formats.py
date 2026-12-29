@@ -412,10 +412,22 @@ def one_line(text: str) -> str:
 
 # --- why it is not taken ---------------------------------------------------------------------------
 
+
+class NotOpened(Exception):
+    """A file that cannot be read. `why`: "broken", "large" (too many points), "pages" (a picture of several),
+    "pictures" (a document of nothing else), "password", "stopped" (time or memory), or one of REFUSED: it is
+    nothing nheww reads. `format`: of a document, once it is known. `refusal` has the words for the person."""
+
+    def __init__(self, why: str, format: str | None = None) -> None:
+        super().__init__(why)
+        self.why = why
+        self.format = format
+
+
 LARGEST_FILE = 25 * 1024 * 1024  # the web app has the same number (web/src/picture.ts)
 
 # What a person reads (pt-BR), after the name of the file. What `begins` and `identify` find and nheww does
-# not read, and what goes wrong with something it does (apart.NotOpened): in general, or with one kind.
+# not read, and what goes wrong with something it does (NotOpened): in general, or with one kind.
 REFUSED = {
     "empty": "Este arquivo está vazio. Veja se é o certo e envie de novo.",
     "video": "Não consigo ver vídeos. Envie uma foto do que importa ou escreva.",

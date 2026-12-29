@@ -15,8 +15,8 @@ import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 from pypdf import PdfReader, PdfWriter
 
-from nheww.apart import NotOpened
 from nheww.engine import Engine
+from nheww.formats import NotOpened
 from nheww.llm import NotWhole, OutOfCredits
 from nheww.perception import LAYER
 from tests.helpers import rows_with, say, use

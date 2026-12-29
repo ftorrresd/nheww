@@ -677,6 +677,7 @@ src/nheww/
   sheets.py      the sheets of an XLSX, an XLS or an ODS, as tables
   word.py        a Word document, DOCX or ODT, into lines: its text and its tables
   unfold.py      XML and JSON into lines, a record to each
+  package.py     the outside of an office document: a ZIP with XML in it
   places.py      where a line of a document is: its page, its number in the file (and its sheet), or what
                  it stands in
   agent.py       the model loop          llm.py      DeepSeek client

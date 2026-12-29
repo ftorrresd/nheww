@@ -11,7 +11,7 @@ from datetime import timedelta
 
 import pytest
 
-from tests.helpers import say, use
+from tests.helpers import say, told, use
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.test_files import casa, entry, recorded, send, upload  # noqa: F401 - the casa is a fixture
 from tests.test_keeping import go_to
@@ -98,10 +98,6 @@ class Quick(Reader):
         number, _, text = row.partition("| ")
         self.rows.append(text)
         return "set_lines_aside", {"lines": number, "reason": "not_an_entry"}
-
-
-async def told(casa) -> str:
-    return "\n".join(item["text"] or "" for item in await casa.store.conversa())
 
 
 async def ledger(casa) -> list[tuple]:

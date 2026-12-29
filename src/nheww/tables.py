@@ -17,6 +17,7 @@ from itertools import count
 from typing import Any
 
 from .formats import NO_RESULT, one_line
+from .text import DAY_BY_A_PROGRAM, DAY_BY_PEOPLE
 
 Row = tuple[dict[str, Any], Sequence[str]]  # its place, as Place.kept() gives it, and its cells
 
@@ -33,13 +34,10 @@ class Table:
 
 # --- what a cell is ---------------------------------------------------------------------------------
 
-_DATE = (
-    r"(?:\d{1,2}/\d{1,2}(?:/(?:\d{4}|\d{2}))?|\d{1,2}[.-]\d{1,2}[.-](?:\d{4}|\d{2})"
-    r"|\d{4}[/-]\d{1,2}[/-]\d{1,2})"
-)
+_DATE = rf"(?:{DAY_BY_A_PROGRAM}|{DAY_BY_PEOPLE})"
 _HOUR = r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?"
 _ZONE = r"(?:Z|[+-]\d{2}:?\d{2})?"
-_DAY = re.compile(rf"{_DATE}(?:(?:T| +(?:às )?|, )({_HOUR}) ?{_ZONE})?", re.IGNORECASE)
+_DAY = re.compile(rf"{_DATE}(?:(?:T| +(?:às )?|, )(?P<hour>{_HOUR}) ?{_ZONE})?", re.IGNORECASE)
 _NUMBER = re.compile(
     r"[(+−-]? ?(?:R\$|US\$|BRL|€|£)? ?[+−-]? ?\d[\d.,]*(?: ?[+−-]| ?[CD]|\)|%)?", re.IGNORECASE
 )
@@ -150,11 +148,11 @@ def _without_empty_hours(rows: Sequence[list[str]]) -> None:
             for number, cells in enumerate(rows)
             if column < len(cells) and (day := _DAY.fullmatch(cells[column]))
         }
-        found = {number: day for number, day in days.items() if day[1]}
-        same = len(found) > 2 and len({day[1] for day in found.values()}) == 1
-        noon = all(day[1] and _NOON.fullmatch(day[1]) for day in days.values())
+        found = {number: day for number, day in days.items() if day["hour"]}
+        same = len(found) > 2 and len({day["hour"] for day in found.values()}) == 1
+        noon = all(day["hour"] and _NOON.fullmatch(day["hour"]) for day in days.values())
         for number, day in found.items():
-            if same or noon or _MIDNIGHT.fullmatch(day[1]):
+            if same or noon or _MIDNIGHT.fullmatch(day["hour"]):
                 rows[number][column] = re.match(_DATE, day[0])[0]  # type: ignore[index]
 
 

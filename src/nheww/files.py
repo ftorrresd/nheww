@@ -37,9 +37,9 @@ from pathlib import Path
 from typing import Protocol
 
 from . import audio, formats, keeping
-from .apart import NotOpened, apart
+from .apart import apart
 from .config import ASIDE
-from .formats import LARGEST_FILE, REFUSED, TOO_LARGE, refusal
+from .formats import LARGEST_FILE, REFUSED, TOO_LARGE, NotOpened, refusal
 from .store import Store
 
 log = logging.getLogger(__name__)
