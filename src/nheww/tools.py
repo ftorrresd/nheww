@@ -117,6 +117,7 @@ PrevistoKey = Annotated[
     tuple[int, str], BeforeValidator(_previsto), WithJsonSchema({"type": "string"})
 ]
 FixoNumber = Annotated[int, BeforeValidator(lambda value: str(value).strip().lstrip("Ff") or value)]
+NewTime = Annotated[dt.time | Literal["none"], WithJsonSchema({"type": "string"})]
 Lines = Annotated[list[int], BeforeValidator(_line_numbers), WithJsonSchema({"type": "string"})]
 
 
@@ -220,7 +221,8 @@ saved) when there is an equal one."""
     time: dt.time | None = Field(
         None,
         description="The time of day it happened, HH:MM (24h), only when a person says it. "
-        "Empty = nobody said one: it is printed_time or, without that, the time of the message.",
+        "Empty = nobody said one: the system goes by printed_time and the time of the message, and "
+        "knows when neither tells it.",
     )
     description: str = Field(
         min_length=1,
@@ -288,7 +290,10 @@ class UpdateTransaction(_Read):
     kind: Kind | None = None
     amount: Amount | None = None
     date: dt.date | None = Field(None, description="New day, YYYY-MM-DD. The time of day is kept.")
-    time: dt.time | None = Field(None, description="New time of day, HH:MM. The day is kept.")
+    time: NewTime | None = Field(
+        None,
+        description='New time of day, HH:MM. The day is kept. "none" takes it away: nobody knows it.',
+    )
     description: str | None = Field(None, min_length=1, max_length=MAX_DESCRIPTION)
     category: str | None = Field(
         None,
@@ -1042,20 +1047,14 @@ class Toolbox:
             raise StoreError(f"Attachment #{attachment_id} was erased with its entry.")
         return attachment_id
 
-    def _when(
-        self, day: dt.date | None, time: dt.time | None, base: dt.datetime | None = None
-    ) -> dt.datetime:
-        """When an entry happened: what is known, completed with the moment the message was
-        written (`base`).
-
-        Nothing known gives exactly that moment; a day without a time gives that day at its time
-        of day; a time without a day gives that time on its day.
-        """
-        base = base or self.run.written_at
-        if day is None and time is None:
-            return base
-        clock = time.replace(tzinfo=None) if time is not None else base.time()
-        return dt.datetime.combine(day or base.date(), clock, tzinfo=base.tzinfo)
+    def _when(self, known: Happened, told: dt.datetime, *, read: bool) -> Happened:
+        """The day an entry happened, and its hour if there is one. What nobody said happened when the
+        message was written (`told`): on that day, and at that hour if it was that day. The hour of
+        another day is not known, nor that of what was only `read` in a document."""
+        day, hour = known.day or told.date(), known.hour
+        if hour is None and day == told.date() and not read:
+            hour = told.time()
+        return Happened(day, hour)
 
     async def _happened(
         self,
@@ -1288,22 +1287,29 @@ class Toolbox:
                 "printed": known_of.printed.day,
                 "hint": DAYS_DIFFER if self.run.document is None else DAYS_DIFFER_IN_DOCUMENT,
             }
-        when = self._when(known_of.day, known_of.hour)
+        told_at = self.run.written_at
+        only_printed = a.date is None and a.printed_date is not None
         if pending is not None:
             # It happened when it was told, however much later the missing detail came.
-            told_at = pending["told_at"].astimezone(self.settings.tz)
-            day = known_of.day or _day(draft["date"])
-            hour = known_of.hour or _hour(draft.get("time"))
-            when = self._when(day, hour, told_at)
+            told_at, only_printed = pending["told_at"].astimezone(self.settings.tz), False
+            known_of = Happened(
+                known_of.day or _day(draft["date"]), known_of.hour or _hour(draft.get("time"))
+            )
+        read = bool(a.lines) or only_printed or (self.run.wordless and a.date is not None)
+        when = self._when(known_of, told_at, read=read)
+        assert when.day is not None  # noqa: S101 - _when gives one
         if said["purchase_date"] and not said["installments"]:
             raise StoreError("purchase_date goes with installments. For any other entry use date.")
-        divided, amount = _divide(said, when.date()), a.amount
+        divided, amount = _divide(said, when.day), a.amount
         if divided is not None:
-            when = dt.datetime.combine(divided.parcelas[0].day, when.timetz())
+            bought = said["purchase_date"] or when.day
+            if bought != told_at.date() or divided.parcelas[0].number > 1:
+                when = Happened(when.day, known_of.hour)  # it was not bought now
+            when = Happened(divided.parcelas[0].day, when.hour)
             amount = Decimal(divided.total) / 100
         for entry in self.run.before if pending is None else ():
             if (entry["kind"], Decimal(entry["amount"]), entry["date"]) == (
-                a.kind, amount, f"{when:%Y-%m-%d}",
+                a.kind, amount, str(when.day),
             ):  # fmt: skip
                 self.run.before.remove(entry)
                 self._log_change("registrado", entry)
@@ -1316,7 +1322,7 @@ class Toolbox:
         # Checking for an equal entry and saving are one step: runs of different people happen
         # at the same time, and two of them may be reporting the same purchase.
         async with self.store.recording:
-            expected = self._expected(a, amount, chosen, when.date(), divided)
+            expected = self._expected(a, amount, chosen, when.day, divided)
             settles = expected.surely
             if expected.perhaps:
                 return {
@@ -1327,13 +1333,16 @@ class Toolbox:
                 }
             if not a.allow_duplicate:
                 candidates = await self.store.find_duplicates(
-                    a.kind, amount, when.date(), receipt if a.lines else None, divided
+                    a.kind, amount, when.day, receipt if a.lines else None, divided
                 ) or self.store.entries(expected.recorded)
                 if candidates:
                     held = a.model_dump(include=set(EntrySoFar.model_fields) - {*_PRINTED}) | said
-                    held = _as_total(held, when.date())
-                    hour = known_of.hour or _hour(draft.get("time"))
-                    held |= {"date": when.date(), "time": hour, "currency": self.settings.currency}
+                    held = _as_total(held, when.day)
+                    held |= {
+                        "date": when.day,
+                        "time": known_of.hour,
+                        "currency": self.settings.currency,
+                    }
                     held["person"] = person.name
                     for one in candidates:
                         self.run.refused[one["id"]] = held, pending["id"] if pending else None
@@ -1355,7 +1364,8 @@ class Toolbox:
                     kind=a.kind,
                     amount=amount,
                     currency=self.settings.currency,
-                    occurred_at=when,
+                    occurred_on=when.day,
+                    hour=when.hour,
                     plan=divided,
                     description=a.description,
                     counterparty=a.counterparty,
@@ -1456,14 +1466,16 @@ class Toolbox:
         if {given.pop(name, None) for name in _PRINTED} != {None}:
             # What a person corrects counts, whatever the receipt says, and the day it had stays
             # when none is given.
-            said = Happened(day or (None if a.printed_date else _day(entry["date"])), time)
+            hour = None if time == "none" else time
+            said = Happened(day or (None if a.printed_date else _day(entry["date"])), hour)
             sent = await self.store.came_with(self.run.thread_id, a.receipt or entry["receipt"])
             found = happened(
                 said, a.printed, sent.astimezone(self.settings.tz) if sent else self.run.written_at
             )
             if isinstance(found, Differ):
                 found = found.said
-            day, time = found.day if a.date or a.printed_date else None, found.hour
+            day = found.day if a.date or a.printed_date else None
+            time = "none" if time == "none" else found.hour
         changes: dict[str, Any] = {}
         created = False
         for key, value in given.items():
@@ -1498,7 +1510,7 @@ class Toolbox:
             a.transaction_id,
             changes,
             day=day,
-            time=time.replace(tzinfo=None) if time is not None else None,
+            time=time.replace(tzinfo=None) if isinstance(time, dt.time) else time,
             by=self.run.user.id,
             thread_id=self.run.thread_id,
             whole=whole,

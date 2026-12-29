@@ -195,7 +195,7 @@ async def waiting(phone) -> dict:
 
 
 @pytest.mark.parametrize("file", FILES)
-@pytest.mark.parametrize(("option", "expected"), [(0, ("2026-11-29", "08:00")), (1, ("2026-11-28", "20:14"))])
+@pytest.mark.parametrize(("option", "expected"), [(0, ("2026-11-29", None)), (1, ("2026-11-28", "20:14"))])
 async def test_when_the_receipt_is_of_another_day_one_tap_says_which(casa, ana, file, option, expected):
     casa.now = at("2026-11-30T08:00")
     await send(casa, ana, "almoço de ontem", record(**DIFFERENT), ask(), file=FILES[file])

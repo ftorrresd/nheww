@@ -234,8 +234,9 @@ Available table (SQLite): ledger, one valid entry per row.
   currency      text
   occurred_on   text     'YYYY-MM-DD', the day it happened; filter and group periods on this
                          column
-  occurred_at   text     'YYYY-MM-DD HH:MM:SS', the day and time it happened; any part nobody
-                         stated is that of the message that told it
+  time          text     'HH:MM', the hour it happened; NULL when it is not known. An answer about
+                         hours counts only the known ones, and says how many of the entries
+                         it is about have none: count them in the same query
   description   text
   counterparty  text     the shop, company or person that was paid, or that paid; every entry
                          has one. One name per counterparty, as in the list of known ones
@@ -273,7 +274,8 @@ is no date_trunc, extract, to_char, interval or ILIKE.
   last 7 days         occurred_on > date(today(), '-7 days')
   month of an entry   strftime('%Y-%m', occurred_on)
   weekday (0 = Sun)   strftime('%w', occurred_on)
-  hour                CAST(strftime('%H', occurred_at) AS integer)
+  hour                CAST(substr(time, 1, 2) AS integer)
+  without an hour     sum(time IS NULL)
   "lancamos ontem"    date(recorded_at) = date(today(), '-1 day')
 
 Examples:
@@ -335,7 +337,7 @@ def _transaction_line(tx: dict, currency: str) -> str:
         f"#{tx['id']}",
         tx["kind"],
         f"{tx['amount']} {tx.get('currency') or currency}",
-        f"{tx['date']} {tx['time']}",
+        f"{tx['date']} {tx['time']}" if tx["time"] else f"{tx['date']}, hour not known",
         quoted(tx["description"]),
         f"method: {tx['method']}",
         f"category: {quoted(tx['category']) if tx['category'] else '(none)'}",

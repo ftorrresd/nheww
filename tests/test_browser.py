@@ -1100,7 +1100,7 @@ async def test_a_lancamento_is_one_line_that_opens(casa, bruno, new_page):
     await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Sabor Mineiro, R$ 45,00, Restaurantes")
     await button.click()
     await expect(page.locator("dl div")).to_have_text([
-        "Data1 de dezembro de 2026", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}", "DescriçãoAlmoço",
+        "Data1 de dezembro de 2026", "Hora12:00", "CategoriaRestaurantes", "PagamentoPix", "Quem pagouAna", f"Lançamento#{number}", "DescriçãoAlmoço",
         "Registrado em01/12/2026, 12:00",
     ])
     # It follows the entry, and stays open.
