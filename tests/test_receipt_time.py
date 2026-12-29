@@ -257,7 +257,8 @@ async def test_a_correction_counts_whatever_the_receipt_says(casa, ana):
 async def test_the_hour_of_a_receipt_that_comes_after_is_converted_too(casa, ana):
     await send(casa, ana, "paguei 45 no almoço no Sabor Mineiro, pix", use(("record_transaction", {k: v for k, v in PIX.items() if k != "receipt"})), say("-"))
     fix = use(("update_transaction", {"transaction_id": 1, "printed_time": "07:35", "printed_zone": BRASILIA}))
-    await send(casa, ana, "nheww, o comprovante do almoço", fix, say("✅ Pronto, Ana: agora está às 6h35."), file=FILES["pdf"])
+    # With a file, only an entry that the person names by its number is corrected (test_orders_in_files.py).
+    await send(casa, ana, "nheww, o comprovante do #1", fix, say("✅ Pronto, Ana: agora está às 6h35."), file=FILES["pdf"])
     assert await happened(casa) == [("2026-11-30", "06:35")]
 
 
