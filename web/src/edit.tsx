@@ -765,7 +765,7 @@ function PerhapsOnes({ perhaps, busy, today, onSay }: PerhapsProps) {
         {perhaps.map((one) => (
           <li key={`${one.fixo} ${one.month}`}>
             <b>
-              {one.name}, {one.estimate && "cerca de "}R$ {one.amount}
+              {one.name}, {one.estimate && "cerca de "}R$&nbsp;{one.amount}
             </b>
             <br />
             {stateOf(one, today)}

@@ -62,7 +62,7 @@ async def test_more_back_than_spent_is_said_in_words(casa, new_page):
     await entry(casa, "200", kind="refund", shop=SHOP, category="Roupas")
     page = await new_page(**PHONE)
     await enter(page)
-    await expect(top(page)).to_have_accessible_name("De volta em dezembro R$ 120,00")
+    await expect(top(page)).to_have_accessible_name("Voltou em dezembro R$ 120,00")
     if SHOTS:
         await page.screenshot(path=f"{SHOTS}/top-phone-light.png")
     await top(page).click()

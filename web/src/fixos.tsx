@@ -22,6 +22,7 @@ import type { Choices, Fixo, FixoGiven, Fixos, Item, Previsto } from "./api-type
 import type { Chat } from "./chat";
 import { Arrow } from "./entry";
 import { Field } from "./field";
+import { inOnePiece } from "./links";
 import { Kind } from "./kind";
 import type { Panel } from "./painel";
 import { dayName, fullMonth, monthName, monthsBetween } from "./periods";
@@ -275,7 +276,7 @@ export function FixoList({ panel }: { panel: Panel }) {
                     <b>{one.name}</b>{" "}
                     <span class="amount">
                       {one.kind === "income" && "+"}
-                      {about(one)}
+                      {inOnePiece(about(one))}
                     </span>{" "}
                     <span class="note">
                       Todo dia {one.day}

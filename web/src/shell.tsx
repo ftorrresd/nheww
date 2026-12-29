@@ -36,7 +36,7 @@ interface PlacesProps {
 function Places({ panel, where, onGo }: PlacesProps) {
   useFigures(panel);
   return (
-    <nav class="places" aria-label="Lugares do app">
+    <nav class="places" aria-label="Menu principal">
       <ul>
         {PLACES.map(({ is, name, shape, href }) => (
           <li key={is}>

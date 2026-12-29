@@ -115,7 +115,7 @@ async def test_what_arrives_behind_the_painel_is_not_read(december, new_page):
 async def test_on_a_computer_one_place_is_shown_at_a_time_beside_the_rail(december, new_page):
     page = await new_page(**COMPUTER)
     await enter(page)
-    rail = page.get_by_role("navigation", name="Lugares do app")
+    rail = page.get_by_role("navigation", name="Menu principal")
     now = rail.locator("[aria-current=page]")
     await expect(now).to_have_text("Conversa")
     await expect(rail.get_by_role("link", name="Painel")).to_have_accessible_name("Painel Gastos em dezembro R$ 760,50")
