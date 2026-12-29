@@ -79,6 +79,7 @@
   flex: none;
   justify-content: flex-start;
   min-height: 45px;
+  padding: 6px 12px; /* its words are on one line in the narrowest rail */
   text-align: left;
 }
 .places {
@@ -87,8 +88,8 @@
   scrollbar-width: thin;
 }
 .places a {
-  display: grid;
-  grid-template-columns: 9px minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap; /* the sum goes under the name where large letters leave it no room beside */
   align-items: center;
   gap: 0 12px;
   min-height: 44px;
@@ -115,17 +116,20 @@
     color: var(--ink);
   }
 }
-.places a > * {
+.places a > :not(.shape) {
+  max-width: calc(100% - 21px);
   overflow-wrap: break-word;
 }
 /* Of the month: what it comes to beside the name of the Painel, and what that is under it */
 .places .sum {
-  grid-area: 1 / 3;
+  margin-left: auto;
   font-weight: 700;
   text-align: right;
 }
 .places .about {
-  grid-area: 2 / 2 / auto / -1;
+  order: 1;
+  flex: 0 0 calc(100% - 21px);
+  margin-left: 21px;
   font-size: 0.8125rem;
   font-weight: 400;
   color: var(--dim);
@@ -134,9 +138,10 @@
   color: var(--ink);
 }
 .places .meter {
-  grid-column: 2 / -1;
+  order: 1;
+  flex: 0 0 calc(100% - 21px);
   height: 4px;
-  margin: 7px 0 3px;
+  margin: 7px 0 3px 21px;
   background: var(--edge);
 }
 /* The four shapes: each place has one, and its colour */

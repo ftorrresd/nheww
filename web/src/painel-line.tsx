@@ -49,11 +49,13 @@ export function MonthFigure({ panel }: { panel: Panel }) {
         <span class="hidden">R$ </span>
         {positive(cotas.spent)}
         {!cameBack(cotas.spent) && (
-          <span class="whole">
+          <>
             {" "}
-            de <span class="hidden">R$ </span>
-            {cotas.limit.replace(/,00$/, "")}
-          </span>
+            <span class="whole">
+              de <span class="hidden">R$ </span>
+              {cotas.limit.replace(/,00$/, "")}
+            </span>
+          </>
         )}
       </span>
       <Meter use={cotas} gone={month_gone} />

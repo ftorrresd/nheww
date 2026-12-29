@@ -25,6 +25,7 @@
 }
 /* Under it is a list, whose figure is larger than its name */
 .back ~ h1,
+.back ~ .goals h1,
 .back ~ .head h1 {
   font-size: min(1.5rem, 9vw);
   letter-spacing: -0.035em;

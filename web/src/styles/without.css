@@ -6,9 +6,23 @@
   }
 }
 @media (forced-colors: active) {
+  :root:root {
+    --bg: Canvas;
+    --side: Canvas;
+    --paper: Canvas;
+    --active: Canvas;
+    --ink: CanvasText;
+    --dim: CanvasText;
+    --edge: CanvasText;
+  }
   :is(.line, .bubble, .quote, .is-entry, .choice, .box, .acts, .faces),
   :is(.main, .quiet, .danger, .round, .actions button, .buttons button) {
     border: 1px solid CanvasText;
+  }
+  /* Filled with ink: the system would put a ground of its own behind the words */
+  .main.main,
+  .dev-mode > aside {
+    forced-color-adjust: none;
   }
   .nheww > .bubble {
     border: 0;
@@ -24,18 +38,21 @@
     forced-color-adjust: none;
     color: CanvasText;
   }
-  :is(.choice, .faces, .months) [aria-pressed="true"],
+  :is(.choice.choice, .faces, .months) button[aria-pressed="true"],
   .chips [aria-pressed="true"]::before,
   .ones label:has(:checked)::before,
   .calling [aria-selected="true"],
-  .places [aria-current] {
+  .places.places a[aria-current] {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
   }
-  :is(.chips [aria-pressed="true"], .ones label:has(:checked), .places [aria-current] *) {
+  :is(.chips [aria-pressed="true"], .ones label:has(:checked), .places.places [aria-current] *) {
     forced-color-adjust: none;
     color: HighlightText;
+  }
+  .choice.choice [aria-pressed="true"]::before {
+    content: none;
   }
   :is(.grown, .meter) {
     border: 1px solid CanvasText;

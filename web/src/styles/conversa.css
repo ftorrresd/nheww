@@ -42,6 +42,9 @@
   font-weight: 700;
   white-space: nowrap;
 }
+:is(.this-month, .places) .whole {
+  display: inline-block; /* "de" and its amount */
+}
 .this-month svg {
   margin-right: -4px;
 }

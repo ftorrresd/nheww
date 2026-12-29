@@ -368,6 +368,30 @@ async def test_with_letters_twice_as_large(full, new_page, width):
         await right(page)
 
     await every_screen(page, looks)
+    if width == 1280:  # the names of the places are whole words, however wide the sum is
+        lines = "all => all.map(e => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))"
+        assert await page.locator(".rail .places a > .shape + span").evaluate_all(lines) == [1] * 4
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+async def test_where_the_system_takes_the_colours_away_every_word_is_still_there(full, new_page, scheme):
+    page = await new_page(**COMPUTER, color_scheme=scheme, forced_colors="active")
+
+    # What is filled keeps its own two colours, which the system chose, and nothing is drawn in that of its ground.
+    same = """() => [...document.querySelectorAll('.main, .choice button, .rail a, .logo .name, .shape.half')].filter(e => {
+        if (!e.checkVisibility()) return false;
+        const { color, stroke, backgroundColor } = getComputedStyle(e);
+        const ink = e.matches('.name') ? stroke : e.matches('.half') ? backgroundColor : color;
+        let ground = e.matches('.half') ? e.parentElement : e;
+        while (ground && /^rgba.*, 0\\)$/.test(getComputedStyle(ground).backgroundColor)) ground = ground.parentElement;
+        return ink === (ground ? getComputedStyle(ground).backgroundColor : 'rgb(255, 255, 255)');
+    }).map(e => e.outerHTML.slice(0, 100))"""
+
+    async def looks(_: str) -> None:
+        assert await page.evaluate(same) == []
+        await right(page)
+
+    await every_screen(page, looks)
 
 
 # The drawings: what they are drawn with, on the ground that is seen behind them.
