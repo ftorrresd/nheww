@@ -1071,7 +1071,7 @@ it is: only the program can tell.
     keeps its ending `.docm`, or Word would not open it; Word asks before it runs any. One that contains another document in another
     format (`altChunk`) is refused, rather than read without it.
   - *What is made to break it.* An XML that declares a DOCTYPE, where entities come from, is refused before anything
-    is expanded. Each part is counted while it unpacks and stopped at 64 MB, whatever size it claims, and only the paragraph being read is
+    is expanded. Each part is counted while it unpacks and stopped at 64 MB, whatever size it claims, and only the paragraph or table being read is
     in memory. A document of 60,000 paragraphs took 5 s and 180 MB, a table of 60,000 rows 300 MB (on a development computer).
 - **An audio is only one that was recorded in the app.** The app says which files were chosen (`?chosen`), because a WAV
   of another app can look the same.
