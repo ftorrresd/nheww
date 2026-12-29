@@ -55,7 +55,7 @@ _Avoid_: transaction date, when it was recorded
 
 **When it was recorded**:
 The moment nheww put a lançamento in the ledger, by the server's clock. Nobody sets or changes it, and no
-figure uses it. All the parcelas of a purchase have the same one. "Registrado em" in the app.
+figure uses it. All the parcelas of a purchase have the same one. "Registrado por Ana", with the moment, in the app.
 _Avoid_: input time, created at, when the message was written (that is about a message)
 
 **Comprovante**:

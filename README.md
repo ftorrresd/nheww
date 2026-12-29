@@ -5,11 +5,8 @@ ledger. You tell it what you spent or received (a photo of a receipt, a sentence
 note) and it keeps the ledger, asks when something is unclear, and answers questions about your
 money. It talks in Brazilian Portuguese.
 
-> **nheww is between two homes.** It used to live in a messaging service, and is being moved to a
-> chat app of its own ([#1](https://github.com/ftorrresd/nheww/issues/1)). The assistant works and
-> is tested, and people can log in to the app, write to each other in the conversa and have nheww
-> record what they spend from words, audio, pictures and PDFs, tap an answer to its questions, see where the
-> money goes in the Painel, and be notified of what the others did.
+It is an app of its own, which installs from the browser. In it people write to each other and to nheww, with words, audio,
+pictures and PDFs, see where the money goes in the Painel, and are notified of what the others did.
 
 ```
 Bruno:  busca as crianças às 17h?
@@ -37,7 +34,7 @@ nheww talks as an assistant would, not as a system: in the first person, calling
 name now and then, in short natural sentences ("Registrei", "Anotei", "Não consegui ler o
 comprovante"). It stays serious: no slang, no jokes, no exclamation marks. The only emojis are
 three status marks at the start of a line: ✅ done, ⚠️ something is missing or needs
-attention, ❌ failed. The voice is set in the "How you talk" section of
+attention, ❌ failed. The voice is set in the part "Write" of
 `src/nheww/prompts.py`; the fixed messages (errors, notices) are written the same way.
 
 How it is built and why: [docs/DESIGN.md](docs/DESIGN.md).
@@ -223,6 +220,17 @@ nobody confirms stays there as late, and nheww does not insist. The Painel shows
 included. An expense is notified the day before, at 10:00. A change, or the end of a fixo, counts from the month
 you choose, and leaves the months before and every lançamento as they are.
 
+**Cartões.** Register a credit card in the Painel, under "Cartões", with "Novo cartão": a name, the day its
+fatura closes and the day it is due. What was bought before the closing day is on the fatura that closes then;
+what was bought on that day or later is on the next one, and each parcela goes on the fatura of its month. The
+Painel shows the open fatura and the next one of each cartão, and the closed one until it is due; tap one to see
+what is on it. A fatura covers other days than the month, so its total is not what you spent in the month. With
+one cartão, what you buy "no crédito" goes on it. With more than one, say which ("80 de gasolina no Lua Azul"),
+or nheww asks. When you pay, say so ("paguei a fatura do Lua Azul, 1.890"): it is a transfer, and the purchases
+are not counted twice. New days leave the faturas that already closed as they were. Removing a cartão keeps its
+lançamentos. The totals are of what you told nheww, and the bank's fatura may have more. Ask "quanto está a
+fatura do Lua Azul?" at any time.
+
 **Metas.** A meta is what you save for: a trip, a repair, a reserve. Create it in the Painel, under "Metas", or tell nheww
 ("queremos juntar 5.000 pra viagem até julho"). It shows how much was saved, how much is missing and, if it has a date,
 how much a month that takes. Put money in with "Guardar" or "guardei 300 pra viagem", and take it out with "Tirar", never
@@ -256,7 +264,7 @@ however old and whoever it was said to: its whole subject comes along.
 
 A question about an entry that is already recorded, such as how it was paid, waits 10 minutes
 (`NHEWW_THREAD_MINUTES`). Then nheww gives it up and says so: "⚠️ Ninguém respondeu até 21:40. O
-que já registrei permanece." The entry stays, and "o #42 foi no pix" completes it later.
+que já registrei continua valendo." The entry stays, and "o #42 foi no pix" completes it later.
 
 You can have several subjects open at once (three receipts in a row, each with a question
 pending). nheww works out which one a message belongs to. A reply settles it for
@@ -328,17 +336,6 @@ removed when it next connects. If some messages were not sent yet, logging out s
 
 ## Notifications
 
-**Cartões.** Register a credit card in the Painel, under "Cartões", with "Novo cartão": a name, the day its
-fatura closes and the day it is due. What was bought before the closing day is on the fatura that closes then;
-what was bought on that day or later is on the next one, and each parcela goes on the fatura of its month. The
-Painel shows the open fatura and the next one of each cartão, and the closed one until it is due; tap one to see
-what is on it. A fatura covers other days than the month, so its total is not what you spent in the month. With
-one cartão, what you buy "no crédito" goes on it. With more than one, say which ("80 de gasolina no Lua Azul"),
-or nheww asks. When you pay, say so ("paguei a fatura do Lua Azul, 1.890"): it is a transfer, and the purchases
-are not counted twice. New days leave the faturas that already closed as they were. Removing a cartão keeps its
-lançamentos. The totals are of what you told nheww, and the bank's fatura may have more. Ask "quanto está a
-fatura do Lua Azul?" at any time.
-
 Each device can tell you what the others did while the conversa is not on its screen: what they write,
 the lançamentos they record, edit, exclude or restore, and the money they put into a meta or take out. You are never told of what you did
 yourself. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out, and when a cota reaches 80% and 100%. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed, and of a fatura, unless it was paid. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
@@ -394,9 +391,9 @@ make flood         # apart from the others: two people go on writing while stran
 minutes, of which 40 seconds of flood. It needs [podman](https://podman.io), or a Docker your user
 can reach.
 
-How well nheww follows its instructions is tried apart from the tests, on the real model, with about
-sixty short invented conversas (`tests/examples/cases.py`), each with what should come of it. This
-needs the key in `.env` and spends credits (an estimated US$0.30 for the whole set):
+How well nheww follows its instructions is tried apart from the tests, on the real model, with 137
+short invented conversas (`tests/examples/cases.py`), each with what should come of it. This
+needs the key in `.env` and spends credits (US$0.65 for the whole set at the list price, less with what the provider has cached):
 
 ```sh
 make examples                                          # all of them, once
@@ -558,8 +555,8 @@ builds the context from the database and calls the model; the model either answe
 for a tool (record an entry, query the ledger, ask a question), the program carries that out
 and calls the model again with the result, and so on until there is an answer (at most
 `NHEWW_MAX_STEPS` calls, 10 by default). Each run is one row in the table `runs`. Measured
-against the real API: "valeu" is a run of one call, about 8,000 input tokens, US$0.001; an
-expense is a run of two or three calls, about US$0.0025. A subject has one run
+against the real API: a "valeu" to nheww is a run of one call, about 11,000 input tokens, US$0.0017; an
+expense is a run of two calls, about US$0.0035, and less when the provider still has the instructions in its cache. A subject has one run
 per message in it: the expense is one run, your answer to its question is another. An expense
 that nheww has to ask about before recording (who was paid, what it was for) costs one more
 run of one call, the question itself; the more history the ledger has, the less often that
@@ -582,8 +579,8 @@ FROM runs GROUP BY 1 ORDER BY 1;
 
 ## Settings
 
-Everything is configured through environment variables; `.env.example` lists them all with
-explanations. The ones you may want to change:
+Everything is configured through environment variables; `.env.example` explains the ones a casa may
+need, and `src/nheww/config.py` has them all. The ones you may want to change:
 
 | Variable | Default | |
 |---|---|---|
@@ -628,7 +625,7 @@ src/nheww/
   documents.py   a PDF too long for one run: its parts, and what is said of it
   agent.py       the model loop          llm.py      DeepSeek client
   tools.py       what the model may do   prompts.py  what the model is told (in English)
-  store.py       all SQL                 db.py       SQLite: types, upgrades, the
+  store.py       most of the SQL         db.py       SQLite: types, upgrades, the
                                                      model's queries (the ledger, read-only,
                                                      and nothing else), backups
   notifications.py  who is told of what, and when   push.py  Web Push: encrypting and delivering
@@ -638,6 +635,8 @@ src/nheww/
   restore.py     putting a copy back         backup_commands.py  the commands about copies
   health.py      what Docker asks to know whether nheww works
   previstos.py   what the fixos make each month expect   confirming.py  what becomes of it
+  money.py       every figure, of the Painel and of nheww's answers     parcelas.py  dividing a purchase
+  search.py      the search of the conversa     categories.py  merging and removing categories
   ahead.py       what the coming months have committed and free, and what this one still expects
   fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
   cartoes.py     the credit cards, and what is on each fatura
@@ -656,6 +655,9 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/menu.tsx   what holding a message opens  src/gestures.ts  telling a hold, a slide and a scroll apart
   src/edit.tsx   the form of a lançamento      src/search.tsx  the full list: words and filters
+  src/finder.ts, finding.tsx   the search of the conversa
+  src/painel-page.tsx the Painel, with ahead.tsx, cotas.tsx, fixos.tsx, metas.tsx, cartoes.tsx and categories.tsx
+  src/early.ts   what cannot wait for the app: light or dark, and who is logged in
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one
                  connection to the server; flood/ is `make flood`

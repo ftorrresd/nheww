@@ -309,8 +309,8 @@ copies made until then cannot be opened any more, by anybody.
 
 nheww goes on working for whoever is logged in while strangers send it more than they should; what
 it withstands, and what it does not, is in [DESIGN.md](DESIGN.md) ("Under a flood"). What was
-recorded is safe either way. If the app does not connect, or a new device is told "Muitos pedidos
-ao mesmo tempo" for more than a few minutes, on your computer:
+recorded is safe either way. If the app does not connect, or a new device is told "O nheww está muito
+ocupado agora" for more than a few minutes, on your computer:
 
 ```sh
 make prod-status      # both "Up", nheww "(healthy)": the program is well, and it is the way there that is full

@@ -25,18 +25,18 @@ choice. Setup and day-to-day commands are in the [README](../README.md).
 
 | Decision | Choice | Why |
 |---|---|---|
-| Interface | A chat app of its own, being built (issue #1) | The household shares one conversa with nheww, next to the figures. People also use it to talk to each other, so nheww acts only on what is for it (section 2, "The first step"). nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone. |
+| Interface | A chat app of its own (issue #1) | The household shares one conversa with nheww, next to the figures. People also use it to talk to each other, so nheww acts only on what is for it (section 2, "The first step"). nheww used to be a chat bot in a messaging service, with a private chat per person; that is gone. |
 | HTTP | Starlette on uvicorn, inside `nheww run` | Two small packages (most of what they need was already here), on the same event loop as the queue and the scheduler, so a live feed is one more coroutine. uvicorn knows how to take a client's address from a proxy that is trusted. |
-| The web app | TypeScript and Preact, bundled by esbuild into static files | A page, a script, a style sheet, a font and a mark, some 95 KB in all, which a service worker keeps on the device (section 2, "The app on a device"), and the icons. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
+| The web app | TypeScript and Preact, bundled by esbuild into static files | A page, a script, a style sheet, a font and a mark, some 95 KB in all as they travel, which a service worker keeps on the device (section 2, "The app on a device"), and the icons. Preact is the only code in the browser that is not nheww's. Two development tools (esbuild, TypeScript) with no dependencies of their own; versions exact, in `web/package-lock.json`, and no install scripts run. Its types are written from the Pydantic models in `web/wire.py`, so a change on one side that breaks the other does not pass `make lint`. |
 | Notifications | Web Push, sent by nheww itself | The standard all browsers share: no app store, no account and no service of ours in the middle. `cryptography` encrypts them and `httpcore` delivers them (section 2, "Notifications"). |
 | Who may use it | People that a command on the server created (`nheww login`) | Each with their own login and password. There is no sign-up page and no shared key. |
 | Language | Python 3.12, sqlite3 | One async process, and the database driver that comes with Python. |
 | Model | DeepSeek `deepseek-flash` for everything | The only DeepSeek model that reads images; also the cheapest. Thinking mode on. The name is an alias: it currently serves DeepSeek-V4.1-Flash-1017 and follows new Flash releases. |
-| Speech to text | DeepSeek ASR | Same key. It takes 16-bit WAV, which every device can make. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so quality in Brazilian Portuguese is unmeasured (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
+| Speech to text | DeepSeek ASR | Same key. It takes 16-bit WAV, which every device can make. Portuguese is on its list of 21 languages; the language is detected from the audio and cannot be set. DeepSeek publishes no accuracy figures, so how well it hears Brazilian Portuguese is not known (see section 7). `NHEWW_STT_PROVIDER=openai` switches to Whisper. |
 | Agent runtime | A loop inside the program | The model picks tools; the program runs them. Nothing else to host. |
 | Database | SQLite, one file in a Docker volume | In nheww's own process: no network between the program and its data, nothing to run or pay for. A household's ledger is small and has one writer. See "The database" in section 3. |
 | Hosting | One small VPS, Docker Compose | Cheapest thing that stays up; deploy is one command over SSH. |
-| HTTPS | Caddy, in a container of its own | It gets and renews the certificate by itself, sends HTTP to HTTPS, and passes a live feed on as it comes. Its configuration is ten lines. |
+| HTTPS | Caddy, in a container of its own | It gets and renews the certificate by itself, sends HTTP to HTTPS, and passes a live feed on as it comes. Its configuration, `Caddyfile`, is short, and most of it is about whoever is slow or sends too much (section 4, "Under a flood"). |
 | State in the container | None outside the volume | Any restart or redeploy loses nothing: the queue, the threads and a credit hold are all rows in the database file, which lives in a volume. Files people send are in the same volume. |
 
 The engine knows nothing of how a message arrives or is shown. It is given `Inbound` events, it
@@ -46,10 +46,10 @@ a question, show a file, and show that it is working), and it reads files throug
 and `KeptFiles`, which keeps them on the disk; the tests use a conversa that also records what was
 written, and files held in memory.
 
-nheww writes only in answer to someone, or to say that a subject expired or that the credits
-are running low, ended or returned. It used to send daily, weekly and monthly reports, and charts as images;
-both were removed, along with a terminal chat for trying it locally, because the shared-chat app
-(issue #1) does their work: its Painel shows the figures, and it runs locally. Asked for a
+nheww writes only in answer to someone, or to say what somebody has to know: a subject expired, the
+credits are running low, ended or returned, a fixo is due today, a meta was reached, a copy failed, or the data was restored. It used to send daily, weekly and monthly reports, and charts as images;
+both were removed, along with a terminal chat for trying it locally, because the app
+does their work: its Painel shows the figures, and it runs locally. Asked for a
 chart, nheww answers with the figures in text and points to the Painel: it has no tool that sends
 an image, and the prompt says not to promise one.
 
@@ -516,7 +516,8 @@ full list of the Painel, which has filters and a total and only lançamentos.
 
 With two years of an invented casa (15,600 items, 1,000 of them files with 2.9 million characters) a search takes 3 to
 30 ms on a Ryzen 5 5600GT that was busy with other work, and 70 ms with 34 words of one letter. Reading it all at
-the start takes 0.6 s, in pieces that let everything else go on, and 7 MB of memory.
+the start takes 0.6 s, in pieces that let everything else go on, and 7 MB of memory. With ten years: see "Ten years of
+a casa" in section 5.
 
 ### The casa's clock in the app
 
@@ -694,7 +695,7 @@ confirmed, with words to look for and five filters that combine: period, categor
 - **Words** are looked for in `transactions.search`: description, counterparty and notes, in small letters and
   without accents. What was typed is made the same way, and each word has to be somewhere in it, as part of a
   word too. It is compared with `instr`, as a parameter, so `%` and `_` are characters like any
-  other. No index: 20,000 entries take some 20 ms.
+  other. No index: with 37,000 entries words take some 20 ms, and asking for nothing, which sorts them all, 50 ms.
 - **The total is of all that was found**, however many are shown, and never one number: what went out, what
   came in and transfers are apart, and so is what is after this month ("A vencer", "A receber").
 - **A purchase in parcelas is a row a month** here too, since each month is what counts: the ones up to this month
@@ -802,7 +803,7 @@ wait, and audio, go with their message in `Waiting`. The installed app asks the 
 **Light and dark** (`web/src/theme.ts`) follow the device until somebody presses the moon or the sun in the
 top bar. The choice is kept in localStorage: it belongs to the device and not to a login, stays after logging out, and can
 be read at once, which IndexedDB cannot. A small script of its own (`early.ts`), which the page asks for before the style
-sheet, writes it into the page (`data-theme`) before anything is drawn. It is a file because the content policy
+sheet, writes it into the page (`data-theme`) before anything is drawn. It also asks who is logged in, before the app has arrived (section 5, "The first opening on a slow phone"). It is a file because the content policy
 allows nothing inline, and no module because browsers do not wait for those; the service worker keeps it with the
 rest. The style sheet has each colour once and never asks the device, so there is one answer for the page, for what the browser draws
 (`color-scheme`) and for the system's bar (`theme-color`). "Aparência", under the person's name, says which is in
@@ -1137,7 +1138,7 @@ Choices made here, and why:
 
 The cost is the size of a short exchange added to the context for ten minutes: about 410
 characters for the heading and its note, some 320 for a question with its answer, and 140
-for each entry listed, next to instructions of some 11,500 characters and the lists of
+for each entry listed, next to instructions of some 12,000 characters and the lists of
 categories and counterparties. A long receipt in an earlier subject is the case that costs
 more: its reading is shown again while the subject is background.
 
@@ -2017,8 +2018,7 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
   model's queries, a backup, a SQL prompt) never wait for the writer, nor the writer for them;
   a write from another process waits for nheww's, and nheww's for it. That wait happens
   in the event loop, so a script holding a write transaction for long would hold nheww up
-  as long; the ones nheww ships (the backup reads, the demonstration loader writes in one
-  transaction of a fifth of a second) do not.
+  as long; the ones nheww ships do not (a backup only reads).
 - **Types SQLite does not have** are taught to the driver: an aware datetime is stored as UTC
   text, `'YYYY-MM-DD HH:MM:SS.ffffff'`, which sorts like the moments it holds, and read back
   from a column declared `TIMESTAMP` as an aware datetime; a date as `'YYYY-MM-DD'`; a dict
@@ -2102,8 +2102,7 @@ the document came with. Which those are, `document_lines` says for a document re
 list: there they are the entries one file made that have the very same hour, to the second. An hour that a
 person had corrected stays. No day moved.
 
-A
-message that waited for hours, on a phone without a signal or in a held queue, still records "hoje" as
+A message that waited for hours, on a phone without a signal or in a held queue, still records "hoje" as
 the day it was written.
 
 **When it happened** is stored as the household's wall clock (`NHEWW_TIMEZONE`), not as a moment in UTC
@@ -2351,7 +2350,7 @@ it does over IPv6 was not tried.
   without the keys, without permission to write, with a limit of 640 MB of addresses and 60 seconds.
   A file that breaks it, or makes it use all the memory, costs that process and an answer to the
   person.
-- **Memory.** The container has 512 MB and nheww uses some 110 of them, so 400 are left for that
+- **Memory.** The container has 512 MB and nheww uses some 110 of them, or 140 with ten years of data, so at least 370 are left for that
   process, and because there is only ever one, however many files arrive or are read for the model,
   that is all they take together. The others wait on the disk, but for a
   PDF to be read for the model, which waits in nheww's memory (25 MB at most, one for each person). It needs up to 350 MB for the largest picture
@@ -2361,7 +2360,7 @@ it does over IPv6 was not tried.
   (`oom_score_adj`). Tried in the production image on 28 December 2026, with 2 cores and nheww at 110 MB: four
   HEIC pictures of 49 million points sent at the same moment took 7.7 s, the container peaked at 453 MB,
   and the event loop was never held for more than 12 ms. With 300 MB for the container all four were
-  refused with a reason, and nheww went on.
+  refused with a reason, and nheww went on. With ten years of data all four are still taken, with some 20 MB to spare.
 - A picture is drawn again there, so what is kept and given back is nheww's own JPEG, without anything
   else that was in the file. A PDF is kept as it came.
 - They are given by the number of the attachment, to logged-in devices only, with the type nheww
@@ -2509,7 +2508,7 @@ check, the balance and the page to add credits are DeepSeek-specific).
   database) and `nheww-prod_certificates` stay; Let's Encrypt issues 5 certificates a week for a name.
 - **Memory**, without a flood, measured on 28 December 2026 with Docker 29 on a Debian 13 stand-in limited to 2 cores
   and 2 GB without swap: the whole system peaked at 411 MiB in a first deployment, caches not
-  counted. Running, nheww takes 58 MiB and Caddy 14.
+  counted. Running, nheww takes 58 MiB with an empty database and Caddy 14.
 - **Stopping** is graceful: on `docker stop` a message being processed gets 15 seconds to
   finish, and an open request 5. If one is cut off anyway, its event is still in the queue and is worked on again at
   the next start; that run sees the entries the interrupted one already made in its thread,
@@ -2617,45 +2616,67 @@ That is what moved the data into nheww's process. With SQLite the database's sha
 message is a few milliseconds wherever nheww runs, and the model is what a person waits for:
 about 3 seconds per call, one to five calls per message.
 
+### Ten years of a casa
+
+Measured on 28 December 2026, with ten years of an invented casa (37,400 lançamentos, about 10 a day, 108,000 items in the
+conversa, 2,000 attachments, parcelas, fixos, cotas, cartões and metas; a file of 56 MB). nheww ran in its production image with 512 MB and
+the time of two cores of a Ryzen 5 5600GT: a small VPS can take two or three times as long. Medians, over HTTP:
+
+| What somebody does | Time |
+|---|---|
+| Open the conversa; one round of scrolling back | 14 ms; 13 ms |
+| Go to a message of eight years ago | 20 ms |
+| The Painel of this month; right after a change | 20 ms; 50–70 ms |
+| Of another month or a year; of all ten years | 10–12 ms; 40 ms |
+| The entries behind a figure | 6–10 ms |
+| The full list, with words; with nothing asked | 17–22 ms; 46 ms |
+| Search the conversa: a word; one letter, the first time | 21–26 ms; 190 ms |
+| The cartões, a fatura, the metas, the cotas, the categorias | 1–27 ms |
+| Everything before the model is asked; `get_figures`; `query_ledger` | 120–150 ms; 11–36 ms; 230 ms |
+| A message, until the other person's live feed has it | 3 ms |
+
+It answers 1.3 to 1.5 s after the container started. The search then reads everything for some 2.4 s, in pieces that let others be answered.
+Memory is 140 MB, against 60 with an empty database, and a copy takes 1.4 s. What keeps these low as the years go by:
+
+- *The previstos* of a month are worked out only for the fixos of it that are not settled (`previstos.waiting`).
+- *The whole ledger* is read in the order of the table (`NOT INDEXED` in `money.py` and `cartoes.py`): by an index each row is one more jump.
+- *Where each lançamento came from* is kept between searches (`search.py`), and what each counterparty was is counted in one pass.
+
+### The first opening on a slow phone
+
+In Chromium, with the browser's "Slow 4G" and a processor 4 to 6 times slower, without the TLS of the real server, which adds a round
+trip or two:
+
+| | Time | Bytes |
+|---|---|---|
+| The first time, until the login can be used | 2.0 s | 95 KB |
+| From the login to the messages | 1.4 s | 18 KB |
+| Opened again, until the messages | 0.9 s | 18 KB |
+| From there to the Painel | 0.2–0.5 s | nothing: it came with the conversa |
+
+Caddy compresses nothing, so nheww does. The built files have a brotli copy each, made with them (`web/build.mjs`), and whole answers in JSON of
+1000 bytes or more are sent with gzip (`Compressed` in `web/app.py`). The live feed is not: compression would hold its events back. `early.ts`,
+the small script that comes first, also asks `/api/me`, so that the answer is under way while the app is still arriving.
+
 ## 6. Budget
 
 DeepSeek prices for `deepseek-flash` (December 2026, per million tokens): US$0.15 input,
 US$0.60 output off-peak, double at peak. Peak is 01:00–04:00 and 06:00–10:00 UTC on weekdays,
 which is 22:00–01:00 and 03:00–07:00 in Brazil, so daytime use is off-peak.
 
-Each call of a run sends some 6,500 tokens (it was about 9,000 before #34) of instructions, tool definitions and context (the list of
-counterparties is at most a few dozen lines of it) plus the thread, over 2–3 model calls; a
-run that only asks a question is one call. That comes to roughly US$0.003 per message, and
-US$0.004 for an entry that needs a question before it can be recorded (the question's run
-and the answer's), US$0.0005 more for a receipt
-photo, and US$0.116 per hour of audio. The first step reads some 900 tokens for a typical message
-and writes about 10, US$0.00014. About 700 of them are its instructions, the same in every call and
-first in it, which is what DeepSeek's automatic cache can keep (best effort; not measured here). Two
-people who write 200 messages a day to each other cost under US$1 a month with it, and nothing else.
-At 30 messages a day that are for nheww its runs are about US$3 a month before DeepSeek's automatic discount
-for repeated prompt prefixes, which applies to most of the fixed part. The database costs nothing: it is a file on the
-server's disk, 14 MB for 15 years of a household. A small VPS is US$0–5 a month depending on
-provider.
+Each call of a run sends some 11,000 tokens of instructions, tool definitions and context, plus the thread, and a run is 2–3
+calls; one that only asks a question is one call. The first step reads some 900 tokens for a typical message and writes about 10,
+US$0.00014: two people who write 200 messages a day to each other cost under US$1 a month with it, and nothing else.
 
-The live check of this design agrees with the estimate: five messages (an expense with a
-question, an income, the answer, a request to exclude, a report), two of them routed by the
-model, took 71,616 input and 1,123 output tokens, about US$0.0023 per message at the off-peak
-list price. The receipt-reading call is not counted in `runs`, so a photo costs slightly more
-than that. The second live check gave the same figure: eight runs (seven messages and the daily
-report nheww still had then) took 120,490 input and 2,397 output tokens, about US$0.0024 per run.
-The third, with the counterparties in the prompt and in the context, took 138,587 input and 3,150
-output tokens for nine runs (six of them routed by the model), about US$0.0025 per run; its
-"valeu" was one call of 7,352 input tokens. The fourth, with the assistant's voice and the
-questions asked before recording, took 229,556 input and 5,189 output tokens for sixteen runs,
-about US$0.0023 per run: the prompt is longer (a one-call run is now about 8,000 input tokens,
-its "valeu" 8,691 with eight entries in the ledger), and the four runs that only asked a question
-were one call each. The fifth, eight questions about a two-year demonstration ledger after the
-move to SQLite (one of them an expense), took 219,047 input and 5,219 output tokens for eight
-runs, about US$0.0045 per run: questions about two years of data took two queries and often a
-chart (since removed), and the 40 counterparties of a full ledger are in every context. The
-sixth, with the entry cards, took 203,174 input and 4,536 output tokens for eleven runs on an
-empty ledger, about US$0.003 per run: the instructions about the card add a little to every
-prompt, and the confirmations the model writes are shorter.
+Measured on 28 December 2026, all the examples once (190 messages in 132 conversas, on small ledgers): 486 calls, 3.97 million
+tokens read and 83,000 written. At the list price that is US$0.65, or US$0.0034 for each message, the first step included, and
+some US$3 a month at 30 messages a day for nheww. It is less in fact: 94% of what was read came from DeepSeek's cache, which
+costs less, because the instructions and the tools come first and never change. In a casa that writes seldom the cache may
+be cold more often. With a ledger of ten years the
+instructions and the context are 26,000 to 27,000 characters together: the lists in it have a limit.
+
+Reading a receipt photo is US$0.0005 more, and an hour of audio US$0.116; neither is counted in `runs`. The database costs nothing: it is a
+file on the server's disk, 60 MB for ten years. A small VPS is US$0–5 a month depending on provider.
 
 ## 7. What has been verified, and what has not
 
@@ -2673,7 +2694,7 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
   and nothing that the entry shown under it already says.
 - **They go the way a message goes**, through the queue and the engine, each in a casa of its own
   with a fixed clock (`Database(clock=...)`, which everything that asks for the time reads).
-  `casa.py` is the only file that knows that way; the HTTP interface will replace it.
+  `casa.py` is the only file that knows that way.
 - **Reading files is left out.** A photo or a voice note is given as the text the reading step would
   have made of it, so they say nothing about how well DeepSeek reads or hears. PDFs are real.
 - **The answers vary**, so an example can be run several times, and the result says how many times
@@ -2741,7 +2762,7 @@ Verified here, with the automated tests and manual runs:
   Chromium: over the conversa and beside it, neither losing its place; by keyboard; light and
   dark (axe-core); a device in another time zone; two devices following a change; without internet, and
   nothing left after logging out. **Not verified:** the Painel on a real phone, and how the
-  real model chooses between `get_figures` and `query_ledger`: there are examples, not run yet.
+  real model chooses between `get_figures` and `query_ledger`: there are examples, which held, and no months of real use.
 - Replying, over HTTP and in Chromium: the slide with simulated touches, and that scrolling, selecting
   text and the edge of the screen come before it; the mouse and the keyboard; the quote read from the
   original as it is now, also through a reload and when the original is thousands of messages back.
@@ -2998,9 +3019,9 @@ Verified here, with the automated tests and manual runs:
 
 Not verified:
 
-- **The one conversa with the real model.** The prompt now says that everyone shares one chat, that
-  a reply can bring another person's subject, and that nheww only offers to exclude. There are examples
-  for each, which have not been run on the real model yet.
+- **The one conversa with real people.** The examples, on the real model, have two people in one chat, replies
+  that bring the other's subject and exclusions that are only offered (28 December 2026: 130 of 132 held, each run once). Invented
+  messages are shorter and clearer than what a casa writes.
 - **How many questions real use produces.** Asking before recording was checked on an empty
   ledger, where it is at its worst: four of the first eight entries needed a question. How
   quickly that falls as the ledger fills, and whether people answer or let the thread expire
@@ -3030,8 +3051,8 @@ Not verified:
   how well: ambiguous messages, corrections of older entries without their number, real
   receipts and photos of paper ones. Expect to adjust `prompts.py` after the first real
   conversations, and to add an example for each thing that goes wrong.
-- **DeepSeek speech-to-text.** The endpoint follows DeepSeek's documentation but no audio
-  has been sent to it. What it answers to one without speech is not documented: an empty text is taken as
+- **DeepSeek speech-to-text.** It was tried only a few times: it answers in some 1.3 s, writes amounts in words
+  and mishears nheww's name. What it answers to an audio without speech is not documented: an empty text is taken as
   nothing understandable, and words it made up would be taken as said.
 - **The microphone of a real phone.** The browser tests simulate it, one of them through Chromium's own
   audio. The permission, calls, the lock and headsets were not tried.
@@ -3131,9 +3152,6 @@ Not verified:
 - One currency per household. Told an amount in another, nheww asks for it in reais and keeps the
   original in the notes.
 - Conversation history with nheww is kept indefinitely; there is no retention setting yet.
-- When only the day of an entry is known, its time of day is the time it was reported, and
-  nothing marks that time as assumed.
-- Recurring entries (rent, salary) must be told each time.
 - No export command yet; `make prod-sql`, or opening a backup copy, is the way
   to get data out.
 - One machine. The database is a file on nheww's server: nheww cannot run on two
