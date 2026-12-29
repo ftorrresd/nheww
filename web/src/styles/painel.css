@@ -40,6 +40,7 @@
 .head > :is(h1, h2) {
   flex: 1 1 min-content;
   min-width: 0;
+  overflow-wrap: break-word;
 }
 .around {
   display: flex;
@@ -180,8 +181,12 @@ li:first-child > :is(.cota, .fatura),
   font-weight: 700;
   text-align: right;
 }
-:is(.cota .left > span:not(.hidden), .shares b, .fatura .amount) {
+.cota .left > span:not(.hidden) {
   white-space: nowrap;
+}
+:is(.shares b, .fatura .amount) {
+  flex: none; /* as the amount of a lançamento */
+  max-width: 100%;
 }
 .cota .left {
   font-weight: 400;
@@ -484,6 +489,7 @@ li:first-child > :is(.cota, .fatura),
 }
 .result {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   width: 100%;
   border-top: 1px solid var(--edge);
@@ -513,6 +519,7 @@ li:has(> .result.is-entry) + li > .result.is-entry {
 .result .first > :first-child {
   flex: 1 1 min-content;
   min-width: 0;
+  overflow-wrap: break-word;
 }
 .result .who {
   font-size: 0.875rem;
@@ -523,6 +530,7 @@ li:has(> .result.is-entry) + li > .result.is-entry {
   color: var(--ink);
 }
 .result .amount {
+  font-size: min(1em, 8.6vw);
   font-weight: 700;
   white-space: nowrap;
 }
