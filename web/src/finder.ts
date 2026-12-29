@@ -166,7 +166,7 @@ function matches(text: string, words: string[]): [number, number][] {
   const ways = words.map((word) => {
     const digit = /^\p{Nd}/u.test(word) ? String.raw`(?<!\p{Nd}[.,])` : "";
     const start = /^[\p{L}\p{N}]/u.test(word) ? String.raw`(?<![\p{L}\p{N}])` : "";
-    return start + digit + word.replace(/[\\^$.*+?()[\]{}|/-]/g, String.raw`\$&`);
+    return start + digit + word.replace(/[\\^$.*+?()[\]{}|]/g, String.raw`\$&`);
   });
   if (!ways.length) return [];
   return [...folded.matchAll(new RegExp(ways.join("|"), "gu"))].map((found) => [
