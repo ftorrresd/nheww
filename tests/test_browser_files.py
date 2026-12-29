@@ -357,7 +357,7 @@ async def test_a_computer_takes_a_picture_in_the_page(casa, new_page):
     await page.get_by_role("button", name="Fotografar um comprovante").click()
     await page.get_by_role("button", name="Tirar foto").click()
     await expect(page.get_by_role("dialog")).to_have_count(0)
-    assert await page.evaluate("window.camera.getTracks()[0].readyState") == "ended"  # its light is off
+    await page.wait_for_function("window.camera.getTracks()[0].readyState === 'ended'")  # its light is off
     await expect(tray(page)).to_have_count(1)
     await send(page)
     await expect(page.get_by_role("button", name="Foto sua, abrir")).to_be_visible()

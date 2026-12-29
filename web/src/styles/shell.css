@@ -9,7 +9,6 @@
   grid-template: "header" auto "told" auto "room" minmax(0, 1fr) / minmax(0, 1fr);
   height: 100dvh;
   background: var(--bg);
-  transition: background 0.25s;
 }
 @media (min-width: 851px) {
   .casa {
@@ -43,7 +42,6 @@
   padding: env(safe-area-inset-top) 22px 0;
   border-right: 1px solid var(--edge);
   background: var(--side);
-  transition: background 0.25s;
 }
 .brand {
   flex: none;

@@ -39,20 +39,17 @@ export function choose(one: Theme | null) {
   apply();
 }
 
-/** Put the page in it: all at once, with nothing that fades from one to the other. */
+/** Put the page in it: all at once, for no colour of the style sheet fades. */
 export function apply() {
   const now = theme();
   const root = document.documentElement;
   if (root.dataset.theme !== now) {
-    root.dataset.changing = "";
     root.dataset.theme = now;
     for (const bar of document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")) {
       bar.media = bar.dataset.of === now ? "all" : "not all";
     }
     // What the browser draws before it has the style sheet.
     document.querySelector<HTMLMetaElement>("meta[name=color-scheme]")!.content = now === "dark" ? "dark" : "light";
-    if (document.body) void document.body.offsetHeight; // the new colours, before things may fade again
-    delete root.dataset.changing;
   }
   for (const watcher of watchers) watcher();
 }

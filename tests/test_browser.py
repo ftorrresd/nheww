@@ -204,7 +204,7 @@ async def test_who_is_logged_in_is_asked_once_and_before_the_app_has_arrived(cas
     """On a slow phone the app takes longest to arrive, and nothing can be shown before this is known."""
     page = await new_page(**PHONE, service_workers="block")
     await log_in(page)
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_visible()
     asked = []
     page.on("request", lambda request: asked.append(request.url) if request.url.endswith("/api/me") else None)
 
@@ -218,7 +218,7 @@ async def test_who_is_logged_in_is_asked_once_and_before_the_app_has_arrived(cas
 
     await page.context.route("**/assets/app-*.js", app_arrives)
     await page.reload()
-    await expect(page.get_by_role("heading", name="Casa")).to_be_visible()
+    await expect(page.get_by_role("heading", name="Conversa")).to_be_visible()
     assert asked == [f"{casa.site}/api/me", "app"]
 
 
@@ -255,7 +255,7 @@ async def test_every_page_is_accessible_in_light_and_dark(new_page, screen, sche
     await log_in(page)
     await check("Conversa")
     await go(page, "Sua conta")
-    await expect(page.get_by_role("listitem")).to_have_count(1)
+    await expect(page.locator(".account").get_by_role("listitem")).to_have_count(1)
     await check("Sua conta")
 
 
@@ -380,8 +380,9 @@ async def test_two_people_write_to_each_other(casa, bruno, new_page):
     await expect(bubbles(page)).to_have_count(3)
     # As typed: every line, and nothing taken for markup.
     assert await bubbles(page).first.inner_text() == "mercado 120\n  farmácia 30\n<b>oi</b> 👩🏽‍👩🏽‍👧🏽 🇧🇷"
-    # A name where the person changes, and not on the next line.
-    assert await page.locator(".message .who").all_inner_texts() == ["Ana", "Bruno"]
+    # Each has its name for who hears them. It is seen where the person changes, and never over one's own.
+    assert await page.locator(".message .who").all_inner_texts() == ["Ana", "Bruno", "Bruno"]
+    assert await page.locator(".message .who:not(.hidden)").all_inner_texts() == ["Bruno"]
     mine, other = await page.locator(".bubble").nth(0).bounding_box(), await page.locator(".bubble").nth(1).bounding_box()
     assert mine["x"] + mine["width"] > 370 and other["x"] < 20
     await expect(page.get_by_role("log")).to_have_text("Bruno: e a luz?")
@@ -1570,7 +1571,7 @@ async def test_a_pending_lancamento_is_answered_with_a_tap_and_its_card_fills(ca
     await expect(page.get_by_role("log")).to_have_text("Lançamento registrado: Ronalda, R$ 150,00, Diarista")
     await expect(page.locator(".filled")).to_have_count(0)
     assert await page.evaluate("window.filled.filter((name) => name === 'fill').length") == 1
-    assert await page.evaluate(paper) == "rgb(165, 236, 202)"
+    assert await page.evaluate(paper) == "rgb(251, 236, 197)"
     # It fills once: not when the conversa is opened again.
     await page.reload()
     await expect(line(page, "Ronalda").get_by_role("img", name="Registrado")).to_be_visible()

@@ -16,10 +16,6 @@ body {
   font: 1rem/1.5 "Public Sans", system-ui, sans-serif;
   overflow-wrap: anywhere;
   -webkit-text-size-adjust: 100%;
-  transition: background 0.25s;
-}
-[data-changing] *:not(body) {
-  transition: none !important;
 }
 h1,
 h2,
@@ -138,7 +134,6 @@ button {
   color: var(--ink);
   text-align: center;
   text-decoration: none;
-  transition: background 0.16s;
 }
 .main.main {
   background: var(--ink);
@@ -172,7 +167,6 @@ button.danger.danger {
   inset: 4px 0;
   border: 1px solid var(--edge);
   border-radius: 18px;
-  transition: background 0.16s;
 }
 .answers button::before {
   border-color: var(--rim);

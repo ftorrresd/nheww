@@ -252,7 +252,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
 function Told({ panel, quiet }: { panel: Panel; quiet: boolean }) {
   useFigures(panel);
   return (
-    <p class={quiet ? "hidden" : "told done"} role="status">
+    <p class={quiet ? "hidden" : "told done"} role={quiet ? undefined : "status"}>
       {!quiet && panel.told}
     </p>
   );
