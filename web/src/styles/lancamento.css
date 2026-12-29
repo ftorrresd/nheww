@@ -1,0 +1,344 @@
+/* A lançamento is a row of the ledger and nobody's message: as wide as the column, with square corners, on quiet
+   yellow, a shape for its kind, its name, and the amount at the end of the line, all in one column. Without the fill
+   and with a hollow shape it is not registered, or not yet. In the lists of the Painel, where there are no messages to
+   tell it from, it is a row of a table, and has the yellow while it is open. */
+.line {
+  flex: 1 1 0;
+}
+.conversa .line,
+.entries .line:has(> button[aria-expanded="true"]) {
+  background: var(--entry);
+}
+.conversa .line {
+  padding: 0 14px;
+}
+.conversa :is(.pending, .excluded) .line {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--entry-rule);
+}
+.conversa .excluded .line {
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+/* One right under another: a table, with a rule between them */
+.message.entry {
+  padding-top: 14px;
+}
+.message.entry.near {
+  padding-top: 8px;
+}
+.message.entry + .message.entry {
+  padding-top: 0;
+}
+.conversa .entry:not(.pending, .excluded) + .entry:not(.pending, .excluded) .line::before {
+  content: "";
+  position: absolute;
+  inset: 0 14px auto;
+  border-top: 1px solid var(--entry-rule);
+}
+.conversa :is(.pending, .excluded) + .message.entry,
+.conversa .message.entry + .entry:is(.pending, .excluded) {
+  padding-top: 6px;
+}
+.conversa .message.reacted + .message.entry {
+  padding-top: 2px;
+}
+.message.message + .message.entry.near:not(.entry + .entry) {
+  padding-top: 10px;
+}
+
+.line > :is(button, .row) {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 0;
+  text-align: left;
+}
+.line > button:focus-visible {
+  outline-offset: -2px;
+}
+.kind {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+  stroke-width: 1.6;
+}
+.kind.hollow {
+  fill: none;
+}
+.excluded .kind {
+  color: var(--dim);
+}
+.line .what {
+  flex: 1 1 min-content;
+  min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+.what b {
+  display: block;
+  font-weight: 600;
+}
+.what .meta {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--dim);
+}
+.what .when {
+  font-weight: 600;
+  color: var(--ink);
+}
+@media (min-width: 700px) {
+  .line .what:not(:has(b:only-child)) {
+    display: grid;
+    grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
+    align-items: baseline;
+    gap: 0 16px;
+  }
+}
+.line .amount {
+  margin-left: auto;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+:is(.pending, .expects, .ahead) .amount {
+  font-weight: 500;
+}
+.excluded :is(.what b, .amount) {
+  font-weight: 400;
+  text-decoration: line-through;
+}
+.line .opens {
+  position: absolute;
+  right: -14px; /* in the margin, so that every amount ends where the other figures do */
+  top: calc(50% - 7px);
+  stroke: var(--dim);
+  transition: transform 0.18s ease;
+}
+[aria-expanded="true"] .opens {
+  transform: rotate(180deg);
+}
+@media (hover: hover) {
+  .line .opens {
+    opacity: 0;
+  }
+  .message:hover .opens,
+  .line > button:is(:focus-visible, [aria-expanded="true"]) .opens {
+    opacity: 1;
+  }
+}
+/* It was pending until this moment: the row fills */
+.filled .line {
+  animation: fill 0.6s ease;
+}
+@keyframes fill {
+  from {
+    background: var(--bg);
+  }
+}
+/* Who added it by hand */
+.line .by {
+  padding: 7px 0 0 26px;
+  margin-bottom: -7px;
+  font-size: 0.8125rem;
+  color: var(--dim);
+}
+
+/* What opens from it (entry.tsx) */
+.details {
+  padding: 4px 0 1px 26px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.details dl {
+  margin-bottom: 14px;
+}
+.details dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+  border-top: 1px solid var(--entry-rule);
+  padding: 6px 0;
+}
+.excluded .details dl > div {
+  border-color: var(--edge);
+}
+.details dt {
+  color: var(--dim);
+}
+.details dd {
+  flex: 1 1 min-content;
+  min-width: 0;
+  font-weight: 600;
+  text-align: right;
+}
+.purchase {
+  margin: -8px 0 4px;
+}
+.purchase summary {
+  min-height: 44px;
+  padding: 12px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.purchase ol {
+  list-style: none;
+}
+.purchase a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.purchase a[aria-current] {
+  font-weight: 700;
+}
+.purchase .cost {
+  flex: none;
+}
+.purchase .gone .cost {
+  text-decoration: line-through;
+}
+.history {
+  margin-bottom: 14px;
+  list-style: none;
+  font-size: 0.8125rem;
+}
+.history li {
+  padding: 3px 0;
+}
+.history :is(time, span) {
+  color: var(--dim);
+}
+.history span {
+  display: block;
+  padding-left: 12px;
+}
+.actions > p {
+  width: 100%;
+}
+.line .actions button {
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+.line > :is(.actions, .leaving, .asks),
+.details > :is(.actions, .leaving) {
+  margin-bottom: 14px;
+}
+.line > :is(.actions, .leaving, .asks) {
+  margin-left: 26px;
+}
+.line > .asks:has(> .answers:last-child) {
+  margin-bottom: 8px;
+}
+.asks {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.asks > .field {
+  width: 100%;
+  max-width: 280px;
+}
+.line .leaving {
+  background: var(--paper);
+}
+@media (max-width: 550px) {
+  .details {
+    padding-left: 0;
+  }
+  .line > :is(.actions, .leaving, .asks) {
+    margin-left: 0;
+  }
+}
+
+/* The face and the reply are between the name and the amount, which stays at the end of every row. */
+.message.entry > :is(.react, .reply) {
+  position: absolute;
+  bottom: auto;
+  top: 16px;
+  right: calc(14px + 7.4rem);
+  margin: 0;
+}
+.message.entry.near > :is(.react, .reply) {
+  top: 12px;
+}
+.message.entry + .message.entry > :is(.react, .reply) {
+  top: 2px;
+}
+.message.entry > .react {
+  right: calc(54px + 7.4rem);
+}
+[data-sliding].entry > .reply {
+  right: auto;
+  left: 0;
+}
+@media (hover: hover) and (min-width: 700px) {
+  .message.entry:has(> .reply) .amount {
+    min-width: 7.4rem;
+  }
+  .message.entry:has(> .reply) .what {
+    padding-right: 84px;
+  }
+}
+/* A small window has no room there: they are over the edge of the row. */
+@media (hover: hover) and (max-width: 699px) {
+  .message.entry.entry > :is(.react, .reply) {
+    top: -14px;
+    right: 0;
+  }
+  .message.entry.entry > .react {
+    right: 40px;
+  }
+  .message.entry > :is(.react, .reply) svg {
+    background: var(--paper);
+    box-shadow: 0 0 0 1px var(--edge);
+  }
+}
+
+/* In the lists: a table, by day */
+.note + .entries {
+  margin-top: 12px;
+}
+.entries {
+  border-top: 1px solid var(--ink);
+}
+.entries .day {
+  padding: 18px 0 6px;
+  font-weight: 600;
+  text-align: left;
+}
+.entries .message.entry {
+  padding: 0;
+  content-visibility: auto; /* there can be thousands */
+  contain-intrinsic-size: auto 48px;
+  overflow: visible;
+}
+.entries .line {
+  border-top: 1px solid var(--edge);
+}
+.entries .line:has(> button[aria-expanded="true"]) {
+  margin: 0 -14px;
+  padding: 0 14px;
+}
+.entries .ahead-of-now {
+  margin-top: 18px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.expected-ones .message.entry {
+  content-visibility: visible;
+}
+.expected-ones > :first-child .line {
+  border-top: 0;
+}

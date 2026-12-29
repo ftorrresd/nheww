@@ -1,0 +1,527 @@
+/* The Painel, its lists and pages, and the search. Numbers as in a table: in one column at the right, with rules
+   and room and no boxes. A part begins with a rule in ink. */
+.page {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: 24px var(--gutter) calc(48px + env(safe-area-inset-bottom));
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+.page:focus {
+  outline: none;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-right: 8px;
+  font-size: 0.875rem;
+  font-weight: 550;
+  text-decoration: none;
+}
+.page > .back {
+  margin-top: -14px;
+}
+/* The name of the page, or of a part of it, and what goes with it at the end of the line */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+}
+.head > :is(h1, h2) {
+  flex: 1 1 min-content;
+  min-width: 0;
+}
+.around {
+  display: flex;
+  margin-right: -12px;
+}
+:is(h1.week, h1.dates) {
+  font-size: min(1.75rem, 9vw);
+}
+.painel h1 ~ .note {
+  margin-top: 4px;
+}
+.painel :is(.choice, .looking) {
+  margin-top: 16px;
+}
+.painel section {
+  margin-top: 40px;
+  border-top: 1px solid var(--ink);
+  padding-top: 6px;
+}
+.painel section .head {
+  min-height: 44px;
+}
+.painel section h2 {
+  line-height: 44px;
+}
+.painel section .head > h2 {
+  line-height: 1.3;
+}
+.waiting {
+  opacity: 0.55;
+}
+.nothing {
+  margin: 28px 0;
+}
+.offline {
+  margin-top: 24px;
+}
+form.dates {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 10px;
+  margin: 14px 0;
+}
+form.dates input {
+  display: block;
+  margin-top: 6px;
+  padding: 0 10px;
+}
+form.dates :is(button, .error) {
+  grid-column: 1 / -1;
+}
+
+/* What went out, in the largest figures there are, and the others under it, each in a column */
+.summary {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  margin-top: 26px;
+}
+.summary li {
+  flex: 1 1 8.5rem;
+  border-top: 1px solid var(--edge);
+}
+.summary .spending {
+  flex: 1 0 100%;
+  border-top: 0;
+}
+.summary a {
+  display: block;
+  min-height: 44px;
+  padding: 9px 0 12px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.summary .spending a {
+  padding: 0 0 16px;
+}
+.summary :is(b, a > span) {
+  display: block;
+}
+.summary a > span {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--dim);
+}
+.summary .spending a > span {
+  font-size: 0.9375rem;
+}
+.summary b {
+  font-size: 1.25rem;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.summary .largest {
+  font-size: min(3.5rem, calc(100cqi / (var(--letters) * 0.62)));
+  line-height: 1.1;
+  letter-spacing: -0.05em;
+}
+.until-the-end {
+  margin-top: 0;
+}
+.until-the-end li {
+  border-top: 0;
+}
+.is-plan b {
+  font-weight: 500; /* it did not happen yet */
+}
+
+/* A row of any of the tables: its name, its figure, and what is said under them */
+:is(.cota, .no-cota, .shares a, .kept-list button, .fatura) {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  width: 100%;
+  min-height: 48px;
+  border-top: 1px solid var(--edge);
+  padding: 12px 0;
+  line-height: 1.45;
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+}
+li:first-child > :is(.cota, .fatura),
+.shares li:first-child a {
+  border-top: 0;
+}
+:is(.cota, .no-cota, .shares a, .kept-list button, .fatura) > :first-child {
+  flex: 1 1 min-content;
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-weight: 550;
+}
+:is(.cota .left, .no-cota b, .shares b, .fatura .amount) {
+  margin-left: auto;
+  font-weight: 700;
+  text-align: right;
+}
+:is(.cota .left > span:not(.hidden), .shares b, .fatura .amount) {
+  white-space: nowrap;
+}
+.cota .left {
+  font-weight: 400;
+}
+.cota .left > span {
+  font-weight: 700;
+}
+.cota .meter {
+  flex: 1 0 100%;
+  margin: 9px 0 8px;
+}
+:is(.cota .says, .no-cota .note, .fatura .about) {
+  flex: 1 0 100%;
+  font-size: 0.8125rem;
+  color: var(--dim);
+}
+.cota .how {
+  font-weight: 700;
+  color: var(--ink);
+}
+.over .cota .left {
+  color: var(--wrong);
+}
+.over .cota .used {
+  background: var(--wrong);
+}
+.cotas .links {
+  display: flex;
+  gap: 24px;
+  margin-top: -8px;
+}
+@media (hover: hover) {
+  :is(.shares a, .summary a, .cota, .no-cota, .fatura, .purchase a, .kept-list button):hover > :first-child {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+}
+/* What was spent on each: the rule under it is as long as its part, and the rules of one list are on one scale. */
+.shares a {
+  min-height: 46px;
+  border-top: 0;
+  border-bottom: 1px solid var(--edge);
+}
+.bar {
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  width: max(3px, var(--part));
+  height: 3px;
+  background: var(--ink);
+}
+
+/* The cartões and the metas: a name, and what is in each */
+:is(.cartao, .goal) {
+  margin-top: 6px;
+  border-top: 1px solid var(--edge);
+}
+.cartoes .done + .cartao,
+.goals .done + .goal {
+  margin-top: 0;
+  border-top: 0;
+}
+:is(.cartao, .goal) .head {
+  flex-wrap: nowrap;
+}
+:is(.cartao, .goal) h3 {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+:is(.cartao, .goal) .head .link {
+  justify-content: flex-end; /* it is narrower than what a finger needs */
+}
+.loose {
+  margin-top: 12px;
+}
+.so-far {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+}
+.so-far b {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+.so-far span {
+  white-space: nowrap;
+}
+.goals .meter {
+  margin: 9px 0 8px;
+}
+.goals .note b {
+  color: var(--ink);
+}
+.moves {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 14px;
+}
+.moves .link {
+  margin-left: 8px;
+}
+
+/* The months. Past, they are grey; the one that is shown is yellow; coming, they are hollow, like all that is only
+   expected. */
+.caption {
+  font-size: 0.8125rem;
+  text-align: right;
+}
+.months {
+  position: relative; /* what the columns are measured from */
+  display: flex;
+  gap: 6px;
+  margin: 0 calc(-1 * min(var(--gutter), 18px));
+  padding: 6px min(var(--gutter), 18px);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.painel .months {
+  margin: 0 -14px;
+  padding: 6px 14px;
+}
+.months button {
+  flex: 1 0 max(3.25rem, calc((100% - 66px) / 12));
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--dim);
+  text-align: center;
+  white-space: nowrap;
+}
+.months button > span {
+  width: 100%;
+  min-height: 1.35em;
+}
+.months .column {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: calc(110px + 1.5rem);
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--ink);
+}
+.months .sum {
+  padding-bottom: 3px;
+}
+.grown {
+  flex: none;
+  min-height: 3px;
+  background: var(--edge);
+}
+/* More came back in estornos than was spent: what there is hangs below, and the words say how much. */
+.below .grown {
+  height: 5px;
+  margin-bottom: -5px;
+}
+.coming .grown,
+.grown.to-come.to-come {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+.grown.to-come {
+  margin-bottom: -1px;
+}
+.months [aria-pressed="true"] {
+  font-weight: 700;
+  color: var(--ink);
+}
+[aria-pressed="true"] .grown {
+  background: var(--yellow);
+}
+[aria-pressed="true"]:is(.coming, *) .grown.to-come,
+[aria-pressed="true"].coming .grown {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+/* The list behind a figure */
+.total {
+  margin-top: 6px;
+  font-size: min(2.5rem, 11vw);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+}
+.total::first-letter {
+  text-transform: uppercase; /* "Voltou 120,00" */
+}
+.painel > .entries,
+.waiting-list .entries {
+  margin-top: 22px;
+}
+.recorded {
+  margin-top: 32px;
+}
+.more {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 16px;
+}
+.sums {
+  margin: 6px 0 22px;
+}
+.sums div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  border-top: 1px solid var(--edge);
+  padding: 5px 0;
+}
+.sums dt {
+  font-size: 0.875rem;
+  color: var(--dim);
+}
+.sums dd {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.sums :is(.to_pay, .to_receive, .to_move) dd {
+  font-weight: 500; /* known, and not there yet */
+}
+.count {
+  margin-top: 14px;
+}
+.painel .passed {
+  margin: 12px 0;
+}
+/* Looking for lançamentos (search.tsx) */
+.looking {
+  grid-template-columns: auto 1fr;
+  gap: 4px 20px;
+}
+.painel > .looking:first-of-type {
+  margin-top: 0;
+}
+.looking > :is(.field, .filters) {
+  grid-column: 1 / -1;
+}
+:is(.looking, .finding) input {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.looking .link {
+  justify-self: start;
+}
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 12px 10px;
+  margin-bottom: 8px;
+}
+
+/* The lists of categorias and of fixos */
+.kept-list {
+  margin-top: 18px;
+  border-top: 1px solid var(--ink);
+}
+.kept-list li:first-child button {
+  border-top: 0;
+}
+.kept-list .note:last-child:not(:nth-child(2)) {
+  flex: 1 0 100%;
+}
+.painel > :is(.main, .quiet) {
+  margin-top: 16px;
+}
+
+/* --- Searching the conversa (finding.tsx) -------------------------------------------------------------- */
+.finding .top {
+  position: sticky;
+  top: -24px; /* what sticks does so inside the padding of the page */
+  z-index: 1;
+  margin: -24px 0 0;
+  padding: 16px 0 10px;
+  background: var(--bg);
+}
+.finding .outcome {
+  margin: 2px 0 14px;
+}
+.result {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  border-top: 1px solid var(--edge);
+  padding: 12px 0;
+  line-height: 1.45;
+  text-align: left;
+}
+.result.is-entry {
+  border-top: 0;
+  padding: 10px 14px;
+  background: var(--entry);
+}
+.result.is-entry:is(.is-pale, .is-out) {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--entry-rule);
+}
+li:has(> .result.is-entry) + li > .result.is-entry {
+  margin-top: 2px;
+}
+.result .first {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.result .first > :first-child {
+  flex: 1 1 min-content;
+  min-width: 0;
+}
+.result .who {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--blue);
+}
+.result .who.nheww {
+  color: var(--ink);
+}
+.result .amount {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.result .when {
+  font-size: 0.8125rem;
+  color: var(--dim);
+}
+.result .said {
+  font-size: 0.9375rem;
+}
+.result.is-out :is(b, .amount) {
+  text-decoration: line-through;
+}
+@media (hover: hover) {
+  .result:not(.is-entry):hover {
+    background: var(--side);
+  }
+}

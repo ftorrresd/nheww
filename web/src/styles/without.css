@@ -1,0 +1,53 @@
+/* Without movement, and where the system takes the colours away */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@media (forced-colors: active) {
+  :is(.line, .bubble, .quote, .is-entry, .choice, .box, .acts, .faces),
+  :is(.main, .quiet, .danger, .round, .actions button, .buttons button) {
+    border: 1px solid CanvasText;
+  }
+  .nheww > .bubble {
+    border: 0;
+  }
+  :is(.pending, .expects, .ahead) .line {
+    border-style: dashed;
+  }
+  .entries .line:not(:has(> button[aria-expanded="true"])) {
+    border-width: 1px 0 0;
+  }
+  .kind,
+  .logo {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+  :is(.choice, .faces, .months) [aria-pressed="true"],
+  .chips [aria-pressed="true"]::before,
+  .ones label:has(:checked)::before,
+  .calling [aria-selected="true"],
+  .places [aria-current] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  :is(.chips [aria-pressed="true"], .ones label:has(:checked), .places [aria-current] *) {
+    forced-color-adjust: none;
+    color: HighlightText;
+  }
+  :is(.grown, .meter) {
+    border: 1px solid CanvasText;
+  }
+  .bar,
+  .meter > span {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  mark,
+  ::highlight(found) {
+    background-color: Mark;
+    color: MarkText;
+  }
+}

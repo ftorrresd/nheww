@@ -23,7 +23,7 @@ export interface Brief {
   entry?: "filled" | "pale" | "out";
 }
 
-/** The classes of what refers to it (style.css). */
+/** The classes of what refers to it (styles/conversa.css). */
 export const lookOf = ({ entry }: Brief) => (entry ? ` is-entry is-${entry}` : "");
 
 export function brief(chat: Chat, place: number): Brief {

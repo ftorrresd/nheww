@@ -1,0 +1,709 @@
+/* The conversa: the month, the messages, which scroll, and the text field */
+.conversa {
+  display: flex;
+  flex-direction: column;
+}
+.conversa[inert] {
+  visibility: hidden;
+}
+.conversa main {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+/* This month's spending, or its cotas, where there is no rail to say it */
+.this-month {
+  position: relative;
+  flex: none;
+  border-bottom: 1px solid var(--edge);
+}
+.this-month a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 44px;
+  padding: 6px var(--gutter);
+  font-size: 0.875rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+.this-month a:focus-visible {
+  outline-offset: -2px;
+}
+.this-month .about {
+  flex: 1 1 min-content;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.this-month .sum {
+  margin-left: auto;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.this-month svg {
+  margin-right: -4px;
+}
+.this-month .meter {
+  order: 1; /* under all of it */
+  flex: 1 0 100%;
+  height: 4px;
+  margin: 2px 0 6px;
+}
+:is(.this-month, .places) .how {
+  display: inline-block; /* it goes to the next line whole */
+  font-weight: 700;
+  color: var(--ink);
+}
+:is(.this-month, .places) .over .how {
+  color: var(--wrong);
+}
+:is(.this-month, .places) .over .used {
+  background: var(--wrong);
+}
+[data-keyboard] :is(.this-month, .install) {
+  display: none; /* the messages need the room */
+}
+.back-to-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--edge);
+  padding: 0 calc(var(--gutter) - 13px) 0 var(--gutter);
+}
+
+.messages {
+  position: relative; /* what scroll.ts measures from */
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none; /* scroll.ts does it, for every browser */
+  padding: 8px var(--gutter) 24px;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+@media (min-width: 551px) {
+  .messages {
+    font-size: 1rem;
+  }
+}
+.messages:focus-visible {
+  outline-offset: -2px;
+}
+:is(.day, .unread, .older) {
+  padding-top: 26px;
+  font-size: 0.8125rem;
+  text-align: center;
+  color: var(--dim);
+}
+.unread {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.unread::before,
+.unread::after {
+  content: "";
+  flex: 1 1 0;
+  border-top: 1px solid var(--ink);
+}
+/* Nothing was written yet */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  min-height: 100%;
+}
+.empty p {
+  font-size: clamp(2rem, 5vw, 3rem);
+  font-weight: 630;
+  line-height: 1.12;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
+.ideas {
+  margin-top: 18px;
+}
+
+/* An item. What belongs together is close, and anything else is apart (`near` in messages.tsx). */
+.message {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-top: 24px;
+  touch-action: pan-y pinch-zoom; /* up and down is the browser's to scroll; sideways is for gestures.ts */
+}
+.message.mine {
+  justify-content: flex-end;
+}
+.message.near {
+  padding-top: 6px;
+}
+.message.nheww.near {
+  padding-top: 18px; /* no bubble says where it begins */
+}
+[data-zoomed] .message {
+  touch-action: auto;
+}
+.message:focus {
+  outline: none;
+}
+.message:focus-visible :is(.bubble, .line),
+.message.found :is(.bubble, .line) {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.bubble,
+.line {
+  position: relative;
+  min-width: 0;
+  transition: transform 0.18s ease;
+}
+[data-sliding] :is(.bubble, .line) {
+  transform: translateX(calc(var(--slid) * 1px));
+  transition: none;
+}
+/* What a person said. One's own is on the right on the ground of the rail; the others', on the left on paper. */
+.bubble {
+  max-width: 85%;
+  border: 1px solid var(--edge);
+  border-radius: 3px 16px 16px;
+  padding: 11px 16px;
+  background: var(--paper);
+}
+.mine .bubble {
+  border-color: transparent;
+  border-radius: 16px 16px 3px;
+  background: var(--side);
+}
+/* What nheww says is plain on the page */
+.nheww > .bubble {
+  max-width: min(94%, 44rem);
+  border: 0;
+  border-radius: 0;
+  padding: 0 0 0 34px;
+  background: none;
+}
+@media (max-width: 550px) {
+  .nheww > .bubble {
+    max-width: 100%;
+    padding-left: 0;
+  }
+}
+@media (max-width: 16em) {
+  .bubble {
+    max-width: 100%; /* letters are so large that every bit of room is needed */
+  }
+}
+.who:not(.hidden) {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--blue);
+}
+.nheww > .who:not(.hidden) {
+  gap: 10px;
+  font-size: 1em;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+@media (min-width: 551px) {
+  .nheww > .who:not(.hidden) {
+    gap: 12px;
+  }
+}
+/* nheww's symbol */
+.symbol {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50% 50% 0;
+  background: var(--red);
+  forced-color-adjust: none;
+}
+@media (max-width: 550px) {
+  .symbol {
+    width: 19px;
+    height: 19px;
+  }
+}
+.bubble .text {
+  display: inline;
+  white-space: pre-wrap;
+}
+.text strong {
+  font-weight: 700;
+}
+.deleted .text {
+  font-style: italic;
+  color: var(--dim);
+}
+.time {
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0;
+  color: var(--dim);
+}
+.bubble .time {
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px -4px -2px 12px;
+}
+.time svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.4;
+}
+.time .ticks {
+  width: 18px;
+  height: 12px;
+  stroke-width: 1.5;
+}
+.time .read {
+  color: var(--blue);
+  stroke-width: 2.2;
+}
+.time progress {
+  width: 64px;
+  height: 6px;
+  accent-color: currentColor;
+}
+
+/* A message or a lançamento that another one refers to: in a message, and over the text field */
+.quote,
+.replying {
+  border-radius: 7px;
+  background: var(--bg);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.message:not(.mine) .quote {
+  background: var(--side);
+}
+.quote.quote.is-entry,
+.replying.is-entry {
+  border-radius: 0;
+  background: var(--entry);
+}
+:is(.quote, .replying).is-pale.is-entry,
+:is(.quote, .replying).is-out.is-entry {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--entry-rule);
+}
+.quote {
+  display: block;
+  width: 100%;
+  margin: 1px 0 8px;
+  padding: 7px 11px;
+  text-align: left;
+}
+:is(.quote, .replying) :is(b, strong) {
+  display: block;
+  font-weight: 700;
+}
+.quote .said {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A text of several lines with columns, and a table nheww wrote (tables.tsx). The names give way, and
+   never the figures. Where these have no room beside the name they go under it, still in columns: every
+   row has the same widths, and so breaks at the same place. In em, which follows the letters. */
+.text pre {
+  margin: 8px 0;
+  font: 0.875rem/1.5 ui-monospace, Menlo, Consolas, "Roboto Mono", monospace;
+  white-space: pre-wrap;
+}
+.figures {
+  margin: 10px 0;
+  border-collapse: collapse;
+  white-space: normal;
+}
+.always {
+  --row: flex;
+  --before: 0;
+  --breaks: normal;
+}
+@media (max-width: 24em) {
+  .on-narrow {
+    --row: flex;
+    --before: 0;
+    --breaks: normal;
+  }
+}
+@media (max-width: 47.45em) {
+  .on-phones {
+    --row: flex;
+    --before: 0;
+    --breaks: normal;
+  }
+}
+@media (max-width: 16em) {
+  .figures {
+    font-size: 0.875rem; /* letters are so large that the figures would have no room */
+  }
+}
+.figures tr {
+  display: var(--row, table-row);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 18px;
+  border-top: 1px solid var(--edge);
+}
+.figures > :first-child tr:first-child {
+  border-top: 1px solid var(--ink);
+}
+.figures tr > * {
+  min-width: min(var(--width), 100%);
+  padding: 5px 0 5px var(--before, 18px);
+  font-weight: 400;
+  text-align: right;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.figures td {
+  font-weight: 600;
+}
+.figures .of {
+  white-space: var(--breaks, nowrap);
+}
+.figures .of > span {
+  white-space: nowrap;
+}
+.figures tr > :first-child {
+  flex: 1 0 100%;
+  min-width: 68px;
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+}
+.figures thead th {
+  font-size: 0.8125rem;
+  color: var(--dim);
+}
+.figures .after {
+  border-top-color: var(--ink);
+}
+.figures .after > * {
+  font-weight: 700;
+}
+
+/* A message that was spoken: the mark before its words, or what became of it */
+.spoken svg {
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+.spoken .state {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--dim);
+}
+
+/* Pictures and documents in a message, and in the details of a lançamento */
+.pictures,
+.receipt {
+  width: min(280px, 66vw);
+}
+.pictures {
+  max-width: calc(100% + 10px);
+  margin: 0 -5px 8px;
+}
+.receipt {
+  max-width: 100%;
+  margin: 0 0 14px;
+}
+.pictures.several {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.picture {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 340px;
+  object-fit: cover;
+  object-position: top; /* where a receipt says whose it is */
+}
+.several .picture img {
+  aspect-ratio: 1;
+}
+.picture.failed {
+  padding: 12px;
+  font-size: 0.875rem;
+}
+.gone {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--dim);
+}
+.document {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: min(220px, 60vw);
+  min-height: 52px;
+  margin: 1px 0 6px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  padding: 7px 12px 7px 9px;
+  background: var(--bg);
+  color: var(--ink);
+  text-align: left;
+  text-decoration: none;
+}
+.document svg {
+  flex: none;
+  stroke-width: 1.4;
+}
+.document :is(b, .meta) {
+  display: block;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+.document b {
+  font-weight: 600;
+}
+.document .meta {
+  color: var(--dim);
+}
+
+/* What is asked, with the answers. Also under a lançamento (pending.tsx). */
+.answers {
+  clear: both;
+}
+.bubble > :is(.answers, .leaving) {
+  clear: both; /* of the time */
+  margin-top: 10px;
+}
+.nheww > .bubble > .answers {
+  margin-bottom: -4px;
+}
+.answers .error {
+  width: 100%;
+}
+.answered {
+  clear: both;
+  font-size: 0.875rem;
+  color: var(--dim);
+}
+
+/* --- What shows beside an item, and on its edge ---------------------------------------------------
+   The face and the reply. They take no height of their own, so that what is close stays close. */
+.message > :is(.react, .reply) {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -12px 0;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.mine > .react {
+  order: -1;
+}
+.mine > .reply {
+  order: -2;
+}
+.mine > .who {
+  order: -3;
+}
+:is(.react, .reply, .options) svg {
+  box-sizing: content-box;
+  border-radius: 50%;
+  padding: 7px;
+  color: var(--dim);
+}
+.message > :is(.react, .reply):focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .message:hover > :is(.react, .reply) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  :is(.react, .reply, .options):hover svg {
+    background: var(--active);
+    color: var(--ink);
+  }
+}
+@media (hover: none) {
+  /* Only a keyboard or a screen reader gets there, and the message keeps its room. */
+  .message > .react {
+    position: absolute;
+    right: 44px;
+  }
+  .message.mine > .react {
+    right: auto;
+    left: 44px;
+  }
+  .message > .reply {
+    position: absolute;
+    right: 0;
+  }
+  .message.mine > .reply {
+    right: auto;
+    left: 0;
+  }
+}
+[data-sliding] > .reply {
+  position: absolute;
+  right: auto;
+  left: 0;
+  opacity: calc(var(--slid) / 56);
+}
+/* To the menu (menu.tsx) */
+.bubble > .options {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: start end;
+  width: 44px;
+  height: 44px;
+  padding: 5px;
+  opacity: 0;
+  pointer-events: none;
+}
+.options svg {
+  padding: 4px;
+  background: var(--paper);
+}
+.mine .options svg {
+  background: var(--side);
+}
+.nheww .options {
+  top: -5px;
+}
+.nheww .options svg {
+  background: var(--bg);
+}
+.bubble > .options:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .message:hover .options {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (hover: hover) {
+  .nheww > .bubble {
+    padding-right: 34px; /* there is no edge to put it on: it is beside the words */
+  }
+}
+/* The reactions. What can be pressed is taller than what is seen. */
+.message.reacted {
+  padding-bottom: 20px;
+}
+:is(.bubble, .line) > .reactions {
+  position: absolute;
+  z-index: 1;
+  right: 10px;
+  bottom: -36px;
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  height: 44px;
+}
+.nheww > .bubble > .reactions {
+  right: auto;
+  bottom: -40px;
+  left: 34px;
+  justify-items: start;
+}
+@media (max-width: 550px) {
+  .nheww > .bubble > .reactions {
+    left: 0;
+  }
+}
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 27px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 0 7px;
+  background: var(--paper);
+  font-size: 15px; /* a drawing, as large as its pill */
+  line-height: 1;
+}
+.pill b {
+  font-size: 13px;
+  font-weight: 600;
+}
+@media (hover: none) {
+  .message {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+/* Installing the app and its notifications, above the messages and in the account */
+.install {
+  flex: none;
+  margin: 14px var(--gutter) 0;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 14px 16px;
+  background: var(--paper);
+}
+.install h2 {
+  font-size: 1rem;
+}
+.install p {
+  font-size: 0.875rem;
+}
+.install .buttons {
+  margin-top: 12px;
+}
+.install .buttons > .main {
+  flex: none;
+}
+.steps {
+  margin: 8px 0;
+  padding-left: 22px;
+  font-size: 0.875rem;
+}
+.steps li {
+  padding: 3px 0;
+}
+.steps svg {
+  margin: 0 5px;
+  vertical-align: -3px;
+}

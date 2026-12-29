@@ -1,0 +1,210 @@
+/* Over the whole app: a picture and the camera, always dark; and what can be done with a message (menu.tsx). A
+   finger that is held on one opens it, and what phones have for a held text, link or picture stays out of the way:
+   they are all in the menu itself, where the text can be selected. With a mouse it is selected on the page. */
+.overlay,
+.menu {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.overlay {
+  --ink: #f7f5ee;
+  --bg: #10100f;
+  --hot: #ff6347;
+  --on-hot: #211d19;
+  background: var(--bg);
+  color: var(--ink);
+}
+.overlay :focus-visible {
+  outline-color: var(--ink);
+  outline-offset: -2px;
+}
+.overlay .close {
+  position: fixed;
+  z-index: 1;
+  top: calc(8px + env(safe-area-inset-top));
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgb(16 16 15 / 0.8);
+}
+:is(.large, .camera) {
+  display: grid;
+  min-height: 100%;
+  align-content: safe center;
+  justify-items: center;
+}
+.large {
+  height: 100%;
+  overflow: auto;
+}
+.large img {
+  display: block;
+  max-width: min(100%, 900px);
+}
+:is(.large, .camera) p {
+  max-width: 440px;
+  padding: 24px;
+}
+.camera {
+  gap: 16px;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+}
+.camera video {
+  max-width: 100%;
+  max-height: calc(100vh - 130px);
+  border-radius: 8px;
+}
+
+.menu {
+  overflow: hidden;
+  background: none;
+  color: var(--ink);
+}
+.menu::backdrop {
+  background: var(--veil);
+}
+.menu.reacting::backdrop {
+  background: none; /* the page stays as it is behind them */
+}
+.message[data-open] {
+  opacity: 0;
+}
+.menu .shut {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.menu .choices {
+  position: fixed;
+  z-index: 1;
+  left: 12px; /* menu.tsx puts one of the two where the message is */
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none; /* pressing beside them closes the menu */
+}
+.menu.mine .choices {
+  align-items: flex-end;
+}
+.menu .choices > * {
+  pointer-events: auto;
+}
+.menu .bubble {
+  max-height: 34dvh;
+  overflow-y: auto;
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.menu .bubble.is-entry {
+  border: 0;
+  border-radius: 0;
+  background: var(--entry);
+}
+.menu .bubble:is(.is-pale, .is-out) {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--entry-rule);
+}
+.menu.reacting .choices {
+  right: auto;
+  width: min(348px, calc(100% - 16px));
+}
+.faces {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  border-radius: 28px;
+  padding: 4px 6px;
+}
+.faces :is(button, input) {
+  flex: 1 1 0;
+  width: 48px;
+  min-width: 36px;
+  max-width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 24px;
+  padding: 0;
+  background: none;
+  font: 26px/1 "Public Sans", system-ui, sans-serif;
+  text-align: center;
+}
+.faces button[aria-pressed="true"] {
+  background: var(--ink);
+}
+.faces input {
+  background: var(--side);
+}
+.faces .error {
+  flex: 1 0 100%;
+  padding: 0 10px 6px;
+}
+/* What can be done, one under the other */
+.acts {
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  border-radius: 14px;
+  padding: 6px;
+}
+.acts button,
+.acts button.danger {
+  justify-content: flex-start;
+  min-height: 46px;
+  border-radius: 7px;
+  padding: 0 12px;
+  box-shadow: none;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  text-align: left;
+}
+@media (hover: hover) {
+  .acts button:hover {
+    background: var(--active);
+  }
+}
+.acts .error {
+  max-width: 220px;
+  padding: 4px 12px 8px;
+}
+.menu .leaving {
+  max-width: 340px;
+  border-radius: 14px;
+  padding: 16px;
+}
+.menu.who .choices {
+  bottom: max(16px, env(safe-area-inset-bottom));
+  align-items: stretch;
+  max-width: 400px;
+  margin: 0 auto;
+  border-radius: 14px;
+  padding: 16px;
+  pointer-events: auto;
+}
+.menu.who ul {
+  max-height: 50dvh;
+  overflow-y: auto;
+}
+.menu.who li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+}
+.menu.who li span {
+  font-size: 1.5rem;
+}
+.menu.who li button {
+  margin-left: auto;
+}

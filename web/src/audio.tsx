@@ -121,7 +121,7 @@ export function Talk({ recorder, onSent }: { recorder: Recorder; onSent: () => v
       <button
         ref={button}
         type="button"
-        class={`round${held ? " held" : ""}`}
+        class={`round${held ? " held" : sends ? " sends" : ""}`}
         style={{ "--slid": slid }}
         aria-label={sends ? "Enviar áudio" : "Gravar um áudio"}
         aria-disabled={sends && phase === "asking"}
@@ -136,16 +136,21 @@ export function Talk({ recorder, onSent }: { recorder: Recorder; onSent: () => v
         onClick={click}
       >
         {sends ? (
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" class="full">
-            <path d="M3.5 20.5L21.5 12 3.5 3.5v6.6L15 12 3.5 13.9z" />
-          </svg>
+          <Up />
         ) : (
-          <Microphone size={24} />
+          <Microphone size={20} />
         )}
       </button>
     </div>
   );
 }
+
+/** Sends. */
+export const Up = () => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
+    <path d="M12 20V4M5 11l7-7 7 7" />
+  </svg>
+);
 
 /** In the place of the text while it records. */
 export function RecordingBar({ recorder }: { recorder: Recorder }) {

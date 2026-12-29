@@ -4,7 +4,8 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 import type { Item, Pending, Question } from "./api-types";
 import type { Chat } from "./chat";
-import { Arrow, roles, State } from "./entry";
+import { Arrow, roles } from "./entry";
+import { Kind } from "./kind";
 import { inOnePiece } from "./links";
 import { Meta } from "./meta";
 import { fullDay } from "./periods";
@@ -101,7 +102,7 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
   return (
     <div class="line">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <State is={by ? "Descartado" : "Falta uma informação"} />
+        <Kind of={kind} hollow is={by ? "Descartado" : "Falta uma informação"} />
         <span class="what">
           <b>{titleOf(pending)}</b>{" "}
           <Meta

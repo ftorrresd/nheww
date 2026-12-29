@@ -1,0 +1,299 @@
+/* What is around every place: the rail or, on a narrow screen, the menu that is opened from the header; the header;
+   and the room, where one place is shown at a time. The places lie on each other there, and the conversa stays under
+   the others as it was. screen.ts keeps all of it above the keyboard; the same width as here is there. */
+.casa {
+  --gutter: max(16px, calc(50% - 380px)); /* beside the reading column */
+  position: fixed;
+  inset: 0 0 auto;
+  display: grid;
+  grid-template: "header" auto "told" auto "room" minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100dvh;
+  background: var(--bg);
+  transition: background 0.25s;
+}
+@media (min-width: 851px) {
+  .casa {
+    grid-template: "rail header" auto "rail told" auto "rail room" minmax(0, 1fr) / clamp(248px, 21vw, 324px) minmax(0, 1fr);
+  }
+}
+.room {
+  grid-area: room;
+  position: relative;
+}
+.room > * {
+  position: absolute;
+  inset: 0;
+}
+/* What was just done, on a place where it is not seen by itself */
+.told {
+  grid-area: told;
+  padding: 10px var(--gutter) 0;
+}
+
+.rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: env(safe-area-inset-top) 22px 0;
+  border-right: 1px solid var(--edge);
+  background: var(--side);
+  transition: background 0.25s;
+}
+.brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 86px;
+}
+.logo {
+  width: 139px;
+  height: 40px;
+  stroke: none;
+}
+.logo .disc {
+  fill: var(--ink);
+}
+.logo .arch {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 64;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+.logo .coin {
+  fill: #e83d20; /* of the logo, the same in every mode */
+}
+.logo .name {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 19;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+  stroke-miterlimit: 6;
+}
+.rail > .main {
+  flex: none;
+  justify-content: flex-start;
+  min-height: 45px;
+  text-align: left;
+}
+.places {
+  overflow: hidden auto;
+  margin: 34px -9px 16px;
+  scrollbar-width: thin;
+}
+.places a {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  min-height: 44px;
+  border-radius: 7px;
+  padding: 10px;
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.35;
+  color: var(--ink);
+  text-decoration: none;
+}
+.places a:focus-visible {
+  outline-offset: -2px;
+}
+.places a[aria-current] {
+  background: var(--active);
+  font-weight: 700;
+}
+@media (hover: hover) {
+  .places a:hover {
+    background: var(--active);
+  }
+}
+.places a > * {
+  overflow-wrap: break-word;
+}
+/* Of the month: what it comes to beside the name of the Painel, and what that is under it */
+.places .sum {
+  grid-area: 1 / 3;
+  font-weight: 700;
+  text-align: right;
+}
+.places .about {
+  grid-area: 2 / 2 / auto / -1;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--dim);
+}
+.places [aria-current] .about {
+  color: var(--ink);
+}
+.places .meter {
+  grid-column: 2 / -1;
+  height: 4px;
+  margin: 7px 0 3px;
+  background: var(--edge);
+}
+/* The four shapes: each place has one, and its colour */
+.shape {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  forced-color-adjust: none;
+}
+.shape.circle {
+  border-radius: 50%;
+  background: var(--red);
+}
+.shape.square {
+  background: #244fba;
+}
+[data-theme="dark"] .shape.square {
+  background: #7398ff;
+}
+.shape.triangle {
+  background: #e9ad17;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.shape.half {
+  border-radius: 9px 9px 0 0;
+  background: var(--ink);
+}
+.art {
+  flex: none;
+  display: block;
+  width: calc(100% + 44px);
+  margin: auto -22px 0;
+  stroke: none;
+  color: #191916;
+}
+[data-theme="dim"] .art {
+  filter: brightness(0.86);
+}
+[data-theme="dark"] .art {
+  color: #10100f;
+}
+@media (max-height: 560px) {
+  .rail .art {
+    display: none;
+  }
+}
+
+.header {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(62px + env(safe-area-inset-top));
+  border-bottom: 1px solid var(--edge);
+  padding: calc(4px + env(safe-area-inset-top)) max(3%, 8px) 4px;
+}
+.header .name {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.header :is(h1, .where) {
+  overflow: hidden;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.035em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header .status {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header .status.working {
+  color: var(--ink);
+}
+.header .main {
+  min-width: 44px;
+  padding: 0;
+}
+@media (min-width: 851px) {
+  .header {
+    min-height: calc(76px + env(safe-area-inset-top));
+    padding-right: 4%;
+    padding-left: 4%;
+  }
+  .header :is(h1, .where) {
+    font-size: 1.25rem;
+  }
+}
+.modes button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.modes svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The menu of a narrow screen is the rail, over the page */
+.drawer {
+  width: min(324px, 88vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: var(--side);
+  color: var(--ink);
+}
+.drawer::backdrop {
+  background: var(--veil);
+}
+.drawer .rail {
+  height: 100%;
+  overflow: hidden auto;
+}
+.drawer .brand {
+  justify-content: space-between;
+  margin-right: -10px;
+}
+.drawer .places {
+  flex: none;
+  margin-top: 6px;
+}
+.drawer .modes {
+  flex: none;
+  margin: 0 -9px 24px;
+  background: var(--active);
+}
+.drawer .modes button {
+  flex: 1 1 auto;
+  color: var(--ink);
+}
+
+/* --- Dev mode: a line that stays above everything ------------------------------------------------------ */
+.dev-mode {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.dev-mode > aside {
+  padding: calc(6px + env(safe-area-inset-top)) 20px 6px;
+  background: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--bg);
+}
+.dev-mode > div {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.dev-mode .casa {
+  position: relative;
+  height: 100%;
+}

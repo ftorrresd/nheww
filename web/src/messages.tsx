@@ -5,10 +5,11 @@ import { Merge } from "./categories";
 import type { Chat } from "./chat";
 import { dayOf, hourOf, really, useMidnight } from "./clock";
 import { Files, type Shown, waiting as notSent } from "./attachments";
-import { Arrow, type Editable, EntryDetails, Exclusion, State } from "./entry";
+import { Arrow, type Editable, EntryDetails, Exclusion } from "./entry";
 import type { Waiting } from "./kept";
+import { Kind } from "./kind";
 import { inOnePiece } from "./links";
-import { Mark } from "./logo";
+import { Symbol } from "./logo";
 import { FixoOffer, PrevistoLine } from "./fixos";
 import { openFaces, Reactions } from "./menu";
 import { type Moving, movementOf, SavingLine } from "./metas";
@@ -295,31 +296,33 @@ const room = (item: Item | undefined, near: boolean) =>
 
 function Bubble({ chat, message, first, near, last, onQuote, onReply, onOptions }: BubbleProps) {
   const { place, item, mine, name, text, at, quote, found, files, audio, progress } = message;
-  const kind = `message${mine ? " mine" : ""}${room(item, near)}${found ? " found" : ""}`;
+  const isNheww = name === "nheww";
+  const kind = `message${mine ? " mine" : isNheww ? " nheww" : ""}${room(item, near)}${found ? " found" : ""}`;
   const said = shorten(audio && !text ? saysAudio(audio) : withFiles(item ? inLine(item) : text, files), 60);
-  const who = first && (
-    <span class={`who${mine ? " hidden" : ""}${name === "nheww" ? " nheww" : ""}`}>
-      {name === "nheww" && <Mark />}
+  const time = <time dateTime={at.toISOString()}>{hourOf(at)}</time>;
+  // nheww's name is over every answer: there is no bubble that would tell where one begins.
+  const who = (first || isNheww) && (
+    <span class={`who${mine ? " hidden" : ""}`}>
+      {isNheww && <Symbol />}
       {name}
+      {isNheww && <span class="time">{time}</span>}
     </span>
   );
   if (item?.deleted) {
     return (
       <li class={`${kind} deleted`} data-place={place} tabIndex={-1}>
+        {who}
         <div class="bubble">
-          {who}
           <span class="text">{DELETED}</span>
-          <span class="time">
-            <time dateTime={at.toISOString()}>{hourOf(at)}</time>
-          </span>
+          <span class="time">{time}</span>
         </div>
       </li>
     );
   }
   return (
     <li class={kind} data-place={place} data-sending={message.sending} tabIndex={-1}>
+      {who}
       <div class="bubble">
-        {who}
         {quote && (
           <button type="button" class={`quote${lookOf(quote)}`} onClick={() => onQuote(quote.place)}>
             <span class="hidden">Em resposta a </span>
@@ -329,15 +332,15 @@ function Bubble({ chat, message, first, near, last, onQuote, onReply, onOptions 
         {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${name}`} />}
         {audio && <SpokenMark audio={audio} />}
         {(text || !(files.length || audio)) && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
-        <span class="time">
-          <time dateTime={at.toISOString()}>{hourOf(at)}</time>
+        {!isNheww && <span class="time">
+          {time}
           {progress !== undefined && (
             <progress value={progress} aria-label="Enviando" title="Enviando" />
           )}
           {mine && progress === undefined && (
             <Ticks tick={place === undefined ? "waiting" : chat.tick(place)} />
           )}
-        </span>
+        </span>}
         {item?.question && <Answers {...{ chat, item }} question={item.question} />}
         {item?.merge && <Merge offer={item.merge} />}
         {item?.fixo && <FixoOffer item={item} what={item.fixo} />}
@@ -379,7 +382,7 @@ export function Line(props: LineProps) {
   const { place, found, item } = message ?? {};
   const [open, setOpen] = useState(false);
   const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
-  // In the conversa what is pale waits for a detail, or for somebody to confirm it.
+  // In the conversa what is hollow waits for a detail, or for somebody to confirm it.
   const coming = !message && entry.coming && !excluded;
   const came = kind === "income" || kind === "refund";
   const later = came ? "a receber" : "a vencer";
@@ -406,7 +409,11 @@ export function Line(props: LineProps) {
           <p class="by">{item.by.id === chat?.person.id ? "Você" : item.by.name} adicionou</p>
         )}
         <button type="button" aria-expanded={open} onClick={toggle}>
-          <State is={excluded ? "Excluído" : coming ? "Ainda não chegou" : "Registrado"} />
+          <Kind
+            of={kind}
+            hollow={excluded || !!coming}
+            is={excluded ? "Excluído" : coming ? "Ainda não chegou" : "Registrado"}
+          />
           <span class="what">
             <b>{counterparty}</b> <Meta day={day} rest={meta} />
           </span>

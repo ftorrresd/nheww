@@ -3,11 +3,11 @@
 import { type ComponentChildren, render } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
-/** With a `look`, the page shows behind it, darker, and pressing there closes it. `shut` is what
- * that is called. */
+/** With a `look`, the page shows behind it, darker, and pressing there closes it. `shut` is what that is called;
+ * without it the content has a button of its own that closes it. */
 interface Through {
   look: string;
-  shut: string;
+  shut?: string;
 }
 
 /** `content` is given what closes it. Esc and an Android phone's "back" close it too. */
@@ -37,9 +37,15 @@ function Overlay({ label, content, gone, through }: Props) {
   useLayoutEffect(() => dialog.current!.showModal(), []);
   if (through) {
     return (
-      <dialog ref={dialog} class={through.look} aria-label={label} onClose={gone}>
+      <dialog
+        ref={dialog}
+        class={through.look}
+        aria-label={label}
+        onClose={gone}
+        onClick={(event) => event.target === dialog.current && close()} // beside what is in it
+      >
         {content(close)}
-        <button type="button" class="shut" aria-label={through.shut} onClick={close} />
+        {through.shut && <button type="button" class="shut" aria-label={through.shut} onClick={close} />}
       </dialog>
     );
   }

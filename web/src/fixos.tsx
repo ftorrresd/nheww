@@ -1,6 +1,6 @@
 // The fixos of the casa, and what each month expects of them: a previsto, which is no lançamento and in
-// no figure until somebody says that it was paid. It is pale like a lançamento that waits for a detail
-// and a parcela to come: its words tell which it is ("Previsto para…").
+// no figure until somebody says that it was paid. Its shape is hollow, like that of a
+// lançamento that waits for a detail and of a parcela to come: its words tell which it is ("Previsto para…").
 //
 // Whoever confirms one sends the amount they had before them: when it is another one by then nothing
 // is recorded, and they look again.
@@ -20,8 +20,9 @@ import {
 } from "./api";
 import type { Choices, Fixo, FixoGiven, Fixos, Item, Previsto } from "./api-types";
 import type { Chat } from "./chat";
-import { Arrow, State } from "./entry";
+import { Arrow } from "./entry";
 import { Field } from "./field";
+import { Kind } from "./kind";
 import type { Panel } from "./painel";
 import { dayName, fullMonth, monthName, monthsBetween } from "./periods";
 
@@ -61,7 +62,7 @@ export function PrevistoLine({ one, today, folded = false, children }: PrevistoL
   const can = one.state === "dismissed" || (one.state === "waiting" && one.soon);
   const line = (
     <>
-      <State is={STATES[one.state]} />
+      <Kind of={one.kind} hollow={one.state !== "confirmed"} is={STATES[one.state]} />
       <span class="what">
         <b>{one.name}</b> <span class="meta">{stateOf(one, today)}</span>
       </span>
@@ -161,7 +162,7 @@ function Actions({ one, today }: Pick<PrevistoLineProps, "one" | "today">) {
         />
         {problem}
         <div class="answers">
-          <button type="submit" class="money" aria-disabled={busy}>
+          <button type="submit" class="main" aria-disabled={busy}>
             Registrar
           </button>
           <button
@@ -183,7 +184,7 @@ function Actions({ one, today }: Pick<PrevistoLineProps, "one" | "today">) {
       <div class="answers" role="group" aria-label={one.name}>
         <button
           type="button"
-          class="money"
+          class="main"
           ref={start}
           aria-disabled={busy}
           onClick={() => (one.estimate ? setAsking(true) : void record())}
@@ -462,7 +463,7 @@ function FixoForm({ one, today, onDone, onCancel, children }: FormProps) {
     <form method="post" noValidate ref={form} onSubmit={save}>
       <Field
         label="Valor"
-        look="amount-field is-plan"
+        look="amount-field"
         hint={value.varies ? "Mais ou menos quanto é." : undefined}
         value={value.amount}
         onValue={(amount) => set({ amount })}

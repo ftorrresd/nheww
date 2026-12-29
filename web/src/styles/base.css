@@ -1,0 +1,454 @@
+/* Letters, buttons, fields and notices, wherever they are. Sizes of letters are in rem, so that whoever wants them
+   larger has them larger. */
+@font-face {
+  font-family: "Public Sans";
+  src: url("../../fonts/publicsans.woff2") format("woff2");
+  font-weight: 400 850;
+  font-display: swap;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 1rem/1.5 "Public Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  -webkit-text-size-adjust: 100%;
+  transition: background 0.25s;
+}
+[data-changing] *:not(body) {
+  transition: none !important;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+ul {
+  list-style: none;
+}
+h1 {
+  font-size: min(2.75rem, 12vw);
+  font-weight: 630;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.03em;
+}
+:is(h1, h2):focus {
+  outline: none; /* put there by the program, to be read; it cannot be reached with Tab */
+}
+a {
+  color: var(--blue);
+}
+.note,
+.done:not(:empty),
+.error {
+  font-size: 0.875rem;
+}
+.note {
+  color: var(--dim);
+}
+.done:not(:empty) {
+  font-weight: 600;
+}
+:is(.done, .from-outside):empty {
+  position: absolute; /* it takes no room, and a screen reader still hears of it later */
+}
+.error {
+  color: var(--wrong);
+}
+/* Read by a screen reader only */
+.hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* What is pressed. The main one is ink; the others have an edge. .icon is only a drawing, .link only words. */
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+:is(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+:is(.main, .quiet, button.danger),
+:is(.buttons, .actions, .leaving > div, .theirs, .alike) > button,
+.alike li button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  max-width: 100%;
+  border-radius: 7px;
+  padding: 6px 15px;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.25;
+  color: var(--ink);
+  text-align: center;
+  text-decoration: none;
+  transition: background 0.16s;
+}
+.main.main {
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--bg);
+}
+button.danger.danger {
+  color: var(--wrong);
+}
+/* The answers to a question and the choices among a few: drawn lower than what can be pressed. */
+:is(.answers, .chips, .ideas) button,
+.ones label {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 0.875rem;
+  font-weight: 550;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+:is(.answers, .chips, .ideas) button::before,
+.ones label::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4px 0;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  transition: background 0.16s;
+}
+.answers button::before {
+  border-color: var(--rim);
+}
+.chips button[aria-pressed="true"],
+.ones label:has(:checked) {
+  color: var(--bg);
+}
+.chips button[aria-pressed="true"]::before,
+.ones label:has(:checked)::before {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.answers .main.main {
+  background: none;
+}
+.answers .main.main::before {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.answers .bare::before {
+  border-color: transparent;
+}
+button:is([aria-disabled="true"], :disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+.icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 7px;
+  color: var(--ink);
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 0.875rem;
+  font-weight: 550;
+  color: var(--blue);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .main:not([aria-disabled="true"]):hover {
+    background: var(--hot);
+    color: var(--on-hot);
+  }
+  .answers .main:not([aria-disabled="true"]):hover::before {
+    border-color: var(--hot);
+    background: var(--hot);
+  }
+  :is(.quiet, .icon, button.danger, .buttons > button, .actions > button, .leaving > div > button):not(.main):hover {
+    background: var(--active);
+  }
+  :is(.answers, .chips, .ideas) button:not(.main, [aria-pressed="true"]):hover::before {
+    background: var(--active);
+  }
+  .link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+/* Buttons beside each other, on as many lines as they need */
+:is(.buttons, .chips, .ones, .answers, .ideas, .actions, .theirs, .leaving > div, .meanwhile:not(.alike)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+:is(.chips, .ones, .answers, .ideas) {
+  row-gap: 0;
+}
+.buttons > .main {
+  flex: 1 1 auto;
+}
+/* One of a few that are parts of one thing: the period, the mode */
+.choice {
+  display: flex;
+  border-radius: 9px;
+  padding: 0 3px;
+  background: var(--side);
+}
+.choice button {
+  position: relative;
+  isolation: isolate;
+  flex: 1 1 auto;
+  padding: 0 6px;
+  font-size: min(0.875rem, 4.6vw);
+  font-weight: 550;
+  color: var(--dim);
+}
+.choice button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4px 0;
+  border-radius: 7px;
+}
+.choice button[aria-pressed="true"] {
+  color: var(--ink);
+}
+.choice button[aria-pressed="true"]::before {
+  background: var(--paper);
+  box-shadow: 0 1px 3px var(--shadow);
+}
+
+/* Fields */
+form {
+  display: grid;
+  gap: 20px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.field > :is(label, .label),
+.filters .field > span,
+form.dates label,
+.scope legend {
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+:is(.field, .dates) :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  border: 1px solid var(--rim);
+  border-radius: 7px;
+  padding: 0 12px;
+  background: var(--paper);
+  font-size: 1rem;
+  font-weight: 400;
+}
+.field textarea {
+  padding: 10px 12px;
+  resize: vertical;
+}
+::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+.field [aria-invalid] {
+  border-color: var(--wrong);
+  box-shadow: inset 0 0 0 1px var(--wrong);
+}
+/* The amount, which every form about money starts with: only figures, on a rule */
+.amount-field {
+  container-type: inline-size;
+}
+.amount-field.amount-field input {
+  min-height: 60px;
+  border: 0;
+  border-bottom: 2px solid var(--ink);
+  border-radius: 0;
+  padding: 0;
+  background: none;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  outline-offset: 4px;
+}
+.amount-field.amount-field [aria-invalid] {
+  border-color: var(--wrong);
+  box-shadow: none;
+}
+/* As large as it can be with all of its --letters on one line */
+.largest,
+.amount-field.amount-field input {
+  font-size: min(3.5rem, calc(100cqi / (var(--letters) * 0.62)));
+}
+.amount-field.amount-field input {
+  font-size: min(2.75rem, calc(100cqi / (var(--letters) * 0.62)));
+}
+.check,
+.scope label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+:is(.check, .scope) input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.scope {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.scope label .note {
+  display: block;
+}
+.scope .taken {
+  padding: 5px 0;
+  color: var(--dim);
+}
+.ones label:has(:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 0;
+  border-radius: 20px;
+}
+.ones input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* What the app has to say, and what it asks before it does something */
+.passed:empty {
+  display: none;
+}
+:is(.passed, .meanwhile, .leaving, .theirs) {
+  border-radius: 7px;
+  padding: 12px 14px;
+  background: var(--side);
+  font-size: 0.875rem;
+}
+:is(.menu, .meanwhile) .leaving,
+.meanwhile .theirs {
+  background: var(--paper);
+}
+.leaving :is(h3, strong) {
+  display: block;
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.leaving > div {
+  margin-top: 12px;
+}
+.theirs p {
+  width: 100%;
+}
+.alike:focus {
+  outline: none;
+}
+.alike ul {
+  margin: 8px 0 14px;
+}
+.alike li + li {
+  margin-top: 10px;
+}
+.alike button {
+  margin: 6px 6px 0 0;
+}
+.trouble {
+  margin: 10px 0;
+}
+
+/* How much of a cota is used, and a mark for how far the month is. Words beside it say the same. */
+.meter {
+  position: relative;
+  display: block;
+  height: 6px;
+  background: var(--active);
+}
+.meter .used {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ink);
+  transition: width 0.3s ease;
+}
+.meter .today {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -2px; /* on the last day it is still inside */
+  background: var(--ink);
+}
+
+/* What was looked for */
+mark,
+::highlight(found) {
+  background-color: var(--blue);
+  color: var(--bg);
+}

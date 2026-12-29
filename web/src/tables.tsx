@@ -3,7 +3,7 @@
 // whatever number of spaces there is. All of it is shown as text: nothing in it is markup.
 import type { ComponentChildren } from "preact";
 import type { Item } from "./api-types";
-import { inOnePiece, withLinks } from "./links";
+import { inOnePiece, withLinks, withSums } from "./links";
 
 interface Row {
   name: string;
@@ -165,7 +165,8 @@ export function Words({ item }: { item: Pick<Item, "text" | "blocks" | "author">
   const shown: ComponentChildren[] = partsOf(item).map((part) => {
     if ("table" in part) return <Figures table={part.table} />;
     if ("block" in part) return <pre>{withLinks(inOnePiece(part.block))}</pre>;
-    return withLinks(inOnePiece(part.text));
+    const said = withLinks(inOnePiece(part.text));
+    return item.author ? said : withSums(said);
   });
   return <div class="text">{shown}</div>;
 }
@@ -186,15 +187,15 @@ function inTwo(value: string): ComponentChildren {
   );
 }
 
-const GAP_BETWEEN = 12; // pixels, as in the style sheet
+const GAP_BETWEEN = 18; // pixels, as in the style sheet
 const NAME = 110; // pixels a long name should have beside the figures
 
 /** The widest a row can be on any computer, on a phone and on a narrow phone. One that is wider has its
- * figures under the name there (style.css). */
+ * figures under the name there (styles/conversa.css). */
 const ROOM: [number, string][] = [
-  [438, " always"],
-  [263, " on-phones"],
-  [215, " on-narrow"],
+  [490, " always"],
+  [350, " on-phones"],
+  [285, " on-narrow"],
 ];
 
 function Figures({ table: { head, rows, columns } }: { table: Table }) {

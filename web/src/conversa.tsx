@@ -1,44 +1,34 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Chat } from "./chat";
-import { saysDoing } from "./doing";
-import { SearchButton } from "./finding";
 import { useGestures } from "./gestures";
 import { InstallHint } from "./install";
-import { Mark } from "./logo";
 import type { Editable } from "./entry";
 import { openMenu } from "./menu";
 import { Messages } from "./messages";
 import type { Moving } from "./metas";
 import { NotifyHint, useOnScreen } from "./notifications";
 import type { Panel } from "./painel";
-import { type Beside, MonthLine } from "./painel-line";
+import { MonthLine } from "./painel-line";
 import { announce } from "./quote";
-import { useVisibleScreen } from "./screen";
 import { useScroll } from "./scroll";
-import { ThemeButton } from "./theme-button";
-import { Title } from "./title";
 import { Writing } from "./writing";
 
 interface ConversaProps {
   chat: Chat;
   panel: Panel;
   covered: boolean;
-  beside?: Beside; // on a wide screen
-  searching?: boolean; // the search is beside it
+  rail: boolean; // it says how the month goes
   instead?: ComponentChildren; // of the line of the month
   onEdit: (what: Editable) => void; // of a lançamento
   onSaving: (what: Moving) => void; // of the money of a meta
 }
 
-const names = new Intl.ListFormat("pt-BR");
-
-/** The page of the conversa: the bar at the top, the month, the messages, the text bar. While it is
- * `covered` it stays as it is, with its place and what is being written. */
-export function Conversa({ chat, panel, covered, beside, searching = false, instead, onEdit, onSaving }: ConversaProps) {
+/** The conversa: the month, the messages, the text field. While it is under another place (`covered`)
+ * it stays as it is, with its place and what is being written. */
+export function Conversa({ chat, panel, covered, rail, instead, onEdit, onSaving }: ConversaProps) {
   useState(() => chat.resume()); // before the first render: what was read is known
   const [, render] = useState(0);
-  const page = useRef<HTMLDivElement>(null);
   const { list, away, look, toEnd } = useScroll(chat);
   const field = useRef<HTMLTextAreaElement>(null);
   const reply = (place: number) => {
@@ -55,7 +45,6 @@ export function Conversa({ chat, panel, covered, beside, searching = false, inst
     return true;
   };
   useGestures(list, reply, options);
-  useVisibleScreen(page);
   useOnScreen(covered);
   useLayoutEffect(
     () =>
@@ -73,25 +62,10 @@ export function Conversa({ chat, panel, covered, beside, searching = false, inst
   }, [chat, covered]);
 
   const { unread } = chat;
-  const doing = saysDoing(chat.doing, chat.people, chat.working); // both empty without a connection
   const empty = chat.open && !chat.items.length && !chat.waiting.length;
   return (
-    <div class="conversa" ref={page} inert={covered}>
-      <header>
-        <Mark />
-        <div>
-          <Title shown={!covered}>Casa</Title>
-          <p role="status" class={doing ? "working" : ""}>
-            {doing || status(chat)}
-          </p>
-        </div>
-        <SearchButton open={searching} />
-        <ThemeButton />
-        <a class="icon me" href="#conta" aria-label={`${chat.person.name}, sua conta`}>
-          <span aria-hidden="true">{[...chat.person.name][0]?.toUpperCase()}</span>
-        </a>
-      </header>
-      {instead ?? <MonthLine {...{ panel, beside }} />}
+    <div class="conversa" inert={covered}>
+      {instead ?? (!rail && <MonthLine panel={panel} />)}
       <main>
         <InstallHint kept={chat.kept}>
           <NotifyHint chat={chat} />
@@ -106,7 +80,16 @@ export function Conversa({ chat, panel, covered, beside, searching = false, inst
           onScroll={look}
         >
           <Messages chat={chat} onReply={reply} onEdit={onEdit} onSaving={onSaving} onOptions={options} />
-          {empty && <p class="empty">Nenhuma mensagem ainda.</p>}
+          {empty && (
+            <Empty
+              onTry={(idea) => {
+                const box = field.current!;
+                box.value = idea;
+                box.dispatchEvent(new InputEvent("input", { bubbles: true })); // as if it had been typed
+                box.focus();
+              }}
+            />
+          )}
         </div>
         <p class="hidden" role="log">
           {chat.arrived.map((item) => announce(item, chat.day)).join("\n")}
@@ -132,9 +115,22 @@ export function Conversa({ chat, panel, covered, beside, searching = false, inst
   );
 }
 
-function status({ connected, offline, people }: Chat): string {
-  if (!connected) return offline ? "Sem conexão" : "Conectando…";
-  return names.format(people.map((person) => person.name));
+const IDEAS = ["Mercado 120 no débito", "Recebi 5.000 de salário", "Tênis de 300 em 3x", "Quanto já gastamos este mês?"];
+
+/** Nothing was written yet: what can be. An idea only goes to the text field, to be changed there. */
+function Empty({ onTry }: { onTry: (idea: string) => void }) {
+  return (
+    <div class="empty">
+      <p>Conte o que entrou e o que saiu</p>
+      <div class="ideas" role="group" aria-label="Exemplos">
+        {IDEAS.map((idea) => (
+          <button key={idea} type="button" onClick={() => onTry(idea)}>
+            {idea}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function newest(unread: number): string {

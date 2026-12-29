@@ -7,19 +7,11 @@ import { InstallSection } from "./install";
 import type { Kept } from "./kept";
 import { NotifySection } from "./notifications";
 import { ThemeSection } from "./theme-button";
-import { Title } from "./title";
 
 /** `unsent`: how many messages were written on this device and not sent yet. */
 export function Account({ name, unsent, kept }: { name: string; unsent: () => Promise<number>; kept: Kept }) {
   return (
-    <main class="page">
-      <a class="back" href="#">
-        <svg aria-hidden="true" viewBox="0 0 18 18" width="18" height="18">
-          <path d="M11.5 3.5L6 9l5.5 5.5" />
-        </svg>
-        Conversa
-      </a>
-      <Title>Sua conta</Title>
+    <main class="page account">
       <p class="note">Você entrou como {name}.</p>
       <NotifySection kept={kept} />
       <ThemeSection />
