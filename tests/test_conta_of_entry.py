@@ -265,6 +265,17 @@ async def test_nheww_fills_in_what_nobody_said_and_asks_nothing(casa, ana, bruno
     assert told["transaction"]["account"] == "Conta do Bruno" and "which_account" not in told
 
 
+async def test_nobody_sends_a_transferencia_to_themselves_unless_it_goes_to_another_conta(casa, ana, bruno):
+    await both(ana)
+    told = await tell(casa, bruno, "a Ana me mandou 120", use(("record_transaction", MOVED | {"amount": 120, "person": "Ana", "counterparty": "Ana"})))
+    assert "Bruno in `counterparty`" in told["error"] and not casa.db.rows("SELECT 1 FROM transactions")
+    told = await tell(casa, bruno, "é, pra mim", use(("record_transaction", MOVED | {"amount": 120, "person": "Ana", "counterparty": "Bruno"})))
+    assert (told["transaction"]["account"], told["transaction"]["to_account"]) == ("Conta da Ana", "Conta do Bruno")
+    await conta(ana, name="Reserva", number="7", kind="savings")
+    told = await tell(casa, bruno, "a Ana guardou 80 na poupança", use(("record_transaction", MOVED | {"amount": 80, "person": "Ana", "counterparty": "Ana", "to_account": "Reserva"})))
+    assert (told["transaction"]["account"], told["transaction"]["to_account"]) == ("Conta da Ana", "Reserva")
+
+
 @pytest.mark.parametrize(
     ("said", "account"),
     [

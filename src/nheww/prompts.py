@@ -495,10 +495,11 @@ CONTAS_HEADING = "# Accounts (contas): the bank accounts they registered"
 
 CONTAS_NOTE = """\
 Answer from here what accounts they have. This is all you are told of each: neither the rest of its number nor \
-what is in it. When they say which one the money left or reached, pass it in `account`, and in `to_account` the one a \
-transfer reached. When they do not, the system fills in the principal account of whoever paid or received, and nobody is \
-asked. Only people choose which one is principal, under "Contas e cartões" in the menu, with "Editar" on that account: say so \
-when they ask you to change it. \
+what is in it. When they say one that the money left or reached, even only its bank, pass that in `account`, and in \
+`to_account` the one a transfer reached: the system tells you when it may be more than one. When they say none, the \
+system fills in the principal account of whoever paid or received, and nobody is asked, or told of it. Only people choose \
+which one is principal, under "Contas e cartões" in the menu, with "Editar" on that account: say so when they ask you to \
+change it. \
 "Transferi 500 pro Bruno" is one transfer: `person` sent it and `counterparty` received it, whoever of them tells it. What \
 left or reached an account: query_ledger."""
 
