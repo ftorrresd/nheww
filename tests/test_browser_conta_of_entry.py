@@ -9,6 +9,7 @@ import pytest
 from playwright.async_api import Locator, Page, expect
 
 from nheww.cartoes import Cartoes
+from nheww.contas import Contas
 from tests.test_browser import (  # noqa: F401
     AXE,
     COMPUTER,
@@ -251,3 +252,13 @@ async def test_the_contas_of_a_lancamento_are_accessible(december, new_page, scr
     await expect(dialog).to_have_count(0)
     await expect(line.get_by_role("list", name="Histórico")).to_contain_text("Para onde foi: era Conta da casa")
     await check("details", line.get_by_role("list", name="Histórico"))
+
+
+async def test_with_two_contas_correntes_the_form_shows_the_principal_one(two, new_page):
+    ours = conta(two, "Conta da casa", number="9", owners=(1, 2))
+    Contas(two.store).change(ours, 1, 1, {}, {1: 1})
+    dialog = await adding(await new_page(**PHONE))
+    await button(dialog, "Pix").click()
+    await shows(dialog, "Conta", "Conta da casa")
+    await save(dialog, "45")
+    assert await saved(two) == ("Conta da casa", None)

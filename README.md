@@ -247,8 +247,10 @@ one with "Nova conta": a name, the bank, the type and whose it is, one of you or
 the holders' names as the bank writes them can wait. The conta of a child has the child's name as holder, and one of you as owner. Ask
 "quais contas a gente tem?" at any time. The model is told the name, the bank, the owners and the last four digits of each,
 and never the agência or the whole number. Each lançamento can have its conta, and a transferência has two, "De" and "Para". Say it if
-you like ("45 no pix do Banco Lua"): when you do not, nheww fills it in for whoever has a single conta corrente, leaves it
-empty otherwise, and never asks. What is bought by credit card has its cartão instead. Ask "quanto saiu do Banco Lua este
+you like ("45 no pix do Banco Lua"): when you do not, nheww fills in the principal conta of whoever paid or received,
+and never asks. That is the first conta corrente of each person, until you choose another: edit the one that is to be it and tick
+"Principal de ...". The page shows whose principal conta each is. When you remove it, the oldest of that person's other contas correntes takes its place and the app says so.
+Whoever has no conta corrente and chose no other gets none filled in. What is bought by credit card has its cartão instead. Ask "quanto saiu do Banco Lua este
 mês?" and the answer also says how many lançamentos have no conta. A conta that pays a cartão cannot be removed before the cartão is moved or removed.
 
 **Cartões.** Register a credit card in "Contas e cartões", with "Novo cartão" under the conta that pays its fatura: a name, the day

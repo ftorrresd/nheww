@@ -73,7 +73,7 @@ async def test_what_a_device_keeps_of_the_painel_has_no_whole_number(casa, ana):
 async def test_one_can_be_of_both_and_the_rest_filled_in_later(casa, ana, bruno):
     conta = await made(bruno, name="Conta da casa", owners=[2, 1], agency="", number="", holders=[])
     assert (await painel(ana))["contas"][0] | {"cartoes": []} == {
-        "id": conta["id"], "name": "Conta da casa", "bank": "Banco Lua", "kind": "checking", "owners": ["Ana", "Bruno"], "holders": [], "ends": None, "cartoes": [],
+        "id": conta["id"], "name": "Conta da casa", "bank": "Banco Lua", "kind": "checking", "owners": ["Ana", "Bruno"], "principal_of": ["Ana", "Bruno"], "holders": [], "ends": None, "cartoes": [],
     }  # fmt: skip
     answer = await change(ana, conta, number="77120-4", agency="9", holders=["ANA SOUZA", "BRUNO LIMA"])
     [now] = answer.json()["contas"]
@@ -140,7 +140,8 @@ async def test_of_two_changes_to_a_conta_the_second_is_shown_the_first(casa, ana
     conta = await made(ana)
     assert (await change(ana, conta, name="Conta nova")).status_code == 200
     answer = await change(bruno, conta, bank="Banco Sol")
-    assert (answer.status_code, answer.json()["conta"]["name"], answer.json()["conta"]["bank"]) == (409, "Conta nova", "Banco Lua")
+    [now] = answer.json()["contas"]["contas"]
+    assert (answer.status_code, now["name"], now["bank"]) == (409, "Conta nova", "Banco Lua")
     assert answer.json()["error"] == "Esta conta mudou enquanto você olhava. Confira como ficou."
     assert (await remove(bruno, conta)).status_code == 409
 
@@ -219,9 +220,9 @@ async def test_nheww_knows_names_banks_and_owners_and_never_a_whole_number(casa,
     await write(bruno, "@nheww quais contas a gente tem?", "1")
     await casa.engine.idle()
     shown = casa.llm.last_context
-    assert '- "Conta da Ana" · bank "Banco Lua" · of Ana · ends in 2615' in shown
+    assert '- "Conta da Ana" · bank "Banco Lua" · of Ana · ends in 2615 · principal account of Ana' in shown
     # All there is of its number are four digits: they are not shown either.
-    assert '- "Conta da casa" · bank "Banco Sol" · of Ana and Bruno\n' in shown
+    assert '- "Conta da casa" · bank "Banco Sol" · of Ana and Bruno · principal account of Bruno\n' in shown
     assert '- "Lua Azul" · paid by "Conta da Ana" · closes on day 10 · due on day 17 · ends in 1234 (Ana), 5678 (Ana, virtual), 4321 (additional)' in shown
     sent = str(casa.llm.requests)
     for secret in ("0417", "83261", "3391", "9021", "ANA SOUZA"):

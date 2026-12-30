@@ -424,12 +424,12 @@ def routes(store: Store) -> list[Route]:
         return answer(await detail(number, whole))
 
     async def contas() -> list[WhichConta]:
-        only = {person.id: store.only_conta(person.id) for person in await store.people()}
+        principal = {one.id: store.principal_conta(one.id) for one in await store.people()}
         return [
             WhichConta(
                 id=number,
                 name=name,
-                only_of=[person for person, conta in only.items() if conta == number],
+                principal_of=[one for one, conta in principal.items() if conta == number],
             )
             for number, name in store.live_contas().items()
         ]

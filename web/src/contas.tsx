@@ -5,8 +5,8 @@
 // the agência come with the form, and are not kept.
 import type { ComponentChildren } from "preact";
 import { useId, useRef, useState } from "preact/hooks";
-import { addConta, changeConta, contaNow, removeConta, unfit, why } from "./api";
-import type { Contas, ContaShown, ContaTerms, Painel } from "./api-types";
+import { addConta, changeConta, contasNow, removeConta, unfit, why } from "./api";
+import type { Contas, ContaShown, ContaTerms, Painel, PrincipalChoice } from "./api-types";
 import { CartaoIn, Loose, type WhichCartao } from "./cartoes";
 import { Chips, changedMeanwhile, Field } from "./field";
 import { Frame, Gone, Loading, useAsBegun, useTyped, whyOf } from "./form";
@@ -60,6 +60,7 @@ export function ContasPage({ panel, seen, onConta, onCartao }: PageProps) {
           </div>
           <p class="note">{about(one)}</p>
           <p class="note">{whose(one)}</p>
+          {one.principal_of.length > 0 && <p class="is-principal">É a principal de {names.format(one.principal_of)}</p>}
           {one.cartoes.map((number) => {
             const cartao = cartoes.find(({ id }) => id === number);
             return cartao && <CartaoIn key={number} {...{ panel, today }} one={cartao} digits onEdit={onCartao} />;
@@ -119,7 +120,7 @@ export function ContaDialog({ me, panel, which, onClose }: DialogProps) {
   const close = () => dialog.current!.close(); // the focus goes back to where it was
   const finish = (now: Contas, said: string) => {
     removed.current = which !== "new" && !find(now);
-    panel.tellOfConta(said);
+    panel.tellOfConta(now.moved ? `${said} ${now.moved}` : said);
     close();
     panel.contas.take(now);
   };
@@ -143,12 +144,7 @@ export function ContaDialog({ me, panel, which, onClose }: DialogProps) {
               list={seen}
               base={now || undefined}
               begun={find(begun)}
-              onLearn={(latest) =>
-                panel.contas.take({
-                  ...seen,
-                  contas: seen.contas.map((one) => (one.id === latest.id && one.revision < latest.revision ? latest : one)),
-                })
-              }
+              onLearn={(latest) => latest.ledger >= seen.ledger && panel.contas.take(latest)}
               onDone={finish}
               onCancel={close}
             >
@@ -168,24 +164,34 @@ export function ContaDialog({ me, panel, which, onClose }: DialogProps) {
   );
 }
 
-type Name = "name" | "bank" | "kind" | "owners" | "agency" | "number" | "holders";
+type Name = "name" | "bank" | "kind" | "owners" | "principal" | "agency" | "number" | "holders";
 type Values = Record<Name, string>;
 const LABELS: Values = {
   name: "Nome",
   bank: "Banco",
   kind: "Tipo",
   owners: "De quem é",
+  principal: "Conta principal",
   agency: "Agência (opcional)",
   number: "Número (opcional)",
   holders: "Titulares (opcional)",
 };
-/** All that the form is about, as text: the owners by number, and a holder on each line. */
+/** All that the form is about, as text: the owners by number, and a holder on each line. In `principal` is for whom it
+ * was chosen here, each with the one that was then: "1:3 2:0", 0 for none. */
 const values = (one: ContaTerms): Values => ({
   ...{ name: one.name, bank: one.bank, kind: one.kind, agency: one.agency, number: one.number },
   owners: [...one.owners].sort((a, b) => a - b).join(" "),
+  principal: "",
   holders: one.holders.join("\n"),
 });
 const numbers = (text: string) => text.split(" ").filter(Boolean).map(Number);
+const choices = (text: string): PrincipalChoice[] =>
+  text.split(" ").filter(Boolean).map((one) => {
+    const [person, was] = one.split(":").map(Number) as [number, number];
+    return { person, instead_of: was || null };
+  });
+const written = (chosen: PrincipalChoice[]) =>
+  chosen.map(({ person, instead_of }) => `${person}:${instead_of ?? 0}`).join(" ");
 const lines = (text: string) => text.split("\n").flatMap((line) => line.trim() || []);
 
 interface FormProps {
@@ -193,7 +199,7 @@ interface FormProps {
   list: Contas;
   base?: ContaTerms; // as it is now; undefined: a new one
   begun?: ContaTerms; // as it was when the form opened
-  onLearn: (one: ContaTerms) => void;
+  onLearn: (now: Contas) => void;
   onDone: (now: Contas, said: string) => void;
   onCancel: () => void;
   children: ComponentChildren;
@@ -202,10 +208,21 @@ interface FormProps {
 function ContaForm({ me, list, base, begun, onLearn, onDone, onCancel, children }: FormProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const none: Values = { name: "", bank: "", kind: "checking", owners: String(me), agency: "", number: "", holders: "" };
+  const none: Values = { name: "", bank: "", kind: "checking", owners: String(me), principal: "", agency: "", number: "", holders: "" };
   const [is, was] = [base ? values(base) : none, begun ? values(begun) : none];
   const { value, changed, wrong, setWrong, busy, setBusy, form, type, errorOf, settled, theirs } = useTyped("conta", is, was);
   const owners = numbers(value.owners);
+  // For whom it can be the principal conta. Nobody is asked about their only one, or their first conta corrente.
+  const corrente = value.kind === "checking";
+  const principals = list.people.flatMap(({ id: person, name }) => {
+    if (!owners.includes(person)) return [];
+    const now = list.contas.find((one) => one.principal_of.includes(person));
+    const is = !!base && now?.id === base.id && corrente;
+    const others = list.contas.some((one) => one.id !== base?.id && one.owners.includes(person));
+    return (is ? others : now || !corrente) ? [{ person, name, is, now }] : [];
+  });
+  const already = principals.flatMap(({ name, is }) => (is ? [name] : []));
+  const chosen = choices(value.principal).filter(({ person }) => principals.some((one) => one.person === person && !one.is));
 
   async function save(event: Event) {
     event.preventDefault();
@@ -220,13 +237,20 @@ function ContaForm({ me, list, base, begun, onLearn, onDone, onCancel, children 
     setWrong(undefined);
     try {
       if (base) {
-        const sent = Object.fromEntries(changed.map((name) => [name, all[name]]));
-        onDone(await changeConta(base.id, { revision: base.revision, ...sent }), "Conta salva.");
-      } else onDone(await addConta(all), "Conta cadastrada.");
+        const sent = Object.fromEntries(changed.flatMap((name) => (name === "principal" ? [] : [[name, all[name]]])));
+        onDone(await changeConta(base.id, { revision: base.revision, ...sent, principal_of: chosen }), "Conta salva.");
+      } else onDone(await addConta({ ...all, principal_of: chosen }), "Conta cadastrada.");
     } catch (problem) {
-      const latest = contaNow(problem);
+      const latest = contasNow(problem);
       setBusy(false);
-      if (latest) return onLearn(latest);
+      if (latest) {
+        onLearn(latest);
+        if (base && latest.contas.find((one) => one.id === base.id)?.revision !== base.revision) return;
+        // It is the principal conta of somebody that changed. What was chosen here stays, over the one it is now.
+        const now = (person: number) => latest.contas.find((one) => one.principal_of.includes(person))?.id ?? null;
+        type("principal")(written(chosen.map(({ person }) => ({ person, instead_of: now(person) }))));
+        return setWrong({ field: "principal", error: why(problem) });
+      }
       setWrong({ field: unfit(problem), error: why(problem) });
     }
   }
@@ -235,6 +259,10 @@ function ContaForm({ me, list, base, begun, onLearn, onDone, onCancel, children 
     const rest = owners.filter((one) => one !== person);
     const now = rest.length < owners.length ? rest : [...owners, person];
     type("owners")(now.sort((a, b) => a - b).join(" "));
+  };
+  const choose = (person: number, now: ContaTerms | undefined) => {
+    const rest = chosen.filter((one) => one.person !== person);
+    type("principal")(written(rest.length < chosen.length ? rest : [...chosen, { person, instead_of: now?.id ?? null }]));
   };
   const nameOf = (person: number) => list.people.find(({ id }) => id === person)?.name ?? "";
   const kindOf = (kind: string) => KINDS.find(([one]) => one === kind)![1];
@@ -295,6 +323,42 @@ function ContaForm({ me, list, base, begun, onLearn, onDone, onCancel, children 
           </label>
         ))}
       </fieldset>
+      {principals.length > 0 && (
+        <fieldset class="scope principal" aria-describedby={`${id}-principal`}>
+          <legend>{LABELS.principal}</legend>
+          {errorOf("principal") && (
+            <p class="error" role="alert">
+              {errorOf("principal")}
+            </p>
+          )}
+          <p id={`${id}-principal`} class="note">
+            O nheww usa a principal quando ninguém diz qual foi a conta.
+          </p>
+          {already.length > 0 && (
+            <>
+              <p class="is-principal">É a principal de {names.format(already)}</p>
+              <p class="note">Para trocar, edite a conta que vai ser a principal.</p>
+            </>
+          )}
+          {principals.map(
+            ({ person, name, is, now }) =>
+              !is && (
+                <label key={person}>
+                  <input
+                    type="checkbox"
+                    checked={chosen.some((one) => one.person === person)}
+                    aria-invalid={(errorOf("principal") && chosen[0]?.person === person) || undefined}
+                    onChange={() => choose(person, now)}
+                  />
+                  <span>
+                    Principal de {name}
+                    {now && now.id !== base?.id && <span class="note">Hoje é “{now.name}”</span>}
+                  </span>
+                </label>
+              ),
+          )}
+        </fieldset>
+      )}
       <div class="when-it-was">
         {text("agency", { maxLength: 10, optional: true })}
         {text("number", { maxLength: 25, optional: true })}

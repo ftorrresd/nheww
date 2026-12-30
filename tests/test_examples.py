@@ -591,6 +591,9 @@ AS_IT_SHOULD = {
         use(("record_transaction", {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "account": "Banco Lua"})),
         use(("ask_question", {"question": "O almoço saiu de qual conta, Ana?", "options": ["Conta da Ana", "Conta da casa"], "transaction_id": 2})), say("-"),
         use(("update_transaction", {"transaction_id": 2, "account": "Conta da casa"})), say("-"),
+        use(("record_transaction", {"kind": "expense", "amount": 30, "description": "Café", "counterparty": "Café Aurora", "category": "Restaurantes", "method": "pix"})), say("-"),
+        say("É a Conta da Ana, no Banco Lua."),
+        say("Quem troca são vocês, Ana: é no menu, em Contas e cartões, tocando em Editar na Conta da casa."),
     ],
     "reimbursed-by-the-employer": [
         use(record(60, "Horizonte Azul", "pix", None, kind="income")), say("-"),

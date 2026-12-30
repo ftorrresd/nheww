@@ -77,9 +77,12 @@ Basta uma pessoa da casa fazer isso, e dá para completar depois.
 4. Na conta que paga o cartão de crédito, toque em **Novo cartão**. Escreva um nome e escolha os dias em que a fatura
    fecha e vence. Se quiser, escreva os 4 últimos números de cada cartão e quem usa.
 
-Depois disso, cada lançamento pode ter a sua conta. Quem tem uma só conta corrente não precisa dizer nada: o nheww já preenche.
-Quem tem mais de uma pode dizer qual foi ("45 no pix do Banco Lua") ou escolher em **Editar**. Se ninguém disser, a conta fica
-em branco, e o nheww não pergunta.
+Depois disso, cada lançamento pode ter a sua conta. Ninguém precisa dizer nada: o nheww preenche com a conta principal de
+quem pagou ou recebeu. Se foi outra, diga qual ("45 no pix do Banco Lua") ou escolha em **Editar**.
+
+**Qual é a conta principal?** É a primeira conta corrente que vocês cadastram para cada pessoa. A tela mostra qual é a de cada um.
+Para trocar, toque em **Editar** na conta que vai ser a principal, marque **Principal de** com o nome da pessoa e toque em **Salvar**.
+O que já foi lançado não muda.
 
 **A conta é de uma criança?** Em **Titulares**, escreva o nome dela como o banco escreve, e marque um de vocês em **De quem é**.
 

@@ -1799,12 +1799,26 @@ A conta is a name, a bank, an agência, a number, a type, its owners and its hol
   They are kept as people wrote them and compared by what they mean (`same_number`): zeros in front, dots and spaces do
   not count, nor does a check digit that only one of the two has. Only a dash tells that there is one. `banks.py` knows the most
   common banks by all their names, with their codes at the Central Bank. Any other is compared by its name. One without a
-  number is never the same as another.
+  number is never the same as another. Rico is a bank of its own for the casa, but a brand of XP: a file with the code
+  348, or 102 of the broker, may be of either, and `banks.of_code` gives both.
 - **What leaves the server.** The model gets a line for each: name, bank, owners, and the last four digits when the
   number has more than four. The Painel, which devices keep, has the same and the type and the holders. Only the answer for the form
   (`GET /api/contas`) has the agência and the whole number, and no device keeps that.
 - **Every cartão has the conta that pays it**, so a conta that pays one is not removed: the refusal names the cartões.
   One that is removed leaves the lists, and its row stays for what names it. Its name, and its number, can be used again.
+
+**The principal conta** of a person (#88) is the one that counts when nobody says which. It is kept with the owners of a
+conta (`conta_owners.principal`): one of both can be it for either, for both or for neither.
+
+- **Nobody has to choose.** The first conta corrente of a person is it, and a second one does not take its place. A poupança or an
+  investimento is it only when somebody chooses it, because daily spending seldom leaves from there. Once chosen it
+  stays, also when a conta corrente comes later.
+- **Whoever has a conta corrente has one.** When it is removed, loses that owner or stops being a conta corrente, the oldest
+  of their others takes its place, and the answer says which in words (`moved`). With none left there is none.
+- **Only people choose it**, in the form of the conta that is to be it. It cannot be unchosen there, only given to another.
+  The form shows nothing of it to somebody with a single conta. What they chose is sent with the one that was principal as they saw it:
+  if that is another one by now nothing is done (409), also when nobody touched the conta they are changing.
+- **It changes no lançamento** that is there. The model is told whose principal one each conta is, and has no tool for it.
 
 **In the app** (`contas.tsx`), "Contas e cartões" has each conta with its cartões under it. A cartão is registered from
 the conta that pays it, and moves to another in its form. The Painel has only the cartões, for their faturas, and leads there.
@@ -1812,16 +1826,16 @@ the conta that pays it, and moves to another in its form. The Painel has only th
 **The conta of a lançamento** (#75, `moved.py`) is the one the money left, or reached when it came in. A transferência has two,
 "De" and "Para", and either may be empty.
 
-- **Nobody is asked for it.** It is the one that was said. Without that, it is the only conta corrente of the person, or empty.
+- **Nobody is asked for it.** It is the one that was said. Without that, it is the principal conta of the person, or empty.
   The payment of a fatura leaves the conta that pays the cartão, and reaches none. A transferência to a person of the casa,
-  named as who received it, reaches the only conta corrente of that person; it is one lançamento, in no total.
+  named as who received it, reaches the principal conta of that person; it is one lançamento, in no total.
 - **What has none:** a purchase by credit card, which has its cartão, and a gasto, receita or estorno in cash or by
   vale. A gasto of which nobody said how it was paid gets one only when somebody says it: it may have been the cartão.
 - **What was said stays, what nheww filled in follows** (`conta_filled`, `to_conta_filled`). When the person, the payment, the cartão
   or whoever received it is corrected, a conta that nobody said is worked out again. Correcting anything else
   touches none, so registering a conta changes no lançamento of before. "Não informada", chosen in the form, was said too.
 - **The two are never the same.** Said to be, it is refused. When nheww would have filled one in like that, it stays empty.
-- **In the conversa** a conta is understood by its name, its bank, or whose or what type it is (`Contas.meant`). Of several that fit, it is
+- **In the conversa** a conta is understood by its name, its bank, whose or what type it is, or as the principal one (`Contas.meant`). Of several that fit, it is
   the one of the person. If that does not settle it, the lançamento is recorded without one and nheww asks which.
 - **What left a conta** ("quanto saiu do Banco Lua este mês?") is a query of `ledger`: `left_account`, `reached_account` and
   `no_account`, which counts the lançamentos whose conta nobody knows, for the answer to say how many they are.

@@ -151,6 +151,11 @@ An account at a bank, for spending, saving or investing, that one or more people
 with its bank, agência and number. Its lançamentos are the casa's, and everyone sees them.
 _Avoid_: account (also means a login); "conta" for a bill, as in "conta de luz"
 
+**Conta principal**:
+The conta of a person that a lançamento gets when nobody says which. Everybody with a conta corrente has one, and only
+people choose it. One that two people have may be the principal one of both, of one or of neither.
+_Avoid_: default, conta padrão
+
 **Extrato**:
 What a bank gives of one conta or one cartão for a period: its movimentos and, nearly always, what they
 add up to. Of a cartão it is the fatura. "Statement" is its English rendering.

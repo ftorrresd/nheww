@@ -5,8 +5,8 @@ lançamento, and has the database.
 A lançamento has one conta: what the money of a gasto left, or what that of a receita or an estorno reached. A
 transferência has two, in and out, and either may be empty.
 
-**Nobody is asked.** What was said counts, "none" too. Without it, the conta is the only conta corrente of the
-person, and a transferência that paid a fatura left the one that pays the cartão. It reached the only one of whoever
+**Nobody is asked.** What was said counts, "none" too. Without it, the conta is the principal one of the
+person (contas.py), and a transferência that paid a fatura left the one that pays the cartão. It reached the principal one of whoever
 it went to, when that is somebody of the casa. One that nheww `filled` in goes on following the person; one
 that was said stays, whoever paid.
 
@@ -70,11 +70,11 @@ def settle(
     said: Mapping[str, int | None],
     was: tuple[Facts, Sides] | None,
     *,
-    only: Callable[[int | None], int | None],
+    principal: Callable[[int | None], int | None],
     pays: Callable[[int], int | None],
 ) -> Sides:
-    """`said`: "conta" and "to", each only if somebody said it, now. `was`: before a correction. `only`: the only
-    conta corrente of a person. `pays`: the conta that pays a cartão."""
+    """`said`: "conta" and "to", each only if somebody said it, now. `was`: before a correction. `principal`: the
+    principal conta of a person. `pays`: the conta that pays a cartão."""
     had_conta, had_to = _carried(now, was[1], was[0]) if was else (None, None)
 
     def side(name: str, had: Side | None, same: bool, fill: Callable[[], int | None]) -> Side:
@@ -90,10 +90,10 @@ def settle(
     def left() -> int | None:
         if paid is not None:
             return pays(paid)
-        return only(now.person) if now.is_filled_in else None
+        return principal(now.person) if now.is_filled_in else None
 
     def reached() -> int | None:
-        return only(now.receiver) if now.is_filled_in else None
+        return principal(now.receiver) if now.is_filled_in else None
 
     conta = to = Side()
     if now.has_conta:

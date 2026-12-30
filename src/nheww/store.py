@@ -934,14 +934,11 @@ class Store:
         rows = self.db.rows("SELECT id, name FROM contas WHERE removed_at IS NULL ORDER BY id")
         return {row["id"]: row["name"] for row in rows}
 
-    def only_conta(self, person: int | None) -> int | None:
-        """The conta corrente of a person who has one and no other."""
-        found = self.db.rows(
-            "SELECT c.id FROM contas c JOIN conta_owners o ON o.conta_id = c.id"
-            " WHERE o.user_id = ?1 AND c.kind = 'checking' AND c.removed_at IS NULL LIMIT 2",
-            person,
+    def principal_conta(self, person: int | None) -> int | None:
+        """The one that counts for this person when nobody says which (contas.py)."""
+        return self.db.value(
+            "SELECT conta_id FROM conta_owners WHERE user_id = ?1 AND principal", person
         )
-        return found[0]["id"] if len(found) == 1 else None
 
     def called(self, name: str | None) -> int | None:
         """The person of the casa with this name, or the only one with this first name."""
@@ -984,7 +981,7 @@ class Store:
                 facts(now, now["counterparty"]),
                 {names[column]: said[column] for column in names if column in said},
                 before,
-                only=self.only_conta,
+                principal=self.principal_conta,
                 pays=lambda cartao: self.db.value(
                     "SELECT c.id FROM cartoes k JOIN contas c ON c.id = k.conta_id"
                     " WHERE k.id = ?1 AND c.removed_at IS NULL",

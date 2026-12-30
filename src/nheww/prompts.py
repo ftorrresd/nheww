@@ -496,7 +496,9 @@ CONTAS_HEADING = "# Accounts (contas): the bank accounts they registered"
 CONTAS_NOTE = """\
 Answer from here what accounts they have. This is all you are told of each: neither the rest of its number nor \
 what is in it. When they say which one the money left or reached, pass it in `account`, and in `to_account` the one a \
-transfer reached. When they do not, the system fills in the only one it can be, and nobody is asked. \
+transfer reached. When they do not, the system fills in the principal account of whoever paid or received, and nobody is \
+asked. Only people choose which one is principal, under "Contas e cartões" in the menu, with "Editar" on that account: say so \
+when they ask you to change it. \
 "Transferi 500 pro Bruno" is one transfer: `person` sent it and `counterparty` received it, whoever of them tells it. What \
 left or reached an account: query_ledger."""
 
@@ -506,6 +508,8 @@ def _conta_line(one: Conta) -> str:
     parts.append(f"of {' and '.join(who.name for who in one.owners)}")
     if one.ends:
         parts.append(f"ends in {one.ends}")
+    if one.principal_of:
+        parts.append(f"principal account of {' and '.join(who.name for who in one.principal_of)}")
     return " · ".join(parts)
 
 

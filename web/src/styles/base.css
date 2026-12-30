@@ -483,6 +483,14 @@ form.dates label,
 .scope label .note {
   display: block;
 }
+/* Whose principal conta it is: among the notes, the one to look for */
+.is-principal {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.principal > :is(label, .is-principal) {
+  margin-top: 8px;
+}
 /* The last digits of a cartão: a line for each, or two where there is no room */
 .digits {
   container-type: inline-size;
