@@ -60,7 +60,7 @@ def certain(entered: Iterable[Entered], told: Iterable[Told]) -> list[tuple[Ente
     for one in told:
         of_amount[one.cents].append(one)
     fitting = {
-        movimento: {one for one in of_amount[movimento.cents] if _fits(movimento, one)}
+        movimento: {one for one in of_amount[movimento.cents] if fits_exactly(movimento, one)}
         for movimento in sorted(entered, key=lambda one: (one.day, one.id))
     }
     pairs: list[tuple[Entered, Told]] = []
@@ -92,12 +92,14 @@ def equal(entered: Iterable[Entered], told: Iterable[Told]) -> list[tuple[Entere
     pairs: list[tuple[Entered, Told]] = []
     for those in ours.values():
         fitting = sorted(
-            (one for one in told if any(_fits(each, one) for each in those)),
+            (one for one in told if any(fits_exactly(each, one) for each in those)),
             key=lambda one: (one.day, one.id),
         )
         if len(fitting) < 2 or len({one.party for one in fitting}) > 1:
             continue
-        if any(_fits(other, one) for other in everyone if other not in those for one in fitting):
+        if any(
+            fits_exactly(other, one) for other in everyone if other not in those for one in fitting
+        ):
             continue
         if (
             len(those) < len(fitting)
@@ -105,18 +107,22 @@ def equal(entered: Iterable[Entered], told: Iterable[Told]) -> list[tuple[Entere
         ):
             continue
         mine = list(zip(those, fitting, strict=False))
-        if len(those) <= len(fitting) and all(_fits(*pair) for pair in mine):
+        if len(those) <= len(fitting) and all(fits_exactly(*pair) for pair in mine):
             pairs += mine
     return pairs
 
 
-def _fits(movimento: Entered, one: Told) -> bool:
-    late = movimento.day - one.day
+def fits_exactly(movimento: Entered, one: Told) -> bool:
     return (
         movimento.cents == one.cents
         and can_be_of(movimento, one)
-        and timedelta(0) <= late <= timedelta(days=SLOWEST)
+        and could_be_slow(movimento, one.day)
     )
+
+
+def could_be_slow(movimento: Entered, told: date) -> bool:
+    """Is it the day of the bank, or one after which the bank may have taken until its own?"""
+    return timedelta(0) <= movimento.day - told <= timedelta(days=SLOWEST)
 
 
 def can_be_of(movimento: Entered, one: Told) -> bool:
@@ -153,8 +159,7 @@ def the_one(movimento: Entered, those: Iterable[Told]) -> Told | None:
 
 def happened(movimento: Entered, told: date) -> date:
     """The day of a lançamento that is this movimento. The one that was told stays while the bank may have been slow."""
-    late = movimento.day - told
-    return told if timedelta(0) <= late <= timedelta(days=SLOWEST) else movimento.day
+    return told if could_be_slow(movimento, told) else movimento.day
 
 
 def off(opening: int | None, movimentos: Iterable[int], closing: int | None) -> int | None:
