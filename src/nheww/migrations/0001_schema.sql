@@ -946,7 +946,7 @@ CREATE INDEX movimentos_extrato_idx ON movimentos (extrato_id, occurred_on);
 CREATE INDEX movimentos_called_idx ON movimentos (called) WHERE called <> '';
 
 -- Which lançamento a movimento is. A movimento is one at most. A lançamento may be several: a transferência
--- leaves one conta and reaches another, and two extratos may both have a day. While the lançamento is excluded, and after
+-- leaves one conta and reaches another, two extratos may both have a day, and the yields of a month are one. While the lançamento is excluded, and after
 -- it was erased (NULL), the movimento is none, and no other is made for it: a person took it out.
 CREATE TABLE conciliacoes (
     movimento_id   INTEGER PRIMARY KEY REFERENCES movimentos (id) ON DELETE CASCADE,
@@ -956,9 +956,14 @@ CREATE TABLE conciliacoes (
     -- What was done to the lançamento then: it was recorded, or this put it right. NULL: nothing, an earlier extrato had it.
     change_id      INTEGER REFERENCES entry_changes (id) ON DELETE SET NULL,
     -- The movimento of another extrato that this one is as well, when what it is was found there.
-    by_twin        INTEGER REFERENCES movimentos (id) ON DELETE CASCADE
+    by_twin        INTEGER REFERENCES movimentos (id) ON DELETE CASCADE,
+    -- One of the yields of a month, which its lançamento adds up (yields.py). With no lançamento a person took that out.
+    adds_up        INTEGER NOT NULL DEFAULT 0 CHECK (adds_up IN (0, 1)),
+    -- Or it is money that people told for a meta, and then it is no lançamento. While that is excluded, or erased, it is as one that is.
+    saving_id      INTEGER REFERENCES savings (id) ON DELETE SET NULL CHECK (saving_id IS NULL OR transaction_id IS NULL)
 );
 CREATE INDEX conciliacoes_transaction_idx ON conciliacoes (transaction_id);
+CREATE INDEX conciliacoes_saving_idx ON conciliacoes (saving_id) WHERE saving_id IS NOT NULL;
 
 -- The lançamentos that stayed when a conferência was undone, by number, and why: a person had corrected it
 -- since ('changed'), or another conferência has it too ('elsewhere').

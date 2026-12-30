@@ -104,7 +104,9 @@ O nheww compara o extrato do banco com o que vocês registraram, corrige o que e
 5. Toque em **Pode conferir**, ou espere: dez minutos depois do último arquivo, ele começa sozinho. Se chegar mais um extrato depois, ele
    entra também, e o que vocês já responderam continua valendo. Enquanto o nheww compara, dá para continuar escrevendo.
 6. Toque em **Ver a conferência**. Em **Corrigidos** aparece como cada lançamento estava e como ficou. Em **Incluídos** está o que
-   ninguém tinha contado, e em **Já estavam certos**, o que bateu.
+   ninguém tinha contado, e em **Já estavam certos**, o que bateu. Um fixo que estava previsto, como o aluguel ou o salário, fica confirmado
+   sozinho. Os rendimentos do mês viram um lançamento só, já com o imposto descontado. O que vocês guardaram em uma meta aparece com o nome
+   dela, e a meta não muda.
 7. O que só vocês sabem, como um Pix para uma pessoa, o nheww pergunta na conversa, uma coisa de cada vez. Toque em uma das respostas ou
    escreva do seu jeito, como "foi a faxina, ela vem toda semana". Se não quiser registrar, toque em **Não registrar**.
 8. Para ver todas as perguntas e responder em qualquer ordem, abra a conferência: elas estão em **Por responder**. **Completar** abre o

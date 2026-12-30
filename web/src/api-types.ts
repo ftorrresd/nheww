@@ -61,6 +61,7 @@ export interface Audio {
 export interface BankSays {
   amount: string;
   date: string;
+  adds_up: number;
 }
 
 export interface Behind {
@@ -189,6 +190,7 @@ export interface ConferenciaBehind {
   place: number;
   conferencia: ConferenciaShown;
   movimentos: Array<MovimentoShown>;
+  yields: Array<YieldsOf>;
   questions: Array<ConferenciaQuestion>;
   undoing: Undoing | null;
   undone_on: string | null;
@@ -405,7 +407,7 @@ export interface Doing {
 
 export interface Doubt {
   id: number;
-  why: "fatura" | "cash" | "invested" | "yield" | "ours" | "expected" | "which" | "what_for" | "unclear";
+  why: "fatura" | "cash" | "yield" | "ours" | "expected" | "which" | "what_for" | "unclear";
   kind: "expense" | "income" | "transfer" | "refund";
   counterparty: string | null;
   method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
@@ -740,6 +742,8 @@ export interface MovimentoShown {
   text: string;
   conta: string;
   entry: Entry | null;
+  adds_up: boolean;
+  saving: SavingShown | null;
   came: "right" | "corrected" | "added" | "waits" | "out" | "undone";
   was: Was | null;
   doubt: Doubt | null;
@@ -1213,6 +1217,7 @@ export interface Undoing {
   out: number;
   changed: number;
   elsewhere: number;
+  less: number;
   until: string | null;
 }
 
@@ -1245,4 +1250,12 @@ export interface WhichConta {
 export interface WhichPrevisto {
   fixo: number;
   month: string;
+}
+
+export interface YieldsOf {
+  entry: number;
+  amount: string;
+  count: number;
+  first: string;
+  last: string;
 }

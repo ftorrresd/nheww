@@ -214,7 +214,7 @@ export function Expected({ previstos, today }: { previstos: Previsto[]; today: s
   return (
     <>
       {previstos.some(({ state, month }) => state === "waiting" && month <= today.slice(0, 7)) && (
-        <p class="note">Só conta como gasto ou receita depois que alguém confirma.</p>
+        <p class="note">Só conta como gasto ou receita depois que alguém confirma ou que aparece no extrato.</p>
       )}
       <ul class="entries expected-ones" aria-label="Fixos">
         {previstos.map((one) => (

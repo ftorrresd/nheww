@@ -9,12 +9,13 @@ import {
   answerAsked, answerInWords, beginConferencia, conferenciaDetail, discardConferencia, discardExtrato, discardFile, endConferencia, goOnWith,
   sayConta, sayIsExtrato, undoConferencia,
 } from "./api";
-import type { AnswerDone, Behind, ConferenciaAsks, ConferenciaBehind, ConferenciaQuestion, ConferenciaShown, Entry, ExtratoRead, ExtratoShown, MovimentoShown, Stayed, Undoing, Was } from "./api-types";
+import type { AnswerDone, Behind, ConferenciaAsks, ConferenciaBehind, ConferenciaQuestion, ConferenciaShown, Entry, ExtratoRead, ExtratoShown, MovimentoShown, Stayed, Undoing, Was, YieldsOf } from "./api-types";
 import type { Completing } from "./edit";
 import { type Editable, whyNot } from "./entry";
 import { inOnePiece } from "./links";
 import { Line } from "./messages";
 import { What } from "./meta";
+import { type Moving, SavingLine } from "./metas";
 import { type Panel, positive } from "./painel";
 import { Problem } from "./painel-page";
 import { dayName, fullDay, periodName } from "./periods";
@@ -239,7 +240,7 @@ function said(one: ConferenciaShown): string {
     return `Conferindo… ${(count - waits).toLocaleString("pt-BR")} de ${movimentosOf(count)} já ${count - waits === 1 ? "resolvida" : "resolvidas"}.`;
   }
   if (!count) return ended_by ? `Encerrada por ${ended_by}.` : "";
-  if (right === count && step === "finished") return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
+  if (step === "finished" && right && !corrected && !added && !waits && !out) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
   const all = [
     ...some(right, "já estava certo", "já estavam certos"),
     ...some(corrected, "corrigido", "corrigidos"),
@@ -466,9 +467,26 @@ interface PageProps {
   onEdit: (what: Editable) => void;
   onComplete: (what: Completing) => void;
   onRegister: (what: ExtratoRead) => void;
+  onSaving: (what: Moving) => void;
 }
 
-export function ConferenciaPage({ panel, onEdit, onComplete, onRegister }: PageProps) {
+/** The yields of a month are one lançamento, and so one line: under the day of the last of them. */
+function once(movimentos: MovimentoShown[]): MovimentoShown[] {
+  const lines = new Map<number, MovimentoShown>();
+  for (const each of movimentos) {
+    if (!each.adds_up || !each.entry) continue;
+    const before = lines.get(each.entry.number);
+    // What was there already says nothing of what else came.
+    lines.set(each.entry.number, before && before.came !== "right" ? { ...each, came: before.came, was: before.was } : each);
+  }
+  return movimentos.flatMap((each) => {
+    if (!each.adds_up || !each.entry) return [each];
+    const line = lines.get(each.entry.number)!;
+    return line.number === each.number ? [line] : [];
+  });
+}
+
+export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegister }: PageProps) {
   const { list } = panel;
   const { busy, error, act } = useActing();
   const seen = panel.listed;
@@ -481,19 +499,19 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onRegister }: PageP
     );
   }
   const { today } = seen;
-  const { conferencia: one, movimentos, questions, undoing, undone_on, stayed } = seen.conferencia;
+  const { conferencia: one, movimentos, yields, questions, undoing, undone_on, stayed } = seen.conferencia;
   const collecting = one.step === "collecting";
   const ignored = movimentos.filter(({ left_out }) => left_out);
   // While it collects all of them wait for the same word.
   const held = collecting ? [] : movimentos.filter((each) => each.held && !each.left_out);
-  const kept = movimentos.filter((each) => !each.left_out && (collecting || !each.held));
+  const kept = once(movimentos.filter((each) => !each.left_out && (collecting || !each.held)));
   const alone = isAlone(one);
   const those = (came: MovimentoShown["came"]) => kept.filter((each) => each.came === came);
   const waits = those("waits");
   // What nheww is still at, and what it has no model for, are no question to anybody.
   const open = waits.filter(({ doubt }) => !doubt);
   const several = new Set(one.extratos.map(({ conta }) => conta)).size > 1;
-  const lines = { panel, today, several, onEdit };
+  const lines = { panel, today, several, yields, onEdit, onSaving };
   return (
     <div class="conferencia">
       <h1 tabIndex={-1}>{NAME}</h1>
@@ -688,7 +706,7 @@ function Doing({ one, undoing }: { one: ConferenciaShown; undoing: Undoing | nul
 }
 
 /** What undoing it comes to, a sentence for each kind of lançamento. */
-function becomes({ back, out, changed, elsewhere }: Undoing, { waits }: ConferenciaShown): string[] {
+function becomes({ back, out, changed, elsewhere, less }: Undoing, { waits }: ConferenciaShown): string[] {
   const count = (many: number, one: string, more: string) =>
     many ? [many === 1 ? `1 lançamento ${one}.` : `${many.toLocaleString("pt-BR")} lançamentos ${more}.`] : [];
   const all = [
@@ -696,6 +714,7 @@ function becomes({ back, out, changed, elsewhere }: Undoing, { waits }: Conferen
     ...count(out, "que veio do extrato sai", "que vieram do extrato saem"),
     ...count(changed, "fica como está, porque alguém mudou depois", "ficam como estão, porque alguém mudou depois"),
     ...count(elsewhere, "fica como está, porque também está em outra conferência", "ficam como estão, porque também estão em outra conferência"),
+    ...count(less, "de rendimento fica só com o que veio de outra conferência", "de rendimento ficam só com o que veio de outra conferência"),
   ];
   if (!all.length) all.push("Nenhum lançamento muda.");
   if (waits) all.push(waits === 1 ? "A movimentação por responder sai também." : "As movimentações por responder saem também.");
@@ -862,7 +881,8 @@ function InWords({ doubt, alone, onDone }: { doubt: number; alone: boolean; onDo
   );
 }
 
-interface MovimentosProps extends Pick<PageProps, "panel" | "onEdit"> {
+interface MovimentosProps extends Pick<PageProps, "panel" | "onEdit" | "onSaving"> {
+  yields: YieldsOf[];
   today: string;
   several: boolean; // contas: each says whose extrato it is on
   title: string;
@@ -871,7 +891,7 @@ interface MovimentosProps extends Pick<PageProps, "panel" | "onEdit"> {
 }
 
 /** By the day of the bank. One that is a lançamento is the line of that, which opens. */
-function Movimentos({ panel, today, several, title, note, those, onEdit }: MovimentosProps) {
+function Movimentos({ panel, today, several, yields, title, note, those, onEdit, onSaving }: MovimentosProps) {
   if (!those.length) return null;
   return (
     <section>
@@ -880,7 +900,7 @@ function Movimentos({ panel, today, several, title, note, those, onEdit }: Movim
       </h2>
       {note && <p class="note">{note}</p>}
       <ul class="entries" aria-label={title}>
-        {those.flatMap(({ number, date, entry, text, way, amount, was, conta }, n) => [
+        {those.flatMap(({ number, date, entry, saving, text, way, amount, was, conta }, n) => [
           date !== those[n - 1]?.date && (
             <li key={date} class="day">
               <span>{dayName(date, today)}</span>
@@ -895,8 +915,19 @@ function Movimentos({ panel, today, several, title, note, those, onEdit }: Movim
               under={
                 <>
                   {was && <Corrected {...{ was, entry, today }} />}
+                  <OnExtrato {...{ text, date, entry, today }} on={inExtrato(several ? conta : undefined)} sum={yields.find((one) => one.entry === entry.number)} />
+                </>
+              }
+            />
+          ) : saving ? (
+            <SavingLine
+              key={number}
+              one={saving}
+              onSaving={onSaving}
+              under={
+                <>
                   {inExtrato(several ? conta : undefined)}: {text}
-                  {entry.date !== date && `. O lançamento é de ${dayName(entry.date, today)}`}
+                  {saving.date !== date && `. Vocês contaram no dia ${dayName(saving.date, today)}`}
                 </>
               }
             />
@@ -913,6 +944,34 @@ function Movimentos({ panel, today, several, title, note, those, onEdit }: Movim
         ])}
       </ul>
     </section>
+  );
+}
+
+interface OnExtratoProps {
+  on: string; // "No extrato", or whose it is
+  text: string;
+  date: string;
+  entry: Entry;
+  today: string;
+  sum?: YieldsOf;
+}
+
+/** What the bank has of a lançamento: a movimento, or the yields of a month. */
+function OnExtrato({ on, text, date, entry, today, sum }: OnExtratoProps) {
+  if (!sum || sum.count === 1) {
+    return (
+      <>
+        {on}: {text}
+        {entry.date !== date && `. O lançamento é de ${dayName(entry.date, today)}`}
+      </>
+    );
+  }
+  const days = periodName({ kind: "dates", first: sum.first, last: sum.last }, today);
+  return (
+    <>
+      Rendimentos: soma de {inOnePiece(movimentosOf(sum.count))}, {inOnePiece(days)}
+      {sum.amount !== entry.amount && <>. No extrato, elas dão {money(sum.amount)}</>}
+    </>
   );
 }
 

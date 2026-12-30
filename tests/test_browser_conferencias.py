@@ -95,12 +95,12 @@ async def test_from_the_file_to_what_is_right_and_what_is_left(november, new_pag
     await give(november, page, *NOVEMBER)
     await expect(item(page)).to_contain_text("Conta da Ana, 1º a 30 de novembro, 8 movimentações")
     await button(item(page), "Pode conferir").click()
-    await expect(item(page)).to_contain_text("4 já estavam certos, 4 por responder, R$ 1.392,56 de saídas e R$ 3,12 de entradas.")
+    await expect(item(page)).to_contain_text("4 já estavam certos, 1 incluído, 3 por responder, R$ 1.392,56.")
     await expect(button(item(page), "Pode conferir")).to_have_count(0)
 
     await item(page).get_by_role("link", name=re.compile("^Ver ")).click()
     await expect(page.get_by_role("heading", name=NAME)).to_be_visible()
-    await expect(asked(page)).to_have_count(4)
+    await expect(asked(page)).to_have_count(3)
     await expect(part(page, "Por responder")).to_contain_text("RONALDA - •••.456.789-••")
     line = part(page, "Já estavam certos").locator(".message").filter(has_text="Farmácia Boa Hora")
     await expect(line).to_contain_text("No extrato: Compra no débito - FARMACIA BOA HORA. O lançamento é de 7 de novembro")
@@ -109,13 +109,13 @@ async def test_from_the_file_to_what_is_right_and_what_is_left(november, new_pag
 
     # What is told now is found without anybody asking for it.
     await tell(november, date(2026, 11, 12), "8", "Café Aurora", "Restaurantes")
-    await expect(asked(page)).to_have_count(3)
+    await expect(asked(page)).to_have_count(2)
     await expect(part(page, "Já estavam certos").locator(".message")).to_have_count(5)
 
     await button(page, "Encerrar").click()
     await expect(page.get_by_role("alertdialog")).to_contain_text("não dá para reabrir")
     await button(page, "Encerrar").click()
-    await expect(page.get_by_role("status").filter(has_text="Encerrada")).to_have_text("Encerrada por Ana. 5 já estavam certos, 3 ficaram por responder, R$ 1.384,56 de saídas e R$ 3,12 de entradas.")
+    await expect(page.get_by_role("status").filter(has_text="Encerrada")).to_have_text("Encerrada por Ana. 5 já estavam certos, 1 incluído, 2 ficaram por responder, R$ 1.384,56.")
     await expect(button(page, "Encerrar")).to_have_count(0)
     await page.get_by_role("link", name="Conversa").first.click()
     await expect(item(page)).to_contain_text("Encerrada por Ana.")
@@ -197,7 +197,7 @@ async def test_every_state_reads_well_on_every_screen(november, new_page, monkey
         monkeypatch.setattr(reconciling, "AT_ONCE", 2)
     if state not in ("waiting", "wrong-sum", "right-sum"):
         await button(item(page), "Pode conferir").click()
-        await expect(item(page)).to_contain_text({"comparing": "Conferindo…", "all-right": "Tudo certo", "much-left": "4 por responder", "many": "15 corrigidos, 12 incluídos, 13 por responder", "one-question": "1 por responder, R$ 150,00", "thirty-questions": "Pergunta 1 de 30"}[state])
+        await expect(item(page)).to_contain_text({"comparing": "Conferindo…", "all-right": "Tudo certo", "much-left": "3 por responder", "many": "15 corrigidos, 14 incluídos, 11 por responder", "one-question": "1 por responder, R$ 150,00", "thirty-questions": "Pergunta 1 de 30"}[state])
     await looks("item")
     await item(page).get_by_role("link", name=re.compile("^Ver")).click()
     await expect(page.locator(".entries > li").first).to_be_visible()

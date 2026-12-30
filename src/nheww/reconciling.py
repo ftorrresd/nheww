@@ -41,11 +41,12 @@ from decimal import Decimal
 from sqlite3 import Row
 from typing import Any, Literal
 
-from . import bankwords, confirming
+from . import bankwords, confirming, metas, previstos, yields
 from .answering import Asked, Asks, Entry, Said
 from .cartoes import Cartoes
 from .comparing import (
     AROUND,
+    SLOWEST,
     Entered,
     Told,
     around,
@@ -58,6 +59,7 @@ from .comparing import (
     the_one,
 )
 from .conferencias import Conferencias, Seen, Step, Waiting, Why, movimentos, one, waiting
+from .db import Database
 from .moved import Facts
 from .questions import LEAVE, OTHER, PLAIN, Asking, party_of
 from .settling import (
@@ -142,17 +144,18 @@ class Reconciling:
                 return False
             number = row["id"]
             there = movimentos(db, number)
-            left = [each for each in there if each.entry is None]
+            left = [each for each in there if each.entry is None and each.saving is None]
             open_ones = [each for each in left if each.came == "waits" and each.doubt is None]
             done = self._seen_before(number)
             if not done:
                 entered = [_entered(each) for each in left]
                 told = self._told(entered)
-                pairs = certain(entered, told)
+                entered, pairs = self._certain(entered, told)
                 # After what is certain was done: it may leave these alone with each other.
                 for movimento, one_told in (pairs or equal(entered, told))[:AT_ONCE]:
                     self._link(number, movimento, one_told, "program")
                     done += 1
+                done = done or self._for_a_meta([each for each in left if each.came == "waits"])
                 if not done and row["step"] == "comparing":
                     done = self._by_itself(number, open_ones, told)
             if done:
@@ -164,6 +167,25 @@ class Reconciling:
             step: Step = "asking" if waits else "finished"
             self._kept.go_on(number, step, {"comparing", "asking"} - {step})
             return False
+
+    def _certain(
+        self, entered: list[Entered], told: list[Told]
+    ) -> tuple[list[Entered], list[tuple[Entered, Told]]]:
+        """Without what a fixo came to in another month (confirming.of_another_month), unless that has the very same day."""
+        while True:
+            pairs = certain(entered, told)
+            wrong = {
+                movimento.id: one.id
+                for movimento, one in pairs or equal(entered, told)
+                if movimento.day != one.day
+                and confirming.of_another_month(self._store, one.id, movimento.day)
+            }
+            if not wrong:
+                return entered, pairs
+            entered = [
+                replace(each, isnt=each.isnt | {wrong[each.id]}) if each.id in wrong else each
+                for each in entered
+            ]
 
     # --- 1. what an earlier extrato had ---
 
@@ -183,13 +205,11 @@ class Reconciling:
                     if not each["settled"] and settled:
                         # It is what that one was, with nothing done to it now.
                         twin = settled.pop()
-                        self._keep(
-                            each["id"], twin["transaction_id"], twin["said_by"], None, twin["id"]
-                        )
+                        self._keep(each["id"], twin["transaction_id"], twin["said_by"], None, twin["id"], adds_up=twin["adds_up"], saving=twin["saving_id"])  # fmt: skip
                     elif each["settled"] and open_there:
                         twin = open_there.pop(0)
                         self._ask_there(twin["id"], each["id"])
-                        self._keep(twin["id"], each["transaction_id"], each["said_by"], each["change_id"], each["id"])  # fmt: skip
+                        self._keep(twin["id"], each["transaction_id"], each["said_by"], each["change_id"], each["id"], adds_up=each["adds_up"], saving=each["saving_id"])  # fmt: skip
                         places.add(twin["message_id"])
                     elif open_there:
                         twin = open_there.pop(0)
@@ -222,7 +242,7 @@ class Reconciling:
         before: dict[Any, dict[int, list[Row]]] = defaultdict(lambda: defaultdict(list))
         for row in self._db.rows(
             "SELECT m.id, m.occurred_on, m.cents, e.conta_id, e.conferencia_id, f.message_id,"
-            " c.transaction_id, COALESCE(c.said_by, 'person') AS said_by, c.change_id,"
+            " c.transaction_id, c.saving_id, COALESCE(c.adds_up, 0) AS adds_up, COALESCE(c.said_by, 'person') AS said_by, c.change_id,"
             " CASE WHEN p.asked_by IS NULL THEN p.status END AS status,"
             " (c.movimento_id IS NOT NULL OR COALESCE(p.status = 'discarded', 0)) AS settled FROM movimentos m"
             " JOIN extratos e ON e.id = m.extrato_id JOIN conferencias f ON f.id = e.conferencia_id"
@@ -333,18 +353,26 @@ class Reconciling:
         said_by: SaidBy,
         change: int | None,
         twin: int | None = None,
+        *,
+        adds_up: bool | int = False,
+        saving: int | None = None,
     ) -> None:
-        """`twin`: the movimento of another extrato that it is as well, which says so."""
+        """`twin`: the movimento of another extrato that it is as well, which says so. `adds_up`: it is one of the yields that the
+        lançamento is. `saving`: it is this money of a meta, and no lançamento."""
         self._db.run(
-            "INSERT INTO conciliacoes (movimento_id, transaction_id, said_by, change_id, by_twin) VALUES (?1, ?2, ?3, ?4, ?5)"
+            "INSERT INTO conciliacoes (movimento_id, transaction_id, said_by, change_id, by_twin, adds_up, saving_id)"
+            " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
             # From one that was excluded meanwhile.
             " ON CONFLICT (movimento_id) DO UPDATE SET transaction_id = excluded.transaction_id,"
-            " said_by = excluded.said_by, change_id = excluded.change_id, by_twin = excluded.by_twin",
+            " said_by = excluded.said_by, change_id = excluded.change_id, by_twin = excluded.by_twin,"
+            " adds_up = excluded.adds_up, saving_id = excluded.saving_id",
             movimento,
             entry,
             said_by,
             change,
             twin,
+            int(adds_up),
+            saving,
         )
         # Nobody has to be asked any more. What a person did with one stays, and what is asked elsewhere waits behind that.
         self._db.run(
@@ -365,16 +393,36 @@ class Reconciling:
     def _by_itself(self, number: int, open_ones: Sequence[Seen], told: list[Told]) -> int:
         """-> how many were settled, or left to people."""
         holders = self._holders()
-        done = 0
+        done, added_up = 0, set[int]()
         for each in open_ones:
             if done == AT_ONCE:
                 break
+            if each.id in added_up:
+                continue
             entered = _entered(each)
+            if (what := _yields(each, holders)) is not None:
+                left = [one for one in open_ones if one.id not in added_up]
+                added_up |= self._add_up(number, each, left, holders)
+                if each.id in added_up:
+                    done += 1
+                    continue
+                if what == "yield":
+                    self._wait(each, Doubt("yield"))
+                    done += 1
+                    continue
             if (again := self._as_before(each)) is not None:
                 self._add(number, each, again, "program")
                 done += 1
                 continue
-            if (apart := bankwords.apart(each.text, holders)) is not None:
+            if self._as_expected(number, each):
+                done += 1
+                continue
+            apart = None if what == "tax" else bankwords.apart(each.text, holders)
+            if apart == "invested":
+                self._invested(number, each)
+                done += 1
+                continue
+            if apart is not None:
                 self._wait(each, Doubt(apart))
                 done += 1
                 continue
@@ -398,6 +446,126 @@ class Reconciling:
                     self._add(number, each, New(**category, counterparty=known["counterparty"], method=bankwords.method(each.text) or known["method"], description=known["description"]), "program")  # fmt: skip
                     done += 1
         return done
+
+    def _for_a_meta(self, left: Sequence[Seen]) -> int:
+        """Money that people told for a meta and the bank's words say went to another place of theirs: it is that, and no lançamento. The meta
+        has it already. -> how many were."""
+        holders = self._holders()
+        left = [
+            each for each in left if bankwords.apart(each.text, holders) in ("invested", "ours")
+        ]
+        if not left:
+            return 0
+        days = [each.day for each in left]
+        told = [one for one in metas.between(self._db, min(days) - timedelta(days=SLOWEST), max(days)) if not one.closing]  # fmt: skip
+        # As a transferência, it may leave one conta and reach another.
+        taken = {
+            (row["saving_id"], bool(row["out"]))
+            for row in self._db.rows(
+                "SELECT c.saving_id, m.cents < 0 AS out FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id"
+                " WHERE c.saving_id IS NOT NULL"
+            )
+        }
+        kinds = {row["id"]: row["kind"] for row in self._db.rows("SELECT id, kind FROM contas")}
+        owners = {(row["conta_id"], row["user_id"]) for row in self._db.rows("SELECT * FROM conta_owners")}  # fmt: skip
+        done = 0
+        for each in left:
+            # What is put in leaves the conta it is spent from, and reaches the one it is kept in.
+            signed = -each.cents if kinds[each.conta] == "checking" else each.cents
+            fitting = [
+                one
+                for one in told
+                if one.signed == signed
+                and (one.id, each.cents < 0) not in taken
+                and timedelta(0) <= each.day - one.day <= timedelta(days=SLOWEST)
+            ]
+            if not fitting:
+                continue
+            one = min(fitting, key=lambda one: ((each.conta, one.person_id) not in owners, each.day - one.day, one.id))  # fmt: skip
+            self._keep(each.id, None, "program", None, saving=one.id)
+            taken.add((one.id, each.cents < 0))
+            done += 1
+        return done
+
+    def _invested(self, number: int, each: Seen) -> None:
+        """Nobody told it for a meta, and none changes: it only changed place."""
+        entered = _entered(each)
+        may_be = [
+            told.id
+            for told, row in self._free([entered], elsewhere=True)
+            if row["kind"] == "transfer"
+            and told.id not in each.isnt
+            and around(entered, told.day)
+            and near(each.cents, told.cents)
+        ]
+        bank = self._db.value("SELECT bank FROM contas WHERE id = ?1", each.conta)
+        if may_be:
+            self._wait(each, Doubt("which", tuple(may_be), bank))
+            return
+        what = "Resgate" if each.cents > 0 else "Aplicação"
+        self._add(number, each, New("transfer", bank, None, bankwords.method(each.text) or "unknown", what), "program")  # fmt: skip
+
+    def _add_up(
+        self, number: int, one_of: Seen, open_ones: Sequence[Seen], holders: list[str]
+    ) -> set[int]:
+        """All that this conta yielded in that month goes into one lançamento (yields.py). -> the movimentos that are in it now."""
+        day, conta = one_of.day, one_of.conta
+        those = [
+            each
+            for each in open_ones
+            if (each.conta, previstos.month_of(each.day)) == (conta, previstos.month_of(day))
+            and _yields(each, holders) is not None
+        ]
+        now = yields.month(self._db, conta, day)
+        if now.out:
+            for each in those:
+                self._keep(each.id, None, "program", None, adds_up=True)
+            return {each.id for each in those}
+        those = yields.fitting(those, now.there.cents if now.there else 0)
+        if not those:
+            return set()
+        entry = now.entry or self._told_yield(those)
+        entry = yields.add_to(self._store, number, entry, now.there, those)
+        change = self._last_change(entry)
+        for each in those:
+            self._keep(each.id, entry, "program", change, adds_up=True)
+        return {each.id for each in those}
+
+    def _told_yield(self, those: Sequence[Seen]) -> int | None:
+        """What somebody told that this month yielded, by its words, with an amount that is like the sum."""
+        cents, any_day = sum(each.cents for each in those), _entered(those[0])
+        month = previstos.month_of(any_day.day)
+        first = any_day.day.replace(day=1)
+        days = [replace(any_day, day=first), replace(any_day, day=self._db.month_end(first))]
+        found = [
+            told.id
+            for told, row in self._free(days)
+            if row["kind"] == "income"
+            and previstos.month_of(told.day) == month
+            and can_be_of(any_day, told)
+            and like(cents, told.cents)
+            and bankwords.apart(row["description"], ()) == "yield"
+        ]
+        return found[0] if len(found) == 1 else None
+
+    def _as_expected(self, number: int, each: Seen) -> bool:
+        """The bank names somebody whom the casa expects to pay, or to be paid by, about now, with that amount. -> was it settled, or
+        left to people?"""
+        kind = "income" if each.cents > 0 else "expense"
+        found = confirming.named(self._store, kind=kind, cents=abs(each.cents), day=each.day, text=each.text)  # fmt: skip
+        if not found:
+            return False
+        one = found[0]
+        entered = _entered(each)
+        item = self._item(entered, each.text, self._free([entered], elsewhere=True), {})
+        others = {p.transaction_id for p in previstos.of_transactions(self._db, [c.told.id for c in item.candidates]) if p.fixo != one.fixo}  # fmt: skip
+        may_be = [c.told.id for c in suspects(item, one.counterparty, set()) if c.told.id not in others | {one.transaction_id}]  # fmt: skip
+        if may_be:
+            self._wait(each, Doubt("which", tuple(may_be), one.counterparty))
+            return True
+        method = bankwords.method(each.text) or "unknown"
+        self._add(number, each, New(kind, one.counterparty, one.category, method, one.name), "program")  # fmt: skip
+        return True
 
     def _known(self, each: Seen) -> Row | None:
         """The last lançamento with the same words of the bank, when they always meant the same contraparte. It is worked out
@@ -482,7 +650,8 @@ class Reconciling:
         return dict(rows[0])
 
     def _add(self, number: int, each: Seen, new: New, said_by: SaidBy) -> None:
-        """Nobody told it. Its amount and its day are the bank's."""
+        """Nobody told it. Its amount and its day are the bank's. It may be a previsto that waits, which it confirms, or that somebody
+        confirmed, whose lançamento it puts right."""
         store = self._store
         expected = confirming.match(
             store,
@@ -493,7 +662,32 @@ class Reconciling:
             description=new.description,
             day=each.day,
         )
-        if expected.surely or expected.perhaps:
+        party = normalize(new.counterparty)
+        had = [
+            one.transaction_id
+            for one in confirming.confirmed(
+                store,
+                kind=new.kind,
+                cents=abs(each.cents),
+                day=each.day,
+                is_party=lambda name: normalize(name) == party,
+            )  # fmt: skip
+            if one.transaction_id not in each.isnt and not self._is_settled(one.transaction_id)
+        ]
+        if len(had) == 1 and not expected.surely:
+            told = self._one_of(_entered(each), had[0])
+            if told is not None and can_be_of(_entered(each), told):
+                self._link(number, _entered(each), told, said_by)
+                return
+        if had:
+            self._wait(each, Doubt("which", tuple(had), new.counterparty))
+            return
+        if (surely := expected.surely) is not None:
+            # What it is called is what the casa calls it: only the bank told it.
+            new = replace(new, category=surely.category, description=surely.name, counterparty=surely.counterparty)  # fmt: skip
+            confirming.settle(store, surely, self._record(number, each, new, said_by), None)
+            return
+        if expected.perhaps:
             self._wait(each, Doubt("expected", counterparty=new.counterparty))
             return
         # Confirmed with a tap on another day, a previsto is a lançamento that no days would bring here.
@@ -547,23 +741,7 @@ class Reconciling:
         return bool(self._db.value("SELECT 1 FROM conciliacoes WHERE transaction_id = ?1", entry))
 
     def _wait(self, each: Seen, doubt: Doubt) -> None:
-        """It is a pending lançamento, in no total."""
-        kind = None if doubt.why in MOVES else "income" if each.cents > 0 else "expense"
-        draft = {
-            "kind": kind,
-            "amount": str(_reais(each.cents)),
-            "currency": "BRL",
-            "date": str(each.day),
-            "counterparty": doubt.counterparty,
-            "method": bankwords.method(each.text) or "unknown",
-        }
-        self._db.run(
-            "INSERT INTO pending_entries (movimento_id, why, may_be, draft, told_at) VALUES (?1, ?2, ?3, ?4, now())",
-            each.id,
-            doubt.why,
-            list(doubt.may_be),
-            {name: value for name, value in draft.items() if value is not None},
-        )
+        ask(self._db, each, doubt)
 
     # --- 5. what the model says ---
 
@@ -583,7 +761,11 @@ class Reconciling:
         names = [each.text for each in left] + [
             one.counterparty for item in items for one in item.candidates
         ]
-        return Part(items=tuple(items), known=await self._what_is_known(" ".join(names)))
+        known = await self._what_is_known(" ".join(names))
+        days = [each.day for each in left]
+        expected = previstos.waiting(self._db, max(days) + confirming.AHEAD, min(days) - confirming.AHEAD)  # fmt: skip
+        parties = tuple(dict.fromkeys((one.counterparty, one.name) for one in expected))
+        return Part(items=tuple(items), known=replace(known, expected=parties))
 
     async def _what_is_known(self, words: str) -> Known:
         store = self._store
@@ -761,11 +943,19 @@ class Reconciling:
 
     def _told_as(self, one_open: Waiting, entry: int) -> Told:
         """A lançamento as something that this movimento may be. Raises NotOffered when it is taken, or not there any more."""
-        around = self._free([_entered(one_open)], elsewhere=True)
-        found = next((told for told, _ in around if told.id == entry), None)
+        found = self._one_of(_entered(one_open), entry)
         if found is None:
             raise NotOffered
         return found
+
+    def _one_of(self, movimento: Entered, entry: int) -> Told | None:
+        """A lançamento, however far its day is, as this movimento would be it. None: it is another one already, or gone."""
+        day = self._db.value("SELECT occurred_on FROM transactions WHERE id = ?1", entry)
+        if day is None:
+            return None
+        there = self._free([replace(movimento, day=day)], elsewhere=True)
+        ways = [told for told, _ in there if told.id == entry]
+        return next((told for told in ways if told.cents * movimento.cents > 0), next(iter(ways), None))  # fmt: skip
 
     def _do(
         self, number: int, each: Sequence[tuple[Waiting, New | Told | str]], person: int
@@ -909,8 +1099,35 @@ def _other(row: Mapping[str, Any], cents: int) -> int | None:
     return row["conta_id"] if cents > 0 else row["to_conta_id"]
 
 
+def ask(db: Database, each: Seen, doubt: Doubt) -> None:
+    """Of people. It is a pending lançamento, in no total."""
+    kind = None if doubt.why in MOVES else "income" if each.cents > 0 else "expense"
+    draft = {
+        "kind": kind,
+        "amount": str(_reais(each.cents)),
+        "currency": "BRL",
+        "date": str(each.day),
+        "counterparty": doubt.counterparty,
+        "method": bankwords.method(each.text) or "unknown",
+    }
+    db.run(
+        "INSERT INTO pending_entries (movimento_id, why, may_be, draft, told_at) VALUES (?1, ?2, ?3, ?4, now())",
+        each.id,
+        doubt.why,
+        list(doubt.may_be),
+        {name: value for name, value in draft.items() if value is not None},
+    )
+
+
+def _yields(each: Seen, holders: Iterable[str]) -> Literal["yield", "tax"] | None:
+    """Is it something that a balance yields, or what is taken from that?"""
+    if each.cents < 0 and bankwords.taxed(each.text):
+        return "tax"
+    return "yield" if bankwords.apart(each.text, holders) == "yield" else None
+
+
 # These are no gasto and no receita.
-MOVES: tuple[Why, ...] = ("fatura", "cash", "invested", "ours")
+MOVES: tuple[Why, ...] = ("fatura", "cash", "ours")
 
 
 def _unmatched(new: Iterable[Row], old: Iterable[Row]) -> tuple[list[Row], list[Row]]:
@@ -918,7 +1135,9 @@ def _unmatched(new: Iterable[Row], old: Iterable[Row]) -> tuple[list[Row], list[
     here, there = list(new), list(old)
     for each in [each for each in here if each["settled"]]:
         for twin in there:
-            if twin["settled"] and twin["transaction_id"] == each["transaction_id"]:
+            if twin["settled"] and all(
+                twin[of] == each[of] for of in ("transaction_id", "saving_id")
+            ):
                 here.remove(each)
                 there.remove(twin)
                 break

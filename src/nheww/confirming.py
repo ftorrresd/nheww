@@ -1,15 +1,17 @@
 """What becomes of a previsto: it is put in the conversa on its day, somebody confirms it, which records
-its lançamento, or says that there was none that month.
+its lançamento, or says that there was none that month. An extrato on which it surely is confirms it as well
+(reconciling.py): nobody did then.
 
 One previsto comes to one lançamento, however it is told: by a tap of either person, by a message, a
-receipt or another document, or by a message that was written without a connection and arrives after the tap.
+receipt or another document, by an extrato, or by a message that was written without a connection and arrives after the tap.
 
 - Two taps: whether it still waits is looked at in the transaction that records it. The second person is
   told who was first.
 - What people tell is compared with what is expected (`match`) before it is recorded. One that is surely
   the previsto settles it. When it may be, and may not, nothing is recorded until a person said.
 - What is told once the previsto is confirmed is compared with its lançamento, which has the day somebody
-  tapped and so may be far from the day it is told to be of (`Match.recorded`).
+  tapped and so may be far from the day it is told to be of (`Match.recorded`). A movimento of an extrato is, by the same rules,
+  what somebody had confirmed (`confirmed`), and never the previsto of another month (`of_another_month`).
 
 A lançamento that is excluded leaves its previsto waiting again, and brought back it settles it again
 (previstos.py). Its line in the conversa stays the one of the lançamento, where that can be undone; the
@@ -20,12 +22,12 @@ from __future__ import annotations
 
 import datetime as dt
 import html
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from . import previstos
+from . import bankwords, previstos
 from .previstos import Previsto, month_of, months_after, sentence
 from .store import Store, TooLate
 from .text import normalize
@@ -200,10 +202,10 @@ async def confirm(
 
 
 def settle(
-    store: Store, one: Previsto, transaction_id: int, person: int, *, key: str | None = None
+    store: Store, one: Previsto, transaction_id: int, person: int | None, *, key: str | None = None
 ) -> bool:
     """A lançamento is what was expected: inside the transaction that records it. Its line, if it waits
-    in the conversa, is the one of the lançamento from now on. `key`: of the form it was added with, as
+    in the conversa, is the one of the lançamento from now on. `person`: None, an extrato had it. `key`: of the form it was added with, as
     in Store.add_message. -> was there one?"""
     _keep(
         store,
@@ -306,14 +308,9 @@ def match(
         same_amount = one.cents == cents and one.category == category
         return f" {normalize(one.name)} " in about or (same_amount and not one.estimate)
 
-    def right_amount(one: Previsto) -> bool:
-        if one.estimate:
-            return one.cents <= 2 * cents and cents <= 2 * one.cents
-        return one.cents == cents
-
     expected = [one for one in previstos.waiting(store.db, day + AHEAD) if one.kind == kind]
     like = [one for one in expected if same_party(one)]
-    if len(like) == 1 and right_amount(like[0]) and abs(like[0].day - day) <= NEAR:
+    if len(like) == 1 and _right_amount(like[0], cents) and abs(like[0].day - day) <= NEAR:
         return Match(surely=like[0])
     if like := like or [one for one in expected if resembles(one)]:
         return Match(perhaps=like)
@@ -348,3 +345,58 @@ def said_of(one: Previsto) -> str:
     """In a notice, once a message settled it. How much it came to, its lançamento says: this stays
     when that is erased."""
     return f"Era o previsto do dia {one.day:%d/%m}: {one.name}."
+
+
+def _right_amount(one: Previsto, cents: int) -> bool:
+    if one.varies:
+        return one.cents <= 2 * cents and cents <= 2 * one.cents
+    return one.cents == cents
+
+
+# --- what an extrato has, and what was expected --------------------------------------------------------
+
+
+def confirmed(
+    store: Store, *, kind: str, cents: int, day: dt.date, is_party: Callable[[str], bool]
+) -> list[Previsto]:
+    """Those that were expected around that day with that amount, by the rules of `match`, and that have their lançamento. It
+    may be of any day, and of what somebody thought it would come to."""
+    return [
+        one
+        for month in sorted({month_of(day - NEAR), month_of(day), month_of(day + NEAR)})
+        for one in previstos.of_month(store.db, month)
+        if one.transaction_id is not None
+        and one.kind == kind
+        and is_party(one.counterparty)
+        and abs(one.day - day) <= NEAR
+        and _right_amount(one, cents)
+    ]
+
+
+def named(store: Store, *, kind: str, cents: int, day: dt.date, text: str) -> list[Previsto]:
+    """The ones that wait, or have their lançamento, whose contraparte the words of a bank name whole, with the right amount and around
+    the right day. A single word says little ("Ronalda"), and an amount that varies too: never both."""
+
+    def is_party(counterparty: str) -> bool:
+        return bankwords.names(text, counterparty) > 0
+
+    waiting = [
+        one
+        for one in previstos.waiting(store.db, day + NEAR, day - NEAR)
+        if one.kind == kind and is_party(one.counterparty) and _right_amount(one, cents)
+    ]
+    found = waiting + confirmed(store, kind=kind, cents=cents, day=day, is_party=is_party)
+    return [
+        one for one in found if one.cents == cents or bankwords.names(text, one.counterparty) > 1
+    ]
+
+
+def of_another_month(store: Store, transaction_id: int, day: dt.date) -> bool:
+    """Is a lançamento what a fixo came to in another month, while the previsto of this one waits? Confirmed late, it is near the day on
+    which the next one is paid, and of the same amount."""
+    for one in previstos.of_transactions(store.db, [transaction_id]):
+        if abs(one.day - day) > NEAR and any(
+            other.fixo == one.fixo for other in previstos.waiting(store.db, day + NEAR, day - NEAR)
+        ):
+            return True
+    return False

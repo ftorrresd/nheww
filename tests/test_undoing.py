@@ -211,7 +211,7 @@ async def test_the_line_of_that_previsto_too(casa, ana):
     [line] = [one for one in await items(ana) if one["previsto"]]
     before = await ledger(casa, ana)
     casa.llm.settles = [says(IMOBILIARIA_SOL=lambda m: is_new(m, "Imobiliária Sol", "Casa"))]
-    seen = await begin(casa, ana, await give(casa, ana, ("05", "-2400.00", "Pix enviado - IMOBILIARIA SOL", "r")))
+    seen = await begin(casa, ana, await give(casa, ana, ("05", "-2650.00", "Pix enviado - IMOBILIARIA SOL", "r")))
     await tap(ana, seen["questions"][0], seen["questions"][0]["answers"][0]["code"])
     [there] = [one for one in await items(ana) if one["id"] == line["id"]]
     assert there["entry"] and not there["previsto"]

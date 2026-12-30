@@ -102,6 +102,7 @@ class Previsto:
     place: int | None  # of the line where it waits in the conversa
     shown: bool
     notified: bool
+    varies: bool = False  # also once it is confirmed
 
     @property
     def key(self) -> tuple[int, str]:
@@ -232,6 +233,7 @@ def _worked_out(db: Database, of: Sequence[tuple[Fixo, str]]) -> list[Previsto]:
                 place=row["message_id"] if row is not None else None,
                 shown=row is not None and bool(row["shown"]),
                 notified=row is not None and bool(row["notified"]),
+                varies=terms.varies,
             )
         )
     return sorted(found, key=lambda one: (one.day, one.fixo))

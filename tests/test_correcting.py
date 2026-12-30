@@ -38,7 +38,6 @@ from tests.test_conferencias import (
     page,
     tell,
 )
-from tests.test_fixos import RENT, make
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -212,13 +211,13 @@ async def test_a_contraparte_gets_the_categoria_it_always_has(casa, ana):
 
 
 @pytest.mark.parametrize(("text", "why"), [
-    ("Pagamento de fatura", "fatura"), ("SAQUE 24H", "cash"), ("Aplicação RDB", "invested"), ("RESGATE CDB", "invested"),
-    ("Pix enviado - ANA PRADO LIMA", "ours"), ("RENDIMENTOS", "yield"),
+    ("Pagamento de fatura", "fatura"), ("SAQUE 24H", "cash"),
+    ("Pix enviado - ANA PRADO LIMA", "ours"),
 ])  # fmt: skip
 async def test_money_that_is_no_gasto_and_no_receita_is_left_to_people(casa, ana, text, why):
     await conta(ana, holders=["Ana Prado Lima"])
     before = await figures(ana)
-    seen = await begin(casa, ana, await give(casa, ana, ("05", "10.00" if why == "yield" else "-500.00", text, "x")))
+    seen = await begin(casa, ana, await give(casa, ana, ("05", "-500.00", text, "x")))
     assert seen["movimentos"][0]["doubt"]["why"] == why and len(casa.llm.settled) == 0 and count(casa) == 0
     assert await figures(ana) | {"ledger": 0} == before | {"ledger": 0}
 
@@ -232,15 +231,6 @@ async def test_a_new_one_that_was_told_in_another_way_is_not_added_again(casa, a
     assert came(seen) == ["waits"] and count(casa) == 1 and len(casa.llm.settled) == 3
     assert (await entry(ana, lunch))["conta"] is None
 
-
-async def test_a_fixo_that_waits_is_not_paid_beside_it(casa, ana):
-    casa.now = datetime(2026, 11, 3, 15, tzinfo=UTC)
-    ana = await casa.logged_in("Ana")
-    await conta(ana)
-    await make(ana, RENT, month="2026-11")
-    casa.llm.settles = [says(IMOBILIARIA_SOL=lambda m: is_new(m, "Imobiliária Sol", "Casa"))]
-    seen = await begin(casa, ana, await give(casa, ana, ("05", "-2400.00", "Pix enviado - IMOBILIARIA SOL", "r")))
-    assert (came(seen), seen["movimentos"][0]["doubt"]["why"], count(casa)) == (["waits"], "expected", 0)
 
 
 # --- an answer that cannot be ---------------------------------------------------------------------------------

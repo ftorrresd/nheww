@@ -518,3 +518,44 @@ async def test_the_words_with_several_files_are_about_all_of_them(casa, ana):
     await send_all(casa, ana, ofx(LUNCH, blue), ofx(COFFEE, blue, **LUA), text="ignora as compras da Loja Azul")
     left = [(one["conta"], one["left_out"]) for one in (await page(ana, await item(ana)))["movimentos"] if one["text"] == "LOJA AZUL"]
     assert left == [("Nubank da Ana", True), ("Lua da Ana", True)]
+
+
+# --- the yields of a month ----------------------------------------------------------------------------
+
+
+async def yields(phone) -> list[tuple[str, str]]:
+    seen = await page(phone, await item(phone))
+    there = {one["entry"]["number"]: one["entry"] for one in seen["movimentos"] if one["adds_up"]}
+    return sorted((one["amount"], one["counterparty"]) for one in there.values())
+
+
+FIRST, SECOND, THIRD = ("03", "1.10", "RENDIMENTOS"), ("10", "2.20", "RENDIMENTOS"), ("20", "3.30", "RENDIMENTOS")
+
+
+async def test_two_that_overlap_in_a_month_add_each_yield_once(casa, ana):
+    await conta(ana)
+    await send_all(casa, ana, ofx(FIRST, SECOND, last="20261115"), ofx(SECOND, THIRD, first="20261108"))
+    seen = (await begin(casa, ana, await item(ana)))["conferencia"]
+    assert (await yields(ana), seen["count"], seen["added"]) == ([("6,60", "Nubank")], 3, 1)
+    last = ofx(THIRD, ("25", "4.40", "RENDIMENTOS"), first="20261118")
+    await send_all(casa, ana, last, key="2")  # that conferência ended
+    await begin(casa, ana, await item(ana))
+    assert await yields(ana) == [("11,00", "Nubank")]
+
+
+async def test_one_that_joins_adds_its_yields_to_the_same_lancamento(casa, ana):
+    await conta(ana)
+    await give(casa, ana, FIRST, SECOND, LUNCH, last="20261115")
+    assert (await begin(casa, ana, await item(ana)))["conferencia"]["step"] == "asking"
+    seen = (await give(casa, ana, SECOND, THIRD, first="20261108", key="2"))["conferencia"]
+    assert (await yields(ana), seen["added"], await conferencias(ana)) == ([("6,60", "Nubank")], 1, 1)
+    await post(ana, f"{seen['id']}/undo", 200)
+    assert (await ana.get("/api/painel?month=2026-11")).json()["entries"] == 0
+
+
+async def test_two_contas_have_a_lancamento_of_yields_each(casa, ana):
+    await conta(ana)
+    await lua(ana)
+    await send_all(casa, ana, ofx(FIRST, SECOND), ofx(FIRST, THIRD, **LUA))
+    seen = (await begin(casa, ana, await item(ana)))["conferencia"]
+    assert (await yields(ana), seen["added"]) == ([("3,30", "Nubank"), ("4,40", "Banco Lua")], 2)

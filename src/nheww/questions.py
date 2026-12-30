@@ -152,10 +152,8 @@ class Asking:
                 return "É de qual cartão?" if self._cartoes else "Foi pagamento de fatura?"
             case "cash":
                 return "Foi depósito em dinheiro?" if came_in else "Foi saque?"
-            case "invested":
-                return "Foi resgate de investimento?" if came_in else "Foi para investimento?"
             case "yield":
-                return "Foi rendimento da conta?"
+                return "O banco pegou de volta um rendimento?"
         return "Veio de qual conta de vocês?" if came_in else "Foi para qual conta de vocês?"
 
     def _options(
@@ -206,16 +204,11 @@ class Asking:
             case "cash":
                 gives = moved("Dinheiro", "Depósito em dinheiro" if came_in else "Saque", "cash")
                 return Option("cash", yes, gives), Option(OTHER, no)
-            case "invested":
-                gives = moved(bank, "Resgate" if came_in else "Aplicação")
-                return Option("invested", yes, gives), Option(OTHER, no)
             case "yield":
-                kind = "income" if came_in else "expense"
-                what = "Rendimento da conta" if came_in else "Ajuste de rendimento"
-                category = None if came_in else self._usual(bank)
-                gives = New(kind, bank, category, method, what)
-                there = (Option("yield", yes, gives),) if came_in or category else ()
-                return (*there, Option(OTHER, no))
+                # Only what was taken from a month in which nothing was left to take it from.
+                category = self._usual(bank) or next((c for c in self._numbers if normalize(c) == "contas"), None)  # fmt: skip
+                gives = New("expense", bank, category, method, "Ajuste de rendimento")
+                return (*((Option("yield", yes, gives),) if category else ()), Option(OTHER, no))
         others = [conta for conta in self._contas if conta.id != one.conta]
         what = "Transferência entre contas"
         return (

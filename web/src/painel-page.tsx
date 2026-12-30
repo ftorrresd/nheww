@@ -117,7 +117,7 @@ export function PainelPage(props: PainelPageProps) {
       ) : inMeta(here) ? (
         <MetaPage {...{ panel, onSaving }} />
       ) : fromItem ? (
-        <ConferenciaPage {...{ panel, onEdit, onComplete, onRegister }} />
+        <ConferenciaPage {...{ panel, onEdit, onComplete, onSaving, onRegister }} />
       ) : listing ? (
         <List {...{ panel, onEdit, onSaving }} />
       ) : (

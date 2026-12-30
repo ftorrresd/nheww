@@ -76,6 +76,9 @@ class Known:
     people: Sequence[str]
     habits: Sequence[Mapping[str, Any]]  # Store.counterparty_habits
     notes: Sequence[str] = ()  # what the casa asked nheww to remember
+    expected: Sequence[
+        tuple[str, str]
+    ] = ()  # of each previsto that waits: its contraparte, and its name
 
     def category(self, name: str) -> str | None:
         """As the list has it. A former name leads to the one of today."""
@@ -98,7 +101,8 @@ class Known:
         return had.pop() if len(had) == 1 else None
 
     def knows(self, counterparty: str) -> bool:
-        return any(normalize(one["name"]) == normalize(counterparty) for one in self.habits)
+        there = [one["name"] for one in self.habits] + [party for party, _ in self.expected]
+        return normalize(counterparty) in map(normalize, there)
 
 
 @dataclass(frozen=True)
@@ -236,7 +240,7 @@ method or account: doubt, which.
 
 # new: nobody told it
 Only when you know who the other side is and what it was.
-- counterparty: use the name in "Known counterparties" when it is the same one. What the bank charges for itself (tarifas, \
+- counterparty: use the name in "Known counterparties" or "Expected about now" when it is the same one. What the bank charges for itself (tarifas, \
 juros, IOF, cesta de serviços) is an expense whose counterparty is the bank of the account.
 - category: the one that this counterparty always has. For another one, the one that its name or its line of business clearly \
 points to: a pharmacy, a supermarket, a petrol station. A name that does not say what it sells is a doubt, what_for. \
@@ -269,6 +273,12 @@ def context(part: Part) -> str:
                 for use in one["uses"]
             )
             lines.append(f"- {quoted(one['name'])} | {uses}")
+    if known.expected:
+        lines += [
+            "",
+            "# Expected about now (whom they pay every month, or are paid by, and what for)",
+        ]
+        lines += [f"- {quoted(party)} | {quoted(name)}" for party, name in known.expected]
     if known.notes:
         lines += ["", "# What the household asked to remember"]
         lines += [f"- {quoted(one)}" for one in known.notes]

@@ -1702,6 +1702,8 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
   becomes the lançamento's. The request carries the amount the person saw; with another one nothing is done (409).
   Of one that varies the real amount is asked for; what is shown is what the last one came to, since somebody
   last said an amount (`fixo_terms.said_in`). The form shows that one too, and sending it back unchanged with another day, name or categoria says no new amount.
+- **An extrato confirms one too** (#85), by the rules of the next point, and nothing else does without a person: no run of the model that answers messages can. `previstos.settled_by`
+  is empty then, the lançamento has the amount and the day of the bank and the name and the categoria of the fixo, and its line in the conversa says of nobody that they added it. See "What the casa expects" under "The conferência".
 - **What people tell** is compared before it is recorded (`confirming.match`). The same counterparty, expected once around that day
   (10 days), with that amount, or up to double or half of an estimate: it is the previsto, and nheww says so. Another amount, a
   day further away, two that fit, or only the same name in the description: nothing is recorded, and nheww asks. The model
@@ -1863,6 +1865,7 @@ the rest (#78). What waits for their answer is a pending lançamento.
 | What the words of a bank say alone: who, how, and money that only changes place | `bankwords.py`, likewise |
 | The tables, the steps, and what each movimento came to | `Conferencias` in `conferencias.py` |
 | What is asked of the model, and the check of its answer | `settling.py`, without a database |
+| The yields of a month as one lançamento: what is in the sum, its day, and what stays of what a person made of it | `yields.py` |
 | The order in which movimentos are settled, what an answer does, and what is written | `Reconciling` in `reconciling.py` |
 | What is asked, in words, and the answers that a tap gives | `Asking` in `questions.py` |
 | What an answer in somebody's own words means, and the check of it | `answering.py`, without a database |
@@ -1955,10 +1958,32 @@ nearest in days gets it. With two lançamentos that fit, neither: nothing is gue
 1. An earlier extrato of the conta had it: it is what that one came to, and a doubt that waited there waits here instead. A day has as many movimentos of an amount as the extrato that has the most of them. Neither
    the words nor `FITID` are compared, because both change between two files.
 2. It is certainly a lançamento, as above. Two coffees of one day, told twice, are paired in order (`comparing.equal`).
-3. The words say that it is a fatura being paid, money taken out or put in, an investment, a yield, or somebody of the casa (the holders of the contas): a doubt. There are no rules for these yet (#82, #84,
-   #85), and as a gasto or a receita they would be wrong in the figures.
-4. The words were seen before and always meant one contraparte: its nearly right lançamento is corrected, or a new one gets the categoria that everything of that contraparte has.
-5. The model says, 10 at a time: this lançamento, a new one, or a doubt.
+3. It is money that people told for a meta, a yield, or something that the casa expects: see below.
+4. The words say that it is money put into an investment or taken out of it: a transferência. Or that it is a fatura being paid, money taken out or put in, or somebody of the casa (the holders of the contas): a doubt. There are no
+   rules for these yet (#82, #84), and as a gasto or a receita they would be wrong in the figures.
+5. The words were seen before and always meant one contraparte: its nearly right lançamento is corrected, or a new one gets the categoria that everything of that contraparte has.
+6. The model says, 10 at a time: this lançamento, a new one, or a doubt.
+
+**What the casa expects** (#85). The program finds a previsto by itself when the bank writes the whole name of its contraparte, with the amount and about the day that `match` asks for; of a name of one word, or an amount that varies, only one
+of the two may be loose (`confirming.named`). Otherwise the model says who it is, and is told whom the casa expects to pay. Then `Reconciling._add` decides:
+
+- It surely is a previsto that waits: the previsto is confirmed. It may be, and may not: people are asked.
+- Somebody had confirmed that previsto already, on any day and with an estimate: its lançamento is corrected, and the previsto stays confirmed (`confirming.confirmed`).
+- A fixo confirmed late has a lançamento near the day of the next one, with the same amount. While the previsto of the month of the movimento waits, only the very same day makes it certain (`confirming.of_another_month`). Otherwise people are asked which one it is.
+
+**The yields of a month** (#85, `yields.py`) of one conta are one lançamento, "Rendimento de novembro", a receita from the bank. Nothing is asked.
+
+- **Its amount** is the sum of its conciliações with `adds_up`, those found by another extrato (`by_twin`) left out. So an extrato sent twice, half a month and then all of it, or two that overlap, add each movimento once.
+- **Its day** is that of the last yield in it. It is always in its month, and never one that did not come yet.
+- **Less than it yielded:** a tax on a line of its own (IR, IRRF or IOF with a word for a yield or an investment, `bankwords.taxed`) and a yield that is taken back are in the sum while something is left of it. A lançamento is of more than nothing, so what would take a month to zero or
+  below stays out: a yield that is taken back is asked about, and a tax goes to the model, as any tarifa. An IOF that names neither is a gasto.
+- **What a person did stays.** While its amount is that sum, nobody changed it. Once it is not, more yields are linked to it and its amount is left alone; the page and the form say what the extrato adds up to. So with its day. When a person excluded it, what else that month yields stays out too.
+- **Told by a person** ("rendeu 3 reais este mês"), a receita of that month whose description says that it is a yield, with an amount like the sum, becomes the lançamento of the month and is corrected.
+- **On the page** it is one line, and one in every count.
+
+**Money told for a meta** (#85) is in `savings` and is no lançamento, so the conciliação has a `saving_id` in place of a `transaction_id`. It is that money when the words of the bank say that it was invested or stayed in the casa, with the same amount, going the
+same way, up to three days later. In the extrato of a poupança or an investment the way is the other one, and one that is told may be on both extratos. The meta does not change, and the page names it. What was told of no meta is a transferência, "Aplicação" or "Resgate", with one conta;
+when one of nearly that amount was told, people are asked. The other side of it is #84's.
 
 **Nearly right** is the same contraparte, at most 10% or R$ 5,00 off, whichever is more, and five days. The amount becomes the bank's. The day too, unless the bank's is up to three days after it;
 when it changes, the hour goes, because it was of the other day. All else stays. It is a correction as in the app (`Store.correct`), so parcelas, figures and what a fixo came to follow.
@@ -2022,14 +2047,15 @@ and the page stay, and say who did it. The same file can be sent again, and is w
 - **Two conferências with the same lançamento.** When the earlier one is undone, a lançamento that the later has too stays, and what was done to it is from then on what the later one did, so undoing that one
   takes it back. When the later one is undone, the earlier keeps what it had found, and what it only got from an answer given in the later is asked in the earlier again
   (`conciliacoes.by_twin`, `pending_entries.asked_by`).
-- **A previsto** that an answer confirmed waits again, on its line in the conversa.
+- **A previsto** that it confirmed, by itself or by an answer, waits again, on its line in the conversa. **Money of a meta** is only unlinked.
+- **The yields of a month** go. When another conferência has some of them, the lançamento stays with the sum of those (`yields.add_up_again`), unless a person had changed its amount. When only what was taken from them is left, it goes and people are asked what that was.
 - **Before it begins** there is nothing to undo, and its page offers "Descartar". An undoing that comes in all the same takes away what is still being read (`readings`), and what a reading brings after that is not
   written. What was asked to be left out is so no more: when the file is sent again, only the words that come with it count.
 
 **So whatever a conferência comes to do is undone too, if it** writes to a lançamento only through `Store.add` and `Store.correct` with `conferencia=`, or hands `keep_change` what
 `Store.differences` gives; never deletes the row of one, but excludes it (with `status`, `excluded_at` and `excluded_in` in `touched`); and says what a movimento is in `conciliacoes`, and what it asks in
 `pending_entries`. A new table that has rows put back is added to `Store._KEPT` and `Store.rows_of`. Anything else it writes has to follow from these or be cleared in `undoing._forget`. A reference to a lançamento is `ON DELETE SET NULL` or
-handled in `exclusion._erase`. What reads conferências or extratos leaves out those with `undone_at`. A lançamento that adds up several movimentos (#85) has to be added up again when one of two conferências goes.
+handled in `exclusion._erase`. What reads conferências or extratos leaves out those with `undone_at`. A lançamento that adds up several movimentos is added up again when one of two conferências goes.
 
 **The form** of a lançamento with a conciliação says under the amount and the day that they came from the extrato, or what the extrato has when they differ. They can be changed all the same.
 
@@ -2566,7 +2592,7 @@ a border, and a dashed one when it is only expected.
 | `readings` | A file that is being read into an extrato: what is known of it, what is asked about it, and what the first reading gave. Gone when it has become one. |
 | `reading_lines` | Its lines, masked, with what each was read as. Gone with it. |
 | `movimentos` | The lines of an extrato: day, amount (below zero, it went out), the bank's words, its identifier, on which nothing rests, and whether somebody asked to leave it out. Nobody edits them, and they stay. |
-| `conciliacoes` | Which lançamento a movimento is. A movimento has one at most; a lançamento may have several, one for each conta it touched. Also who said so, the change that was made then, and the movimento of another extrato it was found by. Without a lançamento: that one was erased, and the movimento stays out. |
+| `conciliacoes` | Which lançamento a movimento is. A movimento has one at most; a lançamento may have several, one for each conta it touched. Also who said so, the change that was made then, and the movimento of another extrato it was found by. `adds_up`: it is one of the yields that the lançamento is the sum of. `saving_id`: it is money of a meta, and no lançamento. Without either: that one was erased, and the movimento stays out. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
 | `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. One that an extrato told has its movimento, why it is a doubt, the lançamentos it may be and the ones that a person said it is not, and no line. |
 | `notes` | Things you asked it to remember. |
@@ -3794,6 +3820,8 @@ Not verified:
 - The hour of a CSV that a bank fills with anything but midnight or noon, in a file of one or two rows, is taken for a real one.
 - A photo of an extrato that is longer than one picture can show is several extratos, and nheww takes one at a time so far (#81). A picture has no masked text: the model sees what is on it.
 - The words of the bank that tell a fatura, an investment or a yield (`bankwords.py`) come from what is published of each bank. One that is worded otherwise is left to the model, which was tried with invented extratos only.
+- No extrato was found with a tax on a yield on a line of its own, so its wording (`bankwords.taxed`) is a guess. Many banks give what a conta yielded only as a total, outside the movimentos, and that is not read as one.
+- Money told for a meta is found only when the bank's words say that it was invested or went to one of the casa. A Pix to a broker is not recognised, and is asked about.
 - A code of an XML or a JSON that looks like a word, or is shorter than 24 characters, is read with the rest: it costs a little and loses nothing.
 - In an XLS, a formula that was saved without its result and without the mark for it is read as zero or as empty. So is one whose result is a text
   or an error, when LibreOffice saved the XLS: it writes a zero there itself.

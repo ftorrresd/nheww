@@ -240,10 +240,10 @@ the Painel. On its day it appears in the conversa:
         ( Já paguei ) ( Não teve este mês )
 ```
 
-It is in no figure until one of you taps "Já paguei" ("Já caiu" for an income); then the line becomes the lançamento, once, even if
+It is in no figure until an extrato shows it (see "The conferência") or one of you taps "Já paguei" ("Já caiu" for an income); then the line becomes the lançamento, once, even if
 both tap, on the day and at the hour of the tap. If it was paid on another day, say so ("paguei o aluguel dia 31") or edit it. An amount that changes every month is shown as last time's ("cerca de") and the real one is asked for. If you tell
 nheww of the payment instead, or send the receipt, it knows that it was that one and says so, and asks when it is not sure. What
-nobody confirms stays there as late, and nheww does not insist. The Painel shows the fixos of each month, those to come
+nobody confirms, and no extrato shows, stays there as late, and nheww does not insist. The Painel shows the fixos of each month, those to come
 included. An expense is notified the day before, at 10:00. A change, or the end of a fixo, counts from the month
 you choose, and leaves the months before and every lançamento as they are.
 
@@ -479,8 +479,12 @@ with how far it has read, and then the conta, the days and how many movimentos t
   extrato. It gets its day too, unless the bank entered it up to three days later. The description, the categoria and the notes stay. The page
   shows what it was and what it is, and so does the history of the lançamento.
 - **What nobody told is added**, tarifas, juros and IOF included, with the categoria that place always has. nheww remembers what the bank calls each one.
-- **What only you can say** waits under "Por responder": a Pix to a person, an amount too far from the one told, the payment of a fatura, a saque, money put into an
-  investment, a yield, a transfer between your contas. These are in no total until somebody answers.
+- **A fixo that was expected** is confirmed by its movimento, a salary too, with the real amount and day, and its line in the conversa becomes the lançamento. If one of you had confirmed it already, on another day or with an estimate, that
+  lançamento is corrected. When the amount or the day leaves a doubt, nheww asks.
+- **What the conta yields** in a month is one lançamento, "Rendimento de novembro", less the tax the bank took, on the day of the last yield. Another extrato of that month adds only what was not there. If you change its amount, it stays as you left it.
+- **Money you put into a meta**, or took out of it, is recognised by its amount and day when the bank says it was invested or moved between your contas. The meta does not change. Any other investment is a transferência and changes no figure.
+- **What only you can say** waits under "Por responder": a Pix to a person, an amount too far from the one told, the payment of a fatura, a saque,
+  a transfer between your contas. These are in no total until somebody answers.
 - **It asks you**, one question at a time in the conversa and all of them on its page, in any order. Tap an answer, write it in your own words ("foi a faxina, ela vem toda semana"), or
   fill in the form with "Completar". "Não registrar" leaves it out. Three Pix to the same person are one question, and one of them can be answered alone. The first answer counts. Next month it
   is not asked again.
@@ -746,6 +750,7 @@ src/nheww/
   conferencias.py  the conferência of an extrato: its steps, and what each movimento came to
   reconciling.py  what a conferência does to the ledger, and in which order
   undoing.py     takes all of that back. Only a person can
+  yields.py      what a conta yields in a month, as one lançamento
   settling.py    what the model is asked about the movimentos, and the check of its answer
   questions.py   what a conferência asks people, and the answers that a tap gives
   answering.py   an answer to it in somebody's own words
