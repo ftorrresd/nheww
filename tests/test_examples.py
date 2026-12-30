@@ -560,7 +560,7 @@ AS_IT_SHOULD = {
         use(("get_figures", {"period": "2026-03", "category": "Restaurantes"})), say("Restam <b>R$ 748,60</b> da cota de Restaurantes e Delivery neste mês, Ana."),
         use(("get_figures", {"period": "2026-03", "category": "Mercado"})), say("Não há cota para o mercado. Neste mês, vocês gastaram <b>R$ 398,70</b> com ele."),
     ],
-    "cotas-are-of-people": [say("Só vocês definem as cotas, Bruno: é no Painel, em Cotas, no botão Nova cota."), say("As contas são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Os cartões são vocês que cadastram, Bruno: é no menu, em Contas e cartões.")],
+    "cotas-are-of-people": [say("Só vocês definem as cotas, Bruno: é no Painel, em Cotas, no botão Nova cota."), say("As contas são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Os cartões são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Só vocês desfazem uma conferência, Bruno: é na página dela, em Desfazer conferência.")],
     "which-card": [
         use(record(80, "Posto Boa Rota", "credit_card", "Transporte")),
         use(("ask_question", {"question": "A gasolina foi em qual cartão, Ana?", "options": ["Lua Azul", "Folha Verde", "Outro cartão"], "transaction_id": 1})), say("-"),
