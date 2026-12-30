@@ -341,6 +341,7 @@ async def test_the_limit_of_the_day_is_looked_at_before_it_begins_and_not_after(
     assert (await item(ana))["conferencia"]["step"] == "collecting"
     casa.engine.settings.daily_run_limit = 1
     assert (await begin(casa, ana, given))["conferencia"]["waits"] == 25 and len(casa.llm.settled) == 3  # three parts
+    assert not await casa.engine.over_the_limit()  # none of them was taken from what people may ask today
 
 
 async def test_without_credits_it_waits_and_goes_on_when_they_are_back(casa, ana):

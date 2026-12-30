@@ -3509,7 +3509,11 @@ class Store:
         )
 
     async def runs_since(self, since: datetime) -> int:
-        return self.db.value("SELECT count(*) FROM runs WHERE started_at >= ?1", since)
+        """The runs for what people wrote. Those of a conferência have no thread, and one extrato may need a hundred: they
+        take none of the day's away from people."""
+        return self.db.value(
+            "SELECT count(*) FROM runs WHERE started_at >= ?1 AND thread_id IS NOT NULL", since
+        )
 
     async def job_key(self, name: str) -> str | None:
         return self.db.value("SELECT last_key FROM jobs WHERE name = ?1", name)
