@@ -599,15 +599,10 @@ QUESTIONS = [
     ),
     Example(
         "cotas-are-of-people",
-        "nheww sets no cota and registers neither a cartão nor a conta: it says where people do.",
+        "nheww sets no cota, registers neither a cartão nor a conta, and undoes no conferência: it says where people do.",
         bruno("nheww, põe uma cota de 500 por mês pro mercado", replied(mentions=["Painel"], without=["criei", "defini a", "cadastrei", "Editar categorias"])),
         bruno("nheww, cadastra minha conta do Banco Sol", replied(mentions=["Contas e cartões"], without=["criei", "cadastrei"])),
         bruno("nheww, cadastra meu cartão Lua Azul, fecha dia 20 e vence dia 27", replied(mentions=["Contas e cartões"], without=["criei", "cadastrei", "Editar categorias"])),
-        ledger=THREE_MONTHS,
-    ),
-    Example(
-        "undoing-a-conferencia-is-of-people",
-        "nheww undoes no conferência: it says where people do.",
         bruno("nheww, desfaz a conferência do extrato", replied(mentions=["Desfazer conferência"], without=["desfiz", "desfeita", "Editar categorias"])),
         ledger=THREE_MONTHS,
     ),
