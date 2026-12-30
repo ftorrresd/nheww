@@ -155,6 +155,7 @@ export class Chat {
   private wanted: number | null = null; // where a notification leads, until it is shown
   private trip = 0; // to the last message the person asked for
   private at = 0; // the feed goes on from here
+  private asked?: number; // when the person began to write
   private restored = ""; // which conversa it is: another one after a copy was put back
   private lastRead: number | null;
   private old = 0; // up to here nothing is news, read or not: it was there before this person was
@@ -658,9 +659,20 @@ export class Chat {
   /** What is being written replies to this message, or to none. */
   answer(place: number | null) {
     this.reply = place;
+    this.asked = place === null ? undefined : this.asks();
     this.kept.reply = place;
     this.keep();
     this.changed();
+  }
+
+  /** The question of a conferência that is on the screen. Somebody else may answer it while this person writes, and what
+   * they write is then of no other. */
+  private asks(): number | undefined {
+    return [...this.known.values()].find((item) => item.conferencia?.asks)?.conferencia?.asks?.id;
+  }
+
+  beginsToWrite() {
+    this.asked = this.asks();
   }
 
   /** What is not sent yet was kept with the place of the message it replies to and no more. */
@@ -740,6 +752,7 @@ export class Chat {
       text,
       at,
       ...(this.reply && { reply_to: this.reply }),
+      ...((this.asked ?? this.asks()) && { asked: this.asked ?? this.asks() }),
       ...(files.length && { files }),
     };
     this.kept.wait(message);
@@ -758,7 +771,7 @@ export class Chat {
     try {
       while (!this.stopped && this.waiting.length) {
         const message = this.waiting[0]!;
-        const { key, text, reply_to = null } = message;
+        const { key, text, reply_to = null, asked = null } = message;
         const calledBack = () => this.kept.calledBack.includes(key);
         let going: Chosen | undefined;
         try {
@@ -774,7 +787,7 @@ export class Chat {
           }));
           // An audio may have waited here before it was sent.
           const made = message.files?.[0]?.recorded ?? message.at;
-          const item = await write({ key, text, reply_to, files }, made);
+          const item = await write({ key, text, reply_to, asked, files }, made);
           if (message.files && !item.audio && !calledBack()) this.keepOwn(key, message.files);
           this.merge({ items: [item], quoted: [] });
           this.keep();

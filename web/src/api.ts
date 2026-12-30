@@ -16,6 +16,9 @@ import type {
   Confirmed,
   ContaChange,
   ContaOutdated,
+  AnswerDone,
+  AnswerTapped,
+  AnswerWritten,
   ConferenciaBehind,
   ConferenciaShown,
   Contas,
@@ -181,6 +184,7 @@ export const forget = (id: number) => ask("DELETE", `/api/notes/${id}`);
 
 /** A phone that changes networks can leave a request without an answer for minutes. */
 const soon = () => AbortSignal.timeout(20_000);
+const READING = 90_000;
 
 /** Disconnects the device in use. The program knows which one that is, and the page may not have heard yet. */
 export async function logOut(): Promise<void> {
@@ -352,8 +356,11 @@ export const metaNow = (problem: unknown) =>
   problem instanceof Refused ? problem.answer?.meta : undefined;
 
 /** What each movimento of its extratos is. Beginning and ending one is answered with how it is then. */
-export const discardDoubt = (id: number) =>
-  read<ConferenciaShown>(ask("POST", `/api/conferencias/doubts/${id}/discard`, undefined, soon()));
+/** An answer to what a conferência asks: with a tap, or in words, which nheww reads before it answers. */
+export const answerAsked = (id: number, sent: AnswerTapped) =>
+  read<AnswerDone>(ask("POST", `/api/conferencias/doubts/${id}/tap`, sent, soon()));
+export const answerInWords = (id: number, sent: AnswerWritten) =>
+  read<AnswerDone>(ask("POST", `/api/conferencias/doubts/${id}/write`, sent, AbortSignal.timeout(READING)));
 export const conferenciaDetail = (id: string) =>
   read<ConferenciaBehind>(ask("GET", `/api/conferencias/${id}`, undefined, soon()));
 export const beginConferencia = (id: number) =>

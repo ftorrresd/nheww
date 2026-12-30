@@ -184,7 +184,10 @@ interface Adding {
 }
 
 /** What an extrato has and nobody knew what it was: how much, of which conta and which way it went is the bank's to say. */
-export type Completing = Pick<MovimentoShown, "date" | "amount" | "way" | "text"> & { doubt: Doubt };
+export type Completing = Pick<MovimentoShown, "date" | "amount" | "way" | "text"> & {
+  doubt: Doubt;
+  others: number; // movimentos of the same question
+};
 
 interface AddProps extends Omit<Adding, "key" | "completing"> {
   me: number; // the person
@@ -312,6 +315,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
   };
 
   const theBanks = adding?.completing;
+  const [ofAll, setOfAll] = useState(true); // the same of all that the question is about
   const kinds = theBanks ? KINDS.filter(([kind]) => kind === "transfer" || (kind === "expense") === (theBanks.way === "out")) : KINDS;
   const [is, was] = [values(base), values(begun)];
   const value = filled(base);
@@ -429,6 +433,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       ...(hasCartao && { cartao: sentCartao(cartao) }),
       // Not sent, nobody said: nheww fills in the one that is shown.
       doubt: theBanks?.doubt.id ?? null,
+      alike: !!theBanks?.others && ofAll,
       ...(has.conta && (theBanks || typed.conta !== undefined) && { conta: sentConta(conta) }),
       ...(has.to_conta && (theBanks || typed.to_conta !== undefined) && { to_conta: sentConta(to_conta) }),
       person: Number(person),
@@ -574,6 +579,16 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       >
         {(more) => <input {...more} {...input("amount")} inputMode="decimal" placeholder="0,00" autocomplete="off" />}
       </Labelled>
+      )}
+      {!!theBanks?.others && (
+        <div class="scope">
+          <label>
+            <input type="checkbox" checked={ofAll} onChange={(event) => setOfAll(event.currentTarget.checked)} />
+            {theBanks.others === 1
+              ? "Vale também para a outra movimentação desta pergunta"
+              : `Vale também para as outras ${theBanks.others.toLocaleString("pt-BR")} movimentações desta pergunta`}
+          </label>
+        </div>
       )}
       {onChoose && base.entry.parcelas > 1 && (
         <fieldset class="scope">

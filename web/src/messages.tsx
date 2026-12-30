@@ -367,7 +367,7 @@ function Bubble({ chat, message, first, ends, near, last, onQuote, onReply, onOp
         )}
         {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${who}`} />}
         {audio && <SpokenMark audio={audio} />}
-        {item?.conferencia && <ConferenciaItem one={item.conferencia} today={chat.day} />}
+        {item?.conferencia && <ConferenciaItem one={item.conferencia} today={chat.day} onReply={() => onReply(item.id)} />}
         {(text || !(files.length || audio)) && !item?.conferencia && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
         {!isNheww && <span class="time">
           {time}
