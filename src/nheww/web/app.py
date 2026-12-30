@@ -68,13 +68,14 @@ def create_app(
     over_the_limit: Callable[[], Awaitable[bool]],
     is_extrato: Callable[[int, bool], None],
     is_of: Callable[[int, int | None], None],
+    explain: conferencias.Explain,
     trusted_proxies: str = "",
     beat: float = conversa.BEAT,
     pace: float = conversa.PACE,
     static: Path = STATIC,
     dev: DevMode | None = None,
 ) -> Starlette:
-    """`receive` is given what people write (Engine.receive), and `withdraw` what they delete (Engine.withdraw); `kept` has the files they send. `over_the_limit`: were all the runs of the day used up (Engine.over_the_limit)? `is_extrato` and `is_of`: what a person says of a file that nheww asks about (Engine). `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
+    """`receive` is given what people write (Engine.receive), and `withdraw` what they delete (Engine.withdraw); `kept` has the files they send. `over_the_limit`: were all the runs of the day used up (Engine.over_the_limit)? `explain`: an answer in words to a conferência (Engine.explain). `is_extrato` and `is_of`: what a person says of a file that nheww asks about (Engine). `trusted_proxies`: the addresses or networks, separated by commas, whose word is taken for
     who the client is (X-Forwarded-For) and whether it came over HTTPS (X-Forwarded-Proto). From
     anyone else those headers mean nothing. `beat` and `pace`: see conversa.py; the tests
     change them.
@@ -104,7 +105,7 @@ def create_app(
             *cotas.routes(store),
             *fixos.routes(store),
             *contas.routes(store),
-            *conferencias.routes(store, over_the_limit, is_extrato, is_of),
+            *conferencias.routes(store, over_the_limit, explain, is_extrato, is_of),
             *cartoes.routes(store),
             *metas.routes(store),
             *remembered.routes(store),

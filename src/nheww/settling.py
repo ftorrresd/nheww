@@ -29,7 +29,7 @@ from .models import MAX_CATEGORY, MAX_COUNTERPARTY, MAX_DESCRIPTION
 from .text import normalize, quoted
 from .tools import Args, schema_of
 
-AT_A_TIME = 10  # movimentos: a minute or two, and 10,000 to 25,000 tokens, most of them reasoning
+AT_A_TIME = 10  # movimentos: half a minute to two and a half, and 10,000 to 37,000 tokens, most of them reasoning
 TRIES = 3  # answers to one part
 
 NEW: dict[bool, tuple[str, ...]] = {False: ("expense",), True: ("income", "refund")}
@@ -121,6 +121,9 @@ class New:
     category: str | None
     method: str
     description: str
+    # Of a transferência, which only a person says it is:
+    cartao: int | None = None  # whose fatura it paid
+    other: int | None = None  # the conta on its other side
 
 
 @dataclass(frozen=True)

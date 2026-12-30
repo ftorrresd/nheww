@@ -5,17 +5,21 @@ from __future__ import annotations
 import re
 
 from nheww import engine, reading
+from nheww.reconciling import Answered
+from tests.helpers import ANA, BRUNO
 
 
 def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
     fixed = [getattr(engine, name) for name in dir(engine) if name.startswith("MSG_")]
-    assert len(fixed) == 20
-    # The ones that are built: the notices about a thread, to who answered second, and why an extrato is not compared.
+    assert len(fixed) == 22
+    # The ones that are built: the notices about a thread, to who answered second, why an extrato is not compared, and what an answer to a conferência came to.
     settled = {"settled_by": "Bruno", "status": "recorded"}
     built = [
         engine.thread_expired("21:40"), engine.thread_expired("21:40", recorded=False),
         engine.answered_before("Ana", settled), engine.answered_before("Bruno", settled | {"status": "discarded"}),
         engine.conta_not_found("Nubank, final 5678"), engine.conta_not_found(""), reading.NOTHING_READ, reading.NOTHING_IN_IT,
+        engine.answered_first(ANA, BRUNO), engine.answered_first(ANA, ANA), engine.answered_first(ANA, None),
+        *(engine.answer_taken(Answered(1, *what), left) for what in (((7,),), ((7, 8),), ((), 2), ((), 0, 1)) for left in (0, 1, 2)),
     ]
     slang = re.compile(r"\b(oi|opa|valeu|fechou|beleza|show|pra|tá|tenta|manda)\b", re.IGNORECASE)
     for text in (*fixed, *built):

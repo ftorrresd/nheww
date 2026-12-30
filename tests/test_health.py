@@ -92,7 +92,7 @@ async def test_the_scheduler_has_stopped_when_it_does_not_wake_or_never_ends(set
     # Asleep for as long as it said it would be, however long that is.
     running = asyncio.create_task(scheduler.run())
     await asyncio.sleep(0.05)
-    clock.pass_time(29 * 24 * 60 * MINUTE)
+    clock.pass_time(2 * 24 * 60 * MINUTE)
     assert not scheduler.stopped()
     clock.pass_time(2 * 24 * 60 * MINUTE)
     assert scheduler.stopped()

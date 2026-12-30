@@ -11,6 +11,7 @@ import re
 from collections.abc import Iterable
 from typing import Literal
 
+from .models import MAX_COUNTERPARTY
 from .text import normalize
 
 Apart = Literal["fatura", "cash", "invested", "yield", "ours"]
@@ -46,6 +47,28 @@ def called(text: str) -> str:
         one for one in _words(text) if not any(char.isdigit() for char in one) or len(one) <= 3
     ]
     return " ".join(words) if any(_names(one) for one in words) else ""
+
+
+_SMALL = frozenset("de do da dos das e".split())
+
+
+def name(text: str) -> str | None:
+    """Who is on the other side, by the bank's words alone, as people write a name: "Estrela do Norte" of "COMPRA CARTAO DEBITO
+    05/11 ESTRELA DO NORTE LTDA". None when they name nobody. Banks part the name from the rest with " - "."""
+    for pattern in (_CPF, _DAY, _HOUR):
+        text = pattern.sub(" ", text)
+    for part in text.split(" - "):
+        words = re.findall(r"[^\W_]+(?:[&'.][^\W_]+)*", part)
+        while words and not _names(normalize(words[0])):
+            words.pop(0)
+        while words and not _names(normalize(words[-1])):
+            words.pop()
+        if words and any(not word.isdigit() for word in words):
+            return " ".join(
+                low if n and (low := word.lower()) in _SMALL else word.capitalize()
+                for n, word in enumerate(words)
+            )[:MAX_COUNTERPARTY]
+    return None
 
 
 def _names(word: str) -> bool:

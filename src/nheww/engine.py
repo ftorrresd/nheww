@@ -48,9 +48,10 @@ from functools import partial
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from . import columns, deletion, formats, metas, previstos, settling
+from . import answering, columns, deletion, formats, metas, previstos, settling
 from .agent import run_agent
-from .conferencias import Unfinished
+from .answering import Understood, understand
+from .conferencias import Conferencias, Gone, Unfinished
 from .config import Settings
 from .confirming import said_of
 from .contas import Contas
@@ -93,6 +94,7 @@ from .perception import (
 )
 from .printed import Year
 from .prompts import DOCUMENT_PROMPT, SYSTEM_PROMPT, build_context, said_by_people
+from .questions import Asking
 from .reading import NoAnswer, Readings
 from .recognising import (
     Seen,
@@ -103,7 +105,8 @@ from .recognising import (
     recognise,
     which_contas,
 )
-from .reconciling import Reconciling
+from .reconciling import Answered, NotOffered, Reconciling
+from .reconciling import Settled as AnsweredBefore
 from .router import TALK, Router
 from .settling import Answer, Part, Settled, settle
 from .store import Queued, Store, TooLate
@@ -159,6 +162,8 @@ MSG_FATURA = (
 MSG_ABROAD = "⚠️ Este extrato está em outra moeda, e só confiro os que estão em reais."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
 MSG_MOVED = "✅ Anotei na meta."
+MSG_NOT_CLEAR = "Não entendi o que foi. Diga quem recebeu ou pagou e com o que foi, ou toque em uma das respostas na conferência."
+MSG_ASKED_NO_MORE = "⚠️ Essa pergunta da conferência não espera mais resposta."
 MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
 MSG_MERGE = "Para juntar, toque em Juntar e confirme."
 MSG_FIXO = "É só confirmar no botão abaixo."
@@ -269,6 +274,30 @@ def answered_before(person: str, pending: Mapping[str, Any]) -> str:
     )
 
 
+def answered_first(person: User, first: User | None) -> str:
+    """For whoever answered a question of a conferência after somebody else."""
+    if first is None:
+        return MSG_ASKED_NO_MORE
+    who = (
+        "Você já tinha respondido" if first.id == person.id else f"{first.name} respondeu primeiro"
+    )
+    return f"⚠️ {who}, {person.name}. Se tiver algo errado, me diga que eu corrijo."
+
+
+def answer_taken(done: Answered, left: int) -> str:
+    """What an answer in words came to, and how many questions are left. Without a word of the lançamento, which may be erased."""
+    count = len(done.recorded)
+    if count:
+        said = "✅ Anotei." if count == 1 else f"✅ Anotei as {count} movimentações."
+    elif done.left:
+        said = "✅ Certo, não vou registrar."
+    else:
+        said = "Certo, não é o que perguntei. Mas ainda não sei o que foi."
+    if not left:
+        return f"{said} Era a última pergunta."
+    return f"{said} " + ("Falta 1 pergunta." if left == 1 else f"Faltam {left} perguntas.")
+
+
 # Said to the model when the program had stopped in the middle of a run.
 INTERRUPTED = (
     "You were interrupted while you worked on the new message. The entries made in this "
@@ -317,6 +346,10 @@ class _TryLater(Exception):
     """The event stays in the queue, and is worked on again when its time comes."""
 
 
+class NotClear(Exception):
+    """Somebody answered a question of a conferência with words that do not say what it was."""
+
+
 class _Watched:
     """The model, telling whenever a call to it ends, well or badly."""
 
@@ -358,6 +391,7 @@ class Engine:
         if llm is not None:
             self.llm = llm = cast(LLM, _Watched(llm, self._moved))
         self.router = Router(store, llm, settings.thread_minutes)
+        self.conferencias = Conferencias(store)
         self.reconciling = Reconciling(store)
         self.contas = Contas(store)
         self.readings = Readings(store, files)
@@ -717,6 +751,45 @@ class Engine:
         await self.store.audit(None, None, settling.NAME, numbers, True, "")
         return done.answers
 
+    async def explain(
+        self,
+        doubt: int,
+        words: str,
+        person: User,
+        *,
+        alone: bool = False,
+        then: Callable[[Answered], Awaitable[None]] | None = None,
+    ) -> Answered | None:
+        """Somebody answers a question of a conferência in their own words: the model says what they mean, and it is done. None: they
+        are about something else, and nothing was. `then`: as in Reconciling.answer_in_words. Raises NotClear, OutOfCredits, whatever
+        the model's client raises, and what Reconciling.answer does."""
+        asks = await self.reconciling.asks(doubt, words, alone=alone)
+        done, error = Understood(), None
+        try:
+            await understand(self.llm, asks, person.name, words, done)
+        except Exception as exc:
+            error = "out of credits" if isinstance(exc, OutOfCredits) else type(exc).__name__
+            raise
+        finally:
+            await self.store.add_run(
+                None,
+                steps=done.steps,
+                tool_calls=done.steps,
+                prompt_tokens=done.prompt_tokens,
+                completion_tokens=done.completion_tokens,
+                error=error,
+            )
+        shown = [one.id for one in asks.movimentos]
+        numbers = {"movimentos": shown, "answers": None if done.said is None else len(done.said)}
+        await self.store.audit(None, person.id, answering.NAME, numbers, bool(done.said), "")
+        if done.said is None:
+            return None
+        if not done.said:
+            raise NotClear
+        return await self.reconciling.answer_in_words(
+            doubt, done.said, person.id, shown=shown, alone=alone, then=then
+        )
+
     # --- the queue -------------------------------------------------------------------------------
 
     async def _work_lines(self) -> None:
@@ -923,6 +996,15 @@ class Engine:
             route = await self.router.route(user, ev, job["message_id"], job["received_at"])
             if route.by == "model":
                 self._told_unread = False
+            if route.asked is not None:
+                await self._working(user.id, True)
+                if await self._answered(job, ev, user, route.asked, route.by, route.tokens):
+                    if attempt:
+                        await self._release()
+                    return
+                route = replace(
+                    route, asked=None, by="reply-elsewhere" if route.by == "reply" else route.by
+                )
             if route.quiet:
                 await self.store.leave(job["id"], route.by, self._deadline(), route.tokens)
                 log.info(
@@ -953,6 +1035,37 @@ class Engine:
                 hints.append(INTERRUPTED)
             await self._read_in_parts(job, ev, user, hints)
             await self._run(job, user, ev, hints=hints, called=called, before=before, target=target)
+
+    async def _answered(
+        self, job: dict, ev: Inbound, user: User, doubt: int, by: str, tokens: tuple[int, int]
+    ) -> bool:
+        """A message that answers a question of a conferência. What it comes to is written with the end of its event. -> False: it
+        answers none, and goes on as any other. Raises OutOfCredits."""
+        if await self.over_the_limit():
+            return False  # the run that follows says so
+
+        async def end(text: str, told: bool = False) -> None:
+            await self._working(user.id, False)
+            with self.store.db.transaction():
+                await self.store.leave(job["id"], by, self._deadline(), tokens)
+                if told:  # what it was for is done, and no phone rings for each answer
+                    self.store.db.run("UPDATE inbox SET notified = 1 WHERE id = ?1", job["id"])
+                await self.conversa.say(text, person=user.id, reply_to=job["message_id"])
+
+        async def done(what: Answered) -> None:
+            now = Asking(self.store).now(what.conferencia)
+            await end(answer_taken(what, now[2] - now[1] + 1 if now else 0), told=True)
+
+        try:
+            return await self.explain(doubt, ev.text, user, then=done) is not None
+        except NotClear:
+            await end(MSG_NOT_CLEAR)
+        except AnsweredBefore as exc:
+            first = await self.store.person(exc.by) if exc.by else None
+            await end(answered_first(user, first))
+        except (Gone, NotOffered):
+            await end(MSG_ASKED_NO_MORE)
+        return True
 
     async def _extrato(
         self,

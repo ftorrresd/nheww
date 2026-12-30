@@ -29,6 +29,7 @@ export interface Waiting {
   text: string;
   at: number; // when it was written, by this device's clock
   reply_to?: number; // the place of the message it replies to
+  asked?: number; // what a conferência asked when it was begun
   files?: Chosen[];
 }
 

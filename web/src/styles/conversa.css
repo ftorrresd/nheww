@@ -557,6 +557,36 @@
   margin-top: 10px;
 }
 
+.conferencia > .done:empty {
+  display: none;
+}
+.conferencia > .question {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.asked {
+  font-weight: 550;
+  text-wrap: pretty;
+}
+.asked:focus {
+  outline: none; /* it is where the reading goes on, not something to press */
+}
+:is(.question, .questions > li) > .answers {
+  row-gap: 0;
+  margin-top: 6px;
+}
+/* What is no answer: a line of its own, with its words where the others begin. */
+:is(.question, .questions > li) > .answers + .others {
+  margin-top: 0;
+}
+.others:has(> .bare:first-child) {
+  margin-left: -15px;
+}
+.others > .error {
+  margin-left: 15px;
+}
+
 /* What is asked, with the answers. Also under a lançamento (pending.tsx). */
 .answers {
   clear: both;

@@ -38,6 +38,7 @@ export function Writing({ chat, field, onWrite }: Props) {
   }
 
   function write(next: string) {
+    if (!text.trim()) chat.beginsToWrite();
     put(next);
     if (next.trim() && chat.connected) chat.mineDoing.tells("writing");
   }

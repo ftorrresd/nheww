@@ -71,6 +71,8 @@ class Inbound:
     button: tuple[int, int] | None = None  # (question id, option index)
     # When it was written, recorded or tapped, timezone-aware. None: when it arrived.
     sent_at: datetime | None = None
+    # The doubt of a conferência that nheww was asking about on the screen where it was written (conferencias.Waiting).
+    asked: int | None = None
     # The id of the atalho it came through. It is written with the message (messages.atalho), and is not
     # in the queue.
     atalho: int | None = None
@@ -83,6 +85,7 @@ class Inbound:
             "text": self.text,
             "attachments": [asdict(a) | {"name": None} for a in self.attachments],
             "reply_to": self.reply_to,
+            "asked": self.asked,
             "button": list(self.button) if self.button else None,
             "sent_at": self.sent_at.isoformat() if self.sent_at else None,
         }
@@ -96,6 +99,7 @@ class Inbound:
             text=data.get("text") or "",
             attachments=[Attachment(**a) for a in data.get("attachments") or []],
             reply_to=data.get("reply_to"),
+            asked=data.get("asked"),
             button=tuple(data["button"]) if data.get("button") else None,
             sent_at=datetime.fromisoformat(data["sent_at"]) if data.get("sent_at") else None,
         )

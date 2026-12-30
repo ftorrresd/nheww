@@ -1,10 +1,12 @@
 // A conferência: the extratos of the casa, compared with what is registered. Its item in the conversa, which counts
-// as nheww goes on, and its page, with what each movimento came to: what waits for people first, what was corrected, what was added, and what was right.
+// as nheww goes on and then asks one question after the other, and its page, with every question first, and then what each movimento came
+// to: what was corrected, what was added, and what was right.
 // nheww compares (reconciling.py); here is only what it says, and what a person does with it.
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Amount } from "./amount";
-import { beginConferencia, conferenciaDetail, discardConferencia, discardDoubt, endConferencia, sayConta, sayIsExtrato } from "./api";
-import type { Behind, ConferenciaBehind, ConferenciaShown, Doubt, Entry, ExtratoRead, ExtratoShown, MovimentoShown, Was } from "./api-types";
+import { answerAsked, answerInWords, beginConferencia, conferenciaDetail, discardConferencia, endConferencia, sayConta, sayIsExtrato } from "./api";
+import type { AnswerDone, Behind, ConferenciaAsks, ConferenciaBehind, ConferenciaQuestion, ConferenciaShown, Entry, ExtratoRead, ExtratoShown, MovimentoShown, Was } from "./api-types";
 import type { Completing } from "./edit";
 import { type Editable, whyNot } from "./entry";
 import { inOnePiece } from "./links";
@@ -149,8 +151,16 @@ function Reading({ one, busy, act }: { one: ExtratoRead } & Acting) {
 const some = (count: number, one: string, more: string) =>
   count ? [`${count.toLocaleString("pt-BR")} ${count === 1 ? one : more}`] : [];
 
+/** What those that wait come to: ", R$ 640,00", or what went out and what came in. */
+function worth({ waits_out, waits_in }: ConferenciaShown): string {
+  if (waits_out && waits_in) return `, R$ ${waits_out} de saídas e R$ ${waits_in} de entradas`;
+  const one = waits_out ?? waits_in;
+  return one ? `, R$ ${one}` : "";
+}
+
 /** How far it is, and what came of it. */
-function said({ step, count, right, corrected, added, waits, out, ended_by }: ConferenciaShown): string {
+function said(one: ConferenciaShown): string {
+  const { step, count, right, corrected, added, waits, out, ended_by } = one;
   if (step === "collecting") return "";
   if (step === "comparing") {
     return `Conferindo… ${(count - waits).toLocaleString("pt-BR")} de ${movimentosOf(count)} já ${count - waits === 1 ? "resolvida" : "resolvidas"}.`;
@@ -162,24 +172,10 @@ function said({ step, count, right, corrected, added, waits, out, ended_by }: Co
     ...some(added, "incluído", "incluídos"),
     ...some(out, "ficou de fora", "ficaram de fora"),
     ...(step === "finished" ? some(waits, "ficou por responder", "ficaram por responder") : some(waits, "por responder", "por responder")),
-  ].join(", ");
+  ].join(", ") + worth(one);
   if (step === "asking") return `${all}.`;
-  return `${ended_by ? `Encerrada por ${ended_by}.` : "Tudo conferido:"} ${all}.`;
-}
-
-/** Why nheww does not know what one is. */
-function whyWaits({ why, may_be }: Doubt, way: "in" | "out"): string {
-  if (why === "which") return may_be.length > 1 ? "Pode ser um destes, que já estão registrados:" : "Pode ser este, que já está registrado:";
-  return {
-    fatura: "Parece pagamento de fatura de cartão.",
-    cash: way === "in" ? "Parece depósito em dinheiro." : "Parece saque.",
-    invested: way === "in" ? "Parece resgate de investimento." : "Parece aplicação.",
-    yield: "Parece rendimento da conta.",
-    ours: "Parece transferência entre contas de vocês.",
-    expected: "Parece um fixo que está previsto.",
-    what_for: way === "in" ? "Falta dizer do que foi." : "Falta dizer com o que foi.",
-    unclear: "Não deu para saber o que foi.",
-  }[why];
+  const how = ended_by ? `Encerrada por ${ended_by}.` : waits ? "Encerrada depois de três dias sem resposta:" : "Tudo conferido:";
+  return `${how} ${all}.`;
 }
 
 // --- what is done with one --------------------------------------------------------------------------------------
@@ -224,10 +220,87 @@ function Discard({ one, busy, act }: { one: ConferenciaShown } & Acting) {
   );
 }
 
+// --- what it asks ------------------------------------------------------------------------------------------------
+
+const A_MOMENT = 600; // ms
+
+interface AnswersProps {
+  asks: ConferenciaAsks;
+  /** The doubt, when it is about that one alone. */
+  alone?: number;
+  children?: ComponentChildren; // other things to do about it
+  onDone: (done: AnswerDone) => void;
+}
+
+/** The answers that a tap gives. Another question may take the place of this one under somebody's finger: what is tapped in the first moment
+ * after that was meant for the one before. */
+function Answers({ asks, alone, children, onDone }: AnswersProps) {
+  const { busy, error, act } = useActing();
+  const [more, setMore] = useState(false);
+  const since = useRef(0);
+  const which = `${asks.id} ${alone} ${asks.said}`;
+  useLayoutEffect(() => {
+    since.current = performance.now();
+    setMore(false);
+  }, [which]);
+  const tap = (code: string) => {
+    if (performance.now() - since.current < A_MOMENT) return;
+    void act(async () => onDone(await answerAsked(alone ?? asks.id, { code, alone: alone !== undefined })));
+  };
+  const those = more ? [...asks.answers, ...asks.more] : asks.answers;
+  return (
+    <>
+    {those.length > 0 && (
+    <div class="answers" role="group" aria-label="Respostas">
+      {those.map(({ code, label }) => (
+        <button key={`${which} ${code}`} type="button" aria-disabled={busy} onClick={() => tap(code)}>
+          {label}
+        </button>
+      ))}
+    </div>
+    )}
+    <div class="answers others">
+      {!more && asks.more.length > 0 && (
+        <button key={`${which} more`} type="button" class="bare" aria-expanded={false} onClick={() => setMore(true)}>
+          {asks.more_called}
+        </button>
+      )}
+      {children}
+      <button key={`${which} leave`} type="button" class="bare" aria-disabled={busy} onClick={() => tap("leave")}>
+        Não registrar
+      </button>
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+    </>
+  );
+}
+
+const TheBanks = ({ asks }: { asks: ConferenciaAsks }) =>
+  asks.bank ? <p class="note the-banks">No extrato: {asks.bank}</p> : null;
+
 // --- in the conversa ---------------------------------------------------------------------------------------------
 
-export function ConferenciaItem({ one, today }: { one: ConferenciaShown; today: string }) {
+interface ItemProps {
+  one: ConferenciaShown;
+  today: string;
+  onReply: () => void; // to answer in one's own words
+}
+
+export function ConferenciaItem({ one, today, onReply }: ItemProps) {
   const { busy, error, act } = useActing();
+  const [done, setDone] = useState("");
+  const { asks } = one;
+  const question = useRef<HTMLParagraphElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    // The button that was tapped is gone.
+    if (answered.current) question.current?.focus({ preventScroll: true });
+    answered.current = false;
+  }, [asks?.id, asks?.said]);
   const how = said(one);
   return (
     <div class="conferencia">
@@ -250,12 +323,39 @@ export function ConferenciaItem({ one, today }: { one: ConferenciaShown; today: 
         <Reading key={reading.id} {...{ one: reading, busy, act }} />
       ))}
       {how && <p>{inOnePiece(how)}</p>}
+      <p class="note done" role="status">
+        {done}
+      </p>
+      {asks && (
+        <div class="question">
+          {one.asks_of > 1 && (
+            <p class="note">
+              Pergunta {one.asks_number.toLocaleString("pt-BR")} de {one.asks_of.toLocaleString("pt-BR")}
+            </p>
+          )}
+          <p class="asked" ref={question} tabIndex={-1}>
+            {inOnePiece(asks.said)}
+          </p>
+          <TheBanks asks={asks} />
+          <Answers
+            asks={asks}
+            onDone={({ said }) => {
+              answered.current = true;
+              setDone(said);
+            }}
+          >
+            <button type="button" class={asks.answers.length ? "bare" : ""} onClick={onReply}>
+              {asks.answers.length ? "Outra resposta" : "Responder"}
+            </button>
+          </Answers>
+        </div>
+      )}
       <div class="answers">
         <Begin {...{ one, busy, act }} />
         {(one.extratos.some(isWrong) || one.readings.some(({ asks }) => !asks)) && <Discard {...{ one, busy, act }} />}
         {one.extratos.length > 0 && (
           <a class="link" href={conferenciaPlace(one.id)}>
-            {one.step === "collecting" ? "Ver as movimentações" : "Ver a conferência"}
+            {one.step === "collecting" ? "Ver as movimentações" : one.asks_of > 1 ? "Ver todas as perguntas" : "Ver a conferência"}
           </a>
         )}
         {error && (
@@ -288,13 +388,13 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
     );
   }
   const { today } = seen;
-  const { conferencia: one, movimentos } = seen.conferencia;
+  const { conferencia: one, movimentos, questions } = seen.conferencia;
   const [ignored, kept] = [movimentos.filter(({ left_out }) => left_out), movimentos.filter(({ left_out }) => !left_out)];
   const those = (came: MovimentoShown["came"]) => kept.filter((each) => each.came === came);
   const waits = those("waits");
   // What nheww is still at, and what it has no model for, are no question to anybody.
-  const [asked, open] = [waits.filter(({ doubt }) => doubt), waits.filter(({ doubt }) => !doubt)];
-  const lines = { panel, today, onEdit, onComplete };
+  const open = waits.filter(({ doubt }) => !doubt);
+  const lines = { panel, today, onEdit };
   return (
     <div class="conferencia">
       <h1 tabIndex={-1}>{NAME}</h1>
@@ -318,11 +418,9 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
         <Movimentos {...lines} title="No extrato" those={kept} />
       ) : (
         <>
-          <Movimentos
-            {...lines}
+          <Questions
+            {...{ panel, today, questions, movimentos, onComplete }}
             title={one.step === "finished" ? "Ficaram por responder" : "Por responder"}
-            note="Estes não entram em nenhum total até alguém completar."
-            those={asked}
           />
           <Movimentos
             {...lines}
@@ -336,7 +434,7 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
           <Movimentos
             {...lines}
             title="Ficaram de fora"
-            note="Alguém excluiu ou descartou estes, e eles não voltam sozinhos."
+            note="Alguém excluiu estes ou preferiu não registrar, e eles não voltam sozinhos."
             those={those("out")}
           />
         </>
@@ -422,7 +520,140 @@ function Doing({ one }: { one: ConferenciaShown }) {
   );
 }
 
-interface MovimentosProps extends PageProps {
+interface QuestionsProps extends Pick<PageProps, "panel" | "onComplete"> {
+  today: string;
+  title: string;
+  questions: ConferenciaQuestion[];
+  movimentos: MovimentoShown[];
+}
+
+/** All that is asked, to be answered in any order. */
+function Questions({ panel, today, title, questions, movimentos, onComplete }: QuestionsProps) {
+  const list = useRef<HTMLUListElement>(null);
+  const answered = useRef<number | undefined>(undefined); // the place in the list of the one that was
+  const all = questions.map(({ id, count }) => `${id} ${count}`).join();
+  useEffect(() => {
+    if (answered.current === undefined) return;
+    const { children } = list.current ?? { children: [] };
+    const next = children[Math.min(answered.current, children.length - 1)];
+    (next?.querySelector<HTMLElement>(".asked") ?? document.querySelector<HTMLElement>(".conferencia h1"))?.focus({ preventScroll: true });
+    answered.current = undefined;
+  }, [all]);
+  if (!questions.length) return null;
+  return (
+    <section>
+      <h2>
+        {title} <span class="note">{questions.length.toLocaleString("pt-BR")}</span>
+      </h2>
+      <p class="note">O que está aqui não entra em nenhum total até alguém responder.</p>
+      <ul class="entries questions" aria-label={title} ref={list}>
+        {questions.map((one, n) => (
+          <QuestionLine
+            key={one.id}
+            {...{ one, today, onComplete }}
+            those={one.movimentos.flatMap((number) => movimentos.find((each) => each.number === number) ?? [])}
+            onDone={({ said }) => {
+              answered.current = n;
+              panel.tell(said);
+            }}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+interface QuestionProps extends Pick<PageProps, "onComplete"> {
+  one: ConferenciaQuestion;
+  those: MovimentoShown[];
+  today: string;
+  onDone: (done: AnswerDone) => void;
+}
+
+/** One question. When it is about several movimentos, one of them can be answered alone. */
+function QuestionLine({ one, those, today, onComplete, onDone }: QuestionProps) {
+  const [only, setOnly] = useState<number>(); // the number of a movimento
+  const [writing, setWriting] = useState(false);
+  const single = those.find(({ number }) => number === only);
+  const about = single ?? those[0];
+  const alone = single?.doubt?.id;
+  return (
+    <li>
+      <p class="asked" tabIndex={-1}>
+        {inOnePiece(one.said)}
+      </p>
+      <TheBanks asks={one} />
+      {those.length > 1 && (
+        <details>
+          <summary>Responder só uma delas</summary>
+          <div class="ones" role="radiogroup" aria-label="A resposta vale para">
+            {[undefined, ...those].map((each) => (
+              <label key={each?.number ?? 0}>
+                <input type="radio" name={`only-${one.id}`} checked={only === each?.number} onChange={() => setOnly(each?.number)} />
+                {each ? inOnePiece(`R$ ${each.amount}, ${dayName(each.date, today)}`) : "Todas"}
+              </label>
+            ))}
+          </div>
+        </details>
+      )}
+      <Answers asks={one} {...{ alone, onDone }}>
+        <button type="button" class={one.answers.length ? "bare" : ""} aria-expanded={writing} onClick={() => setWriting(!writing)}>
+          {one.answers.length ? "Outra resposta" : "Responder"}
+        </button>
+        {about?.doubt && (
+          <button
+            type="button"
+            class="bare"
+            onClick={() => onComplete({ ...about, doubt: about.doubt!, others: single ? 0 : those.length - 1 })}
+          >
+            Completar
+          </button>
+        )}
+      </Answers>
+      {writing && <InWords doubt={alone ?? one.id} alone={!!single} onDone={onDone} />}
+    </li>
+  );
+}
+
+/** An answer in one's own words. nheww reads it, which takes seconds. */
+function InWords({ doubt, alone, onDone }: { doubt: number; alone: boolean; onDone: (done: AnswerDone) => void }) {
+  const { busy, error, act } = useActing();
+  const [text, setText] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const id = useId();
+  useEffect(() => field.current!.focus(), []);
+  function send(event: Event) {
+    event.preventDefault();
+    if (text.trim()) void act(async () => onDone(await answerInWords(doubt, { text: text.trim(), alone })));
+  }
+  return (
+    <form class="in-words" onSubmit={send}>
+      <div class="field">
+        <label for={id}>Sua resposta</label>
+        <input
+          {...{ id }}
+          ref={field}
+          value={text}
+          maxLength={1000}
+          autocomplete="off"
+          placeholder="Foi a faxina"
+          aria-describedby={error ? `${id}-error` : undefined}
+          onInput={(event) => setText(event.currentTarget.value)}
+        />
+      </div>
+      <button type="submit" class="main" aria-disabled={busy || !text.trim()}>
+        {busy ? "Lendo…" : "Enviar"}
+      </button>
+      {error && (
+        <p id={`${id}-error`} class="error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+interface MovimentosProps extends Pick<PageProps, "panel" | "onEdit"> {
   today: string;
   title: string;
   note?: string;
@@ -430,7 +661,7 @@ interface MovimentosProps extends PageProps {
 }
 
 /** By the day of the bank. One that is a lançamento is the line of that, which opens. */
-function Movimentos({ panel, today, title, note, those, onEdit, onComplete }: MovimentosProps) {
+function Movimentos({ panel, today, title, note, those, onEdit }: MovimentosProps) {
   if (!those.length) return null;
   return (
     <section>
@@ -439,7 +670,7 @@ function Movimentos({ panel, today, title, note, those, onEdit, onComplete }: Mo
       </h2>
       {note && <p class="note">{note}</p>}
       <ul class="entries" aria-label={title}>
-        {those.flatMap(({ number, date, entry, text, way, amount, was, doubt }, n) => [
+        {those.flatMap(({ number, date, entry, text, way, amount, was }, n) => [
           date !== those[n - 1]?.date && (
             <li key={date} class="day">
               <span>{dayName(date, today)}</span>
@@ -466,7 +697,6 @@ function Movimentos({ panel, today, title, note, those, onEdit, onComplete }: Mo
                   <What name={text || "Sem descrição"} rest={[]} />
                   <Amount of={amount} way={way} says={way === "in" ? "entrou" : "saiu"} />
                 </div>
-                {doubt && <Asked {...{ doubt, today, onEdit }} what={{ date, amount, way, text, doubt }} onComplete={onComplete} />}
               </div>
             </li>
           ),
@@ -494,49 +724,5 @@ function Corrected({ was, entry, today }: { was: Was; entry: Entry; today: strin
         </span>
       ))}
     </span>
-  );
-}
-
-interface AskedProps extends Pick<PageProps, "onEdit" | "onComplete"> {
-  doubt: Doubt;
-  what: Completing;
-  today: string;
-}
-
-/** What is not known of one, and what a person can do about it. */
-function Asked({ doubt, what, today, onEdit, onComplete }: AskedProps) {
-  const { busy, error, act } = useActing();
-  const name = doubt.counterparty ?? (what.text || "sem descrição");
-  const of = <span class="hidden">: {name}, R$ {what.amount}</span>;
-  return (
-    <div class="asks">
-      <p>{whyWaits(doubt, what.way)}</p>
-      {doubt.why === "which" && doubt.may_be.length > 0 && (
-        <ul>
-          {doubt.may_be.map(({ number, whole, counterparty, amount, date }) => (
-            <li key={number}>
-              {counterparty}, {inOnePiece(`R$ ${amount}`)}, {inOnePiece(dayName(date, today))}{" "}
-              <button type="button" class="link" onClick={() => onEdit({ number, whole })}>
-                Editar<span class="hidden"> o lançamento {counterparty}, R$ {amount}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div class="answers">
-        <button type="button" onClick={() => onComplete(what)}>
-          {doubt.why === "which" ? "É outro, completar" : "Completar"}
-          {of}
-        </button>
-        <button type="button" class="bare" aria-disabled={busy} onClick={() => act(() => discardDoubt(doubt.id))}>
-          Descartar{of}
-        </button>
-        {error && (
-          <p class="error" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-    </div>
   );
 }

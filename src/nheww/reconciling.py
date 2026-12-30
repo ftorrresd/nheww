@@ -8,7 +8,8 @@
 4. the bank's words were seen before, and the program knows who that is and what it is always for (`_known`): it puts the lançamento right, or adds it;
 5. the model says (settling.py), a few at a time: this lançamento, a new one, or a doubt.
 
-A doubt is a pending lançamento (`pending_entries`), in no total, until a person completes it (`complete`) or throws it away (`discard`).
+A doubt is a pending lançamento (`pending_entries`), in no total, until a person says what it is: with a tap or in their own words, to the
+question it is part of (questions.py, `answer` and `answer_in_words`), or with the form (`complete`). It may be that no lançamento is to be made.
 People can also tell it, or correct what they had told: 2 comes again after every change of the ledger, for as long as something waits.
 
 **It works apart from the messages.** `compare` takes a few movimentos at a time, each few in one transaction, and
@@ -32,13 +33,16 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from decimal import Decimal
 from sqlite3 import Row
 from typing import Any, Literal
 
 from . import bankwords, confirming
+from .answering import Asked, Asks, Entry, Said
+from .cartoes import Cartoes
 from .comparing import (
     AROUND,
     Entered,
@@ -52,8 +56,9 @@ from .comparing import (
     near,
     the_one,
 )
-from .conferencias import Conferencias, Seen, Step, Why, movimentos, one, waiting
+from .conferencias import Conferencias, Seen, Step, Waiting, Why, movimentos, one, waiting
 from .moved import Facts
+from .questions import LEAVE, OTHER, PLAIN, Asking, party_of
 from .settling import (
     AT_A_TIME,
     FILED,
@@ -69,6 +74,7 @@ from .settling import (
     suspects,
 )
 from .store import Store
+from .text import normalize
 
 AT_ONCE = 20  # movimentos in one transaction
 SaidBy = Literal["program", "model", "person"]
@@ -77,7 +83,25 @@ Think = Callable[[Part], Awaitable[Mapping[int, Answer]]]
 
 
 class Settled(Exception):
-    """That doubt does not wait any more."""
+    """That doubt does not wait any more. `by`: the number of who answered it."""
+
+    def __init__(self, by: int | None = None, discarded: bool = False) -> None:
+        super().__init__(by)
+        self.by, self.discarded = by, discarded
+
+
+class NotOffered(Exception):
+    """That answer is none of the ones that the question has now."""
+
+
+@dataclass(frozen=True)
+class Answered:
+    """What an answer came to."""
+
+    conferencia: int
+    recorded: tuple[int, ...] = ()  # the lançamentos that were made, or are it
+    left: int = 0  # movimentos that are to be none
+    open: int = 0  # movimentos that something else is asked about now
 
 
 class Reconciling:
@@ -261,14 +285,20 @@ class Reconciling:
             found += [(one, row) for one in sides if (one.id, one.cents < 0) not in taken]
         return found
 
-    def _link(self, number: int, movimento: Entered, told: Told, said_by: SaidBy) -> None:
-        """This lançamento is this movimento: it is put right as a person would do it in the app."""
+    def _link(
+        self, number: int, movimento: Entered, told: Told, said_by: SaidBy, by: int | None = None
+    ) -> None:
+        """This lançamento is this movimento: it is put right as a person would do it in the app. `by`: who said so."""
         row = self._db.row("SELECT * FROM transactions WHERE id = ?1", told.id)
         side = "to_conta" if row["kind"] == "transfer" and told.cents > 0 else "conta"
         # The bank says it: it is no guess of nheww's any more, that would follow whoever paid.
         changes: dict[str, Any] = {f"{side}_id": movimento.conta}
         if abs(movimento.cents) != row["amount_cents"]:
             changes["amount"] = _reais(movimento.cents)
+        if not Facts(row["kind"], row["method"], None, None, row["cartao_id"]).has_conta:
+            # Told as paid with a cartão or in cash, and a person says that it is this one all the same.
+            text = self._db.value("SELECT text FROM movimentos WHERE id = ?1", movimento.id)
+            changes |= {"method": bankwords.method(text) or "other"}
         day = happened(movimento, row["occurred_on"])
         moves = day != row["occurred_on"]
         self._store.correct(
@@ -277,6 +307,7 @@ class Reconciling:
             day=day if moves else None,
             time="none" if moves else None,  # the hour was of the other day
             conferencia=number,
+            by=by,
         )
         self._keep(movimento.id, told.id, said_by, self._last_change(told.id))
 
@@ -304,12 +335,16 @@ class Reconciling:
 
     def _by_itself(self, number: int, open_ones: Sequence[Seen], told: list[Told]) -> int:
         """-> how many were settled, or left to people."""
-        holders = [row["name"] for row in self._db.rows("SELECT DISTINCT name FROM conta_holders")]
+        holders = self._holders()
         done = 0
         for each in open_ones:
             if done == AT_ONCE:
                 break
             entered = _entered(each)
+            if (again := self._as_before(each)) is not None:
+                self._add(number, each, again, "program")
+                done += 1
+                continue
             if (apart := bankwords.apart(each.text, holders)) is not None:
                 self._wait(each, Doubt(apart))
                 done += 1
@@ -317,7 +352,7 @@ class Reconciling:
             known = self._known(each)
             if known is None:
                 continue
-            item = self._item(each, self._free([entered], elsewhere=True), {})
+            item = self._item(entered, each.text, self._free([entered], elsewhere=True), {})
             fitting = [one for one in item.candidates if one.fits]
             same = [one for one in fitting if same_party(one, known["counterparty"])]
             chosen = the_one(entered, [one.told for one in same])
@@ -329,7 +364,7 @@ class Reconciling:
             elif not any(near(each.cents, one.told.cents) for one in fitting) and not suspects(
                 item, known["counterparty"], set()
             ):
-                category = self._always(known["counterparty_id"], each.cents)
+                category = self._always(known["counterparty_id"], each.cents, each.called)
                 if category is not None:
                     self._add(number, each, New(**category, counterparty=known["counterparty"], method=bankwords.method(each.text) or known["method"], description=known["description"]), "program")  # fmt: skip
                     done += 1
@@ -361,8 +396,48 @@ class Reconciling:
         ]
         return those[-1] if len({row["counterparty_id"] for row in those}) == 1 else None
 
-    def _always(self, counterparty: int, cents: int) -> dict[str, Any] | None:
-        """The kind and the categoria that all of this contraparte had, going the same way; None when it had several."""
+    def _answers(self, called: str, cents: int) -> list[Row]:
+        """The lançamentos that people said the movimentos with these words are, the latest first."""
+        return self._db.rows(
+            "SELECT t.*, p.name AS counterparty, c.name AS category FROM movimentos m"
+            " JOIN conciliacoes l ON l.movimento_id = m.id AND l.said_by = 'person'"
+            " JOIN transactions t ON t.id = l.transaction_id AND t.status = 'confirmed'"
+            " JOIN counterparties p ON p.id = t.counterparty_id"
+            " LEFT JOIN categories c ON c.id = t.category_id"
+            " WHERE m.called = ?1 AND (m.cents < 0) = ?2 ORDER BY m.occurred_on DESC, m.id DESC",
+            called,
+            cents < 0,
+        )
+
+    def _as_before(self, each: Seen) -> New | None:
+        """Money that people said only changed place, and the bank writes the same again: it did the same."""
+        rows = self._answers(each.called, each.cents) if each.called else []
+        if not rows or bankwords.apart(each.text, self._holders()) is None:
+            return None
+        went = {(row["kind"], row["counterparty_id"], row["category_id"], row["cartao_id"], _other(row, each.cents)) for row in rows}  # fmt: skip
+        last = rows[0]
+        other = _other(last, each.cents)
+        gone = (other is not None and other not in self._store.live_contas()) or (
+            last["cartao_id"] is not None and last["cartao_id"] not in self._store.live_cartoes()
+        )
+        if len(went) > 1 or gone or other == each.conta:
+            return None
+        return New(last["kind"], last["counterparty"], last["category"], last["method"], last["description"], last["cartao_id"], other)  # fmt: skip
+
+    def _holders(self) -> list[str]:
+        return [row["name"] for row in self._db.rows("SELECT DISTINCT name FROM conta_holders")]
+
+    def _always(self, counterparty: int, cents: int, called: str = "") -> dict[str, Any] | None:
+        """The kind and the categoria that all of this contraparte had, going the same way; None when it had several. What people
+        answered of the words `called` counts before the rest of it."""
+        said = (
+            {(row["kind"], row["category"]) for row in self._answers(called, cents)}
+            if called
+            else set()
+        )
+        if len(said) == 1:
+            [(kind, category)] = said
+            return None if kind == "transfer" else {"kind": kind, "category": category}
         rows = self._db.rows(
             "SELECT DISTINCT t.kind, c.name AS category FROM transactions t"
             " LEFT JOIN categories c ON c.id = t.category_id"
@@ -397,6 +472,20 @@ class Reconciling:
         if there:
             self._wait(each, Doubt("which", tuple(there), new.counterparty))
             return
+        self._record(number, each, new, said_by)
+
+    def _record(
+        self,
+        number: int,
+        each: Seen | Waiting,
+        new: New,
+        said_by: SaidBy,
+        person: int | None = None,
+    ) -> int:
+        """-> the lançamento that this movimento becomes. `person`: who said what it is. It is of whoever has the conta, and of
+        them when several do."""
+        store = self._store
+        movimento = each.movimento if isinstance(each, Waiting) else each.id
         owners = self._db.rows("SELECT user_id FROM conta_owners WHERE conta_id = ?1", each.conta)
         category = store.find_category(new.category) if new.category else None
         entry = store.add(
@@ -407,12 +496,23 @@ class Reconciling:
             description=new.description,
             counterparty=new.counterparty,
             method=new.method,
-            user_id=owners[0]["user_id"] if len(owners) == 1 else None,
+            user_id=owners[0]["user_id"] if len(owners) == 1 else person,
             category_id=category["id"] if category else None,
-            conta_id=each.conta,
+            created_by=person,
+            **self._sides_of(each, new),
             conferencia=number,
         )
-        self._keep(each.id, entry["id"], said_by, self._last_change(entry["id"]))
+        if isinstance(each, Waiting):
+            store.settle_pending(each.id, "recorded", person, None, entry["id"])
+        self._keep(movimento, entry["id"], said_by, self._last_change(entry["id"]))
+        return entry["id"]
+
+    @staticmethod
+    def _sides_of(each: Seen | Waiting, new: New) -> dict[str, int | None]:
+        if new.kind != "transfer":
+            return {"conta_id": each.conta}
+        left, reached = (new.other, each.conta) if each.cents > 0 else (each.conta, new.other)
+        return {"conta_id": left, "to_conta_id": reached, "cartao_id": new.cartao}
 
     def _is_settled(self, entry: int) -> bool:
         return bool(self._db.value("SELECT 1 FROM conciliacoes WHERE transaction_id = ?1", entry))
@@ -454,33 +554,34 @@ class Reconciling:
         names = [each.text for each in left] + [
             one.counterparty for item in items for one in item.candidates
         ]
+        return Part(items=tuple(items), known=await self._what_is_known(" ".join(names)))
+
+    async def _what_is_known(self, words: str) -> Known:
         store = self._store
-        return Part(
-            items=tuple(items),
-            known=Known(
-                bank={
-                    row["id"]: row["bank"] for row in self._db.rows("SELECT id, bank FROM contas")
-                },
-                categories=await store.list_categories(),
-                people=[person.name for person in await store.people()],
-                habits=await store.counterparty_habits(" ".join(names)),
-                notes=[one["text"] for one in await store.list_notes()],
-            ),
+        return Known(
+            bank={row["id"]: row["bank"] for row in self._db.rows("SELECT id, bank FROM contas")},
+            categories=await store.list_categories(),
+            people=[person.name for person in await store.people()],
+            habits=await store.counterparty_habits(words),
+            notes=[one["text"] for one in await store.list_notes()],
         )
 
     def _items(self, left: Sequence[Seen]) -> list[Item]:
         free = self._free([_entered(each) for each in left], elsewhere=True)
         seen = self._store.revisions({told.id for told, _ in free})
-        return [self._item(each, free, seen) for each in left]
+        return [self._item(_entered(each), each.text, free, seen) for each in left]
 
     def _item(
-        self, each: Seen, free: Sequence[tuple[Told, Row]], seen: Mapping[int, int | None]
+        self,
+        entered: Entered,
+        text: str,
+        free: Sequence[tuple[Told, Row]],
+        seen: Mapping[int, int | None],
     ) -> Item:
         """With the lançamentos of about its day that went the same way and are at all like it."""
-        entered = _entered(each)
         return Item(
             entered,
-            each.text,
+            text,
             tuple(
                 Candidate(
                     told=told,
@@ -494,8 +595,9 @@ class Reconciling:
                     fits=can_be_of(entered, told),
                 )
                 for told, row in free
-                if around(entered, told.day)
-                and (like if can_be_of(entered, told) else near)(each.cents, told.cents)
+                if told.id not in entered.isnt
+                and around(entered, told.day)
+                and (like if can_be_of(entered, told) else near)(entered.cents, told.cents)
             ),
         )
 
@@ -536,30 +638,246 @@ class Reconciling:
 
     # --- what people do with a doubt ----------------------------------------------------------------------
 
-    def complete(self, number: int, entry: int, person: int) -> None:
-        """A person said what it is, and that lançamento was recorded, in the transaction this is in. Raises Settled."""
-        one_waiting = waiting(self._db, number)
-        if one_waiting.status != "open":
-            raise Settled
-        self._store.settle_pending(number, "recorded", person, None, entry)
-        self._keep(one_waiting.movimento, entry, "person", self._last_change(entry))
-        self._after(one_waiting.conferencia)
+    async def answer(self, number: int, code: str, person: int, *, alone: bool = False) -> Answered:
+        """A tap on an answer (questions.Option.code) to the question that this doubt belongs to, or about it `alone`. It counts for all that the
+        question has by now. Raises Gone when that doubt is none any more, Settled when somebody answered it before, and NotOffered."""
+        async with self._store.recording:
+            with self._db.transaction():
+                first = self._still_open(number)
+                question = Asking(self._store).with_doubt(first, alone=alone)
+                if (option := question.option(code)) is None:
+                    raise NotOffered
+                what: New | Told | str = option.gives or option.code
+                if option.entry is not None:
+                    what = self._told_as(first, option.entry)
+                return self._do(first.conferencia, [(one, what) for one in question.doubts], person)
 
-    def discard(self, number: int, person: int) -> None:
-        """It is to be no lançamento. Of two people the first counts. Raises Gone, and Settled when it became one."""
-        with self._db.transaction():
-            one_waiting = waiting(self._db, number)
-            if one_waiting.status == "discarded":
-                return
-            if one_waiting.status == "recorded":
-                raise Settled
-            self._store.settle_pending(number, "discarded", person)
-            self._after(one_waiting.conferencia)
+    async def asks(self, number: int, words: str, *, alone: bool = False) -> Asks:
+        """The question that this doubt belongs to, for answering.py. Raises Gone and Settled."""
+        first = waiting(self._db, number)
+        if first.status != "open":
+            raise Settled(first.by, first.status == "discarded")
+        question = Asking(self._store).with_doubt(first, alone=alone)
+        may_be = {option.entry for option in question.options} - {None}
+        around = self._free([_entered(first)], elsewhere=True)
+        return Asks(
+            said=question.said,
+            options=[option.label for option in question.options],
+            movimentos=[
+                Asked(
+                    one.movimento,
+                    one.day,
+                    one.cents,
+                    one.text,
+                    party_of(one),
+                    one.method,
+                    one.conta,
+                )
+                for one in question.doubts
+            ],
+            entries=[
+                Entry(told, row["counterparty"], row["description"])
+                for told, row in around
+                if told.id in may_be and told.cents * first.cents > 0
+            ],
+            known=await self._what_is_known(f"{first.text} {words}"),
+            contas=self._store.live_contas(),
+            cartoes={one.id: one.name for one in Cartoes(self._store).all()},
+            today=self._db.today(),
+        )
+
+    async def answer_in_words(
+        self,
+        number: int,
+        said: Sequence[Said],
+        person: int,
+        *,
+        shown: Collection[int],
+        alone: bool = False,
+        then: Callable[[Answered], Awaitable[None]] | None = None,
+    ) -> Answered:
+        """What somebody wrote of that question, as answering.py understood it. `shown`: the movimentos that it had then. What came up
+        for it since is the same, when one thing was said of all of them. `then`: what else is written in the same transaction,
+        which may wait for nothing but the database. Raises as `answer`."""
+        async with self._store.recording:
+            with self._db.transaction():
+                first = self._still_open(number)
+                question = Asking(self._store).with_doubt(first, alone=alone)
+                each: list[tuple[Waiting, New | Told | str]] = []
+                for one_open in question.doubts:
+                    of_it = [one.what for one in said if one_open.movimento in one.movimentos]
+                    if one_open.movimento not in shown and len(said) == 1:
+                        of_it = [said[0].what] if said[0].movimentos >= set(shown) else []
+                    each += [(one_open, what) for what in of_it[:1]]
+                if any(isinstance(what, Told) and what.id in one.isnt for one, what in each):
+                    raise NotOffered
+                done = self._do(first.conferencia, each, person)
+                if then is not None:
+                    await then(done)
+                return done
+
+    def _still_open(self, number: int) -> Waiting:
+        """After looking at what was told until now: it may be there."""
+        before = waiting(self._db, number)
+        self._look_again(before.conferencia)
+        now = waiting(self._db, number)
+        if now.status != "open":
+            raise Settled(now.by, now.status == "discarded")
+        return now
+
+    def _look_again(self, number: int) -> None:
+        if self._db.value("SELECT step = 'asking' FROM conferencias WHERE id = ?1", number):
+            while self._compare_some():
+                pass
+
+    def _told_as(self, one_open: Waiting, entry: int) -> Told:
+        """A lançamento as something that this movimento may be. Raises NotOffered when it is taken, or not there any more."""
+        around = self._free([_entered(one_open)], elsewhere=True)
+        found = next((told for told, _ in around if told.id == entry), None)
+        if found is None:
+            raise NotOffered
+        return found
+
+    def _do(
+        self, number: int, each: Sequence[tuple[Waiting, New | Told | str]], person: int
+    ) -> Answered:
+        recorded, left, still = [], 0, 0
+        for doubt, what in each:
+            made: int | None = None
+            if what == LEAVE:
+                self._store.settle_pending(doubt.id, "discarded", person)
+                left += 1
+                continue
+            if isinstance(what, Told):
+                self._store.settle_pending(doubt.id, "recorded", person, None, what.id)
+                self._link(number, _entered(doubt), what, "person", person)
+                made = what.id
+            elif what == OTHER:
+                made = self._something_else(number, doubt, person)
+            else:
+                assert isinstance(what, New)  # noqa: S101 - there is nothing else
+                made = self._as_said(number, doubt, what, person)
+            if made is None:
+                still += 1
+            else:
+                recorded.append(made)
+        self._after(number)
+        return Answered(number, tuple(recorded), left, still)
+
+    def _something_else(self, number: int, doubt: Waiting, person: int) -> int | None:
+        """It is none of what was offered. With what is known of it that may be all; otherwise it is asked what it was."""
+        draft = dict(doubt.draft)
+        isnt = doubt.isnt | set(doubt.may_be)
+        if doubt.why == "expected":
+            draft["not_expected"] = True
+        if doubt.why in MOVES or doubt.why == "yield":
+            draft["kind"] = "income" if doubt.cents > 0 else "expense"
+        now = replace(doubt, why="what_for", may_be=(), isnt=frozenset(isnt), draft=draft)
+        self._ask_instead(now)
+        if doubt.why not in PLAIN and (known := self._complete(now)) is not None:
+            return self._as_said(number, now, known, person)
+        return None
+
+    def _complete(self, doubt: Waiting) -> New | None:
+        """The lançamento that is known already: somebody had said what it was before the last question, or it is always the same."""
+        draft, party = doubt.draft, doubt.counterparty
+        if party is None:
+            return None
+        if draft.get("description"):
+            return New(draft["kind"], party, draft.get("category"), doubt.method, draft["description"])  # fmt: skip
+        last = self._db.row(
+            "SELECT t.counterparty_id, t.description FROM transactions t JOIN counterparties p"
+            " ON p.id = t.counterparty_id WHERE p.slug = ?1 AND t.status = 'confirmed'"
+            " ORDER BY t.occurred_on DESC, t.id DESC LIMIT 1",
+            normalize(party),
+        )
+        always = self._always(last["counterparty_id"], doubt.cents) if last else None
+        if last is None or always is None:
+            return None
+        return New(**always, counterparty=party, method=doubt.method, description=last["description"])  # fmt: skip
+
+    def _ask_instead(self, now: Waiting) -> None:
+        self._db.run(
+            "UPDATE pending_entries SET why = ?2, may_be = ?3, not_these = ?4, draft = ?5 WHERE id = ?1",
+            now.id,
+            now.why,
+            list(now.may_be),
+            sorted(now.isnt),
+            {name: value for name, value in now.draft.items() if value is not None},
+        )
+
+    def _as_said(self, number: int, doubt: Waiting, new: New, person: int) -> int | None:
+        """The new lançamento that a person says it is. None: there is one it may be, or a previsto, and they are asked about that, once,
+        with what they said kept for the answer "É outro"."""
+        draft = doubt.draft | {"kind": new.kind, "counterparty": new.counterparty, "category": new.category, "description": new.description, "method": new.method}  # fmt: skip
+        entered = _entered(doubt)
+        said = replace(doubt, draft=draft)
+        surely = None
+        if new.kind != "transfer":
+            free = self._free([entered], elsewhere=True)
+            item = self._item(entered, doubt.text, free, {})
+            may_be = [one.told.id for one in suspects(item, new.counterparty, set())]
+            expected = confirming.match(
+                self._store,
+                kind=new.kind,
+                cents=abs(doubt.cents),
+                counterparty=new.counterparty,
+                category=new.category,
+                description=new.description,
+                day=doubt.day,
+            )
+            may_be += [
+                one
+                for one in expected.recorded
+                if one not in may_be and one not in doubt.isnt and not self._is_settled(one)
+            ]
+            if may_be:
+                self._ask_instead(replace(said, why="which", may_be=tuple(may_be)))
+                return None
+            surely = None if doubt.draft.get("not_expected") else expected.surely
+            if doubt.why == "expected" and not doubt.draft.get("not_expected"):
+                # They said which one it is, or something else of it.
+                named = [one for one in expected.perhaps if one.name == new.description]
+                surely = surely or next(iter(named), None)
+            elif expected.perhaps and not doubt.draft.get("not_expected"):
+                self._ask_instead(replace(said, why="expected"))
+                return None
+        entry = self._record(number, doubt, new, "person", person)
+        if surely is not None:
+            confirming.settle(self._store, surely, entry, person)
+        return entry
+
+    def complete(self, number: int, entry: int, person: int, *, alike: bool = False) -> None:
+        """A person said what it is with the form, and that lançamento was recorded, in the transaction this is in. `alike`: the others of its
+        question were the same. Raises Settled."""
+        doubt = waiting(self._db, number)
+        if doubt.status != "open":
+            raise Settled(doubt.by)
+        others = Asking(self._store).with_doubt(doubt).doubts if alike else ()
+        self._store.settle_pending(number, "recorded", person, None, entry)
+        self._keep(doubt.movimento, entry, "person", self._last_change(entry))
+        row = self._db.row(
+            "SELECT t.*, p.name AS counterparty, c.name AS category FROM transactions t"
+            " JOIN counterparties p ON p.id = t.counterparty_id"
+            " LEFT JOIN categories c ON c.id = t.category_id WHERE t.id = ?1",
+            entry,
+        )
+        new = New(row["kind"], row["counterparty"], row["category"], row["method"], row["description"], row["cartao_id"], _other(row, doubt.cents))  # fmt: skip
+        self._do(doubt.conferencia, [(one, new) for one in others if one.id != number], person)
 
     def _after(self, number: int) -> None:
+        self._kept.touched(number)
         while self._seen_before(number):
             pass
+        self._look_again(number)
         self._store.items_changed([one(self._db, number).place])
+
+
+def _other(row: Mapping[str, Any], cents: int) -> int | None:
+    """The conta on the other side of a transferência."""
+    if row["kind"] != "transfer":
+        return None
+    return row["conta_id"] if cents > 0 else row["to_conta_id"]
 
 
 # These are no gasto and no receita.
@@ -582,8 +900,9 @@ def _reais(cents: int) -> Decimal:
     return Decimal(abs(cents)) / 100
 
 
-def _entered(each: Seen) -> Entered:
-    return Entered(each.id, each.day, each.cents, each.conta, each.called)
+def _entered(each: Seen | Waiting) -> Entered:
+    number = each.movimento if isinstance(each, Waiting) else each.id
+    return Entered(number, each.day, each.cents, each.conta, each.called, each.isnt)
 
 
 def _side(row: Mapping[str, Any], cents: int, contas: frozenset[int] | None) -> Told:

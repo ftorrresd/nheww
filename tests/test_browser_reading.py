@@ -77,7 +77,7 @@ async def test_one_with_a_wrong_sum_is_discarded_or_goes_on(november, new_page):
     await give(november, page, [*HEAD, *LINES[1:], *FOOT])
     await expect(item(page)).to_contain_text("No fim, o banco diz R$ 5.752,80, e as movimentações que eu li dão R$ 5.797,80. A diferença é de R$ 45,00.")
     await item(page).get_by_role("link", name="Ver as movimentações").click()
-    await button(page.get_by_role("main"), "Descartar").click()
+    await button(page.locator(".painel > .conferencia"), "Descartar").click()
     await expect(page.get_by_text("Ana descartou esta conferência.")).to_be_visible()
     await give(november, page, [*HEAD, *LINES[1:], *FOOT, ""])
     await button(item(page), "Continuar assim mesmo").click()

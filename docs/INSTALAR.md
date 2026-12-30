@@ -92,19 +92,28 @@ O nheww compara o extrato do banco com o que vocês registraram, corrige o que e
 
 1. Em **Contas e cartões**, abra a conta e veja se a agência e o número estão lá. É por eles que o nheww sabe de qual conta é o
    extrato.
-2. No app ou no site do banco, exporte o extrato em **OFX**. Em alguns bancos, essa opção só existe no site.
-3. Mande o arquivo na conversa, sem escrever nada. Aparece a **Conferência de extratos**, com a conta, os dias e quantas movimentações
-   são.
-4. Toque em **Pode conferir**. Enquanto o nheww compara, dá para continuar escrevendo.
-5. Toque em **Ver a conferência**. Em **Corrigidos** aparece como cada lançamento estava e como ficou. Em **Incluídos** está o que
+2. No app ou no site do banco, exporte o extrato. Se tiver **OFX**, prefira esse formato, que não deixa dúvida. PDF, CSV, planilha, Word, foto e
+   captura de tela também servem.
+3. Mande o arquivo na conversa. Aparece a **Conferência de extratos**, que mostra até onde o nheww já leu e, no fim, a conta, os dias e
+   quantas movimentações são. Se ele não souber de qual conta é, toque na certa.
+4. Se a soma não bater com o saldo do banco, o nheww lê de novo. Se continuar sem bater, ele mostra a diferença, e vocês escolhem entre
+   **Continuar assim mesmo** e **Descartar**. Em **Ver as movimentações** aparece também o que ele não conseguiu ler.
+5. Toque em **Pode conferir**. Enquanto o nheww compara, dá para continuar escrevendo.
+6. Toque em **Ver a conferência**. Em **Corrigidos** aparece como cada lançamento estava e como ficou. Em **Incluídos** está o que
    ninguém tinha contado, e em **Já estavam certos**, o que bateu.
-6. Em **Por responder** está o que só vocês sabem, como um Pix para uma pessoa. Toque em **Completar** e diga o que foi, ou em **Descartar**
-   se não quiser registrar. Até lá, nada disso entra nos totais. O que vocês contarem na conversa sai dessa lista sozinho.
-7. Quando não quiser mais mexer nela, toque em **Encerrar**.
+7. O que só vocês sabem, como um Pix para uma pessoa, o nheww pergunta na conversa, uma coisa de cada vez. Toque em uma das respostas ou
+   escreva do seu jeito, como "foi a faxina, ela vem toda semana". Se não quiser registrar, toque em **Não registrar**.
+8. Para ver todas as perguntas e responder em qualquer ordem, abra a conferência: elas estão em **Por responder**. **Completar** abre o
+   formulário inteiro. Até alguém responder, nada disso entra nos totais.
+9. Ela termina sozinha quando não falta mais nada, ou depois de três dias sem resposta. Para terminar antes, toque em **Encerrar**. O que
+   ficou por responder continua lá, e dá para responder depois.
 
-Pagamento de fatura, saque, aplicação, rendimento e transferência entre contas de vocês também ficam em **Por responder**, por enquanto.
+Qualquer um de vocês pode responder, e vale a primeira resposta. O nheww avisa os dois quando tem perguntas e quando a conferência termina.
+No mês seguinte, ele não pergunta de novo o que vocês já responderam.
 
-Por enquanto, o nheww confere só extratos de conta em OFX, um de cada vez. Se você escrever uma pergunta junto com o arquivo, como "quanto
+Para deixar alguma coisa de fora, escreva junto com o arquivo, como "ignora as compras da Loja Azul".
+
+Por enquanto, o nheww confere só extratos de conta, um de cada vez, e não faturas de cartão. Se você escrever uma pergunta junto com o arquivo, como "quanto
 saiu neste extrato?", ele só responde.
 
 ## Mandar um comprovante do app do banco

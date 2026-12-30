@@ -633,6 +633,47 @@ form.dates .error {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.questions > li {
+  padding: 16px 0 12px;
+  content-visibility: auto; /* an extrato may ask many */
+  contain-intrinsic-size: auto 180px;
+}
+.questions > li + li {
+  border-top: 1px solid var(--line);
+}
+.questions > li:first-child {
+  padding-top: 4px;
+}
+.questions details[open] {
+  margin-bottom: 14px;
+}
+.questions .ones {
+  row-gap: 0;
+}
+.questions summary {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  font-size: 0.8125rem;
+  font-weight: 550;
+  color: var(--link);
+  cursor: pointer;
+}
+.in-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  max-width: 480px;
+  margin: 8px 0 4px;
+}
+.in-words > .field {
+  flex: 1 1 200px;
+}
+.in-words > .error {
+  width: 100%;
+}
 .conferencia h2 .note {
   font-weight: 450;
 }

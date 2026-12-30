@@ -36,6 +36,7 @@ class Entered:
     cents: int  # below zero: it went out
     conta: int
     called: str = ""  # what the bank calls the other side (bankwords.called)
+    isnt: frozenset[int] = frozenset()  # the lançamentos that a person said it is not
 
 
 @dataclass(frozen=True)
@@ -119,7 +120,7 @@ def _fits(movimento: Entered, one: Told) -> bool:
 
 
 def can_be_of(movimento: Entered, one: Told) -> bool:
-    return one.contas is None or movimento.conta in one.contas
+    return one.id not in movimento.isnt and (one.contas is None or movimento.conta in one.contas)
 
 
 def around(movimento: Entered, day: date) -> bool:

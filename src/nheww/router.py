@@ -11,6 +11,10 @@ of the waiting threads it continues. Anyone may answer. Cleared and expired thre
 continued. Pending entries wait for ever, so the model is not shown all of them: only the ones a
 message without a reply can be about (pending.py).
 
+A conferência asks too, one question at a time (questions.py), and for days. A reply to its item is about its question. Any other message
+is held against that question only while it is fresh, or when it names what the question is about, and only the model says that it is an answer.
+What is said there is worked out by answering.py, which can still find that it is none: then the message goes on as if nothing had been asked.
+
 What can go wrong is not equally bad. A payment nobody noticed is the worst: nothing tells that it
 is missing. So a doubt about money, an answer that cannot be read and a provider that fails all
 lead to a run, which has the whole context and can still stay out by itself (tools.StayQuiet). A
@@ -27,12 +31,14 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from . import conferencias
 from .formats import FORMATS
 from .llm import LLM, OutOfCredits
 from .models import Inbound, User
 from .pending import listed, may_settle, names
+from .questions import Asking, Question, party_of
 from .store import Store
-from .text import entry_card, quoted
+from .text import entry_card, fmt_cents, quoted
 
 log = logging.getLogger(__name__)
 
@@ -91,6 +97,15 @@ KINDS = ("money", "unsure", "request", "answer", "talk")
 
 # What is shown of the conversa before the message: its last messages, each cut to a length.
 TALK = 8
+# The question of a conferência among the open ones, by a name of its own: it is of no conversation.
+ASKED = "C"
+ABOUT_ASKED = (
+    "[C] is about money that is already on the bank statement: nheww only asks what it was. An answer to it says who or what it was, "
+    'or yes or no, and has no payment of its own ("foi a faxina", "é o presente da Bia", "é outro", "não registra"). Then '
+    'say {"kind": "answer", "thread": "C"}. A new payment with an amount of its own ("gastei 30 na padaria") is "money", as if '
+    "[C] had not been asked. The other open questions are answered as ever: what fits one of them, also with only the name of a shop, "
+    "is the answer to that one."
+)
 TALK_LENGTH = 300
 WAITING = 8  # pending entries it is shown, at most
 
@@ -118,6 +133,7 @@ class Route:
     quiet: bool = False  # nheww stays out of it
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    asked: int | None = None  # the doubt whose question it answers (conferencias.Waiting)
 
     @property
     def flag(self) -> str:
@@ -138,7 +154,7 @@ def _describe(ev: Inbound) -> str:
     return " ".join(parts)
 
 
-def _parse(answer: str, candidates: Collection[int]) -> tuple[str, int | None]:
+def _parse(answer: str, candidates: Collection[int | str]) -> tuple[str, int | str | None]:
     """What the message is, and the thread it continues. Raises ValueError when the answer is not
     usable."""
     found = re.search(r"\{.*\}", answer, re.DOTALL)
@@ -150,6 +166,8 @@ def _parse(answer: str, candidates: Collection[int]) -> tuple[str, int | None]:
         raise ValueError("no such kind")
     if kind != "answer" or not candidates:
         return kind, None
+    if isinstance(thread, str) and thread.strip("[] ").upper() == ASKED and ASKED in candidates:
+        return kind, ASKED
     if isinstance(thread, bool) or not isinstance(thread, int | str):
         raise ValueError("an answer to no thread")
     if int(thread) == 0:
@@ -182,10 +200,13 @@ class Router:
         Raises OutOfCredits (the message waits)."""
         called = await self.calls(ev)
         original = await self.store.quote(ev.reply_to) if ev.reply_to is not None else None
-        waiting = []
+        waiting, asked = [], None
         if original is None:
             waiting = await self._waiting(ev, message_id, now)
+            asked = self._asked(ev, now)
         else:
+            if (doubt := self._replied_to_asked(ev)) is not None:
+                return Route(None, "reply", asked=doubt)
             # A reply names where it belongs, and no guess is better than that. To a message of
             # a thread nheww is still waiting on: that thread, whatever else is waiting. To
             # anything else: a new subject, which carries the quoted message with it.
@@ -195,14 +216,16 @@ class Router:
             if original["out"]:
                 return Route(None, "reply-elsewhere")
         if not waiting:
-            if called:
+            if called and asked is None:
                 return Route(None, "called")
             if ev.attachments:
                 return Route(None, "file")
             if not any(char.isalnum() for char in ev.text):
                 return Route(None, "no-words", quiet=True)
 
-        content = await self._content(user, ev, message_id, now, waiting, original)
+        if ev.attachments:
+            asked = None  # a comprovante is recorded, and is found on the extrato then
+        content = await self._content(user, ev, message_id, now, waiting, original, asked)
         try:
             turn = await self.llm.classify(INSTRUCTIONS, content)
         except OutOfCredits:
@@ -212,11 +235,14 @@ class Router:
             return self._fallback(waiting)
         tokens = (turn.prompt_tokens, turn.completion_tokens)
         try:
-            kind, thread_id = _parse(turn.content, {t["id"] for t in waiting})
+            there = {t["id"] for t in waiting} | ({ASKED} if asked else set())
+            kind, thread_id = _parse(turn.content, there)
         except (ValueError, AttributeError) as exc:
             log.warning("the first step gave no usable answer: %s", exc)
             return self._fallback(waiting, *tokens)
         quiet = kind == "talk" and not called and not ev.attachments
+        if asked and thread_id == ASKED:
+            return Route(None, "model", False, *tokens, asked=asked[0])
         return Route(thread_id, "model", quiet, *tokens)
 
     def _fallback(self, waiting: list[dict], *tokens: int) -> Route:
@@ -226,6 +252,40 @@ class Router:
         threads = {one["id"] for one in waiting}
         only = threads.pop() if len(threads) == 1 else None
         return Route(only, "fallback", False, *tokens)
+
+    def _replied_to_asked(self, ev: Inbound) -> int | None:
+        """The doubt of the question that a reply to the item of a conferência is about."""
+        now = conferencias.asking(self.store.db)
+        if ev.attachments or now is None or now[1] != ev.reply_to:
+            return None
+        if ev.asked is not None:
+            return ev.asked  # the one they saw, also when it was answered since
+        found = Asking(self.store).now(now[0])
+        return found[0].id if found else None
+
+    def _asked(self, ev: Inbound, now: datetime) -> tuple[int, Question] | None:
+        """The question of a conferência that a message without a reply may answer: the one on the screen it was written on, or the one
+        of now. With the doubt that it is found by."""
+        one = conferencias.asking(self.store.db)
+        if one is None:
+            return None
+        asking, question = Asking(self.store), None
+        if ev.asked is not None:
+            try:
+                doubt = conferencias.waiting(self.store.db, ev.asked)
+            except conferencias.Gone:
+                return None
+            question = asking.with_doubt(doubt)
+        elif (found := asking.now(one[0])) is not None:
+            doubt, question = found[0].doubts[0], found[0]
+        if question is None:
+            return None
+        fresh = one[2] > (ev.sent_at or now) - timedelta(minutes=self.minutes)
+        about = {
+            "draft": {"counterparty": party_of(doubt), "amount": fmt_cents(abs(doubt.cents))},
+            "subject": None,
+        }
+        return (doubt.id, question) if fresh or names(ev.text, about) else None
 
     async def _waiting(self, ev: Inbound, message_id: int, now: datetime) -> list[dict]:
         """The questions a message without a reply may answer, by thread."""
@@ -254,9 +314,10 @@ class Router:
         now: datetime,
         waiting: list[dict],
         original: dict | None,
+        asked: tuple[int, Question] | None = None,
     ) -> str:
         lines = []
-        if waiting:
+        if waiting or asked:
             lines += ["Open questions of nheww:"]
             lines += [
                 f"[{t['id']}] started with: "
@@ -268,6 +329,10 @@ class Router:
                 + (f", asked {self._clock(t['asked_at'])}" if t["asked_at"] else "")
                 for t in waiting
             ]
+            if asked:
+                labels = [option.label for option in asked[1].options]
+                options = f" (options: {' | '.join(map(quoted, labels))})" if labels else ""
+                lines += [f"[{ASKED}] {quoted(asked[1].said)}{options}", ABOUT_ASKED]
             lines += [""]
         if talk := await self.store.talk(message_id, TALK):
             lines += ["Said before, oldest first:"]

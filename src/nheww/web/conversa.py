@@ -247,6 +247,7 @@ def routes(
             text=sent.text,
             attachments=attachments,
             reply_to=sent.reply_to,
+            asked=sent.asked,
             sent_at=made_at(request, store.db.clock()),
         )
         store.news.stopped(message.user_id)
@@ -410,8 +411,8 @@ async def _shown(store: Store, items: list[dict[str, Any]]) -> dict[str, list[It
     await originals(quoted)
     today = store.db.today()
     return {
-        "items": [_item(item, places, today) for item in items],
-        "quoted": [_item(item, places, today) for item in quoted],
+        "items": [_item(store, item, places, today) for item in items],
+        "quoted": [_item(store, item, places, today) for item in quoted],
     }
 
 
@@ -431,7 +432,7 @@ def _quotes(item: dict[str, Any]) -> bool:
     return item["reply_to"] is not None and (item["direction"] == "in" or item["interrupted"])
 
 
-def _item(item: dict[str, Any], visible: set[int], today: date) -> Item:
+def _item(store: Store, item: dict[str, Any], visible: set[int], today: date) -> Item:
     """`visible`: the originals the app can show. Another one is not quoted."""
     person = item["direction"] == "in"
     text, blocks = (item["text"], []) if person else laid_out(item["text"] or "")
@@ -455,7 +456,7 @@ def _item(item: dict[str, Any], visible: set[int], today: date) -> Item:
         previsto=previsto_shown(item["previsto"], today) if item["previsto"] else None,
         fixo=item["fixo"],
         saving=saving_shown(item["saving"]) if item["saving"] else None,
-        conferencia=conferencia_shown(item["conferencia"]) if item["conferencia"] else None,
+        conferencia=conferencia_shown(store, item["conferencia"]) if item["conferencia"] else None,
         files=_files(item),
         audio=_audio(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,

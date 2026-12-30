@@ -19,6 +19,8 @@ of a file that they sent through an atalho (below).
 - once, on the morning before, an expense that is expected (previstos.py) and that nobody confirmed. A
   nheww that was off that morning tells it on the day itself, and not later: the conversa and the
   Painel show what is late. That one is for everyone too;
+- twice for each conferência, however it goes on and off: that it has questions, and that it is over. Those two are for everyone, whoever
+  did it. The question of the next morning counts one that still asks as one thing;
 - the same of a fatura with something to pay (cartoes.py), unless somebody said that it was paid.
 
 That the model's credits are running low or ran out is told to everyone too (credits.py), and that a cota
@@ -63,12 +65,15 @@ from typing import Any, Protocol
 
 from . import formats, metas
 from .cartoes import Cartoes, Fatura
+from .conferencias import Conferencia, all_waiting
+from .conferencias import one as conferencia
 from .confirming import take_due
 from .cotas import Cota, Cotas
 from .identity import DEVICE_DAYS
 from .models import Device
 from .previstos import Previsto, amount_said
 from .push import ServerKey, Unreachable, check, encrypt, new_key, reader
+from .questions import grouped
 from .showing import Showing
 from .store import Store
 from .text import amount_shown, day_in_words, fmt_cents, in_one_line, shortened
@@ -385,6 +390,7 @@ class Notifications:
                     continue
                 self._db.run("UPDATE reactions SET notified = 1 WHERE id = ?1", row["id"])
                 reactions.append(row)
+            asks = self._take_conferencias()
             # What a month begins with, such as its parcelas, is not told in the night.
             crossed, morning = [], _first_morning(now.astimezone(self._db.tz))
             if now < morning:
@@ -421,9 +427,41 @@ class Notifications:
         for row in reactions:
             if now - row["at"] < KEPT:
                 self.send(await self._of_reaction(row), to=[row["writer"]])
+        for notice in asks:
+            if now - notice.at < KEPT:
+                self.send(notice)
         for cota, at in crossed:
             self.send(_of_cota(cota, at, now))
         return max(0.1, (due - now).total_seconds())
+
+    def _take_conferencias(self) -> list[Notice]:
+        """That one has questions, or is over: each once, marked as told."""
+        found = []
+        for row in self._db.rows(
+            "SELECT id, step = 'finished' AS over, asked_at, ended_at FROM conferencias WHERE"
+            " (told < 2 AND step = 'finished') OR (told = 0 AND step = 'asking' AND asked_at IS NOT NULL)"
+        ):
+            self._db.run(
+                "UPDATE conferencias SET told = ?2 WHERE id = ?1",
+                row["id"],
+                2 if row["over"] else 1,
+            )
+            one = conferencia(self._db, row["id"])
+            count = len(grouped(all_waiting(self._db, row["id"])))
+            if not row["over"] and not count:
+                continue
+            found.append(
+                Notice(
+                    "nheww",
+                    _over(one)
+                    if row["over"]
+                    else f"Conferi o extrato e tenho {_questions(count)} para vocês.",
+                    row["ended_at"] if row["over"] else row["asked_at"],
+                    one.place,
+                    f"conferencia-{one.id}",
+                )
+            )
+        return found
 
     def _take_changes(self, which: str, *args: Any) -> list[dict[str, Any]]:
         """What was done to lançamentos and nobody was told of, marked as told."""
@@ -667,7 +705,15 @@ class Notifications:
                 )
                 for question in waiting:
                     self._db.run("UPDATE questions SET reminded = 1 WHERE id = ?1", question["id"])
-            if waiting:
+                asks = self._db.row(
+                    "UPDATE conferencias SET reminded = 1 WHERE step = 'asking' AND reminded = 0"
+                    " AND asked_at < ?1 RETURNING id, message_id",
+                    today.replace(hour=0),
+                )
+            left = len(grouped(all_waiting(self._db, asks["id"]))) if asks else 0
+            if left:
+                self.send(_reminder_with(len(waiting), left, asks["message_id"], now))
+            elif waiting:
                 files = {self._shared_in(question["thread_id"]) for question in waiting}
                 about = files.pop() if len(files) == 1 else None  # all of one file
                 self._tell(_reminder(waiting, now), about)
@@ -738,6 +784,33 @@ def _of_faturas(due: Sequence[Fatura], now: datetime) -> Notice:
     address = f"#/painel/fatura/{first.cartao.id}-{first.month}" if len(due) == 1 else "#/painel"
     tag = f"faturas-{first.due}"
     return Notice("nheww", shortened(body, LONGEST), now, tag=tag, address=address)
+
+
+def _questions(count: int) -> str:
+    return "1 pergunta" if count == 1 else f"{count} perguntas"
+
+
+def _over(one: Conferencia) -> str:
+    left = one.came["waits"]
+    done = one.count - left
+    if not done:
+        said = "A conferência do extrato terminou."
+    else:
+        count = "1 movimentação conferida" if done == 1 else f"{done} movimentações conferidas"
+        said = f"A conferência do extrato terminou, com {count}."
+    if left:
+        said += f" {'1 ficou' if left == 1 else f'{left} ficaram'} por responder."
+    return said
+
+
+def _reminder_with(waiting: int, left: int, place: int, now: datetime) -> Notice:
+    """Of a conferência that asks, which is one thing however much it asks, and of what else waits."""
+    if waiting:
+        others = "1 lançamento" if waiting == 1 else f"{waiting} lançamentos"
+        body = f"{others} e a conferência do extrato ainda esperam uma resposta."
+    else:
+        body = f"A conferência do extrato ainda tem {_questions(left)} sem resposta."
+    return Notice("nheww", body, now, place, "pergunta")
 
 
 def _reminder(waiting: Sequence[Mapping[str, Any]], now: datetime) -> Notice:

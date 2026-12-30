@@ -192,6 +192,7 @@ async def _run(settings: Settings, *, dev_mode: bool = False) -> None:
         over_the_limit=engine.over_the_limit,
         is_extrato=engine.is_extrato,
         is_of=engine.is_of,
+        explain=engine.explain,
         trusted_proxies=settings.trusted_proxies,
         dev=told,
     )
