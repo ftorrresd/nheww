@@ -127,7 +127,7 @@ export function ContaDialog({ me, panel, which, onClose }: DialogProps) {
   const gone = !!begun && which !== "new" && !now;
   if (gone) removed.current = true;
   let title = which === "new" ? "Nova conta" : "Editar conta";
-  if (removing && now) title = `Remover a conta ${now.name}?`;
+  if (removing && now) title = `Remover “${now.name}”?`;
   return (
     <Frame {...{ dialog, title }} step={removing} onClose={() => onClose(removed.current)}>
       {!begun || !seen ? (
