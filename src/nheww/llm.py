@@ -26,7 +26,7 @@ PAYMENT_REQUIRED = 402  # what DeepSeek answers when the balance is used up
 NOT_THIS_AUDIO = (400, 413, 415, 422)  # another try with the same one ends the same way
 TOP_UP = "https://platform.deepseek.com/top_up"  # where its error page sends whoever has none left
 ANSWER_TOKENS = 16000
-# With the highest level of reasoning, which counts in them: 40 movimentos took 7,500 tokens and 20 s.
+# With the highest level of reasoning, which counts in them: 20 movimentos of an extrato took up to 37,000 tokens.
 HARD_TOKENS, HARD_SECONDS = 64000, 600
 PAGE_TOKENS = 8000  # a page of a statement in small print has some 100 lines, of 30 to 40 each
 BALANCE_SECONDS = 20  # the longest that reading the balance may take

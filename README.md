@@ -467,11 +467,19 @@ with the conta, the days and how many movimentos there are. Nothing is compared 
 - **What is right already:** a movimento with exactly one lançamento that can be it, by the amount, whether it came in or went out, the conta and
   the day. The bank may enter it up to three days later. That lançamento gets the conta of the extrato, unless it was already
   told. Nothing else of it changes.
-- **What is still to be settled** is listed apart: nobody told it, or two lançamentos fit. What you tell in the conversa meanwhile, or
-  correct, is compared too. It ends by itself when nothing is left, or when somebody taps "Encerrar".
+- **What is nearly right is corrected:** a lançamento of the same place, up to 10% or R$ 5,00 off (whichever is more), gets the amount of the
+  extrato. It gets its day too, unless the bank entered it up to three days later. The description, the categoria and the notes stay. The page
+  shows what it was and what it is, and so does the history of the lançamento.
+- **What nobody told is added**, tarifas, juros and IOF included, with the categoria that place always has. nheww remembers what the bank calls each one.
+- **What only you can say** waits under "Por responder": a Pix to a person, an amount too far from the one told, the payment of a fatura, a saque, money put into an
+  investment, a yield, a transfer between your contas. These are in no total until somebody taps "Completar". "Descartar" leaves one out.
+  What you tell in the conversa meanwhile, or correct, is compared too. It ends by itself when nothing is left, or when somebody taps "Encerrar".
+- **Nothing is counted twice** when you send the same extrato again, or one that has some of the same days.
+- **What it costs:** one run for every 10 movimentos that are not clear by themselves, and seldom a second one. They think for longer than
+  the others. The daily limit is looked at before it begins.
 - **The sum** of the movimentos is checked with the balance before and after. Few OFX have the one before, so it is taken from the extrato
   that ends the day before, if you sent it. The page says whether the sum is right, wrong, or could not be checked.
-- One at a time, of one conta in reais. nheww does not correct or add anything from it yet, and a fatura is not compared yet: send its PDF or CSV.
+- One at a time, of one conta in reais. A fatura is not compared yet: send its PDF or CSV. Nor does nheww say yet what the extrato does not have.
 
 ## What is kept, and for how long
 
@@ -707,8 +715,11 @@ src/nheww/
   tables.py      rows of a table into lines, each cell under its heading; CSV
   extrato.py     an extrato in its one form, whatever file it came in
   ofx.py         an OFX, into that form
-  comparing.py   which lançamento a movimento certainly is, and the sum of an extrato: only the rule
-  conferencias.py  the conferência of an extrato: its steps, what is right already and what is left
+  comparing.py   which lançamento a movimento is, or nearly is, and the sum of an extrato: only the rule
+  bankwords.py   what the words of a bank say without a model
+  conferencias.py  the conferência of an extrato: its steps, and what each movimento came to
+  reconciling.py  what a conferência does to the ledger, and in which order
+  settling.py    what the model is asked about the movimentos, and the check of its answer
   sheets.py      the sheets of an XLSX, an XLS or an ODS, as tables
   word.py        a Word document, DOCX or ODT, into lines: its text and its tables
   unfold.py      XML and JSON into lines, a record to each

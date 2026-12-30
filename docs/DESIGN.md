@@ -1842,14 +1842,19 @@ the conta that pays it, and moves to another in its form. The Painel has only th
 ### The conferência
 
 An extrato says what really happened, and people do not tell everything. The conferência (#72) goes through one until each movimento is a lançamento.
-So far (#76) it takes the OFX of one conta, finds what is right already without a model, and lists the rest. It corrects and adds nothing.
+So far it takes the OFX of one conta, finds what is right already (#76), corrects what is nearly right and adds what nobody told (#77). What only a
+person can say waits as a pending lançamento. Nobody is asked about it in the conversa yet.
 
 | | Where |
 |---|---|
 | An extrato in its one form, whatever file it came in: whose it is, its days, its balances, its movimentos | `Extrato` in `extrato.py`. A new format only has to give one |
 | An OFX into that form | `ofx.py` |
-| Which lançamento a movimento certainly is, and the sum | `comparing.py`: facts go in and pairs come out, without a database, a model or a clock |
-| The tables, the steps, and everything that changes one | `Conferencias` in `conferencias.py` |
+| Which lançamento a movimento certainly is, which are nearly right, and the sum | `comparing.py`: facts go in and pairs come out, without a database, a model or a clock |
+| What the words of a bank say alone: who, how, and money that only changes place | `bankwords.py`, likewise |
+| The tables, the steps, and what each movimento came to | `Conferencias` in `conferencias.py` |
+| What is asked of the model, and the check of its answer | `settling.py`, without a database |
+| The order in which movimentos are settled, and what is written | `Reconciling` in `reconciling.py` |
+| When: apart from the messages, with credits or without | `Engine.compare` |
 | Over HTTP, and on the screen | `web/conferencias.py`, `conferencias.tsx` |
 
 **From the file to its item.** An OFX sent without words opens one, and no model is asked. With words, a small call says whether they are a question that
@@ -1863,8 +1868,8 @@ is none) and by agência and number, which some banks write as one (`Contas.of_e
 |---|---|
 | `collecting` | "Pode conferir" |
 | `comparing` | nheww |
-| `asking` | what is left to be settled |
-| `finished` | nothing: everything is a lançamento, or somebody tapped "Encerrar" (`ended_by`) |
+| `asking` | people: what is left are doubts |
+| `finished` | nothing: no doubt is left, or somebody tapped "Encerrar" (`ended_by`) |
 
 **What is certain.** The same amount, the same way, a conta it can be of, and a day that is the bank's or up to three before it: what is paid on a
 Saturday is entered on Monday. One lançamento for the movimento, and one movimento for the lançamento. Of two equal movimentos with one lançamento the
@@ -1876,9 +1881,39 @@ nearest in days gets it. With two lançamentos that fit, neither: nothing is gue
   whose conta is known is a movimento of that conta, so it has two conciliações when both extratos are sent.
 - **In the history** of the lançamento it is a row of its own ("Conferido com o extrato"), which leads to the conferência. Nobody is notified of it.
 
+**What becomes of a movimento,** in this order. Only the last step costs anything:
+
+1. An earlier extrato of the conta had it: it is what that one came to, and a doubt that waited there waits here instead. A day has as many movimentos of an amount as the extrato that has the most of them. Neither
+   the words nor `FITID` are compared, because both change between two files.
+2. It is certainly a lançamento, as above. Two coffees of one day, told twice, are paired in order (`comparing.equal`).
+3. The words say that it is a fatura being paid, money taken out or put in, an investment, a yield, or somebody of the casa (the holders of the contas): a doubt. There are no rules for these yet (#82, #84,
+   #85), and as a gasto or a receita they would be wrong in the figures.
+4. The words were seen before and always meant one contraparte: its nearly right lançamento is corrected, or a new one gets the categoria that everything of that contraparte has.
+5. The model says, 10 at a time: this lançamento, a new one, or a doubt.
+
+**Nearly right** is the same contraparte, at most 10% or R$ 5,00 off, whichever is more, and five days. The amount becomes the bank's. The day too, unless the bank's is up to three days after it;
+when it changes, the hour goes, because it was of the other day. All else stays. It is a correction as in the app (`Store.correct`), so parcelas, figures and what a fixo came to follow.
+
+**What the model may say.** One tool, which no other run has, and which has no field for an amount or a day. `settling.py` checks the whole call: an entry that was not listed under that movimento, one given twice, a field
+that does not go with the answer, a categoria that is not there, a new one that looks like a lançamento told as paid otherwise. If one thing is wrong nothing counts, and it is told what. After three answers what is
+still wrong is a doubt, and the rest is asked anew. A person's name is no reason for a Pix, so that is a doubt unless the contraparte has a history. What always had one categoria gets that one, whatever the model says.
+
+**While it thinks, people go on.** What it said is done under the lock that recording takes, after looking at the ledger again: what was told meanwhile is linked, and a movimento that has a candidate now which the model did
+not see, or saw otherwise, is asked anew. Movimentos and their lançamentos are written in one transaction, so a stop loses the answer of one part and nothing else.
+
+**What the bank calls somebody** is kept nowhere apart: it is read from the movimentos and the lançamentos they are now (`movimentos.called`). So who corrects the contraparte of one corrects what the words mean, and what is erased is
+forgotten. What a person said counts before what the model did. Two contrapartes for the same words mean that they name nobody, as those of a payment company.
+
+**A doubt** is a row of `pending_entries` with a `movimento_id` and a `why`, in no total. It has no line in the conversa and no run is told of it. On the page a person completes it, with the form of
+any lançamento but for the amount and the conta, or discards it. That works after the conferência ended too. If somebody tells it instead, or corrects the lançamento it is, the doubt goes. An excluded lançamento, and a discarded doubt, stay out:
+no extrato brings them back.
+
+**Its runs** think with `max` and have 64,000 tokens and 10 minutes for an answer; no others do. The daily limit is looked at when somebody taps "Pode conferir" and not after that. Without credits it waits with
+the queue and goes on with it. When the model does not answer it is asked again after 1, 10, 60 and 240 minutes, and after that the part is left to people.
+
 **Apart from the queue.** It is a task of its own, so people are answered meanwhile. It settles 20 movimentos in a transaction and lets the others go on; the
 item counts each time. The next few are looked for from the start, so what was told in between is a candidate. The step is left in the same
-transaction that finds nothing more. Whatever changes the ledger wakes it again while it is `asking`. All of it is in the database, so after a stop it goes on from there.
+transaction that finds nothing more. Whatever changes the ledger wakes it again while it is `asking`, to link what people told. All of it is in the database, so after a stop it goes on from there.
 
 **The sum.** Opening balance, plus the movimentos, should be the closing one. An OFX seldom has the first: then it is what the
 extrato of that conta that ends on the day before closed with. A wrong sum is said before anybody begins, with the difference, and does not stop them.
@@ -2415,9 +2450,9 @@ a border, and a dashed one when it is only expected.
 | `conferencias` | One conferência: its item in the conversa, its step, and who ended it. One at most is not `finished`. |
 | `extratos` | Each extrato of it: the file, while there is one, the conta, the days, both balances, and how many rows could not be read. |
 | `movimentos` | The lines of an extrato: day, amount (below zero, it went out), the bank's words, and its identifier, on which nothing rests. Nobody edits them, and they stay. |
-| `conciliacoes` | Which lançamento a movimento is. A movimento has one at most; a lançamento may have several, one for each conta it touched. |
+| `conciliacoes` | Which lançamento a movimento is. A movimento has one at most; a lançamento may have several, one for each conta it touched. Also who said so, and the change that was made then. Without a lançamento: that one was erased, and the movimento stays out. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
-| `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. |
+| `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. One that an extrato told has its movimento, why it is a doubt and the lançamentos it may be, and no line. |
 | `notes` | Things you asked it to remember. |
 | `audit_log` | Every tool call: arguments, result, who triggered it. |
 | `runs` | One row per agent run: steps, tokens, error. Feeds the daily limit and cost queries. |
@@ -3393,7 +3428,7 @@ Verified here, with the automated tests and manual runs:
   amounts and days, several tables in one file; 400 rows, a stop in the middle, two
   statements that overlap, equal rows. With a scripted model and invented files: no real bank's has been tried.
 - **The conferência:** two equal movimentos and one lançamento, and the other way round; what must never be linked; a conta nobody said; what is told, corrected and excluded while it is
-  open; a stop at any statement; the ways banks write an OFX and the number of a conta in it. The files are invented: no real one of the casa's has been tried.
+  open; every answer of the model that cannot be; what is told while it thinks; the same days in two extratos; no credits, no answer; a stop at any statement; the ways banks write an OFX and the number of a conta in it. The files are invented: no real one of the casa's has been tried.
 - **XML and JSON:** an invented nota of 80 items and a JSON of 200 purchases, on one line and indented; five ways to write the letters, against what the XML declares; lists within
   lists, names that come twice, empty values; codes left out, and names, days and numbers that look like them kept; damaged ones, entities that grow or point outside, and files of
   25 MB with millions of values. With a scripted model: no real nota has been tried.
@@ -3639,7 +3674,7 @@ Not verified:
 - The text of a PDF comes in the order the file stores it. A statement laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.
 - The hour of a CSV that a bank fills with anything but midnight or noon, in a file of one or two rows, is taken for a real one.
-- The same extrato sent again after its conferência ended opens another, in which what was linked before is left as still to be settled.
+- The words of the bank that tell a fatura, an investment or a yield (`bankwords.py`) come from what is published of each bank. One that is worded otherwise is left to the model, which was tried with invented extratos only.
 - A code of an XML or a JSON that looks like a word, or is shorter than 24 characters, is read with the rest: it costs a little and loses nothing.
 - In an XLS, a formula that was saved without its result and without the mark for it is read as zero or as empty. So is one whose result is a text
   or an error, when LibreOffice saved the XLS: it writes a zero there itself.

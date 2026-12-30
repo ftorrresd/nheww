@@ -29,7 +29,7 @@ from .models import MAX_CATEGORY, MAX_COUNTERPARTY, MAX_DESCRIPTION
 from .text import normalize, quoted
 from .tools import Args, schema_of
 
-AT_A_TIME = 20  # movimentos: 10 to 15 seconds, and 3,000 to 4,000 tokens
+AT_A_TIME = 10  # movimentos: a minute or two, and 10,000 to 25,000 tokens, most of them reasoning
 TRIES = 3  # answers to one part
 
 NEW: dict[bool, tuple[str, ...]] = {False: ("expense",), True: ("income", "refund")}

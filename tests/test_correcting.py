@@ -340,7 +340,7 @@ async def test_the_limit_of_the_day_is_looked_at_before_it_begins_and_not_after(
     assert answer.status_code == 429 and "limite de hoje" in answer.json()["error"]
     assert (await item(ana))["conferencia"]["step"] == "collecting"
     casa.engine.settings.daily_run_limit = 1
-    assert (await begin(casa, ana, given))["conferencia"]["waits"] == 25 and len(casa.llm.settled) == 2  # two parts
+    assert (await begin(casa, ana, given))["conferencia"]["waits"] == 25 and len(casa.llm.settled) == 3  # three parts
 
 
 async def test_without_credits_it_waits_and_goes_on_when_they_are_back(casa, ana):
@@ -375,6 +375,15 @@ async def test_a_model_that_does_not_answer_is_asked_again_and_in_the_end_people
         assert len(casa.llm.settled) == tries
     now = (await item(ana))["conferencia"]
     assert (now["step"], now["waits"]) == ("asking", 1)
+
+
+async def test_without_a_model_what_needs_it_is_listed_and_nothing_more(casa, ana):
+    await conta(ana)
+    casa.engine.available = False
+    lunch = await tell(casa)
+    seen = await begin(casa, ana, await give(casa, ana, LUNCH, CHEMIST))
+    assert (came(seen), numbers(seen), seen["conferencia"]["step"]) == (["right", "waits"], [lunch, None], "asking")
+    assert seen["movimentos"][1]["doubt"] is None and casa.llm.settled == []
 
 
 # --- what people do with a doubt -----------------------------------------------------------------------------------------

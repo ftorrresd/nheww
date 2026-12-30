@@ -88,7 +88,7 @@ O que já foi lançado não muda.
 
 ## Conferir o extrato da conta
 
-O nheww compara o extrato do banco com o que vocês registraram e mostra o que falta.
+O nheww compara o extrato do banco com o que vocês registraram, corrige o que estava quase certo e inclui o que ninguém contou.
 
 1. Em **Contas e cartões**, abra a conta e veja se a agência e o número estão lá. É por eles que o nheww sabe de qual conta é o
    extrato.
@@ -96,9 +96,13 @@ O nheww compara o extrato do banco com o que vocês registraram e mostra o que f
 3. Mande o arquivo na conversa, sem escrever nada. Aparece a **Conferência de extratos**, com a conta, os dias e quantas movimentações
    são.
 4. Toque em **Pode conferir**. Enquanto o nheww compara, dá para continuar escrevendo.
-5. Toque em **Ver a conferência**. Em **Já estavam certos** está o que bateu. Em **Falta resolver** está o que ninguém contou, ou
-   que se parece com mais de um lançamento. O que vocês contarem na conversa sai dessa lista sozinho.
-6. Quando não quiser mais mexer nela, toque em **Encerrar**.
+5. Toque em **Ver a conferência**. Em **Corrigidos** aparece como cada lançamento estava e como ficou. Em **Incluídos** está o que
+   ninguém tinha contado, e em **Já estavam certos**, o que bateu.
+6. Em **Por responder** está o que só vocês sabem, como um Pix para uma pessoa. Toque em **Completar** e diga o que foi, ou em **Descartar**
+   se não quiser registrar. Até lá, nada disso entra nos totais. O que vocês contarem na conversa sai dessa lista sozinho.
+7. Quando não quiser mais mexer nela, toque em **Encerrar**.
+
+Pagamento de fatura, saque, aplicação, rendimento e transferência entre contas de vocês também ficam em **Por responder**, por enquanto.
 
 Por enquanto, o nheww confere só extratos de conta em OFX, um de cada vez. Se você escrever uma pergunta junto com o arquivo, como "quanto
 saiu neste extrato?", ele só responde.
