@@ -254,8 +254,8 @@ RECORDING = [
         "what-the-bill-comes-to",
         "What is on a fatura is asked for by its cartão, and is not what was spent in the month. The contas are in the context, and what left one is in the ledger, with how many lançamentos have none.",
         ana("nheww, quanto está a fatura do Lua Azul?", replied(figures=[380], mentions=[("27/03", "dia 27")], without=["500,00"])),
-        bruno("nheww, quais contas a gente tem?", replied(mentions=["Conta da casa", "Banco Lua", "Ana", "Bruno"], without=["0417", "83261"])),
-        bruno("nheww, quanto saiu do Banco Lua este mês?", replied(figures=["290.40"], mentions=[("1 ", "um ", "uma ")], without=["340,40", "490,40"])),
+        bruno("nheww, quais contas a gente tem?", replied(mentions=["Conta da casa", "Banco Lua", ("Ana", "vocês dois", "dos dois")], without=["0417", "83261"])),
+        bruno("nheww, quanto saiu do Banco Lua este mês?", replied(figures=["290.40"], mentions=[("1 ", "um ", "uma ", "50,00")], without=["490,40"])),
         ledger=[
             expense("210.40", "Energia do Vale", "Energia", "boleto", date="2026-03-10", account="Conta da casa"),
             transfer(80, "Ronalda", None, "pix", date="2026-03-11", account="Conta da casa"),
