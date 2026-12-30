@@ -85,8 +85,8 @@ async def test_scheduler_does_not_touch_the_database_while_nothing_is_due(settin
     monkeypatch.setattr(store.db, "rows", boom)
     monkeypatch.setattr(store.db, "run", boom)
     wait = await scheduler.tick(at(settings, "2026-12-02 11:05"))
-    # It sleeps on: nothing waits and nothing is due, for as long as it ever sleeps.
-    assert wait == timedelta(days=30, minutes=-5).total_seconds()
+    # It sleeps on: nothing waits and nothing is due, until a conferência that began meanwhile could have been silent for too long.
+    assert wait == timedelta(days=3, minutes=-5).total_seconds()
 
 
 async def test_a_held_queue_is_tried_again_until_the_model_answers(settings, store, engine, llm, conversa, db, ana):

@@ -16,6 +16,7 @@ import logging
 from datetime import datetime, timedelta
 
 from . import confirming, exclusion
+from .conferencias import SILENCE
 from .config import Settings
 from .credits import Credits
 from .engine import STOPPED_AFTER, Engine
@@ -51,6 +52,7 @@ class Scheduler:
         self._erase_at: datetime | None = None  # None = look now
         self._again_at: datetime | None = None  # None = look now
         self._due_at: datetime | None = None  # None = look now
+        self._silent_at: datetime | None = None  # None = look now
         store.on_fixos = self._fixos_changed
         self._retry_at: datetime | None = None  # next attempt at a held queue
         self._tick_began: float | None = None  # on the engine's clock; None = asleep
@@ -114,14 +116,14 @@ class Scheduler:
             self._erase_at = await self._erase(now)
         if self._due_at is None or now >= self._due_at:
             self._due_at = self._show_due(now)
-        due = [self._sweep_at, self._erase_at, self._again_at, self._due_at]
+        if self._silent_at is None or now >= self._silent_at:
+            self._silent_at = self._end_silent(now)
+        due = [self._sweep_at, self._erase_at, self._again_at, self._due_at, self._silent_at]
         if (think_at := self.engine.think_at) is not None:
             if now >= think_at:
                 await self.engine.think_again()
             else:
                 due.append(think_at.astimezone(self.settings.tz))
-        if (ends_at := self._end_silent(now)) is not None:
-            due.append(ends_at)
         if self.notifications is not None:
             due.append(self._remind(self.notifications, now))
 
@@ -132,14 +134,15 @@ class Scheduler:
             due.append(await self.credits.look(now))
         return max(MIN_DELAY, (min(due) - now).total_seconds())
 
-    def _end_silent(self, now: datetime) -> datetime | None:
-        """End a conferência that nobody answers. Nobody wakes the loop when one begins to ask: it looks once a day at least."""
+    def _end_silent(self, now: datetime) -> datetime:
+        """End a conferência that nobody answers; return when to look again. One that begins to ask after this look is not
+        due before the next one: that comes within as long as it may be silent for."""
         try:
             at = self.engine.conferencias.end_silent(now)
         except Exception:
             log.exception("could not end a conferência; trying again in an hour")
             return now + timedelta(hours=1)
-        return at.astimezone(self.settings.tz) if at is not None else None
+        return at.astimezone(self.settings.tz) if at is not None else now + SILENCE
 
     def _show_due(self, now: datetime) -> datetime:
         """Put the previstos of today in the conversa, and the ones of the days nheww was off;

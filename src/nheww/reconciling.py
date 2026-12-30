@@ -643,7 +643,7 @@ class Reconciling:
         question has by now. Raises Gone when that doubt is none any more, Settled when somebody answered it before, and NotOffered."""
         async with self._store.recording:
             with self._db.transaction():
-                first = self._still_open(number, person)
+                first = self._still_open(number)
                 question = Asking(self._store).with_doubt(first, alone=alone)
                 if (option := question.option(code)) is None:
                     raise NotOffered
@@ -701,7 +701,7 @@ class Reconciling:
         which may wait for nothing but the database. Raises as `answer`."""
         async with self._store.recording:
             with self._db.transaction():
-                first = self._still_open(number, person)
+                first = self._still_open(number)
                 question = Asking(self._store).with_doubt(first, alone=alone)
                 each: list[tuple[Waiting, New | Told | str]] = []
                 for one_open in question.doubts:
@@ -716,7 +716,7 @@ class Reconciling:
                     await then(done)
                 return done
 
-    def _still_open(self, number: int, person: int) -> Waiting:
+    def _still_open(self, number: int) -> Waiting:
         """After looking at what was told until now: it may be there."""
         before = waiting(self._db, number)
         self._look_again(before.conferencia)
