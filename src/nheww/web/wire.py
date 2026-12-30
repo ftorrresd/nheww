@@ -409,6 +409,12 @@ class Unfit(Wire):
         "day",
         "due",
         "cartao",
+        "conta",
+        "digits",
+        "bank",
+        "agency",
+        "number",
+        "owners",
     ]
 
 
@@ -742,15 +748,48 @@ class FaturaShown(Wire):
     entries: int
 
 
+class NewDigits(Wire):
+    """The last four of a card that buys on a cartão, and who uses it."""
+
+    digits: Annotated[str, StringConstraints(max_length=10, strip_whitespace=True)]
+    use: Literal["holder", "additional", "virtual"]
+    person: int | None  # None: somebody without a login
+
+
+class CardDigits(NewDigits):
+    name: str | None  # of the person
+
+
 class CartaoShown(Wire):
     id: int
     revision: int
     name: str
+    conta: int  # the one that pays it
+    digits: list[CardDigits]
     closes: int  # the days of the month, as they were said: a month without one has it on its last
     due: int
     changed_by: str | None  # who registered it, or changed it last
     # The closed one until the day it is due, the open one, and the next.
     faturas: list[FaturaShown]
+
+
+ContaKind = Literal["checking", "savings", "investment"]
+
+
+class ContaShown(Wire):
+    """A conta, as the Painel has it. Devices keep the Painel: the agência and the whole number are
+    only in what its form asks for (`Contas`)."""
+
+    id: int
+    name: str
+    bank: str
+    kind: ContaKind
+    owners: list[str]  # people of the casa
+    holders: list[str]  # as the bank writes them
+    ends: (
+        str | None
+    )  # the last four digits of its number. None: not known, or it has no more than these
+    cartoes: list[int]  # the ones it pays
 
 
 class MetaShown(Wire):
@@ -813,6 +852,7 @@ class Painel(Fresh):
     # Of now, whatever the ones of other months were. A fatura covers other days than the month: none of
     # its totals is in a figure or comes from one. None: this is not the month that runs.
     cartoes: list[CartaoShown] | None
+    contas: list[ContaShown] | None  # of now, likewise
     metas: list[MetaShown] | None  # of now, likewise
     loose: int  # purchases by credit card that are of none of them, and so on no fatura
 
@@ -951,15 +991,29 @@ CartaoName = Annotated[str, StringConstraints(max_length=40, strip_whitespace=Tr
 DayOfMonth = Annotated[int, Field(strict=True, ge=1, le=31)]
 
 
+Digits = Annotated[list[NewDigits], Field(max_length=30)]
+ContaId = Annotated[int, Field(strict=True, ge=1, le=10**15)]
+
+
+class ContaChoice(Wire):
+    id: int
+    name: str
+    owners: list[int]
+
+
 class Cartoes(Fresh):
     """In the order they were registered."""
 
     cartoes: list[CartaoShown]
     loose: int  # purchases by credit card that are of no cartão, one in parcelas as one
+    contas: list[ContaChoice]  # which may pay one
+    people: list[Person]  # who may use one
 
 
 class NewCartao(Wire):
     name: CartaoName
+    conta: ContaId
+    digits: Digits = []
     closes: DayOfMonth
     due: DayOfMonth
     take: bool = False  # the `loose` ones are of this one
@@ -970,6 +1024,8 @@ class CartaoChange(Wire):
 
     revision: Revision
     name: CartaoName | None = None
+    conta: ContaId | None = None
+    digits: Digits | None = None  # all of them
     closes: DayOfMonth | None = None
     due: DayOfMonth | None = None
 
@@ -985,6 +1041,77 @@ class CartaoOutdated(Wire):
 
     error: str
     cartao: CartaoShown
+
+
+class ContaTerms(Wire):
+    """All of a conta, for its form."""
+
+    id: int
+    revision: int
+    name: str
+    bank: str
+    agency: str  # as it was written, and likewise the number; "": nobody said
+    number: str
+    kind: ContaKind
+    owners: list[int]
+    holders: list[str]
+    stays: str | None  # why it cannot be removed now, in words; None: it can
+    changed_by: str | None  # who registered it, or changed it last
+
+
+class Contas(Fresh):
+    """In the order they were registered."""
+
+    contas: list[ContaTerms]
+    people: list[Person]  # whose one may be
+    banks: list[str]  # to choose from: any other name will do
+
+
+ContaName = Annotated[str, StringConstraints(max_length=40, strip_whitespace=True)]
+Bank = Annotated[str, StringConstraints(max_length=80, strip_whitespace=True)]
+Agency = Annotated[str, StringConstraints(max_length=10, strip_whitespace=True)]
+Number = Annotated[str, StringConstraints(max_length=25, strip_whitespace=True)]
+Holders = Annotated[
+    list[Annotated[str, StringConstraints(max_length=100, strip_whitespace=True)]],
+    Field(max_length=10),
+]
+Owners = Annotated[list[Annotated[int, Field(strict=True, ge=1, le=10**15)]], Field(max_length=100)]
+
+
+class NewConta(Wire):
+    name: ContaName
+    bank: Bank
+    kind: ContaKind
+    owners: Owners
+    agency: Agency = ""
+    number: Number = ""
+    holders: Holders = []
+
+
+class ContaChange(Wire):
+    """What the person changed, and nothing else. `revision` is the one they last saw."""
+
+    revision: Revision
+    name: ContaName | None = None
+    bank: Bank | None = None
+    kind: ContaKind | None = None
+    owners: Owners | None = None
+    agency: Agency | None = None
+    number: Number | None = None
+    holders: Holders | None = None
+
+
+class ContaSeen(Wire):
+    """What the person had before them when they decided to remove it."""
+
+    revision: Revision
+
+
+class ContaOutdated(Wire):
+    """Somebody changed the conta meanwhile, and nothing was done. `conta` is how it is."""
+
+    error: str
+    conta: ContaTerms
 
 
 class Metas(Fresh):

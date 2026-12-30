@@ -16,6 +16,8 @@ interface Props {
   inputMode?: "decimal";
   placeholder?: string;
   look?: string; // more classes of the whole of it
+  optional?: boolean;
+  list?: string; // the id of what it offers
 }
 
 /** Over a form that somebody else was faster to save. `what`: "este cartão". */
@@ -29,7 +31,7 @@ export const CHOOSE_FIRST = "Escolha primeiro entre o seu e o que a outra pessoa
 export const lettersOf = (amount: string) => Math.max(amount.length + 1, 7);
 
 /** A labelled text field, with what is wrong with it said under it. */
-export function Field({ label, value, onValue, input, hint, error, type, look = "", maxLength = 200, ...more }: Props) {
+export function Field({ label, value, onValue, input, hint, error, type, look = "", maxLength = 200, optional, ...more }: Props) {
   const id = useId();
   return (
     <div class={`field ${look}`} style={look && { "--letters": lettersOf(value) }}>
@@ -40,7 +42,7 @@ export function Field({ label, value, onValue, input, hint, error, type, look = 
         id={id}
         ref={input}
         value={value}
-        required
+        required={!optional}
         maxLength={maxLength}
         aria-invalid={error ? true : undefined}
         aria-describedby={error || hint ? `${id}-note` : undefined}

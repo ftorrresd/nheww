@@ -14,6 +14,10 @@ import type {
   CategoryGiven,
   Choices,
   Confirmed,
+  ContaChange,
+  ContaOutdated,
+  Contas,
+  ContaSeen,
   CotaChange,
   CotaGiven,
   CotaOutdated,
@@ -43,6 +47,7 @@ import type {
   MetaSeen,
   NewAtalho,
   NewCartao,
+  NewConta,
   NewEntry,
   Newer,
   NewFixo,
@@ -80,7 +85,7 @@ export class Refused extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly answer?: Partial<Outdated & CotaOutdated & CartaoOutdated & MetaOutdated & Unfit & Alike>, // what else the program said
+    readonly answer?: Partial<Outdated & CotaOutdated & CartaoOutdated & ContaOutdated & MetaOutdated & Unfit & Alike>, // what else the program said
   ) {
     super(message);
   }
@@ -135,7 +140,7 @@ async function ask(
 
 function refused(status: number, answer: string): Refused {
   if (status === 401) dispatchEvent(new Event(LOGGED_OUT));
-  let said: Problem & Partial<Outdated & CotaOutdated & CartaoOutdated & MetaOutdated & Unfit & Alike> = {
+  let said: Problem & Partial<Outdated & CotaOutdated & CartaoOutdated & ContaOutdated & MetaOutdated & Unfit & Alike> = {
     error: "O nheww teve um problema. Tente de novo daqui a pouco.",
   };
   try {
@@ -302,6 +307,17 @@ export const changeCota = (id: number, sent: CotaChange) =>
   read<Cotas>(ask("PATCH", `/api/cotas/${id}`, sent, soon()));
 export const removeCota = (id: number, sent: CotaSeen) =>
   read<Cotas>(ask("POST", `/api/cotas/${id}/remove`, sent, soon()));
+
+/** The contas, with the agência and the number of each. No device keeps this. */
+export const contas = () => read<Contas>(ask("GET", "/api/contas", undefined, soon()));
+export const addConta = (sent: NewConta) => read<Contas>(ask("POST", "/api/contas", sent, soon()));
+export const changeConta = (id: number, sent: ContaChange) =>
+  read<Contas>(ask("PATCH", `/api/contas/${id}`, sent, soon()));
+export const removeConta = (id: number, sent: ContaSeen) =>
+  read<Contas>(ask("POST", `/api/contas/${id}/remove`, sent, soon()));
+/** How the conta is, when somebody changed it meanwhile and so nothing was done to it. */
+export const contaNow = (problem: unknown) =>
+  problem instanceof Refused ? problem.answer?.conta : undefined;
 
 /** The credit cards. Whatever is done to one is answered with all of them. */
 export const cartoes = () => read<Cartoes>(ask("GET", "/api/cartoes", undefined, soon()));

@@ -25,7 +25,17 @@ async def cartoes(phone) -> dict:
     return answer.json()
 
 
+async def a_conta(phone) -> int:
+    """The first one, which is registered if there is none."""
+    there = (await phone.get("/api/contas")).json()["contas"]
+    if not there:
+        answer = await phone.post("/api/contas", json={"name": "Conta da casa", "bank": "Banco Lua", "kind": "checking", "owners": [1, 2]})
+        there = answer.json()["contas"]
+    return there[0]["id"]
+
+
 async def create(phone, name: str = "Lua Azul", closes: int = 10, due: int = 17, **more):
+    more = {"conta": await a_conta(phone), **more}
     return await phone.post("/api/cartoes", json={"name": name, "closes": closes, "due": due, **more})
 
 
@@ -483,7 +493,7 @@ async def test_a_casa_without_cartoes_is_told_nothing_of_them(casa, ana):
     assert "# Cards" not in casa.llm.last_context and "which_card" not in casa.llm.tool_results()[0]
     await made(ana)
     await tell(casa, ana, "@nheww oi", say("Oi, Ana."))
-    assert '- "Lua Azul" · closes on day 10 · due on day 17' in casa.llm.last_context
+    assert '- "Lua Azul" · paid by "Conta da casa" · closes on day 10 · due on day 17' in casa.llm.last_context
 
 
 async def test_the_notice_of_one_fatura_opens_it_and_the_painel_counts_what_is_on_none(casa, ana):

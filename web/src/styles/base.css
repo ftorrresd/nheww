@@ -483,6 +483,42 @@ form.dates label,
 .scope label .note {
   display: block;
 }
+/* The last digits of a cartão: a line for each, or two where there is no room */
+.digits {
+  container-type: inline-size;
+}
+.digits li {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 5fr) minmax(0, 4fr) 44px;
+  align-items: end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.digits li label {
+  display: grid;
+  gap: 6px;
+  min-height: 0;
+}
+.digits li :is(input, select) {
+  width: 100%; /* not as the boxes that a .scope has */
+  height: 46px;
+}
+@container (max-width: 25rem) {
+  .digits li {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 44px;
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
+  .digits li label:first-child {
+    grid-column: 1 / 3;
+  }
+  .digits li .icon {
+    grid-area: 1 / 3;
+  }
+  .digits li label:nth-child(3) {
+    grid-column: 2 / 4;
+  }
+}
 .scope .taken {
   padding: 5px 0;
   color: var(--muted);

@@ -7,6 +7,8 @@ changed it meanwhile nothing is done, and the answer (409, `CartaoOutdated`) is 
 
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
 from typing import Any
 
 from starlette.exceptions import HTTPException
@@ -14,20 +16,24 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import cartoes
+from .. import cartoes, contas
 from ..previstos import months_after
 from ..store import Store
 from ..text import fmt_cents, normalize
 from .entries import entry_shown
 from .wire import (
+    CardDigits,
     CartaoChange,
     CartaoOutdated,
     CartaoSeen,
     CartaoShown,
     Cartoes,
+    ContaChoice,
     FaturaBehind,
     FaturaShown,
     NewCartao,
+    NewDigits,
+    Person,
     Unfit,
     answer,
     read,
@@ -36,22 +42,28 @@ from .wire import (
 SAME_DAY = "O vencimento não pode ser no mesmo dia em que a fatura fecha."
 GONE = "Este cartão não está mais na lista."
 CHANGED = "Este cartão mudou enquanto você olhava. Confira como ficou."
+NO_CONTA = "Esta conta não está mais na lista. Escolha outra."
 
 
 def routes(store: Store) -> list[Route]:
-    kept = cartoes.Cartoes(store)
+    kept, their_contas = cartoes.Cartoes(store), contas.Contas(store)
 
-    def listed() -> Response:
+    async def listed() -> Response:
         return answer(
             Cartoes(
                 ledger=store.db.ledger,
                 today=str(store.db.today()),
                 cartoes=[cartao_shown(kept, one) for one in kept.all()],
                 loose=kept.loose(),
+                contas=[
+                    ContaChoice(id=one.id, name=one.name, owners=[who.id for who in one.owners])
+                    for one in their_contas.all()
+                ],
+                people=[Person(id=one.id, name=one.name) for one in await store.people()],
             )
         )
 
-    def attempt(what: Any, *args: Any, **more: Any) -> Response:
+    async def attempt(what: Any, *args: Any, **more: Any) -> Response:
         """Do it, or say why not."""
         try:
             what(*args, **more)
@@ -64,25 +76,44 @@ def routes(store: Store) -> list[Route]:
             return answer(Unfit(field="name", error="Já existe um cartão com esse nome."), 422)
         except cartoes.SameDay:
             return answer(Unfit(field="due", error=SAME_DAY), 422)
-        return listed()
+        except contas.Gone:
+            return answer(Unfit(field="conta", error=NO_CONTA), 422)
+        except cartoes.DigitsTaken as exc:
+            where = f"já está no cartão {exc.cartao}" if exc.cartao else "está repetido"
+            return answer(Unfit(field="digits", error=f"O final {exc.digits} {where}."), 422)
+        return await listed()
 
-    def unnamed(name: str | None) -> Response | None:
-        if name is None or normalize(name):
-            return None
-        return answer(Unfit(field="name", error="Dê um nome para o cartão."), 422)
+    async def unfit(sent: NewCartao | CartaoChange) -> Response | None:
+        if sent.name is not None and not normalize(sent.name):
+            return answer(Unfit(field="name", error="Dê um nome para o cartão."), 422)
+        if not all(re.fullmatch(r"[0-9]{4}", one.digits) for one in sent.digits or ()):
+            return answer(
+                Unfit(field="digits", error="Escreva os 4 últimos números do cartão."), 422
+            )
+        there = {None, *(one.id for one in await store.people())}
+        if any(one.person not in there for one in sent.digits or ()):
+            raise HTTPException(422, "Não entendi de quem é o final do cartão.")
+        return None
 
     async def look(request: Request) -> Response:
-        return listed()
+        return await listed()
 
     async def add(request: Request) -> Response:
         sent = await read(request, NewCartao)
-        return unnamed(sent.name) or attempt(
-            kept.add, sent.name, sent.closes, sent.due, _person(request), take=sent.take
+        return await unfit(sent) or await attempt(
+            kept.add,
+            sent.name,
+            sent.closes,
+            sent.due,
+            _person(request),
+            conta=sent.conta,
+            digits=_digits(sent.digits),
+            take=sent.take,
         )
 
     async def change(request: Request) -> Response:
         sent = await read(request, CartaoChange)
-        return unnamed(sent.name) or attempt(
+        return await unfit(sent) or await attempt(
             kept.change,
             request.path_params["id"],
             sent.revision,
@@ -90,11 +121,15 @@ def routes(store: Store) -> list[Route]:
             name=sent.name,
             closes=sent.closes,
             due=sent.due,
+            conta=sent.conta,
+            digits=None if sent.digits is None else _digits(sent.digits),
         )
 
     async def remove(request: Request) -> Response:
         sent = await read(request, CartaoSeen)
-        return attempt(kept.remove, request.path_params["id"], sent.revision, _person(request))
+        return await attempt(
+            kept.remove, request.path_params["id"], sent.revision, _person(request)
+        )
 
     async def fatura(request: Request) -> Response:
         month = request.path_params["month"]
@@ -138,6 +173,11 @@ def cartao_shown(kept: cartoes.Cartoes, one: cartoes.Cartao) -> CartaoShown:
         name=one.name,
         closes=one.now.closes,
         due=one.now.due,
+        conta=one.conta,
+        digits=[
+            CardDigits(digits=each.digits, use=each.use, person=each.person, name=each.name)
+            for each in one.digits
+        ],
         changed_by=one.changed_by,
         faturas=[_fatura(each) for each in kept.current(one)],
     )
@@ -156,6 +196,10 @@ def _fatura(one: cartoes.Fatura) -> FaturaShown:
         left=fmt_cents(one.left),
         entries=len(one.entries),
     )
+
+
+def _digits(sent: Sequence[NewDigits]) -> list[cartoes.Digits]:
+    return [cartoes.Digits(one.digits, one.use, one.person) for one in sent]
 
 
 def _person(request: Request) -> int:

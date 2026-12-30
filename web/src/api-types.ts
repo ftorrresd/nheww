@@ -59,9 +59,18 @@ export interface Came {
   savings: number;
 }
 
+export interface CardDigits {
+  digits: string;
+  use: "holder" | "additional" | "virtual";
+  person: number | null;
+  name: string | null;
+}
+
 export interface CartaoChange {
   revision: number;
   name?: string | null;
+  conta?: number | null;
+  digits?: Array<NewDigits> | null;
   closes?: number | null;
   due?: number | null;
 }
@@ -79,6 +88,8 @@ export interface CartaoShown {
   id: number;
   revision: number;
   name: string;
+  conta: number;
+  digits: Array<CardDigits>;
   closes: number;
   due: number;
   changed_by: string | null;
@@ -90,6 +101,8 @@ export interface Cartoes {
   today: string;
   cartoes: Array<CartaoShown>;
   loose: number;
+  contas: Array<ContaChoice>;
+  people: Array<Person>;
 }
 
 export interface Categories {
@@ -134,6 +147,65 @@ export interface Confirmed {
   month: string;
   seen: string;
   amount?: string | null;
+}
+
+export interface ContaChange {
+  revision: number;
+  name?: string | null;
+  bank?: string | null;
+  kind?: "checking" | "savings" | "investment" | null;
+  owners?: Array<number> | null;
+  agency?: string | null;
+  number?: string | null;
+  holders?: Array<string> | null;
+}
+
+export interface ContaChoice {
+  id: number;
+  name: string;
+  owners: Array<number>;
+}
+
+export interface ContaOutdated {
+  error: string;
+  conta: ContaTerms;
+}
+
+export interface ContaSeen {
+  revision: number;
+}
+
+export interface ContaShown {
+  id: number;
+  name: string;
+  bank: string;
+  kind: "checking" | "savings" | "investment";
+  owners: Array<string>;
+  holders: Array<string>;
+  ends: string | null;
+  cartoes: Array<number>;
+}
+
+export interface ContaTerms {
+  id: number;
+  revision: number;
+  name: string;
+  bank: string;
+  agency: string;
+  number: string;
+  kind: "checking" | "savings" | "investment";
+  owners: Array<number>;
+  holders: Array<string>;
+  stays: string | null;
+  changed_by: string | null;
+}
+
+export interface Contas {
+  ledger: number;
+  today: string;
+  contas: Array<ContaTerms>;
+  people: Array<Person>;
+  banks: Array<string>;
 }
 
 export interface CotaCategory {
@@ -513,9 +585,27 @@ export interface NewAtalho {
 
 export interface NewCartao {
   name: string;
+  conta: number;
+  digits?: Array<NewDigits>;
   closes: number;
   due: number;
   take?: boolean;
+}
+
+export interface NewConta {
+  name: string;
+  bank: string;
+  kind: "checking" | "savings" | "investment";
+  owners: Array<number>;
+  agency?: string;
+  number?: string;
+  holders?: Array<string>;
+}
+
+export interface NewDigits {
+  digits: string;
+  use: "holder" | "additional" | "virtual";
+  person: number | null;
 }
 
 export interface NewEntry {
@@ -667,6 +757,7 @@ export interface Painel {
   methods: Array<Share>;
   previstos: Array<Previsto> | null;
   cartoes: Array<CartaoShown> | null;
+  contas: Array<ContaShown> | null;
   metas: Array<MetaShown> | null;
   loose: number;
 }
@@ -908,7 +999,7 @@ export interface Totals {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "time" | "day" | "due" | "cartao";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "time" | "day" | "due" | "cartao" | "conta" | "digits" | "bank" | "agency" | "number" | "owners";
 }
 
 export interface Uploaded {

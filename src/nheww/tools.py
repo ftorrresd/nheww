@@ -34,6 +34,7 @@ from .ahead import Ahead, InMonth, Outlook
 from .cartoes import Cartao, Cartoes, Fatura
 from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
+from .contas import Contas
 from .cotas import Cotas
 from .db import QueryRejected
 from .documents import MAX_LINES, days_in
@@ -1087,6 +1088,7 @@ class Toolbox:
         self.run = run
         self.users = users
         self.ahead, self.cotas, self.cartoes = Ahead(store), Cotas(store), Cartoes(store)
+        self.contas = Contas(store)
         self.metas = metas.Metas(store)
         self.calls = 0
         self.refused = 0  # entries that were not recorded: the model was told what is wrong

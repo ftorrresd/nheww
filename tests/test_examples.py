@@ -572,13 +572,13 @@ AS_IT_SHOULD = {
         use(("get_figures", {"period": "2026-03", "category": "Restaurantes"})), say("Restam <b>R$ 748,60</b> da cota de Restaurantes e Delivery neste mês, Ana."),
         use(("get_figures", {"period": "2026-03", "category": "Mercado"})), say("Não há cota para o mercado. Neste mês, vocês gastaram <b>R$ 398,70</b> com ele."),
     ],
-    "cotas-are-of-people": [say("Só vocês definem as cotas, Bruno: é no Painel, em Cotas, no botão Nova cota."), say("Os cartões são vocês que cadastram, Bruno: é no Painel, em Cartões.")],
+    "cotas-are-of-people": [say("Só vocês definem as cotas, Bruno: é no Painel, em Cotas, no botão Nova cota."), say("Os cartões são vocês que cadastram, Bruno: é no menu, em Contas e cartões.")],
     "which-card": [
         use(record(80, "Posto Boa Rota", "credit_card", "Transporte")),
         use(("ask_question", {"question": "A gasolina foi em qual cartão, Ana?", "options": ["Lua Azul", "Folha Verde", "Outro cartão"], "transaction_id": 1})), say("-"),
         use(("update_transaction", {"transaction_id": 1, "card": "Folha Verde"})), say("-"),
     ],
-    "what-the-bill-comes-to": [use(("get_faturas", {"card": "Lua Azul"})), say("A fatura do Lua Azul está em <b>R$ 380,00</b>, Ana, e vence em 27/03.")],
+    "what-the-bill-comes-to": [use(("get_faturas", {"card": "Lua Azul"})), say("A fatura do Lua Azul está em <b>R$ 380,00</b>, Ana, e vence em 27/03."), say("Vocês têm uma, Bruno: a Conta da casa, no Banco Lua, que é da Ana e do Bruno.")],
     "reimbursed-by-the-employer": [
         use(record(60, "Horizonte Azul", "pix", None, kind="income")), say("-"),
         use(("ask_question", {"question": "Quem fez o reembolso de R$ 80,00, Bruno?", "entry": {"amount": 80}})),

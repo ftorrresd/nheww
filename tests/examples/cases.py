@@ -243,8 +243,9 @@ RECORDING = [
     ),
     Example(
         "what-the-bill-comes-to",
-        "What is on a fatura is asked for by its cartão, and is not what was spent in the month.",
+        "What is on a fatura is asked for by its cartão, and is not what was spent in the month. The contas are in the context.",
         ana("nheww, quanto está a fatura do Lua Azul?", replied(figures=[380], mentions=[("27/03", "dia 27")], without=["500,00"])),
+        bruno("nheww, quais contas a gente tem?", replied(mentions=["Conta da casa", "Banco Lua", "Ana", "Bruno"], without=["0417", "83261"])),
         ledger=[
             expense(300, "Loja Moda Clara", "Roupas", "credit_card", date="2026-02-25", card="Lua Azul"),
             expense(80, "Posto Boa Rota", TRANSPORT, "credit_card", date="2026-03-04", card="Lua Azul"),
@@ -583,7 +584,7 @@ QUESTIONS = [
         "cotas-are-of-people",
         "nheww sets no cota and registers no cartão: it says where people do.",
         bruno("nheww, põe uma cota de 500 por mês pro mercado", replied(mentions=["Painel"], without=["criei", "defini a", "cadastrei", "Editar categorias"])),
-        bruno("nheww, cadastra meu cartão Lua Azul, fecha dia 20 e vence dia 27", replied(mentions=["Painel"], without=["criei", "cadastrei", "Editar categorias"])),
+        bruno("nheww, cadastra meu cartão Lua Azul, fecha dia 20 e vence dia 27", replied(mentions=["Contas e cartões"], without=["criei", "cadastrei", "Editar categorias"])),
         ledger=THREE_MONTHS,
     ),
 ]

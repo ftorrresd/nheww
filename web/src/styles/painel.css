@@ -171,7 +171,7 @@ form.dates .error {
 .part > section > .note {
   margin-bottom: 16px;
 }
-.part :is(.cotas > ul, .cartao, .one-meta, .no-cota) {
+.part :is(.cotas > ul, .conta, .one-meta, .no-cota) {
   border: 1px solid var(--line);
   border-radius: var(--panel);
   padding: var(--inside);
@@ -183,7 +183,7 @@ form.dates .error {
 .part .no-cota {
   margin-top: var(--gap);
 }
-.part :is(.cartao, .one-meta) {
+.part :is(.conta, .one-meta) {
   margin-top: var(--gap);
 }
 
@@ -373,6 +373,26 @@ form.dates .error {
 }
 :is(.cartao, .one-meta) .head .link {
   justify-content: flex-end; /* it is narrower than what a finger needs */
+}
+/* A conta, and under it the cartões it pays */
+.conta > .head {
+  flex-wrap: nowrap;
+}
+.conta > .head h2 {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.conta > .head .link {
+  justify-content: flex-end;
+}
+.conta .cartao {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.conta > .new {
+  margin: 8px 0 -12px;
 }
 .loose {
   margin-top: 12px;

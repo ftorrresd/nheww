@@ -411,6 +411,8 @@ class Database:
             ("savings", "DELETE"),
             ("cartoes", "INSERT"),  # and cartoes.py here
             ("cartoes", "UPDATE"),
+            ("contas", "INSERT"),  # and contas.py here
+            ("contas", "UPDATE"),
             ("pending_entries", "INSERT"),  # in no figure: a list says that they wait
             ("pending_entries", "UPDATE"),
             ("pending_entries", "DELETE"),

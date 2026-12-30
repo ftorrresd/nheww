@@ -10,6 +10,9 @@ from datetime import date
 import pytest
 from playwright.async_api import Page, expect
 
+from nheww.cartoes import Cartoes, Digits
+from nheww.contas import Contas
+from nheww.contas import Given as Holding
 from nheww.conversa import StoredConversa
 from nheww.fixos import Given
 from nheww.metas import Metas
@@ -110,7 +113,10 @@ async def long(casa, bruno):
     await entry(casa, LARGE, "2026-11-02", shop=SHOP, category=CATEGORY, person=2)
     await made(casa, 9_999_999, CATEGORY, "Casa", "Mercado")
     await made(casa, 1_000, WORD)
+    Contas(casa.store).add(Holding(CARD, SHOP[:80], "investment", (1, 2), "1234-5", "123456789012-3", (SHOP[:100], WORD[:100])), 2)
     card = cartao(casa, CARD)
+    of_all = [Digits("1234", "holder", 1), Digits("5678", "virtual", 2), Digits("4321", "additional")]
+    Cartoes(casa.store).change(card, 1, 2, digits=of_all)
     await bought(casa, LARGE, "2026-12-05", card, shop=SHOP, category=CATEGORY)
     await bought(casa, "2345678.90", "2026-12-12", card, shop=SHOP, category=CATEGORY, person=2)
     await bought(casa, "9345678.90", "2026-12-15", card, shop=WORD, category=WORD, kind="refund")
@@ -150,13 +156,19 @@ async def every_place(page: Page, looks) -> None:
 
     painel = page.locator(".painel")
     await at("2026-12", "painel", painel.get_by_text(META))
-    for opens, name in (("Nova cota", "cota"), ("Novo cartão", "cartao"), (f"Editar a meta {META}", "meta"), (f"Guardar na meta {META}", "guardar")):
+    for opens, name in (("Nova cota", "cota"), (f"Editar o cartão {CARD}", "cartao"), (f"Editar a meta {META}", "meta"), (f"Guardar na meta {META}", "guardar")):
         await form(opens, name)
     await form("Adicionar lançamento", "adding")
     await at("2027-01", "coming", heading(page, "Janeiro de 2027"))
     await at("2026", "year", heading(page, "2026"))
     for of in ("spending", "income", "left"):
         await at(f"2026-12/{of}", f"list-{of}", painel.get_by_text(SHOP).first)
+    await page.goto(f"{base}#/contas")
+    await expect(painel.get_by_text("Finais 1234")).to_be_visible()
+    await looks("contas")
+    await form("Nova conta", "conta-new")
+    await form(f"Editar a conta {CARD}", "conta")
+    await form(f"Editar o cartão {CARD}", "cartao-digits")
     await at("tudo/lancamentos", "all", painel.get_by_text(SHOP).first)
     await at("2026-12/categorias", "categorias", painel.get_by_text(CATEGORY).first)
     await at("2026-12/fixos", "fixos", painel.get_by_text("Condomínio").first)

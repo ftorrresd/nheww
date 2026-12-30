@@ -9,7 +9,8 @@
 --   nheww's work     threads, inbox, questions, runs, audit_log, notes, jobs
 --   Long documents   documents, pages_read, document_lines
 --   Names            categories, former_categories, merge_offers, counterparties
---   Cartões          cartoes, cartao_terms, fatura_notices
+--   Contas           contas, conta_owners, conta_holders
+--   Cartões          cartoes, cartao_digits, cartao_terms, fatura_notices
 --   The ledger       purchases, transactions, entry_changes, pending_entries, and the view ledger
 --   Fixos            fixos, fixo_terms, previstos, fixo_offers
 --   Cotas            cotas, cota_terms, cota_categories, cota_alerts
@@ -425,6 +426,41 @@ CREATE TABLE counterparties (
 );
 
 
+-- ===== Contas ======================================================================================
+
+-- The accounts the casa has at banks. The agência and the number are as people wrote them, and '' until
+-- somebody does; contas.py says when two are the same. nheww's model is never shown either of them.
+CREATE TABLE contas (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    slug       TEXT NOT NULL,
+    bank       TEXT NOT NULL,
+    agency     TEXT NOT NULL DEFAULT '',
+    number     TEXT NOT NULL DEFAULT '',
+    kind       TEXT NOT NULL CHECK (kind IN ('checking', 'savings', 'investment')),
+    revision   INTEGER NOT NULL DEFAULT 1,
+    changed_by INTEGER REFERENCES users (id),
+    -- When a person removed it. The row stays, for whatever names it.
+    removed_at TIMESTAMP
+);
+CREATE UNIQUE INDEX contas_slug_idx ON contas (slug) WHERE removed_at IS NULL;
+
+-- Whose it is, among the people with a login: one of them at least.
+CREATE TABLE conta_owners (
+    conta_id INTEGER NOT NULL REFERENCES contas (id) ON DELETE CASCADE,
+    user_id  INTEGER NOT NULL REFERENCES users (id),
+    PRIMARY KEY (conta_id, user_id)
+);
+
+-- In whose name it is, as the bank writes it. Who that is may have no login, as a child.
+CREATE TABLE conta_holders (
+    conta_id INTEGER NOT NULL REFERENCES contas (id) ON DELETE CASCADE,
+    place    INTEGER NOT NULL,   -- in the order they were written, from 1
+    name     TEXT NOT NULL,
+    PRIMARY KEY (conta_id, place)
+);
+
+
 -- ===== Cartões =====================================================================================
 
 -- The credit cards of the casa.
@@ -432,12 +468,25 @@ CREATE TABLE cartoes (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
     slug       TEXT NOT NULL,
+    -- The one that pays its fatura. While the cartão is there, it is not removed.
+    conta_id   INTEGER NOT NULL REFERENCES contas (id),
     revision   INTEGER NOT NULL DEFAULT 1,
     changed_by INTEGER REFERENCES users (id),
     -- When a person removed it. The row stays, because its lançamentos go on saying which cartão it was.
     removed_at TIMESTAMP
 );
 CREATE UNIQUE INDEX cartoes_slug_idx ON cartoes (slug) WHERE removed_at IS NULL;
+
+-- The last digits by which a fatura tells who bought something. An additional and a virtual card have their
+-- own. No two cartões that are there have the same: cartoes.py sees to it.
+CREATE TABLE cartao_digits (
+    cartao_id INTEGER NOT NULL REFERENCES cartoes (id) ON DELETE CASCADE,
+    place     INTEGER NOT NULL,   -- in the order they were written, from 1
+    digits    TEXT NOT NULL CHECK (digits GLOB '[0-9][0-9][0-9][0-9]'),
+    use       TEXT NOT NULL CHECK (use IN ('holder', 'additional', 'virtual')),
+    user_id   INTEGER REFERENCES users (id),   -- who uses it; NULL: somebody without a login
+    PRIMARY KEY (cartao_id, place)
+);
 
 -- The two days of a cartão, from the fatura that closes in a month on, until the next of these rows. The
 -- first one stands for the months before it too. As they were said: a month without a day has it on its

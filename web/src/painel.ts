@@ -1,8 +1,8 @@
 // The figures of the Painel as this device has them. The program works all of them out (money.py);
 // here they are asked for again when the live feed says that the ledger changed or the day did.
 // It lives as long as the conversa, so that both know the same, whichever is on the screen.
-import { behind, cartoes, categories, cotas, entryDetail, fixos, metas, painel, Refused, search } from "./api";
-import type { Behind, Cartoes, Categories, Cotas, Entry, Fixos, Fresh, Metas, Painel } from "./api-types";
+import { behind, cartoes, categories, contas, cotas, entryDetail, fixos, metas, painel, Refused, search } from "./api";
+import type { Behind, Cartoes, Categories, Contas, Cotas, Entry, Fixos, Fresh, Metas, Painel } from "./api-types";
 import { type FaturaList, faturaAt, inFatura } from "./cartoes";
 import type { Chat } from "./chat";
 import type { Kept } from "./kept";
@@ -112,9 +112,10 @@ export class Panel {
   cota: number | null = null;
   said = "";
   readonly fixos: Current<Fixos>;
-  /** For the form of a cartão, while it is open, and what was just done to one. */
+  /** For the forms of a conta and of a cartão, while one is open, and what was just done to one. */
+  readonly contas: Current<Contas>;
   readonly cartoes: Current<Cartoes>;
-  cartaoSaid = "";
+  contaSaid = "";
   /** The same of the metas. */
   readonly metas: Current<Metas>;
   metaSaid = "";
@@ -174,9 +175,10 @@ export class Panel {
     this.categories = new Current(chat, categories, changed);
     this.cotas = new Current(chat, cotas, changed);
     this.fixos = new Current(chat, fixos, changed);
+    this.contas = new Current(chat, contas, changed);
     this.cartoes = new Current(chat, cartoes, changed);
     this.metas = new Current(chat, metas, changed);
-    this.sources = [this.figures, this.list, this.categories, this.cotas, this.fixos, this.cartoes, this.metas];
+    this.sources = [this.figures, this.list, this.categories, this.cotas, this.fixos, this.contas, this.cartoes, this.metas];
     if (kept.painel) {
       this.figures.seen = kept.painel.answer;
       this.figures.answers = kept.painel.period;
@@ -221,9 +223,9 @@ export class Panel {
     for (const watcher of this.watchers) watcher();
   }
 
-  /** And to a cartão. */
-  tellOfCartao(said: string) {
-    this.cartaoSaid = said;
+  /** And to a conta or a cartão. */
+  tellOfConta(said: string) {
+    this.contaSaid = said;
     this.changed();
   }
 
@@ -240,7 +242,7 @@ export class Panel {
     // The full list is one page, whatever its filters.
     const here = all ? `#/painel//${ALL}` : of ? place : "";
     const other = here !== this.of || (all && place !== this.place);
-    if (other) this.told = this.said = this.cartaoSaid = this.metaSaid = "";
+    if (other) this.told = this.said = this.contaSaid = this.metaSaid = "";
     this.place = place;
     if (other) {
       this.held.clear();

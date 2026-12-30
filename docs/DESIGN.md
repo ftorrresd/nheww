@@ -65,7 +65,8 @@ that must always hold are code, and the model is only told that they exist:
 | Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
 | Only a person creates, changes or ends a fixo | `fixos.py` does it, for a logged-in device; `web/fixos.py` is what calls it, and nothing that runs the model imports it. The model's `offer_fixo` puts a button in the conversa and no more |
 | Only a person creates, changes or removes a cota | `web/cotas.py`, for a logged-in device; no tool of the model does it |
-| Only a person registers, changes or removes a cartão | `web/cartoes.py`, for a logged-in device; no tool of the model does it |
+| Only a person registers, changes or removes a conta or a cartão | `web/contas.py` and `web/cartoes.py`, for a logged-in device; no tool of the model does it |
+| The agência and the whole number of a conta never reach the model | `prompts.py` (`_conta_line`) writes the name, the bank, the owners and the last four digits, and there is no other way: the model's queries see only `ledger`, and `audit_log` gets no number. `tests/test_contas.py` looks at everything that is sent |
 | Only a person removes a meta, or excludes what was put into one | `exclusion.py`, for a logged-in device; `web/metas.py` is what calls it, and nothing that runs the model imports it |
 | No more leaves a meta than was put into it | `metas.py`: every change adds it all up again in its own transaction, and is undone when the sum would be below zero |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
@@ -1786,9 +1787,33 @@ fact, and only in the month that runs.
 | a lançamento in a month that is over | Nobody is told |
 | the month begins with parcelas that already cross it | It is told at 10:00 of day 1, not in the night |
 
+### Contas
+
+A conta is a name, a bank, an agência, a number, a type, its owners and its holders (#74). `contas.py` keeps them,
+`web/contas.py` is what a person does to them. The name, the bank, the type and one owner are needed.
+
+- **Owners and holders are different things.** An owner is one of the people of the casa, with a login: one or more. A
+  holder is a name as the bank writes it, and may be of somebody without a login: the conta of a child has the child as
+  holder, and a parent as owner.
+- **The same conta twice** is refused, with the name of the one that is there: the same bank, agência and number.
+  They are kept as people wrote them and compared by what they mean (`same_number`): zeros in front, dots and spaces do
+  not count, nor does a check digit that only one of the two has. Only a dash tells that there is one. `banks.py` knows the most
+  common banks by all their names, with their codes at the Central Bank. Any other is compared by its name. One without a
+  number is never the same as another.
+- **What leaves the server.** The model gets a line for each: name, bank, owners, and the last four digits when the
+  number has more than four. The Painel, which devices keep, has the same and the type and the holders. Only the answer for the form
+  (`GET /api/contas`) has the agência and the whole number, and no device keeps that.
+- **Every cartão has the conta that pays it**, so a conta that pays one is not removed: the refusal names the cartões.
+  One that is removed leaves the lists, and its row stays for what names it. Its name, and its number, can be used again.
+
+**In the app** (`contas.tsx`), "Contas e cartões" has each conta with its cartões under it. A cartão is registered from
+the conta that pays it, and moves to another in its form. The Painel has only the cartões, for their faturas, and leads there.
+
 ### Cartões and faturas
 
-A cartão is a name, a closing day and a due day (#27). `cartoes.py` keeps them, `web/cartoes.py` is what a person
+A cartão is a name, the conta that pays it, a closing day, a due day (#27), and the last digits of each card that buys on it, with
+who uses it and whether it is the holder's, an additional or a virtual one (#74). That somebody has no login is kept as nobody
+in particular. No two cartões have the same digits; those of one that was removed are free. `cartoes.py` keeps them, `web/cartoes.py` is what a person
 does to them, and nothing that runs the model changes one. **No fatura is stored**: which lançamentos are on
 one is worked out each time from their days, so a correction, an exclusion or a parcela that moves needs no
 second step. A fatura is called by the month it closes in.
@@ -2081,7 +2106,7 @@ in five places, each read when it matters:
 |---|---|---|
 | `prompts.SYSTEM_PROMPT` | What every message may need, in the order of the work: reading the context, whether the message is for nheww, what an entry needs, acting, writing | Every run |
 | The tool descriptions and fields (`tools.py`) | What a tool is for, how each field is filled in, when it is the right one | Every run |
-| The context (`FIXOS_NOTE`, `CARDS_NOTE`, `METAS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, cartões, metas, pending entries, earlier conversations or a long document | The runs that have one |
+| The context (`FIXOS_NOTE`, `CARDS_NOTE`, `CONTAS_NOTE`, `METAS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, cartões, contas, metas, pending entries, earlier conversations or a long document | The runs that have one |
 | The results and errors of the tools (`tools.py`, `store.refuse_deleted`) | What to do next, at the moment it is known: an equal entry, a deleted one, a month that is over, what is left to say (`your_reply`) | The run it happened in |
 | `router.INSTRUCTIONS` | What a message is | The first step |
 
@@ -2227,7 +2252,7 @@ row of a table, with the same drawing and amount.
 an icon that a word of its name asks for, or a neutral one, and always the same tint (`drawingOf`).
 
 **What is around it** (`shell.tsx`). From 941 px on there is a rail at the left: Conversa, Painel and Lançamentos; the cotas, metas,
-fixos and cartões, each with a page of its own; the switch between light and dark; and the account. Below that, Conversa, Painel, Lançamentos
+fixos and contas with their cartões, each with a page of its own; the switch between light and dark; and the account. Below that, Conversa, Painel, Lançamentos
 and "Mais" are tabs at the foot, clear of the phone's own bar, and "Mais" opens the rest. They leave when a keyboard opens
 (`data-keyboard` in `screen.ts`). The place one is at has the accent, a heavier name and `aria-current`. The header has the search and the button to add.
 One place is shown at a time, and the conversa stays under the others as it was. What was spent in the month, or used of
@@ -2286,7 +2311,9 @@ a border, and a dashed one when it is only expected.
 | `fixo_offers` | The buttons in the conversa that create, change or end a fixo. A row is there for as long as its button. |
 | `cotas`, `cota_terms`, `cota_categories` | The cotas, and what each is (limit, categorias) from each month on that it changed. A limit of NULL: it ended. |
 | `cota_alerts` | Which thresholds of a cota were crossed in a month, and whether people were told. |
-| `cartoes`, `cartao_terms` | The cartões, and the closing and due day of each from each month on that they changed. One that was removed keeps its row. |
+| `contas`, `conta_owners`, `conta_holders` | The contas: name, bank, agência, number and type, whose each is, and its holders as the bank writes them. One that was removed keeps its row. |
+| `cartao_digits` | The last four digits of each card that buys on a cartão, who uses it (NULL: somebody without a login) and as what. |
+| `cartoes`, `cartao_terms` | The cartões, with the conta that pays each, and the closing and due day of each from each month on that they changed. One that was removed keeps its row. |
 | `fatura_notices` | Which faturas people were told are due. |
 | `metas` | What the casa saves for: name, amount, day, and the item that said it was reached. One that was removed keeps its row. |
 | `savings` | Money put into a meta (above zero) or taken out (below): when it happened, whose it was, who told it, in which message or form, its line in the conversa, and since when it is excluded. |

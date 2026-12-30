@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { Account } from "./account";
 import { LOGGED_OUT, me, Refused, words } from "./api";
 import type { LoggedIn, Person } from "./api-types";
-import { CartaoDialog } from "./cartoes";
+import { CartaoDialog, type WhichCartao } from "./cartoes";
 import { Chat } from "./chat";
 import { setAhead, setClock, useClock } from "./clock";
+import { ContaDialog } from "./contas";
 import { Conversa } from "./conversa";
 import { CotaDialog } from "./cotas";
 import { AddEntry, EditEntry } from "./edit";
@@ -105,7 +106,8 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   useClock();
   const [editing, setEditing] = useState<Editable>(); // a lançamento
   const [cota, setCota] = useState<number | "new">(); // in its form
-  const [cartao, setCartao] = useState<number | "new">(); // likewise
+  const [conta, setConta] = useState<number | "new">(); // likewise
+  const [cartao, setCartao] = useState<WhichCartao>();
   const [meta, setMeta] = useState<number | "new">();
   const [saving, setSaving] = useState<Moving>(); // money of a meta
   const [adding, setAdding] = useState(false);
@@ -201,6 +203,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
             panel={panel}
             onEdit={setEditing}
             onCota={setCota}
+            onConta={setConta}
             onCartao={setCartao}
             onMeta={setMeta}
             onSaving={setSaving}
@@ -232,6 +235,9 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
         />
       )}
       {cota !== undefined && <EditingCota panel={panel} which={cota} onClose={() => setCota(undefined)} />}
+      {conta !== undefined && (
+        <EditingConta me={person.id} panel={panel} which={conta} onClose={() => setConta(undefined)} />
+      )}
       {cartao !== undefined && (
         <EditingCartao panel={panel} which={cartao} onClose={() => setCartao(undefined)} />
       )}
@@ -282,8 +288,21 @@ function EditingCota({ panel, which, onClose }: { panel: Panel; which: number | 
   return <CotaDialog panel={panel} which={which} onClose={(gone) => closed(onClose, gone)} />;
 }
 
+interface EditingContaProps {
+  me: number;
+  panel: Panel;
+  which: number | "new";
+  onClose: () => void;
+}
+
+/** And the one of a conta. */
+function EditingConta({ me, panel, which, onClose }: EditingContaProps) {
+  useFigures(panel);
+  return <ContaDialog {...{ me, panel, which }} onClose={(gone) => closed(onClose, gone)} />;
+}
+
 /** And the one of a cartão. */
-function EditingCartao({ panel, which, onClose }: { panel: Panel; which: number | "new"; onClose: () => void }) {
+function EditingCartao({ panel, which, onClose }: { panel: Panel; which: WhichCartao; onClose: () => void }) {
   useFigures(panel);
   return <CartaoDialog panel={panel} which={which} onClose={(gone) => closed(onClose, gone)} />;
 }

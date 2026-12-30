@@ -125,7 +125,7 @@ free. Committed is what the fixos will ask for, the parcelas, and anything else 
 "cerca de". This month shows what happened and, apart from it, what is still expected until its end. Tap a figure
 to see what it is made of. The faturas of your cartões are never added to it, because their purchases already are.
 
-**The menu.** On a computer it is always at the left: Conversa, Painel, Lançamentos, then the cotas, metas, fixos and cartões, and
+**The menu.** On a computer it is always at the left: Conversa, Painel, Lançamentos, then the cotas, metas, fixos, and contas e cartões, and
 your account. On a phone the first three are at the foot of the screen, and "Mais" has the others. The conversa stays where you left it. Without internet it shows the last figures seen and when they are from.
 
 **Light and dark.** nheww follows the setting of the device. "Claro" and "Escuro", in the menu on a
@@ -242,8 +242,15 @@ nobody confirms stays there as late, and nheww does not insist. The Painel shows
 included. An expense is notified the day before, at 10:00. A change, or the end of a fixo, counts from the month
 you choose, and leaves the months before and every lançamento as they are.
 
-**Cartões.** Register a credit card in the Painel, under "Cartões", with "Novo cartão": a name, the day its
-fatura closes and the day it is due. What was bought before the closing day is on the fatura that closes then;
+**Contas.** "Contas e cartões", in the menu, has the accounts you have at banks, each with the credit cards it pays. Register
+one with "Nova conta": a name, the bank, the type and whose it is, one of you or both. The agência, the number and
+the holders' names as the bank writes them can wait. The conta of a child has the child's name as holder, and one of you as owner. Ask
+"quais contas a gente tem?" at any time. The model is told the name, the bank, the owners and the last four digits of each,
+and never the agência or the whole number. A conta that pays a cartão cannot be removed before the cartão is moved or removed.
+
+**Cartões.** Register a credit card in "Contas e cartões", with "Novo cartão" under the conta that pays its fatura: a name, the day
+the fatura closes, the day it is due and, if you like, the last four digits of each card that buys on it, with who uses it: also the
+additional and the virtual ones. What was bought before the closing day is on the fatura that closes then;
 what was bought on that day or later is on the next one, and each parcela goes on the fatura of its month. The
 Painel shows the open fatura and the next one of each cartão, and the closed one until it is due; tap one to see
 what is on it. A fatura covers other days than the month, so its total is not what you spent in the month. With
@@ -450,6 +457,7 @@ These are all the rules. "Sua conta" in the app has them in Portuguese.
 | What | How long |
 |---|---|
 | Lançamentos | Forever. One that a person excludes can be restored for 30 days, and is then erased for good |
+| Contas and cartões | Forever, with their numbers, also after somebody removes one: lançamentos go on naming it |
 | Messages | Forever, until whoever wrote one deletes it |
 | Pictures and documents | 6 months from the day they were sent, also as the receipt of a lançamento. Sooner if their message is deleted, or, for a receipt, when its lançamento is erased for good |
 | What nheww read in a file | Stays with the message, so the search still finds it, until the message is deleted or the lançamento is erased |
@@ -696,6 +704,7 @@ src/nheww/
   search.py      the search of the conversa     categories.py  merging and removing categories
   ahead.py       what the coming months have committed and free, and what this one still expects
   fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
+  contas.py      the accounts at banks           banks.py  the banks, and their names
   cartoes.py     the credit cards, and what is on each fatura
   metas.py       what the casa saves for, and the money put into it and taken out
   exclusion.py   what a person excludes, and what is erased 30 days later
@@ -719,7 +728,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/finder.ts, finding.tsx   the search of the conversa
   src/form.tsx   what the forms of the Painel share
   src/account.tsx  "Sua conta": logging out, password, devices, what nheww remembers
-  src/painel-page.tsx the Painel (its data: painel.ts), with ahead.tsx, cotas.tsx, fixos.tsx, metas.tsx, cartoes.tsx and categories.tsx
+  src/painel-page.tsx the Painel (its data: painel.ts), with ahead.tsx, cotas.tsx, fixos.tsx, metas.tsx, contas.tsx, cartoes.tsx and categories.tsx
   src/early.ts   what cannot wait for the app: light or dark, and who is logged in
   src/kept.ts    what a device keeps          src/update.ts  changing to a new version
 scripts/         api_types.py writes the web app's types from wire.py; one-ssh/ makes Docker use one

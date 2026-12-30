@@ -3,9 +3,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./api-types";
 import { aheadName, COMING_WORDS, Foreseen, inOneSentence, Plan, pointedAt, stillToGo, UntilTheEnd } from "./ahead";
 import { REAIS } from "./amount";
-import { CartaoList, FaturaPage, inFatura } from "./cartoes";
+import { CartaoList, FaturaPage, inFatura, type WhichCartao } from "./cartoes";
 import { CategoryList } from "./categories";
 import { dayAndHour, really } from "./clock";
+import { ContasPage } from "./contas";
 import { CotaList } from "./cotas";
 import type { Editable } from "./entry";
 import { Expected, FixoList } from "./fixos";
@@ -24,7 +25,8 @@ interface PainelPageProps {
   panel: Panel;
   onEdit: (what: Editable) => void; // of a lançamento
   onCota: (which: number | "new") => void;
-  onCartao: (which: number | "new") => void;
+  onConta: (which: number | "new") => void;
+  onCartao: (which: WhichCartao) => void;
   onMeta: (which: number | "new") => void;
   onSaving: (what: Moving) => void; // money of a meta
 }
@@ -138,15 +140,15 @@ export function Problem({ of }: { of: Panel["figures" | "list" | "categories" | 
 /** Of the page or, in the full list, of the header. */
 const heading = () => document.querySelector<HTMLElement>("h1");
 
-const PARTS = { cotas: "Cotas", metas: "Metas", cartoes: "Cartões" };
+const PARTS = { cotas: "Cotas", metas: "Metas", contas: "Contas e cartões" };
 
-/** The cotas, the metas or the cartões, as they are in the Painel of this month. */
-function PartPage({ panel, onCota, onCartao, onMeta, onSaving }: PainelPageProps) {
+/** The cotas, the metas, or the contas with their cartões, as they are in the Painel of this month. */
+function PartPage({ panel, onCota, onConta, onCartao, onMeta, onSaving }: PainelPageProps) {
   const given = { panel, seen: panel.figures.seen!, title: "h1" } as const;
   const { of } = parts(panel.of);
   if (of === "cotas") return <CotaList {...given} onEdit={onCota} />;
   if (of === "metas") return <MetaList {...given} onEdit={onMeta} onSaving={onSaving} />;
-  return <CartaoList {...given} onEdit={onCartao} />;
+  return <ContasPage {...given} {...{ onConta, onCartao }} />;
 }
 
 // --- the figures -----------------------------------------------------------------------------------

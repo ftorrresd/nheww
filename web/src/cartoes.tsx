@@ -5,10 +5,11 @@
 // The form is as the one of a cota (cotas.tsx): it holds the cartão as it is now and, apart from it, only
 // what the person typed.
 import type { ComponentChildren } from "preact";
-import { useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { addCartao, cartaoNow, changeCartao, fatura, removeCartao, unfit, why } from "./api";
 import type {
   Behind,
+  CardDigits,
   Cartoes,
   CartaoShown,
   Choices,
@@ -17,6 +18,7 @@ import type {
   FaturaBehind,
   FaturaShown,
   Painel,
+  Person,
 } from "./api-types";
 import { REAIS } from "./amount";
 import type { Editable } from "./entry";
@@ -99,73 +101,106 @@ const Total = ({ amount }: { amount: string }) => (
 
 // --- in the Painel -----------------------------------------------------------------------------------------
 
+/** One of them, or a new one that a conta pays. */
+export type WhichCartao = number | { conta: number };
+
 interface CartaoListProps {
   panel: Panel;
   seen: Painel;
-  title?: "h1" | "h2"; // the page is of the cartões alone, or not
-  onEdit: (which: number | "new") => void;
+  onEdit: (which: WhichCartao) => void;
 }
 
-/** The part of the Painel with the faturas of now. A month that is not this one does not have it. */
-export function CartaoList({ panel, seen, title: Title = "h2", onEdit }: CartaoListProps) {
+/** The part of the Painel with the faturas of now. A month that is not this one does not have it. They are registered
+ * in a page of their own, with the contas that pay them (contas.tsx). */
+export function CartaoList({ panel, seen, onEdit }: CartaoListProps) {
   const { cartoes, loose, today } = seen;
   const id = useId();
   if (!cartoes) return null;
-  const edit = (which: number | "new") => {
-    panel.tellOfCartao("");
-    onEdit(which);
-  };
   return (
     <section class="cartoes" aria-labelledby={id}>
       <div class="head">
-        <Title id={id} tabIndex={-1}>
+        <h2 id={id} tabIndex={-1}>
           Cartões
-        </Title>
-        <button type="button" class="link" onClick={() => edit("new")}>
-          Novo cartão
-        </button>
+        </h2>
+        <a class="link" href="#/contas">
+          Contas e cartões
+        </a>
       </div>
       <p class="done" role="status">
-        {panel.cartaoSaid}
+        {panel.contaSaid}
       </p>
       {cartoes.length === 0 ? (
         <p class="note">
-          Diga em que dia o cartão fecha e em que dia vence. O nheww mostra quanto já tem em cada fatura e avisa um
-          dia antes de vencer.
+          Cadastre seus cartões em Contas e cartões. O nheww mostra quanto já tem em cada fatura e avisa um dia antes de
+          vencer.
         </p>
       ) : (
-        <>
-          {cartoes.map((one) => (
-            <div key={one.id} class="cartao" role="group" aria-label={one.name}>
-              <div class="head">
-                <h3>{one.name}</h3>
-                <button type="button" class="link" aria-label={`Editar o cartão ${one.name}`} onClick={() => edit(one.id)}>
-                  Editar
-                </button>
-              </div>
-              <ul aria-label={`Faturas do cartão ${one.name}`}>
-                {one.faturas.map((each) => (
-                  <li key={each.month}>
-                    <FaturaLink cartao={one.id} one={each} today={today} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          {loose > 0 && (
-            <p class="note loose">
-              {loose === 1
-                ? "1 compra no crédito está sem cartão e não aparece em nenhuma fatura."
-                : `${loose.toLocaleString("pt-BR")} compras no crédito estão sem cartão e não aparecem em nenhuma fatura.`}{" "}
-              <a class="link" href={placeOf({ method: "credit_card" })}>
-                Ver compras no crédito
-              </a>
-            </p>
-          )}
-        </>
+        cartoes.map((one) => <CartaoIn key={one.id} {...{ panel, one, today, onEdit }} />)
       )}
+      <Loose count={loose} some={cartoes.length > 0} />
     </section>
   );
+}
+
+interface CartaoInProps {
+  panel: Panel;
+  one: CartaoShown;
+  today: string;
+  digits?: boolean; // say which cards buy on it
+  onEdit: (which: WhichCartao) => void;
+}
+
+/** A cartão with its faturas of now. */
+export function CartaoIn({ panel, one, today, digits, onEdit }: CartaoInProps) {
+  const edit = () => {
+    panel.tellOfConta("");
+    onEdit(one.id);
+  };
+  return (
+    <div class="cartao" role="group" aria-label={one.name}>
+      <div class="head">
+        <h3>{one.name}</h3>
+        <button type="button" class="link" aria-label={`Editar o cartão ${one.name}`} onClick={edit}>
+          Editar
+        </button>
+      </div>
+      {digits && one.digits.length > 0 && <p class="note">{digitsSaid(one.digits)}</p>}
+      <ul aria-label={`Faturas do cartão ${one.name}`}>
+        {one.faturas.map((each) => (
+          <li key={each.month}>
+            <FaturaLink cartao={one.id} one={each} today={today} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** What is on no fatura because nobody said the cartão. */
+export function Loose({ count, some }: { count: number; some: boolean }) {
+  if (!count || !some) return null;
+  return (
+    <p class="note loose">
+      {count === 1
+        ? "1 compra no crédito está sem cartão e não aparece em nenhuma fatura."
+        : `${count.toLocaleString("pt-BR")} compras no crédito estão sem cartão e não aparecem em nenhuma fatura.`}{" "}
+      <a class="link" href={placeOf({ method: "credit_card" })}>
+        Ver compras no crédito
+      </a>
+    </p>
+  );
+}
+
+const names = new Intl.ListFormat("pt-BR");
+const USES: Record<CardDigits["use"], string> = { holder: "Titular", additional: "Adicional", virtual: "Virtual" };
+
+/** "Finais 1234 (Ana), 5678 (Ana, virtual) e 4321 (adicional)" */
+function digitsSaid(all: readonly CardDigits[]): string {
+  const each = all.map(({ digits, use, name }) => {
+    const who = [name, use !== "holder" && USES[use].toLowerCase()].filter(Boolean).join(", ");
+    return who ? `${digits} (${who})` : digits;
+  });
+  return `${each.length === 1 ? "Final" : "Finais"} ${names.format(each)}`;
 }
 
 function FaturaLink({ cartao, one, today }: { cartao: number; one: FaturaShown; today: string }) {
@@ -261,7 +296,7 @@ export const sentCartao = (value: string) => (value === "" || value === OTHER ? 
 
 interface DialogProps {
   panel: Panel;
-  which: number | "new";
+  which: WhichCartao;
   onClose: (gone: boolean) => void; // `gone`: with its cartão, what it was opened from goes too
 }
 
@@ -274,15 +309,15 @@ export function CartaoDialog({ panel, which, onClose }: DialogProps) {
   const find = (list: Cartoes) => list.cartoes.find((one) => one.id === which);
   const close = () => dialog.current!.close(); // the focus goes back to where it was
   const finish = (now: Cartoes, said: string) => {
-    removed.current = which !== "new" && !find(now);
-    panel.tellOfCartao(said);
+    removed.current = typeof which === "number" && !find(now);
+    panel.tellOfConta(said);
     close();
     panel.cartoes.take(now);
   };
   const now = seen && find(seen);
-  const gone = !!begun && which !== "new" && !now;
+  const gone = !!begun && typeof which === "number" && !now;
   if (gone) removed.current = true;
-  let title = which === "new" ? "Novo cartão" : "Editar cartão";
+  let title = typeof which !== "number" ? "Novo cartão" : "Editar cartão";
   if (removing && now) title = `Remover o cartão ${now.name}?`;
   return (
     <Frame {...{ dialog, title }} step={removing} onClose={() => onClose(removed.current)}>
@@ -296,6 +331,7 @@ export function CartaoDialog({ panel, which, onClose }: DialogProps) {
           <div hidden={removing}>
             <CartaoForm
               list={seen}
+              under={typeof which === "number" ? undefined : which.conta}
               base={now || undefined}
               begun={find(begun)}
               onLearn={(latest) =>
@@ -325,22 +361,26 @@ export function CartaoDialog({ panel, which, onClose }: DialogProps) {
   );
 }
 
-type Name = "name" | "closes" | "due";
+type Name = "name" | "conta" | "closes" | "due" | "digits";
 type Values = Record<Name, string>;
-const NAMES: Name[] = ["name", "closes", "due"];
 const LABELS: Values = {
   name: "Nome",
+  conta: "Conta que paga a fatura",
   closes: "Dia em que a fatura fecha",
   due: "Dia em que a fatura vence",
+  digits: "Finais do cartão",
 };
 const values = (one?: CartaoShown): Values => ({
   name: one?.name ?? "",
+  conta: String(one?.conta ?? ""),
   closes: String(one?.closes ?? ""),
   due: String(one?.due ?? ""),
+  digits: written((one?.digits ?? []).map(({ digits, use, person }) => ({ digits, use, person: String(person ?? NOBODY) }))),
 });
 
 interface FormProps {
   list: Cartoes;
+  under?: number; // the conta a new one was begun in
   base?: CartaoShown; // as it is now; undefined: a new one
   begun?: CartaoShown; // as it was when the form opened
   onLearn: (one: CartaoShown) => void;
@@ -349,23 +389,40 @@ interface FormProps {
   children: ComponentChildren;
 }
 
-function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: FormProps) {
+function CartaoForm({ list, under, base, begun, onLearn, onDone, onCancel, children }: FormProps) {
   const [take, setTake] = useState(list.cartoes.length === 0);
   const input = useRef<HTMLInputElement>(null);
+  const conta = useId();
+  // Of a new one: what most of them have, for the person to go on from.
+  const [fresh] = useState<Values>(() => {
+    const owners = list.contas.find(({ id }) => id === under)?.owners ?? [];
+    const person = owners.length === 1 ? String(owners[0]) : "";
+    return { ...values(), conta: String(under ?? ""), digits: written([{ digits: "", use: "holder", person }]) };
+  });
 
-  const [is, was] = [values(base), values(begun)];
+  const [is, was] = base ? [values(base), values(begun)] : [fresh, fresh];
   const { value, changed, wrong, setWrong, busy, setBusy, form, type, errorOf, settled, theirs } = useTyped("cartao", is, was);
+  const contaName = (id: string) => list.contas.find((one) => String(one.id) === id)?.name;
 
   async function save(event: Event) {
     event.preventDefault();
     if (busy || !settled()) return;
     if (base && !changed.length) return onCancel();
-    const missing = NAMES.find((name) => !value[name].trim());
-    if (missing) {
-      setWrong({ field: missing, error: missing === "name" ? "Dê um nome para o cartão." : "Escolha o dia." });
-      return;
-    }
-    const all = { name: value.name, closes: Number(value.closes), due: Number(value.due) };
+    if (!value.name.trim()) return setWrong({ field: "name", error: "Dê um nome para o cartão." });
+    if (!contaName(value.conta)) return setWrong({ field: "conta", error: "Escolha a conta que paga a fatura." });
+    const missing = (["closes", "due"] as const).find((name) => !value[name]);
+    if (missing) return setWrong({ field: missing, error: "Escolha o dia." });
+    const digits = rowsOf(value.digits).filter((one) => one.digits.trim());
+    if (digits.some((one) => !isWhole(one))) return setWrong({ field: "digits", error: "Escreva os 4 últimos números do cartão." });
+    const whose = digits.find((one) => !one.person);
+    if (whose) return setWrong({ field: "digits", error: `Escolha quem usa o final ${whose.digits}.` });
+    const all = {
+      name: value.name,
+      conta: Number(value.conta),
+      closes: Number(value.closes),
+      due: Number(value.due),
+      digits: digits.map(({ digits, use, person }) => ({ digits, use, person: person === NOBODY ? null : Number(person) })),
+    };
     setBusy(true);
     setWrong(undefined);
     try {
@@ -417,9 +474,35 @@ function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: 
         />
         {theirs("name", LABELS.name, is.name)}
       </div>
+      <div class="field">
+        <label for={conta}>{LABELS.conta}</label>
+        <select
+          id={conta}
+          value={contaName(value.conta) ? value.conta : ""}
+          aria-invalid={errorOf("conta") ? true : undefined}
+          aria-describedby={errorOf("conta") ? `${conta}-note` : undefined}
+          onChange={(event) => type("conta")(event.currentTarget.value)}
+        >
+          {!contaName(value.conta) && <option value="">Escolha a conta</option>}
+          {list.contas.map(({ id, name }) => (
+            <option key={id} value={String(id)}>
+              {name}
+            </option>
+          ))}
+        </select>
+        {errorOf("conta") && (
+          <p id={`${conta}-note`} class="error" role="alert">
+            {errorOf("conta")}
+          </p>
+        )}
+        {theirs("conta", LABELS.conta, contaName(is.conta) ?? "outra conta")}
+      </div>
       {day("closes", "O que for comprado nesse dia já vai para a fatura seguinte.")}
       {day("due")}
       {base && <p class="note">Se os dias mudarem, as faturas que já fecharam ficam como estão.</p>}
+      <DigitsField value={value.digits} people={list.people} error={errorOf("digits")} onValue={type("digits")}>
+        {theirs("digits", LABELS.digits, base?.digits.length ? names.format(base.digits.map(({ digits }) => digits)) : "nenhum final")}
+      </DigitsField>
       {!base && list.loose > 0 && (
         <div class="scope">
           <label>
@@ -445,6 +528,131 @@ function CartaoForm({ list, base, begun, onLearn, onDone, onCancel, children }: 
       </div>
       {children}
     </form>
+  );
+}
+
+// The digits, in the one text that the form keeps of each field: "1234 holder 1", a line for each.
+
+interface Row {
+  digits: string;
+  use: CardDigits["use"];
+  person: string; // its number, NOBODY, or "" before anybody said
+}
+/** Whoever uses it has no login, as a child. */
+const NOBODY = "0";
+
+const written = (rows: readonly Row[]) => rows.map(({ digits, use, person }) => [digits, use, person].join("|")).join("\n");
+const rowsOf = (text: string): Row[] =>
+  text.split("\n").flatMap((line) => {
+    const [digits, use, person] = line.split("|") as [string, Row["use"], string];
+    return line ? [{ digits, use, person }] : [];
+  });
+const isWhole = ({ digits }: Row) => /^[0-9]{4}$/.test(digits.trim());
+
+interface DigitsFieldProps {
+  value: string;
+  people: readonly Person[];
+  error?: string;
+  onValue: (value: string) => void;
+  children: ComponentChildren;
+}
+
+/** The last four of each card that buys on it, who uses it, and which kind it is. */
+function DigitsField({ value, people, error, onValue, children }: DigitsFieldProps) {
+  const id = useId();
+  const add = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const [added, setAdded] = useState(0);
+  const rows = rowsOf(value);
+  const change = (at: number, what: Partial<Row>) =>
+    onValue(written(rows.map((one, n) => (n === at ? { ...one, ...what } : one))));
+  useEffect(() => {
+    if (added) list.current?.querySelector<HTMLElement>("li:last-child input")?.focus();
+  }, [added]);
+  /** The error is about one of them: the first that is not whole or, of what the program said, the one it names. */
+  const about = (one: Row) => !!error && (error.includes("últimos") ? !!one.digits.trim() && !isWhole(one) : error.includes(one.digits) && isWhole(one));
+  return (
+    <fieldset class="scope digits" aria-describedby={`${id}-note`}>
+      <legend>{LABELS.digits} (opcional)</legend>
+      <p id={`${id}-note`} class={error ? "error" : "note"} role={error ? "alert" : undefined}>
+        {error || "Os 4 últimos números. Inclua os cartões adicionais e os virtuais."}
+      </p>
+      {children}
+      {rows.length > 0 && (
+        <ul ref={list}>
+          {rows.map((one, n) => {
+            const of = one.digits.trim() || `número ${n + 1}`;
+            const unsaid = about(one) && isWhole(one) && !one.person;
+            return (
+              <li key={n}>
+                <label class="field">
+                  <span class="label">Final</span>
+                  <input
+                    value={one.digits}
+                    inputMode="numeric"
+                    maxLength={4}
+                    autocomplete="off"
+                    aria-invalid={(about(one) && !unsaid) || undefined}
+                    aria-describedby={about(one) ? `${id}-note` : undefined}
+                    onInput={(event) => change(n, { digits: event.currentTarget.value.replace(/\D/g, "") })}
+                  />
+                </label>
+                <label class="field">
+                  <span class="label">Quem usa</span>
+                  <select
+                    value={one.person}
+                    aria-invalid={unsaid || undefined}
+                    aria-describedby={unsaid ? `${id}-note` : undefined}
+                    onChange={(event) => change(n, { person: event.currentTarget.value })}
+                  >
+                    {!one.person && <option value="">Escolha</option>}
+                    {people.map(({ id, name }) => (
+                      <option key={id} value={String(id)}>
+                        {name}
+                      </option>
+                    ))}
+                    <option value={NOBODY}>Outra pessoa</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="label">Tipo</span>
+                  <select value={one.use} onChange={(event) => change(n, { use: event.currentTarget.value as Row["use"] })}>
+                    {Object.entries(USES).map(([use, said]) => (
+                      <option key={use} value={use}>
+                        {said}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  class="icon"
+                  aria-label={`Tirar o final ${of}`}
+                  title="Tirar"
+                  onClick={() => {
+                    onValue(written(rows.filter((_, at) => at !== n)));
+                    add.current!.focus();
+                  }}
+                >
+                  <Icon of="close" size={18} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <button
+        ref={add}
+        type="button"
+        class="link"
+        onClick={() => {
+          onValue(written([...rows, { digits: "", use: rows.length ? "additional" : "holder", person: "" }]));
+          setAdded(added + 1);
+        }}
+      >
+        Adicionar final
+      </button>
+    </fieldset>
   );
 }
 

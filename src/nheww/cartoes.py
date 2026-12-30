@@ -1,6 +1,7 @@
 """Cartões and their faturas: on which fatura a purchase falls, what each comes to and when it is due.
 
-A cartão is registered by hand, with the day its fatura closes and the day it is due. No fatura is
+A cartão is registered by hand, with the conta that pays it (contas.py), the day its fatura closes, the day it is
+due, and the last digits of each card that buys on it. No fatura is
 stored: which one a lançamento is on is worked out here from its day and those two, for any month, also to
 come (`Cartoes.fatura`). A fatura is called by the month it closes in ("2026-12").
 
@@ -34,6 +35,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Literal
 
+from . import contas
 from .db import SPENT
 from .parcelas import day_of
 from .previstos import month_of, months_after
@@ -41,6 +43,7 @@ from .store import Store
 from .text import normalize
 
 State = Literal["closed", "open", "coming"]
+Use = Literal["holder", "additional", "virtual"]
 SINCE_EVER = "1900-01"
 
 
@@ -65,6 +68,15 @@ class NameTaken(ValueError):
     """Another cartão has that name."""
 
 
+class DigitsTaken(ValueError):
+    """Another cartão has these last digits, or this one has them twice."""
+
+    def __init__(self, digits: str, cartao: str | None) -> None:
+        super().__init__(digits)
+        self.digits = digits
+        self.cartao = cartao  # None: the same one
+
+
 @dataclass(frozen=True)
 class Terms:
     month: str  # of the closing of the first fatura that has them
@@ -81,12 +93,25 @@ class Terms:
 
 
 @dataclass(frozen=True)
+class Digits:
+    """The last four of one of the cards that buy on a cartão."""
+
+    digits: str
+    use: Use
+    person: int | None = None  # who uses it; None: somebody without a login
+    name: str | None = None  # theirs
+
+
+@dataclass(frozen=True)
 class Cartao:
     id: int
     name: str
     revision: int
     changed_by: str | None
     terms: tuple[Terms, ...]  # the first month first
+    conta: int  # the one that pays it
+    conta_name: str
+    digits: tuple[Digits, ...] = ()
 
     @property
     def now(self) -> Terms:
@@ -150,10 +175,28 @@ class Cartoes:
             terms.setdefault(row["cartao_id"], []).append(
                 Terms(row["month"], row["closes"], row["due"])
             )
+        digits: dict[int, list[Digits]] = {}
+        for row in self._db.rows(
+            "SELECT d.*, u.name FROM cartao_digits d LEFT JOIN users u ON u.id = d.user_id"
+            " ORDER BY d.place"
+        ):
+            digits.setdefault(row["cartao_id"], []).append(
+                Digits(row["digits"], row["use"], row["user_id"], row["name"])
+            )
         return [
-            Cartao(row["id"], row["name"], row["revision"], row["person"], tuple(terms[row["id"]]))
+            Cartao(
+                row["id"],
+                row["name"],
+                row["revision"],
+                row["person"],
+                tuple(terms[row["id"]]),
+                row["conta_id"],
+                row["conta"],
+                tuple(digits.get(row["id"], ())),
+            )
             for row in self._db.rows(
-                "SELECT k.*, u.name AS person FROM cartoes k LEFT JOIN users u ON u.id = k.changed_by"
+                "SELECT k.*, c.name AS conta, u.name AS person FROM cartoes k"
+                " JOIN contas c ON c.id = k.conta_id LEFT JOIN users u ON u.id = k.changed_by"
                 " WHERE k.removed_at IS NULL ORDER BY k.id"
             )
         ]
@@ -270,19 +313,33 @@ class Cartoes:
 
     # --- what a person does to them --------------------------------------------------------------
 
-    def add(self, name: str, closes: int, due: int, by: int, *, take: bool = False) -> Cartao:
-        """`take`: the purchases by credit card that are of none are of this one from now on."""
+    def add(
+        self,
+        name: str,
+        closes: int,
+        due: int,
+        by: int,
+        *,
+        conta: int,
+        digits: Sequence[Digits] = (),
+        take: bool = False,
+    ) -> Cartao:
+        """`take`: the purchases by credit card that are of none are of this one from now on.
+        Raises contas.Gone when that conta is not there."""
         if closes == due:
             raise SameDay
         with self._db.transaction():
             self._free(name)
             number = self._db.value(
-                "INSERT INTO cartoes (name, slug, changed_by) VALUES (?1, ?2, ?3) RETURNING id",
+                "INSERT INTO cartoes (name, slug, conta_id, changed_by) VALUES (?1, ?2, ?3, ?4)"
+                " RETURNING id",
                 name,
                 normalize(name),
+                contas.Contas(self._store).one(conta).id,
                 by,
             )
             self._write(number, SINCE_EVER, closes, due)
+            self._write_digits(number, digits)
             if take:
                 self._store.entries_changed(f"cartao_id IS ?1 AND {_LOOSE}", None)
                 self._db.run(
@@ -301,8 +358,10 @@ class Cartoes:
         name: str | None = None,
         closes: int | None = None,
         due: int | None = None,
+        conta: int | None = None,
+        digits: Sequence[Digits] | None = None,
     ) -> None:
-        """What is None stays as it is."""
+        """What is None stays as it is. `digits` are all of them."""
         with self._db.transaction():
             was = self._current(number, revision)
             if name is not None:
@@ -316,14 +375,19 @@ class Cartoes:
                     "DELETE FROM cartao_terms WHERE cartao_id = ?1 AND month >= ?2", number, since
                 )
                 self._write(number, since, now.closes, now.due)
+            if digits is not None:
+                self._write_digits(number, digits)
+            if conta is not None:
+                contas.Contas(self._store).one(conta)
             name = name or was.name
             self._db.run(
-                "UPDATE cartoes SET name = ?2, slug = ?3, revision = revision + 1, changed_by = ?4"
-                " WHERE id = ?1",
+                "UPDATE cartoes SET name = ?2, slug = ?3, revision = revision + 1, changed_by = ?4,"
+                " conta_id = ?5 WHERE id = ?1",
                 number,
                 name,
                 normalize(name),
                 by,
+                conta or was.conta,
             )
             self._log(
                 by, "change_cartao", number, {"name": name, "closes": now.closes, "due": now.due}
@@ -362,6 +426,29 @@ class Cartoes:
         slug = normalize(name)
         if any(normalize(one.name) == slug and one.id != but for one in self.all()):
             raise NameTaken(name)
+
+    def _write_digits(self, number: int, digits: Sequence[Digits]) -> None:
+        taken = {
+            one.digits: cartao.name
+            for cartao in self.all()
+            if cartao.id != number
+            for one in cartao.digits
+        }
+        self._db.run("DELETE FROM cartao_digits WHERE cartao_id = ?1", number)
+        seen: set[str] = set()
+        for place, one in enumerate(digits, 1):
+            if one.digits in taken or one.digits in seen:
+                raise DigitsTaken(one.digits, taken.get(one.digits))
+            seen.add(one.digits)
+            self._db.run(
+                "INSERT INTO cartao_digits (cartao_id, place, digits, use, user_id)"
+                " VALUES (?1, ?2, ?3, ?4, ?5)",
+                number,
+                place,
+                one.digits,
+                one.use,
+                one.person,
+            )
 
     def _write(self, number: int, month: str, closes: int, due: int) -> None:
         self._db.run(

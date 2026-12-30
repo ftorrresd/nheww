@@ -943,6 +943,7 @@ class Engine:
             hints=hints,
             part=part_context(document, part),
             cards=toolbox.cartoes.all(),
+            contas=toolbox.contas.all(),
         )
         attempt = await self.held()
         result = await run_agent(
@@ -1115,6 +1116,7 @@ class Engine:
             metas=metas.metas(self.store.db, moment.date()),
             savings=metas.latest(self.store.db, SAVINGS_SHOWN),
             cards=toolbox.cartoes.all(),
+            contas=toolbox.contas.all(),
         )
 
         async def record(steps: int, prompt: int, completion: int, error: str | None) -> None:

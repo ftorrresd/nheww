@@ -1,0 +1,245 @@
+"""Contas: the accounts the casa has at banks. Registered by hand, as the cartões are, each of which has the
+one that pays it (cartoes.py).
+
+A conta is **the same one** as another when the bank, the agência and the number are, however each of the
+three is written: `same_number` does not mind zeros in front, dots, or a check digit that only one of the two
+has. The bank is compared in banks.py. One without a number yet is the same as none.
+
+**What leaves the server.** nheww's model is shown the name, the bank, the owners and `ends`. The agência, the
+whole number and the names of the holders are for the people: only the form of a conta gets the first two, and no
+device keeps them.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from typing import Literal
+
+from . import banks
+from .models import User
+from .store import Store
+from .text import normalize
+
+Kind = Literal["checking", "savings", "investment"]
+
+
+class Gone(LookupError):
+    """There is no such conta, or not any more."""
+
+
+class Changed(Exception):
+    """Somebody changed it since the person looked. Nothing was done."""
+
+
+class NameTaken(ValueError):
+    """Another conta has that name."""
+
+
+class Registered(ValueError):
+    """It is there already, by another name."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.name = name
+
+
+class Pays(Exception):
+    """It cannot be removed: it pays these cartões."""
+
+    def __init__(self, cartoes: list[str]) -> None:
+        super().__init__(cartoes)
+        self.cartoes = cartoes
+
+
+@dataclass(frozen=True)
+class Given:
+    """What a person says of one."""
+
+    name: str
+    bank: str
+    kind: Kind
+    owners: tuple[int, ...]  # people with a login, one at least
+    agency: str = ""  # as they wrote it, and so the number; "": not said
+    number: str = ""
+    holders: tuple[str, ...] = ()  # as the bank writes them
+
+
+@dataclass(frozen=True)
+class Conta:
+    id: int
+    revision: int
+    changed_by: str | None
+    given: Given
+    owners: tuple[User, ...]
+
+    @property
+    def name(self) -> str:
+        return self.given.name
+
+    @property
+    def bank(self) -> str:
+        return self.given.bank
+
+    @property
+    def ends(self) -> str | None:
+        """The last four digits. None when that would be all of its number, or there is none."""
+        plain = _plain(self.given.number)
+        return plain[-4:].upper() if len(plain) > 4 else None
+
+
+def same_number(one: str, other: str) -> bool:
+    """Of two agências, or two numbers, as written by two hands."""
+    a, b = _plain(one), _plain(other)
+    return a == b or a == _without_check_digit(other) or _without_check_digit(one) == b
+
+
+def _plain(number: str) -> str:
+    return re.sub(r"[^0-9a-z]", "", number.casefold()).lstrip("0")
+
+
+def _without_check_digit(number: str) -> str | None:
+    """Only a dash tells that there is one."""
+    before, dash, _ = number.rpartition("-")
+    return _plain(before) or None if dash else None
+
+
+class Contas:
+    def __init__(self, store: Store) -> None:
+        self._store, self._db = store, store.db
+
+    def all(self) -> list[Conta]:
+        """In the order they were registered, without the removed ones."""
+        owners: dict[int, list[User]] = {}
+        for row in self._db.rows(
+            "SELECT o.conta_id, u.id, u.name FROM conta_owners o JOIN users u ON u.id = o.user_id"
+            " ORDER BY u.id"
+        ):
+            owners.setdefault(row["conta_id"], []).append(User(row["id"], row["name"]))
+        holders: dict[int, list[str]] = {}
+        for row in self._db.rows("SELECT * FROM conta_holders ORDER BY place"):
+            holders.setdefault(row["conta_id"], []).append(row["name"])
+        return [
+            Conta(
+                row["id"],
+                row["revision"],
+                row["person"],
+                Given(
+                    row["name"],
+                    row["bank"],
+                    row["kind"],
+                    tuple(one.id for one in owners[row["id"]]),
+                    row["agency"],
+                    row["number"],
+                    tuple(holders.get(row["id"], ())),
+                ),
+                tuple(owners[row["id"]]),
+            )
+            for row in self._db.rows(
+                "SELECT c.*, u.name AS person FROM contas c LEFT JOIN users u ON u.id = c.changed_by"
+                " WHERE c.removed_at IS NULL ORDER BY c.id"
+            )
+        ]
+
+    def one(self, number: int) -> Conta:
+        for conta in self.all():
+            if conta.id == number:
+                return conta
+        raise Gone
+
+    def pays(self, number: int) -> list[str]:
+        """The names of the cartões whose fatura it pays."""
+        return [
+            row["name"]
+            for row in self._db.rows(
+                "SELECT name FROM cartoes WHERE conta_id = ?1 AND removed_at IS NULL ORDER BY id",
+                number,
+            )
+        ]
+
+    # --- what a person does to them --------------------------------------------------------------
+
+    def add(self, given: Given, by: int) -> Conta:
+        with self._db.transaction():
+            self._free(given)
+            number = self._db.value(
+                "INSERT INTO contas (name, slug, bank, agency, number, kind, changed_by)"
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
+                *_columns(given),
+                by,
+            )
+            self._write_people(number, given)
+            self._log(by, "add_conta", number, given.name)
+            return self.one(number)
+
+    def change(self, number: int, revision: int, by: int, changes: dict[str, object]) -> None:
+        """`changes`: fields of Given."""
+        with self._db.transaction():
+            given = replace(self._current(number, revision).given, **changes)  # type: ignore[arg-type]
+            self._free(given, but=number)
+            self._write_people(number, given)
+            self._db.run(
+                "UPDATE contas SET name = ?1, slug = ?2, bank = ?3, agency = ?4, number = ?5,"
+                " kind = ?6, changed_by = ?7, revision = revision + 1 WHERE id = ?8",
+                *_columns(given),
+                by,
+                number,
+            )
+            self._log(by, "change_conta", number, given.name)
+
+    def remove(self, number: int, revision: int, by: int) -> None:
+        """Whatever names it goes on doing so. Not while it pays a cartão: that raises Pays."""
+        with self._db.transaction():
+            was = self._current(number, revision)
+            if pays := self.pays(number):
+                raise Pays(pays)
+            self._db.run(
+                "UPDATE contas SET removed_at = now(), revision = revision + 1, changed_by = ?2"
+                " WHERE id = ?1",
+                number,
+                by,
+            )
+            self._log(by, "remove_conta", number, was.name)
+
+    def _current(self, number: int, revision: int) -> Conta:
+        found = self.one(number)
+        if found.revision != revision:
+            raise Changed
+        return found
+
+    def _free(self, given: Given, but: int | None = None) -> None:
+        others = [one for one in self.all() if one.id != but]
+        if any(normalize(one.name) == normalize(given.name) for one in others):
+            raise NameTaken(given.name)
+        for one in others:
+            if (
+                _plain(given.number)
+                and banks.same(one.bank, given.bank)
+                and same_number(one.given.agency, given.agency)
+                and same_number(one.given.number, given.number)
+            ):
+                raise Registered(one.name)
+
+    def _write_people(self, number: int, given: Given) -> None:
+        for table in ("conta_owners", "conta_holders"):
+            self._db.run(f"DELETE FROM {table} WHERE conta_id = ?1", number)
+        for person in set(given.owners):
+            self._db.run(
+                "INSERT INTO conta_owners (conta_id, user_id) VALUES (?1, ?2)", number, person
+            )
+        for place, name in enumerate(given.holders, 1):
+            self._db.run(
+                "INSERT INTO conta_holders (conta_id, place, name) VALUES (?1, ?2, ?3)",
+                number,
+                place,
+                name,
+            )
+
+    def _log(self, by: int, what: str, number: int, name: str) -> None:
+        """Without its numbers: they are in one place only."""
+        self._store.log(None, by, what, {"conta": number, "name": name}, True, "in the app")
+
+
+def _columns(given: Given) -> Sequence[str]:
+    return (given.name, normalize(given.name), given.bank, given.agency, given.number, given.kind)

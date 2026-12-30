@@ -15,7 +15,8 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from .cartoes import Cartao
+from .cartoes import Cartao, Digits
+from .contas import Conta
 from .documents import summary
 from .formats import FORMATS
 from .metas import Meta, Saving
@@ -184,8 +185,8 @@ one person's ("quanto eu gastei").
 - "Gastos" are the expenses, with the refunds already taken off, and "receitas" the income. \
 Transfers are neither.
 - What can still be spent on something ("quanto ainda dá para gastar com roupa?") is what is left of \
-its cota, in get_figures. The people set, change and remove cotas and credit cards themselves, under \
-"Cotas" and "Cartões" in the Painel: say so when they ask you to.
+its cota, in get_figures. The people set, change and remove these themselves: cotas under "Cotas" in the \
+Painel, bank accounts and credit cards under "Contas e cartões" in the menu. Say so when they ask you to.
 - Asked for a chart, give the figures and say that you only answer in text, and that the Painel \
 draws the spending of each month.
 """
@@ -455,7 +456,37 @@ it is due and what is on it: get_faturas."""
 
 
 def _card_line(card: Cartao) -> str:
-    return f"- {quoted(card.name)} · closes on day {card.now.closes} · due on day {card.now.due}"
+    parts = [
+        f"- {quoted(card.name)}",
+        f"paid by {quoted(card.conta_name)}",
+        f"closes on day {card.now.closes}",
+        f"due on day {card.now.due}",
+    ]
+    if card.digits:
+        parts.append(f"ends in {', '.join(map(_digits, card.digits))}")
+    return " · ".join(parts)
+
+
+def _digits(one: Digits) -> str:
+    who = [one.name] if one.name else []
+    if one.use != "holder":
+        who.append(one.use)
+    return f"{one.digits} ({', '.join(who)})" if who else one.digits
+
+
+CONTAS_HEADING = "# Accounts (contas): the bank accounts they registered"
+
+CONTAS_NOTE = """\
+Answer from here what accounts they have. This is all you are told of each: neither the rest of its number nor \
+what is in it."""
+
+
+def _conta_line(one: Conta) -> str:
+    parts = [f"- {quoted(one.name)}", f"bank {quoted(one.bank)}"]
+    parts.append(f"of {' and '.join(who.name for who in one.owners)}")
+    if one.ends:
+        parts.append(f"ends in {one.ends}")
+    return " · ".join(parts)
 
 
 METAS_HEADING = "# Metas: what they save money for"
@@ -679,6 +710,7 @@ def build_context(
     tapped: bool = False,
     fixos: Sequence[Told] = (),
     cards: Sequence[Cartao] = (),
+    contas: Sequence[Conta] = (),
     metas: Sequence[Meta] = (),
     savings: Sequence[Saving] = (),
 ) -> str:
@@ -699,7 +731,7 @@ def build_context(
     the `pending_count` there are, `thread_id` tells the ones of this conversation, and `answers`
     is the one that the new message certainly answers. `tapped`: it is a tap on an option.
     `fixos` are what the casa pays or receives every month, with what is expected (previstos.told).
-    `cards` are the credit cards the casa registered. `metas` are what it saves for, and `savings` the latest
+    `cards` are the credit cards the casa registered, and `contas` its bank accounts. `metas` are what it saves for, and `savings` the latest
     money put into them or taken out.
     """
     out = [
@@ -744,6 +776,9 @@ def build_context(
 
     if cards:
         out += ["", CARDS_HEADING, CARDS_NOTE, *map(_card_line, cards)]
+
+    if contas:
+        out += ["", CONTAS_HEADING, CONTAS_NOTE, *map(_conta_line, contas)]
 
     if metas:
         out += ["", METAS_HEADING, METAS_NOTE, *(_meta_line(one, now.date()) for one in metas)]

@@ -16,6 +16,8 @@ from typing import Any
 from nheww import previstos
 from nheww.cartoes import Cartoes
 from nheww.config import Settings
+from nheww.contas import Contas
+from nheww.contas import Given as Holding
 from nheww.conversa import StoredConversa
 from nheww.cotas import Cotas
 from nheww.db import Database
@@ -101,8 +103,10 @@ class Casa:
 
     async def _prepare(self, example: Example) -> None:
         people = {person.name: (await let_in(self.store, person)).id for person in (ANA, BRUNO)}
+        if example.cartoes:
+            theirs = Contas(self.store).add(Holding("Conta da casa", "Banco Lua", "checking", tuple(people.values()), "0417", "83261-5"), ANA.id)
         for cartao in example.cartoes:
-            Cartoes(self.store).add(cartao.name, cartao.closes, cartao.due, ANA.id)
+            Cartoes(self.store).add(cartao.name, cartao.closes, cartao.due, ANA.id, conta=theirs.id)
         for entry in example.ledger:
             await self._insert(entry, people)
         for cota in example.cotas:

@@ -11,6 +11,7 @@ import pytest
 from playwright.async_api import Locator, Page, expect
 
 from nheww.cartoes import Cartoes
+from tests.helpers import a_conta
 from tests.test_browser import (  # noqa: F401
     AXE,
     COMPUTER,
@@ -43,7 +44,7 @@ async def december(casa, bruno):
 
 
 def cartao(casa, name: str = "Lua Azul", closes: int = 10, due: int = 17) -> int:
-    return Cartoes(casa.store).add(name, closes, due, 2).id
+    return Cartoes(casa.store).add(name, closes, due, 2, conta=a_conta(casa.store)).id
 
 
 async def bought(casa, amount: str, date: str, card: int | None = None, shop: str = "Sabor Mineiro", **more) -> int:
@@ -75,8 +76,11 @@ async def test_one_is_registered_with_a_name_and_two_days_and_takes_what_was_the
     await bought(december, "80", "2026-12-11")
     page = await new_page(**PHONE)
     await opened(page)
-    await expect(part(page)).to_contain_text("Diga em que dia o cartão fecha")
-    await button(page, "Novo cartão").click()
+    await expect(part(page)).to_contain_text("Cadastre seus cartões em Contas e cartões.")
+    a_conta(december.store)
+    await part(page).get_by_role("link", name="Contas e cartões").click()
+    await expect(heading(page, "Contas e cartões")).to_be_visible()
+    await button(page, "Novo cartão da conta Conta da casa").click()
     dialog = page.get_by_role("dialog", name="Novo cartão")
     await button(dialog, "Salvar").click()
     await expect(dialog.get_by_role("alert")).to_have_text("Dê um nome para o cartão.")
@@ -90,7 +94,8 @@ async def test_one_is_registered_with_a_name_and_two_days_and_takes_what_was_the
     await dialog.get_by_label("Dia em que a fatura vence").select_option("17")
     await expect(dialog.get_by_role("checkbox")).to_be_checked()
     await button(dialog, "Salvar").click()
-    await expect(part(page).get_by_role("status")).to_have_text("Cartão cadastrado.")
+    await expect(page.locator(".contas > [role=status]")).to_have_text("Cartão cadastrado.")
+    await page.locator(".rail, .tabs").get_by_role("link", name="Painel").click()
     await expect(faturas(page)).to_have_count(2)
     now, following = faturas(page).nth(0), faturas(page).nth(1)
     await expect(now).to_contain_text("Fatura aberta R$ 80,00 Fecha em 10/01 e vence em 17/01. 1 lançamento.")
@@ -342,10 +347,6 @@ async def test_cartoes_are_accessible(december, new_page, screen, scheme):
     await expect(faturas(page, "Folha Verde").first).to_contain_text("Fatura paga")
     await expect(faturas(page, "Folha Verde").nth(1)).to_contain_text("crédito de R$ 60,00")
     await check("painel-some")
-    await button(page, "Novo cartão").click()
-    await expect(page.get_by_label("Nome")).to_be_visible()
-    await check("form-new")
-    await page.keyboard.press("Escape")
     await button(page, "Editar o cartão Folha Verde").click()
     await expect(page.get_by_label("Nome")).to_have_value("Folha Verde")
     await check("form-edit")

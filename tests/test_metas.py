@@ -12,6 +12,7 @@ from tests.helpers import rows_with, say, use
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.phones import write
 from tests.pictures import receipt
+from tests.test_cartoes import made
 from tests.test_files import send
 from tests.test_fixos import RENT, SALARY, go_to, make, month
 from tests.test_painel import behind, entry
@@ -526,7 +527,7 @@ async def test_the_same_money_is_not_told_twice(casa, ana):
     await told(casa, ana, "sim, são outros 300", use(("move_meta_money", PUT | {"allow_duplicate": True})), say("-"))
     assert (await the(ana))["saved"] == "600,00"
     # A fatura of the same amount is another thing, and so is a transfer of another day.
-    await ana.post("/api/cartoes", json={"name": "Aurora", "closes": 10, "due": 17})
+    await made(ana, "Aurora")
     await told(casa, ana, "paguei a fatura de 300", use(("record_transaction", lunch | {"card": "Aurora"})), say("-"))
     await told(casa, ana, "apliquei 300 dia 20", use(("record_transaction", lunch | {"date": "2026-11-20"})), say("-"))
     assert len(await casa.store.find_transactions()) == 2

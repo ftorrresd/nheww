@@ -66,6 +66,19 @@ volte para o nheww:
   **Notificações**. Se a lista não abrir, segure o ícone do nheww na tela inicial e toque em **ⓘ**.
 - **iPhone:** abra **Ajustes**, **Notificações**, **nheww** e ligue **Permitir Notificações**.
 
+## Cadastrar as contas e os cartões
+
+Basta uma pessoa da casa fazer isso, e dá para completar depois.
+
+1. Toque em **Mais**, no pé da tela, e em **Contas e cartões**. No computador, fica no menu à esquerda.
+2. Toque em **Nova conta**. Escreva um nome e o banco, escolha o tipo e marque de quem é: de um de vocês ou dos dois. A
+   agência, o número e os titulares podem ficar para depois.
+3. Toque em **Salvar**.
+4. Na conta que paga o cartão de crédito, toque em **Novo cartão**. Escreva um nome e escolha os dias em que a fatura
+   fecha e vence. Se quiser, escreva os 4 últimos números de cada cartão e quem usa.
+
+**A conta é de uma criança?** Em **Titulares**, escreva o nome dela como o banco escreve, e marque um de vocês em **De quem é**.
+
 ## Mandar um comprovante do app do banco
 
 ### No Android

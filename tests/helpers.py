@@ -11,6 +11,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from nheww import exclusion
+from nheww.contas import Contas, Given
 from nheww.conversa import StoredConversa
 from nheww.files import page_of
 from nheww.llm import Balance, ToolCall, Turn
@@ -339,3 +340,10 @@ class RecordingConversa(StoredConversa):
     def to(self, person: User) -> list[str]:
         """What was said to one person, or to everyone."""
         return [m["text"] for m in self.sent if m["person"] in (person.id, None)]
+
+
+def a_conta(store) -> int:
+    """The first conta of the casa, which is registered if there is none: every cartão has one."""
+    contas = Contas(store)
+    there = contas.all() or [contas.add(Given("Conta da casa", "Banco Lua", "checking", (1,)), 1)]
+    return there[0].id

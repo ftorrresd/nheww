@@ -17,12 +17,14 @@ from starlette.routing import Route
 from .. import metas, previstos
 from ..ahead import Ahead, Column, Still, Sum
 from ..cartoes import Cartoes
+from ..contas import Contas
 from ..cotas import Cotas, Use, named
 from ..cotas import Month as MonthOfCotas
 from ..money import Money, NoSuchFigure, Part, Period, Wanted
 from ..store import Store
 from ..text import fmt_cents
 from .cartoes import cartao_shown
+from .contas import conta_shown
 from .entries import entry_shown, previsto_shown
 from .metas import meta_shown, saving_shown
 from .wire import (
@@ -52,7 +54,7 @@ NOT_SAID = {"category": "Sem categoria", "person": "Sem pessoa", "method": "Não
 
 def routes(store: Store) -> list[Route]:
     money, ahead, cotas, db = Money(store), Ahead(store), Cotas(store), store.db
-    cartoes = Cartoes(store)
+    cartoes, contas = Cartoes(store), Contas(store)
 
     def shown(period: Period) -> PeriodShown:
         day = period.day_in(db.today())
@@ -84,6 +86,7 @@ def routes(store: Store) -> list[Route]:
         this = Period.month(db.today())
         now = cotas.of(this, figures if period == this else None)
         kept = now if period == this else cotas.of(period, figures)
+        cards = cartoes.all()
         return answer(
             Painel(
                 ledger=db.ledger,
@@ -106,7 +109,8 @@ def routes(store: Store) -> list[Route]:
                 people=_shares(figures.people) if begun else [],
                 methods=_shares(figures.methods) if begun else [],
                 previstos=expected(period),
-                cartoes=[cartao_shown(cartoes, one) for one in cartoes.all()]
+                cartoes=[cartao_shown(cartoes, one) for one in cards] if period == this else None,
+                contas=[conta_shown(one, cards) for one in contas.all()]
                 if period == this
                 else None,
                 metas=[meta_shown(one, db.today()) for one in metas.metas(db)]
