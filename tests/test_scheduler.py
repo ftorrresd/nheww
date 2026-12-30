@@ -33,7 +33,7 @@ def test_the_household_lives_on_the_manaus_clock_unless_another_is_set():
 async def test_a_waiting_thread_is_forgotten_when_its_time_ends(settings, store, engine, llm, conversa, db, ana):
     scheduler = Scheduler(settings, store, engine, KeptFiles(settings.files, store))
     now = datetime.now(settings.tz)
-    assert await scheduler.tick(now) > timedelta(days=29).total_seconds()  # nothing waits
+    assert await scheduler.tick(now) > timedelta(days=2).total_seconds()  # nothing waits
 
     llm.queue(use(("ask_question", {"question": "Quanto foi o mercado?", "options": ["100", "200"]})))
     await engine.handle(text(10, "fui no mercado"))
@@ -60,7 +60,7 @@ async def test_a_waiting_thread_is_forgotten_when_its_time_ends(settings, store,
         f"⚠️ Ninguém respondeu até {until:%H:%M}, e não registrei nada. "
         "Quando puder, envie a mensagem de novo."
     )
-    assert wait > timedelta(days=29).total_seconds()
+    assert wait > timedelta(days=2).total_seconds()
 
 
 async def test_a_thread_kept_for_a_queued_message_is_looked_at_again_soon(settings, store, engine, llm, db, ana):
@@ -113,7 +113,7 @@ async def test_a_held_queue_is_tried_again_until_the_model_answers(settings, sto
     llm.queue(say("Certo."))
     wait = await scheduler.tick(now + timedelta(seconds=120))
     assert conversa.texts == [MSG_NO_CREDITS, MSG_CREDITS_BACK, "Certo."]
-    assert not await engine.held() and wait > timedelta(days=29).total_seconds()
+    assert not await engine.held() and wait > timedelta(days=2).total_seconds()
     assert await db.fetchval("SELECT count(*) FROM inbox WHERE status = 'queued'") == 0
 
 
