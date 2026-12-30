@@ -476,7 +476,7 @@ with the conta, the days and how many movimentos there are. Nothing is compared 
   What you tell in the conversa meanwhile, or correct, is compared too. It ends by itself when nothing is left, or when somebody taps "Encerrar".
 - **Nothing is counted twice** when you send the same extrato again, or one that has some of the same days.
 - **What it costs:** one run for every 10 movimentos that are not clear by themselves, and seldom a second one. They think for longer than
-  the others. The daily limit is looked at before it begins.
+  the others. The daily limit is looked at before it begins, and a conferência takes nothing of it.
 - **The sum** of the movimentos is checked with the balance before and after. Few OFX have the one before, so it is taken from the extrato
   that ends the day before, if you sent it. The page says whether the sum is right, wrong, or could not be checked.
 - One at a time, of one conta in reais. A fatura is not compared yet: send its PDF or CSV. Nor does nheww say yet what the extrato does not have.

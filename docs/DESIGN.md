@@ -1908,7 +1908,7 @@ forgotten. What a person said counts before what the model did. Two contrapartes
 any lançamento but for the amount and the conta, or discards it. That works after the conferência ended too. If somebody tells it instead, or corrects the lançamento it is, the doubt goes. An excluded lançamento, and a discarded doubt, stay out:
 no extrato brings them back.
 
-**Its runs** think with `max` and have 64,000 tokens and 10 minutes for an answer; no others do. The daily limit is looked at when somebody taps "Pode conferir" and not after that. Without credits it waits with
+**Its runs** think with `max` and have 64,000 tokens and 10 minutes for an answer; no others do. The daily limit is looked at when somebody taps "Pode conferir" and not after that, and does not count them: one extrato may need a hundred. Without credits it waits with
 the queue and goes on with it. When the model does not answer it is asked again after 1, 10, 60 and 240 minutes, and after that the part is left to people.
 
 **Apart from the queue.** It is a task of its own, so people are answered meanwhile. It settles 20 movimentos in a transaction and lets the others go on; the

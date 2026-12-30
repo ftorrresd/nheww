@@ -298,7 +298,7 @@ CREATE INDEX questions_pending_idx ON questions (pending_id) WHERE pending_id IS
 -- One row per run of the model: the tokens, for what it costs, and the daily limit of runs.
 CREATE TABLE runs (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    thread_id         INTEGER REFERENCES threads (id),
+    thread_id         INTEGER REFERENCES threads (id),   -- NULL: of a conferência, which the daily limit does not count
     started_at        TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f000', 'now')),
     steps             INTEGER NOT NULL DEFAULT 0,
     tool_calls        INTEGER NOT NULL DEFAULT 0,
