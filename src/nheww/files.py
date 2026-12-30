@@ -39,6 +39,7 @@ from typing import Protocol
 from . import audio, formats, keeping
 from .apart import apart
 from .config import ASIDE
+from .db import SERIES
 from .formats import LARGEST_FILE, REFUSED, TOO_LARGE, NotOpened, refusal
 from .store import Store
 
@@ -306,7 +307,8 @@ class KeptFiles:
     def _tidy_asides(self, now: datetime) -> datetime | None:
         """What a restore put aside has a database of its own, which says when its files were sent.
         They have their 6 months and no more, though the rest of it stays longer. One that cannot be
-        read is left as it is: it goes as a whole within weeks (nightly.py)."""
+        read, or that is from before the schema began anew, is left as it is: it goes as a whole
+        within weeks (nightly.py)."""
         looks, tz = [], self._store.tz
         for aside in self.folder.parent.glob(f"{ASIDE}*"):
             database = aside / self._store.db.path.name
@@ -318,6 +320,8 @@ class KeptFiles:
                     sqlite3.connect(f"{database.absolute().as_uri()}?mode=ro&immutable=1", uri=True)
                 ) as conn:
                     conn.row_factory = sqlite3.Row
+                    if conn.execute("PRAGMA application_id").fetchone()[0] != SERIES:
+                        continue
                     sent = keeping.sent_files(conn.execute(keeping.SENT), tz)
             except sqlite3.Error:
                 continue

@@ -698,3 +698,25 @@ async def test_what_was_put_aside_and_cannot_be_read_is_left_as_it_is(casa, key,
     await casa.tick()
     assert len(list(settings.database.parent.glob("before-restore-*/files/*"))) == 2
     assert list(settings.files.iterdir()) == []
+
+
+async def test_what_was_put_aside_of_before_nheww_began_again_keeps_its_files(casa, key, google):
+    """Its database did not always say when a file was sent (#73)."""
+    settings = settings_of(casa.path.parent)
+    aside = settings.database.parent / "before-restore-2026-12-01_120000"
+    (aside / "files").mkdir(parents=True)
+    old = sqlite3.connect(aside / "nheww.db")
+    old.executescript("""
+        CREATE TABLE inbox (message_id, status);
+        CREATE TABLE files (file);
+        CREATE TABLE attachments (file, kind, message_id, sent_at, extracted, erased_at, expired_at);
+        PRAGMA user_version = 32;
+    """)
+    for letter, sent in (("a", None), ("b", "2026-01-01 12:00:00.000000")):
+        old.execute("INSERT INTO files VALUES (?)", (f"{letter * 64}.jpg",))
+        old.execute("INSERT INTO attachments (file, kind, sent_at) VALUES (?, 'image', ?)", (f"{letter * 64}.jpg", sent))
+        (aside / "files" / f"{letter * 64}.jpg").write_bytes(b"x")
+    old.commit()
+    old.close()
+    await casa.restart()
+    assert len(list((aside / "files").iterdir())) == 2

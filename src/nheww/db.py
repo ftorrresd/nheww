@@ -354,8 +354,8 @@ class Database:
         returns the names of the migrations that had to run (none, at most starts).
 
         The version of a database is the number of the last migration it ran, kept in SQLite's
-        own `user_version`: 0 is an empty file. A file that is not empty has to have SERIES too. The missing migrations run in one transaction,
-        all of them or none, so a failed upgrade leaves a database the previous version of
+        own `user_version`: 0 is an empty file. One that is not empty has to have SERIES too.
+        The missing migrations run in one transaction, all of them or none, so a failed upgrade leaves a database the previous version of
         nheww still runs on. Before the first one, a copy of the database goes into the folder
         `copies` ("backups" next to the database, unless told otherwise), or nowhere without
         `copy`, which is for dev mode.
