@@ -379,9 +379,10 @@ async def test_a_model_that_does_not_answer_is_asked_again_and_in_the_end_people
 
 async def test_without_a_model_what_needs_it_is_listed_and_nothing_more(casa, ana):
     await conta(ana)
-    casa.engine.available = False
     lunch = await tell(casa)
-    seen = await begin(casa, ana, await give(casa, ana, LUNCH, CHEMIST))
+    given = await give(casa, ana, LUNCH, CHEMIST)
+    casa.engine.available = False  # started again without its key
+    seen = await begin(casa, ana, given)
     assert (came(seen), numbers(seen), seen["conferencia"]["step"]) == (["right", "waits"], [lunch, None], "asking")
     assert seen["movimentos"][1]["doubt"] is None and casa.llm.settled == []
 
