@@ -56,7 +56,9 @@ from .comparing import (
     around,
     can_be_of,
     certain,
+    could_be_slow,
     equal,
+    fits_exactly,
     happened,
     like,
     near,
@@ -968,6 +970,14 @@ class Reconciling:
         seen: Mapping[int, int | None],
     ) -> Item:
         """With the lançamentos of about its day that went the same way and are at all like it."""
+
+        def is_covered(told: Told) -> bool:
+            return self._is_covered(entered.conta, told.day)
+
+        def mistaken(told: Told) -> bool:
+            # Of a day that no extrato of the conta has it is another purchase of the same place, unless only one of the two was told wrong.
+            return told.cents == entered.cents or could_be_slow(entered, told.day)
+
         return Item(
             entered,
             text,
@@ -981,14 +991,29 @@ class Reconciling:
                     method=row["method"],
                     person=row["person"],
                     revision=seen.get(told.id),
-                    fits=can_be_of(entered, told),
+                    fits=can_be_of(entered, told)
+                    and (fits_exactly(entered, told) or is_covered(told)),
                 )
                 for told, row in free
                 if told.id not in entered.isnt
                 and not (entered.conta < 0 and row["kind"] == "income")
                 and around(entered, told.day)
                 and (like if can_be_of(entered, told) else near)(entered.cents, told.cents)
+                and (mistaken(told) or is_covered(told))
             ),
+        )
+
+    def _is_covered(self, conta: int, day: date) -> bool:
+        """Is there an extrato of the conta with that day, or a fatura of the cartão? Then a purchase of that day is on it, and what is left over was told wrong."""
+        if (cartao := cartao_of(conta)) is not None:
+            return faturas.covers(Cartoes(self._store).one(cartao), day)
+        return bool(
+            self._db.value(
+                "SELECT 1 FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id WHERE e.conta_id = ?1"
+                " AND NOT e.held AND f.undone_at IS NULL AND ?2 BETWEEN e.first_day AND e.last_day LIMIT 1",
+                conta,
+                day,
+            )
         )
 
     def _apply(self, part: Part, answers: Mapping[int, Answer]) -> None:

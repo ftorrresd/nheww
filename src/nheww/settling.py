@@ -58,7 +58,8 @@ class Candidate:
     method: str
     person: str | None
     revision: int | None  # what was seen of it: another one, and it is to be looked at again
-    fits: bool = True  # False: it is of another conta, or was paid in a way that no conta shows
+    # False: it is of another conta, was paid in a way that no conta shows, or is of a day that no extrato of the conta has
+    fits: bool = True
 
 
 @dataclass(frozen=True)

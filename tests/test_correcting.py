@@ -100,6 +100,39 @@ async def test_of_two_amounts_the_banks_is_kept_with_the_words_that_were_told(ca
     assert {"what": "Valor", "before": "R$ 45,00", "after": "R$ 45,90"} in last["changes"]
 
 
+# Told of a shop where the bank has 12,00 on the 10th. It is nearly right: 7,00, a few days off.
+SOON = lunch_of("12.00", "10")
+
+
+async def test_one_of_a_day_that_no_extrato_has_may_be_another_and_people_are_asked(casa, ana):
+    await conta(ana)
+    told = await tell(casa, day="2026-11-07", amount="7")
+    before = await entry(ana, told)
+    casa.llm.settles = [says(SABOR_MINEIRO=lambda m: is_entry(m, told)), says(SABOR_MINEIRO=lambda m: is_doubt(m, "which", may_be=[told], counterparty="Sabor Mineiro"))]
+    seen = await begin(casa, ana, await give(casa, ana, SOON, first="20261108", last="20261117"))
+    assert "elsewhere" in casa.llm.settled[1][-1]["content"]  # it was refused
+    assert came(seen) == ["waits"] and [one["number"] for one in seen["movimentos"][0]["doubt"]["may_be"]] == [told]
+    assert await entry(ana, told) == before
+
+
+async def test_and_one_of_a_day_after_the_extrato_is_another(casa, ana):
+    await conta(ana)
+    told = await tell(casa, day="2026-11-14", amount="7")
+    before = await entry(ana, told)
+    casa.llm.settles = [says(SABOR_MINEIRO=lambda m: is_new(m, "Sabor Mineiro", "Restaurantes"))]
+    seen = await begin(casa, ana, await give(casa, ana, SOON, last="20261113"))
+    assert (came(seen), count(casa)) == (["added"], 2) and await entry(ana, told) == before
+
+
+async def test_unless_another_extrato_of_the_conta_has_that_day(casa, ana):
+    await conta(ana)
+    told = await tell(casa, day="2026-11-07", amount="7")
+    casa.llm.settles = [says(FARMACIA_BOA_HORA=lambda m: is_new(m, "Farmácia Boa Hora", "Saúde")), says(SABOR_MINEIRO=lambda m: is_entry(m, told))]
+    await begin(casa, ana, await give(casa, ana, CHEMIST, last="20261107"))
+    seen = await begin(casa, ana, await give(casa, ana, SOON, key="2", first="20261108", last="20261117"))
+    assert (came(seen), numbers(seen)) == (["corrected"], [told])
+
+
 async def test_far_from_right_is_a_doubt_and_changes_nothing(casa, ana):
     await conta(ana)
     lunch = await tell(casa)

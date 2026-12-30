@@ -75,17 +75,18 @@ class Days:
     open: bool
     closes: date | None
     due: date | None
+    last: date  # of what is on it
 
 
 def days(db: Database) -> dict[int, dict[str, Days]]:
     """Of every fatura that was sent, by cartão and month."""
     found: dict[int, dict[str, Days]] = {}
     for row in db.rows(
-        "SELECT e.cartao_id, e.month, e.is_open, e.closes, e.due FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id"
+        "SELECT e.cartao_id, e.month, e.is_open, e.closes, e.due, e.last_day FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id"
         f" WHERE {_THERE} ORDER BY e.is_open DESC, e.id"
     ):
         found.setdefault(row["cartao_id"], {})[row["month"]] = Days(
-            bool(row["is_open"]), row["closes"], row["due"]
+            bool(row["is_open"]), row["closes"], row["due"], row["last_day"]
         )
     return found
 
@@ -138,6 +139,12 @@ def _sent(db: Database, row: Row) -> Sent:
         parcelas=Left(len(parcelas), sum(parcelas)),
         checked=bool(row["checked"]),
     )
+
+
+def covers(cartao: Cartao, day: date) -> bool:
+    """Would a purchase of this day be on a fatura that was sent? Its days are those between two closings; the open one has them up to its last purchase."""
+    its = cartao.bank.get(cartao.month_of(day))
+    return its is not None and (not its.open or day <= its.last)
 
 
 def month_of(cartao: Cartao, one: Extrato, name: str) -> str:

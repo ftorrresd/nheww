@@ -129,7 +129,7 @@ async def test_everything_is_as_it_was(casa, ana, bruno):
         SABOR_MINEIRO=lambda m: is_entry(m, lunch), LOJA_LUA=lambda m: is_entry(m, late),
     )]  # fmt: skip
     shop = ("04", "-71.10", SHOP[2], "a5")
-    seen = await begin(casa, ana, await give(casa, ana, lunch_of("45.90"), CHEMIST, shop, pix("09")))
+    seen = await begin(casa, ana, await give(casa, ana, lunch_of("45.90"), CHEMIST, shop, pix("09"), first="20261025"))
     assert came(seen) == ["corrected", "corrected", "added", "waits"]
     assert told_of(seen) == NOTHING | {"back": 2, "out": 1} and seen["undoing"]["until"] is None  # it is still open
     assert (await ledger(casa, ana))["painel"] != before["painel"]

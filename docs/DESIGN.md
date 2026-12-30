@@ -1987,6 +1987,8 @@ when one of nearly that amount was told, people are asked. The other side of it 
 
 **Nearly right** is the same contraparte, at most 10% or R$ 5,00 off, whichever is more, and five days. The amount becomes the bank's. The day too, unless the bank's is up to three days after it;
 when it changes, the hour goes, because it was of the other day. All else stays. It is a correction as in the app (`Store.correct`), so parcelas, figures and what a fixo came to follow.
+**Only what an extrato would show is corrected.** A lançamento of a day that no extrato of that conta covers was not told wrong because its movimento is missing: it is most likely another purchase of the same place. When its amount or its day is right all the same, people are asked;
+when neither is, it is not even offered, and the movimento is a new one (`Reconciling._item`). What is certain stays so: the same amount up to three days before the bank's day, also before the first day of the extrato.
 
 **What the model may say.** One tool, which no other run has, and which has no field for an amount or a day. `settling.py` checks the whole call: an entry that was not listed under that movimento, one given twice, a field
 that does not go with the answer, a categoria that is not there, a new one that looks like a lançamento told as paid otherwise. If one thing is wrong nothing counts, and it is told what. After three answers what is
