@@ -128,7 +128,7 @@ async def test_a_cartao_moves_to_another_conta_and_then_the_first_can_go(decembe
     await button(page, "Editar a conta Conta da Ana").click()
     await button(page, "Remover").click()
     await button(page, "Remover").click()
-    await expect(done(page)).to_have_text("Você removeu a conta Conta da Ana. A conta principal de Ana agora é “Conta da casa”.")
+    await expect(done(page)).to_have_text("Você removeu “Conta da Ana”. A conta principal de Ana agora é “Conta da casa”.")
     await expect(group(page, "Conta da Ana")).to_have_count(0)
 
 
@@ -282,7 +282,7 @@ async def test_the_principal_conta_is_chosen_in_the_form_and_another_takes_the_p
     await button(page, "Editar a conta Conta da casa").click()
     await button(page, "Remover").click()
     await button(page, "Remover").click()
-    await expect(done(page)).to_have_text("Você removeu a conta Conta da casa. A conta principal de Ana agora é “Conta da Ana”.")
+    await expect(done(page)).to_have_text("Você removeu “Conta da casa”. A conta principal de Ana agora é “Conta da Ana”.")
 
 
 async def test_whoever_chooses_second_is_told_and_sees_which_it_is_now(december, new_page):

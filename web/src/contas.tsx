@@ -411,7 +411,7 @@ function Removing({ one, onDone, onBack }: RemovingProps) {
     setBusy(true);
     setError("");
     try {
-      onDone(await removeConta(one.id, { revision: seen }), `Você removeu a conta ${one.name}.`);
+      onDone(await removeConta(one.id, { revision: seen }), `Você removeu “${one.name}”.`);
     } catch (problem) {
       setError(why(problem));
       setBusy(false);
