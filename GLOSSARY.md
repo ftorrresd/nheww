@@ -91,6 +91,11 @@ income. What somebody else pays back, such as a friend's share or an employer, i
 "Refund" is its English rendering.
 _Avoid_: reembolso (also what an employer pays), devolução (also what a person does with the thing)
 
+**Transferência**:
+A lançamento for money that only changed place: between two contas of the casa, to pay a fatura, into an investment or
+out of a conta as cash. It is neither spending nor income. "Transfer" is its English rendering.
+_Avoid_: a Pix or a TED to somebody outside the casa, which is a gasto
+
 **Categoria**:
 What a lançamento was for: one of the list that the casa keeps. A gasto or an estorno always has
 exactly one; what came in, or was moved between accounts, may have none.
@@ -116,7 +121,7 @@ _Avoid_: recurring entry, subscription
 
 **Previsto**:
 One amount the casa expects on a day and that has not happened yet. It becomes a lançamento only
-when someone confirms it, with the amount that was really paid.
+when someone confirms it, or an extrato shows it, with the amount that was really paid.
 _Avoid_: future lançamento, scheduled entry
 
 **Comprometido**:
@@ -142,39 +147,44 @@ _Avoid_: depósito, retirada, transferência (that is a lançamento), movimento 
 ### Banks
 
 **Conta**:
-A bank account or a credit card of one person, connected so that its movimentos reach nheww.
-Every conta is either da casa or pessoal.
+An account at a bank, for spending, saving or investing, that one or more people of the casa have, registered
+with its bank, agência and number. Its lançamentos are the casa's, and everyone sees them.
 _Avoid_: account (also means a login); "conta" for a bill, as in "conta de luz"
 
-**Conta da casa**:
-A conta whose movimentos belong to the casa: they become lançamentos everyone sees and that
-count in the casa's reports.
-
-**Conta pessoal**:
-A conta whose movimentos are seen only by its owner and are left out of the casa's reports and
-notices.
+**Extrato**:
+What a bank gives of one conta or one cartão for a period: its movimentos and, nearly always, what they
+add up to. Of a cartão it is the fatura. "Statement" is its English rendering.
+_Avoid_: relatório, planilha (one may come in it)
 
 **Movimento**:
-One line exactly as the bank reports it for a conta. Nobody edits it; it can still change while
-the bank reports it as pending.
+One line of an extrato, exactly as the bank gives it. Nobody edits it.
 _Avoid_: transaction, bank transaction, statement line
 
 **Conciliação**:
 The link between a movimento and the one lançamento it is, whether that lançamento was created
-from the movimento or reported earlier in chat. Where the two differ, the movimento's amount and
-day are the true ones.
-_Avoid_: matching, dedupe
+from the movimento or reported earlier in chat. A lançamento may have several: a transferência is a movimento in each of
+the two contas, and what a conta yields in a month is one lançamento. Money that went into a meta is linked to that
+instead. Where a movimento and its lançamento differ, the amount is the movimento's.
+So is the day, unless somebody told it, or a comprovante shows it, up to three days before the one on which the
+bank put it in the conta. What it was, its categoria and its notes stay as people have them.
+_Avoid_: matching, dedupe, conferência (the whole work)
+
+**Conferência**:
+The work of going through one or more extratos until every movimento has its conciliação: what is
+wrong is corrected, what is missing is added, and people are asked about what is not clear. The casa has
+one at a time, and an extrato that arrives meanwhile joins it.
+_Avoid_: reconciliação, importação, conciliação (the link of one movimento)
 
 ### Cards
 
 **Cartão**:
-A credit card the casa registered by hand, with the day its fatura closes and the day it is due.
-It needs no connected bank.
-_Avoid_: conta (that one is connected to a bank)
+A credit card of the casa, with the conta that pays it, the day its fatura closes and the day it is due.
+_Avoid_: conta (that one has the money)
 
 **Fatura**:
 One credit card bill: what was charged to the card between two closing days and is paid together,
-with the day it is due.
+with the day it is due. Until the bank's arrives it is worked out from the days of the cartão. From then on the bank's
+is what counts: its purchases, its total and its days.
 _Avoid_: invoice, bill
 
 **Compra parcelada**:
