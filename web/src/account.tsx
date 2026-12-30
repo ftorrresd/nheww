@@ -301,7 +301,7 @@ const KEPT: [string, string][] = [
   ["Contas e cartões", "Continuam guardados mesmo depois de removidos, com os números que vocês escreveram."],
   [
     "Extratos conferidos",
-    "Os movimentos ficam para sempre, com o dia, o valor e o texto do banco. O arquivo que vocês enviaram é apagado depois de 6 meses, como os outros.",
+    "As movimentações ficam para sempre, com o dia, o valor e o texto do banco. O arquivo que vocês enviaram é apagado depois de 6 meses, como os outros.",
   ],
   ["Mensagens", "Ficam para sempre, a não ser que quem escreveu apague."],
   [

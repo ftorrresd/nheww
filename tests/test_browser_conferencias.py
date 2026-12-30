@@ -88,7 +88,7 @@ async def test_from_the_file_to_what_is_right_and_what_is_left(november, new_pag
     page = await new_page(**PHONE)
     await enter(page)
     await give(november, page, *NOVEMBER)
-    await expect(item(page)).to_contain_text("Conta da Ana, 1º a 30 de novembro, 8 movimentos")
+    await expect(item(page)).to_contain_text("Conta da Ana, 1º a 30 de novembro, 8 movimentações")
     await button(item(page), "Pode conferir").click()
     await expect(item(page)).to_contain_text("4 já estavam certos, falta resolver 4.")
     await expect(button(item(page), "Pode conferir")).to_have_count(0)

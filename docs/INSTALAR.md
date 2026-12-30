@@ -93,7 +93,7 @@ O nheww compara o extrato do banco com o que vocês registraram e mostra o que f
 1. Em **Contas e cartões**, abra a conta e veja se a agência e o número estão lá. É por eles que o nheww sabe de qual conta é o
    extrato.
 2. No app ou no site do banco, exporte o extrato em **OFX**. Em alguns bancos, essa opção só existe no site.
-3. Mande o arquivo na conversa, sem escrever nada. Aparece a **Conferência de extratos**, com a conta, os dias e quantos movimentos
+3. Mande o arquivo na conversa, sem escrever nada. Aparece a **Conferência de extratos**, com a conta, os dias e quantas movimentações
    são.
 4. Toque em **Pode conferir**. Enquanto o nheww compara, dá para continuar escrevendo.
 5. Toque em **Ver a conferência**. Em **Já estavam certos** está o que bateu. Em **Falta resolver** está o que ninguém contou, ou

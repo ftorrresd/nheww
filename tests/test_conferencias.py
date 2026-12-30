@@ -261,7 +261,7 @@ async def test_a_question_sent_with_the_file_is_only_answered(casa, ana):
     casa.llm.queue(say("Saíram R$ 77,90, Ana."))
     assert await give(casa, ana, LUNCH, CHEMIST, text="Quanto saiu neste extrato?") is None
     assert (await items(ana))[-1]["text"] == "Saíram R$ 77,90, Ana."
-    assert "  | Saiu: 77,90, em 2 movimentos" in casa.llm.last_context and "1234567" not in casa.llm.last_context
+    assert "  | Saiu: 77,90, em 2 movimentações" in casa.llm.last_context and "1234567" not in casa.llm.last_context
     assert "record nothing from this one" in casa.llm.last_context
 
 

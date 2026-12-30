@@ -459,11 +459,11 @@ _NOT_OPENED = {
     (
         "ofx",
         "nothing",
-    ): "Não achei nenhum movimento neste arquivo OFX. Confira o período do extrato e baixe de novo.",
+    ): "Não achei nenhuma movimentação neste arquivo OFX. Confira o período do extrato e baixe de novo.",
     (
         "ofx",
         "long",
-    ): "Este extrato tem movimentos demais para mim. Baixe um período menor, como um mês, e envie de novo.",
+    ): "Este extrato tem movimentações demais para mim. Baixe um período menor, como um mês, e envie de novo.",
     ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida em partes ou envie uma foto.",
     **{
         (format, why): said

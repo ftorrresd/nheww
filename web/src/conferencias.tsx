@@ -10,7 +10,7 @@ import { inOnePiece } from "./links";
 import { Line } from "./messages";
 import { What } from "./meta";
 import { type Panel, positive } from "./painel";
-import { howMany, Problem } from "./painel-page";
+import { Problem } from "./painel-page";
 import { dayName, periodName } from "./periods";
 
 const NAME = "Conferência de extratos";
@@ -38,7 +38,7 @@ export async function conferenciaAt(id: string): Promise<ConferenciaList> {
 
 // --- in words -------------------------------------------------------------------------------------------------
 
-const movimentosOf = (count: number) => howMany(count, "movimento");
+const movimentosOf = (count: number) => `${count.toLocaleString("pt-BR")} ${count === 1 ? "movimentação" : "movimentações"}`;
 
 function Of({ extrato: { conta, first, last, count }, today }: { extrato: ExtratoShown; today: string }) {
   const days = periodName({ kind: "dates", first, last }, today);
@@ -63,7 +63,7 @@ function Sum({ extrato }: { extrato: ExtratoShown }) {
   return (
     <>
       <b>A soma não bate com o saldo do extrato.</b> A diferença é de {inOnePiece(`R$ ${positive(off)}`)}.{lost} Pode faltar
-      algum movimento no arquivo.
+      alguma movimentação no arquivo.
     </>
   );
 }
@@ -75,7 +75,7 @@ function said({ step, count, right, ended_by }: ConferenciaShown): string {
   const missing = left === 1 ? "falta resolver 1" : `falta resolver ${left.toLocaleString("pt-BR")}`;
   if (step === "collecting") return "";
   if (step === "comparing") return `Conferindo… ${right.toLocaleString("pt-BR")} de ${count.toLocaleString("pt-BR")} já estão certos.`;
-  if (!left) return count === 1 ? "Tudo certo: o movimento já estava registrado." : "Tudo certo: todos os movimentos já estavam registrados.";
+  if (!left) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
   const how = right ? `${were}, ${missing}` : `${missing[0]!.toUpperCase()}${missing.slice(1)}`;
   if (step === "asking") return `${how}.`;
   const rest = left === 1 ? "1 ficou sem resolver" : `${left.toLocaleString("pt-BR")} ficaram sem resolver`;
@@ -135,7 +135,7 @@ export function ConferenciaItem({ one, today }: { one: ConferenciaShown; today: 
       <div class="answers">
         <Begin {...{ one, busy, act }} />
         <a class="link" href={conferenciaPlace(one.id)}>
-          {one.step === "collecting" ? "Ver os movimentos" : "Ver a conferência"}
+          {one.step === "collecting" ? "Ver as movimentações" : "Ver a conferência"}
         </a>
         {error && (
           <p class="error" role="alert">

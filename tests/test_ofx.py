@@ -134,6 +134,6 @@ def test_the_conta_a_file_names(agency, number, their_agency, theirs, is_it):
 def test_in_words_it_is_added_up_and_has_no_whole_number():
     said = one(ofx(LUNCH, ("06", "5200.00", "Salário"), ("07", "-8.00", "Café Aurora"), closing=6147)).in_words()
     assert said.splitlines() == [
-        "Nubank, conta final 5678, de 01/11/2026 a 30/11/2026", "Entrou: 5.200,00, em 1 movimentos", "Saiu: 53,00, em 2 movimentos", "Saldo no fim: 6.147,00",
+        "Nubank, conta final 5678, de 01/11/2026 a 30/11/2026", "Entrou: 5.200,00, em 1 movimentações", "Saiu: 53,00, em 2 movimentações", "Saldo no fim: 6.147,00",
         "05/11/2026 | -45,00 | Compra no débito - SABOR MINEIRO", "06/11/2026 | +5.200,00 | Salário", "07/11/2026 | -8,00 | Café Aurora",
     ]  # fmt: skip

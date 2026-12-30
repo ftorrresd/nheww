@@ -165,7 +165,7 @@ def _in_words(one: Conferencia) -> str:
     of = "; ".join(
         f"{each.name}, de {each.first:%d/%m} a {each.last:%d/%m}" for each in one.extratos
     )
-    count = "1 movimento" if one.count == 1 else f"{one.count} movimentos"
+    count = "1 movimentação" if one.count == 1 else f"{one.count} movimentações"
     return html.escape(f"Conferência de extratos: {of}, {count}.", quote=False)
 
 

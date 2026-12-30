@@ -100,7 +100,7 @@ class Extrato:
             ("Entrou", [one.cents for one in self.movimentos if one.cents > 0]),
             ("Saiu", [-one.cents for one in self.movimentos if one.cents < 0]),
         ):
-            out.append(f"{said}: {fmt_cents(sum(there))}, em {len(there)} movimentos")
+            out.append(f"{said}: {fmt_cents(sum(there))}, em {len(there)} movimentações")
         if self.opening is not None:
             out.append(f"Saldo no começo: {fmt_cents(self.opening)}")
         if self.closing is not None:
@@ -109,7 +109,7 @@ class Extrato:
             sign = "+" if one.cents > 0 else ""
             out.append(f"{one.day:%d/%m/%Y} | {sign}{fmt_cents(one.cents)} | {one.text}")
         if (more := len(self.movimentos) - SHOWN) > 0:
-            out.append(f"E mais {more} movimentos, que não estão aqui.")
+            out.append(f"E mais {more} movimentações, que não estão aqui.")
         return "\n".join(out)
 
 
