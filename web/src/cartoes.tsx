@@ -627,8 +627,8 @@ function DigitsField({ value, people, error, onValue, children }: DigitsFieldPro
                 <button
                   type="button"
                   class="icon"
-                  aria-label={`Tirar o final ${of}`}
-                  title="Tirar"
+                  aria-label={`Remover o final ${of}`}
+                  title="Remover"
                   onClick={() => {
                     onValue(written(rows.filter((_, at) => at !== n)));
                     add.current!.focus();
