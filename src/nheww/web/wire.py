@@ -360,6 +360,8 @@ class NewEntry(Wire):
     seen: Annotated[list[int], Field(max_length=100)] = []
     # Likewise of the previstos: the one the person said it is, and the ones it is not.
     previsto: WhichPrevisto | None = None
+    # The doubt of a conferência that this completes (`Doubt.id`). The amount and the conta are then the bank's.
+    doubt: Annotated[int, Field(strict=True, ge=1, le=10**15)] | None = None
     not_previstos: Annotated[list[WhichPrevisto], Field(max_length=100)] = []
 
 
@@ -524,14 +526,19 @@ class ExtratoShown(Wire):
 
 class ConferenciaShown(Wire):
     """The extratos of the casa, compared with the ledger. "collecting": it waits for "Pode conferir"; "comparing":
-    nheww is at it; "asking": what is not `right` is still to be settled; "finished"."""
+    nheww is at it; "asking": what `waits` is for people; "finished"."""
 
     id: int
     step: Literal["collecting", "comparing", "asking", "finished"]
     ended_by: str | None  # of a finished one: None when it ended by itself
     extratos: list[ExtratoShown]
     count: int  # movimentos
-    right: int  # those that are a lançamento
+    # What they came to (see MovimentoShown.came).
+    right: int
+    corrected: int
+    added: int
+    waits: int
+    out: int
 
 
 class Item(Wire):
@@ -761,6 +768,29 @@ class Fresh(Wire):
     today: str  # in the casa
 
 
+class Was(Wire):
+    """What an extrato put right in a lançamento, as people had told it. None: that was right."""
+
+    amount: str | None  # "45,00"
+    date: str | None
+
+
+class Doubt(Wire):
+    """A pending lançamento that an extrato told: a person completes it, with the form, or throws it away."""
+
+    id: int
+    # "which": it may be one of `may_be`; "what_for": nobody knows what it was; "expected": it seems to be a fixo; "unclear";
+    # the others are what the bank's words say, and are none of what people buy or earn.
+    why: Literal[
+        "fatura", "cash", "invested", "yield", "ours", "expected", "which", "what_for", "unclear"
+    ]
+    kind: Kind  # the likeliest
+    counterparty: str | None
+    method: Method
+    conta: int  # whose extrato it is on
+    may_be: list[Entry]
+
+
 class MovimentoShown(Wire):
     """What the bank says happened."""
 
@@ -769,7 +799,12 @@ class MovimentoShown(Wire):
     amount: str  # "1.234,56", whichever way it went
     way: Literal["in", "out"]
     text: str  # the bank's
-    entry: Entry | None  # the lançamento it is; None: still to be settled
+    entry: Entry | None  # the lançamento it is
+    # "right": people had told it; "corrected": and `was` says how; "added": nobody had; "waits": nobody knows yet;
+    # "out": people excluded that lançamento, or threw the doubt away.
+    came: Literal["right", "corrected", "added", "waits", "out"]
+    was: Was | None
+    doubt: Doubt | None  # None also while nheww is still at it
 
 
 class ConferenciaBehind(Fresh):

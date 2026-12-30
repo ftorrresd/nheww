@@ -115,6 +115,11 @@ class Scheduler:
         if self._due_at is None or now >= self._due_at:
             self._due_at = self._show_due(now)
         due = [self._sweep_at, self._erase_at, self._again_at, self._due_at]
+        if (think_at := self.engine.think_at) is not None:
+            if now >= think_at:
+                await self.engine.think_again()
+            else:
+                due.append(think_at.astimezone(self.settings.tz))
         if self.notifications is not None:
             due.append(self._remind(self.notifications, now))
 

@@ -25,6 +25,9 @@ log = logging.getLogger(__name__)
 PAYMENT_REQUIRED = 402  # what DeepSeek answers when the balance is used up
 NOT_THIS_AUDIO = (400, 413, 415, 422)  # another try with the same one ends the same way
 TOP_UP = "https://platform.deepseek.com/top_up"  # where its error page sends whoever has none left
+ANSWER_TOKENS = 16000
+# With the highest level of reasoning, which counts in them: 40 movimentos took 7,500 tokens and 20 s.
+HARD_TOKENS, HARD_SECONDS = 64000, 600
 PAGE_TOKENS = 8000  # a page of a statement in small print has some 100 lines, of 30 to 40 each
 BALANCE_SECONDS = 20  # the longest that reading the balance may take
 
@@ -89,7 +92,11 @@ def _cached(usage: Any) -> int:
 class LLM(Protocol):
     """Every method raises OutOfCredits when the account has no balance left."""
 
-    async def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Turn: ...
+    async def chat(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, hard: bool = False
+    ) -> Turn:
+        """`hard`: it is to think for as long as it takes, which only a conferência has the time for."""
+        ...
 
     async def classify(self, instructions: str, content: str) -> Turn:
         """A short, cheap answer in JSON (no tools, no reasoning). Used by the first step."""
@@ -188,16 +195,24 @@ class DeepSeek:
             return {"thinking": {"type": "disabled"}}
         return {"thinking": {"type": "enabled"}, "reasoning_effort": self._s.reasoning_effort}
 
-    async def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Turn:
+    async def chat(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, hard: bool = False
+    ) -> Turn:
         kwargs: dict[str, Any] = {
             "model": self._s.agent_model,
             "messages": messages,
-            "max_tokens": 16000,
+            "max_tokens": ANSWER_TOKENS,
             "extra_body": self._thinking(),
         }
+        client = self._client
+        if hard:
+            kwargs["max_tokens"] = HARD_TOKENS
+            kwargs["extra_body"] = {"thinking": {"type": "enabled"}, "reasoning_effort": "max"}
+            # Whoever asks tries again by itself, later (engine.py): each try may be paid for.
+            client = client.with_options(timeout=HARD_SECONDS, max_retries=0)
         if tools:
             kwargs["tools"] = tools
-        response = await _paid(lambda: self._client.chat.completions.create(**kwargs))
+        response = await _paid(lambda: client.chat.completions.create(**kwargs))
         choice = response.choices[0]
         msg = choice.message
         if choice.finish_reason == "length":

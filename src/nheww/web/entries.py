@@ -24,12 +24,14 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import exclusion, previstos
+from .. import conferencias, exclusion, previstos
 from ..cartoes import Cartoes
+from ..comparing import Entered, happened
 from ..confirming import Match, match, said_of, settle, too_late
 from ..money import FIRST_YEAR, LAST_YEAR, Period
 from ..parcelas import Plan, plan
 from ..previstos import month_of, months_after
+from ..reconciling import Reconciling
 from ..store import IN_CATEGORIES, KindStays, NotDivisible, SameConta, Store, TooSmall
 from ..store import Outdated as ChangedMeanwhile
 from ..text import (
@@ -80,6 +82,9 @@ NO_CARTAO = "Este cartão não está mais na lista. Escolha outro."
 NO_CONTA = "Esta conta não está mais na lista. Escolha outra."
 SAME_CONTA = "Escolha duas contas diferentes."
 EXPECTED = "Parece um fixo que estava previsto."
+NO_DOUBT = "Esta movimentação não está mais por responder."
+NOT_THAT_DAY = "O banco lançou em {}. Escolha essa data, ou até três dias antes."
+NOT_ON_A_CONTA = ("credit_card", "cash", "voucher")  # methods that leave nothing on its extrato
 CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
 
 # "1.234,56", "1234,5", "1.234", "R$ 45" and "45.90". What a tool may be sent is wider, because
@@ -152,6 +157,8 @@ def entry_shown(
 
 
 def routes(store: Store) -> list[Route]:
+    reconciling = Reconciling(store)
+
     cartoes = Cartoes(store)
 
     def on_fatura(number: int) -> OnFatura | None:
@@ -293,10 +300,25 @@ def routes(store: Store) -> list[Route]:
         if _unknown_cartao(store, sent.cartao):
             return answer(Unfit(field="cartao", error=NO_CARTAO), 422)
         contas = {name: getattr(sent, name) for name in CONTAS & sent.model_fields_set}
+        doubt = None
+        if sent.doubt is not None:
+            try:
+                doubt = conferencias.waiting(store.db, sent.doubt)
+            except conferencias.Gone as exc:
+                raise HTTPException(404, NO_DOUBT) from exc
+            if wrong := _not_the_banks(sent, doubt):
+                return answer(wrong, 422)
+            contas["to_conta" if sent.kind == "transfer" and doubt.cents > 0 else "conta"] = (
+                doubt.conta
+            )
         for name, chosen in contas.items():
             if _unknown_conta(store, chosen):
                 return answer(Unfit(field=name, error=NO_CONTA), 422)
-        if sent.kind == "transfer" and sent.conta is not None and sent.conta == sent.to_conta:
+        if (
+            sent.kind == "transfer"
+            and contas.get("conta") is not None
+            and contas["conta"] == contas.get("to_conta")
+        ):
             return answer(Unfit(field="to_conta", error=SAME_CONTA), 422)
         divided = sent.installments is not None and sent.installments > 1
         if await store.person(sent.person) is None or (
@@ -319,7 +341,15 @@ def routes(store: Store) -> list[Route]:
             except ValueError:
                 return answer(Unfit(field="amount", error=TOO_SMALL), 422)
             amount = Decimal(parcelas.total) / 100
+        if doubt is not None:
+            amount = Decimal(abs(doubt.cents)) / 100
         async with store.recording:
+            if doubt is not None:
+                doubt = conferencias.waiting(store.db, doubt.id)
+                if doubt.status == "recorded" and doubt.entry is not None:
+                    return await added(doubt.entry, False, new=False)
+                if doubt.status != "open":
+                    raise HTTPException(409, NO_DOUBT)
             if (known := store.added_with(me, sent.key)) is not None:
                 number, whole = known
                 if number is None:
@@ -353,9 +383,13 @@ def routes(store: Store) -> list[Route]:
                     created_by=me,
                     **({"cartao_id": sent.cartao} if "cartao" in sent.model_fields_set else {}),
                     **{f"{name}_id": chosen for name, chosen in contas.items()},
+                    conferencia=doubt.conferencia if doubt is not None else None,
                 )
+                if doubt is not None:
+                    reconciling.complete(doubt.id, entry["id"], me)
                 one = found.surely
-                if one is None or not settle(store, one, entry["id"], me, key=sent.key):
+                settled = one is not None and settle(store, one, entry["id"], me, key=sent.key)
+                if not settled and doubt is None:  # what a conferência adds has no line
                     await store.add_message(
                         kind="entry",
                         transaction_id=entry["id"],
@@ -466,6 +500,22 @@ def routes(store: Store) -> list[Route]:
         Route("/api/entries/{number:int}/exclude", exclude, methods=["POST"]),
         Route("/api/entries/{number:int}/restore", restore, methods=["POST"]),
     ]
+
+
+def _not_the_banks(sent: NewEntry, doubt: conferencias.Waiting) -> Unfit | None:
+    """What an extrato has cannot have happened otherwise than the bank says."""
+    ways = ("income", "refund", "transfer") if doubt.cents > 0 else ("expense", "transfer")
+    if (
+        sent.kind not in ways
+        or (sent.kind != "transfer" and sent.method in NOT_ON_A_CONTA)
+        or (sent.installments or 1) > 1
+    ):
+        raise HTTPException(422, NOT_TAKEN)  # the form offers none of these
+    movimento = Entered(doubt.movimento, doubt.day, doubt.cents, doubt.conta)
+    told = date.fromisoformat(sent.date)
+    if happened(movimento, told) != told:
+        return Unfit(field="date", error=NOT_THAT_DAY.format(fmt_day(doubt.day)))
+    return None
 
 
 def _whole(request: Request) -> bool:

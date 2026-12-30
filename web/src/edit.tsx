@@ -7,7 +7,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { addEntry, alikeOf, choices, correct, entryDetail, now, Refused, restore, unfit } from "./api";
-import type { Added, Choices, Entry, EntryCorrection, EntryDetail, NewEntry, Previsto } from "./api-types";
+import type { Added, Choices, Doubt, Entry, EntryCorrection, EntryDetail, MovimentoShown, NewEntry, Previsto } from "./api-types";
 import { cartaoChoices, OTHER, onCartao, sentCartao } from "./cartoes";
 import { type Editable, roles, whyNot } from "./entry";
 import { CHOOSE_FIRST, Chips, changedMeanwhile, lettersOf } from "./field";
@@ -165,6 +165,14 @@ const blank = ({ today, now }: Choices, me: number): EntryDetail => ({
   together: 1,
 });
 
+function unfinished(offer: Choices, me: number, { doubt, way, amount, date }: Completing): EntryDetail {
+  const empty = blank(offer, me);
+  const { kind, method, counterparty } = doubt;
+  const entry = { ...empty.entry, kind, amount, date, counterparty: counterparty ?? "" };
+  const side = kind === "transfer" && way === "in" ? { to_conta_id: doubt.conta } : { conta_id: doubt.conta };
+  return { ...empty, ...side, entry, method_code: method, time: null };
+}
+
 /** What the form does with a lançamento that is being added. */
 interface Adding {
   /** Made when the form opened: sent twice with the same one, it is recorded once. */
@@ -172,14 +180,19 @@ interface Adding {
   onAdded: (what: Added) => void;
   /** It had been recorded with what was typed before, which is not what is typed now. */
   onAlready: (what: Editable) => void;
+  completing?: Completing;
 }
 
-interface AddProps extends Omit<Adding, "key"> {
+/** What an extrato has and nobody knew what it was: how much, of which conta and which way it went is the bank's to say. */
+export type Completing = Pick<MovimentoShown, "date" | "amount" | "way" | "text"> & { doubt: Doubt };
+
+interface AddProps extends Omit<Adding, "key" | "completing"> {
   me: number; // the person
+  completing?: Completing;
   onClose: () => void;
 }
 
-export function AddEntry({ me, onAdded, onAlready, onClose }: AddProps) {
+export function AddEntry({ me, completing, onAdded, onAlready, onClose }: AddProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [offer, setOffer] = useState<Choices>();
   const [error, setError] = useState("");
@@ -197,9 +210,10 @@ export function AddEntry({ me, onAdded, onAlready, onClose }: AddProps) {
 
   const close = () => dialog.current!.close();
   const empty = useRef<EntryDetail>(undefined);
-  if (offer) empty.current ??= blank(offer, me);
+  if (offer) empty.current ??= completing ? unfinished(offer, me, completing) : blank(offer, me);
   const adding: Adding = {
     key,
+    completing,
     onAdded: (what) => {
       onAdded(what);
       close();
@@ -210,7 +224,7 @@ export function AddEntry({ me, onAdded, onAlready, onClose }: AddProps) {
     },
   };
   return (
-    <Frame {...{ dialog, onClose }} title="Adicionar lançamento">
+    <Frame {...{ dialog, onClose }} title={completing ? "Completar lançamento" : "Adicionar lançamento"}>
       {offer ? (
         <Form
           {...{ offer, adding }}
@@ -278,7 +292,15 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       const only = cardOf(all) === "purchase" && offer.cartoes.length === 1;
       all.cartao = only ? String(offer.cartoes[0]!.id) : "";
     }
-    return { ...all, ...contasOf(all, detail, typed) };
+    const sides = contasOf(all, detail, typed);
+    if (!theBanks) return { ...all, ...sides };
+    // One side is the conta of the extrato. The other is another one.
+    const its = String(theBanks.doubt.conta);
+    if (all.kind !== "transfer") return { ...all, conta: its, to_conta: "" };
+    const other = (id: string) => (id === its ? "" : id);
+    return theBanks.way === "in"
+      ? { ...all, conta: other(sides.conta), to_conta: its }
+      : { ...all, conta: its, to_conta: other(sides.to_conta) };
   }
 
   const contasOf = (all: Values, detail: EntryDetail, chosen: Partial<Values>) =>
@@ -289,6 +311,8 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
     return mine !== undefined && all[name] === mine && mine !== contasOf(all, detail, others)[name];
   };
 
+  const theBanks = adding?.completing;
+  const kinds = theBanks ? KINDS.filter(([kind]) => kind === "transfer" || (kind === "expense") === (theBanks.way === "out")) : KINDS;
   const [is, was] = [values(base), values(begun)];
   const value = filled(base);
   const kind = value.kind as Entry["kind"];
@@ -301,15 +325,17 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
   const fresh = kind !== "transfer" && cardOf(value) !== cardOf(is);
   const from = contaChoices(offer, base.conta_id, base.conta);
   const to = contaChoices(offer, base.to_conta_id, base.to_conta);
+  const theirs = theBanks && (kind === "transfer" && theBanks.way === "in" ? "to_conta" : "conta");
   const has = {
-    conta: (from.length > 0 || to.length > 0) && hasConta({ kind, method: value.method }),
-    to_conta: (from.length > 0 || to.length > 0) && hasTo({ kind, cartao: value.cartao }),
+    conta: theirs !== "conta" && (from.length > 0 || to.length > 0) && hasConta({ kind, method: value.method }),
+    to_conta: theirs !== "to_conta" && (from.length > 0 || to.length > 0) && hasTo({ kind, cartao: value.cartao }),
   };
   const unsaid = hasCartao && fresh && !value.cartao;
   const names = Object.keys(is) as Name[];
   // How a purchase is divided can be corrected when all of it is there; and only of all of it.
   const inParts = base.purchase.length > 0;
   const divided =
+    !theBanks &&
     kind === "expense" &&
     base.divisible &&
     (whole || !inParts) &&
@@ -402,8 +428,9 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       method: method as NewEntry["method"],
       ...(hasCartao && { cartao: sentCartao(cartao) }),
       // Not sent, nobody said: nheww fills in the one that is shown.
-      ...(has.conta && typed.conta !== undefined && { conta: sentConta(conta) }),
-      ...(has.to_conta && typed.to_conta !== undefined && { to_conta: sentConta(to_conta) }),
+      doubt: theBanks?.doubt.id ?? null,
+      ...(has.conta && (theBanks || typed.conta !== undefined) && { conta: sentConta(conta) }),
+      ...(has.to_conta && (theBanks || typed.to_conta !== undefined) && { to_conta: sentConta(to_conta) }),
       person: Number(person),
       installments: inParcelas ? Number(installments) : null,
       left: remaining ? Number(remaining) : null,
@@ -503,6 +530,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
   const meanwhile =
     !busy && base.entry.revision !== begun.entry.revision && latest?.done !== "restaurado";
   const { person, counterparty } = roles(kind);
+  const fits = (method: string) => !theBanks || kind === "transfer" || (method !== "credit_card" && hasConta({ kind, method }));
   const list = useId();
   const changer = latest?.person ?? "Alguém";
   return (
@@ -532,6 +560,13 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
           )}
         </div>
       )}
+      {theBanks ? (
+        <p class="the-banks">
+          <b>R$&nbsp;{theBanks.amount}</b> {theBanks.way === "in" ? "entrou" : "saiu"} em {fullDay(theBanks.date)}
+          <br />
+          <span class="note">No extrato: {theBanks.text || "sem descrição"}</span>
+        </p>
+      ) : (
       <Labelled
         {...field("amount", whole ? "Valor da compra em reais" : "Valor em reais")}
         look="amount-field"
@@ -539,6 +574,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       >
         {(more) => <input {...more} {...input("amount")} inputMode="decimal" placeholder="0,00" autocomplete="off" />}
       </Labelled>
+      )}
       {onChoose && base.entry.parcelas > 1 && (
         <fieldset class="scope">
           <legend>O que você quer mudar?</legend>
@@ -554,7 +590,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       )}
       {!base.kind_stays && (
         <Labelled {...field("kind", "Tipo")} group>
-          {() => <Chips name="kind" value={kind} options={KINDS} onChoose={type("kind")} />}
+          {() => <Chips name="kind" value={kind} options={kinds} onChoose={type("kind")} />}
         </Labelled>
       )}
       <Labelled {...field("counterparty", counterparty)}>
@@ -607,8 +643,8 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
           <Chips
             name="method"
             value={value.method}
-            options={offer.methods.map(({ code, name }) => [code, name] as const)}
-            few={[...METHODS, ...(is.method === UNKNOWN ? [] : [is.method])]}
+            options={offer.methods.filter(({ code }) => fits(code)).map(({ code, name }) => [code, name] as const)}
+            few={[...METHODS.filter(fits), ...(is.method === UNKNOWN ? [] : [is.method])]}
             other="Outro"
             others="Outro pagamento"
             none={is.method === UNKNOWN ? UNKNOWN : undefined}

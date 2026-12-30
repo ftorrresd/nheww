@@ -10,6 +10,7 @@ import pytest
 
 from nheww import conferencias
 from nheww.db import Database
+from nheww.reconciling import Reconciling
 from tests.extratos import ofx
 from tests.helpers import FakeLLM, excluded, rows_with, say, told, use
 from tests.over_http import ana, bruno, casa, with_people  # noqa: F401 - fixtures
@@ -171,7 +172,7 @@ async def test_a_conta_that_nheww_filled_in_is_only_a_guess(casa, ana):
 async def test_one_that_was_said_is_not_preferred_to_one_that_was_filled_in(casa, ana):
     number = await conta(ana)
     await tell(casa, conta=number)
-    await tell(casa, filled=True)
+    await tell(casa, filled=True, category="Mercado")
     assert linked(await begin(casa, ana, await give(casa, ana, LUNCH))) == {"SABOR MINEIRO": None}
 
 
@@ -188,13 +189,14 @@ async def test_the_side_a_transferencia_reached_follows_whoever_received_it(casa
 
 
 async def test_two_equal_movimentos_and_one_told_and_the_other_way_round(casa, ana):
+    """Of two lançamentos that nothing but their number sets apart, it does not matter which."""
     await conta(ana)
     lunch = await tell(casa)
-    first, second = await tell(casa, amount="8"), await tell(casa, amount="8")
+    first, second = await tell(casa, amount="8", party="Café Aurora"), await tell(casa, amount="8", party="Café Aurora")
     seen = await begin(casa, ana, await give(casa, ana, LUNCH, LUNCH, ("05", "-8.00", "Café Aurora")))
-    assert [one["entry"] and one["entry"]["number"] for one in seen["movimentos"]] == [lunch, None, None]
-    for number in (first, second):  # in doubt, so nothing of them changed
-        assert (await ana.get(f"/api/entries/{number}")).json()["conta"] is None
+    assert [one["entry"] and one["entry"]["number"] for one in seen["movimentos"]] == [lunch, second + 1, first]
+    assert seen["movimentos"][1]["came"] == "added"  # there were two lunches, and only one was told
+    assert (await ana.get(f"/api/entries/{second}")).json()["conta"] is None
 
 
 # --- the conta ---------------------------------------------------------------------------------------
@@ -325,7 +327,8 @@ async def test_the_item_counts_as_it_goes_on_every_phone(casa, ana, bruno):
     casa.store.items_changed = seen
     after = given["changed"]
     await begin(casa, ana, given)
-    assert [right for step, right in counts if step == "comparing"] == [0, 20, 40, 60, 80, 90] and counts[-1] == ("asking", 90)
+    assert list(dict.fromkeys(right for step, right in counts if step == "comparing")) == [0, 20, 40, 60, 80, 90]
+    assert counts[-1] == ("asking", 90)
     news = (await bruno.get("/api/conversa")).json()
     assert news["at"] > after and (await item(bruno))["conferencia"]["right"] == 90
 
@@ -336,18 +339,18 @@ async def test_a_message_during_a_long_one_is_answered_and_what_it_records_is_fo
         await tell(casa, day=f"2026-11-{day}", amount=amount[1:])
     given = await give(casa, ana, *LONG)
     casa.llm.queue(use(("record_transaction", {"kind": "expense", "amount": 250.1, "description": "Sapato", "counterparty": "Loja 250", "category": "Outros", "method": "debit_card", "date": f"2026-11-{LONG[249][0]}"})), say(""))  # fmt: skip
-    steps, some = [], conferencias.Conferencias._compare_some
+    steps, some = [], Reconciling._compare_some
 
     async def compared_and_interrupted():
         """Ana writes after the first few, and nheww finishes with her message while the rest is compared."""
         await ana.post(f"/api/conferencias/{given['conferencia']['id']}/begin")
         await write(ana, "paguei 250,10 na loja 250", "2")
 
-    def counted(self):
+    def counted(self, **more):
         steps.append(casa.store.db.value("SELECT count(*) FROM transactions"))
-        return some(self)
+        return some(self, **more)
 
-    monkeypatch.setattr(conferencias.Conferencias, "_compare_some", counted)
+    monkeypatch.setattr(Reconciling, "_compare_some", counted)
     await compared_and_interrupted()
     await casa.engine.idle()
     seen = await page(ana, given)
@@ -377,6 +380,7 @@ async def test_excluding_one_leaves_its_movimento_to_settle_and_bringing_it_back
     await begin(casa, ana, given)
     await excluded(casa.store, lunch)
     await casa.engine.idle()
+    assert (await page(ana, given))["movimentos"][0]["came"] == "out"  # a person took it out, and nothing is made of it again
     assert linked(await page(ana, given))["SABOR MINEIRO"] is None and (await item(ana))["conferencia"]["right"] == 0
     await ana.post(f"/api/entries/{lunch}/restore", json={"whole": False})
     await casa.engine.idle()

@@ -7,6 +7,7 @@ import { CartaoList, FaturaPage, inFatura, type WhichCartao } from "./cartoes";
 import { CategoryList } from "./categories";
 import { dayAndHour, really } from "./clock";
 import { ConferenciaPage, inConferencia } from "./conferencias";
+import type { Completing } from "./edit";
 import { ContasPage } from "./contas";
 import { CotaList } from "./cotas";
 import type { Editable } from "./entry";
@@ -25,6 +26,7 @@ import { ALL, FullList } from "./search";
 interface PainelPageProps {
   panel: Panel;
   onEdit: (what: Editable) => void; // of a lançamento
+  onComplete: (what: Completing) => void; // of one that an extrato told
   onCota: (which: number | "new") => void;
   onConta: (which: number | "new") => void;
   onCartao: (which: WhichCartao) => void;
@@ -35,7 +37,7 @@ interface PainelPageProps {
 /** The Painel, the lançamentos behind one of its figures, or the list of categorias
  * or of fixos: the page of one address. */
 export function PainelPage(props: PainelPageProps) {
-  const { panel, onEdit, onSaving } = props;
+  const { panel, onEdit, onComplete, onSaving } = props;
   useFigures(panel);
   const { of: here } = panel;
   const page = useRef<HTMLDivElement>(null);
@@ -114,7 +116,7 @@ export function PainelPage(props: PainelPageProps) {
       ) : inMeta(here) ? (
         <MetaPage {...{ panel, onSaving }} />
       ) : fromItem ? (
-        <ConferenciaPage {...{ panel, onEdit }} />
+        <ConferenciaPage {...{ panel, onEdit, onComplete }} />
       ) : listing ? (
         <List {...{ panel, onEdit, onSaving }} />
       ) : (

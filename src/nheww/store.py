@@ -597,7 +597,8 @@ class Store:
                 row["id"],
                 row["draft"] | {"category": new},
             )
-            self._changed(row["message_id"])
+            if row["message_id"] is not None:
+                self._changed(row["message_id"])
         for row in self.db.rows(
             "SELECT id, options FROM questions WHERE status = 'open' AND pending_id IS NOT NULL"
         ):
@@ -780,6 +781,9 @@ class Store:
     # --- transactions ----------------------------------------------------------------------------
 
     async def insert_transaction(self, **f: Any) -> dict:
+        return self.add(**f)
+
+    def add(self, **f: Any) -> dict:
         """Add an entry. `occurred_at` is when it happened, and its day the household's calendar
         day of it; or else `occurred_on` is the day, and `hour` the household's, None when it is not
         known. When it was recorded is this moment, by the clock: nobody gives it.
@@ -796,7 +800,7 @@ class Store:
 
         `cartao_id` is which credit card it was paid with, or None for one that is not registered;
         left out, nobody said (see _cartao). So `conta_id`, the conta the money left or reached,
-        and `to_conta_id`, the one a transfer reached (see _contas)."""
+        and `to_conta_id`, the one a transfer reached (see _contas). `conferencia`: the one that recorded it."""
         if (moment := f.get("occurred_at")) is not None:
             moment = moment.astimezone(self.tz)
             f |= {"occurred_on": moment.date(), "hour": moment.time()}
@@ -886,14 +890,19 @@ class Store:
             if f.get("document_lines"):
                 self._settle_lines(f["attachment_id"], f["document_lines"], "recorded", tx_id)
             if f.get("pending"):
-                self._settle_pending(
+                self.settle_pending(
                     f["pending"], "recorded", f.get("settled_by"), f.get("settled_from"), tx_id
                 )
                 self.db.run(
                     "UPDATE messages SET whole = ?2 WHERE transaction_id = ?1", tx_id, whole
                 )
             self.keep_change(
-                tx_id, "registrado", f.get("created_by"), f.get("thread_id"), whole=whole
+                tx_id,
+                "registrado",
+                f.get("created_by"),
+                f.get("thread_id"),
+                whole=whole,
+                conferencia=f.get("conferencia"),
             )
             if divided is not None:
                 self.entries_changed("id = ?1", tx_id)  # a purchase it joined is shown somewhere
@@ -1124,6 +1133,11 @@ class Store:
             )
 
     async def update_transaction(
+        self, tx_id: int, changes: dict[str, Any], **how: Any
+    ) -> dict | None:
+        return self.correct(tx_id, changes, **how)
+
+    def correct(
         self,
         tx_id: int,
         changes: dict[str, Any],
@@ -1134,6 +1148,7 @@ class Store:
         thread_id: int | None = None,
         revision: int | None = None,
         whole: bool = False,
+        conferencia: int | None = None,
     ) -> dict | None:
         """Change an entry; a deleted one is refused (see refuse_deleted). Every correction, by
         nheww or in the app, is made here. `by` is who made it, or asked nheww for it in
@@ -1150,7 +1165,9 @@ class Store:
         over (months_over says which), but for the excluded ones. The `amount` is then the one of
         the whole purchase, which is divided again (or `each`, that of every parcela), and `day`
         the one of the first parcela, which the others follow. `installments` divides it into
-        another number of them: also an entry that was not in parcelas."""
+        another number of them: also an entry that was not in parcelas.
+
+        `conferencia`: the one that found it on an extrato, which is in its history also when nothing changed."""
         changes = dict(changes)
         each = changes.pop("each", None)
         category = changes.pop("category", None)
@@ -1209,9 +1226,19 @@ class Store:
             ]
             # A parcela that had a value of its own may change when the purchase as a whole does not.
             now = {row["id"]: _said(row) for row in self._corrected(tx_id, whole)}
-            if fields or any(now[row["id"]] != _said(row) for row in rows):
+            if (
+                conferencia is not None
+                or fields
+                or any(now[row["id"]] != _said(row) for row in rows)
+            ):
                 self.keep_change(
-                    tx_id, "atualizado", by, thread_id, fields, whole=whole and len(rows) > 1
+                    tx_id,
+                    "atualizado" if conferencia is None else "conferido",
+                    by,
+                    thread_id,
+                    fields,
+                    whole=whole and len(rows) > 1,
+                    conferencia=conferencia,
                 )
                 self.entries_changed("id = ?1", tx_id)
         return after
@@ -1311,7 +1338,14 @@ class Store:
         return self._corrected(first["id"], True)
 
     def _take_away(self, row: sqlite3.Row, instead: int) -> None:
-        for table in ("messages", "questions", "pending_entries", "previstos", "document_lines"):
+        for table in (
+            "messages",
+            "questions",
+            "pending_entries",
+            "previstos",
+            "document_lines",
+            "conciliacoes",
+        ):
             self.db.run(
                 f"UPDATE {table} SET transaction_id = ?2 WHERE transaction_id = ?1",
                 row["id"],
@@ -1518,6 +1552,10 @@ class Store:
         conversa. `excluded_at`. `recorded_at`: the moment itself. `parcelas`: how many of its purchase count. `coming`: it counts in a
         month that did not begin. `whole`: of the purchases they are parcelas of."""
         return self._marks(tx_ids, whole=whole)
+
+    def revisions(self, tx_ids: Collection[int]) -> dict[int, int]:
+        """The `revision` of each (see marks)."""
+        return {number: mark["revision"] for number, mark in self._marks(tx_ids).items()}
 
     def _marks(self, tx_ids: Collection[int], *, whole: bool = False) -> dict[int, dict]:
         ids, end = json.dumps(list(tx_ids)), self.db.month_end()
@@ -3276,7 +3314,8 @@ class Store:
         return [dict(row) | {"question": to_plain(row["question"])} for row in rows]
 
     async def pending_entries(self) -> list[dict]:
-        """Every entry that waits for a detail, oldest first."""
+        """Every entry that somebody told and that waits for a detail, oldest first. The ones of an extrato have no
+        question yet, and are none of these (conferencias.py)."""
         return self._pending("p.status = 'open'")
 
     async def pending_settled_from(self, message_id: int | None) -> list[dict]:
@@ -3323,7 +3362,7 @@ class Store:
     ) -> None:
         """It is given up. Nothing had been recorded, so there is nothing to undo."""
         with self.db.transaction():
-            self._settle_pending(pending_id, "discarded", by, settled_from)
+            self.settle_pending(pending_id, "discarded", by, settled_from)
 
     async def discard_at(self, place: int, by: int) -> None:
         """A person discards the pending entry of a line. Raises TooLate when it was settled, or
@@ -3341,10 +3380,10 @@ class Store:
             )
             if pending["status"] != "open" or question["status"] != "open":
                 raise TooLate(self._too_late(question, by))
-            self._settle_pending(pending["id"], "discarded", by)
+            self.settle_pending(pending["id"], "discarded", by)
             await self.audit(pending["thread_id"], by, "discard_pending", {"pending": pending["id"]}, True, "from its line")  # fmt: skip
 
-    def _settle_pending(
+    def settle_pending(
         self,
         pending_id: int,
         status: str,
@@ -3450,7 +3489,7 @@ class Store:
 
     async def add_run(
         self,
-        thread_id: int,
+        thread_id: int | None,
         *,
         steps: int,
         tool_calls: int,

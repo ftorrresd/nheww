@@ -9,7 +9,7 @@ import { inConferencia } from "./conferencias";
 import { ContaDialog } from "./contas";
 import { Conversa } from "./conversa";
 import { CotaDialog } from "./cotas";
-import { AddEntry, EditEntry } from "./edit";
+import { AddEntry, type Completing, EditEntry } from "./edit";
 import type { Editable } from "./entry";
 import { Finder } from "./finder";
 import { BackToSearch, Finding, MarkFound } from "./finding";
@@ -111,7 +111,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const [cartao, setCartao] = useState<WhichCartao>();
   const [meta, setMeta] = useState<number | "new">();
   const [saving, setSaving] = useState<Moving>(); // money of a meta
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"new" | Completing>();
   const open = parts(place).painel;
   if (open) panel.go(place);
   const { searching, found } = searchAt(place);
@@ -181,7 +181,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const covered = where !== "conversa" || (searching && found === null);
   const add = () => {
     panel.tell("");
-    setAdding(true);
+    setAdding("new");
   };
   const unsent = async () => Math.max(chat.waiting.length + chat.taps.length, await kept.countWaiting());
   return (
@@ -204,6 +204,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
             key={panel.of}
             panel={panel}
             onEdit={setEditing}
+            onComplete={setAdding}
             onCota={setCota}
             onConta={setConta}
             onCartao={setCartao}
@@ -217,13 +218,14 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
       {adding && (
         <AddEntry
           me={person.id}
+          completing={adding === "new" ? undefined : adding}
           onAdded={({ detail: { entry }, expected }) =>
             panel.tell(
               [`Registrado: ${entry.counterparty}, ${amountOf(entry)}.`, expected].filter(Boolean).join(" "),
             )
           }
           onAlready={setEditing}
-          onClose={() => setAdding(false)}
+          onClose={() => setAdding(undefined)}
         />
       )}
       {editing !== undefined && (

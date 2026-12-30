@@ -48,7 +48,7 @@ from functools import partial
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from . import deletion, formats, metas, previstos
+from . import deletion, formats, metas, previstos, settling
 from .agent import run_agent
 from .conferencias import Conferencias, Unfinished
 from .config import Settings
@@ -88,7 +88,9 @@ from .perception import (
     perceive,
 )
 from .prompts import DOCUMENT_PROMPT, SYSTEM_PROMPT, build_context, said_by_people
+from .reconciling import Reconciling
 from .router import TALK, Router
+from .settling import Answer, Part, Settled, settle
 from .store import Queued, Store, TooLate
 from .text import METHOD_NAMES, fmt_money, to_html
 from .tools import RunState, Toolbox, entry_change, entry_numbers
@@ -110,6 +112,8 @@ MSG_UNREAD = (
     "❌ Não consegui ler esta mensagem. Se for um lançamento ou algo para mim, "
     "envie de novo daqui a pouco, por favor."
 )
+# Minutes until a conferência asks the model again, each time it does not answer. After the last one people are asked.
+THINK_AGAIN = (1, 10, 60, 240)
 MSG_LIMIT = (
     "⚠️ Já cheguei ao meu limite de hoje e não li esta mensagem. Envie de novo amanhã, por favor."
 )
@@ -303,6 +307,10 @@ class _TryLater(Exception):
     """The event stays in the queue, and is worked on again when its time comes."""
 
 
+class _NoAnswer(Exception):
+    """The model could not be asked about a part of an extrato."""
+
+
 class _Watched:
     """The model, telling whenever a call to it ends, well or badly."""
 
@@ -345,8 +353,12 @@ class Engine:
             self.llm = llm = cast(LLM, _Watched(llm, self._moved))
         self.router = Router(store, llm, settings.thread_minutes)
         self.conferencias = Conferencias(store)
+        self.reconciling = Reconciling(store)
         self._comparing: asyncio.Task | None = None
         self._compare_again = False
+        # When a conferência may ask the model again after it did not answer. None: now.
+        self.think_at: datetime | None = None
+        self._failed = 0  # how often in a row it did not
         # What was told may be what a conferência misses.
         store.db.on_ledger.append(self.compare)
         # One lock per person: a person's events are worked one at a time, in order, while
@@ -555,17 +567,68 @@ class Engine:
             self._attending.add(task)
             task.add_done_callback(self._attending.discard)
 
+    async def think_again(self) -> None:
+        """The time of `think_at` has come."""
+        self.think_at = None
+        self.compare()
+
     async def _compare(self) -> None:
         """Never raises. It comes to an end: what changes the ledger while it is at it is looked at again, and
         when nothing is certain any more it changes nothing."""
         try:
             while self._compare_again and not self._stopping:
                 self._compare_again = False
-                await self.conferencias.compare()
+                await self.reconciling.compare(
+                    self._think if self.available else None,
+                    later=await self.held() or self.think_at is not None,
+                )
+        except OutOfCredits:
+            await self._hold()  # _release takes it up again
+        except _NoAnswer:
+            if self._failed <= len(THINK_AGAIN):
+                pause = timedelta(minutes=THINK_AGAIN[self._failed - 1])
+                self.think_at = self.store.db.clock() + pause
+                self.on_wait()
+            else:
+                self._failed = 0
+                try:
+                    await self.reconciling.give_up()
+                    self._compare_again = True
+                except Exception:
+                    log.exception("a conferência could not leave the rest to people")
         except Exception:
             log.exception("a conferência stopped on an unexpected error")
         finally:
             self._comparing = None
+            if self._compare_again:
+                self.compare()  # what changed while this one ended
+
+    async def _think(self, part: Part) -> dict[int, Answer]:
+        """The model says what a few movimentos of an extrato are. A run of its own, with no thread."""
+        done, error = Settled(), None
+        try:
+            await settle(self.llm, part, done)
+        except OutOfCredits:
+            error = "out of credits"
+            raise
+        except Exception as exc:
+            log.warning("the model did not say what the movimentos of an extrato are: %s", exc)
+            error, self._failed = type(exc).__name__, self._failed + 1
+            raise _NoAnswer from exc
+        finally:
+            await self.store.add_run(
+                None,
+                steps=done.steps,
+                tool_calls=done.steps,
+                prompt_tokens=done.prompt_tokens,
+                completion_tokens=done.completion_tokens,
+                error=error,
+            )
+        self._failed = 0
+        # By number alone: what people have erased later must not be in here.
+        numbers = {"movimentos": sorted(done.answers), "refused": done.refused}
+        await self.store.audit(None, None, settling.NAME, numbers, True, "")
+        return done.answers
 
     # --- the queue -------------------------------------------------------------------------------
 
@@ -733,6 +796,7 @@ class Engine:
             await self.store.set_job_key(CREDITS, "ok")
             log.info("the model answers again: the queue is released")
         await self._say(MSG_CREDITS_BACK)
+        self.compare()
         task = asyncio.create_task(self._work_lines())
         self._background.add(task)
         task.add_done_callback(self._background.discard)
@@ -999,7 +1063,7 @@ class Engine:
             if not document.open:
                 continue
             if len(document.open) == len(document.lines):  # nothing done in it yet
-                if await self._over_the_limit():
+                if await self.over_the_limit():
                     return  # the run that follows meets the same limit, and says so
                 if not document.short:
                     await self._say(
@@ -1152,7 +1216,7 @@ class Engine:
         users = await self.store.people()
         about_documents, document_entries, in_parts = await self._outcome(message_id)
         # A long document that was worked through is answered for, whatever its runs added up to.
-        if not in_parts and not before and await self._over_the_limit():
+        if not in_parts and not before and await self.over_the_limit():
             await self._working(user.id, False)
             await self._last_word(job, MSG_LIMIT, reply_to, status="failed")
             return
@@ -1369,7 +1433,7 @@ class Engine:
             )
             await self._settle(thread_id)
 
-    async def _over_the_limit(self) -> bool:
+    async def over_the_limit(self) -> bool:
         """Were all the runs of the day used up?"""
         now = self.store.db.clock().astimezone(self.settings.tz)
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)

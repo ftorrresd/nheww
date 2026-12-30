@@ -2,44 +2,39 @@
 become one.
 
 **Its life** is one row and its step (the schema lists them). An extrato opens one (`open_with`), a person says
-"Pode conferir" (`begin`), `compare` does what there is to do, and it ends when nothing is left or a person says so
+"Pode conferir" (`begin`), reconciling.py does what there is to do, and it ends when nothing waits or a person says so
 (`end`). One that waits is taken away with the message it came in (`withdraw`). The casa has one at a time.
 
-**It works apart from the messages.** `compare` takes a few movimentos at a time, each few in one transaction, and
-gives way in between: people are answered meanwhile. Nothing is remembered outside the database, so after a stop it is
-simply called again. And each time it looks at the ledger as it is then. So what people tell while it works
-is found, and what they tell after it, as long as something is left to settle: whoever keeps it (engine.py) calls it
-after every change to the ledger.
-
-**What it does to a lançamento**: it is the movimento from then on (`conciliacoes`), gets its conta when it had none,
-and has the conferência in its history. The amount, the day, the categoria and all else stay as they were told. Which
-one is which is decided in comparing.py, that knows only days and amounts.
-
-**What can be a movimento of a conta** is said here (`_told`): never what is on a credit card, was paid in cash or with
-a vale, or is excluded. What only waits or is expected is no lançamento, and so is not even there.
+**What a movimento came to** (`Came`) is worked out of what was written of it: the lançamento it is (`conciliacoes`), with the change
+that was made to that one then, or the pending lançamento that people are to complete (`pending_entries`).
 """
 
 from __future__ import annotations
 
-import asyncio
 import html
-from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import TYPE_CHECKING, Any, Literal
+from sqlite3 import Row
+from typing import TYPE_CHECKING, Literal
 
-from .comparing import SLOWEST, Entered, Told, certain, off
+from . import bankwords
+from .comparing import off
 from .db import Database
 from .extrato import Extrato
-from .moved import Facts
 
 if TYPE_CHECKING:
     from .store import Store
 
-AT_ONCE = 20  # movimentos in one transaction
 
 Step = Literal["collecting", "comparing", "asking", "finished"]
+# What a movimento came to. "right": people had told it so; "corrected": with another amount or day; "added": nobody had, or a
+# person completed it since; "waits"; "out": people took it out.
+Came = Literal["right", "corrected", "added", "waits", "out"]
+# Why a person has to say what one is. The first five the program tells by itself, from the bank's words (bankwords.Apart).
+Why = Literal[
+    "fatura", "cash", "invested", "yield", "ours", "expected", "which", "what_for", "unclear"
+]
 
 WITHDRAWN = "A mensagem com o extrato foi apagada, e a conferência também."
 
@@ -74,7 +69,30 @@ class Conferencia:
     ended_by: str | None
     extratos: tuple[OfConta, ...]
     count: int  # movimentos
-    right: int  # the ones that are a lançamento
+    came: Mapping[Came, int]  # how many came to what
+
+    @property
+    def right(self) -> int:
+        return self.came["right"]
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """What a person has to say what it is: a pending lançamento."""
+
+    id: int
+    movimento: int
+    conferencia: int
+    conta: int
+    day: date  # these two are the movimento's
+    cents: int
+    text: str
+    why: Why
+    may_be: tuple[int, ...]  # lançamentos
+    counterparty: str | None  # what is known of it
+    method: str
+    status: Literal["open", "recorded", "discarded"]
+    entry: int | None  # the lançamento it became
 
 
 @dataclass(frozen=True)
@@ -85,15 +103,18 @@ class Seen:
     day: date
     cents: int
     text: str
+    called: str
     conta: int
-    entry: int | None  # the lançamento it is; None: still to be settled
+    entry: int | None  # the lançamento it is
+    came: Came
+    before: Mapping[str, str]  # of a corrected one, what was not right: "amount", "date"
+    after: Mapping[str, str]
+    doubt: int | None  # the pending lançamento, while it waits for a person
 
 
 # --- what there is ----------------------------------------------------------------------------------------
 
-# A lançamento that is excluded stands for nothing, until it is brought back.
-_RIGHT = """(SELECT c.movimento_id, c.transaction_id FROM conciliacoes c
-             JOIN transactions t ON t.id = c.transaction_id AND t.status = 'confirmed') c"""
+PUT_RIGHT = ("amount", "date")
 
 
 def one(db: Database, number: int) -> Conferencia:
@@ -111,21 +132,89 @@ def shown_at(db: Database, place: int) -> Conferencia | None:
 def movimentos(db: Database, number: int) -> list[Seen]:
     """All of its extratos, in the order of their days."""
     return [
-        Seen(r["id"], r["occurred_on"], r["cents"], r["text"], r["conta_id"], r["entry"])
-        for r in db.rows(
-            "SELECT m.*, e.conta_id, c.transaction_id AS entry FROM movimentos m"
-            f" JOIN extratos e ON e.id = m.extrato_id LEFT JOIN {_RIGHT} ON c.movimento_id = m.id"
+        _seen(row)
+        for row in db.rows(
+            "SELECT m.*, e.conta_id, c.movimento_id AS settled, t.id AS entry, h.done, h.fields,"
+            " p.id AS pending, p.status AS pending_status FROM movimentos m"
+            " JOIN extratos e ON e.id = m.extrato_id"
+            " LEFT JOIN conciliacoes c ON c.movimento_id = m.id"
+            # One that is excluded stands for nothing, until it is brought back.
+            " LEFT JOIN transactions t ON t.id = c.transaction_id AND t.status = 'confirmed'"
+            " LEFT JOIN entry_changes h ON h.id = c.change_id"
+            " LEFT JOIN pending_entries p ON p.movimento_id = m.id"
             " WHERE e.conferencia_id = ?1 ORDER BY m.occurred_on, m.id",
             number,
         )
     ]
 
 
+def _seen(row: Row) -> Seen:
+    fields = [one for one in row["fields"] or () if one["field"] in PUT_RIGHT]
+    came: Came
+    if row["entry"] is not None:
+        added = row["done"] == "registrado"
+        came = "added" if added else "corrected" if fields else "right"
+    elif row["settled"] is not None or row["pending_status"] == "discarded":
+        came = "out"
+    else:
+        came = "waits"
+    return Seen(
+        id=row["id"],
+        day=row["occurred_on"],
+        cents=row["cents"],
+        text=row["text"],
+        called=row["called"],
+        conta=row["conta_id"],
+        entry=row["entry"],
+        came=came,
+        before={one["field"]: one["before"] for one in fields} if came == "corrected" else {},
+        after={one["field"]: one["after"] for one in fields} if came == "corrected" else {},
+        doubt=row["pending"] if row["pending_status"] == "open" else None,
+    )
+
+
+def waiting(db: Database, number: int) -> Waiting:
+    """The pending lançamento with this number, whatever became of it. Raises Gone when an extrato told no such one."""
+    found = _waiting(db, "p.id = ?1", number)
+    if not found:
+        raise Gone
+    return found[0]
+
+
+def all_waiting(db: Database, number: int) -> list[Waiting]:
+    """What waits for people in a conferência."""
+    return _waiting(db, "e.conferencia_id = ?1 AND p.status = 'open'", number)
+
+
+def _waiting(db: Database, which: str, value: int) -> list[Waiting]:
+    return [
+        Waiting(
+            id=row["id"],
+            movimento=row["movimento_id"],
+            conferencia=row["conferencia_id"],
+            conta=row["conta_id"],
+            day=row["occurred_on"],
+            cents=row["cents"],
+            text=row["text"],
+            why=row["why"],
+            may_be=tuple(row["may_be"]),
+            counterparty=row["draft"].get("counterparty"),
+            method=row["draft"]["method"],
+            status=row["status"],
+            entry=row["transaction_id"],
+        )
+        for row in db.rows(
+            "SELECT p.*, m.occurred_on, m.cents, m.text, e.conta_id, e.conferencia_id FROM pending_entries p"
+            " JOIN movimentos m ON m.id = p.movimento_id JOIN extratos e ON e.id = m.extrato_id"
+            f" WHERE {which} ORDER BY m.occurred_on, m.id",
+            value,
+        )
+    ]
+
+
 def _find(db: Database, which: str, value: int) -> Conferencia | None:
     row = db.row(
-        "SELECT f.id, f.message_id, f.step, u.name AS ended_by,"
-        " (SELECT count(*) FROM extratos e JOIN movimentos m ON m.extrato_id = e.id"
-        f" JOIN {_RIGHT} ON c.movimento_id = m.id WHERE e.conferencia_id = f.id) AS settled"
+        "SELECT f.id, f.message_id, f.step, u.name AS ended_by"
         f" FROM conferencias f LEFT JOIN users u ON u.id = f.ended_by WHERE {which}",
         value,
     )
@@ -149,6 +238,9 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
             row["id"],
         )
     )
+    came: dict[Came, int] = {"right": 0, "corrected": 0, "added": 0, "waits": 0, "out": 0}
+    for each in movimentos(db, row["id"]):
+        came[each.came] += 1
     return Conferencia(
         id=row["id"],
         place=row["message_id"],
@@ -156,7 +248,7 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
         ended_by=row["ended_by"],
         extratos=of,
         count=sum(each.count for each in of),
-        right=row["settled"],
+        came=came,
     )
 
 
@@ -208,13 +300,14 @@ class Conferencias:
             )
             for each in extrato.movimentos:
                 db.run(
-                    "INSERT INTO movimentos (extrato_id, occurred_on, cents, text, bank_key)"
-                    " VALUES (?1, ?2, ?3, ?4, ?5)",
+                    "INSERT INTO movimentos (extrato_id, occurred_on, cents, text, bank_key, called)"
+                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                     within,
                     each.day,
                     each.cents,
                     each.text,
                     each.key,
+                    bankwords.called(each.text),
                 )
             opened = one(db, number)
             self._store.say_instead(place, _in_words(opened))
@@ -231,13 +324,13 @@ class Conferencias:
 
     def begin(self, number: int) -> None:
         """Somebody said "Pode conferir". Said again, it changes nothing. Raises Gone."""
-        self._go_on(number, "comparing", ("collecting",))
+        self.go_on(number, "comparing", ("collecting",))
 
     def end(self, number: int, person: int) -> None:
         """Somebody ends it with whatever is left. Of two people, the first did. Raises Gone."""
-        self._go_on(number, "finished", ("collecting", "comparing", "asking"), person)
+        self.go_on(number, "finished", ("collecting", "comparing", "asking"), person)
 
-    def _go_on(
+    def go_on(
         self, number: int, step: Step, from_steps: Iterable[Step], by: int | None = None
     ) -> None:
         with self._db.transaction():
@@ -250,107 +343,6 @@ class Conferencias:
                     by,
                 )
                 self._store.items_changed([now.place])
-
-    async def compare(self) -> None:
-        """All there is to do now."""
-        more = True
-        while more:
-            more = self._compare_some()
-            await asyncio.sleep(0)
-
-    def _compare_some(self) -> bool:
-        """Settle a few movimentos. -> whether to go on. When nothing more is certain the step is left in the same
-        transaction: so nothing that was told by then is missed."""
-        db = self._db
-        with db.transaction():
-            row = db.row("SELECT id, step FROM conferencias WHERE step IN ('comparing', 'asking')")
-            if row is None:
-                return False
-            number = row["id"]
-            left = self._entered(number)
-            pairs = certain(left, self._told(left))
-            for movimento, told in pairs[:AT_ONCE]:
-                self._settle(number, movimento, told)
-            if pairs:
-                self._store.items_changed([one(db, number).place])
-            if len(pairs) > AT_ONCE:
-                return True
-            step = "asking" if len(pairs) < len(left) else "finished"
-            self._go_on(number, step, {"comparing", "asking"} - {step})
-            return False
-
-    def _entered(self, number: int) -> list[Entered]:
-        """Its movimentos that are no lançamento yet."""
-        return [
-            Entered(each.id, each.day, each.cents, each.conta)
-            for each in movimentos(self._db, number)
-            if each.entry is None
-        ]
-
-    def _told(self, left: list[Entered]) -> list[Told]:
-        """The lançamentos that may be one of them: of those days, and not a movimento already."""
-        if not left:
-            return []
-        days = [each.day for each in left]
-        earliest = min(days) - timedelta(days=SLOWEST)
-        owned: dict[int | None, set[int]] = defaultdict(set)
-        for row in self._db.rows("SELECT user_id, conta_id FROM conta_owners"):
-            owned[row["user_id"]].add(row["conta_id"])
-
-        taken = {
-            (row["transaction_id"], bool(row["out"]))
-            for row in self._db.rows(
-                "SELECT c.transaction_id, m.cents < 0 AS out FROM conciliacoes c"
-                " JOIN movimentos m ON m.id = c.movimento_id WHERE m.occurred_on >= ?1",
-                earliest,
-            )
-        }
-        return [
-            told
-            for row in self._db.rows(
-                "SELECT t.*, p.name AS counterparty FROM transactions t"
-                " JOIN counterparties p ON p.id = t.counterparty_id"
-                " WHERE t.status = 'confirmed' AND t.currency = 'BRL'"
-                " AND t.occurred_on BETWEEN ?1 AND ?2 ORDER BY t.id",
-                earliest,
-                max(days),
-            )
-            for told in _sides(
-                row, owned[row["user_id"]], lambda name: owned[self._store.called(name)]
-            )
-            if (told.id, told.cents < 0) not in taken
-        ]
-
-    def _settle(self, number: int, movimento: Entered, told: Told) -> None:
-        """This lançamento is this movimento."""
-        db = self._db
-        db.run(
-            "INSERT INTO conciliacoes (movimento_id, transaction_id) VALUES (?1, ?2)"
-            # From one that was excluded meanwhile.
-            " ON CONFLICT (movimento_id) DO UPDATE SET transaction_id = excluded.transaction_id",
-            movimento.id,
-            told.id,
-        )
-        row = db.row("SELECT * FROM transactions WHERE id = ?1", told.id)
-        side = "to_conta" if row["kind"] == "transfer" and told.cents > 0 else "conta"
-        fields = []
-        if row[f"{side}_id"] != movimento.conta:
-
-            def name(conta: int | None) -> str | None:
-                return db.value("SELECT name FROM contas WHERE id = ?1", conta)
-
-            field = "to_account" if side == "to_conta" else "account"
-            before, after = name(row[f"{side}_id"]), name(movimento.conta)
-            fields.append({"field": field, "before": before, "after": after})
-        # The bank says it: it is no guess of nheww's any more, that would follow whoever paid.
-        db.run(
-            f"UPDATE transactions SET {side}_id = ?2, {side}_filled = 0, updated_at = now()"
-            " WHERE id = ?1",
-            told.id,
-            movimento.conta,
-        )
-        self._store.keep_change(told.id, "conferido", None, fields=fields, conferencia=number)
-        self._store.entries_changed("id = ?1", told.id)
 
     # --- when something else changes ---------------------------------------------------------------------
 
@@ -374,32 +366,3 @@ class Conferencias:
         ):
             now = one(self._db, row["conferencia_id"])
             self._store.say_instead(now.place, _in_words(now))
-
-
-def _sides(
-    row: Mapping[str, Any], payers: set[int], receivers: Callable[[str], set[int]]
-) -> list[Told]:
-    """What a lançamento does to the contas, as a bank would enter it. A conta that a person said is the one. One that
-    nheww filled in is a guess, and any other of the same person's may be right. Of a transferência only the sides that
-    are known: with one, nobody can say that the other is this conta. `payers`: the contas of whoever paid or received;
-    `receivers`: those of whoever a transferência went to."""
-    facts = Facts(row["kind"], row["method"], None, None, row["cartao_id"])
-    if not facts.has_conta:
-        return []
-
-    def side(way: int, name: str, theirs: set[int], other: int | None) -> Told:
-        contas = None
-        if (conta := row[f"{name}_id"]) is not None:
-            guess = theirs if row[f"{name}_filled"] else set()
-            contas = frozenset(({conta} | guess) - {other})  # it does not go to where it came from
-        return Told(row["id"], row["occurred_on"], way * row["amount_cents"], contas)
-
-    if not facts.moves:
-        return [side(-1 if row["kind"] == "expense" else 1, "conta", payers, None)]
-    left, reached = row["conta_id"], row["to_conta_id"]
-    sides = []
-    if left is not None:
-        sides.append(side(-1, "conta", payers, reached))
-    if reached is not None:
-        sides.append(side(1, "to_conta", receivers(row["counterparty"]), left))
-    return sides

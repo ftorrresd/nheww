@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
 import itertools
 import json
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, tzinfo
 from decimal import Decimal
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from nheww import exclusion
@@ -103,6 +105,33 @@ def said(messages: list[dict]) -> str:
     return " ".join([lines[head], *(line[2:] for line in lines[head:marker] if line.startswith("| "))])
 
 
+def movimentos_in(context: str) -> dict[str, int]:
+    """The movimentos that the model is asked about, by the last part of the bank's words: {"SABOR MINEIRO": 12}. Of two with the
+    same words, the second is "SABOR MINEIRO 2"."""
+    found: dict[str, int] = {}
+    for number, text in re.findall(r'^M(\d+) \|.*\| "(.*)"$', context, re.MULTILINE):
+        name = again = text.rpartition(" - ")[2]
+        for times in itertools.count(2):
+            if again not in found:
+                break
+            again = f"{name} {times}"
+        found[again] = int(number)
+    return found
+
+
+def is_entry(movimento: int, entry: int) -> dict:
+    return {"movimento": movimento, "result": "entry", "entry": entry}
+
+
+def is_new(movimento: int, counterparty: str, category: str | None = None, **more: Any) -> dict:
+    known = {"kind": "expense", "method": "debit_card", "description": counterparty} | more
+    return {"movimento": movimento, "result": "new", "counterparty": counterparty, "category": category} | known
+
+
+def is_doubt(movimento: int, why: str = "unclear", **more: Any) -> dict:
+    return {"movimento": movimento, "result": "doubt", "why": why} | more
+
+
 class FakeLLM:
     """Plays back scripted turns and records what the engine sent to the model.
 
@@ -121,6 +150,9 @@ class FakeLLM:
         # The first step: scripted answers, and what it was asked each time.
         self.routes: list[str | Exception] = []
         self.routed: list[str] = []
+        # What a conferência asks: scripted answers, each a function of the movimentos (see settle), and what it was told.
+        self.settles: list[Callable[[dict[str, int]], Any] | BaseException] = []
+        self.settled: list[list[dict]] = []
         self.images: list[bytes] = []
         self.audio: list[bytes] = []
         self.reading = "TYPE: Pix receipt\nTOTAL AMOUNT: R$ 89,90\nPAID TO: Padaria Pão Quente"
@@ -149,7 +181,9 @@ class FakeLLM:
     def route(self, *answers: str | Exception) -> None:
         self.routes.extend(answers)
 
-    async def chat(self, messages: list[dict], tools: list[dict]) -> Turn:
+    async def chat(self, messages: list[dict], tools: list[dict], *, hard: bool = False) -> Turn:
+        if hard:
+            return await self.settle(messages, tools)
         self.requests.append([dict(m) for m in messages])
         self.tools = tools
         if self.respond is not None:
@@ -161,6 +195,20 @@ class FakeLLM:
         if isinstance(turn, Exception):
             raise turn
         return turn
+
+    async def settle(self, messages: list[dict], tools: list[dict]) -> Turn:
+        """A conferência asks what some movimentos are. The next of `settles` is given them, by the last words of the bank, and
+        says it; without one, nobody but a person can tell."""
+        assert [tool["function"]["name"] for tool in tools] == ["settle_movimentos"]
+        self.settled.append([dict(m) for m in messages])
+        there = movimentos_in(messages[1]["content"])
+        answer = self.settles.pop(0) if self.settles else lambda there: [is_doubt(one) for one in there.values()]
+        if isinstance(answer, BaseException):
+            raise answer
+        said = answer(there)
+        if inspect.isawaitable(said):
+            said = await said
+        return said if isinstance(said, Turn) else use(("settle_movimentos", {"movimentos": said}))
 
     async def classify(self, instructions: str, content: str) -> Turn:
         self.routed.append(content)

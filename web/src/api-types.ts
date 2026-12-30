@@ -158,6 +158,10 @@ export interface ConferenciaShown {
   extratos: Array<ExtratoShown>;
   count: number;
   right: number;
+  corrected: number;
+  added: number;
+  waits: number;
+  out: number;
 }
 
 export interface Confirmed {
@@ -333,6 +337,16 @@ export interface Dismissed {
 
 export interface Doing {
   what: "writing" | "recording";
+}
+
+export interface Doubt {
+  id: number;
+  why: "fatura" | "cash" | "invested" | "yield" | "ours" | "expected" | "which" | "what_for" | "unclear";
+  kind: "expense" | "income" | "transfer" | "refund";
+  counterparty: string | null;
+  method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
+  conta: number;
+  may_be: Array<Entry>;
 }
 
 export interface Ending {
@@ -627,6 +641,9 @@ export interface MovimentoShown {
   way: "in" | "out";
   text: string;
   entry: Entry | null;
+  came: "right" | "corrected" | "added" | "waits" | "out";
+  was: Was | null;
+  doubt: Doubt | null;
 }
 
 export interface NewAtalho {
@@ -678,6 +695,7 @@ export interface NewEntry {
   each?: boolean;
   seen?: Array<number>;
   previsto?: WhichPrevisto | null;
+  doubt?: number | null;
   not_previstos?: Array<WhichPrevisto>;
 }
 
@@ -1062,6 +1080,11 @@ export interface Unfit {
 
 export interface Uploaded {
   file: string;
+}
+
+export interface Was {
+  amount: string | null;
+  date: string | null;
 }
 
 export interface WhichCartao {

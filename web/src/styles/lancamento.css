@@ -325,3 +325,26 @@ section > .entries {
 .expected-ones .message.entry {
   content-visibility: visible;
 }
+
+/* What an extrato put right, and what it asks (conferencias.tsx) */
+.corrected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-bottom: 2px;
+  font-size: 0.9375rem;
+  color: var(--ink);
+}
+.corrected ins {
+  font-weight: 620;
+  text-decoration: none;
+}
+.corrected del {
+  color: var(--muted);
+}
+.the-banks {
+  overflow-wrap: anywhere;
+}
+.the-banks b {
+  font-size: 1.1875rem;
+}

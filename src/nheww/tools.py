@@ -130,11 +130,11 @@ NewTime = Annotated[dt.time | Literal["none"], WithJsonSchema({"type": "string"}
 Lines = Annotated[list[int], BeforeValidator(_line_numbers), WithJsonSchema({"type": "string"})]
 
 
-class _Args(BaseModel):
+class Args(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-class _Divided(_Args):
+class _Divided(Args):
     """What was said of a purchase in installments. The program divides."""
 
     installments: int | None = Field(
@@ -178,7 +178,7 @@ def _zone(value: Any) -> str | None:
     return str(value) if value is not None and zone_of(str(value)) else None
 
 
-class _Read(_Args):
+class _Read(Args):
     """What a document prints of when it happened. The program puts it on the household's clock."""
 
     printed_date: dt.date | None = Field(
@@ -386,14 +386,14 @@ class UpdateTransaction(_Read):
     )
 
 
-class RestoreTransaction(_Args):
+class RestoreTransaction(Args):
     """Restores an entry deleted in the last 30 days, with the installments that were deleted \
 together with it: when a person asked for it back, or agreed when you asked."""
 
     transaction_id: int
 
 
-class OfferExclusion(_Args):
+class OfferExclusion(Args):
     """Shows an entry in the chat with the button that deletes it, when a person asked for that. Look \
 up first what fits. Up to five entries: one call for each, in the same turn, and they choose. More \
 than five: offer none, and say how many there are and that each is deleted by opening it in the \
@@ -407,7 +407,7 @@ app. None: say so."""
     )
 
 
-class FindTransactions(_Args):
+class FindTransactions(Args):
     """Looks up entries (most recent first) to check or correct. A purchase in installments is \
 listed once, by the installment of now: for the one of another month, give the dates of that month."""
 
@@ -435,7 +435,7 @@ def _period(value: Any) -> Any:
         ) from exc
 
 
-class GetFigures(_Args):
+class GetFigures(Args):
     """What was spent, what came in and what is left in a period, with the spending by category, \
 by person and by payment method, and month by month when it has several whole months. Of a period \
 that has not begun ("como fica janeiro?"): what is expected in, what is already committed and what \
@@ -453,7 +453,7 @@ figures, so whatever is among them comes from here. Call it once for each period
     method: Method | None = Field(None, description="Only this payment method.")
 
 
-class GetFaturas(_Args):
+class GetFaturas(Args):
     """The bills ("faturas") of the cards listed under "# Cards", each with its total, its closing and due \
 days, what was paid of it and what is on it: the one to be paid now, the open one, on which goes what \
 is bought today, and the next. The app shows the same."""
@@ -466,7 +466,7 @@ is bought today, and the next. The app shows the same."""
     )
 
 
-class QueryLedger(_Args):
+class QueryLedger(Args):
     __doc__ = (
         "Runs ONE read-only SQL query (SELECT) on the ledger and returns up to 200 rows: for what "
         "get_figures does not give, such as one counterparty, a word, the largest expenses, days "
@@ -504,7 +504,7 @@ record_transaction; leave out what is not known."""
     notes: str | None = Field(None, max_length=500)
 
 
-class AskQuestion(_Args):
+class AskQuestion(Args):
     """Asks a question that anyone of the household may answer, as a message of its own, and keeps \
 this conversation open for the answer. Without it the conversation closes when your turn ends. One \
 question a turn, or one for each entry that cannot be recorded yet. It has to be understood by \
@@ -542,21 +542,21 @@ itself: often it is all they get."""
     )
 
 
-class DiscardPending(_Args):
+class DiscardPending(Args):
     """Gives up a pending entry: a person says to leave it, that it did not happen, or that the \
 ledger already has it."""
 
     pending: Pending = Field(description="Its number (3 for P3).")
 
 
-class SendReceipt(_Args):
+class SendReceipt(Args):
     """Shows again, in the conversation, the receipt (photo or document) of an entry. Files are erased \
 after 6 months: only this tool knows whether one is still there."""
 
     transaction_id: int
 
 
-class SetLinesAside(_Args):
+class SetLinesAside(Args):
     """Accounts for lines of the document that lead to no new entry. Call it once per reason, \
 with all the lines it applies to."""
 
@@ -578,7 +578,7 @@ with all the lines it applies to."""
     )
 
 
-class RenameCategory(_Args):
+class RenameCategory(Args):
     """Renames a category; all its entries follow."""
 
     category: str
@@ -586,7 +586,7 @@ class RenameCategory(_Args):
     description: str | None = Field(None, max_length=MAX_CATEGORY_DESCRIPTION)
 
 
-class OfferMerge(_Args):
+class OfferMerge(Args):
     """Shows in the chat the button that merges two categories, when a person asked for it: all the \
 entries of one go to the other, and it leaves the list."""
 
@@ -596,7 +596,7 @@ entries of one go to the other, and it leaves the list."""
     into: str = Field(description="The one that stays, with the entries of both.")
 
 
-class OfferFixo(_Args):
+class OfferFixo(Args):
     """Shows in the chat the button that creates, changes or ends a fixo. It does nothing by itself: only a \
 person can, by pressing it. The bill of a credit card is no fixo, because its purchases already count."""
 
@@ -626,13 +626,13 @@ person can, by pressing it. The bill of a credit card is no fixo, because its pu
     )
 
 
-class DismissPrevisto(_Args):
+class DismissPrevisto(Args):
     """Says that a previsto did not happen in its month. The fixo goes on."""
 
     previsto: PrevistoKey = Field(description='"F2 2026-12".')
 
 
-class SaveMeta(_Args):
+class SaveMeta(Args):
     """Creates a meta, what they save money for, or changes the name, the amount or the date of one. Only when somebody asks for it or says that they mean to save an amount for something."""
 
     meta: str | None = Field(
@@ -652,7 +652,7 @@ class SaveMeta(_Args):
     )
 
 
-class MoveMetaMoney(_Args):
+class MoveMetaMoney(Args):
     """Puts money into a meta, or takes it out. It is no entry of the ledger, and is not recorded as one too. Returns possible_duplicate (nothing saved) when there is an equal one."""
 
     meta: str = Field(
@@ -672,7 +672,7 @@ class MoveMetaMoney(_Args):
     )
 
 
-class CorrectMetaMoney(_Args):
+class CorrectMetaMoney(Args):
     """Corrects money that was put into a meta or taken out of it. Pass only what changes."""
 
     saving: SavingNumber = Field(description='Its number in the context: "S3".')
@@ -682,14 +682,14 @@ class CorrectMetaMoney(_Args):
     time: NewTime | None = Field(None, description='HH:MM (24h), or "none" when it is not known.')
 
 
-class Remember(_Args):
+class Remember(Args):
     """Keeps a lasting fact or preference that saves questions later ("a Netflix e no credito da \
 Ana"), only when a person asks you to remember it or says, answering you, that it holds from now on."""
 
     text: str = Field(min_length=1, max_length=300, description="In Portuguese.")
 
 
-class StayQuiet(_Args):
+class StayQuiet(Args):
     """Leaves the new message alone: no reply, nothing recorded, and nobody sees that you read it."""
 
 
@@ -757,7 +757,7 @@ class RunState:
     refused: dict[int, tuple[dict[str, Any], int | None]] = field(default_factory=dict)
 
 
-def _schema(model: type[BaseModel]) -> dict[str, Any]:
+def schema_of(model: type[BaseModel]) -> dict[str, Any]:
     """A compact JSON Schema for the model: no titles, refs inlined, Optional[X] shown as X."""
     raw = model.model_json_schema()
     defs = raw.pop("$defs", {})
@@ -788,7 +788,7 @@ def _schema(model: type[BaseModel]) -> dict[str, Any]:
     return schema
 
 
-_TOOLS: dict[str, type[_Args]] = {
+_TOOLS: dict[str, type[Args]] = {
     "record_transaction": RecordTransaction,
     "update_transaction": UpdateTransaction,
     "restore_transaction": RestoreTransaction,
@@ -1159,7 +1159,7 @@ class Toolbox:
         return any(isinstance(item, OutExclusion | OutMerge | OutFixo) for item in self.run.outbox)
 
     @property
-    def _offered(self) -> dict[str, type[_Args]]:
+    def _offered(self) -> dict[str, type[Args]]:
         in_document = self.run.document is not None
         return {
             name: model
@@ -1172,7 +1172,7 @@ class Toolbox:
         names = [u.name for u in self.users if u.name]
         tools = []
         for name, model in self._offered.items():
-            parameters = _schema(model)
+            parameters = schema_of(model)
             if "person" in parameters["properties"] and names:
                 parameters["properties"]["person"]["enum"] = names  # only people who exist
             tools.append(
@@ -1225,7 +1225,7 @@ class Toolbox:
 
     # --- helpers ---------------------------------------------------------------------------------
 
-    async def _refuse_order(self, name: str, args: _Args) -> None:
+    async def _refuse_order(self, name: str, args: Args) -> None:
         """Seen with the real model: a receipt with an order written in it, sent without a word, was
         obeyed. A file alone may be recorded and may complete an entry (its receipt, a payment method
         that was missing). Nothing that was there is changed, hidden or offered for exclusion by it."""
@@ -1253,7 +1253,7 @@ class Toolbox:
             fills.add("notes")
         return args.model_fields_set <= fills
 
-    async def _refuse_beside_a_file(self, name: str, args: _Args) -> None:
+    async def _refuse_beside_a_file(self, name: str, args: Args) -> None:
         """With words beside a file, nobody can tell for certain which of the two asked for something."""
         if isinstance(args, UpdateTransaction):
             about = (

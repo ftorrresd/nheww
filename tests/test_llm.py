@@ -100,6 +100,28 @@ async def test_thinking_can_be_turned_off(settings, wire):
     await deepseek.close()
 
 
+async def test_a_conferencia_thinks_for_as_long_as_it_takes_and_is_not_asked_twice(settings):
+    seen = []
+
+    def slow(request):
+        seen.append(request)
+        return httpx2.Response(500 if len(seen) == 2 else 200, json=chat_reply({"role": "assistant", "content": "ok"}))
+
+    settings.reasoning_effort = "off"
+    deepseek = DeepSeek(settings, chat_http=httpx2.AsyncClient(transport=httpx2.MockTransport(slow)))
+    await deepseek.chat([{"role": "user", "content": "oi"}], [], hard=True)
+    body = json.loads(seen[0].content)
+    assert (body["thinking"], body["reasoning_effort"], body["max_tokens"]) == ({"type": "enabled"}, "max", 64000)
+    assert seen[0].extensions["timeout"]["read"] == 600
+    with pytest.raises(Exception, match="500"):
+        await deepseek.chat([{"role": "user", "content": "oi"}], [], hard=True)
+    assert len(seen) == 2
+    await deepseek.chat([{"role": "user", "content": "oi"}], [])
+    body = json.loads(seen[2].content)
+    assert "reasoning_effort" not in body and body["max_tokens"] == 16000
+    await deepseek.close()
+
+
 async def test_the_router_call_asks_for_a_small_json_answer_without_thinking(client, wire):
     wire.replies.append(chat_reply({"role": "assistant", "content": ' {"thread": 3} \n'}))
     turn = await client.classify("Answer with a JSON object.", "New message: pix")

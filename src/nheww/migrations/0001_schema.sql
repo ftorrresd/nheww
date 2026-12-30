@@ -606,7 +606,7 @@ CREATE TABLE entry_changes (
     transaction_id INTEGER REFERENCES transactions (id) ON DELETE CASCADE,
     purchase_id    INTEGER REFERENCES purchases (id) ON DELETE CASCADE,
     parcela        INTEGER,
-    -- 'conferido': an extrato has it too. It may have given it its conta.
+    -- 'conferido': an extrato has it too. It may have given it its conta, its amount and its day.
     done           TEXT NOT NULL CHECK (done IN (
                        'registrado', 'atualizado', 'excluído', 'restaurado', 'conferido')),
     user_id        INTEGER REFERENCES users (id),     -- who did it, or asked nheww to; NULL = not known, or nobody
@@ -626,9 +626,15 @@ CREATE INDEX entry_changes_notified_idx ON entry_changes (id) WHERE notified = 0
 -- a lançamento or discarded.
 CREATE TABLE pending_entries (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    -- Its line: an item of the conversa, which stays where it is and shows what became of it.
-    message_id     INTEGER NOT NULL UNIQUE REFERENCES messages (id),
-    thread_id      INTEGER NOT NULL REFERENCES threads (id),
+    -- Its line: an item of the conversa, which stays where it is and shows what became of it. One that an
+    -- extrato told has none, and is on the page of the conferência.
+    message_id     INTEGER UNIQUE REFERENCES messages (id),
+    thread_id      INTEGER REFERENCES threads (id),
+    -- Of one that an extrato told: the movimento, why a person has to say what it is (settling.Why), and the
+    -- lançamentos it may be, by number.
+    movimento_id   INTEGER UNIQUE REFERENCES movimentos (id) ON DELETE CASCADE,
+    why            TEXT,
+    may_be         JSON NOT NULL DEFAULT '[]',
     draft          JSON NOT NULL,       -- what is known of it, and always its day
     told_by        INTEGER REFERENCES users (id),
     told_at        TIMESTAMP NOT NULL,  -- when the message that told it was sent
@@ -639,7 +645,9 @@ CREATE TABLE pending_entries (
     -- The number the conversa's sequence was at. A message placed before it was sent by someone
     -- who still saw it waiting.
     settled        INTEGER,
-    CHECK ((status = 'open') = (settled IS NULL))
+    CHECK ((status = 'open') = (settled IS NULL)),
+    CHECK (movimento_id IS NOT NULL OR (message_id IS NOT NULL AND thread_id IS NOT NULL)),
+    CHECK ((movimento_id IS NULL) = (why IS NULL))
 );
 CREATE INDEX pending_open_idx ON pending_entries (thread_id) WHERE status = 'open';
 CREATE INDEX pending_transaction_idx ON pending_entries (transaction_id) WHERE transaction_id IS NOT NULL;
@@ -850,8 +858,8 @@ CREATE INDEX saving_changes_told_idx ON saving_changes (notified) WHERE notified
 -- The casa's extratos are compared with the ledger, once a person said "Pode conferir". `step`:
 --   collecting  its extratos are read, and it waits for that word
 --   comparing   nheww is at it
---   asking      what was certain is done, and the rest waits to be settled
---   finished    nothing was left, or a person ended it with what was
+--   asking      what was clear is done, and the rest waits for people (pending_entries)
+--   finished    nothing waits, or a person ended it with what did
 -- It is worked on apart from the messages, and goes on from its step after a stop.
 CREATE TABLE conferencias (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -889,16 +897,24 @@ CREATE TABLE movimentos (
     occurred_on DATE NOT NULL,      -- the day the bank entered it
     cents       INTEGER NOT NULL CHECK (typeof(cents) = 'integer' AND cents <> 0),   -- below 0: it went out
     text        TEXT NOT NULL,      -- the bank's words, without what is of nobody else's business (extrato.py)
+    -- And without what is another one each time (bankwords.called), '' when they name nobody. What the lançamentos with
+    -- the same one were tells who that is and what it is for: nothing else has to be kept with a contraparte.
+    called      TEXT NOT NULL,
     bank_key    TEXT                -- the bank's own name for it, which it may repeat or give to another
 );
 CREATE INDEX movimentos_extrato_idx ON movimentos (extrato_id, occurred_on);
+CREATE INDEX movimentos_called_idx ON movimentos (called) WHERE called <> '';
 
 -- Which lançamento a movimento is. A movimento is one at most. A lançamento may be several: a transferência
--- leaves one conta and reaches another. While the lançamento is excluded this row says nothing, and
--- when it is erased the row goes with it.
+-- leaves one conta and reaches another, and two extratos may both have a day. While the lançamento is excluded, and after
+-- it was erased (NULL), the movimento is none, and no other is made for it: a person took it out.
 CREATE TABLE conciliacoes (
     movimento_id   INTEGER PRIMARY KEY REFERENCES movimentos (id) ON DELETE CASCADE,
-    transaction_id INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE
+    transaction_id INTEGER REFERENCES transactions (id) ON DELETE SET NULL,
+    -- Who said so. Only what the program found by amount and day may be of another contraparte than the bank's.
+    said_by        TEXT NOT NULL CHECK (said_by IN ('program', 'model', 'person')),
+    -- What was done to the lançamento then: it was recorded, or this put it right. NULL: nothing, an earlier extrato had it.
+    change_id      INTEGER REFERENCES entry_changes (id) ON DELETE SET NULL
 );
 CREATE INDEX conciliacoes_transaction_idx ON conciliacoes (transaction_id);
 

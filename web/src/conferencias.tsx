@@ -1,10 +1,11 @@
 // A conferência: the extratos of the casa, compared with what is registered. Its item in the conversa, which counts
-// as nheww goes on, and its page, with the movimentos that are right already and the ones still to be settled.
-// The program compares (conferencias.py); here is only what it says, and the two things a person does with it.
+// as nheww goes on, and its page, with what each movimento came to: what waits for people first, what was corrected, what was added, and what was right.
+// nheww compares (reconciling.py); here is only what it says, and what a person does with it.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Amount } from "./amount";
-import { beginConferencia, conferenciaDetail, endConferencia } from "./api";
-import type { Behind, ConferenciaBehind, ConferenciaShown, ExtratoShown, MovimentoShown } from "./api-types";
+import { beginConferencia, conferenciaDetail, discardDoubt, endConferencia } from "./api";
+import type { Behind, ConferenciaBehind, ConferenciaShown, Doubt, Entry, ExtratoShown, MovimentoShown, Was } from "./api-types";
+import type { Completing } from "./edit";
 import { type Editable, whyNot } from "./entry";
 import { inOnePiece } from "./links";
 import { Line } from "./messages";
@@ -68,18 +69,40 @@ function Sum({ extrato }: { extrato: ExtratoShown }) {
   );
 }
 
-/** How far it is. */
-function said({ step, count, right, ended_by }: ConferenciaShown): string {
-  const left = count - right;
-  const were = right === 1 ? "1 já estava certo" : `${right.toLocaleString("pt-BR")} já estavam certos`;
-  const missing = left === 1 ? "falta resolver 1" : `falta resolver ${left.toLocaleString("pt-BR")}`;
+const some = (count: number, one: string, more: string) =>
+  count ? [`${count.toLocaleString("pt-BR")} ${count === 1 ? one : more}`] : [];
+
+/** How far it is, and what came of it. */
+function said({ step, count, right, corrected, added, waits, out, ended_by }: ConferenciaShown): string {
   if (step === "collecting") return "";
-  if (step === "comparing") return `Conferindo… ${right.toLocaleString("pt-BR")} de ${count.toLocaleString("pt-BR")} já estão certos.`;
-  if (!left) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
-  const how = right ? `${were}, ${missing}` : `${missing[0]!.toUpperCase()}${missing.slice(1)}`;
-  if (step === "asking") return `${how}.`;
-  const rest = left === 1 ? "1 ficou sem resolver" : `${left.toLocaleString("pt-BR")} ficaram sem resolver`;
-  return `Encerrada${ended_by ? ` por ${ended_by}` : ""}. ${right ? `${were[0]!.toUpperCase()}${were.slice(1)}, ` : ""}${rest}.`;
+  if (step === "comparing") {
+    return `Conferindo… ${(count - waits).toLocaleString("pt-BR")} de ${movimentosOf(count)} já ${count - waits === 1 ? "resolvida" : "resolvidas"}.`;
+  }
+  if (right === count) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
+  const all = [
+    ...some(right, "já estava certo", "já estavam certos"),
+    ...some(corrected, "corrigido", "corrigidos"),
+    ...some(added, "incluído", "incluídos"),
+    ...some(out, "ficou de fora", "ficaram de fora"),
+    ...(step === "finished" ? some(waits, "ficou por responder", "ficaram por responder") : some(waits, "por responder", "por responder")),
+  ].join(", ");
+  if (step === "asking") return `${all}.`;
+  return `${ended_by ? `Encerrada por ${ended_by}.` : "Tudo conferido:"} ${all}.`;
+}
+
+/** Why nheww does not know what one is. */
+function whyWaits({ why, may_be }: Doubt, way: "in" | "out"): string {
+  if (why === "which") return may_be.length > 1 ? "Pode ser um destes, que já estão registrados:" : "Pode ser este, que já está registrado:";
+  return {
+    fatura: "Parece pagamento de fatura de cartão.",
+    cash: way === "in" ? "Parece depósito em dinheiro." : "Parece saque.",
+    invested: way === "in" ? "Parece resgate de investimento." : "Parece aplicação.",
+    yield: "Parece rendimento da conta.",
+    ours: "Parece transferência entre contas de vocês.",
+    expected: "Parece um fixo que está previsto.",
+    what_for: way === "in" ? "Falta dizer do que foi." : "Falta dizer com o que foi.",
+    unclear: "Não deu para saber o que foi.",
+  }[why];
 }
 
 // --- what is done with one --------------------------------------------------------------------------------------
@@ -149,7 +172,13 @@ export function ConferenciaItem({ one, today }: { one: ConferenciaShown; today: 
 
 // --- its page ------------------------------------------------------------------------------------------------------
 
-export function ConferenciaPage({ panel, onEdit }: { panel: Panel; onEdit: (what: Editable) => void }) {
+interface PageProps {
+  panel: Panel;
+  onEdit: (what: Editable) => void;
+  onComplete: (what: Completing) => void;
+}
+
+export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
   const { list } = panel;
   const seen = panel.listed;
   if (!seen || !("conferencia" in seen)) {
@@ -162,9 +191,11 @@ export function ConferenciaPage({ panel, onEdit }: { panel: Panel; onEdit: (what
   }
   const { today } = seen;
   const { conferencia: one, movimentos } = seen.conferencia;
-  const right = movimentos.filter(({ entry }) => entry);
-  const left = movimentos.filter(({ entry }) => !entry);
-  const lines = { panel, today, onEdit };
+  const those = (came: MovimentoShown["came"]) => movimentos.filter((each) => each.came === came);
+  const waits = those("waits");
+  // What nheww is still at, and what it has no model for, are no question to anybody.
+  const [asked, open] = [waits.filter(({ doubt }) => doubt), waits.filter(({ doubt }) => !doubt)];
+  const lines = { panel, today, onEdit, onComplete };
   return (
     <div class="conferencia">
       <h1 tabIndex={-1}>{NAME}</h1>
@@ -189,15 +220,25 @@ export function ConferenciaPage({ panel, onEdit }: { panel: Panel; onEdit: (what
         <>
           <Movimentos
             {...lines}
-            title={one.step === "comparing" ? "Ainda conferindo" : one.step === "asking" ? "Falta resolver" : "Ficou sem resolver"}
-            note={
-              one.step === "asking"
-                ? "Para estes não há um lançamento igual, ou há mais de um parecido. Se faltou registrar algum, conte na conversa."
-                : undefined
-            }
-            those={left}
+            title={one.step === "finished" ? "Ficaram por responder" : "Por responder"}
+            note="Estes não entram em nenhum total até alguém completar."
+            those={asked}
           />
-          <Movimentos {...lines} title="Já estavam certos" those={right} />
+          <Movimentos
+            {...lines}
+            title={one.step === "comparing" ? "Ainda conferindo" : "Sem lançamento"}
+            note={one.step === "asking" ? "Se faltou registrar algum destes, conte na conversa." : undefined}
+            those={open}
+          />
+          <Movimentos {...lines} title="Corrigidos" those={those("corrected")} />
+          <Movimentos {...lines} title="Incluídos" those={those("added")} />
+          <Movimentos {...lines} title="Já estavam certos" those={those("right")} />
+          <Movimentos
+            {...lines}
+            title="Ficaram de fora"
+            note="Alguém excluiu ou descartou estes, e eles não voltam sozinhos."
+            those={those("out")}
+          />
         </>
       )}
     </div>
@@ -245,7 +286,8 @@ function Doing({ one }: { one: ConferenciaShown }) {
     >
       <strong>{title}</strong>
       <p id={id}>
-        O que já foi conferido continua certo. O resto fica sem resolver, e não dá para reabrir a conferência.
+        O que já foi conferido fica como está. O resto continua por responder nesta página, e não dá para reabrir a
+        conferência.
       </p>
       {problem}
       <div>
@@ -260,17 +302,15 @@ function Doing({ one }: { one: ConferenciaShown }) {
   );
 }
 
-interface MovimentosProps {
-  panel: Panel;
+interface MovimentosProps extends PageProps {
   today: string;
   title: string;
   note?: string;
   those: MovimentoShown[];
-  onEdit: (what: Editable) => void;
 }
 
 /** By the day of the bank. One that is a lançamento is the line of that, which opens. */
-function Movimentos({ panel, today, title, note, those, onEdit }: MovimentosProps) {
+function Movimentos({ panel, today, title, note, those, onEdit, onComplete }: MovimentosProps) {
   if (!those.length) return null;
   return (
     <section>
@@ -279,7 +319,7 @@ function Movimentos({ panel, today, title, note, those, onEdit }: MovimentosProp
       </h2>
       {note && <p class="note">{note}</p>}
       <ul class="entries" aria-label={title}>
-        {those.flatMap(({ number, date, entry, text, way, amount }, n) => [
+        {those.flatMap(({ number, date, entry, text, way, amount, was, doubt }, n) => [
           date !== those[n - 1]?.date && (
             <li key={date} class="day">
               <span>{dayName(date, today)}</span>
@@ -293,6 +333,7 @@ function Movimentos({ panel, today, title, note, those, onEdit }: MovimentosProp
               onOpen={(opened) => panel.hold(opened)}
               under={
                 <>
+                  {was && <Corrected {...{ was, entry, today }} />}
                   No extrato: {text}
                   {entry.date !== date && `. O lançamento é de ${dayName(entry.date, today)}`}
                 </>
@@ -305,11 +346,77 @@ function Movimentos({ panel, today, title, note, those, onEdit }: MovimentosProp
                   <What name={text || "Sem descrição"} rest={[]} />
                   <Amount of={amount} way={way} says={way === "in" ? "entrou" : "saiu"} />
                 </div>
+                {doubt && <Asked {...{ doubt, today, onEdit }} what={{ date, amount, way, text, doubt }} onComplete={onComplete} />}
               </div>
             </li>
           ),
         ])}
       </ul>
     </section>
+  );
+}
+
+/** What was told, and what the bank says. */
+function Corrected({ was, entry, today }: { was: Was; entry: Entry; today: string }) {
+  const pairs = [
+    was.amount !== null && ["Valor", `R$ ${was.amount}`, `R$ ${entry.amount}`],
+    was.date !== null && ["Data", dayName(was.date, today), dayName(entry.date, today)],
+  ].filter((pair) => !!pair);
+  return (
+    <span class="corrected">
+      {pairs.map(([what, before, after]) => (
+        <span key={what}>
+          <span class="hidden">{what}: era </span>
+          <del>{before}</del>
+          <span class="hidden">, agora é </span>
+          <span aria-hidden="true"> → </span>
+          <ins>{after}</ins>{" "}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+interface AskedProps extends Pick<PageProps, "onEdit" | "onComplete"> {
+  doubt: Doubt;
+  what: Completing;
+  today: string;
+}
+
+/** What is not known of one, and what a person can do about it. */
+function Asked({ doubt, what, today, onEdit, onComplete }: AskedProps) {
+  const { busy, error, act } = useActing();
+  const name = doubt.counterparty ?? (what.text || "sem descrição");
+  const of = <span class="hidden">: {name}, R$ {what.amount}</span>;
+  return (
+    <div class="asks">
+      <p>{whyWaits(doubt, what.way)}</p>
+      {doubt.why === "which" && doubt.may_be.length > 0 && (
+        <ul>
+          {doubt.may_be.map(({ number, whole, counterparty, amount, date }) => (
+            <li key={number}>
+              {counterparty}, {inOnePiece(`R$ ${amount}`)}, {inOnePiece(dayName(date, today))}{" "}
+              <button type="button" class="link" onClick={() => onEdit({ number, whole })}>
+                Editar<span class="hidden"> o lançamento {counterparty}, R$ {amount}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div class="answers">
+        <button type="button" onClick={() => onComplete(what)}>
+          {doubt.why === "which" ? "É outro, completar" : "Completar"}
+          {of}
+        </button>
+        <button type="button" class="bare" aria-disabled={busy} onClick={() => act(() => discardDoubt(doubt.id))}>
+          Descartar{of}
+        </button>
+        {error && (
+          <p class="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </div>
   );
 }

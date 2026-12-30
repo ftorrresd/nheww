@@ -352,6 +352,8 @@ export const metaNow = (problem: unknown) =>
   problem instanceof Refused ? problem.answer?.meta : undefined;
 
 /** What each movimento of its extratos is. Beginning and ending one is answered with how it is then. */
+export const discardDoubt = (id: number) =>
+  read<ConferenciaShown>(ask("POST", `/api/conferencias/doubts/${id}/discard`, undefined, soon()));
 export const conferenciaDetail = (id: string) =>
   read<ConferenciaBehind>(ask("GET", `/api/conferencias/${id}`, undefined, soon()));
 export const beginConferencia = (id: number) =>

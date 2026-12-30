@@ -15,6 +15,8 @@ import pytest
 
 from nheww.cartoes import Cartao, Digits
 from nheww.cartoes import Terms as CardTerms
+from nheww.comparing import Entered
+from nheww.comparing import Told as ToldOne
 from nheww.contas import Conta, Given
 from nheww.documents import Document, Line, part_context
 from nheww.metas import Meta, Saving
@@ -23,6 +25,8 @@ from nheww.places import Place
 from nheww.previstos import Fixo, Previsto, Terms, Told
 from nheww.prompts import build_context
 from nheww.router import Router
+from nheww.settling import Candidate, Item, Known, Part
+from nheww.settling import context as part_of_extrato
 
 NOW = dt.datetime(2026, 12, 2, 15, 30)
 STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
@@ -155,3 +159,22 @@ async def test_nor_can_it_in_what_the_router_is_asked(store, llm, ana, pending):
         harmless = await asked("almoço")
     for seed in range(20):
         assert await asked(hostile(seed)[:200]) == harmless
+
+
+def extrato(text: str) -> str:
+    """What the model is shown of an extrato, with `text` wherever a bank or a person wrote something."""
+    day = dt.date(2026, 11, 5)
+    one = Candidate(ToldOne(31, day, -4500, None), "expense", text, text, text, "pix", text, 1)
+    known = Known(
+        bank={1: text}, categories=[{"name": text, "slug": "x", "formerly": [], "description": text}], people=[text],
+        habits=[{"name": text, "entries": 2, "uses": [{"kind": "expense", "category": text, "entries": 2}]}], notes=[text],
+    )  # fmt: skip
+    return part_of_extrato(Part((Item(Entered(12, day, -4590, 1), text, (one,)),), known))
+
+
+@pytest.mark.parametrize("seed", range(50))
+def test_nor_can_it_in_what_is_shown_of_an_extrato(seed):
+    text = hostile(seed)
+    shown = extrato(text)
+    assert STRING.sub('""', shown) == STRING.sub('""', extrato("almoço")) and shown.splitlines() == shown.split("\n")
+    assert from_outside(shown)[1].count(text) == 12
