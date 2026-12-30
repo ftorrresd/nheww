@@ -33,6 +33,13 @@ AT_A_TIME = 10  # movimentos: half a minute to two and a half, and 10,000 to 37,
 TRIES = 3  # answers to one part
 
 NEW: dict[bool, tuple[str, ...]] = {False: ("expense",), True: ("income", "refund")}
+
+
+def may_be_new(cents: int, conta: int) -> tuple[str, ...]:
+    """The kinds of a new lançamento. Nobody earns anything on a cartão (`conta` below zero)."""
+    return ("refund",) if conta < 0 < cents else NEW[cents > 0]
+
+
 FILED = ("expense", "refund")  # they always have a categoria
 
 
@@ -71,7 +78,7 @@ class Item:
 class Known:
     """What the casa has and did until now."""
 
-    bank: Mapping[int, str]  # of each conta
+    bank: Mapping[int, str]  # of each conta, and of each cartão, below zero
     categories: Sequence[Mapping[str, Any]]  # Store.categories
     people: Sequence[str]
     habits: Sequence[Mapping[str, Any]]  # Store.counterparty_habits
@@ -128,6 +135,7 @@ class New:
     # Of a transferência, which only a person says it is:
     cartao: int | None = None  # whose fatura it paid
     other: int | None = None  # the conta on its other side
+    refund_of: int | None = None  # of an estorno on a fatura, the purchase (refunding.py)
 
 
 @dataclass(frozen=True)
@@ -177,6 +185,7 @@ class One(Args):
             "debit_card",
             "boleto",
             "direct_debit",
+            "credit_card",
             "other",
             "unknown",
         ]
@@ -219,7 +228,7 @@ ALLOWED = {
 }
 
 INSTRUCTIONS = """\
-You reconcile a bank statement with the ledger of a household in Brazil. You are given movements of the statement \
+You reconcile a bank statement, or the bill (fatura) of a credit card, with the ledger of a household in Brazil. You are given movements of the statement \
 that no entry of the ledger exactly matches. Say what each one is, in one call of settle_movimentos with all of them. \
 Nobody reads anything else that you write.
 
@@ -245,7 +254,8 @@ juros, IOF, cesta de serviços) is an expense whose counterparty is the bank of 
 - category: the one that this counterparty always has. For another one, the one that its name or its line of business clearly \
 points to: a pharmacy, a supermarket, a petrol station. A name that does not say what it sells is a doubt, what_for. \
 "Outros" is no way out: only the household files there.
-- money in: refund when a shop or a company gives back a purchase (estorno, devolução); income when it is earned or somebody pays \
+- money in, on a credit card bill: always a refund. For the shop, use the category of what was bought there.
+- money in, on a statement: refund when a shop or a company gives back a purchase (estorno, devolução); income when it is earned or somebody pays \
 the household, such as a salary.
 
 # doubt: only a person can tell
@@ -261,7 +271,10 @@ def context(part: Part) -> str:
     known = part.known
     lines = ["# The household", "People: " + ", ".join(quoted(one) for one in known.people)]
     banks = sorted({known.bank[one.entered.conta] for one in part.items})
-    lines += ["Bank of the statement: " + ", ".join(map(quoted, banks)), "", "# Categories"]
+    lines.append("Bank of the statement: " + ", ".join(map(quoted, banks)))
+    if on_a_card := [f"M{one.entered.id}" for one in part.items if one.entered.conta < 0]:
+        lines.append("On a credit card bill, and not on a statement: " + ", ".join(on_a_card))
+    lines += ["", "# Categories"]
     for one in known.categories:
         about = f" | {quoted(one['description'])}" if one["description"] else ""
         lines.append(f"- {quoted(one['name'])}{about}")
@@ -421,10 +434,9 @@ def _entry(one: One, item: Item, known: Known, taken: set[int]) -> Answer | str:
 
 
 def _new(one: One, item: Item, known: Known, taken: set[int]) -> Answer | str:
-    if one.kind not in NEW[item.came_in]:
-        return (
-            f"money that went {'in' if item.came_in else 'out'} is {' or '.join(NEW[item.came_in])}"
-        )
+    kinds = may_be_new(item.entered.cents, item.entered.conta)
+    if one.kind not in kinds:
+        return f"money that went {'in' if item.came_in else 'out'} is {' or '.join(kinds)}"
     if not one.counterparty or not normalize(one.counterparty) or not one.description:
         return "a new one needs counterparty and description"
     category = known.always(one.counterparty, one.kind)
@@ -441,6 +453,8 @@ def _new(one: One, item: Item, known: Known, taken: set[int]) -> Answer | str:
             "an entry listed under it seems to be the same, so it is that entry or a doubt, which"
         )
     method = bankwords.method(item.text) or one.method or "unknown"
+    if item.entered.conta < 0:
+        method = "credit_card"
     return New(one.kind, one.counterparty, category, method, one.description)
 
 

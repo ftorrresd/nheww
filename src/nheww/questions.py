@@ -20,12 +20,12 @@ from datetime import date
 from functools import cached_property
 from typing import Any
 
-from . import bankwords, confirming
+from . import bankwords, confirming, faturas
 from .cartoes import Cartoes
-from .conferencias import Waiting, all_waiting, answered
+from .conferencias import Waiting, all_waiting, answered, bank_of
 from .contas import Contas
 from .previstos import Previsto
-from .settling import FILED, New
+from .settling import FILED, New, may_be_new
 from .store import Store
 from .text import fmt_cents, normalize
 
@@ -86,6 +86,10 @@ def party_of(one: Waiting) -> str | None:
     return one.counterparty or bankwords.name(one.text)
 
 
+def method_of(one: Waiting) -> str:
+    return "credit_card" if one.conta < 0 else bankwords.method(one.text) or one.method
+
+
 class Asking:
     """The questions as they are at this moment: not to be kept for later, because what it read of the ledger it reads once."""
 
@@ -126,7 +130,7 @@ class Asking:
         said = f"{_happened(those, self._db.today())} "
         if plain:
             options, more = self._categorias(first)
-            called = "Foi um estorno" if first.cents > 0 else "Outra categoria"
+            called = "Foi um estorno" if first.cents > 0 and first.conta > 0 else "Outra categoria"
             return Question(tuple(those), said + _of_what(those), options, more, called)
         return Question(
             tuple(those),
@@ -160,8 +164,8 @@ class Asking:
         self, one: Waiting, known: Sequence[dict[str, Any]], expected: Sequence[Previsto]
     ) -> tuple[Option, ...]:
         came_in, party = one.cents > 0, party_of(one)
-        method = bankwords.method(one.text) or one.method
-        bank = self._db.value("SELECT bank FROM contas WHERE id = ?1", one.conta)
+        method = method_of(one)
+        bank = bank_of(self._db, one.conta)
 
         def moved(counterparty: str, description: str, how: str = method, **more: int) -> New:
             return New("transfer", counterparty, None, how, description, **more)
@@ -223,7 +227,7 @@ class Asking:
     def _categorias(self, one: Waiting) -> tuple[tuple[Option, ...], tuple[Option, ...]]:
         """What it was for. -> the likeliest, and the others."""
         came_in, party = one.cents > 0, party_of(one)
-        method = bankwords.method(one.text) or one.method
+        method = method_of(one)
         resembling = self._resembling(one, party)
         if party is None:
             return resembling, ()
@@ -244,7 +248,7 @@ class Asking:
             )
             for name in sorted(names, key=rank)
         ]
-        if came_in:
+        if came_in and one.conta > 0:
             return (Option("income", "Receita", New("income", party, None, method, what)),), tuple(
                 options
             )
@@ -255,10 +259,15 @@ class Asking:
         """People that the casa knows whose name is in the words of the bank, and what those always are."""
         if one.counterparty is not None and normalize(one.counterparty) in self._known:
             return ()
-        method = bankwords.method(one.text) or one.method
+        method = method_of(one)
         found = []
         for slug, uses in self._known.items():
-            fitting = [use for use in uses if (use["kind"] == "expense") == (one.cents < 0)]
+            fitting = [
+                use
+                for use in uses
+                if (use["kind"] == "expense") == (one.cents < 0)
+                and (one.conta > 0 or use["kind"] in may_be_new(one.cents, one.conta))
+            ]
             if len(fitting) != 1 or slug == normalize(party or ""):
                 continue
             [use] = fitting
@@ -278,7 +287,8 @@ class Asking:
             " JOIN transactions t ON t.id = j.value AND t.status = 'confirmed'"
             " JOIN counterparties p ON p.id = t.counterparty_id WHERE NOT EXISTS (SELECT 1 FROM conciliacoes c"
             " JOIN movimentos m ON m.id = c.movimento_id WHERE c.transaction_id = t.id"
-            " AND (m.cents < 0) = ?2) ORDER BY t.occurred_on, t.id",
+            " JOIN extratos e ON e.id = m.extrato_id"
+            f" AND (m.cents < 0) = ?2 AND NOT {faturas.LEFT}) ORDER BY t.occurred_on, t.id",
             [number for number in one.may_be if number not in one.isnt],
             one.cents < 0,
         )
@@ -352,10 +362,13 @@ _OUT = {
     "ted": ("TED", "TEDs"),
     "bank_transfer": ("Transferência", "transferências"),
     "debit_card": ("Compra no débito", "compras no débito"),
+    "credit_card": ("Compra no crédito", "compras no crédito"),
     "boleto": ("Boleto", "boletos"),
     "direct_debit": ("Débito automático", "débitos automáticos"),
 }
-_IN = {name: _OUT[name] for name in ("pix", "ted", "bank_transfer")}
+_IN = {name: _OUT[name] for name in ("pix", "ted", "bank_transfer")} | {
+    "credit_card": ("Estorno", "estornos")
+}
 _AT_ONCE = 4  # movimentos named one by one
 
 
@@ -366,12 +379,13 @@ def _named(method: str, came_in: bool) -> tuple[str, str]:
 
 
 def _to(method: str, came_in: bool, party: str) -> str:
-    return f"{'de' if came_in else 'em' if method == 'debit_card' else 'para'} {party}"
+    at_a_shop = method in ("debit_card", "credit_card")
+    return f"{'de' if came_in else 'em' if at_a_shop else 'para'} {party}"
 
 
 def _bought(method: str, came_in: bool, party: str) -> str:
     """What a lançamento says it was when nobody said more than its categoria."""
-    noun = {"Compra no débito": "Compra", "Saída": "Pagamento"}
+    noun = {"Compra no débito": "Compra", "Compra no crédito": "Compra", "Saída": "Pagamento"}
     one = _named(method, came_in)[0]
     return f"{noun.get(one, one)} {_to(method, came_in, party)}"
 
@@ -391,7 +405,7 @@ def _listed(parts: Sequence[str]) -> str:
 def _happened(those: Sequence[Waiting], today: date) -> str:
     """ "3 Pix de R$ 80,00 para Ronalda, em 05/11, 12/11 e 19/11." """
     first, came_in = those[0], those[0].cents > 0
-    method = bankwords.method(first.text) or first.method
+    method = method_of(first)
     one, several = _named(method, came_in)
     # Of money that only changed place the bank's words name nobody.
     party = party_of(first) if first.why in (*PLAIN, *ONE_EACH) else None
@@ -413,6 +427,8 @@ def _happened(those: Sequence[Waiting], today: date) -> str:
 
 def _of_what(those: Sequence[Waiting]) -> str:
     were = "Foi" if len(those) == 1 else "Foram"
+    if party_of(those[0]) is None and those[0].conta < 0:
+        return f"{were} onde, e de quê?"
     if party_of(those[0]) is None:
         return "Veio de quem, e por quê?" if those[0].cents > 0 else f"{were} para quem, e de quê?"
     return f"{were} de quê?"

@@ -1,9 +1,12 @@
 """Cartões and their faturas: on which fatura a purchase falls, what each comes to and when it is due.
 
 A cartão is registered by hand, with the conta that pays it (contas.py), the day its fatura closes, the day it is
-due, and the last digits of each card that buys on it. No fatura is
-stored: which one a lançamento is on is worked out here from its day and those two, for any month, also to
-come (`Cartoes.fatura`). A fatura is called by the month it closes in ("2026-12").
+due, and the last digits of each card that buys on it. A fatura is called by the month it closes in ("2026-12"). Which one a
+lançamento is on is worked out here, for any month, also to come (`Cartoes.fatura`), and nowhere stored.
+
+**One that was sent** (faturas.py) is as the bank has it: its days, its total, and what is on it, whatever its day. The two days of the cartão
+say only on which of the others the rest is. What was told, and is not on the closed fatura of its day, is on the next one, unless that was sent too: then
+it stays, and the page says that the bank does not have it. A parcela stays where its number puts it. While the fatura that was sent is still open its total is worked out.
 
 **The rule.** What is bought before the closing day is on the fatura that closes then. What is bought on
 that day or later is on the one after it. A month without the closing day, or the due day, has it on its
@@ -21,7 +24,8 @@ corrects the days they have just typed has them right everywhere.
 **What it comes to** is the spending on it, with the rule of db.py: an estorno lowers it. Purchases are
 spending on the day they were made (money.py), and never again when the fatura is paid: paying it is a
 transfer, which counts nowhere. A transfer that says which cartão it paid (`cartao_id`) pays the fatura that
-had closed last by then, and that one is not told of any more.
+had closed last by then, or the one before the fatura that lists it, and that one is not told of any more. What was paid above the total that the bank gave
+goes to the next one, until that one is sent: its total has it.
 
 **Which cartão** a purchase is of is in `transactions.cartao_id`. The store fills it in (Store._cartao): with one
 cartão it is that one, and with several it is nobody's until somebody says.
@@ -30,12 +34,13 @@ cartão it is that one, and with several it is nobody's until somebody says.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any, Literal
 
-from . import contas
+from . import contas, faturas
+from .conferencias import Conferencias
 from .db import SPENT
 from .parcelas import day_of
 from .previstos import month_of, months_after
@@ -112,6 +117,9 @@ class Cartao:
     conta: int  # the one that pays it
     conta_name: str
     digits: tuple[Digits, ...] = ()
+    bank: Mapping[str, faturas.Days] = field(
+        default_factory=dict
+    )  # of the faturas that were sent, by month
 
     @property
     def now(self) -> Terms:
@@ -121,12 +129,24 @@ class Cartao:
         return next((one for one in reversed(self.terms) if one.month <= month), self.terms[0])
 
     def closing(self, month: str) -> date:
-        return self.in_month(month).closing(month)
+        its = self.bank.get(month)
+        return (its and its.closes) or self.in_month(month).closing(month)
+
+    def due_day(self, month: str) -> date:
+        its = self.bank.get(month)
+        return (its and its.due) or self.in_month(month).due_day(month)
 
     def month_of(self, day: date) -> str:
         """The fatura on which a purchase of a day falls."""
-        month = month_of(day)
-        return month if day < self.closing(month) else months_after(month, 1)
+        # The bank may have closed one a few days off, in the month beside its own.
+        near = [months_after(month_of(day), n) for n in (-1, 0, 1)]
+        return next(
+            (month for month in near if day < self.closing(month)), months_after(near[-1], 1)
+        )
+
+    def was_sent(self, month: str) -> bool:
+        """The closed one."""
+        return month in self.bank and not self.bank[month].open
 
 
 @dataclass(frozen=True)
@@ -141,6 +161,8 @@ class Fatura:
     total: int  # cents; less than nothing when more came back in estornos
     paid: int  # by transfers that say so
     entries: tuple[int, ...]  # the numbers of its lançamentos
+    sent: faturas.Sent | None = None  # as the bank has it, when somebody sent it
+    not_there: frozenset[int] = frozenset()  # of `entries`, what the bank does not have on it
 
     @property
     def left(self) -> int:
@@ -175,6 +197,7 @@ class Cartoes:
             terms.setdefault(row["cartao_id"], []).append(
                 Terms(row["month"], row["closes"], row["due"])
             )
+        bank = faturas.days(self._db)
         digits: dict[int, list[Digits]] = {}
         for row in self._db.rows(
             "SELECT d.*, u.name FROM cartao_digits d LEFT JOIN users u ON u.id = d.user_id"
@@ -193,6 +216,7 @@ class Cartoes:
                 row["conta_id"],
                 row["conta"],
                 tuple(digits.get(row["id"], ())),
+                bank.get(row["id"], {}),
             )
             for row in self._db.rows(
                 "SELECT k.*, c.name AS conta, u.name AS person FROM cartoes k"
@@ -229,14 +253,16 @@ class Cartoes:
         """`months` follow each other."""
         today = today or self._db.today()
         on: dict[str, list[_Row]] = {month: [] for month in months}
-        # The one a lançamento is on closes in its month or in the next.
-        for row in self._rows(cartao, months_after(months[0], -1), months[-1]):
-            if (month := row.month(cartao)) in on:
+        sent = self._sent(cartao, months)
+        # The one a lançamento is on closes in its month or in the next, or the bank says which.
+        for row in self._rows(cartao, months_after(months[0], -2), months[-1], pinned=sent):
+            if (month := _on(row, cartao, sent)) in on:
                 on[month].append(row)
+        paid = self._paid(cartao, months, sent)
         open_now = cartao.month_of(today)
         found = []
         for month in months:
-            closes, terms = cartao.closing(month), cartao.in_month(month)
+            closes, its = cartao.closing(month), sent.get(month)
             found.append(
                 Fatura(
                     cartao=cartao,
@@ -244,25 +270,67 @@ class Cartoes:
                     first=cartao.closing(months_after(month, -1)),
                     last=closes - timedelta(days=1),
                     closes=closes,
-                    due=terms.due_day(month),
+                    due=cartao.due_day(month),
                     state="closed"
                     if month < open_now
                     else "open"
                     if month == open_now
                     else "coming",
-                    total=sum(row.spent for row in on[month]),
-                    paid=self._db.value(
-                        "SELECT COALESCE(sum(amount_cents), 0) FROM transactions"
-                        " WHERE cartao_id = ?1 AND kind = 'transfer' AND status = 'confirmed'"
-                        " AND occurred_on >= ?2 AND occurred_on < ?3",
-                        cartao.id,
-                        closes,
-                        cartao.closing(months_after(month, 1)),
-                    ),
+                    total=its.total
+                    if its and not its.open
+                    else sum(row.spent for row in on[month]),
+                    paid=paid.get(month, 0),
                     entries=tuple(row.id for row in on[month]),
+                    sent=its,
+                    not_there=frozenset(
+                        row.id
+                        for row in on[month]
+                        if its and not its.open and row.id not in its.on_it and row.first is None
+                    ),
                 )
             )
         return found
+
+    def _sent(self, cartao: Cartao, months: Sequence[str]) -> dict[str, faturas.Sent]:
+        """Those of these months, and of the ones around them that may have what falls on these by its day."""
+        first, last = months_after(months[0], -2), months_after(months[-1], 2)
+        return faturas.sent(self._db, cartao.id, first, last) if cartao.bank else {}
+
+    def _paid(
+        self, cartao: Cartao, months: Sequence[str], sent: Mapping[str, faturas.Sent]
+    ) -> dict[str, int]:
+        """What was paid of each, and with what was left of the one before."""
+        first = months_after(months[0], -1)
+        its: dict[str, int] = {}
+        for row in self._db.rows(
+            "SELECT id, amount_cents, occurred_on FROM transactions WHERE cartao_id = ?1 AND kind = 'transfer'"
+            " AND status = 'confirmed' AND occurred_on >= ?2 AND occurred_on < ?3",
+            cartao.id,
+            cartao.closing(first) - timedelta(days=31),
+            cartao.closing(months_after(months[-1], 1)) + timedelta(days=31),
+        ):
+            month = self._pays(cartao, row["id"], row["occurred_on"], sent)
+            its[month] = its.get(month, 0) + row["amount_cents"]
+        for month in months:
+            before = sent.get(months_after(month, -1))
+            if before and not before.open and month not in sent:
+                its[month] = its.get(month, 0) + max(
+                    0, its.get(before.month, 0) - max(0, before.total)
+                )
+        return its
+
+    @staticmethod
+    def _pays(cartao: Cartao, number: int, day: date, sent: Mapping[str, faturas.Sent]) -> str:
+        """The fatura that a transferência paid."""
+        listed = next((one.month for one in sent.values() if number in one.paid_on_it), None)
+        return months_after(listed or cartao.month_of(day), -1)
+
+    def paid_by(self, cartao: Cartao, number: int) -> str | None:
+        """The month of the fatura that this transferência paid."""
+        day = self._db.value("SELECT occurred_on FROM transactions WHERE id = ?1", number)
+        if day is None:
+            return None
+        return self._pays(cartao, number, day, self._sent(cartao, [cartao.month_of(day)]))
 
     def current(self, cartao: Cartao, today: date | None = None) -> list[Fatura]:
         """The one that is to be paid, if it has anything, until its due day; the open one; and the
@@ -270,7 +338,8 @@ class Cartoes:
         today = today or self._db.today()
         now = cartao.month_of(today)
         closed, *others = self.faturas(cartao, [months_after(now, n) for n in (-1, 0, 1)], today)
-        return [closed, *others] if closed.entries and today <= closed.due else others
+        there = closed.entries or (closed.sent and closed.total)
+        return [closed, *others] if there and today <= closed.due else others
 
     def of_entry(self, number: int) -> tuple[Cartao, str] | None:
         """The fatura of a lançamento: its cartão and its month. None: it is on none, or its cartão was
@@ -284,7 +353,9 @@ class Cartoes:
             cartao = self.one(row["cartao_id"])
         except Gone:
             return None
-        return cartao, _row(row).month(cartao)
+        its = _row(row)
+        sent = self._sent(cartao, [its.month(cartao)])
+        return cartao, _on(its, cartao, sent)
 
     def loose(self) -> int:
         """How many purchases by credit card are of no cartão. One in parcelas is one."""
@@ -295,19 +366,27 @@ class Cartoes:
         )
 
     def _rows(
-        self, cartao: Cartao, first: str, last: str, *, excluded: bool = False
+        self,
+        cartao: Cartao,
+        first: str,
+        last: str,
+        *,
+        excluded: bool = False,
+        pinned: Mapping[str, faturas.Sent] | None = None,
     ) -> Iterable[_Row]:
-        """What was bought with it in the months from `first` to `last`, by day."""
+        """What was bought with it in the months from `first` to `last`, by day, and what is on the faturas that are `pinned`."""
         return map(
             _row,
             self._db.rows(
                 f"{_ROWS} WHERE t.cartao_id = ?1 AND t.kind <> 'transfer'"
-                " AND (?4 OR t.status = 'confirmed') AND t.occurred_on BETWEEN ?2 AND ?3"
+                " AND (?4 OR t.status = 'confirmed') AND (t.occurred_on BETWEEN ?2 AND ?3"
+                " OR t.id IN (SELECT value FROM json_each(?5)))"
                 " ORDER BY t.occurred_on, t.id",
                 cartao.id,
                 f"{first}-01",
                 f"{last}-31",
                 excluded,
+                sorted({number for one in (pinned or {}).values() for number in one.on_it}),
             ),
         )
 
@@ -389,6 +468,8 @@ class Cartoes:
                 by,
                 conta or was.conta,
             )
+            if name != was.name:
+                Conferencias(self._store).renamed(-number)
             self._log(
                 by, "change_cartao", number, {"name": name, "closes": now.closes, "due": now.due}
             )
@@ -413,7 +494,7 @@ class Cartoes:
             month
             for row in self._rows(cartao, SINCE_EVER, open_now, excluded=True)
             if (month := row.month(cartao)) < open_now
-        }
+        } | {month for month in cartao.bank if cartao.was_sent(month)}
         return months_after(max(closed), 1) if closed else SINCE_EVER
 
     def _current(self, number: int, revision: int) -> Cartao:
@@ -497,6 +578,18 @@ _ROWS = (
     f"SELECT t.id, t.cartao_id, t.occurred_on, t.parcela, {SPENT.format(amount='t.amount_cents')} AS spent,"
     " q.month, q.day_of_month FROM transactions t LEFT JOIN purchases q ON q.id = t.purchase_id"
 )
+
+
+def _on(row: _Row, cartao: Cartao, sent: Mapping[str, faturas.Sent]) -> str:
+    """The month of the fatura it is on."""
+    for one in sent.values():
+        if row.id in one.on_it:
+            return one.month
+    month = row.month(cartao)
+    after = months_after(month, 1)
+    # Bought in its days, and not on it: the bank had it later. A parcela has its own number.
+    late = row.first is None and cartao.was_sent(month) and not cartao.was_sent(after)
+    return after if late else month
 
 
 def _row(row: Any) -> _Row:

@@ -1,4 +1,4 @@
-"""Is a file that somebody sent the extrato of a conta, and of which one? Before anything else is done with it.
+"""Is a file that somebody sent the extrato of a conta, or the fatura of a cartão, and of which one? Before anything else is done with it.
 
 An OFX says it by itself. Of any other file the program tells whether it can be one at all (`may_be_one`), which most receipts
 cannot, and then one small call to the model says what it is, whether the person only asks something about it, and which of the
@@ -9,7 +9,8 @@ somebody says "Pode conferir", and a file that neither of the two is sure of is 
 holder, which are for people alone. The conta exists when somebody confirms it.
 
 **The number of a conta decides**, and only the program sees one: it looks for the numbers of the casa's contas in the file before
-anything is masked (`which_contas`).
+anything is masked (`which_contas`). **The last digits decide of a cartão**: all the cards that a fatura names, of which one that is registered is enough
+(`which_cartoes`).
 """
 
 from __future__ import annotations
@@ -22,7 +23,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal, cast
 
-from . import banks, printed
+from . import banks, cardfile, printed
+from .cartoes import Cartao
 from .contas import Conta, Kind, is_in, same_number
 from .extrato import Extrato, last_four, masked
 from .llm import LLM, OutOfCredits
@@ -38,7 +40,7 @@ LONGEST = 200  # letters of each
 
 INSTRUCTIONS = """\
 A person of a household in Brazil sent a file to nheww, the assistant that keeps the household's ledger. Say what the file is. \
-nheww compares the statement (extrato) of a bank account with the ledger; everything else it reads in another way.
+nheww compares the statement (extrato) of a bank account and the bill (fatura) of a credit card with the ledger; everything else it reads in another way.
 
 "is":
 - "extrato": what a bank says happened in an account in some days: its movements, each with a day and an amount, whoever they were with. It may \
@@ -53,7 +55,7 @@ budget that a person of the household wrote, the payments of a loan or of a cond
 salário?", "tem alguma tarifa aqui?"). false for everything else: no words, words that say what it is ("extrato de novembro"), or that want it \
 compared, checked or recorded ("confere pra mim", "registra", "bate com o que a gente contou?").
 "leaves_out": true when the words say that some of the movements are to be left out or ignored ("ignora as compras da Loja Azul").
-"bank": the name of the bank whose account it is, as it stands in the file, in its name or in the words; "" when none of them says. A bank that stands \
+"bank": the name of the bank whose account or card it is, as it stands in the file, in its name or in the words; "" when none of them says. A bank that stands \
 in a movement is the one of somebody else.
 "contas": the numbers of the household's accounts, from the list, that this can be the statement of. The words count first ("da minha conta do Banco Lua": \
 of whoever sent it, at that bank), and then the bank, the holder and the last digits. Leave out every account that something contradicts. When nothing tells, give all of them.
@@ -185,7 +187,6 @@ _HOLDER = re.compile(
     re.IGNORECASE,
 )
 _NO_NAME = set("cpf cnpj agencia ag conta banco periodo extrato data desde numero saldo".split())
-_CARD = re.compile(r"(?:[*xX•]{2,}[ .-]*|\bfinal\b\D{0,5})(\d{4})(?!\d)")
 
 
 def holder_in(lines: Sequence[str]) -> str:
@@ -233,15 +234,16 @@ def proposed_card(lines: Sequence[str], bank: str) -> Proposed:
     """Of a cartão, as the start of its fatura has it."""
 
     def day(said: str) -> int | None:
-        there = (
-            days[0].day
-            for line in lines[:HEAD]
-            if said in normalize(line) and (days := printed.days(line))
-        )
-        return next(there, None)
+        for line in lines[:HEAD]:
+            plain = normalize(line)
+            if found := re.search(rf"\b{said}\b", plain):
+                after = [one for one in printed.days(line) if one.start >= found.start()]
+                if after and not re.search(r"\bprox", plain):  # that of the next one
+                    return after[0].day
+        return None
 
-    digits = next((found[1] for line in lines[:HEAD] if (found := _CARD.search(line))), "")
-    return Proposed("cartao", bank, holder=holder_in(lines), digits=digits, closes=day("fechamento"), due=day("vencimento"))  # fmt: skip
+    digits = next(iter(cardfile.every_card(lines)), "")
+    return Proposed("cartao", bank, holder=holder_in(lines), digits=digits, closes=day("(fechamento|fechada|fecha)"), due=day("vencimento"))  # fmt: skip
 
 
 def proposed_of(extrato: Extrato) -> Proposed:
@@ -274,6 +276,23 @@ def which_contas(lines: Sequence[str], seen: Seen, contas: Sequence[Conta]) -> l
     if number:  # it has another one than each of these
         can = [one for one in can if not one.given.number]
     return can
+
+
+def which_cartoes(
+    digits: Sequence[str], bank: str, cartoes: Sequence[Cartao], contas: Sequence[Conta]
+) -> list[Cartao]:
+    """The ones that a fatura can be of, by the last `digits` in it, and by its bank when it has none. As `which_contas`."""
+    named = [one for one in cartoes if any(each.digits in digits for each in one.digits)]
+    if named or digits:
+        return named
+    of_bank = {one.id for one in contas if banks.same(one.bank, bank)}
+    if not bank:
+        return list(cartoes)
+    return [
+        one
+        for one in cartoes
+        if one.conta in of_bank or set(normalize(bank).split()) <= set(normalize(one.name).split())
+    ]
 
 
 def hidden(text: str, contas: Sequence[Conta]) -> str:

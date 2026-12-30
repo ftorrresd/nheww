@@ -47,6 +47,7 @@ class Amount:
     )  # as it is marked there, for the money of a conta. None: nothing beside it says so
     start: int = 0
     end: int = 0
+    letter: bool = False  # a C or a D says it, and no sign
 
 
 def amounts(text: str) -> list[Amount]:
@@ -64,7 +65,8 @@ def amounts(text: str) -> list[Amount]:
         ):
             sign = None
         way = _way(sign, one["inner"], one["after"])
-        found.append(Amount(_cents(one["number"]) or 0, way, one.start(), one.end()))
+        letter = (one["after"] or "").strip().upper() in ("C", "D")
+        found.append(Amount(_cents(one["number"]) or 0, way, one.start(), one.end(), letter))
     return found
 
 
@@ -77,7 +79,7 @@ def amount_in_cell(cell: str) -> Amount | None:
     if cents is None:
         return None
     way = "out" if one["open"] else _way(one["sign"], one["inner"], one["after"])
-    return Amount(cents, way, 0, len(cell))
+    return Amount(cents, way, 0, len(cell), (one["after"] or "").upper() in ("C", "D"))
 
 
 def cents_said(said: str) -> int | None:

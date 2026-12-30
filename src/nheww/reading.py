@@ -1,4 +1,4 @@
-"""How a file becomes an extrato, whatever kind of file it is: read apart from the messages, a part at a time.
+"""How a file becomes an extrato, or a fatura, whatever kind of file it is: read apart from the messages, a part at a time.
 
 **From a file to its lines.** What perception.py finds in it is kept line by line (`reading_lines`), without what is of nobody else's
 business. A photo is read once more, every line of it.
@@ -12,6 +12,9 @@ with more thought, and the better of the two counts. If that is still wrong the 
 
 **What waits for a person** is not read past what it takes: whether it is an extrato is asked first, and which conta it is of, or whether to
 register it, while it is being read. The file is not sent again. What was not read, for whatever reason, is told with the extrato (`missed`).
+
+**A fatura** is read the same way, with its own questions to the model (linereading.py, columns.py), and cardfile.py makes of its lines what is
+different about one. Whose it is, is a cartão.
 
 Nothing after this knows what kind of file it was: `Conferencias.put_in` takes an `Extrato`.
 """
@@ -28,7 +31,8 @@ from itertools import groupby, product
 from sqlite3 import Row as DbRow
 from typing import Any, Protocol
 
-from . import banks, columns, leaving, places, printed
+from . import banks, cardfile, cardwords, columns, faturas, leaving, places, printed
+from .cartoes import Cartoes
 from .comparing import off
 from .conferencias import Conferencias, Gone
 from .contas import Contas, is_in
@@ -56,8 +60,9 @@ NOTHING_READ = (
     "❌ Não consegui ler as movimentações deste extrato. Envie de novo ou, se o banco tiver, em OFX, "
     "por favor."
 )
-CARD_REGISTERED = "✅ Cartão cadastrado. Ainda não confiro faturas, só extratos de conta."
 NOTHING_IN_IT = "⚠️ Não achei nenhuma movimentação neste extrato."
+NO_FATURA_READ = "❌ Não consegui ler as movimentações desta fatura. Envie de novo ou, se o banco tiver, em outro formato, por favor."
+NOTHING_ON_IT = "⚠️ Não achei nenhuma movimentação nesta fatura."
 
 
 class Asked(Protocol):
@@ -89,31 +94,31 @@ class Readings:
         *,
         person: int,
         reply_to: int,
-        contas: Sequence[int],
+        may_be: Sequence[int],
         proposed: Proposed,
         sure: bool = True,
         called: str = "",
         leave_out: str = "",
         extrato: Extrato | None = None,
     ) -> None:
-        """A file that is an extrato, or that a person is asked about, goes into the conferência there is, or opens one. `contas`: the ones it can be
-        of; none, and people are offered to register the one that is `proposed`. `extrato`: when no model is needed to read it. Of a fatura
-        there is nothing to read yet: its cartão is proposed, and that is all."""
+        """A file that is an extrato, or that a person is asked about, goes into the conferência there is, or opens one. `may_be`: the contas it can be
+        of, or the cartões when `proposed` is one; none, and people are offered to register that one. `extrato`: when no model is needed to read it."""
         with self._db.transaction():
             number = self._kept.open(person=person, reply_to=reply_to)
             reading = self._db.value(
-                "INSERT INTO readings (attachment_id, conferencia_id, sure, conta_id, may_be, called, leave_out, extrato, proposed, left_out)"
-                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) RETURNING id",
+                "INSERT INTO readings (attachment_id, conferencia_id, sure, conta_id, may_be, called, leave_out, extrato, proposed, left_out, cartao_id)"
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) RETURNING id",
                 attachment,
                 number,
                 sure,
-                contas[0] if len(contas) == 1 else None,
-                [] if len(contas) == 1 else list(contas),
+                may_be[0] if len(may_be) == 1 and proposed.of == "conta" else None,
+                [] if len(may_be) == 1 else list(may_be),
                 called,
                 leave_out,
                 extrato and extrato.kept(),
                 asdict(proposed),
-                [] if extrato is not None and not leave_out or proposed.of == "cartao" else None,
+                [] if extrato is not None and not leave_out else None,
+                may_be[0] if len(may_be) == 1 and proposed.of == "cartao" else None,
             )
             if extrato is not None:
                 self._put_in(reading)
@@ -139,42 +144,40 @@ class Readings:
             return self._store.work_again(row["attachment_id"])
 
     def is_of(self, number: int, conta: int | None) -> None:
-        """It is of this conta or, with None, of none that was offered: it is a new one then. Raises Gone, and Settled."""
+        """It is of this conta, or this cartão when it is a fatura, or, with None, of none that was offered: it is a new one then. Raises Gone, and Settled."""
         with self._db.transaction():
             row = self._row(number)
-            if row["conta_id"] is not None or row["proposed"]["of"] != "conta":
+            if _whose(row) is not None:
                 raise Settled
             if conta is None:
                 self._db.run("UPDATE readings SET may_be = '[]', sure = 1 WHERE id = ?1", number)
                 self._changed(number)
                 return
-            if conta not in (row["may_be"] or [one.id for one in Contas(self._store).all()]):
+            kept = Cartoes(self._store) if _is_fatura(row) else Contas(self._store)
+            if conta not in (row["may_be"] or [one.id for one in kept.all()]):
                 raise Settled
             self._is_of(row, conta)
 
     def _is_of(self, row: DbRow, conta: int) -> None:
         """So are the others that say the same number."""
-        says = _number(row)
-        for one in [
-            row,
-            *(each for each in self._without_conta() if says and _number(each) == says),
-        ]:
+        says, of = _number(row), row["proposed"]["of"]
+        for one in [row, *(each for each in self._waiting(of) if says and _number(each) == says)]:
             if not self._there(one["id"]):
                 continue
             self._db.run(
-                "UPDATE readings SET conta_id = ?2, sure = 1 WHERE id = ?1 AND conta_id IS NULL",
+                f"UPDATE readings SET {of}_id = ?2, sure = 1 WHERE id = ?1 AND {of}_id IS NULL",
                 one["id"],
                 conta,
             )
             self._changed(one["id"])
             self._put_in(one["id"])
 
-    def _without_conta(self) -> list[DbRow]:
-        return [
-            row
-            for row in self._db.rows("SELECT * FROM readings WHERE conta_id IS NULL ORDER BY id")
-            if row["proposed"]["of"] == "conta"
-        ]
+    def _waiting(self, of: str) -> list[DbRow]:
+        """The ones of a conta, or of a cartão, that nobody knows yet."""
+        rows = self._db.rows(
+            "SELECT * FROM readings WHERE conta_id IS NULL AND cartao_id IS NULL ORDER BY id"
+        )
+        return [row for row in rows if row["proposed"]["of"] == of]
 
     def registered(self, conta: int, number: int | None = None) -> None:
         """A conta is new, or its number is. `number`: whose form it was confirmed with. The extratos that wait for this conta go on. It is part of the transaction that
@@ -182,10 +185,10 @@ class Readings:
         one = Contas(self._store).one(conta)
         if number is not None:
             row = self._row(number)
-            if row["conta_id"] is not None:
+            if _whose(row) is not None or _is_fatura(row):
                 raise Settled
             self._is_of(row, conta)
-        for row in self._without_conta():
+        for row in self._waiting("conta"):
             says = Proposed(**row["proposed"])
             if not self._there(row["id"]) or not banks.same(says.bank or one.bank, one.bank):
                 continue
@@ -197,16 +200,22 @@ class Readings:
                 self._db.run("UPDATE readings SET may_be = ?2 WHERE id = ?1", row["id"], may_be)
                 self._changed(row["id"])
 
-    def card_registered(self, number: int) -> None:
-        """The cartão that was proposed for this fatura is there now. As `registered`."""
-        if self._row(number)["proposed"]["of"] != "cartao":
-            raise Settled
-        self._kept.leave_reading(number, CARD_REGISTERED)
+    def card_registered(self, cartao: int, number: int | None = None) -> None:
+        """A cartão is new, or its last digits are. As `registered`."""
+        if number is not None:
+            row = self._row(number)
+            if _whose(row) is not None or not _is_fatura(row):
+                raise Settled
+            self._is_of(row, cartao)
+        its = {each.digits for each in Cartoes(self._store).one(cartao).digits}
+        for row in self._waiting("cartao"):
+            if self._there(row["id"]) and row["proposed"]["digits"] in its:
+                self._is_of(row, cartao)
 
     def proposed(self, number: int) -> Proposed:
         """What its file says of the conta or the cartão that it is of. Raises Gone, and Settled when that is known by now."""
         row = self._row(number)
-        if row["conta_id"] is not None:
+        if _whose(row) is not None:
             raise Settled
         return Proposed(**row["proposed"])
 
@@ -238,7 +247,7 @@ class Readings:
             if self._db.value("SELECT 1 FROM reading_lines WHERE reading_id = ?1", number):
                 self._finish(self._row(number), last=True)
             else:
-                self._fail(row, NOTHING_READ)
+                self._fail(row, _nothing_read(row))
 
     def _next(self) -> DbRow | None:
         return self._db.row(
@@ -268,7 +277,7 @@ class Readings:
             return
         rows = [line for line, _ in lines]
         said = [_said(one) for one in row["said"]]
-        year = self._year(row, said)
+        year, card = self._year(row, said), _is_fatura(row)
         for sheet, group in groupby(open_ones, key=lambda line: line.place.sheet):
             table = list(group)
             if table[0].cells is None or (sheet or "") in row["asked"]:
@@ -279,7 +288,7 @@ class Readings:
                 columns.NAME,
                 number,
                 lambda spent, table=table, wrong=wrong: columns.read_table(  # type: ignore[misc]
-                    llm, table, year, spent, off=wrong, hard=bool(wrong)
+                    llm, table, year, spent, off=wrong, hard=bool(wrong), card=card
                 ),
             )
             self._keep(number, read or Read(), asked_about=sheet or "")
@@ -291,7 +300,7 @@ class Readings:
             return
         hard = row["time"] == 2 and sum(len(one.text) for one in rows) / 2500 <= HARD_PARTS
         read = await asked(
-            "read_lines", number, lambda spent: read_part(llm, part, spent, hard=hard)
+            "read_lines", number, lambda spent: read_part(llm, part, spent, hard=hard, card=card)
         )
         self._keep(number, read)
 
@@ -317,11 +326,11 @@ class Readings:
             names = [user.name for user in await self._store.people()]
             found = (await perceive(llm, self._files, attachment, names, before)).document
             if found is None:
-                raise PerceptionError(NOTHING_READ)
+                raise PerceptionError(_nothing_read(row))
             lines, cells = found.lines, found.cells
             missed = not_read(found, FORMATS[row["format"]])
         if not lines:
-            raise PerceptionError(NOTHING_READ)
+            raise PerceptionError(_nothing_read(row))
         contas = Contas(self._store).all()
         with self._db.transaction():
             if not self._there(number):
@@ -388,15 +397,16 @@ class Readings:
             before = Extrato.of_kept(row["before"]) if row["before"] else None
             best = extrato or before
             if best is None:
-                self._fail(row, NOTHING_READ if lost or row["missed"] else NOTHING_IN_IT)
+                empty = NOTHING_ON_IT if _is_fatura(row) else NOTHING_IN_IT
+                self._fail(row, _nothing_read(row) if lost or row["missed"] else empty)
                 return
-            wrong = extrato is not None and self._off(extrato, row["conta_id"])
+            wrong = extrato is not None and self._off(extrato, _whose(row))
             if extrato is not None and wrong and row["time"] == 1 and not last:
                 self._again(number, extrato, _named(lost))
                 return
             missed = [*_named(lost), *row["missed"]]
             if before is not None:
-                first = self._off(before, row["conta_id"])
+                first = self._off(before, _whose(row))
                 if extrato is None or wrong is None or (first and abs(first) <= abs(wrong or 0)):
                     best, missed = before, row["missed"]
                 else:  # what the first reading had lost, this one read
@@ -405,11 +415,16 @@ class Readings:
                         *(one for one in row["missed"] if not one.get("first")),
                     ]
             missed = [{"says": one["says"], "lines": one["lines"]} for one in missed]
+            says = row["proposed"]
+            if _is_fatura(row):  # what the form of a new cartão gets
+                for name, day in (("closes", best.closes), ("due", best.due)):
+                    says[name] = says[name] or (day and day.day)
             self._db.run(
-                "UPDATE readings SET extrato = ?2, missed = ?3 WHERE id = ?1",
+                "UPDATE readings SET extrato = ?2, missed = ?3, proposed = ?4 WHERE id = ?1",
                 number,
                 best.kept(),
                 missed,
+                says,
             )
             if not row["leave_out"]:
                 self._left_out(number, [])
@@ -449,6 +464,8 @@ class Readings:
             return None
         said = [_said(one) for one in row["said"]]
         every = tuple(movimentos.values())
+        if _is_fatura(row):
+            return self._fatura(row, there, said, every)
         days = [one.day for one in every]
         first = min([one.day for one in said if one.what == "first" and one.day] + days)
         last = max([one.day for one in said if one.what == "last" and one.day] + days)
@@ -458,6 +475,24 @@ class Readings:
         last = max(min(last, self._sent(row)), max(days))
         return Extrato(
             "conta", "", row["called"], first, last, every, opening=opening, closing=closing, made=made if made and made >= max(days) else None
+        )  # fmt: skip
+
+    def _fatura(
+        self, row: DbRow, there: Sequence[DbRow], said: Sequence[Said], every: Sequence[Movimento]
+    ) -> Extrato:
+        lines = {one["line"]: one["text"] for one in there}
+        movimentos = cardfile.with_cards(every, lines)
+        cents: dict[str, list[int]] = {"opening": [], "closing": []}
+        for one in said:
+            if one.cents is not None and one.cents not in cents[one.what]:
+                cents[one.what].append(one.cents)
+        opening, closing = cardfile.balances(cents["opening"], cents["closing"], movimentos)
+        first, last = cardfile.period(movimentos)
+        days = {one.what: one.day for one in reversed(said) if one.day is not None}
+        closes = days.get("closes")
+        return Extrato(
+            "cartao", "", row["called"], first, last, tuple(movimentos), opening=opening, closing=closing, closes=closes, due=days.get("due"),
+            open=cardwords.says_open(list(lines.values())), made=made_in(list(lines.values())),
         )  # fmt: skip
 
     def _off(self, extrato: Extrato, conta: int | None) -> int | None:
@@ -486,16 +521,20 @@ class Readings:
     def _put_in(self, number: int) -> None:
         """Into the conferência, once it is read and its conta is known."""
         row = self._row(number)
-        if row["left_out"] is None or row["conta_id"] is None:
+        whose = _whose(row)
+        if row["left_out"] is None or whose is None:
             return
-        extrato = Extrato.of_kept(row["extrato"])
+        extrato, month = Extrato.of_kept(row["extrato"]), None
+        if _is_fatura(row):
+            extrato, month = self._of_month(row, extrato)
         attachment = row["attachment_id"]
         self._db.run("DELETE FROM readings WHERE id = ?1", number)  # and its lines
         self._kept.put_in(
             row["conferencia_id"],
             extrato,
-            row["conta_id"],
+            whose,
             attachment,
+            month=month,
             missed=row["missed"],
             left_out=row["left_out"],
         )
@@ -507,6 +546,18 @@ class Readings:
             extrato.in_words(),
             there,
         )
+
+    def _of_month(self, row: DbRow, one: Extrato) -> tuple[Extrato, str]:
+        """With what its cartão tells of it: which fatura it is, and whether it was still open."""
+        cartao = Cartoes(self._store).one(row["cartao_id"])
+        name = self._db.value("SELECT name FROM attachments WHERE id = ?1", row["attachment_id"])
+        if one.due is None and (due := faturas.day_in_name(cartao, name or "")) is not None:
+            one = replace(one, due=due)
+        month = faturas.month_of(cartao, one, name or "")
+        closes = one.closes or cartao.in_month(month).closing(month)
+        return replace(
+            one, open=one.open or closes > min(self._sent(row), one.made or date.max)
+        ), month
 
     def _fail(self, row: DbRow, says: str) -> None:
         with self._db.transaction():
@@ -551,7 +602,8 @@ class Readings:
 
     def _year(self, row: DbRow, said: Iterable[Said]) -> Year:
         days = {one.what: one.day for one in said}
-        return Year(days.get("first"), days.get("last"), self._sent(row))
+        last = days.get("last") or days.get("closes") or days.get("due")
+        return Year(days.get("first"), last, self._sent(row))
 
     def _changed(self, number: int) -> None:
         self._store.items_changed(
@@ -565,9 +617,24 @@ class Readings:
         )
 
 
+def _is_fatura(row: DbRow) -> bool:
+    return row["proposed"]["of"] == "cartao"
+
+
+def _whose(row: DbRow) -> int | None:
+    """Its conta, or its cartão, below zero, as everywhere in conferencias.py."""
+    return -row["cartao_id"] if row["cartao_id"] is not None else row["conta_id"]
+
+
+def _nothing_read(row: DbRow) -> str:
+    return NO_FATURA_READ if _is_fatura(row) else NOTHING_READ
+
+
 def _number(row: DbRow) -> tuple[str, str, str] | None:
-    """Of the conta, as the file says it. None: it does not."""
+    """Of the conta or the cartão, as the file says it. None: it does not."""
     says = Proposed(**row["proposed"])
+    if says.of == "cartao":
+        return (says.bank, "", says.digits) if says.digits else None
     return (says.bank, says.agency, says.number) if says.number else None
 
 

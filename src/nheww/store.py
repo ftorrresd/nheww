@@ -72,6 +72,7 @@ _TX_COLUMNS = (
     "cartao_id",
     "conta_id",
     "to_conta_id",
+    "refund_of",
 )
 
 
@@ -803,7 +804,7 @@ class Store:
 
         `cartao_id` is which credit card it was paid with, or None for one that is not registered;
         left out, nobody said (see _cartao). So `conta_id`, the conta the money left or reached,
-        and `to_conta_id`, the one a transfer reached (see _contas). `conferencia`: the one that recorded it."""
+        and `to_conta_id`, the one a transfer reached (see _contas). `refund_of`: the purchase that an estorno gives back. `conferencia`: the one that recorded it."""
         if (moment := f.get("occurred_at")) is not None:
             moment = moment.astimezone(self.tz)
             f |= {"occurred_on": moment.date(), "hour": moment.time()}
@@ -834,6 +835,7 @@ class Store:
                 "thread_id": f.get("thread_id"),
                 "attachment_id": f.get("attachment_id"),
                 "created_by": f.get("created_by"),
+                "refund_of": f.get("refund_of"),
             } | self._of_which(f, counterparty)
             if divided is None:
                 tx_id = self._add_row(
@@ -1424,6 +1426,8 @@ class Store:
             "occurred_at": _moment(day, hour),
             "occurred_on": day,
             "search": _search_text(now["description"], counterparty, now["notes"]),
+            # Of the purchase it gave back, for as long as it is an estorno.
+            "refund_of": now["refund_of"] if now["kind"] == "refund" else None,
         }
         assignments = ", ".join(f"{column} = ?{i}" for i, column in enumerate(columns, start=2))
         self.db.run(

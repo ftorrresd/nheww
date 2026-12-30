@@ -15,6 +15,9 @@ The first is compared, asked about and shown, and the others only point to it (`
 
 **What a movimento came to** (`Came`) is worked out of what was written of it: the lançamento it is (`conciliacoes`), with the change
 that was made to that one then, or the pending lançamento that people are to complete (`pending_entries`).
+
+**The fatura of a cartão goes the same way** (faturas.py says what else it is). Wherever a number says whose an extrato is, one above zero is a conta, and one below zero is
+the cartão of that number (`cartao_of`). A line of it that is a parcela of a purchase nobody told is not asked about yet: it is in the sum, and `later`.
 """
 
 from __future__ import annotations
@@ -27,11 +30,12 @@ from datetime import date, datetime, timedelta
 from sqlite3 import Row
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
-from . import bankwords, places
+from . import bankwords, cardwords, faturas, places
 from .comparing import off
 from .db import Database
 from .extrato import Extrato
 from .formats import FORMATS
+from .previstos import MONTHS
 
 if TYPE_CHECKING:
     from .store import Store
@@ -40,7 +44,8 @@ if TYPE_CHECKING:
 Step = Literal["collecting", "comparing", "asking", "finished"]
 # What a movimento came to. "right": people had told it so; "corrected": with another amount or day; "added": nobody had, or a
 # person completed it since; "waits"; "out": people took it out; "undone": nothing any more, as all of its conferência.
-Came = Literal["right", "corrected", "added", "waits", "out", "undone"]
+# "later": a parcela of a purchase that nobody told (#83).
+Came = Literal["right", "corrected", "added", "waits", "out", "later", "undone"]
 # Why a person has to say what one is. The first four the program tells by itself, from the bank's words (bankwords.Apart).
 Why = Literal["fatura", "cash", "yield", "ours", "expected", "which", "what_for", "unclear"]
 
@@ -67,8 +72,8 @@ class Begun(Exception):
     """It is not only waiting any more."""
 
 
-# What a person is asked about a file: whether it is an extrato, which conta it is of, or to register the conta or the cartão.
-AsksOfFile = Literal["is_one", "conta", "new_conta", "new_cartao"]
+# What a person is asked about a file: whether it is an extrato, which conta or cartão it is of, or to register the conta or the cartão.
+AsksOfFile = Literal["is_one", "conta", "cartao", "new_conta", "new_cartao"]
 
 
 @dataclass(frozen=True)
@@ -79,8 +84,8 @@ class BeingRead:
     file: str  # what people call it: "extrato.csv", or "a foto"
     called: str  # the bank and the last digits, as far as the file says them
     asks: AsksOfFile | None
-    may_be: tuple[tuple[int, str], ...]  # contas by number and name, to choose from
-    conta: str | None  # its name
+    may_be: tuple[tuple[int, str], ...]  # contas, or cartões, by number and name, to choose from
+    conta: str | None  # its name, or that of its cartão
     again: bool  # the sum was wrong, and it is read a second time
     lines: int  # 0: it was not opened yet
     done: int  # lines that are accounted for
@@ -89,11 +94,23 @@ class BeingRead:
 
 
 @dataclass(frozen=True)
+class OfFatura:
+    """What only a fatura has."""
+
+    month: str
+    open: bool
+    closes: date | None
+    due: date | None
+    total: int | None  # None: the file does not say it
+    unknown: tuple[str, ...]  # the last digits on it that nobody registered
+
+
+@dataclass(frozen=True)
 class OfConta:
     """One of its extratos."""
 
     id: int
-    conta: int
+    conta: int  # below zero: a cartão
     name: str  # of the conta, as it is called now
     first: date
     last: date
@@ -105,6 +122,7 @@ class OfConta:
     missed: tuple[Mapping[str, Any], ...]  # {"says", "lines"}: what of the file was not read
     new: int  # movimentos that no extrato before it in this conferência has
     held: bool  # its sum is wrong, and nobody said yet to go on with it
+    fatura: OfFatura | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +176,7 @@ class Waiting:
     isnt: frozenset[int]  # and the ones that somebody said it is not
     draft: Mapping[str, Any]  # what is known of it
     status: Literal["open", "recorded", "discarded"]
+    digits: str | None  # of the card it was made with
     entry: int | None  # the lançamento it became
     by: int | None  # who said so
     asked: bool = (
@@ -193,6 +212,25 @@ class Seen:
     held: bool = False  # its extrato is
     adds_up: bool = False  # one of the yields that its lançamento is (yields.py)
     saving: int | None = None  # the money of a meta that it is, when it is no lançamento
+    digits: str | None = None  # of the card it was made with
+    parcela: tuple[int, int] | None = None  # 3 of 10
+
+
+# Whose an extrato `e` is.
+WHOSE = "COALESCE(e.conta_id, -e.cartao_id) AS whose"
+
+
+def cartao_of(conta: int) -> int | None:
+    """The cartão that this number of an extrato's stands for; None: it is a conta."""
+    return -conta if conta < 0 else None
+
+
+def bank_of(db: Database, conta: int) -> str:
+    """Of a cartão, the bank of the conta that pays it."""
+    return db.value(
+        "SELECT bank FROM contas WHERE id = COALESCE((SELECT conta_id FROM cartoes WHERE id = -?1), ?1)",
+        conta,
+    )
 
 
 # --- what there is ----------------------------------------------------------------------------------------
@@ -217,7 +255,7 @@ def movimentos(db: Database, number: int, *, held: bool = False) -> list[Seen]:
     return [
         _seen(row)
         for row in db.rows(
-            "SELECT m.*, e.conta_id, e.held, c.movimento_id AS settled, t.id AS entry, h.done, h.fields,"
+            f"SELECT m.*, {WHOSE}, e.held, c.movimento_id AS settled, t.id AS entry, h.done, h.fields,"
             " p.id AS pending, p.status AS pending_status, p.not_these, f.undone_at, s.id AS saving, COALESCE(c.adds_up, 0) AS adds_up,"
             " c.adds_up AND EXISTS (SELECT 1 FROM entry_changes r WHERE r.transaction_id = t.id AND r.done = 'registrado'"
             " AND r.conferencia_id IS NOT NULL) AS nobody_told FROM movimentos m"
@@ -228,7 +266,9 @@ def movimentos(db: Database, number: int, *, held: bool = False) -> list[Seen]:
             " LEFT JOIN savings s ON s.id = c.saving_id AND s.excluded_at IS NULL"
             " LEFT JOIN entry_changes h ON h.id = c.change_id"
             " LEFT JOIN pending_entries p ON p.movimento_id = m.id AND p.asked_by IS NULL"
-            " WHERE e.conferencia_id = ?1 AND m.same_as IS NULL AND e.held <= ?2 ORDER BY m.occurred_on, m.id",
+            " WHERE e.conferencia_id = ?1 AND m.same_as IS NULL AND e.held <= ?2"
+            # What a later fatura of the same month has not, and nobody made anything of.
+            f" AND NOT ({faturas.LEFT} AND c.movimento_id IS NULL) ORDER BY m.occurred_on, m.id",
             number,
             held,
         )
@@ -248,6 +288,8 @@ def _seen(row: Row) -> Seen:
         came = "right"
     elif row["settled"] is not None or row["pending_status"] == "discarded":
         came = "out"
+    elif row["parcela"] is not None and row["pending"] is None:
+        came = "later"
     else:
         came = "waits"
     return Seen(
@@ -256,7 +298,7 @@ def _seen(row: Row) -> Seen:
         cents=row["cents"],
         text=row["text"],
         called=row["called"],
-        conta=row["conta_id"],
+        conta=row["whose"],
         entry=row["entry"],
         came=came,
         before={one["field"]: one["before"] for one in fields} if came == "corrected" else {},
@@ -267,6 +309,8 @@ def _seen(row: Row) -> Seen:
         held=bool(row["held"]),
         adds_up=bool(row["adds_up"]),
         saving=row["saving"],
+        digits=row["digits"],
+        parcela=(row["parcela"], row["parcelas"]) if row["parcela"] is not None else None,
     )
 
 
@@ -329,7 +373,7 @@ def _waiting(db: Database, which: str, value: int) -> list[Waiting]:
             id=row["id"],
             movimento=row["movimento_id"],
             conferencia=row["conferencia_id"],
-            conta=row["conta_id"],
+            conta=row["whose"],
             day=row["occurred_on"],
             cents=row["cents"],
             text=row["text"],
@@ -339,12 +383,13 @@ def _waiting(db: Database, which: str, value: int) -> list[Waiting]:
             isnt=frozenset(row["not_these"]),
             draft=row["draft"],
             status=row["status"],
+            digits=row["digits"],
             entry=row["transaction_id"],
             by=row["settled_by"],
             asked=row["round"] is not None,
         )
         for row in db.rows(
-            "SELECT p.*, m.occurred_on, m.cents, m.text, m.called, e.conta_id, e.conferencia_id FROM pending_entries p"
+            f"SELECT p.*, m.occurred_on, m.cents, m.text, m.called, m.digits, {WHOSE}, e.conferencia_id FROM pending_entries p"
             " JOIN movimentos m ON m.id = p.movimento_id JOIN extratos e ON e.id = m.extrato_id"
             f" WHERE {which} ORDER BY p.round IS NULL, p.round, m.occurred_on, m.id",
             value,
@@ -364,7 +409,7 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
     of = tuple(
         OfConta(
             id=r["id"],
-            conta=r["conta_id"],
+            conta=r["whose"],
             name=r["name"],
             first=r["first_day"],
             last=r["last_day"],
@@ -376,10 +421,11 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
             missed=tuple(r["missed"]),
             new=r["new"],
             held=bool(r["held"]),
+            fatura=_of_fatura(db, r) if r["cartao_id"] else None,
         )
         for r in db.rows(
-            "SELECT e.*, a.name, count(m.id) AS there, sum(m.cents) AS total, sum(m.same_as IS NULL) AS new FROM extratos e"
-            " JOIN contas a ON a.id = e.conta_id JOIN movimentos m ON m.extrato_id = e.id"
+            f"SELECT e.*, {WHOSE}, COALESCE(a.name, k.name) AS name, count(m.id) AS there, sum(m.cents) AS total, sum(m.same_as IS NULL) AS new FROM extratos e"
+            " LEFT JOIN contas a ON a.id = e.conta_id LEFT JOIN cartoes k ON k.id = e.cartao_id JOIN movimentos m ON m.extrato_id = e.id"
             " WHERE e.conferencia_id = ?1 GROUP BY e.id ORDER BY e.id",
             row["id"],
         )
@@ -413,33 +459,50 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
     )
 
 
+def _of_fatura(db: Database, row: Row) -> OfFatura:
+    unknown = db.rows(
+        "SELECT DISTINCT digits FROM movimentos WHERE extrato_id = ?1 AND digits IS NOT NULL"
+        " AND digits NOT IN (SELECT d.digits FROM cartao_digits d JOIN cartoes k ON k.id = d.cartao_id WHERE k.removed_at IS NULL) ORDER BY digits",
+        row["id"],
+    )
+    return OfFatura(
+        month=row["month"],
+        open=bool(row["is_open"]),
+        closes=row["closes"],
+        due=row["due"],
+        total=None if row["closing_cents"] is None else -row["closing_cents"],
+        unknown=tuple(one["digits"] for one in unknown),
+    )
+
+
 def _readings(db: Database, number: int) -> tuple[BeingRead, ...]:
-    names: dict[int, str] = {}
     rows = db.rows(
-        "SELECT r.*, a.name, a.kind, a.format, c.name AS conta,"
+        "SELECT r.*, a.name, a.kind, a.format, COALESCE(c.name, k.name) AS conta,"
         " (SELECT count(*) FROM reading_lines l WHERE l.reading_id = r.id) AS lines,"
         " (SELECT count(*) FROM reading_lines l WHERE l.reading_id = r.id"
         "   AND l.outcome IS NOT NULL) AS done"
         " FROM readings r JOIN attachments a ON a.id = r.attachment_id"
-        " LEFT JOIN contas c ON c.id = r.conta_id WHERE r.conferencia_id = ?1 ORDER BY r.id",
+        " LEFT JOIN contas c ON c.id = r.conta_id LEFT JOIN cartoes k ON k.id = r.cartao_id WHERE r.conferencia_id = ?1 ORDER BY r.id",
         number,
     )
-    if any(row["conta_id"] is None for row in rows):
-        names = {
-            row["id"]: row["name"]
-            for row in db.rows("SELECT id, name FROM contas WHERE removed_at IS NULL")
-        }
+    every: dict[str, dict[int, str]] = {"conta": {}, "cartao": {}}
+    if any(row["conta"] is None for row in rows):
+        for of, table in (("conta", "contas"), ("cartao", "cartoes")):
+            there = db.rows(f"SELECT id, name FROM {table} WHERE removed_at IS NULL ORDER BY id")
+            every[of] = {row["id"]: row["name"] for row in there}
     return tuple(
         BeingRead(
             id=row["id"],
             file=file_name(row),
             called=row["called"],
-            asks=(asks := _asks(row, names)),
+            asks=(asks := _asks(row, names := every[row["proposed"]["of"]])),
             # Of one that seems to be of a new conta: all there are, because it may be registered already with something else in it.
             may_be=tuple(
-                (n, names[n]) for n in (row["may_be"] if asks == "conta" else names) if n in names
+                (n, names[n])
+                for n in (row["may_be"] if asks in ("conta", "cartao") else names)
+                if n in names
             )
-            if asks in ("conta", "new_conta")
+            if asks not in (None, "is_one")
             else (),
             conta=row["conta"],
             again=row["time"] == 2,
@@ -452,14 +515,21 @@ def _readings(db: Database, number: int) -> tuple[BeingRead, ...]:
     )
 
 
-def _asks(row: Row, contas: Collection[int]) -> AsksOfFile | None:
+def _asks(row: Row, there: Collection[int]) -> AsksOfFile | None:
+    """`there`: the contas, or the cartões, that it could be of."""
     if not row["sure"]:
         return "is_one"
-    if row["conta_id"] is not None:
+    if row["conta"] is not None:
         return None
+    which = any(n in there for n in row["may_be"])
     if row["proposed"]["of"] == "cartao":
-        return "new_cartao"
-    return "conta" if any(n in contas for n in row["may_be"]) else "new_conta"
+        return "cartao" if which else "new_cartao"
+    return "conta" if which else "new_conta"
+
+
+def in_month(month: str) -> str:
+    """ "dezembro", of "2026-12"."""
+    return MONTHS[int(month[5:]) - 1]
 
 
 def file_name(row: Row) -> str:
@@ -468,12 +538,12 @@ def file_name(row: Row) -> str:
 
 
 def checked_until(db: Database) -> dict[int, date]:
-    """Up to which day the extratos of each conta that were compared cover it, without a hole after the first of them."""
+    """Up to which day the extratos of each conta that were compared cover it, without a hole after the first of them. (Of a cartão: faturas.checked_until.)"""
     until: dict[int, date] = {}
     done = set()
     for row in db.rows(
         "SELECT e.conta_id, e.first_day, e.whole_until FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id"
-        " WHERE e.compared AND f.undone_at IS NULL AND e.whole_until >= e.first_day ORDER BY e.conta_id, e.first_day"
+        " WHERE e.conta_id IS NOT NULL AND e.compared AND f.undone_at IS NULL AND e.whole_until >= e.first_day ORDER BY e.conta_id, e.first_day"
     ):
         conta = row["conta_id"]
         before = until.get(conta)
@@ -492,7 +562,10 @@ def _in_words(one: Conferencia) -> str:
         files = "o arquivo" if still <= 1 else f"{still} arquivos"
         return html.escape(f"Conferência de extratos: {undone or f'lendo {files}.'}", quote=False)
     of = "; ".join(
-        f"{each.name}, de {each.first:%d/%m} a {each.last:%d/%m}" for each in one.extratos
+        f"{each.name}, fatura de {in_month(each.fatura.month)}"
+        if each.fatura
+        else f"{each.name}, de {each.first:%d/%m} a {each.last:%d/%m}"
+        for each in one.extratos
     )
     count = "1 movimentação" if one.count == 1 else f"{one.count} movimentações"
     more = (
@@ -558,11 +631,12 @@ class Conferencias:
         conta: int,
         attachment: int,
         *,
+        month: str | None = None,
         missed: Sequence[Mapping[str, Any]] = (),
         left_out: Collection[int] = (),
     ) -> None:
-        """An extrato that was read, of a conta. `left_out`: the movimentos of it, counted from 0, that whoever sent it said
-        to leave out."""
+        """An extrato that was read, of a conta, or of a cartão below zero, with the `month` of its fatura. `left_out`: the movimentos of it, counted from 0, that
+        whoever sent it said to leave out."""
         db = self._db
         with db.transaction():
             opening = self.opening_of(extrato, conta)
@@ -570,11 +644,11 @@ class Conferencias:
             made = min(extrato.made or date.max, sent.astimezone(self._store.tz).date())
             within = db.value(
                 "INSERT INTO extratos (conferencia_id, attachment_id, conta_id, first_day, last_day,"
-                " opening_cents, closing_cents, unread, missed, whole_until, held)"
-                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) RETURNING id",
+                " opening_cents, closing_cents, unread, missed, whole_until, held, cartao_id, month, closes, due, is_open)"
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) RETURNING id",
                 number,
                 attachment,
-                conta,
+                conta if cartao_of(conta) is None else None,
                 extrato.first,
                 extrato.last,
                 opening,
@@ -583,25 +657,34 @@ class Conferencias:
                 list(missed),
                 min(extrato.last, made - timedelta(days=1)),
                 bool(off(opening, [each.cents for each in extrato.movimentos], extrato.closing)),
+                cartao_of(conta),
+                month,
+                extrato.closes,
+                extrato.due,
+                extrato.open,
             )
             for n, each in enumerate(extrato.movimentos):
                 movimento = db.value(
-                    "INSERT INTO movimentos (extrato_id, occurred_on, cents, text, bank_key, called, left_out)"
-                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
+                    "INSERT INTO movimentos (extrato_id, occurred_on, cents, text, bank_key, called, left_out, digits, parcela, parcelas)"
+                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) RETURNING id",
                     within,
                     each.day,
                     each.cents,
                     each.text,
                     each.key,
-                    bankwords.called(each.text),
+                    bankwords.called(
+                        cardwords.without_parcela(each.text) if each.parcela else each.text
+                    ),
                     n in left_out,
+                    each.digits,
+                    *(each.parcela or (None, None)),
                 )
                 if n in left_out:
                     db.run(
                         "INSERT INTO conciliacoes (movimento_id, said_by) VALUES (?1, 'person')",
                         movimento,
                     )
-            if one(db, number).step == "collecting":
+            if one(db, number).step == "collecting" and cartao_of(conta) is None:
                 self._open_the_next(number, conta, extrato)
             self._count(within)
             self._compare_anew(number)
@@ -636,16 +719,25 @@ class Conferencias:
         there: dict[Any, list[int]] = defaultdict(list)
         ours: dict[Any, list[int]] = defaultdict(list)
         for row in db.rows(
-            "SELECT m.id, m.occurred_on, m.cents, m.extrato_id FROM movimentos m JOIN extratos e ON e.id = m.extrato_id"
-            " JOIN extratos this ON this.id = ?1 AND this.conferencia_id = e.conferencia_id AND this.conta_id = e.conta_id"
+            "SELECT m.id, m.occurred_on, m.cents, m.parcela, m.extrato_id FROM movimentos m JOIN extratos e ON e.id = m.extrato_id"
+            " JOIN extratos this ON this.id = ?1 AND this.conferencia_id = e.conferencia_id AND this.conta_id IS e.conta_id"
+            # A purchase is on one fatura. Two of them with the same day and amount are two.
+            " AND this.cartao_id IS e.cartao_id AND this.month IS e.month"
             " WHERE NOT e.held AND m.same_as IS NULL ORDER BY m.id",
             extrato,
         ):
             into = ours if row["extrato_id"] == extrato else there
-            into[row["occurred_on"], row["cents"]].append(row["id"])
+            into[row["occurred_on"], row["cents"], row["parcela"]].append(row["id"])
         for key, mine in ours.items():
             for movimento, same in zip(mine, there[key], strict=False):
                 db.run("UPDATE movimentos SET same_as = ?2 WHERE id = ?1", movimento, same)
+        # What an open fatura has and the one after it has not is asked no more.
+        db.run(
+            "DELETE FROM pending_entries WHERE status = 'open' AND movimento_id IN (SELECT m.id FROM movimentos m"
+            " JOIN extratos e ON e.id = m.extrato_id JOIN extratos this ON this.id = ?1 AND this.conferencia_id = e.conferencia_id"
+            f" WHERE e.cartao_id IS NOT NULL AND e.id <> ?1 AND {faturas.LEFT})",
+            extrato,
+        )
 
     def _count_all(self, number: int) -> None:
         """Anew, because one of them is not there any more."""
@@ -669,9 +761,27 @@ class Conferencias:
 
     def opening_of(self, extrato: Extrato, conta: int) -> int | None:
         """The balance before its first movimento. When it does not say, what the extrato that ends on the day before closed with."""
+        if (cartao := cartao_of(conta)) is not None:
+            return self._owed_before(extrato, cartao)
         if extrato.opening is not None:
             return extrato.opening
         return self._closed_before(conta, extrato.first)
+
+    def _owed_before(self, one: Extrato, cartao: int) -> int | None:
+        """What the fatura says of it, or the total of the last one, when only that makes the sum right."""
+        cents = [each.cents for each in one.movimentos]
+        if not off(one.opening, cents, one.closing):
+            return one.opening
+        for row in self._db.rows(
+            "SELECT e.closing_cents FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id WHERE e.cartao_id = ?1"
+            " AND e.closing_cents IS NOT NULL AND NOT e.is_open AND f.undone_at IS NULL AND NOT e.held AND e.last_day < ?2"
+            " ORDER BY e.month DESC, e.id DESC LIMIT 1",
+            cartao,
+            one.last,
+        ):
+            if off(row["closing_cents"], cents, one.closing) == 0:
+                return row["closing_cents"]
+        return one.opening
 
     def _closed_before(self, conta: int, first: date) -> int | None:
         """What the extrato that ends on the day before closed with."""
@@ -933,9 +1043,10 @@ class Conferencias:
             self._without(found, WITHDRAWN)
 
     def renamed(self, conta: int) -> None:
-        """A conta is called something else."""
+        """A conta is called something else, or a cartão (below zero)."""
         for row in self._db.rows(
-            "SELECT DISTINCT conferencia_id FROM extratos WHERE conta_id = ?1 ORDER BY 1", conta
+            "SELECT DISTINCT conferencia_id FROM extratos WHERE ?1 IN (conta_id, -cartao_id) ORDER BY 1",
+            conta,
         ):
             self.say_anew(row["conferencia_id"])
 

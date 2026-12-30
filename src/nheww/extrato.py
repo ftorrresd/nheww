@@ -4,8 +4,11 @@
 A movimento is what the bank says happened: a day, an amount with its sign (what went out is below zero), and the
 bank's words. A row with a balance is none, however much it looks like one: `balance` tells.
 
+**The fatura of a cartão is one too**, with the signs of a conta that is in debt: a purchase is below zero, a payment and an estorno are above it,
+`opening` is what was owed before and `closing` the total, both below zero.
+
 **What is not in it.** Of a CPF in the bank's words only the middle is left, as banks print it themselves, and of
-the number of a conta the last four digits (`masked`). So nothing that is made of an extrato has more: the database,
+the number of a conta or a card the last four digits (`masked`). So nothing that is made of an extrato has more: the database,
 the page, what the model reads. The number of its own conta is in `number`, by which the conta is found (contas.py),
 and is kept nowhere.
 """
@@ -48,7 +51,7 @@ class Extrato:
     number: str = ""
     holder: str = ""
     opening: int | None = None  # the balance before the first movimento, in cents
-    closing: int | None = None  # and after the last one; of a cartão, the total
+    closing: int | None = None  # and after the last one
     closes: date | None = None  # of a cartão
     due: date | None = None
     open: bool = False  # a fatura that is not closed yet
@@ -99,14 +102,22 @@ class Extrato:
         if self.currency != "BRL":
             out[0] += f", em {self.currency}"
         for said, there in (
-            ("Entrou", [one.cents for one in self.movimentos if one.cents > 0]),
-            ("Saiu", [-one.cents for one in self.movimentos if one.cents < 0]),
+            (
+                "Entrou" if self.of == "conta" else "Pagamentos e estornos",
+                [one.cents for one in self.movimentos if one.cents > 0],
+            ),
+            (
+                "Saiu" if self.of == "conta" else "Compras e encargos",
+                [-one.cents for one in self.movimentos if one.cents < 0],
+            ),
         ):
             out.append(f"{said}: {fmt_cents(sum(there))}, em {len(there)} movimentações")
         if self.opening is not None:
-            out.append(f"Saldo no começo: {fmt_cents(self.opening)}")
+            was = "Saldo no começo" if self.of == "conta" else "Fatura anterior"
+            out.append(f"{was}: {fmt_cents(self.opening if self.of == 'conta' else -self.opening)}")
         if self.closing is not None:
-            out.append(f"Saldo no fim: {fmt_cents(self.closing)}")
+            now = "Saldo no fim" if self.of == "conta" else "Total da fatura"
+            out.append(f"{now}: {fmt_cents(self.closing if self.of == 'conta' else -self.closing)}")
         for one in self.movimentos[:SHOWN]:
             sign = "+" if one.cents > 0 else ""
             out.append(f"{one.day:%d/%m/%Y} | {sign}{fmt_cents(one.cents)} | {one.text}")
@@ -153,7 +164,27 @@ _CONTA = re.compile(
 )
 
 
+# Of a card: "5364 12** **** 1234", and the whole number.
+_CARD = re.compile(
+    r"(?<![\d•])\d{4,6}(?:[ .-]?\d{0,2}[*xX•]{2,})+(?:[ .-]?\d{0,2}[*xX•]*)*?[ .-]?(\d{4})(?!\d)"
+)
+_WHOLE_CARD = re.compile(r"(?<![\d.,/-])(\d{4})([ .-]?)(\d{4})\2(\d{4})\2(\d{4})(?![\d,/-])")
+
+
+def _is_card(digits: str) -> bool:
+    """By its check digit, and the first one, which is of a brand."""
+    twice = (int(one) * (1 + (n + 1) % 2) for n, one in enumerate(digits))
+    return digits[0] in "23456" and sum(n - 9 if n > 9 else n for n in twice) % 10 == 0
+
+
 def masked(text: str) -> str:
+    text = _CARD.sub(r"•••• \1", text)
+    text = _WHOLE_CARD.sub(
+        lambda found: (
+            f"•••• {found[5]}" if _is_card(found[1] + found[3] + found[4] + found[5]) else found[0]
+        ),
+        text,
+    )
     text = _CPF.sub(r"•••.\1.\2-••", text)
     text = _BARE.sub(
         lambda found: f"•••.{found[1][3:6]}.{found[1][6:9]}-••" if _is_cpf(found[1]) else found[0],

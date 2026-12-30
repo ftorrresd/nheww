@@ -5,6 +5,8 @@ database, no model, no clock.
 SLOWEST days before it: what is paid on a Saturday is on the extrato on Monday. A lançamento told for a day after
 the bank's does not fit, because a bank enters nothing before it happens.
 
+**The payment of a fatura** is entered by two banks, or by one twice, and either may be the slower: its day may be up to SLOWEST days off to both sides (`Told.either_way`).
+
 **What is certain.** A movimento with one lançamento that fits it, and no other. Of several movimentos that all have
 only that one, the nearest in days gets it, and the others are left without: they are purchases that nobody told.
 A lançamento that has its movimento fits no other one, so what was in doubt between two may be certain after it.
@@ -34,7 +36,7 @@ class Entered:
     id: int
     day: date
     cents: int  # below zero: it went out
-    conta: int
+    conta: int  # below zero: a cartão (conferencias.py)
     called: str = ""  # what the bank calls the other side (bankwords.called)
     isnt: frozenset[int] = frozenset()  # the lançamentos that a person said it is not
 
@@ -52,6 +54,7 @@ class Told:
     )  # the ones it can be of: the one that was said, or several. None: any
     party: int = 0  # the number of the contraparte
     rest: str = ""  # all else that people see of it but the hour: two with the same one are equal
+    either_way: bool = False  # the payment of a fatura
 
 
 def certain(entered: Iterable[Entered], told: Iterable[Told]) -> list[tuple[Entered, Told]]:
@@ -115,7 +118,8 @@ def _fits(movimento: Entered, one: Told) -> bool:
     return (
         movimento.cents == one.cents
         and can_be_of(movimento, one)
-        and timedelta(0) <= late <= timedelta(days=SLOWEST)
+        and (timedelta(0) <= late or one.either_way)
+        and abs(late) <= timedelta(days=SLOWEST)
     )
 
 

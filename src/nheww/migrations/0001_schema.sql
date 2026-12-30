@@ -505,8 +505,8 @@ CREATE TABLE cartao_terms (
     PRIMARY KEY (cartao_id, month)
 );
 
--- The faturas, by the month they close in, that people were told are due. No fatura has a row of its own
--- anywhere: cartoes.py works them out.
+-- The faturas, by the month they close in, that people were told are due. What is on one that nobody sent
+-- is worked out (cartoes.py), and one that was sent is in `extratos`.
 CREATE TABLE fatura_notices (
     cartao_id INTEGER NOT NULL REFERENCES cartoes (id) ON DELETE CASCADE,
     month     TEXT NOT NULL CHECK (month LIKE '____-__'),
@@ -568,6 +568,8 @@ CREATE TABLE transactions (
     category_id     INTEGER REFERENCES categories (id),
     notes           TEXT,
     search          TEXT NOT NULL,   -- description, counterparty and notes, in lower case and without accents
+    -- Of an estorno: the purchase it gives back, all of it or a part, when it is known.
+    refund_of       INTEGER REFERENCES transactions (id) ON DELETE SET NULL CHECK (refund_of IS NULL OR kind = 'refund'),
     purchase_id     INTEGER REFERENCES purchases (id),
     parcela         INTEGER CHECK ((parcela IS NULL) = (purchase_id IS NULL)),   -- which one, from 1
     status          TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'void')),
@@ -598,6 +600,7 @@ CREATE INDEX transactions_cartao_idx ON transactions (cartao_id, occurred_on) WH
 CREATE INDEX transactions_conta_idx ON transactions (conta_id, occurred_on) WHERE conta_id IS NOT NULL;
 CREATE INDEX transactions_to_conta_idx ON transactions (to_conta_id, occurred_on) WHERE to_conta_id IS NOT NULL;
 CREATE UNIQUE INDEX transactions_purchase_idx ON transactions (purchase_id, parcela) WHERE purchase_id IS NOT NULL;
+CREATE INDEX transactions_refund_idx ON transactions (refund_of) WHERE refund_of IS NOT NULL;
 CREATE INDEX transactions_thread_idx ON transactions (thread_id);
 CREATE INDEX transactions_attachment_idx ON transactions (attachment_id) WHERE attachment_id IS NOT NULL;
 
@@ -898,12 +901,21 @@ CREATE TABLE conferencias (
 -- The casa has one at a time.
 CREATE UNIQUE INDEX conferencias_unfinished_idx ON conferencias ((1)) WHERE step <> 'finished';
 
--- An extrato that arrived, of one conta. The file goes after its months, or with its message; this stays.
+-- An extrato that arrived, of one conta, or the fatura of one cartão. The file goes after its months, or with its message;
+-- this stays. On both, what is below zero lowers what the casa has: a purchase on a cartão, and the total of its fatura.
 CREATE TABLE extratos (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     conferencia_id INTEGER NOT NULL REFERENCES conferencias (id) ON DELETE CASCADE,
     attachment_id  INTEGER REFERENCES attachments (id) ON DELETE SET NULL,
-    conta_id       INTEGER NOT NULL REFERENCES contas (id),
+    conta_id       INTEGER REFERENCES contas (id),
+    -- Of a fatura: its cartão, the month that cartoes.py calls it by, the days that the bank gives it, when the file has them,
+    -- and whether it was still open when the file was made. The closed one of a month counts, and no open one before it
+    -- (faturas.py).
+    cartao_id      INTEGER REFERENCES cartoes (id),
+    month          TEXT CHECK (month LIKE '____-__'),
+    closes         DATE,
+    due            DATE,
+    is_open        INTEGER NOT NULL DEFAULT 0 CHECK (is_open IN (0, 1)),
     first_day      DATE NOT NULL,
     last_day       DATE NOT NULL,
     -- The balances, in cents: NULL when the file does not say. `opening_cents` may be what the extrato
@@ -916,10 +928,13 @@ CREATE TABLE extratos (
     -- The last day that it has whole: the one on which the file was made is not. Before `first_day`: none is.
     whole_until    DATE NOT NULL,
     held           INTEGER NOT NULL DEFAULT 0,  -- its sum is wrong and nobody said to go on: nothing of it is compared
-    compared       INTEGER NOT NULL DEFAULT 0   -- nheww went through all of it: until then a person can take it out
+    compared       INTEGER NOT NULL DEFAULT 0,  -- nheww went through all of it: until then a person can take it out
+    CHECK ((conta_id IS NULL) <> (cartao_id IS NULL)),
+    CHECK ((cartao_id IS NULL) = (month IS NULL))
 );
 CREATE INDEX extratos_conferencia_idx ON extratos (conferencia_id);
 CREATE INDEX extratos_conta_idx ON extratos (conta_id, last_day);
+CREATE INDEX extratos_cartao_idx ON extratos (cartao_id, month) WHERE cartao_id IS NOT NULL;
 CREATE INDEX extratos_attachment_idx ON extratos (attachment_id) WHERE attachment_id IS NOT NULL;
 
 -- What the bank says happened, as it says it: nothing changes a row, and it is kept for good. It is no
@@ -934,6 +949,10 @@ CREATE TABLE movimentos (
     -- the same one were tells who that is and what it is for: nothing else has to be kept with a contraparte.
     called      TEXT NOT NULL,
     bank_key    TEXT,               -- the bank's own name for it, which it may repeat or give to another
+    -- On a fatura: the last four digits of the card it was made with, and which parcela it is, of how many.
+    digits      TEXT,
+    parcela     INTEGER,
+    parcelas    INTEGER CHECK ((parcelas IS NULL) = (parcela IS NULL)),
     -- What was written with the extrato said to leave it out: from the start it is a movimento that people took out
     -- (conciliacoes, of no lançamento), and it is in the sum.
     left_out    INTEGER NOT NULL DEFAULT 0,
@@ -983,7 +1002,8 @@ CREATE TABLE readings (
     conferencia_id INTEGER NOT NULL REFERENCES conferencias (id) ON DELETE CASCADE,
     sure           INTEGER NOT NULL,            -- 0: a person is asked whether it is an extrato
     conta_id       INTEGER REFERENCES contas (id),
-    -- While there is no conta: the ones it may be of, which a person is asked. []: it is of none that is registered, and people are
+    cartao_id      INTEGER REFERENCES cartoes (id),   -- of a fatura (`proposed.of` says that it is one)
+    -- While there is neither: the ones it may be of, which a person is asked. []: it is of none that is registered, and people are
     -- offered the form of a new one, with what the file says (`proposed`, recognising.Proposed). Nothing but that form gets it.
     may_be         JSON NOT NULL DEFAULT '[]',
     proposed       JSON NOT NULL,

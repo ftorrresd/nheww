@@ -46,8 +46,8 @@ ANSWERED = "Esta fatura não está mais esperando. Não cadastrei o cartão."
 NO_CONTA = "Esta conta não está mais na lista. Escolha outra."
 
 
-def routes(store: Store, registered: Callable[[int], None]) -> list[Route]:
-    """`registered`: the fatura that waited for this cartão, which was new (Engine.card_registered)."""
+def routes(store: Store, registered: Callable[[int, int | None], None]) -> list[Route]:
+    """`registered`: a cartão is new, or its digits are, and faturas may wait for it (Engine.card_registered)."""
     kept, their_contas = cartoes.Cartoes(store), contas.Contas(store)
 
     async def listed() -> Response:
@@ -107,7 +107,7 @@ def routes(store: Store, registered: Callable[[int], None]) -> list[Route]:
 
         def new() -> None:
             with store.db.transaction():
-                kept.add(
+                made = kept.add(
                     sent.name,
                     sent.closes,
                     sent.due,
@@ -116,24 +116,29 @@ def routes(store: Store, registered: Callable[[int], None]) -> list[Route]:
                     digits=_digits(sent.digits),
                     take=sent.take,
                 )
-                if sent.extrato is not None:
-                    registered(sent.extrato)
+                registered(made.id, sent.extrato)
 
         return await unfit(sent) or await attempt(new)
 
     async def change(request: Request) -> Response:
         sent = await read(request, CartaoChange)
-        return await unfit(sent) or await attempt(
-            kept.change,
-            request.path_params["id"],
-            sent.revision,
-            _person(request),
-            name=sent.name,
-            closes=sent.closes,
-            due=sent.due,
-            conta=sent.conta,
-            digits=None if sent.digits is None else _digits(sent.digits),
-        )
+
+        def changed(number: int) -> None:
+            with store.db.transaction():
+                kept.change(
+                    number,
+                    sent.revision,
+                    _person(request),
+                    name=sent.name,
+                    closes=sent.closes,
+                    due=sent.due,
+                    conta=sent.conta,
+                    digits=None if sent.digits is None else _digits(sent.digits),
+                )
+                if sent.digits is not None:
+                    registered(number, None)
+
+        return await unfit(sent) or await attempt(changed, request.path_params["id"])
 
     async def remove(request: Request) -> Response:
         sent = await read(request, CartaoSeen)

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from . import banks
+from . import banks, cardfile
 from .extrato import Extrato, Movimento, balance, masked
 
 _TAG = re.compile(r"<(/?)([A-Za-z0-9._]+)[^<>]*>([^<]*)")
@@ -140,7 +140,7 @@ def _extrato(one: _Statement) -> Extrato | None:
     code = re.sub(r"\D", "", one.head.get("BANKID", "")).lstrip("0")
     code = {"98": "33"}.get(code, code)  # as Santander once wrote it
     currency = one.head.get("CURDEF", "").upper()
-    return Extrato(
+    found = Extrato(
         of="cartao" if one.card else "conta",
         code=code.zfill(3) if code else banks.code_of(one.org),
         bank=one.org,
@@ -156,6 +156,7 @@ def _extrato(one: _Statement) -> Extrato | None:
         kind=KINDS.get(one.head.get("ACCTTYPE", "").upper(), ""),
         made=made if made is not None and made >= max(days) else None,
     )
+    return cardfile.of_ofx(found) if one.card else found
 
 
 def _words(said: dict[str, str]) -> str:

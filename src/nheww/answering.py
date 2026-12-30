@@ -23,7 +23,7 @@ from .comparing import Told
 from .llm import LLM
 from .models import MAX_CATEGORY, MAX_COUNTERPARTY, MAX_DESCRIPTION
 from .questions import LEAVE, OTHER
-from .settling import FILED, NEW, Known, New
+from .settling import FILED, Known, New, may_be_new
 from .text import fmt_cents, normalize, quoted
 from .tools import Args, schema_of
 
@@ -282,12 +282,13 @@ def _check(one: One, asked: Asked, asks: Asks) -> New | Told | str:
             return "entry has to be one of the entries listed, for one movement"
         return entry
     party = one.counterparty or asked.party
-    method = bankwords.method(asked.text) or asked.method
+    method = "credit_card" if asked.conta < 0 else bankwords.method(asked.text) or asked.method
     if one.result == "moved":
         return _moved(one, asked, asks, party, method)
-    if one.kind not in NEW[asked.cents > 0]:
+    kinds = may_be_new(asked.cents, asked.conta)
+    if one.kind not in kinds:
         way = "in" if asked.cents > 0 else "out"
-        return f"money that went {way} is {' or '.join(NEW[asked.cents > 0])}"
+        return f"money that went {way} is {' or '.join(kinds)}"
     if party is None or not normalize(party):
         return "the other side is not known: without a counterparty in the words, they are unclear"
     if not one.description:
@@ -298,8 +299,22 @@ def _check(one: One, asked: Asked, asks: Asks) -> New | Told | str:
     return New(one.kind, party, category, method, one.description)
 
 
+def _paid_the_card(one: One, asked: Asked, asks: Asks) -> New | str:
+    """All that moves on a cartão is what pays its fatura."""
+    if asked.cents < 0:
+        return "this is on the bill of a card: a purchase or a charge, and no money that moved"
+    if one.to not in ("card", "account"):
+        return "this is on the bill of a card: the only money that moves there is what paid it, to card"
+    cartao = -asked.conta
+    return New(
+        "transfer", asks.cartoes[cartao], None, "unknown", "Pagamento da fatura", cartao=cartao
+    )
+
+
 def _moved(one: One, asked: Asked, asks: Asks, party: str | None, method: str) -> New | str:
     came_in = asked.cents > 0
+    if asked.conta < 0:
+        return _paid_the_card(one, asked, asks)
 
     def named(there: Mapping[int, str]) -> tuple[int, str] | None:
         slug = normalize(one.name or "")

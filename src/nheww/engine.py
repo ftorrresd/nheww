@@ -51,7 +51,8 @@ from weakref import WeakValueDictionary
 from . import answering, columns, conferencias, deletion, formats, metas, previstos, settling
 from .agent import run_agent
 from .answering import Understood, understand
-from .cartoes import Cartoes
+from .cardfile import every_card
+from .cartoes import Cartao, Cartoes
 from .conferencias import Conferencias, Gone, Unread
 from .config import Settings
 from .confirming import said_of
@@ -107,6 +108,7 @@ from .recognising import (
     proposed_card,
     proposed_of,
     recognise,
+    which_cartoes,
     which_contas,
 )
 from .reconciling import Answered, NotOffered, Reconciling
@@ -155,9 +157,6 @@ MSG_NO_MODEL = (
     "Vocês podem continuar conversando."
 )
 MSG_DOCUMENT_READ = "✅ Terminei de ler {the}."
-MSG_FATURA = (
-    "⚠️ Ainda não confiro faturas de cartão, só extratos de conta. Não registrei nada desta."
-)
 MSG_ABROAD = "⚠️ {} está em outra moeda, e só confiro os que estão em reais."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
 MSG_MOVED = "✅ Anotei na meta."
@@ -215,9 +214,8 @@ def _called(bank: str, ends: str) -> str:
 
 
 # What a run reads in place of a file that the program takes care of.
-COMPARED = "(The statement of a bank account. nheww compares it with the ledger by itself: record nothing from it.)"
-NOT_COMPARED = "(The bill of a credit card, which nheww cannot check yet, and the person was told so: record nothing from it.)"
-ASKED_ABOUT = "(The statement of a bank account. The person only asks about it: answer, and record nothing from it.)"
+COMPARED = "(The statement of a bank account, or the bill of a credit card. nheww compares it with the ledger by itself: record nothing from it.)"
+ASKED_ABOUT = "(The statement of a bank account, or the bill of a credit card. The person only asks about it: answer, and record nothing from it.)"
 LONGEST_ASKED = 60_000  # letters of an extrato that somebody asks about and that has no columns
 
 
@@ -1125,7 +1123,7 @@ class Engine:
             mine.append((kept, seen, reading))
         if not mine:
             return False
-        if any(seen.asks and seen.what != "fatura" for _, seen, _ in mine):
+        if any(seen.asks for _, seen, _ in mine):
             for kept, seen, reading in mine:
                 text = await self._to_ask_about(kept, seen, reading, ev)
                 with self.store.db.transaction():
@@ -1147,9 +1145,8 @@ class Engine:
                 if not self.store.db.value(
                     "SELECT extracted IS NOT NULL FROM attachments WHERE id = ?1", kept["id"]
                 ):
-                    said = NOT_COMPARED if seen.what == "fatura" else COMPARED
                     self.store.db.run(
-                        "UPDATE attachments SET extracted = ?2 WHERE id = ?1", kept["id"], said
+                        "UPDATE attachments SET extracted = ?2 WHERE id = ?1", kept["id"], COMPARED
                     )
             for says in dict.fromkeys(filter(None, wrong)):
                 await self.conversa.say(
@@ -1175,6 +1172,7 @@ class Engine:
         wrong = None
         for extrato in reading.extratos or [None]:
             contas: Sequence[Conta] = ()
+            cartoes: Sequence[Cartao] = ()
             if extrato is not None:
                 says = proposed_of(extrato)
                 called = _called(says.bank, says.digits or extrato.ends)
@@ -1185,17 +1183,19 @@ class Engine:
                 says = proposed(lines, seen.bank)
                 called = _called(says.bank, last_four(says.number))
             if says.of == "cartao":
-                there = {
-                    one.digits for cartao in Cartoes(self.store).all() for one in cartao.digits
-                }
-                if not says.digits or says.digits in there:
-                    wrong = MSG_FATURA
-                    continue
+                digits = [says.digits] if says.digits else []
+                if extrato is None:
+                    digits = every_card(lines)
+                cartoes = which_cartoes(
+                    digits, says.bank, Cartoes(self.store).all(), self.contas.all()
+                )
+            if extrato is not None and extrato.currency != "BRL":
+                name = html.escape(kept["name"] or "", quote=False)
+                wrong = MSG_ABROAD.format(f"O extrato {name}" if several and name else "Este extrato")  # fmt: skip
+                continue
+            if says.of == "cartao":
+                pass
             elif extrato is not None:
-                if extrato.currency != "BRL":
-                    name = html.escape(kept["name"] or "", quote=False)
-                    wrong = MSG_ABROAD.format(f"O extrato {name}" if several and name else "Este extrato")  # fmt: skip
-                    continue
                 contas = self.contas.of_extrato(extrato) or [
                     one for one in self.contas.of_bank(extrato) if not one.given.number
                 ]
@@ -1208,12 +1208,12 @@ class Engine:
                 kept["id"],
                 person=user.id,
                 reply_to=message,
-                contas=[one.id for one in contas],
+                may_be=[one.id for one in cartoes or contas],
                 proposed=says,
                 sure=seen.what != "unsure",
                 called=called,
-                leave_out=leave_out if says.of == "conta" else "",
-                extrato=extrato if says.of == "conta" else None,
+                leave_out=leave_out,
+                extrato=extrato,
             )
         return wrong
 
@@ -1270,7 +1270,7 @@ class Engine:
         task.add_done_callback(self._attending.discard)
 
     def is_of(self, reading: int, conta: int | None) -> None:
-        """Somebody says which conta it is of; None: of none of those. Raises Gone, and Settled."""
+        """Somebody says which conta, or which cartão, it is of; None: of none of those. Raises Gone, and Settled."""
         self.readings.is_of(reading, conta)
         self.read()
 
@@ -1283,8 +1283,9 @@ class Engine:
         self.readings.registered(conta, reading)
         self.read()
 
-    def card_registered(self, reading: int) -> None:
-        self.readings.card_registered(reading)
+    def card_registered(self, cartao: int, reading: int | None = None) -> None:
+        self.readings.card_registered(cartao, reading)
+        self.read()
 
     def discard_reading(self, reading: int, person: str) -> None:
         """Somebody does not want this file to be compared. Raises Gone."""
