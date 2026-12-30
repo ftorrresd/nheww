@@ -132,7 +132,7 @@ class Casa:
         self.notifications = Notifications(self.store, self.push.post, "https://example.duckdns.org", held=self.engine.held, wait=self._wait)
         self.credits = Credits(settings.low_credits, self.store, self.engine, self.llm, self.notifications)
         self.scheduler = Scheduler(settings, self.store, self.engine, self.files, self.notifications, self.credits)
-        self.app = create_app(self.identity, self.store, self.engine.receive, self.engine.withdraw, self.files, self.notifications, over_the_limit=self.engine.over_the_limit, trusted_proxies=self.proxies, beat=self.beat, pace=self.pace, dev=self.dev, **more)
+        self.app = create_app(self.identity, self.store, self.engine.receive, self.engine.withdraw, self.files, self.notifications, over_the_limit=self.engine.over_the_limit, is_extrato=self.engine.is_extrato, is_of=self.engine.is_of, trusted_proxies=self.proxies, beat=self.beat, pace=self.pace, dev=self.dev, **more)
 
     async def restart(self) -> None:
         await self.engine.stop(0)

@@ -29,7 +29,7 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
         "fixos", "fixo_terms", "previstos", "fixo_offers",
         "contas", "conta_owners", "conta_holders", "cartoes", "cartao_digits", "cartao_terms", "fatura_notices",
         "metas", "savings", "saving_changes",
-        "conferencias", "extratos", "movimentos", "conciliacoes",
+        "conferencias", "extratos", "movimentos", "conciliacoes", "readings", "reading_lines",
     }
     assert await db.fetchval("SELECT count(*) FROM users") == await db.fetchval("SELECT count(*) FROM ledger") == 0
     # The settings every connection gets.

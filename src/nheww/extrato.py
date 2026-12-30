@@ -144,7 +144,11 @@ def balance(text: str) -> Literal["before", "other"] | None:
 
 _CPF = re.compile(r"(?<![\d.])\d{3}\.(\d{3})\.(\d{3})-\d{2}(?!\d)")
 _BARE = re.compile(r"(?<!\d)(?:000)?(\d{11})(?!\d)")
-_CONTA = re.compile(r"\b(conta|c/c|cc)(\s*:?\s*)(\d[\d.]{3,}(?:-[\dxX])?)", re.IGNORECASE)
+# Its amount and its day may stand after the word too: "Conta de luz 45,90", "Conta 05/03".
+_CONTA = re.compile(
+    r"\b(conta(?:[ -]corrente)?|c/c|cc)((?:\s|[:;|.]|n[º°o]\.?)*)(\d[\d.]{3,}(?:-[\dxX])?)(?![\d,/])",
+    re.IGNORECASE,
+)
 
 
 def masked(text: str) -> str:

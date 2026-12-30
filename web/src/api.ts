@@ -18,6 +18,8 @@ import type {
   ContaOutdated,
   ConferenciaBehind,
   ConferenciaShown,
+  IsExtrato,
+  IsOf,
   Contas,
   ContaSeen,
   CotaChange,
@@ -358,6 +360,13 @@ export const conferenciaDetail = (id: string) =>
   read<ConferenciaBehind>(ask("GET", `/api/conferencias/${id}`, undefined, soon()));
 export const beginConferencia = (id: number) =>
   read<ConferenciaShown>(ask("POST", `/api/conferencias/${id}/begin`, undefined, soon()));
+/** Before it begins: it goes, and all that was read. Whoever does so is on its page, or at its item. */
+export const discardConferencia = (id: number) => ask("POST", `/api/conferencias/${id}/discard`, undefined, soon());
+/** The answers to what nheww asks about a file, by its number: is it an extrato, and of which conta? null: of none of those. */
+export const sayIsExtrato = (file: number, answer: boolean) =>
+  ask("POST", `/api/conferencias/files/${file}/is-extrato`, { answer } satisfies IsExtrato, soon());
+export const sayConta = (file: number, answer: number | null) =>
+  ask("POST", `/api/conferencias/files/${file}/conta`, { answer } satisfies IsOf, soon());
 export const endConferencia = (id: number) =>
   read<ConferenciaShown>(ask("POST", `/api/conferencias/${id}/end`, undefined, soon()));
 

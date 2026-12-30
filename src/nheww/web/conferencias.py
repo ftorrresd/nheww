@@ -16,23 +16,32 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import conferencias
+from .. import conferencias, formats, reading
 from ..reconciling import MOVES, Reconciling, Settled
 from ..store import Store
 from ..text import fmt_cents
 from .entries import entry_shown
 from .wire import (
+    Choice,
     ConferenciaBehind,
     ConferenciaShown,
     Doubt,
     Entry,
+    ExtratoRead,
     ExtratoShown,
+    IsExtrato,
+    IsOf,
+    Missed,
     MovimentoShown,
     Was,
     answer,
+    read,
 )
 
 GONE = "Esta conferência não existe mais."
+BEGUN = "Esta conferência já começou. Se não quiser continuar, encerre."
+UNREAD = "Ainda estou lendo este extrato, ou falta responder uma pergunta sobre ele."
+ANSWERED = "Alguém já respondeu."
 NO_DOUBT = "Esta movimentação não está mais por responder."
 LIMIT = "Já cheguei ao meu limite de hoje. Toque em “Pode conferir” de novo amanhã, por favor."
 
@@ -49,9 +58,26 @@ def conferencia_shown(one: conferencias.Conferencia) -> ConferenciaShown:
                 last=str(each.last),
                 count=each.count,
                 off=None if each.off is None else fmt_cents(each.off),
+                closing=None if not each.off else fmt_cents(each.closing or 0),
+                comes_to=None if not each.off else fmt_cents((each.closing or 0) - each.off),
                 unread=each.unread,
+                missed=[Missed(says=m["says"], lines=m["lines"]) for m in each.missed],
             )
             for each in one.extratos
+        ],
+        readings=[
+            ExtratoRead(
+                id=each.attachment,
+                file=each.name or formats.one(each.kind, each.format).partition(" ")[2],
+                asks="is_one" if not each.sure else "conta" if each.may_be else None,
+                contas=[Choice(id=number, name=name) for number, name in each.may_be],
+                conta=each.conta,
+                again=each.again,
+                lines=each.lines,
+                done=each.done,
+                read=each.read,
+            )
+            for each in one.readings
         ],
         count=one.count,
         right=one.came["right"],
@@ -72,7 +98,13 @@ def _was(one: conferencias.Seen) -> Was | None:
     )
 
 
-def routes(store: Store, over_the_limit: Callable[[], Awaitable[bool]]) -> list[Route]:
+def routes(
+    store: Store,
+    over_the_limit: Callable[[], Awaitable[bool]],
+    is_extrato: Callable[[int, bool], None],
+    is_of: Callable[[int, int | None], None],
+) -> list[Route]:
+    """The last two: what a person says of an extrato that is being read (Engine)."""
     kept, reconciling, db = conferencias.Conferencias(store), Reconciling(store), store.db
 
     def the(number: int) -> conferencias.Conferencia:
@@ -111,6 +143,7 @@ def routes(store: Store, over_the_limit: Callable[[], Awaitable[bool]]) -> list[
                         came=one.came,
                         was=_was(one),
                         doubt=_doubt(doubts[one.doubt], shown) if one.doubt in doubts else None,
+                        left_out=one.left_out,
                     )
                     for one in there
                 ],
@@ -124,7 +157,10 @@ def routes(store: Store, over_the_limit: Callable[[], Awaitable[bool]]) -> list[
             # Looked at here alone: one that has begun goes on to its end.
             if what == kept.begin and found.step == "collecting" and await over_the_limit():
                 raise HTTPException(429, LIMIT)
-            what(number, *(each(request) for each in more))
+            try:
+                what(number, *(each(request) for each in more))
+            except conferencias.Unread as exc:
+                raise HTTPException(409, UNREAD) from exc
             return answer(conferencia_shown(the(number)))
 
         return done
@@ -140,7 +176,38 @@ def routes(store: Store, over_the_limit: Callable[[], Awaitable[bool]]) -> list[
             raise HTTPException(409, NO_DOUBT) from exc
         return answer(conferencia_shown(the(of)))
 
+    async def throw_away(request: Request) -> Response:
+        """All of it. -> nothing: its item says who did."""
+        try:
+            kept.discard(the(request.path_params["id"]).id, request.state.device.person.name)
+        except conferencias.Begun as exc:
+            raise HTTPException(409, BEGUN) from exc
+        return Response(status_code=204)
+
+    def says(what: Callable[[int, Any], None], given: type[IsExtrato | IsOf]) -> Any:
+        """The answer to what nheww asks about a file. -> nothing: its item in the conversa says how it is."""
+
+        async def done(request: Request) -> Response:
+            said = await read(request, given)
+            number = request.path_params["id"]
+            try:
+                what(number if number <= 10**15 else 0, said.answer)
+            except conferencias.Gone as exc:
+                raise HTTPException(404, GONE) from exc
+            except reading.Settled as exc:
+                raise HTTPException(409, ANSWERED) from exc
+            return Response(status_code=204)
+
+        return done
+
     return [
+        Route(
+            "/api/conferencias/files/{id:int}/is-extrato",
+            says(is_extrato, IsExtrato),
+            methods=["POST"],
+        ),
+        Route("/api/conferencias/files/{id:int}/conta", says(is_of, IsOf), methods=["POST"]),
+        Route("/api/conferencias/{id:int}/discard", throw_away, methods=["POST"]),
         Route("/api/conferencias/doubts/{id:int}/discard", discard, methods=["POST"]),
         Route("/api/conferencias/{id:int}", look, methods=["GET"]),
         Route("/api/conferencias/{id:int}/begin", does(kept.begin), methods=["POST"]),

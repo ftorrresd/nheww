@@ -140,13 +140,12 @@ async def test_an_event_held_by_credits_continues_from_the_stage_it_reached(engi
     files["f1"] = b"\xff\xd8jpeg"
     photo = text(10, "", attachments=[Attachment("image", "f1")])
 
-    # No credits for reading the receipt: the thread exists, but nothing has been said in it
-    # and nothing was read of the message yet.
+    # No credits for reading the receipt: whether it is an extrato is looked at before anything else, so there is no thread yet.
     llm.perception_error = OutOfCredits("vision")
     await engine.handle(photo)
     assert await engine.held() and conversa.to(ANA) == [MSG_NO_CREDITS]
     assert await db.fetchval("SELECT extracted FROM attachments") is None
-    assert tuple(await db.fetchrow("SELECT status, thread_id FROM inbox")) == ("queued", 1)
+    assert tuple(await db.fetchrow("SELECT status, thread_id FROM inbox")) == ("queued", None)
 
     # The receipt is read, but the credits end again before the model answers.
     llm.perception_error = None

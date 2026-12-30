@@ -88,7 +88,7 @@ async def test_an_ofx_opens_a_conferencia_and_what_was_told_is_right(casa, ana, 
     assert casa.llm.requests == [] and casa.llm.routed == []  # no model
     one = given["conferencia"]
     assert (one["step"], one["count"], one["right"]) == ("collecting", 3, 0)
-    assert one["extratos"] == [{"conta": "Nubank da Ana", "first": "2026-11-01", "last": "2026-11-30", "count": 3, "off": None, "unread": 0}]
+    assert one["extratos"] == [{"conta": "Nubank da Ana", "first": "2026-11-01", "last": "2026-11-30", "count": 3, "off": None, "closing": None, "comes_to": None, "unread": 0, "missed": []}]
     assert linked(await page(bruno, given)) == {"SABOR MINEIRO": None, "FARMACIA BOA HORA": None, "HORIZONTE AZUL": None}  # nothing before the word
 
     before = (await ana.get(f"/api/entries/{lunch}")).json()
@@ -212,14 +212,32 @@ async def test_a_conta_that_is_not_registered(casa, ana):
     assert (await give(casa, ana, LUNCH, key="2"))["conferencia"]["count"] == 1  # the same file
 
 
-async def test_a_conta_without_its_number_and_an_extrato_that_fits_two(casa, ana):
+async def test_a_conta_without_its_number_is_the_one_when_it_is_the_only_one_of_that_bank(casa, ana):
     await conta(ana, agency="", number="")
-    assert await give(casa, ana, LUNCH) is None
-    assert "pode ser de Nubank da Ana, mas falta o número da conta" in await told(casa)
+    await conta(ana, name="Lua da Ana", bank="Banco Lua", number="777-1")
+    assert (await give(casa, ana, LUNCH))["conferencia"]["extratos"][0]["conta"] == "Nubank da Ana"
+
+
+async def test_an_extrato_that_fits_two_contas_asks_which(casa, ana, bruno):
+    await conta(ana, name="Uma", agency="1")
+    other = await conta(ana, name="Outra", agency="2")
+    given = await give(casa, ana, LUNCH, agency="")
+    [file] = given["conferencia"]["readings"]
+    assert (file["asks"], [one["name"] for one in file["contas"]], file["read"]) == ("conta", ["Uma", "Outra"], True)
+    assert (await ana.post(f"/api/conferencias/{given['conferencia']['id']}/begin")).status_code == 409
+    assert (await bruno.post(f"/api/conferencias/files/{file['id']}/conta", json={"answer": other})).status_code == 204
+    [extrato] = (await item(ana))["conferencia"]["extratos"]
+    assert (extrato["conta"], extrato["count"]) == ("Outra", 1)
+    assert (await ana.post(f"/api/conferencias/files/{file['id']}/conta", json={"answer": other})).status_code == 404  # Bruno was first
+
+
+async def test_and_it_may_be_of_none_of_them(casa, ana):
     await conta(ana, name="Uma", agency="1")
     await conta(ana, name="Outra", agency="2")
-    assert await give(casa, ana, LUNCH, agency="", key="2") is None
-    assert "Este extrato pode ser de mais de uma conta: Uma e Outra." in await told(casa)
+    given = await give(casa, ana, LUNCH, agency="")
+    await ana.post(f"/api/conferencias/files/{given['conferencia']['readings'][0]['id']}/conta", json={"answer": None})
+    assert await item(ana) is None
+    assert (await items(ana))[-1]["text"].startswith("⚠️ Este extrato (Nubank, final 5678) é de uma conta que ainda não está cadastrada.")
 
 
 async def test_banks_that_share_a_code_are_told_apart_by_the_number(casa, ana):
@@ -229,11 +247,11 @@ async def test_banks_that_share_a_code_are_told_apart_by_the_number(casa, ana):
     assert given["conferencia"]["extratos"][0]["conta"] == "Rico da Ana"
     await ana.post(f"/api/conferencias/{given['conferencia']['id']}/end")
     await conta(ana, name="XP do Bruno", bank="XP", number="5511-2", owners=[2])
-    assert (await give(casa, ana, LUNCH, bank="348", agency="", number="5511-2", key="2"))["id"] == given["id"]
-    assert "pode ser de mais de uma conta: Rico da Ana e XP do Bruno" in await told(casa)
+    [file] = (await give(casa, ana, LUNCH, bank="348", agency="", number="5511-2", key="2"))["conferencia"]["readings"]
+    assert [one["name"] for one in file["contas"]] == ["Rico da Ana", "XP do Bruno"]
 
 
-@pytest.mark.parametrize(("more", "said"), [({"card": True}, "é de um cartão"), ({"bank": "999", "org": "Banco Sol"}, "(Banco Sol, final 5678) é de uma conta que ainda não")])
+@pytest.mark.parametrize(("more", "said"), [({"card": True}, "Ainda não confiro faturas de cartão"), ({"bank": "999", "org": "Banco Sol"}, "(Banco Sol, final 5678) é de uma conta que ainda não")])
 async def test_what_opens_none(casa, ana, more, said):
     await conta(ana)
     assert await give(casa, ana, LUNCH, **more) is None
@@ -259,7 +277,7 @@ async def test_there_is_one_at_a_time(casa, ana, bruno):
 
 async def test_a_question_sent_with_the_file_is_only_answered(casa, ana):
     await conta(ana)
-    casa.llm.route('{"asks": true}')
+    casa.llm.recognised = [{"is": "extrato", "asks": True}]
     casa.llm.queue(say("Saíram R$ 77,90, Ana."))
     assert await give(casa, ana, LUNCH, CHEMIST, text="Quanto saiu neste extrato?") is None
     assert (await items(ana))[-1]["text"] == "Saíram R$ 77,90, Ana."
@@ -267,10 +285,10 @@ async def test_a_question_sent_with_the_file_is_only_answered(casa, ana):
     assert "record nothing from this one" in casa.llm.last_context
 
 
-@pytest.mark.parametrize("answer", ['{"asks": false}', "não sei", RuntimeError("fora do ar")])
+@pytest.mark.parametrize("answer", [{"is": "extrato"}, "não sei", RuntimeError("fora do ar")])
 async def test_any_other_words_open_it(casa, ana, answer):
     await conta(ana)
-    casa.llm.route(answer)
+    casa.llm.recognised = [answer]
     assert (await give(casa, ana, LUNCH, text="Segue o extrato de novembro"))["conferencia"]["step"] == "collecting"
     assert casa.llm.requests == []
 

@@ -120,6 +120,11 @@ class Scheduler:
                 await self.engine.think_again()
             else:
                 due.append(think_at.astimezone(self.settings.tz))
+        if (read_at := self.engine.read_at) is not None:
+            if now >= read_at:
+                await self.engine.read_on()
+            else:
+                due.append(read_at.astimezone(self.settings.tz))
         if self.notifications is not None:
             due.append(self._remind(self.notifications, now))
 

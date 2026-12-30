@@ -77,6 +77,8 @@ class Content:
     unsolved: list[Place] = field(default_factory=list)  # rows with a formula that has no result
     table: bool = False  # its lines are rows (tables.py)
     room: int = PART_CHARS  # letters that one run takes of it
+    # Of each line that is a row: how many cells the heading over it has, and its own (tables.py). None: it is none.
+    cells: list[tuple[int, list[str]] | None] = field(default_factory=list)
 
     def kept(self) -> dict[str, Any]:
         """As Store.keep_readings takes it: the lines only of one that is worked through line by line."""
@@ -181,7 +183,7 @@ Then end your turn with the word "ok".
 the year, the person or the card that a heading stated.
 - When the last lines begin an entry whose rest is not there, leave those out: they come back in \
 the next part. Of the last part of the document, leave none out.
-- A line of a card bill that is one installment ("PARC 03/10") is that one alone: installments 10, \
+- A line that is one installment ("PARC 03/10") is that one alone: installments 10, \
 installment 3 and the amount of the line. If its day is the day of the purchase, months before the \
 others, pass it in purchase_date.
 - A long bill or receipt is one entry, however many lines detail it: record it once, with the lines \

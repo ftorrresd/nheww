@@ -19,7 +19,7 @@ from tests.office import formula, ods, old_office, shown_as, xlsx
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.test_deletion import delete
 from tests.test_files import casa, on_disk, send, upload  # noqa: F401 - the casa is a fixture
-from tests.test_statements import Quick, Reader, given, ledger, month
+from tests.test_tables import Quick, Reader, given, ledger, month
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -152,7 +152,7 @@ async def test_equal_rows_that_an_ods_writes_once_are_as_many_as_they_are(casa, 
 
 
 def shops(first: int, last: int) -> list[list]:
-    """As month() of test_statements.py, as a spreadsheet has them."""
+    """As month() of test_tables.py, as a spreadsheet has them."""
     return [HEADING, *([f"{n // 20 + 1:02}/11/2026", f"LOJA {n}", -n - n % 100 / 100] for n in range(first, last + 1))]
 
 

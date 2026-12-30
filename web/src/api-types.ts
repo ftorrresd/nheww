@@ -132,6 +132,11 @@ export interface Changed {
   after: string | null;
 }
 
+export interface Choice {
+  id: number;
+  name: string;
+}
+
 export interface Choices {
   categories: Array<string>;
   counterparties: Array<string>;
@@ -156,6 +161,7 @@ export interface ConferenciaShown {
   step: "collecting" | "comparing" | "asking" | "finished";
   ended_by: string | null;
   extratos: Array<ExtratoShown>;
+  readings: Array<ExtratoRead>;
   count: number;
   right: number;
   corrected: number;
@@ -417,13 +423,28 @@ export interface EntryDetail {
   together: number;
 }
 
+export interface ExtratoRead {
+  id: number;
+  file: string;
+  asks: "is_one" | "conta" | null;
+  contas: Array<Choice>;
+  conta: string | null;
+  again: boolean;
+  lines: number;
+  done: number;
+  read: boolean;
+}
+
 export interface ExtratoShown {
   conta: string;
   first: string;
   last: string;
   count: number;
   off: string | null;
+  closing: string | null;
+  comes_to: string | null;
   unread: number;
+  missed: Array<Missed>;
 }
 
 export interface FaturaBehind {
@@ -519,6 +540,14 @@ export interface Happened {
   at: string;
   changes: Array<Changed>;
   parcela: number | null;
+}
+
+export interface IsExtrato {
+  answer: boolean;
+}
+
+export interface IsOf {
+  answer: number | null;
 }
 
 export interface Item {
@@ -623,6 +652,11 @@ export interface MethodName {
   name: string;
 }
 
+export interface Missed {
+  says: string;
+  lines: Array<string>;
+}
+
 export interface MonthShown {
   month: string;
   spending: string;
@@ -644,6 +678,7 @@ export interface MovimentoShown {
   came: "right" | "corrected" | "added" | "waits" | "out";
   was: Was | null;
   doubt: Doubt | null;
+  left_out: boolean;
 }
 
 export interface NewAtalho {

@@ -151,7 +151,7 @@ class _Divided(Args):
         None,
         ge=1,
         le=MOST,
-        description="Only for a line of a card bill or statement that is one installment: which one "
+        description="Only for a line of a document that is one installment: which one "
         '(3 for "3/10", with installments 10). Only that one is recorded, and `amount` is its own.',
     )
     installments_left: int | None = Field(

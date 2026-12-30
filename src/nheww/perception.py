@@ -17,7 +17,7 @@ from .formats import FORMATS, NotOpened, refusal
 from .llm import LLM, NotWhole, OutOfCredits, Unacceptable
 from .models import Attachment
 from .places import Place
-from .prompts import VISION_INSTRUCTIONS, VISION_PAGE, VISION_PIECES
+from .prompts import VISION_INSTRUCTIONS, VISION_LINES, VISION_PAGE, VISION_PIECES
 from .text import normalize
 
 log = logging.getLogger(__name__)
@@ -65,6 +65,7 @@ class PdfPages:
     unread: list[int] = field(default_factory=list)  # something is on them, and could not be read
     skipped: list[int] = field(default_factory=list)  # scanned, past MAX_SCANNED
     beyond: list[int] = field(default_factory=list)  # not read: past the limits of one file
+    whole: bool = True  # as in Reading
 
     @property
     def content(self) -> Content:
@@ -91,18 +92,28 @@ class Reading:
     text: str
     document: Content | None = None  # None: a photo, or an extrato
     extratos: list[Extrato] = field(default_factory=list)  # what is compared with the ledger
+    whole: bool = True  # False: only a glance, and there are pages that nobody looked at
 
 
 async def perceive(
-    llm: LLM, files: Files, attachment: Attachment, names: Sequence[str], before: ReadBefore
+    llm: LLM,
+    files: Files,
+    attachment: Attachment,
+    names: Sequence[str],
+    before: ReadBefore,
+    *,
+    glance: bool = False,
 ) -> Reading:
     """Return the reading of one picture or document. (An audio is heard before: `hear`.)
 
-    `names` are the people of the household, so the reader can recognise them on a receipt.
+    `names` are the people of the household, so the reader can recognise them on a receipt. `glance`: only what tells what
+    it is. Of a PDF that is its text or, when it has none, its first page that is a picture.
     OutOfCredits is not a reading failure: it passes through, and the message waits in the queue.
     """
     if attachment.format is not None:
-        return await _read_document(llm, files, attachment.file, attachment.format, names, before)
+        return await _read_document(
+            llm, files, attachment.file, attachment.format, names, before, glance
+        )
     try:
         text = await _look(llm, await files.pieces(attachment.file), names)
     except OutOfCredits:
@@ -127,8 +138,26 @@ async def _look(
     return await llm.read_image(pieces, instructions, whole=page is not None)
 
 
+async def read_lines(llm: LLM, files: Files, attachment: Attachment) -> list[str]:
+    """Every line of the photo of an extrato."""
+    try:
+        said = await llm.read_image(await files.pieces(attachment.file), VISION_LINES, whole=True)
+    except OutOfCredits:
+        raise
+    except Exception as exc:
+        log.exception("the photo of an extrato was not read")
+        raise PerceptionError("❌ Não consegui ler a foto. Envie de novo.") from exc
+    return [line for line in (_as_lines(said) or "").splitlines() if line.strip()]
+
+
 async def _read_document(
-    llm: LLM, files: Files, file: str, format: str, names: Sequence[str], before: ReadBefore
+    llm: LLM,
+    files: Files,
+    file: str,
+    format: str,
+    names: Sequence[str],
+    before: ReadBefore,
+    glance: bool,
 ) -> Reading:
     try:
         found = await apart(f"read {format}", await files.read(file))
@@ -143,8 +172,8 @@ async def _read_document(
     if "extratos" in found:
         return Reading(found["text"], extratos=[Extrato.of_kept(one) for one in found["extratos"]])
     if format == "pdf":
-        pages = await _read_pdf(llm, files, file, found, names, before)
-        return Reading("\n".join(pages.texts.values()), pages.content)
+        pages = await _read_pdf(llm, files, file, found, names, before, glance)
+        return Reading("\n".join(pages.texts.values()), pages.content, whole=pages.whole)
     lines = [(Place(**place), line) for place, line in found["lines"]]
     stopped = found["stopped"] and Place(**found["stopped"])
     content = Content(
@@ -155,6 +184,7 @@ async def _read_document(
         unsolved=[Place(**place) for place in found.get("unsolved", ())],
         table=bool(FORMATS[format].rows),
         room=FORMATS[format].room or PART_CHARS,
+        cells=[one and (one[0], list(one[1])) for one in found.get("cells", ())],
     )
     return Reading(found["text"], content)
 
@@ -166,6 +196,7 @@ async def _read_pdf(
     found: Mapping[str, Any],
     names: Sequence[str],
     before: ReadBefore,
+    glance: bool,
 ) -> PdfPages:
     """The pages in their order: the text of those that have it, and the others as pictures.
     `found`: what apart.py read of it."""
@@ -173,9 +204,15 @@ async def _read_pdf(
     pages = PdfPages(found["total"], beyond=found["beyond"])
     looked = unanswered = stopped = lines = chars = 0
     scanned = set(found["scanned"])
+    if glance and set(texts) - scanned:  # it has text: no picture is needed to know what it is
+        scanned, pages.whole = set(), not scanned
     for number in sorted({*texts, *scanned}):
         text = texts.get(number, "")
-        if number in scanned:
+        if number in scanned and glance and pages.texts:
+            pages.whole = False
+            if not text:
+                continue
+        elif number in scanned:
             read: str | None = None
             gave_nothing = pages.unread
             if number in before.pages:

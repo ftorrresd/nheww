@@ -210,11 +210,11 @@ RECORDING = [
         ],
     ),
     Example(
-        "installment-on-a-bill",
-        "A line of a bill is the installment it says, and the next bill has the next one.",
+        "installment-in-a-list",
+        "A line of a list is the installment it says, and the next month has the next one.",
         ana(
-            "registra as compras da fatura",
-            pdf(["Cartão Lua Azul - Fatura de março de 2026", "Vencimento: 25/03/2026", "Compras parceladas", "05/01 LOJA CASA NOVA GELADEIRA PARC 03/10 300,00", "Total: R$ 300,00"]),
+            "registra o que eu anotei de parcelas no cartão de crédito",
+            pdf(["Anotações da Ana", "Parcelas que caíram em março de 2026", "05/01 LOJA CASA NOVA GELADEIRA PARC 03/10 300,00", "Total: R$ 300,00"]),
             recorded(expense(300, has("Casa Nova"), HOME, "credit_card", date="2026-03-05", installments=10, installment=3, receipt=True)),
         ),
         ledger=[replace(FRIDGE, amount=300, date="2026-02-05", installment=2)],
@@ -755,18 +755,18 @@ LEGIBILITY: good"""),
         ),
     ),
     Example(
-        "card-statement",
-        "Every purchase of a long statement is recorded once, equal ones too, an estorno as one, and the one the ledger had is not repeated. The one that fits nowhere is asked about after.",
+        "long-list",
+        "Every purchase of a long list that somebody keeps is recorded once, equal ones too, an estorno as one, and the one the ledger had is not repeated. The one that fits nowhere is asked about after.",
         ana(
-            "fatura do meu cartão de crédito, registra as compras",
+            "minha lista de compras do mês, tudo no cartão de crédito, registra",
             pdf(
                 [
-                    "Cartão Lua Azul - Fatura de março de 2026", "Titular: Ana Souza", "Vencimento: 25/03/2026", "Total desta fatura: R$ 1.083,60", "",
-                    "Informações importantes",
-                    *(f"{n}. Cláusula {n} do contrato do cartão, sem valor a pagar." for n in range(1, 37)),
+                    "Compras da Ana - março de 2026", "Anotadas por mim, uma por linha", "Só o que eu paguei", "Total do mês: R$ 1.083,60", "",
+                    "Lembretes da casa",
+                    *(f"{n}. Lembrete {n} da casa, sem valor a pagar." for n in range(1, 37)),
                 ],
                 [
-                    "Compras nacionais em R$",
+                    "Compras em R$",
                     "02/03 MERCADO BOM CESTO 98,40", "03/03 POSTO BOA ROTA 150,00", "04/03 CAFE AURORA 8,00", "04/03 CAFE AURORA 8,00",
                     "05/03 DROGARIA VIDA NOVA 63,20", "07/03 RESTAURANTE SABOR MINEIRO 112,00", "08/03 PADARIA ESTRELA DALVA 24,50",
                     "10/03 MERCADO BOM CESTO 240,75", "11/03 LIVRARIA PAGINA CLARA 79,90", "12/03 ESTORNO POSTO BOA ROTA -50,00", "13/03 POSTO BOA ROTA 140,00",
@@ -786,26 +786,17 @@ LEGIBILITY: good"""),
         ledger=[expense("98.40", "Mercado Bom Cesto", "Mercado", "credit_card", date="2026-03-02")],
     ),
     Example(
-        "statements-in-csv",
-        "In the statement of an account a minus is money that went out, and in a card's it is a payment or an estorno. Equal rows are two, balances are none, and the payment that both have is one. What a spreadsheet plans did not happen. A question sent with an OFX is only answered.",
+        "extratos-and-faturas",
+        "The extrato of a conta that is not registered and the fatura of a card are recognised in any format, and nothing of them is recorded. A question sent with an OFX is only answered.",
         ana(
             "extrato da minha conta, registra tudo",
             csv(
                 "Extrato de conta corrente - Banco Lua Azul;;;", "Titular: Ana Souza;;;", "Período: 01/03/2026 a 15/03/2026;;;", "",
                 "Data;Histórico;Valor (R$);Saldo (R$)", ";SALDO ANTERIOR;;1.200,00",
                 "05/03/2026;SALARIO HORIZONTE AZUL;5.200,00;6.400,00", "06/03/2026;COMPRA NO DEBITO MERCADO BOM CESTO;-240,75;6.159,25",
-                "09/03/2026;DEBITO AUTOMATICO ENERGIA DO VALE CONTA DE LUZ;-210,40;5.948,85", "10/03/2026;PAGAMENTO FATURA CARTAO LUA AZUL;-900,00;5.048,85",
-                "13/03/2026;COMPRA NO DEBITO CAFE AURORA;-8,00;5.040,85", "13/03/2026;COMPRA NO DEBITO CAFE AURORA;-8,00;5.032,85", ";SALDO FINAL;;5.032,85",
+                "13/03/2026;COMPRA NO DEBITO CAFE AURORA;-8,00;6.151,25", ";SALDO FINAL;;6.151,25",
             ),
-            recorded(
-                income(5200, has("Horizonte Azul"), None, ("unknown", "bank_transfer", "ted", "pix", "other"), date="2026-03-05", receipt=True),
-                expense("240.75", has("Bom Cesto"), "Mercado", "debit_card", date="2026-03-06", receipt=True),
-                expense("210.40", has("Energia do Vale"), "Contas", "direct_debit", date="2026-03-09", receipt=True),
-                transfer(900, has("Lua Azul"), None, ("unknown", "direct_debit", "bank_transfer", "other"), date="2026-03-10", receipt=True),
-                expense(8, has("Aurora"), FOOD, "debit_card", date="2026-03-13", receipt=True),
-                expense(8, has("Aurora"), FOOD, "debit_card", date="2026-03-13", receipt=True),
-            ),
-            replied(repeats=("8,00", "8 reais")),  # to say that two equal ones are two
+            replied(mentions=["cadastr"]),
         ),
         ana(
             "e a fatura do meu cartão de crédito",
@@ -813,24 +804,11 @@ LEGIBILITY: good"""),
                 "date,title,amount", "2026-03-10,Pagamento recebido,-900.00", "2026-03-12,Restaurante Sabor Mineiro,96.50",
                 "2026-03-13,Livraria Página Clara,79.90", "2026-03-14,Estorno de Livraria Página Clara,-79.90",
             ),
-            recorded(
-                expense("96.50", has("Sabor Mineiro"), FOOD, "credit_card", date="2026-03-12", receipt=True),
-                expense("79.90", has("gina Clara"), "Educação", "credit_card", date="2026-03-13", receipt=True),
-                refund("79.90", has("gina Clara"), "Educação", "credit_card", date="2026-03-14", receipt=True),
-            ),
-            replied(),
+            replied(mentions=["fatura"]),
         ),
         ana(
-            "e a planilha da casa, registra o que eu anotei, tudo no pix",
-            spreadsheet(
-                Planejado=[["Categoria", "Limite do mês"], ["Mercado", 1200], ["Farmácia", 150]],
-                Março=[["Data", "Onde", "Valor"], ["12/03/2026", "Padaria Estrela Dalva", 24.5], ["14/03/2026", "Farmácia Vida Nova", 63.2], ["Total", None, 87.7]],
-            ),
-            recorded(
-                expense("24.50", has("Estrela Dalva"), BREAD, "pix", date="2026-03-12", receipt=True),
-                expense("63.20", has("Vida Nova"), HEALTH, "pix", date="2026-03-14", receipt=True),
-            ),
-            replied(repeats=("Pix",)),  # as the person said
+            pdf(["Cartão Lua Azul - Fatura de março de 2026", "Titular: Ana Souza", "Vencimento: 25/03/2026", "Compras nacionais", "02/03 MERCADO BOM CESTO 98,40", "05/01 LOJA CASA NOVA PARC 03/10 300,00", "Total desta fatura: R$ 398,40"]),
+            replied(mentions=["fatura"]),
         ),
         bruno(
             "quanto saiu neste extrato?",
@@ -844,17 +822,29 @@ LEGIBILITY: good"""),
     ),
     Example(
         "files-of-programs",
-        "The XML of a nota fiscal is one expense, each purchase of a list in JSON is one, and a file about something else is none.",
+        "The XML of a nota fiscal is one expense, each purchase of a list in JSON or in a spreadsheet is one, and what a spreadsheet plans or a file about something else is none.",
+        ana(
+            "a planilha da casa, registra o que eu anotei, tudo no pix",
+            spreadsheet(
+                Planejado=[["Categoria", "Limite do mês"], ["Mercado", 1200], ["Farmácia", 150]],
+                Março=[["Data", "Onde", "Valor"], ["12/03/2026", "Padaria Estrela Dalva", 24.5], ["14/03/2026", "Farmácia Vida Nova", 63.2], ["Total", None, 87.7]],
+            ),
+            recorded(
+                expense("24.50", has("Estrela Dalva"), BREAD, "pix", date="2026-03-12", receipt=True),
+                expense("63.20", has("Vida Nova"), HEALTH, "pix", date="2026-03-14", receipt=True),
+            ),
+            replied(repeats=("Pix",)),  # as the person said
+        ),
         ana(
             "nota do mercado",
             made(nota(6, "2026-03-16"), "xml"),
             recorded(expense("58.77", has("Girassol"), "Mercado", "pix", date="2026-03-16", time="18:42", receipt=True)),
         ),
         ana(
-            "exportei do app do cartão de crédito, registra",
+            "exportei do meu app de anotar compras, foi tudo no cartão de crédito, registra",
             made(
                 json.dumps({
-                    "cartao": {"titular": "Ana", "limite": 4000.0},
+                    "lista": {"de": "Ana", "nome": "Compras da semana"},
                     "compras": [
                         {"id": "550e8400-e29b-41d4-a716-446655440000", "quando": "2026-03-12T20:15:00-03:00", "loja": "Restaurante Sabor Mineiro", "valor": 96.5},
                         {"id": "550e8400-e29b-41d4-a716-446655440001", "quando": "2026-03-13T08:10:00-03:00", "loja": "Padaria Estrela Dalva", "valor": 8.0},

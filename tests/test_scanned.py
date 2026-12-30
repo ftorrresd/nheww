@@ -114,7 +114,8 @@ async def test_a_page_the_model_finds_empty_is_empty(engine, llm, files, convers
 
 async def test_a_page_that_could_not_be_read_is_named(engine, llm, files, conversa, ana):
     page = drawn(400, 500)
-    llm.pages = [RuntimeError("503"), "Recibo", NotWhole(), ""]
+    # The first glance, which only looks for what the file is, ends with the first page that says something.
+    llm.pages = [RuntimeError("503"), "Recibo", RuntimeError("503"), NotWhole(), ""]
     llm.queue(say("Li."))
     broken = scanned(page).replace(b"\xff\xd8\xff", b"\x00\x00\x00")  # a picture nothing can open
     whole = PdfWriter()

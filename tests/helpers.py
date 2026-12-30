@@ -12,12 +12,13 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from nheww import exclusion
+from nheww import exclusion, printed
 from nheww.contas import Contas, Given
 from nheww.conversa import StoredConversa
 from nheww.files import page_of
 from nheww.llm import Balance, ToolCall, Turn
 from nheww.models import Device, User
+from nheww.recognising import INSTRUCTIONS as RECOGNISE
 from nheww.store import Store
 from nheww.text import entry_card
 
@@ -132,6 +133,23 @@ def is_doubt(movimento: int, why: str = "unclear", **more: Any) -> dict:
     return {"movimento": movimento, "result": "doubt", "why": why} | more
 
 
+def mechanical(there: dict[int, str]) -> dict:
+    """The lines of an extrato as a model reads them that knows no more than this: a line is a movimento when it begins with a
+    day and has an amount, unless it is a balance."""
+    movements, stated, nothing = [], [], []
+    for number, text in there.items():
+        day, amounts = printed.begins_with_day(text), printed.amounts(text)
+        if day is None or not amounts or "SALDO" in text.upper():
+            nothing.append(number)
+            if amounts and "SALDO" in text.upper() and ("ANTERIOR" in text.upper() or "FINAL" in text.upper()):
+                what = "opening" if "ANTERIOR" in text.upper() else "closing"
+                stated.append({"what": what, "line": number, "value": text[amounts[0].start : amounts[0].end].strip()})
+            continue
+        said = text[amounts[0].start : amounts[0].end].strip()
+        movements.append({"lines": str(number), "day": text[day.start : day.end], "amount": said, "way": "out" if amounts[0].way == "out" else "in"})
+    return {"movements": movements, "nothing": ", ".join(map(str, nothing)) or None, "stated": stated}
+
+
 class FakeLLM:
     """Plays back scripted turns and records what the engine sent to the model.
 
@@ -153,6 +171,16 @@ class FakeLLM:
         # What a conferência asks: scripted answers, each a function of the movimentos (see settle), and what it was told.
         self.settles: list[Callable[[dict[str, int]], Any] | BaseException] = []
         self.settled: list[list[dict]] = []
+        # What a file is, as a conferência needs it (recognise): scripted answers, over "it is no extrato"; and what it was shown.
+        self.recognised: list[dict | str | Exception] = []
+        self.shown: list[str] = []
+        # How an extrato is read: what the columns of a table are, and what lines are (see read_lines). Without an answer
+        # a table is read by its lines, and a line that begins with a day and has an amount is a movimento.
+        self.columns: list[dict | Callable[[str], dict] | BaseException] = []
+        self.lines: list[Callable[[dict[int, str]], Any] | BaseException] = []
+        self.leaves: list[str | BaseException] = []  # the numbers of what is left out
+        self.read: list[list[dict]] = []  # what it was asked for these three
+        self.hard: list[bool] = []
         self.images: list[bytes] = []
         self.audio: list[bytes] = []
         self.reading = "TYPE: Pix receipt\nTOTAL AMOUNT: R$ 89,90\nPAID TO: Padaria Pão Quente"
@@ -182,6 +210,10 @@ class FakeLLM:
         self.routes.extend(answers)
 
     async def chat(self, messages: list[dict], tools: list[dict], *, hard: bool = False) -> Turn:
+        name = tools[0]["function"]["name"] if len(tools) == 1 else ""
+        if name in ("say_columns", "read_lines", "leave_out"):
+            self.hard.append(hard)
+            return await self.read_extrato(name, messages)
         if hard:
             return await self.settle(messages, tools)
         self.requests.append([dict(m) for m in messages])
@@ -210,7 +242,33 @@ class FakeLLM:
             said = await said
         return said if isinstance(said, Turn) else use(("settle_movimentos", {"movimentos": said}))
 
+    async def read_extrato(self, name: str, messages: list[dict]) -> Turn:
+        self.read.append([dict(m) for m in messages])
+        script: list[Any] = {"say_columns": self.columns, "read_lines": self.lines, "leave_out": self.leaves}[name]
+        answer = script.pop(0) if script else None
+        if isinstance(answer, BaseException):
+            raise answer
+        context = messages[1]["content"]
+        if name == "say_columns":
+            said = answer(context) if callable(answer) else answer or {"statement": True, "day": 0}
+        elif name == "leave_out":
+            said = {"movements": answer or ""}
+        else:
+            own = context.split("# Lines to read now")[1].split("\n\n")[0]
+            there = {int(n): text for n, text in re.findall(r"^(\d+)\| (.*)$", own, re.MULTILINE)}
+            said = (answer or mechanical)(there)
+            if inspect.isawaitable(said):
+                said = await said
+        return said if isinstance(said, Turn) else use((name, said))
+
     async def classify(self, instructions: str, content: str) -> Turn:
+        if instructions == RECOGNISE:
+            self.shown.append(content)
+            said = self.recognised.pop(0) if self.recognised else {"is": "other"}
+            if isinstance(said, Exception):
+                raise said
+            answer = said if isinstance(said, str) else json.dumps({"asks": False, "leaves_out": False, "bank": "", "contas": [], **said})
+            return Turn(answer, [], {"role": "assistant", "content": answer}, prompt_tokens=50, completion_tokens=5)
         self.routed.append(content)
         # Unless a test says otherwise, what reaches the first step's model is for nheww.
         answer = self.routes.pop(0) if self.routes else '{"kind": "money"}'
