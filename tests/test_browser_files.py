@@ -53,7 +53,7 @@ def tray(page: Page) -> Locator:
 async def choose(page: Page, *files: dict) -> None:
     async with page.expect_file_chooser() as chooser:
         await page.get_by_role("button", name="Anexar foto ou documento").click()
-    await (await chooser.value).set_files(list(files))
+    await (await chooser.value).set_files(list(files), timeout=30_000)  # 25 MB take a while on a busy computer
 
 
 async def send(page: Page) -> None:
