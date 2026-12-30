@@ -71,6 +71,7 @@ import type {
   Page,
   Painel,
   Problem,
+  Proposed,
   PushAddress,
   PushKey,
   Reach,
@@ -374,6 +375,14 @@ export const sayIsExtrato = (file: number, answer: boolean) =>
   ask("POST", `/api/conferencias/files/${file}/is-extrato`, { answer } satisfies IsExtrato, soon());
 export const sayConta = (file: number, answer: number | null) =>
   ask("POST", `/api/conferencias/files/${file}/conta`, { answer } satisfies IsOf, soon());
+/** What a file says of its conta or cartão, for the form of a new one. It has the whole number, and is kept nowhere. */
+export const proposedOf = (file: number) =>
+  read<Proposed>(ask("GET", `/api/conferencias/files/${file}/proposed`, undefined, soon()));
+/** One of its files goes, before it is compared: one that is not read yet, or an extrato. */
+export const discardFile = (file: number) => ask("POST", `/api/conferencias/files/${file}/discard`, undefined, soon());
+export const discardExtrato = (id: number) => ask("POST", `/api/conferencias/extratos/${id}/discard`, undefined, soon());
+/** Compare it in spite of its sum. */
+export const goOnWith = (id: number) => ask("POST", `/api/conferencias/extratos/${id}/go-on`, undefined, soon());
 export const endConferencia = (id: number) =>
   read<ConferenciaShown>(ask("POST", `/api/conferencias/${id}/end`, undefined, soon()));
 export const undoConferencia = (id: number) =>

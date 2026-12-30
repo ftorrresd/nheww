@@ -40,7 +40,17 @@ from tests.test_conferencias import (
     page,
     tell,
 )
-from tests.test_correcting import came, count, entry, form, lunch_of, numbers, says, seen_as
+from tests.test_correcting import (
+    came,
+    count,
+    entry,
+    figures,
+    form,
+    lunch_of,
+    numbers,
+    says,
+    seen_as,
+)
 from tests.test_cotas import created
 from tests.test_files import send
 from tests.test_fixos import RENT, make
@@ -88,7 +98,7 @@ async def ledger(casa, phone) -> dict:
     }
     by_conta = casa.db.rows("SELECT left_account, reached_account, kind, sum(amount) AS all_of_it FROM ledger GROUP BY 1, 2, 3 ORDER BY 1, 2, 3")
     painel = [
-        (await phone.get(f"/api/painel?month={month}")).json() | {"ledger": 0}
+        await figures(phone, month) | {"ledger": 0}
         for month in ("2026-10", "2026-11", "2026-12", "2027-01")
     ]
     return {**rows, "contas": [tuple(row) for row in by_conta], "painel": painel}

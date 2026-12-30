@@ -81,7 +81,7 @@ nheww looks at what is in a file, and not at its name, to decide what to do with
 |---|---|
 | A picture: JPEG, PNG, WebP, GIF, HEIC, AVIF, TIFF, BMP | Reads it. One in TIFF with several pages is refused |
 | A PDF | Reads its text, and its scanned pages as photos |
-| An extrato of a conta, in any of the formats below, a photo or a screenshot of one, or an OFX | Compares it with what is registered, once somebody says so: see "The conferência" below. An OFX without a transaction that can be read is read as text |
+| An extrato of a conta, in any of the formats below, a photo or a screenshot of one, or an OFX | Compares it with what is registered: see "The conferência" below. An OFX without a transaction that can be read is read as text |
 | The fatura of a cartão | Says that it does not check faturas yet, and records nothing of it |
 | Any other table in CSV, such as a list of purchases | Goes through it row by row. A CSV that is no table is read as text |
 | A spreadsheet from Excel, Google Sheets or LibreOffice: XLSX, XLS, ODS | Goes through it row by row, sheet by sheet, as its cells show. It does not read hidden sheets, and names them. What a bank calls `.xls` and is text inside is read as what it is |
@@ -140,7 +140,7 @@ the device.
 | Send a receipt as a photo, a PDF, a Word document or a text | Reads the receipt and records it, on the day and hour printed on it; the receipt stays linked to the entry |
 | "almoço de ontem", with a receipt of another day | Records nothing yet: it asks which day is right, with the two as buttons |
 | Send a scanned PDF | Reads its pages as it reads photos, up to 10 in one file, and names the others |
-| Send the extrato of a conta: an OFX, a PDF, a CSV, a spreadsheet, a Word document, a photo or a screenshot | Reads it and shows the conferência of it, with a button to begin: see "The conferência" below |
+| Send the extrato of a conta: an OFX, a PDF, a CSV, a spreadsheet, a Word document, a photo or a screenshot | Reads it and shows the conferência of it, which begins with a tap or after ten minutes: see "The conferência" below. Several go into one |
 | Send it with a question, "quanto saiu neste extrato?" | Answers, and compares and records nothing |
 | Add "ignora as compras da Loja Azul" to it | Leaves those out of the lançamentos, lists them apart, and still counts them in the sum |
 | Send a list of purchases in CSV or in a spreadsheet, short or long | Records each row on its own day, recognises the ones that are recorded already (also when the days of two lists overlap), and leaves out balances and totals. Two equal purchases are two. A row it could not record is quoted with its number, "linha 12", as a spreadsheet program shows it; in a spreadsheet the sheet is named too ("aba Dezembro, linha 12"). It also names the rows with a formula that was saved without its result |
@@ -463,10 +463,14 @@ nightly copies do not have them, neither on the server nor on Google Drive (see 
 ## The conferência
 
 An extrato says what really happened in a conta. Send it as the app or the site of the bank gives it (OFX, PDF, CSV, spreadsheet, Word), or a photo or a screenshot of it, and nheww shows a "Conferência de extratos"
-with how far it has read, and then the conta, the days and how many movimentos there are. Nothing is compared until somebody taps "Pode conferir".
+with how far it has read, and then the conta, the days and how many movimentos there are. It begins when somebody taps "Pode conferir", or by itself ten minutes after the last file.
 
-- **The conta has to be registered**, with its agência and number, in "Contas e cartões". nheww finds it by them, or by the bank and what you write ("extrato da minha conta do Banco Lua"). When it can be more than one, it
+- **Send as many as you like**, in one message or one after the other, by either of you, also from Android's share menu or the atalho of an iPhone. They are one conferência until it ends. One that arrives while it asks joins too, and what you
+  answered stays.
+- **It finds the conta** by its agência and number, or by the bank and what you write ("extrato da minha conta do Banco Lua"). When it can be more than one, it
   asks which, with a button for each. It also asks when it cannot tell whether a file is an extrato.
+- **A conta that is not registered** is offered to you: "Cadastrar a conta" opens the form with what the file says, and you confirm it. With "Agora não" that extrato waits, and the others go on.
+- **One can be taken out** with its "Descartar", until it is compared.
 - **An OFX is the surest**, because nothing in it has to be understood. Of any other file the model says what is what, and the program takes each amount and day from the text itself.
 - **What is right already:** a movimento with exactly one lançamento that can be it, by the amount, whether it came in or went out, the conta and
   the day. The bank may enter it up to three days later. That lançamento gets the conta of the extrato, unless it was already
@@ -487,13 +491,14 @@ with how far it has read, and then the conta, the days and how many movimentos t
   can be sent again. Only a person can do it: asked to, nheww says where the button is.
 - **What came from the extrato can still be changed.** The form says so, under the amount and the day.
 - **Two notifications**, for both of you: that it has questions, and that it is over. If it still waits on the next morning, the reminder at 10:00 says so once.
-- **Nothing is counted twice** when you send the same extrato again, or one that has some of the same days.
+- **Nothing is counted twice** when you send the same extrato again, or one that has some of the same days. Two equal purchases on one day stay two.
+- **"Contas e cartões" says up to which day** each conta was checked ("Conferida até 30/11"), as far as its extratos go on without a missing day.
 - **What it costs:** reading one takes no call as OFX, one or two as a table, and one for every 50 lines otherwise. Comparing takes one run for every 10 movimentos that are not clear by themselves, and seldom a second one. They think for longer than
   the others. The daily limit is looked at before it begins, and a conferência takes nothing of it.
 - **The sum** of the movimentos is checked with the balance before and after. Few OFX have the one before, so it is taken from the extrato
   that ends the day before, if you sent it. A sum that is wrong makes nheww read the file again. When it stays wrong, you see what the bank says, what nheww read and the
   difference, and choose "Continuar assim mesmo" or "Descartar". The page also names the lines and pages that were not read.
-- One at a time, of one conta in reais. A fatura is not compared yet. Nor does nheww say yet what the extrato does not have.
+- Only contas in reais. A fatura is not compared yet. Nor does nheww say yet what the extrato does not have.
 
 ## What is kept, and for how long
 

@@ -184,8 +184,13 @@ async def test_the_words_the_number_and_the_only_conta_say_which_it_is(casa, ana
 
 async def test_one_of_a_conta_that_is_not_registered(casa, ana):
     await registered(ana, casa, {"is": "extrato", "contas": [1]})
-    assert await sent(casa, ana, ONE_COLUMN.replace("1234567-8", "99887-1")) is None
-    assert "(final 8871) é de uma conta que ainda não está cadastrada" in await told(casa)
+    casa.llm.columns = [COLUMNS]
+    text = ONE_COLUMN.replace("1234567-8", "99887-1").replace("Extrato Conta Corrente", "Extrato Banco Lua;Titular: RONALDA SOUZA LIMA CPF 123.456.789-00")
+    [file] = (await sent(casa, ana, text))["conferencia"]["readings"]
+    assert (file["asks"], file["called"], file["read"]) == ("new_conta", "final 8871", True)  # read while nobody answers
+    says = (await ana.get(f"/api/conferencias/files/{file['id']}/proposed")).json()["conta"]
+    assert (says["number"], says["holders"], says["kind"], says["owners"]) == ("99887-1", ["RONALDA SOUZA LIMA"], "checking", [])
+    assert "99887" not in casa.llm.shown[0]
 
 
 async def test_a_question_about_it_is_only_answered(casa, ana):

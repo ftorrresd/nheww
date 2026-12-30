@@ -48,13 +48,14 @@ from functools import partial
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
-from . import answering, columns, deletion, formats, metas, previstos, settling
+from . import answering, columns, conferencias, deletion, formats, metas, previstos, settling
 from .agent import run_agent
 from .answering import Understood, understand
-from .conferencias import Conferencias, Gone, Unfinished
+from .cartoes import Cartoes
+from .conferencias import Conferencias, Gone, Unread
 from .config import Settings
 from .confirming import said_of
-from .contas import Contas
+from .contas import Conta, Contas
 from .conversa import Conversa
 from .documents import (
     FEW,
@@ -97,11 +98,14 @@ from .prompts import DOCUMENT_PROMPT, SYSTEM_PROMPT, build_context, said_by_peop
 from .questions import Asking
 from .reading import NoAnswer, Readings
 from .recognising import (
+    Proposed,
     Seen,
     hidden,
     hidden_in_cells,
     may_be_one,
-    number_in,
+    proposed,
+    proposed_card,
+    proposed_of,
     recognise,
     which_contas,
 )
@@ -151,15 +155,10 @@ MSG_NO_MODEL = (
     "Vocês podem continuar conversando."
 )
 MSG_DOCUMENT_READ = "✅ Terminei de ler {the}."
-MSG_UNFINISHED = (
-    "⚠️ Já há uma conferência em andamento, e faço uma de cada vez. "
-    "Encerre a que está aberta e envie este extrato de novo, por favor."
-)
-MSG_ONE_EXTRATO = "⚠️ Confiro um extrato de cada vez. Envie um arquivo por mensagem, por favor."
 MSG_FATURA = (
     "⚠️ Ainda não confiro faturas de cartão, só extratos de conta. Não registrei nada desta."
 )
-MSG_ABROAD = "⚠️ Este extrato está em outra moeda, e só confiro os que estão em reais."
+MSG_ABROAD = "⚠️ {} está em outra moeda, e só confiro os que estão em reais."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
 MSG_MOVED = "✅ Anotei na meta."
 MSG_NOT_CLEAR = "Não entendi o que foi. Diga quem recebeu ou pagou e com o que foi, ou toque em uma das respostas na conferência."
@@ -202,15 +201,6 @@ def thread_expired(until: str, recorded: bool = True) -> str:
     return (
         f"⚠️ Ninguém respondeu até {until}, e não registrei nada. "
         "Quando puder, envie a mensagem de novo."
-    )
-
-
-def conta_not_found(called: str) -> str:
-    """`called`: the bank and the last digits of the number, as far as the extrato says them."""
-    which = html.escape(f"extrato ({called})" if called else "extrato", quote=False)
-    return (
-        f"⚠️ Este {which} é de uma conta que ainda não está cadastrada. Cadastre em Contas e cartões, "
-        "com a agência e o número, e envie o extrato de novo, por favor."
     )
 
 
@@ -424,6 +414,9 @@ class Engine:
         # Called when a thread starts waiting or the queue is held, so the scheduler can
         # recompute when it has to look again.
         self.on_wait: Callable[[], None] = lambda: None
+        self.may_begin = (
+            True  # nobody knows when the conferência begins by itself: `begin_alone` has to look
+        )
         # Called when a message was deleted, so that the scheduler erases its files.
         self.on_withdrawn: Callable[[], None] = lambda: None
         # The messages being worked on, by place, and those of them that were deleted since.
@@ -475,6 +468,7 @@ class Engine:
                 self._attending.add(task)
                 task.add_done_callback(self._attending.discard)
         self.on_withdrawn()
+        self._look_when()
 
     async def handle(self, ev: Inbound) -> None:
         """Take in one message or tap, and work that person's line. Never raises."""
@@ -605,7 +599,7 @@ class Engine:
 
     def compare(self) -> None:
         """Have the conferência that runs, if one does, go on by itself with what there is to do now."""
-        self._compare_again = True
+        self._compare_again = self.may_begin = True
         if self._thinking is not None:
             # Not now: this may be in the middle of a transaction.
             asyncio.get_running_loop().call_soon(self._think_no_more)
@@ -705,6 +699,8 @@ class Engine:
             self._reading = None
             if self._read_again:
                 self.read()
+            else:
+                self._look_when()  # one that waited for this may begin by itself
 
     async def _asked[T](
         self, name: str, attachment: int, call: Callable[[Spent], Awaitable[T]]
@@ -1094,8 +1090,8 @@ class Engine:
         user: User,
         glanced: dict[int, Reading | PerceptionError],
     ) -> bool:
-        """An extrato opens a conferência, unless the person only asks something about it. -> whether that was all of the
-        message. `glanced` gets what was read of every other file, which has not to be read again."""
+        """Each extrato goes into the conferência, unless the person only asks something about them, and every other file its own
+        way. -> whether that was all of the message. `glanced` gets what was read of every other file, which has not to be read again."""
         files = await self.store.attachments(job["message_id"]) if ev.attachments else []
         new = [n for n, kept in enumerate(files) if kept["extracted"] is None]
         mine: list[tuple[dict, Seen, Reading]] = []
@@ -1108,7 +1104,7 @@ class Engine:
             try:
                 reading = await self._perceived(kept, ev.attachments[n], glance=True)
             except PerceptionError as exc:
-                if kept["format"] == "ofx":
+                if kept["format"] == "ofx" and len(files) == 1:
                     raise
                 glanced[kept["id"]] = exc
                 continue
@@ -1129,7 +1125,7 @@ class Engine:
             mine.append((kept, seen, reading))
         if not mine:
             return False
-        if mine[0][1].asks and mine[0][1].what != "fatura":
+        if any(seen.asks and seen.what != "fatura" for _, seen, _ in mine):
             for kept, seen, reading in mine:
                 text = await self._to_ask_about(kept, seen, reading, ev)
                 with self.store.db.transaction():
@@ -1137,12 +1133,17 @@ class Engine:
                     await self.store.keep_readings([(kept["id"], text, None)])
             return False
         alone = len(mine) == len(files)
-        limit = await self.over_the_limit() and any(
-            seen.leaves_out or not reading.extratos for _, seen, reading in mine
-        )
+        limit = await self.over_the_limit()
+        # What was written is about all the files it came with, whatever was made of the words with each.
+        leave_out = ev.text if any(seen.leaves_out for _, seen, _ in mine) else ""
         with self.store.db.transaction():
-            wrong = MSG_LIMIT if limit else self._take(mine, job["message_id"], ev, user)
-            for kept, seen, _ in mine:
+            wrong = []
+            for kept, seen, reading in mine:
+                if limit and (leave_out or not reading.extratos):
+                    wrong.append(MSG_LIMIT)
+                else:
+                    several = len(mine) > 1
+                    wrong.append(self._take(kept, seen, reading, job["message_id"], user, leave_out, several))  # fmt: skip
                 if not self.store.db.value(
                     "SELECT extracted IS NOT NULL FROM attachments WHERE id = ?1", kept["id"]
                 ):
@@ -1150,63 +1151,71 @@ class Engine:
                     self.store.db.run(
                         "UPDATE attachments SET extracted = ?2 WHERE id = ?1", kept["id"], said
                     )
-            if wrong:
+            for says in dict.fromkeys(filter(None, wrong)):
                 await self.conversa.say(
-                    wrong, person=user.id, reply_to=job["message_id"], notice=not alone
+                    says, person=user.id, reply_to=job["message_id"], notice=not alone
                 )
             if alone:
-                await self.store.finish_queued(job["id"], "failed" if wrong else "done")
+                await self.store.finish_queued(job["id"], "failed" if all(wrong) else "done")
         self.read()
         return alone
 
     def _take(
         self,
-        mine: Sequence[tuple[dict, Seen, Reading]],
+        kept: dict,
+        seen: Seen,
+        reading: Reading,
         message: int,
-        ev: Inbound,
         user: User,
+        leave_out: str,
+        several: bool,
     ) -> str | None:
-        """-> why not, for the person."""
-        if any(
-            seen.what == "fatura" or any(one.of == "cartao" for one in reading.extratos)
-            for _, seen, reading in mine
-        ):
-            return MSG_FATURA
-        if len(mine) > 1 or any(len(reading.extratos) > 1 for _, _, reading in mine):
-            return MSG_ONE_EXTRATO
-        [(kept, seen, reading)] = mine
-        extrato = next(iter(reading.extratos), None)
-        contas = self.contas.all()
-        if extrato is not None:
-            if extrato.currency != "BRL":
-                return MSG_ABROAD
-            called = _called(extrato.bank_name, extrato.ends)
-            can = self.contas.of_extrato(extrato) or [
-                one for one in self.contas.of_bank(extrato) if not one.given.number
-            ]
-        else:
-            lines = _lines_of(reading)
-            _, number = number_in(lines)
-            called = _called(seen.bank, last_four(number))
-            can = which_contas(lines, seen, contas)
-            if not can and not called:
-                can = contas  # nothing tells: people do
-        if not can:
-            return conta_not_found(called)
-        try:
+        """One file goes into the conferência. -> why not, for the person. `several`: it is one of the files of its message."""
+        lines = _lines_of(reading)
+        wrong = None
+        for extrato in reading.extratos or [None]:
+            contas: Sequence[Conta] = ()
+            if extrato is not None:
+                says = proposed_of(extrato)
+                called = _called(says.bank, says.digits or extrato.ends)
+            elif seen.what == "fatura":
+                says = proposed_card(lines, seen.bank)
+                called = _called(says.bank, says.digits)
+            else:
+                says = proposed(lines, seen.bank)
+                called = _called(says.bank, last_four(says.number))
+            if says.of == "cartao":
+                there = {
+                    one.digits for cartao in Cartoes(self.store).all() for one in cartao.digits
+                }
+                if not says.digits or says.digits in there:
+                    wrong = MSG_FATURA
+                    continue
+            elif extrato is not None:
+                if extrato.currency != "BRL":
+                    name = html.escape(kept["name"] or "", quote=False)
+                    wrong = MSG_ABROAD.format(f"O extrato {name}" if several and name else "Este extrato")  # fmt: skip
+                    continue
+                contas = self.contas.of_extrato(extrato) or [
+                    one for one in self.contas.of_bank(extrato) if not one.given.number
+                ]
+            else:
+                every = self.contas.all()
+                contas = which_contas(lines, seen, every)
+                if not contas and not called:
+                    contas = every  # nothing tells: people do
             self.readings.take(
                 kept["id"],
                 person=user.id,
                 reply_to=message,
-                contas=[one.id for one in can],
-                sure=seen.what == "extrato",
+                contas=[one.id for one in contas],
+                proposed=says,
+                sure=seen.what != "unsure",
                 called=called,
-                leave_out=ev.text if seen.leaves_out else "",
-                extrato=extrato,
+                leave_out=leave_out if says.of == "conta" else "",
+                extrato=extrato if says.of == "conta" else None,
             )
-        except Unfinished:
-            return MSG_UNFINISHED
-        return None
+        return wrong
 
     async def _to_ask_about(self, kept: dict, seen: Seen, reading: Reading, ev: Inbound) -> str:
         """An extrato as a run reads it that answers a question about it, added up by the program where that can be."""
@@ -1249,21 +1258,71 @@ class Engine:
 
     # --- what a person says of an extrato that is being read ---
 
-    def is_extrato(self, attachment: int, yes: bool) -> None:
+    def is_extrato(self, reading: int, yes: bool) -> None:
         """Somebody says whether a file is an extrato. Raises Gone, and Settled."""
         if yes:
-            self.readings.is_one(attachment)
+            self.readings.is_one(reading)
             self.read()
             return
-        person = self.readings.is_none(attachment)
+        person = self.readings.is_none(reading)
         task = asyncio.create_task(self._work_line(person))
         self._attending.add(task)
         task.add_done_callback(self._attending.discard)
 
-    def is_of(self, attachment: int, conta: int | None) -> None:
+    def is_of(self, reading: int, conta: int | None) -> None:
         """Somebody says which conta it is of; None: of none of those. Raises Gone, and Settled."""
-        self.readings.is_of(attachment, conta, conta_not_found)
+        self.readings.is_of(reading, conta)
         self.read()
+
+    def proposed(self, reading: int) -> Proposed:
+        """What the file says, for the form of a new conta or cartão. Raises Gone, and Settled."""
+        return self.readings.proposed(reading)
+
+    def registered(self, conta: int, reading: int | None = None) -> None:
+        """As Readings.registered: in the transaction that registers the conta."""
+        self.readings.registered(conta, reading)
+        self.read()
+
+    def card_registered(self, reading: int) -> None:
+        self.readings.card_registered(reading)
+
+    def discard_reading(self, reading: int, person: str) -> None:
+        """Somebody does not want this file to be compared. Raises Gone."""
+        self.conferencias.leave_reading(reading, conferencias.discarded(person))
+        self.read()
+
+    def discard_extrato(self, extrato: int, person: str) -> None:
+        """Nor this one, that is read. Raises Gone, and Begun."""
+        self.conferencias.leave_out(extrato, person)
+        self._look_when()
+
+    def go_on_with(self, extrato: int) -> None:
+        """Compare this one in spite of its sum. Raises Gone."""
+        self.conferencias.go_on_with(extrato)
+        self._look_when()
+
+    def _look_when(self) -> None:
+        self.may_begin = True
+        self.on_wait()
+
+    async def begin_alone(self, now: datetime) -> datetime | None:
+        """Begin the conferência that has got no other file for ten minutes, unless it waits for something else. -> when to look again;
+        None: there is none, or whatever it waits for tells (`on_wait`)."""
+        self.may_begin = False
+        found = self.conferencias.due()
+        if found is None:
+            return None
+        number, at = found
+        if now < at:
+            return at
+        if await self.over_the_limit():
+            tomorrow = now.astimezone(self.settings.tz).date() + timedelta(days=1)
+            return datetime(tomorrow.year, tomorrow.month, tomorrow.day, tzinfo=self.settings.tz)
+        try:
+            self.conferencias.begin(number)
+        except (Gone, Unread):  # it changed meanwhile
+            pass
+        return None
 
     async def _hear(self, job: dict, ev: Inbound) -> Inbound:
         """The message as if its audio had been written. Raises PerceptionError when it comes to

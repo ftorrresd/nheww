@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Account } from "./account";
 import { LOGGED_OUT, me, Refused, words } from "./api";
-import type { LoggedIn, Person } from "./api-types";
+import type { ExtratoRead, LoggedIn, Person } from "./api-types";
 import { CartaoDialog, type WhichCartao } from "./cartoes";
 import { Chat } from "./chat";
 import { setAhead, setClock, useClock } from "./clock";
 import { inConferencia } from "./conferencias";
-import { ContaDialog } from "./contas";
+import { ContaDialog, type WhichConta } from "./contas";
 import { Conversa } from "./conversa";
 import { CotaDialog } from "./cotas";
 import { AddEntry, type Completing, EditEntry } from "./edit";
@@ -107,7 +107,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   useClock();
   const [editing, setEditing] = useState<Editable>(); // a lançamento
   const [cota, setCota] = useState<number | "new">(); // in its form
-  const [conta, setConta] = useState<number | "new">(); // likewise
+  const [conta, setConta] = useState<WhichConta>(); // likewise
   const [cartao, setCartao] = useState<WhichCartao>();
   const [meta, setMeta] = useState<number | "new">();
   const [saving, setSaving] = useState<Moving>(); // money of a meta
@@ -183,6 +183,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
     panel.tell("");
     setAdding("new");
   };
+  const register = ({ id, asks }: ExtratoRead) => (asks === "new_cartao" ? setCartao : setConta)({ extrato: id });
   const unsent = async () => Math.max(chat.waiting.length + chat.taps.length, await kept.countWaiting());
   return (
     <div class="casa" ref={app}>
@@ -196,6 +197,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
           instead={found !== null ? <BackToSearch onClose={endSearch} /> : undefined}
           onEdit={setEditing}
           onSaving={setSaving}
+          onRegister={register}
         />
         {searching && found === null && <Finding {...{ chat, finder }} onOpen={visit} />}
         {found !== null && <MarkFound key={visits} finder={finder} place={found} />}
@@ -210,6 +212,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
             onCartao={setCartao}
             onMeta={setMeta}
             onSaving={setSaving}
+            onRegister={register}
           />
         )}
         {where === "account" && <Account name={person.name} unsent={unsent} kept={kept} />}
@@ -295,7 +298,7 @@ function EditingCota({ panel, which, onClose }: { panel: Panel; which: number | 
 interface EditingContaProps {
   me: number;
   panel: Panel;
-  which: number | "new";
+  which: WhichConta;
   onClose: () => void;
 }
 

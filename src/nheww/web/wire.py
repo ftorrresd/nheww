@@ -533,13 +533,20 @@ class Missed(Wire):
     lines: list[str]  # as they are in the file
 
 
+ExtratoId = Annotated[int, Field(strict=True, ge=1, le=10**15)] | None
+ContaKind = Literal["checking", "savings", "investment"]
+
+
 class ExtratoShown(Wire):
     """An extrato of a conta, in a conferência."""
 
+    id: int
     conta: str  # its name
     first: str  # "2026-11-01"
     last: str
     count: int  # movimentos
+    new: int  # how many of them no extrato before it in this conferência has
+    held: bool  # its sum is wrong: it is not compared before a person says to go on with it
     # How much the closing balance is above what the movimentos come to: "0,00" when the sum is right, "-12,30".
     # None: there is no balance to check it with.
     off: str | None
@@ -568,19 +575,51 @@ class IsOf(Wire):
 
 
 class ExtratoRead(Wire):
-    """An extrato of a conferência that is not read yet, or that a person is asked something about. By the number of its file."""
+    """An extrato of a conferência that is not read yet, or that a person is asked something about."""
 
     id: int
     file: str  # "extrato.csv", or "a foto"
-    asks: (
-        Literal["is_one", "conta"] | None
-    )  # whether it is an extrato at all, or which conta it is of
-    contas: list[Choice]  # to choose from
+    called: str  # "Nubank, final 5678": as far as the file says whose it is
+    # Whether it is an extrato at all, which conta it is of, or to register its conta, or the cartão of a fatura (`Proposed`).
+    asks: Literal["is_one", "conta", "new_conta", "new_cartao"] | None
+    contas: list[
+        Choice
+    ]  # to choose from: of "new_conta" all there are, because it may be registered in another way
     conta: str | None  # the name of its conta, once it is known
     again: bool  # the sum was wrong, and it is read once more
     lines: int  # 0: not opened yet
     done: int  # how many were read
     read: bool  # all of it
+    working: bool  # nheww is still at it, whatever is asked
+
+
+class ProposedConta(Wire):
+    """What an extrato says of its conta, to fill in the form of a new one. "" and []: it does not say, and people do."""
+
+    name: str
+    bank: str
+    agency: str
+    number: str
+    kind: ContaKind
+    owners: list[int]
+    holders: list[str]
+
+
+class ProposedCartao(Wire):
+    """The same of a cartão, by its fatura."""
+
+    name: str
+    conta: int | None  # the one that may pay it, when only one is of that bank
+    digits: str
+    person: int | None  # who uses it
+    closes: int | None
+    due: int | None
+
+
+class Proposed(Wire):
+    file: str
+    conta: ProposedConta | None  # one of the two
+    cartao: ProposedCartao | None
 
 
 class AnswerOffered(Wire):
@@ -615,16 +654,18 @@ class AnswerWritten(Wire):
 
 
 class ConferenciaShown(Wire):
-    """The extratos of the casa, compared with the ledger. "collecting": it waits for "Pode conferir"; "comparing":
-    nheww is at it; "asking": what `waits` is for people; "finished"."""
+    """The extratos of the casa, compared with the ledger. "collecting": it waits for "Pode conferir", or for ten minutes without another
+    file; "comparing": nheww is at it; "asking": what `waits` is for people, or some of its extratos do; "finished"."""
 
     id: int
     step: Literal["collecting", "comparing", "asking", "finished"]
     ended_by: str | None  # of a finished one: None when it ended by itself
     undone_by: str | None  # somebody undid it: it is finished, and nothing came of it
     extratos: list[ExtratoShown]
-    readings: list[ExtratoRead]  # while there is one it cannot begin
-    count: int  # movimentos
+    readings: list[ExtratoRead]
+    # It only waits for "Pode conferir": what is asked about one extrato holds up no other.
+    can_begin: bool
+    count: int  # movimentos, each once; without those of an extrato that is `held` while the others go on
     # What they came to (see MovimentoShown.came).
     right: int
     corrected: int
@@ -634,7 +675,7 @@ class ConferenciaShown(Wire):
     # What those that wait come to: "640,00". They are in no total. None: none does.
     waits_out: str | None
     waits_in: str | None
-    # Of one that asks: the question of now, which one it is and of how many.
+    # The question of now, which one it is and of how many. Also while an extrato that joined is compared.
     asks: ConferenciaAsks | None
     asks_number: int
     asks_of: int
@@ -898,6 +939,7 @@ class MovimentoShown(Wire):
     amount: str  # "1.234,56", whichever way it went
     way: Literal["in", "out"]
     text: str  # the bank's
+    conta: str  # whose extrato it is on
     entry: Entry | None  # the lançamento it is
     # "right": people had told it; "corrected": and `was` says how; "added": nobody had; "waits": nobody knows yet;
     # "out": people excluded that lançamento, or threw the doubt away; "undone": the conferência was.
@@ -905,6 +947,7 @@ class MovimentoShown(Wire):
     was: Was | None
     doubt: Doubt | None  # None also while nheww is still at it
     left_out: bool  # what was written with the extrato said so
+    held: bool  # its extrato is
 
 
 class ConferenciaQuestion(ConferenciaAsks):
@@ -1008,9 +1051,6 @@ class CartaoShown(Wire):
     faturas: list[FaturaShown]
 
 
-ContaKind = Literal["checking", "savings", "investment"]
-
-
 class ContaShown(Wire):
     """A conta, as the Painel has it. Devices keep the Painel: the agência and the whole number are
     only in what its form asks for (`Contas`)."""
@@ -1026,6 +1066,9 @@ class ContaShown(Wire):
         str | None
     )  # the last four digits of its number. None: not known, or it has no more than these
     cartoes: list[int]  # the ones it pays
+    checked_until: (
+        str | None
+    )  # the last day up to which its extratos were compared, without a hole. None: none was
 
 
 class MetaShown(Wire):
@@ -1253,6 +1296,7 @@ class NewCartao(Wire):
     closes: DayOfMonth
     due: DayOfMonth
     take: bool = False  # the `loose` ones are of this one
+    extrato: ExtratoId = None  # as in NewConta: the fatura whose form this is
 
 
 class CartaoChange(Wire):
@@ -1336,6 +1380,8 @@ class NewConta(Wire):
     number: Number = ""
     holders: Holders = []
     principal_of: PrincipalChoices = []
+    # The extrato whose form this is (ExtratoRead.id): it is of this conta then. None: it was begun without one.
+    extrato: ExtratoId = None
 
 
 class ContaChange(Wire):

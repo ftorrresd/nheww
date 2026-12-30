@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Amount, wayOf } from "./amount";
-import type { Entry, Item } from "./api-types";
+import type { Entry, ExtratoRead, Item } from "./api-types";
 import { saysAudio, type Spoken, SpokenMark } from "./audio";
 import { Merge } from "./categories";
 import type { Chat } from "./chat";
@@ -53,11 +53,12 @@ interface MessagesProps {
   onEdit: (what: Editable) => void; // of a lançamento
   onSaving: (what: Moving) => void; // of the money of a meta
   onOptions: (row: HTMLElement) => void; // of the item in this <li>
+  onRegister: (what: ExtratoRead) => void; // the conta or the cartão of an extrato
 }
 
 /** Everything in the conversa, one <li> each: the days, the mark of what is unread, and the items.
  * Another kind of item gets a component of its own next to Bubble and Line. */
-export function Messages({ chat, onReply, onEdit, onSaving, onOptions }: MessagesProps) {
+export function Messages({ chat, onReply, onEdit, onSaving, onOptions, onRegister }: MessagesProps) {
   useMidnight();
   useFocusOnItem();
   const me = chat.person;
@@ -162,6 +163,7 @@ export function Messages({ chat, onReply, onEdit, onSaving, onOptions }: Message
         onQuote={(place) => void chat.show(place)}
         onReply={onReply}
         onOptions={onOptions}
+        onRegister={onRegister}
       />,
     );
     before = message;
@@ -317,6 +319,7 @@ interface BubbleProps {
   onQuote: (place: number) => void;
   onReply: (place: number) => void;
   onOptions: (row: HTMLElement) => void;
+  onRegister: MessagesProps["onRegister"];
 }
 
 /** What the room around an item depends on: the pill of its reactions, and whether it belongs with
@@ -324,7 +327,7 @@ interface BubbleProps {
 const room = (item: Item | undefined, near: boolean) =>
   `${item?.reactions.length ? " reacted" : ""}${near ? " near" : ""}`;
 
-function Bubble({ chat, message, first, ends, near, last, onQuote, onReply, onOptions }: BubbleProps) {
+function Bubble({ chat, message, first, ends, near, last, onQuote, onReply, onOptions, onRegister }: BubbleProps) {
   const { place, item, mine, name: who, text, at, quote, found, files, audio, progress } = message;
   const isNheww = who === "nheww";
   const kind = `message ${mine ? "mine" : isNheww ? "nheww" : "others"}${room(item, near)}${found ? " found" : ""}`;
@@ -367,7 +370,7 @@ function Bubble({ chat, message, first, ends, near, last, onQuote, onReply, onOp
         )}
         {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${who}`} />}
         {audio && <SpokenMark audio={audio} />}
-        {item?.conferencia && <ConferenciaItem one={item.conferencia} today={chat.day} onReply={() => onReply(item.id)} />}
+        {item?.conferencia && <ConferenciaItem one={item.conferencia} today={chat.day} onReply={() => onReply(item.id)} onRegister={onRegister} />}
         {(text || !(files.length || audio)) && !item?.conferencia && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
         {!isNheww && <span class="time">
           {time}

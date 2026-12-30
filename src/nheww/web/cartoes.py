@@ -8,7 +8,7 @@ changed it meanwhile nothing is done, and the answer (409, `CartaoOutdated`) is 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from starlette.exceptions import HTTPException
@@ -16,7 +16,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import cartoes, contas
+from .. import cartoes, conferencias, contas, reading
 from ..previstos import months_after
 from ..store import Store
 from ..text import fmt_cents, normalize
@@ -42,10 +42,12 @@ from .wire import (
 SAME_DAY = "O vencimento não pode ser no mesmo dia em que a fatura fecha."
 GONE = "Este cartão não está mais na lista."
 CHANGED = "Este cartão mudou enquanto você olhava. Confira como ficou."
+ANSWERED = "Esta fatura não está mais esperando. Não cadastrei o cartão."
 NO_CONTA = "Esta conta não está mais na lista. Escolha outra."
 
 
-def routes(store: Store) -> list[Route]:
+def routes(store: Store, registered: Callable[[int], None]) -> list[Route]:
+    """`registered`: the fatura that waited for this cartão, which was new (Engine.card_registered)."""
     kept, their_contas = cartoes.Cartoes(store), contas.Contas(store)
 
     async def listed() -> Response:
@@ -72,6 +74,8 @@ def routes(store: Store) -> list[Route]:
             return answer(CartaoOutdated(error=CHANGED, cartao=now), 409)
         except cartoes.Gone as exc:
             raise HTTPException(404, GONE) from exc
+        except (conferencias.Gone, reading.Settled) as exc:
+            raise HTTPException(409, ANSWERED) from exc
         except cartoes.NameTaken:
             return answer(Unfit(field="name", error="Já existe um cartão com esse nome."), 422)
         except cartoes.SameDay:
@@ -100,16 +104,22 @@ def routes(store: Store) -> list[Route]:
 
     async def add(request: Request) -> Response:
         sent = await read(request, NewCartao)
-        return await unfit(sent) or await attempt(
-            kept.add,
-            sent.name,
-            sent.closes,
-            sent.due,
-            _person(request),
-            conta=sent.conta,
-            digits=_digits(sent.digits),
-            take=sent.take,
-        )
+
+        def new() -> None:
+            with store.db.transaction():
+                kept.add(
+                    sent.name,
+                    sent.closes,
+                    sent.due,
+                    _person(request),
+                    conta=sent.conta,
+                    digits=_digits(sent.digits),
+                    take=sent.take,
+                )
+                if sent.extrato is not None:
+                    registered(sent.extrato)
+
+        return await unfit(sent) or await attempt(new)
 
     async def change(request: Request) -> Response:
         sent = await read(request, CartaoChange)

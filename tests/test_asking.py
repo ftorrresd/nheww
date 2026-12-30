@@ -616,5 +616,5 @@ async def test_the_next_morning_it_is_one_thing(casa, ana, others):
     casa.now = datetime(2026, 12, 2, 13, 5, tzinfo=UTC)
     await casa.tick()
     await casa.tick()
-    said = "1 lançamento e a conferência do extrato ainda esperam uma resposta." if others else "A conferência do extrato ainda tem 2 perguntas sem resposta."
+    said = "1 lançamento e a conferência de extratos ainda esperam uma resposta." if others else "A conferência de extratos ainda tem 2 perguntas sem resposta."
     assert [one for one in browser.told if "resposta" in one[1]] == [("nheww", said)]

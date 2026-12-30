@@ -54,6 +54,8 @@ class Extrato:
     open: bool = False  # a fatura that is not closed yet
     currency: str = "BRL"
     unread: int = 0  # rows that have no day or no amount that can be read
+    kind: str = ""  # of the conta, as contas.Kind; "" when the file does not say
+    made: date | None = None  # when the bank made the file: that day is not whole in it
 
     @property
     def bank_name(self) -> str:
@@ -86,7 +88,7 @@ class Extrato:
             )
             for one in kept["movimentos"]
         )
-        days = {name: day(kept[name]) for name in ("first", "last", "closes", "due")}
+        days = {name: day(kept[name]) for name in ("first", "last", "closes", "due", "made")}
         return cls(**dict(kept) | days | {"movimentos": movimentos})
 
     def in_words(self) -> str:

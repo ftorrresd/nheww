@@ -5,7 +5,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Amount } from "./amount";
-import { answerAsked, answerInWords, beginConferencia, conferenciaDetail, discardConferencia, endConferencia, sayConta, sayIsExtrato, undoConferencia } from "./api";
+import {
+  answerAsked, answerInWords, beginConferencia, conferenciaDetail, discardConferencia, discardExtrato, discardFile, endConferencia, goOnWith,
+  sayConta, sayIsExtrato, undoConferencia,
+} from "./api";
 import type { AnswerDone, Behind, ConferenciaAsks, ConferenciaBehind, ConferenciaQuestion, ConferenciaShown, Entry, ExtratoRead, ExtratoShown, MovimentoShown, Stayed, Undoing, Was } from "./api-types";
 import type { Completing } from "./edit";
 import { type Editable, whyNot } from "./entry";
@@ -43,11 +46,20 @@ export async function conferenciaAt(id: string): Promise<ConferenciaList> {
 
 const movimentosOf = (count: number) => `${count.toLocaleString("pt-BR")} ${count === 1 ? "movimentação" : "movimentações"}`;
 
-function Of({ extrato: { conta, first, last, count }, today }: { extrato: ExtratoShown; today: string }) {
+/** How many of them another extrato of the same conferência has as well, and so are not counted again. */
+function repeated({ count, new: fresh }: ExtratoShown): string {
+  if (fresh === count) return "";
+  if (!fresh) return count === 1 ? ", repetida" : ", todas repetidas";
+  return `, ${(count - fresh).toLocaleString("pt-BR")} ${count - fresh === 1 ? "repetida" : "repetidas"}`;
+}
+
+function Of({ extrato, today }: { extrato: ExtratoShown; today: string }) {
+  const { conta, first, last, count } = extrato;
   const days = periodName({ kind: "dates", first, last }, today);
   return (
     <>
       <b>{conta}</b>, {inOnePiece(days)}, {inOnePiece(movimentosOf(count))}
+      {inOnePiece(repeated(extrato))}
     </>
   );
 }
@@ -102,11 +114,20 @@ function progress({ file, lines, done, again, read }: ExtratoRead): string {
   return again ? `A soma não bateu, e estou lendo de novo com mais atenção: ${far}.` : `Lendo ${file}… ${far}.`;
 }
 
-/** An extrato that is not read yet, with what nheww asks about it. */
-function Reading({ one, busy, act }: { one: ExtratoRead } & Acting) {
+interface FileProps extends Acting {
+  alone: boolean; // it is all there is in the conferência, which waits to begin
+}
+
+/** An extrato that is not read yet, with what nheww asks about it. Whatever it is, the others go on without it. */
+function Reading({ one, alone, busy, act, onRegister }: { one: ExtratoRead; onRegister: (what: ExtratoRead) => void } & FileProps) {
+  const [there, setThere] = useState(false); // it is registered, somebody says
   const far = one.asks !== "is_one" && progress(one);
+  const fresh = one.asks === "new_conta" || one.asks === "new_cartao";
+  const called = one.called && ` (${one.called})`;
+  const which = one.asks === "conta" || (one.asks === "new_conta" && there);
   return (
-    <>
+    <div class="file">
+      {!alone && (which || fresh) && <b>{one.file}</b>}
       {far && (
         <p class="how" role="status">
           {inOnePiece(far)}
@@ -117,7 +138,11 @@ function Reading({ one, busy, act }: { one: ExtratoRead } & Acting) {
           <p>
             {one.asks === "is_one"
               ? `Não tenho certeza do que é ${one.file}. É o extrato de uma conta?`
-              : "De qual conta é este extrato?"}
+              : which
+                ? "De qual conta é este extrato?"
+                : one.asks === "new_cartao"
+                  ? inOnePiece(`Esta fatura${called} é de um cartão que ainda não está cadastrado.`)
+                  : inOnePiece(`Este extrato${called} é de uma conta que ainda não está cadastrada.`)}
           </p>
           <div class="answers">
             {one.asks === "is_one" ? (
@@ -129,24 +154,71 @@ function Reading({ one, busy, act }: { one: ExtratoRead } & Acting) {
                   Não é
                 </button>
               </>
-            ) : (
+            ) : which ? (
               <>
                 {one.contas.map(({ id, name }) => (
                   <button key={id} type="button" aria-disabled={busy} onClick={() => act(() => sayConta(one.id, id))}>
                     {name}
                   </button>
                 ))}
-                <button type="button" aria-disabled={busy} onClick={() => act(() => sayConta(one.id, null))}>
+                <button
+                  type="button"
+                  aria-disabled={busy}
+                  onClick={() => (one.asks === "conta" ? act(() => sayConta(one.id, null)) : setThere(false))}
+                >
                   {one.contas.length === 1 ? "Não é esta" : "Nenhuma destas"}
                 </button>
               </>
+            ) : (
+              <>
+                <button type="button" class="main" onClick={() => onRegister(one)}>
+                  {one.asks === "new_cartao" ? "Cadastrar o cartão" : "Cadastrar a conta"}
+                </button>
+                {one.contas.length > 0 && (
+                  <button type="button" class="bare" onClick={() => setThere(true)}>
+                    Já está cadastrada
+                  </button>
+                )}
+              </>
             )}
+            {one.asks !== "is_one" && !alone && <DiscardFile what={() => discardFile(one.id)} name={one.file} {...{ busy, act }} />}
           </div>
         </>
       )}
-    </>
+      {!one.asks && !alone && (
+        <div class="answers">
+          <DiscardFile what={() => discardFile(one.id)} name={one.file} {...{ busy, act }} />
+        </div>
+      )}
+    </div>
   );
 }
+
+/** Of several, one goes without the others. */
+const DiscardFile = ({ what, name, busy, act }: { what: () => Promise<unknown>; name: string } & Acting) => (
+  <button type="button" class="bare" aria-label={`Descartar ${name}`} aria-disabled={busy} onClick={() => act(what)}>
+    Descartar
+  </button>
+);
+
+/** What to do with an extrato whose sum is wrong. Until somebody says so nothing of it is compared, and the others go on. */
+function GoOn({ extrato, conferencia, alone, busy, act }: { extrato: ExtratoShown; conferencia: number } & FileProps) {
+  if (!extrato.held) return null;
+  return (
+    <button
+      type="button"
+      class={alone ? "main" : undefined}
+      aria-label={alone ? undefined : `Continuar assim mesmo com o extrato de ${extrato.conta}`}
+      aria-disabled={busy}
+      onClick={() => act(() => (alone ? beginConferencia(conferencia) : goOnWith(extrato.id)))}
+    >
+      Continuar assim mesmo
+    </button>
+  );
+}
+
+/** Is there only one file, and the conferência waits to begin? What is done with it is done with all of it. */
+const isAlone = ({ step, extratos, readings }: ConferenciaShown) => step === "collecting" && extratos.length + readings.length === 1;
 
 const some = (count: number, one: string, more: string) =>
   count ? [`${count.toLocaleString("pt-BR")} ${count === 1 ? one : more}`] : [];
@@ -166,7 +238,8 @@ function said(one: ConferenciaShown): string {
   if (step === "comparing") {
     return `Conferindo… ${(count - waits).toLocaleString("pt-BR")} de ${movimentosOf(count)} já ${count - waits === 1 ? "resolvida" : "resolvidas"}.`;
   }
-  if (right === count) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
+  if (!count) return ended_by ? `Encerrada por ${ended_by}.` : "";
+  if (right === count && step === "finished") return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
   const all = [
     ...some(right, "já estava certo", "já estavam certos"),
     ...some(corrected, "corrigido", "corrigidos"),
@@ -201,21 +274,23 @@ function useActing() {
 
 type Acting = Pick<ReturnType<typeof useActing>, "busy" | "act">;
 
-/** The word that nheww waits for. With a sum that is wrong it says that one goes on in spite of it. */
+const canBegin = ({ can_begin, extratos }: ConferenciaShown) => can_begin && extratos.some(({ held }) => !held);
+
+/** The word that nheww waits for. What waits for an answer stays behind. */
 function Begin({ one, busy, act }: { one: ConferenciaShown } & Acting) {
-  if (one.step !== "collecting" || one.readings.length || !one.extratos.length) return null;
+  if (!canBegin(one)) return null;
   return (
     <button type="button" class="main" aria-disabled={busy} onClick={() => act(() => beginConferencia(one.id))}>
-      {one.extratos.some(isWrong) ? "Continuar assim mesmo" : "Pode conferir"}
+      Pode conferir
     </button>
   );
 }
 
-/** Before it begins it can go as if it had never come. Its item offers that only when something is wrong or not read yet. */
+/** Before it begins it can go as if it had never come. Its item offers that when its only file is wrong or not read yet. */
 function Discard({ one, busy, act }: { one: ConferenciaShown } & Acting) {
   if (one.step !== "collecting") return null;
   return (
-    <button type="button" class={one.readings.length ? undefined : "bare"} aria-disabled={busy} onClick={() => act(() => discardConferencia(one.id))}>
+    <button type="button" class="bare" aria-disabled={busy} onClick={() => act(() => discardConferencia(one.id))}>
       Descartar
     </button>
   );
@@ -280,8 +355,10 @@ function Answers({ asks, alone, children, onDone }: AnswersProps) {
   );
 }
 
-const TheBanks = ({ asks }: { asks: ConferenciaAsks }) =>
-  asks.bank ? <p class="note the-banks">No extrato: {asks.bank}</p> : null;
+const TheBanks = ({ asks, of }: { asks: ConferenciaAsks; of?: string }) =>
+  asks.bank ? <p class="note the-banks">{inExtrato(of)}: {asks.bank}</p> : null;
+const inExtrato = (conta?: string) => (conta ? `No extrato de ${conta}` : "No extrato");
+const ALONE = "Pode mandar outros extratos também. Dez minutos depois do último, eu começo sozinho.";
 
 // --- in the conversa ---------------------------------------------------------------------------------------------
 
@@ -289,9 +366,10 @@ interface ItemProps {
   one: ConferenciaShown;
   today: string;
   onReply: () => void; // to answer in one's own words
+  onRegister: (what: ExtratoRead) => void;
 }
 
-export function ConferenciaItem({ one, today, onReply }: ItemProps) {
+export function ConferenciaItem({ one, today, onReply, onRegister }: ItemProps) {
   const { busy, error, act } = useActing();
   const [done, setDone] = useState("");
   const { asks } = one;
@@ -303,27 +381,38 @@ export function ConferenciaItem({ one, today, onReply }: ItemProps) {
     answered.current = false;
   }, [asks?.id, asks?.said]);
   const how = said(one);
+  const alone = isAlone(one);
+  const only = alone ? one.extratos[0] : undefined;
   return (
     <div class="conferencia">
       <b class="name">{NAME}</b>
       {one.extratos.map((extrato) => (
-        <p key={extrato.conta}>
-          <Of {...{ extrato, today }} />
-        </p>
-      ))}
-      {one.step === "collecting" &&
-        one.extratos.filter((extrato) => isWrong(extrato) || extrato.off === null).map((extrato) => (
-          <p key={extrato.conta}>
-            <Sum extrato={extrato} />
+        <div key={extrato.id} class="file">
+          <p>
+            <Of {...{ extrato, today }} />
           </p>
-        ))}
+          {/* Of several, only what is wrong. The page says the rest. */}
+          {(extrato.held || (one.step === "collecting" && (isWrong(extrato) || (alone && extrato.off === null)))) && (
+            <p>
+              <Sum extrato={extrato} />
+            </p>
+          )}
+          {extrato.held && !alone && (
+            <div class="answers">
+              <GoOn {...{ extrato, conferencia: one.id, alone, busy, act }} />
+              <DiscardFile what={() => discardExtrato(extrato.id)} name={`o extrato de ${extrato.conta}`} {...{ busy, act }} />
+            </div>
+          )}
+        </div>
+      ))}
       {one.step === "collecting" && one.extratos.some(({ missed }) => missed.length) && (
         <p>Uma parte do arquivo não foi lida. Veja qual antes de continuar.</p>
       )}
       {one.readings.map((reading) => (
-        <Reading key={reading.id} {...{ one: reading, busy, act }} />
+        <Reading key={reading.id} {...{ one: reading, alone, busy, act, onRegister }} />
       ))}
       {how && <p>{inOnePiece(how)}</p>}
+      {canBegin(one) && <p class="note">{ALONE}</p>}
       <p class="note done" role="status">
         {done}
       </p>
@@ -353,7 +442,8 @@ export function ConferenciaItem({ one, today, onReply }: ItemProps) {
       )}
       <div class="answers">
         <Begin {...{ one, busy, act }} />
-        {(one.extratos.some(isWrong) || one.readings.some(({ asks }) => !asks)) && <Discard {...{ one, busy, act }} />}
+        {only && <GoOn {...{ extrato: only, conferencia: one.id, alone, busy, act }} />}
+        {(only?.held || (alone && one.readings.some(({ asks }) => asks !== "is_one"))) && <Discard {...{ one, busy, act }} />}
         {one.extratos.length > 0 && (
           <a class="link" href={conferenciaPlace(one.id)}>
             {one.step === "collecting" ? "Ver as movimentações" : one.asks_of > 1 ? "Ver todas as perguntas" : "Ver a conferência"}
@@ -375,10 +465,12 @@ interface PageProps {
   panel: Panel;
   onEdit: (what: Editable) => void;
   onComplete: (what: Completing) => void;
+  onRegister: (what: ExtratoRead) => void;
 }
 
-export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
+export function ConferenciaPage({ panel, onEdit, onComplete, onRegister }: PageProps) {
   const { list } = panel;
+  const { busy, error, act } = useActing();
   const seen = panel.listed;
   if (!seen || !("conferencia" in seen)) {
     return (
@@ -390,17 +482,23 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
   }
   const { today } = seen;
   const { conferencia: one, movimentos, questions, undoing, undone_on, stayed } = seen.conferencia;
-  const [ignored, kept] = [movimentos.filter(({ left_out }) => left_out), movimentos.filter(({ left_out }) => !left_out)];
+  const collecting = one.step === "collecting";
+  const ignored = movimentos.filter(({ left_out }) => left_out);
+  // While it collects all of them wait for the same word.
+  const held = collecting ? [] : movimentos.filter((each) => each.held && !each.left_out);
+  const kept = movimentos.filter((each) => !each.left_out && (collecting || !each.held));
+  const alone = isAlone(one);
   const those = (came: MovimentoShown["came"]) => kept.filter((each) => each.came === came);
   const waits = those("waits");
   // What nheww is still at, and what it has no model for, are no question to anybody.
   const open = waits.filter(({ doubt }) => !doubt);
-  const lines = { panel, today, onEdit };
+  const several = new Set(one.extratos.map(({ conta }) => conta)).size > 1;
+  const lines = { panel, today, several, onEdit };
   return (
     <div class="conferencia">
       <h1 tabIndex={-1}>{NAME}</h1>
       {one.extratos.map((extrato) => (
-        <div key={extrato.conta} class="of">
+        <div key={extrato.id} class="of">
           <p>
             <Of {...{ extrato, today }} />
           </p>
@@ -408,26 +506,44 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
             <Sum extrato={extrato} />
           </p>
           <Missed extrato={extrato} />
+          {!alone && !undone_on && (collecting || extrato.held) && (
+            <div class="answers">
+              <GoOn {...{ extrato, conferencia: one.id, alone, busy, act }} />
+              <DiscardFile what={() => discardExtrato(extrato.id)} name={`o extrato de ${extrato.conta}`} {...{ busy, act }} />
+            </div>
+          )}
         </div>
       ))}
+      {one.readings.map((reading) => (
+        <div key={reading.id} class="of">
+          <Reading {...{ one: reading, alone, busy, act, onRegister }} />
+        </div>
+      ))}
+      {error && (
+        <p class="of error" role="alert">
+          {error}
+        </p>
+      )}
       <p class="how" role="status">
         {undone_on ? (
           <>
-            Desfeita por {one.undone_by} em {inOnePiece(fullDay(undone_on))}. Para conferir de novo, mande o extrato outra vez.
+            Desfeita por {one.undone_by} em {inOnePiece(fullDay(undone_on))}. Para conferir de novo, mande{" "}
+            {one.extratos.length > 1 ? "os extratos" : "o extrato"} outra vez.
           </>
         ) : (
           inOnePiece(said(one))
         )}
       </p>
+      {canBegin(one) && <p class="how note">{ALONE}</p>}
       <Doing {...{ one, undoing }} />
       <Stay {...{ panel, today, stayed, onEdit }} />
       {panel.chat.connected && <Problem of={list} />}
       {one.step === "collecting" || undone_on ? (
-        <Movimentos {...lines} title="No extrato" those={kept} />
+        <Movimentos {...lines} title={one.extratos.length > 1 ? "Nos extratos" : "No extrato"} those={kept} />
       ) : (
         <>
           <Questions
-            {...{ panel, today, questions, movimentos, onComplete }}
+            {...{ panel, today, several, questions, movimentos, onComplete }}
             title={one.step === "finished" ? "Ficaram por responder" : "Por responder"}
           />
           <Movimentos
@@ -447,6 +563,12 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
           />
         </>
       )}
+      <Movimentos
+        {...lines}
+        title="Esperando vocês"
+        note="São de um extrato em que a soma não bate. Só confiro estas quando alguém disser para continuar."
+        those={held}
+      />
       <Movimentos
         {...lines}
         title="Deixadas de fora a pedido"
@@ -487,8 +609,9 @@ function Doing({ one, undoing }: { one: ConferenciaShown; undoing: Undoing | nul
     return (
       <div class="buttons">
         <Begin {...{ one, busy, act }} />
+        {isAlone(one) && one.extratos.map((extrato) => <GoOn key={extrato.id} {...{ extrato, conferencia: one.id, alone: true, busy, act }} />)}
         <button type="button" class="quiet" aria-disabled={busy} onClick={() => act(discarded)}>
-          Descartar
+          {isAlone(one) ? "Descartar" : "Descartar tudo"}
         </button>
         {problem}
       </div>
@@ -514,6 +637,8 @@ function Doing({ one, undoing }: { one: ConferenciaShown; undoing: Undoing | nul
   }
   const undo = asking === "undo";
   const title = undo ? "Desfazer a conferência?" : "Encerrar a conferência?";
+  const files = one.extratos.length > 1 ? "os extratos" : "o extrato";
+  const waiting = one.readings.length + one.extratos.filter(({ held }) => held).length;
   return (
     <div
       class="leaving"
@@ -531,12 +656,16 @@ function Doing({ one, undoing }: { one: ConferenciaShown; undoing: Undoing | nul
                 <li key={what}>{inOnePiece(what)}</li>
               ))}
             </ul>
-            <p class="note">Se mudar de ideia, é só mandar o extrato de novo.</p>
+            <p class="note">Se mudar de ideia, é só mandar {files} de novo.</p>
           </>
         ) : (
           <p>
             O que já foi conferido fica como está. O resto continua por responder nesta página, e não dá para reabrir a
-            conferência.
+            conferência.{" "}
+            {waiting > 0 &&
+              (waiting === 1
+                ? "Um arquivo ainda não foi conferido e fica de fora."
+                : `${waiting.toLocaleString("pt-BR")} arquivos ainda não foram conferidos e ficam de fora.`)}
           </p>
         )}
       </div>
@@ -600,13 +729,14 @@ function Stay({ panel, today, stayed, onEdit }: Pick<PageProps, "panel" | "onEdi
 
 interface QuestionsProps extends Pick<PageProps, "panel" | "onComplete"> {
   today: string;
+  several: boolean; // contas
   title: string;
   questions: ConferenciaQuestion[];
   movimentos: MovimentoShown[];
 }
 
 /** All that is asked, to be answered in any order. */
-function Questions({ panel, today, title, questions, movimentos, onComplete }: QuestionsProps) {
+function Questions({ panel, today, several, title, questions, movimentos, onComplete }: QuestionsProps) {
   const list = useRef<HTMLUListElement>(null);
   const answered = useRef<number | undefined>(undefined); // the place in the list of the one that was
   const all = questions.map(({ id, count }) => `${id} ${count}`).join();
@@ -628,7 +758,7 @@ function Questions({ panel, today, title, questions, movimentos, onComplete }: Q
         {questions.map((one, n) => (
           <QuestionLine
             key={one.id}
-            {...{ one, today, onComplete }}
+            {...{ one, today, several, onComplete }}
             those={one.movimentos.flatMap((number) => movimentos.find((each) => each.number === number) ?? [])}
             onDone={({ said }) => {
               answered.current = n;
@@ -645,11 +775,12 @@ interface QuestionProps extends Pick<PageProps, "onComplete"> {
   one: ConferenciaQuestion;
   those: MovimentoShown[];
   today: string;
+  several: boolean;
   onDone: (done: AnswerDone) => void;
 }
 
 /** One question. When it is about several movimentos, one of them can be answered alone. */
-function QuestionLine({ one, those, today, onComplete, onDone }: QuestionProps) {
+function QuestionLine({ one, those, today, several, onComplete, onDone }: QuestionProps) {
   const [only, setOnly] = useState<number>(); // the number of a movimento
   const [writing, setWriting] = useState(false);
   const single = those.find(({ number }) => number === only);
@@ -660,7 +791,7 @@ function QuestionLine({ one, those, today, onComplete, onDone }: QuestionProps) 
       <p class="asked" tabIndex={-1}>
         {inOnePiece(one.said)}
       </p>
-      <TheBanks asks={one} />
+      <TheBanks asks={one} of={several ? those[0]?.conta : undefined} />
       {those.length > 1 && (
         <details>
           <summary>Responder só uma delas</summary>
@@ -733,13 +864,14 @@ function InWords({ doubt, alone, onDone }: { doubt: number; alone: boolean; onDo
 
 interface MovimentosProps extends Pick<PageProps, "panel" | "onEdit"> {
   today: string;
+  several: boolean; // contas: each says whose extrato it is on
   title: string;
   note?: string;
   those: MovimentoShown[];
 }
 
 /** By the day of the bank. One that is a lançamento is the line of that, which opens. */
-function Movimentos({ panel, today, title, note, those, onEdit }: MovimentosProps) {
+function Movimentos({ panel, today, several, title, note, those, onEdit }: MovimentosProps) {
   if (!those.length) return null;
   return (
     <section>
@@ -748,7 +880,7 @@ function Movimentos({ panel, today, title, note, those, onEdit }: MovimentosProp
       </h2>
       {note && <p class="note">{note}</p>}
       <ul class="entries" aria-label={title}>
-        {those.flatMap(({ number, date, entry, text, way, amount, was }, n) => [
+        {those.flatMap(({ number, date, entry, text, way, amount, was, conta }, n) => [
           date !== those[n - 1]?.date && (
             <li key={date} class="day">
               <span>{dayName(date, today)}</span>
@@ -763,7 +895,7 @@ function Movimentos({ panel, today, title, note, those, onEdit }: MovimentosProp
               under={
                 <>
                   {was && <Corrected {...{ was, entry, today }} />}
-                  No extrato: {text}
+                  {inExtrato(several ? conta : undefined)}: {text}
                   {entry.date !== date && `. O lançamento é de ${dayName(entry.date, today)}`}
                 </>
               }
@@ -772,7 +904,7 @@ function Movimentos({ panel, today, title, note, those, onEdit }: MovimentosProp
             <li key={number} class="message entry">
               <div class="line">
                 <div class="row">
-                  <What name={text || "Sem descrição"} rest={[]} />
+                  <What name={text || "Sem descrição"} rest={several ? [conta] : []} />
                   <Amount of={amount} way={way} says={way === "in" ? "entrou" : "saiu"} />
                 </div>
               </div>

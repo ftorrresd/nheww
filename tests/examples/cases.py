@@ -788,7 +788,7 @@ LEGIBILITY: good"""),
     ),
     Example(
         "extratos-and-faturas",
-        "The extrato of a conta that is not registered and the fatura of a card are recognised in any format, and nothing of them is recorded. A question sent with an OFX is only answered.",
+        "The extrato of a conta that is not registered goes into a conferência, the fatura of a card is recognised in any format, and nothing of them is recorded. A question sent with an OFX is only answered.",
         ana(
             "extrato da minha conta, registra tudo",
             csv(
@@ -797,7 +797,7 @@ LEGIBILITY: good"""),
                 "05/03/2026;SALARIO HORIZONTE AZUL;5.200,00;6.400,00", "06/03/2026;COMPRA NO DEBITO MERCADO BOM CESTO;-240,75;6.159,25",
                 "13/03/2026;COMPRA NO DEBITO CAFE AURORA;-8,00;6.151,25", ";SALDO FINAL;;6.151,25",
             ),
-            replied(mentions=["cadastr"]),
+            replied(mentions=["Conferência de extratos"]),
         ),
         ana(
             "e a fatura do meu cartão de crédito",

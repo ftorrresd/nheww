@@ -1,5 +1,5 @@
 """A conferência over HTTP: what its item in the conversa and its page show, and what a person does with
-one: "Pode conferir", "Encerrar", "Desfazer conferência" (../undoing.py), and answering what it asks, with a tap or in their own words. A doubt can also be
+one: what is said of its files (../reading.py), "Pode conferir", "Encerrar", "Desfazer conferência" (../undoing.py), and answering what it asks, with a tap or in their own words. A doubt can also be
 completed with the form of every lançamento (entries.py). The rest goes on by itself (../reconciling.py).
 
 Of two people who tap at the same time the first counts. Whoever answers a question after somebody else is told who was first (409), and one
@@ -9,7 +9,7 @@ who sends the same twice has done it once.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from decimal import Decimal
 from typing import Any, Protocol
 
@@ -18,14 +18,17 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import conferencias, formats, reading, undoing
+from .. import banks, conferencias, reading, undoing
+from ..contas import Conta, Contas
 from ..engine import NotClear
+from ..extrato import last_four
 from ..llm import OutOfCredits
 from ..models import User
 from ..questions import Asking, Question
+from ..recognising import Proposed as OfFile
 from ..reconciling import MOVES, Answered, NotOffered, Reconciling, Settled
 from ..store import Store
-from ..text import fmt_cents, fmt_money
+from ..text import fmt_cents, fmt_money, normalize
 from .entries import entry_shown
 from .wire import (
     AnswerDone,
@@ -45,6 +48,9 @@ from .wire import (
     IsOf,
     Missed,
     MovimentoShown,
+    Proposed,
+    ProposedCartao,
+    ProposedConta,
     Stayed,
     Undoing,
     Was,
@@ -56,7 +62,9 @@ log = logging.getLogger(__name__)
 
 GONE = "Esta conferência não existe mais."
 BEGUN = "Esta conferência já começou. Se não quiser continuar, encerre."
-UNREAD = "Ainda estou lendo este extrato, ou falta responder uma pergunta sobre ele."
+UNREAD = "Ainda estou lendo, ou falta uma resposta de vocês sobre o extrato."
+COMPARED = "Este extrato já foi conferido. Para voltar atrás, desfaça a conferência."
+FILE_GONE = "Este extrato não está mais esperando."
 ANSWERED = "Alguém já respondeu."
 NO_DOUBT = "Esta movimentação não está mais por responder."
 TOO_LATE = "Já passaram os 30 dias para desfazer esta conferência."
@@ -83,6 +91,20 @@ class Explain(Protocol):
     ) -> Awaitable[Answered | None]: ...
 
 
+class Files(Protocol):
+    """What a person says of the extratos of a conferência before they are compared: the Engine. Each raises conferencias.Gone, and those about
+    whose one is raise reading.Settled when somebody answered first."""
+
+    def is_extrato(self, reading: int, yes: bool) -> None: ...
+    def is_of(self, reading: int, conta: int | None) -> None: ...
+    def proposed(self, reading: int) -> OfFile: ...
+    def registered(self, conta: int, reading: int | None = None) -> None: ...
+    def card_registered(self, reading: int) -> None: ...
+    def discard_reading(self, reading: int, person: str) -> None: ...
+    def discard_extrato(self, extrato: int, person: str) -> None: ...
+    def go_on_with(self, extrato: int) -> None: ...
+
+
 def _asks(one: Question) -> dict[str, Any]:
     return {
         "id": one.id,
@@ -100,7 +122,7 @@ def _came_to(waits: list[int]) -> str | None:
 
 
 def conferencia_shown(store: Store, one: conferencias.Conferencia) -> ConferenciaShown:
-    now = Asking(store).now(one.id) if one.step == "asking" else None
+    now = Asking(store).now(one.id) if one.step in ("comparing", "asking") else None
     waits = one.waits
     return ConferenciaShown(
         id=one.id,
@@ -109,10 +131,13 @@ def conferencia_shown(store: Store, one: conferencias.Conferencia) -> Conferenci
         undone_by=one.undone_by,
         extratos=[
             ExtratoShown(
+                id=each.id,
                 conta=each.name,
                 first=str(each.first),
                 last=str(each.last),
                 count=each.count,
+                new=each.new,
+                held=each.held,
                 off=None if each.off is None else fmt_cents(each.off),
                 closing=None if not each.off else fmt_cents(each.closing or 0),
                 comes_to=None if not each.off else fmt_cents((each.closing or 0) - each.off),
@@ -123,18 +148,21 @@ def conferencia_shown(store: Store, one: conferencias.Conferencia) -> Conferenci
         ],
         readings=[
             ExtratoRead(
-                id=each.attachment,
-                file=each.name or formats.one(each.kind, each.format).partition(" ")[2],
-                asks="is_one" if not each.sure else "conta" if each.may_be else None,
+                id=each.id,
+                file=each.file,
+                called=each.called,
+                asks=each.asks,
                 contas=[Choice(id=number, name=name) for number, name in each.may_be],
                 conta=each.conta,
                 again=each.again,
                 lines=each.lines,
                 done=each.done,
                 read=each.read,
+                working=each.working,
             )
             for each in one.readings
         ],
+        can_begin=one.step == "collecting" and bool(one.extratos) and not one.is_reading,
         count=one.count,
         right=one.came["right"],
         corrected=one.came["corrected"],
@@ -163,10 +191,8 @@ def routes(
     store: Store,
     over_the_limit: Callable[[], Awaitable[bool]],
     explain: Explain,
-    is_extrato: Callable[[int, bool], None],
-    is_of: Callable[[int, int | None], None],
+    files: Files,
 ) -> list[Route]:
-    """The last two: what a person says of an extrato that is being read (Engine)."""
     kept, reconciling, db = conferencias.Conferencias(store), Reconciling(store), store.db
 
     def the(number: int) -> conferencias.Conferencia:
@@ -177,7 +203,8 @@ def routes(
 
     async def look(request: Request) -> Response:
         found = the(request.path_params["id"])
-        there = conferencias.movimentos(db, found.id)
+        there = conferencias.movimentos(db, found.id, held=True)
+        names = {each.conta: each.name for each in found.extratos}
         doubts = {one.id: one for one in conferencias.all_waiting(db, found.id)}
         numbers = {m.entry for m in there if m.entry}
         numbers |= {number for one in doubts.values() for number in one.may_be}
@@ -203,11 +230,13 @@ def routes(
                         amount=fmt_cents(abs(one.cents)),
                         way="in" if one.cents > 0 else "out",
                         text=one.text,
+                        conta=names[one.conta],
                         entry=shown[one.entry] if one.entry else None,
                         came=one.came,
                         was=_was(one),
                         doubt=_doubt(doubts[one.doubt], shown) if one.doubt in doubts else None,
                         left_out=one.left_out,
+                        held=one.held,
                     )
                     for one in there
                 ],
@@ -330,20 +359,67 @@ def routes(
             try:
                 what(number if number <= 10**15 else 0, said.answer)
             except conferencias.Gone as exc:
-                raise HTTPException(404, GONE) from exc
+                raise HTTPException(404, FILE_GONE) from exc
             except reading.Settled as exc:
                 raise HTTPException(409, ANSWERED) from exc
             return Response(status_code=204)
 
         return done
 
+    def with_one(what: Callable[[int, str], None]) -> Any:
+        """Something that is done with one of its extratos. -> nothing."""
+
+        async def done(request: Request) -> Response:
+            try:
+                what(min(request.path_params["id"], 10**15), request.state.device.person.name)
+            except conferencias.Gone as exc:
+                raise HTTPException(404, FILE_GONE) from exc
+            except conferencias.Begun as exc:
+                raise HTTPException(409, COMPARED) from exc
+            return Response(status_code=204)
+
+        return done
+
+    async def propose(request: Request) -> Response:
+        """For the form of a conta or a cartão, and for no other answer: it has the whole number, which no device keeps."""
+        number = min(request.path_params["id"], 10**15)
+        try:
+            says = files.proposed(number)
+        except conferencias.Gone as exc:
+            raise HTTPException(404, FILE_GONE) from exc
+        except reading.Settled as exc:
+            raise HTTPException(409, ANSWERED) from exc
+        row = db.row(
+            "SELECT a.* FROM readings r JOIN attachments a ON a.id = r.attachment_id WHERE r.id = ?1",
+            number,
+        )
+        assert row is not None  # noqa: S101 - it was there just now
+        people, contas = await store.people(), Contas(store).all()
+        return answer(proposed(says, conferencias.file_name(row), people, contas))
+
     return [
         Route(
             "/api/conferencias/files/{id:int}/is-extrato",
-            says(is_extrato, IsExtrato),
+            says(files.is_extrato, IsExtrato),
             methods=["POST"],
         ),
-        Route("/api/conferencias/files/{id:int}/conta", says(is_of, IsOf), methods=["POST"]),
+        Route("/api/conferencias/files/{id:int}/conta", says(files.is_of, IsOf), methods=["POST"]),
+        Route("/api/conferencias/files/{id:int}/proposed", propose, methods=["GET"]),
+        Route(
+            "/api/conferencias/files/{id:int}/discard",
+            with_one(files.discard_reading),
+            methods=["POST"],
+        ),
+        Route(
+            "/api/conferencias/extratos/{id:int}/discard",
+            with_one(files.discard_extrato),
+            methods=["POST"],
+        ),
+        Route(
+            "/api/conferencias/extratos/{id:int}/go-on",
+            with_one(lambda number, _: files.go_on_with(number)),
+            methods=["POST"],
+        ),
         Route("/api/conferencias/{id:int}/discard", throw_away, methods=["POST"]),
         Route("/api/conferencias/doubts/{id:int}/tap", tap, methods=["POST"]),
         Route("/api/conferencias/doubts/{id:int}/write", write, methods=["POST"]),
@@ -352,6 +428,45 @@ def routes(
         Route("/api/conferencias/{id:int}/end", does(kept.end, _person), methods=["POST"]),
         Route("/api/conferencias/{id:int}/undo", undo, methods=["POST"]),
     ]
+
+
+def proposed(says: OfFile, file: str, people: Sequence[User], contas: Sequence[Conta]) -> Proposed:
+    """What the file says, and what follows from it: who that is by the name of the holder, and a name nobody has used."""
+    first = normalize(says.holder).split()[:1]
+    whose = [one.id for one in people if normalize(one.name).split()[:1] == first and first]
+    if len(people) == 1:
+        whose = [people[0].id]
+    if says.of == "cartao":
+        same = [one.id for one in contas if banks.same(one.bank, says.bank)]
+        return Proposed(
+            file=file,
+            conta=None,
+            cartao=ProposedCartao(
+                name=says.bank[:40],
+                conta=same[0] if len(same) == 1 else None,
+                digits=says.digits,
+                person=whose[0] if len(whose) == 1 else None,
+                closes=says.closes,
+                due=says.due,
+            ),
+        )
+    taken = {normalize(one.name) for one in contas}
+    names = [says.bank, f"{says.bank} final {last_four(says.number)}"] if says.bank else []
+    if not last_four(says.number):
+        names = names[:1]
+    return Proposed(
+        file=file,
+        conta=ProposedConta(
+            name=next((one for one in names if normalize(one) not in taken and len(one) <= 40), ""),
+            bank=says.bank,
+            agency=says.agency[:10],
+            number=says.number[:25],
+            kind=says.kind,
+            owners=whose if len(whose) == 1 else [],
+            holders=[says.holder] if says.holder else [],
+        ),
+        cartao=None,
+    )
 
 
 def _undoing(one: undoing.Undoing | None) -> Undoing | None:

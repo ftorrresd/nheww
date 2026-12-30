@@ -441,21 +441,21 @@ class Notifications:
             "SELECT id, step = 'finished' AS over, asked_at, ended_at FROM conferencias WHERE"
             " (told < 2 AND step = 'finished') OR (told = 0 AND step = 'asking' AND asked_at IS NOT NULL)"
         ):
+            one = conferencia(self._db, row["id"])
+            count = len(grouped(all_waiting(self._db, row["id"])))
+            if not row["over"] and not count:
+                continue  # all was answered before; an extrato that joins may bring more
             self._db.run(
                 "UPDATE conferencias SET told = ?2 WHERE id = ?1",
                 row["id"],
                 2 if row["over"] else 1,
             )
-            one = conferencia(self._db, row["id"])
-            count = len(grouped(all_waiting(self._db, row["id"])))
-            if not row["over"] and not count:
-                continue
             found.append(
                 Notice(
                     "nheww",
                     _over(one)
                     if row["over"]
-                    else f"Conferi o extrato e tenho {_questions(count)} para vocês.",
+                    else f"Conferi {_extratos(one)} e tenho {_questions(count)} para vocês.",
                     row["ended_at"] if row["over"] else row["asked_at"],
                     one.place,
                     f"conferencia-{one.id}",
@@ -552,12 +552,35 @@ class Notifications:
             body = both if body and len(both) <= LONGEST else question
         elif not body and not asked:
             body = self._said_of(event)
+        if not done and not question and (of := self._into_conferencia(event)) is not None:
+            return of
         if not re.search(r"\w", body):
             return None
         place = event["place"]
         return Notice(
             "nheww", shortened(body, LONGEST), event["finished_at"], place, _tag_of(place)
         )
+
+    def _into_conferencia(self, event: Mapping[str, Any]) -> Notice | None:
+        """One notification for a conferência, however many files somebody shares into it: each takes the place of the one before,
+        and only the first one rings."""
+        its = (
+            "SELECT m.id, m.user_id, m.atalho, x.conferencia_id FROM messages m JOIN attachments a ON a.message_id = m.id"
+            " JOIN (SELECT attachment_id, conferencia_id FROM extratos UNION SELECT attachment_id, conferencia_id FROM readings) x"
+            " ON x.attachment_id = a.id"
+        )
+        row = self._db.row(
+            f"WITH its AS ({its}) SELECT f.id, f.message_id, line.text, EXISTS (SELECT 1 FROM its o"
+            " WHERE o.conferencia_id = f.id AND o.user_id = this.user_id AND o.atalho IS NOT NULL AND o.id < this.id) AS again"
+            " FROM its this JOIN conferencias f ON f.id = this.conferencia_id AND f.undone_at IS NULL JOIN messages line ON line.id = f.message_id"
+            " WHERE this.id = ?1 LIMIT 1",
+            event["place"],
+        )
+        if row is None:
+            return None
+        body = shortened(in_one_line(row["text"]), LONGEST)
+        place, tag = row["message_id"], f"conferencia-{row['id']}"
+        return Notice("nheww", body, event["finished_at"], place, tag, quiet=bool(row["again"]))
 
     def _said_of(self, event: Mapping[str, Any]) -> str:
         """What nheww answered to a message when it was done with it, which is written as the event
@@ -790,14 +813,19 @@ def _questions(count: int) -> str:
     return "1 pergunta" if count == 1 else f"{count} perguntas"
 
 
+def _extratos(one: Conferencia) -> str:
+    return "o extrato" if len(one.extratos) == 1 else "os extratos"
+
+
 def _over(one: Conferencia) -> str:
     left = one.came["waits"]
     done = one.count - left
+    of = _extratos(one)
     if not done:
-        said = "A conferência do extrato terminou."
+        said = f"A conferência d{of} terminou."
     else:
         count = "1 movimentação conferida" if done == 1 else f"{done} movimentações conferidas"
-        said = f"A conferência do extrato terminou, com {count}."
+        said = f"A conferência d{of} terminou, com {count}."
     if left:
         said += f" {'1 ficou' if left == 1 else f'{left} ficaram'} por responder."
     return said
@@ -807,9 +835,9 @@ def _reminder_with(waiting: int, left: int, place: int, now: datetime) -> Notice
     """Of a conferência that asks, which is one thing however much it asks, and of what else waits."""
     if waiting:
         others = "1 lançamento" if waiting == 1 else f"{waiting} lançamentos"
-        body = f"{others} e a conferência do extrato ainda esperam uma resposta."
+        body = f"{others} e a conferência de extratos ainda esperam uma resposta."
     else:
-        body = f"A conferência do extrato ainda tem {_questions(left)} sem resposta."
+        body = f"A conferência de extratos ainda tem {_questions(left)} sem resposta."
     return Notice("nheww", body, now, place, "pergunta")
 
 

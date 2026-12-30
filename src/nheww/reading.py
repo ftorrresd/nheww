@@ -10,8 +10,8 @@ transaction as the others of its movimento: after a stop it goes on from the fir
 **The sum decides.** Opening balance and movimentos have to come to the closing one. When they do not, all of it is read a second time,
 with more thought, and the better of the two counts. If that is still wrong the extrato goes in all the same, and the page says by how much: a person decides.
 
-**What waits for a person** is not read past what it takes: whether it is an extrato is asked first, and which conta it is of while
-it is being read. The file is not sent again. What was not read, for whatever reason, is told with the extrato (`missed`).
+**What waits for a person** is not read past what it takes: whether it is an extrato is asked first, and which conta it is of, or whether to
+register it, while it is being read. The file is not sent again. What was not read, for whatever reason, is told with the extrato (`missed`).
 
 Nothing after this knows what kind of file it was: `Conferencias.put_in` takes an `Extrato`.
 """
@@ -28,10 +28,10 @@ from itertools import groupby, product
 from sqlite3 import Row as DbRow
 from typing import Any, Protocol
 
-from . import columns, leaving, places, printed
+from . import banks, columns, leaving, places, printed
 from .comparing import off
 from .conferencias import Conferencias, Gone
-from .contas import Contas
+from .contas import Contas, is_in
 from .documents import LIMITS, MAX_SCANNED, Content
 from .extrato import Extrato, Movimento
 from .files import Files
@@ -43,7 +43,7 @@ from .one_call import Spent
 from .perception import PerceptionError, ReadBefore, perceive, read_lines
 from .places import Place
 from .printed import Year
-from .recognising import hidden, hidden_in_cells
+from .recognising import Proposed, hidden, hidden_in_cells, made_in
 from .store import Store
 from .text import fmt_cents
 
@@ -56,6 +56,7 @@ NOTHING_READ = (
     "❌ Não consegui ler as movimentações deste extrato. Envie de novo ou, se o banco tiver, em OFX, "
     "por favor."
 )
+CARD_REGISTERED = "✅ Cartão cadastrado. Ainda não confiro faturas, só extratos de conta."
 NOTHING_IN_IT = "⚠️ Não achei nenhuma movimentação neste extrato."
 
 
@@ -89,18 +90,20 @@ class Readings:
         person: int,
         reply_to: int,
         contas: Sequence[int],
+        proposed: Proposed,
         sure: bool = True,
         called: str = "",
         leave_out: str = "",
         extrato: Extrato | None = None,
     ) -> None:
-        """A file that is an extrato, or that a person is asked about. `contas`: the ones it can be of, one at least.
-        `extrato`: when no model is needed to read it. Raises Unfinished."""
+        """A file that is an extrato, or that a person is asked about, goes into the conferência there is, or opens one. `contas`: the ones it can be
+        of; none, and people are offered to register the one that is `proposed`. `extrato`: when no model is needed to read it. Of a fatura
+        there is nothing to read yet: its cartão is proposed, and that is all."""
         with self._db.transaction():
             number = self._kept.open(person=person, reply_to=reply_to)
-            self._db.run(
-                "INSERT INTO readings (attachment_id, conferencia_id, sure, conta_id, may_be, called, leave_out, extrato)"
-                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            reading = self._db.value(
+                "INSERT INTO readings (attachment_id, conferencia_id, sure, conta_id, may_be, called, leave_out, extrato, proposed, left_out)"
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) RETURNING id",
                 attachment,
                 number,
                 sure,
@@ -109,50 +112,103 @@ class Readings:
                 called,
                 leave_out,
                 extrato and extrato.kept(),
+                asdict(proposed),
+                [] if extrato is not None and not leave_out or proposed.of == "cartao" else None,
             )
-            if extrato is not None and not leave_out:
-                self._db.run(
-                    "UPDATE readings SET left_out = '[]' WHERE attachment_id = ?1", attachment
-                )
-                self._put_in(attachment)
+            if extrato is not None:
+                self._put_in(reading)
+            self._kept.say_anew(number)
 
     # --- what a person says of it --------------------------------------------------------------------------------
 
-    def is_one(self, attachment: int) -> None:
+    def is_one(self, number: int) -> None:
         """It is an extrato. Raises Gone."""
         with self._db.transaction():
-            self._row(attachment)
-            self._db.run("UPDATE readings SET sure = 1 WHERE attachment_id = ?1", attachment)
-            self._changed(attachment)
+            self._row(number)
+            self._db.run("UPDATE readings SET sure = 1 WHERE id = ?1", number)
+            self._changed(number)
 
-    def is_none(self, attachment: int) -> int:
+    def is_none(self, number: int) -> int:
         """It is no extrato: it is read as any other file. -> whose message it came in. Raises Gone, and Settled."""
         with self._db.transaction():
-            row = self._row(attachment)
+            row = self._row(number)
             if row["sure"]:
                 raise Settled
-            self._db.run("UPDATE attachments SET taken_for = 'other' WHERE id = ?1", attachment)
-            self._kept.take_away(row["conferencia_id"], "✅ Certo, não é um extrato.")
-            return self._store.work_again(attachment)
+            self._store.take_for(row["attachment_id"], "other")
+            self._kept.leave_reading(number, "✅ Certo, não é um extrato.")
+            return self._store.work_again(row["attachment_id"])
 
-    def is_of(
-        self, attachment: int, conta: int | None, not_registered: Callable[[str], str]
-    ) -> None:
-        """It is of this conta or, with None, of no conta that was offered. Raises Gone, and Settled."""
+    def is_of(self, number: int, conta: int | None) -> None:
+        """It is of this conta or, with None, of none that was offered: it is a new one then. Raises Gone, and Settled."""
         with self._db.transaction():
-            row = self._row(attachment)
-            if row["conta_id"] is not None or (conta is not None and conta not in row["may_be"]):
+            row = self._row(number)
+            if row["conta_id"] is not None or row["proposed"]["of"] != "conta":
                 raise Settled
             if conta is None:
-                self._kept.take_away(row["conferencia_id"], not_registered(row["called"]))
+                self._db.run("UPDATE readings SET may_be = '[]', sure = 1 WHERE id = ?1", number)
+                self._changed(number)
                 return
+            if conta not in (row["may_be"] or [one.id for one in Contas(self._store).all()]):
+                raise Settled
+            self._is_of(row, conta)
+
+    def _is_of(self, row: DbRow, conta: int) -> None:
+        """So are the others that say the same number."""
+        says = _number(row)
+        for one in [
+            row,
+            *(each for each in self._without_conta() if says and _number(each) == says),
+        ]:
+            if not self._there(one["id"]):
+                continue
             self._db.run(
-                "UPDATE readings SET conta_id = ?2, sure = 1 WHERE attachment_id = ?1",
-                attachment,
+                "UPDATE readings SET conta_id = ?2, sure = 1 WHERE id = ?1 AND conta_id IS NULL",
+                one["id"],
                 conta,
             )
-            self._changed(attachment)
-            self._put_in(attachment)
+            self._changed(one["id"])
+            self._put_in(one["id"])
+
+    def _without_conta(self) -> list[DbRow]:
+        return [
+            row
+            for row in self._db.rows("SELECT * FROM readings WHERE conta_id IS NULL ORDER BY id")
+            if row["proposed"]["of"] == "conta"
+        ]
+
+    def registered(self, conta: int, number: int | None = None) -> None:
+        """A conta is new, or its number is. `number`: whose form it was confirmed with. The extratos that wait for this conta go on. It is part of the transaction that
+        registers it. Raises Gone, and Settled when somebody else had said whose that extrato is."""
+        one = Contas(self._store).one(conta)
+        if number is not None:
+            row = self._row(number)
+            if row["conta_id"] is not None:
+                raise Settled
+            self._is_of(row, conta)
+        for row in self._without_conta():
+            says = Proposed(**row["proposed"])
+            if not self._there(row["id"]) or not banks.same(says.bank or one.bank, one.bank):
+                continue
+            if says.number:
+                if is_in(one.given.agency, one.given.number, says.agency, says.number):
+                    self._is_of(row, conta)
+            elif conta not in row["may_be"]:
+                may_be = [*row["may_be"], conta]
+                self._db.run("UPDATE readings SET may_be = ?2 WHERE id = ?1", row["id"], may_be)
+                self._changed(row["id"])
+
+    def card_registered(self, number: int) -> None:
+        """The cartão that was proposed for this fatura is there now. As `registered`."""
+        if self._row(number)["proposed"]["of"] != "cartao":
+            raise Settled
+        self._kept.leave_reading(number, CARD_REGISTERED)
+
+    def proposed(self, number: int) -> Proposed:
+        """What its file says of the conta or the cartão that it is of. Raises Gone, and Settled when that is known by now."""
+        row = self._row(number)
+        if row["conta_id"] is not None:
+            raise Settled
+        return Proposed(**row["proposed"])
 
     # --- reading --------------------------------------------------------------------------------------------------
 
@@ -171,15 +227,15 @@ class Readings:
         if row is None:
             return
         with self._db.transaction():
-            number = row["attachment_id"]
+            number = row["id"]
             if row["extrato"] is not None:
                 self._left_out(number, None)
                 return
             self._db.run(
-                "UPDATE reading_lines SET outcome = 'lost' WHERE attachment_id = ?1 AND outcome IS NULL",
+                "UPDATE reading_lines SET outcome = 'lost' WHERE reading_id = ?1 AND outcome IS NULL",
                 number,
             )
-            if self._db.value("SELECT 1 FROM reading_lines WHERE attachment_id = ?1", number):
+            if self._db.value("SELECT 1 FROM reading_lines WHERE reading_id = ?1", number):
                 self._finish(self._row(number), last=True)
             else:
                 self._fail(row, NOTHING_READ)
@@ -188,11 +244,11 @@ class Readings:
         return self._db.row(
             "SELECT r.*, a.message_id, a.kind, a.format, a.file, a.sent_at FROM readings r"
             " JOIN attachments a ON a.id = r.attachment_id"
-            " WHERE r.sure AND r.left_out IS NULL ORDER BY r.attachment_id LIMIT 1"
+            " WHERE r.sure AND r.left_out IS NULL ORDER BY r.id LIMIT 1"
         )
 
     async def _read_some(self, row: DbRow, llm: LLM, asked: Asked) -> None:
-        number = row["attachment_id"]
+        number = row["id"]
         if row["extrato"] is not None:
             extrato = Extrato.of_kept(row["extrato"])
             out = await asked(
@@ -241,8 +297,9 @@ class Readings:
 
     async def _open(self, row: DbRow, llm: LLM) -> None:
         """Its lines, as they are in the file."""
-        number = row["attachment_id"]
+        number = row["id"]
         attachment = Attachment(row["kind"], row["file"], format=row["format"])
+        kept = row["attachment_id"]
         missed: list[dict[str, Any]] = []
         lines: list[tuple[Place, str]]
         cells: Sequence[tuple[int, Sequence[str]] | None] = ()
@@ -254,8 +311,8 @@ class Readings:
             ]
         else:
             before = ReadBefore(
-                await self._store.pages_read(number),
-                lambda *page: self._store.keep_page(number, *page),
+                await self._store.pages_read(kept),
+                lambda *page: self._store.keep_page(kept, *page),
             )
             names = [user.name for user in await self._store.people()]
             found = (await perceive(llm, self._files, attachment, names, before)).document
@@ -272,7 +329,7 @@ class Readings:
             for n, (place, text) in enumerate(lines, 1):
                 own = cells[n - 1] if n <= len(cells) else None
                 self._db.run(
-                    "INSERT INTO reading_lines (attachment_id, line, place, text, width, cells)"
+                    "INSERT INTO reading_lines (reading_id, line, place, text, width, cells)"
                     " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                     number,
                     n,
@@ -281,7 +338,7 @@ class Readings:
                     (own[0] or None) if own else None,
                     hidden_in_cells(own[1], contas) if own else None,
                 )
-            self._db.run("UPDATE readings SET missed = ?2 WHERE attachment_id = ?1", number, missed)
+            self._db.run("UPDATE readings SET missed = ?2 WHERE id = ?1", number, missed)
             self._changed(number)
 
     def _keep(self, number: int, read: Read, *, asked_about: str | None = None) -> None:
@@ -294,19 +351,19 @@ class Readings:
                 for line in one.lines:
                     db.run(
                         "UPDATE reading_lines SET outcome = 'movimento', of = ?3, occurred_on = ?4, cents = ?5,"
-                        " called = ?6, bank_key = ?7 WHERE attachment_id = ?1 AND line = ?2 AND outcome IS NULL",
+                        " called = ?6, bank_key = ?7 WHERE reading_id = ?1 AND line = ?2 AND outcome IS NULL",
                         *(number, line, one.lines[0], one.day, one.cents, one.text, one.key),
                     )
             for outcome, lines in (("nothing", read.nothing), ("lost", read.lost)):
                 for line in lines:
                     db.run(
                         "UPDATE reading_lines SET outcome = ?3"
-                        " WHERE attachment_id = ?1 AND line = ?2 AND outcome IS NULL",
+                        " WHERE reading_id = ?1 AND line = ?2 AND outcome IS NULL",
                         *(number, line, outcome),
                     )
             row = self._row(number)
             db.run(
-                "UPDATE readings SET said = ?2, asked = ?3 WHERE attachment_id = ?1",
+                "UPDATE readings SET said = ?2, asked = ?3 WHERE id = ?1",
                 number,
                 [*row["said"], *(_kept(one) for one in read.said)],
                 [*row["asked"], *([asked_about] if asked_about is not None else [])],
@@ -317,12 +374,12 @@ class Readings:
 
     def _finish(self, row: DbRow, *, last: bool = False) -> None:
         """`last`: it is not read again, whatever the sum is."""
-        number = row["attachment_id"]
+        number = row["id"]
         with self._db.transaction():
             if not self._there(number):
                 return
             there = self._db.rows(
-                "SELECT * FROM reading_lines WHERE attachment_id = ?1 ORDER BY line", number
+                "SELECT * FROM reading_lines WHERE reading_id = ?1 ORDER BY line", number
             )
             lost = [
                 (Place(**one["place"]), one["text"]) for one in there if one["outcome"] == "lost"
@@ -349,7 +406,7 @@ class Readings:
                     ]
             missed = [{"says": one["says"], "lines": one["lines"]} for one in missed]
             self._db.run(
-                "UPDATE readings SET extrato = ?2, missed = ?3 WHERE attachment_id = ?1",
+                "UPDATE readings SET extrato = ?2, missed = ?3 WHERE id = ?1",
                 number,
                 best.kept(),
                 missed,
@@ -363,14 +420,14 @@ class Readings:
         row = self._row(number)
         self._db.run(
             "UPDATE readings SET time = 2, before = ?2, asked = '[]', said = '[]', missed = ?3"
-            " WHERE attachment_id = ?1",
+            " WHERE id = ?1",
             number,
             extrato.kept(),
             [*(one | {"first": True} for one in lost), *row["missed"]],
         )
         self._db.run(
             "UPDATE reading_lines SET outcome = NULL, of = NULL, occurred_on = NULL, cents = NULL, called = NULL,"
-            " bank_key = NULL WHERE attachment_id = ?1",
+            " bank_key = NULL WHERE reading_id = ?1",
             number,
         )
         self._changed(number)
@@ -395,12 +452,13 @@ class Readings:
         days = [one.day for one in every]
         first = min([one.day for one in said if one.what == "first" and one.day] + days)
         last = max([one.day for one in said if one.what == "last" and one.day] + days)
+        made = made_in([one["text"] for one in there])
         opening, closing = _balances(said, every, newest_first=days[0] > days[-1])
         # A period may end after the day the extrato was made.
         last = max(min(last, self._sent(row)), max(days))
         return Extrato(
-            "conta", "", row["called"], first, last, every, opening=opening, closing=closing
-        )
+            "conta", "", row["called"], first, last, every, opening=opening, closing=closing, made=made if made and made >= max(days) else None
+        )  # fmt: skip
 
     def _off(self, extrato: Extrato, conta: int | None) -> int | None:
         opening = extrato.opening if conta is None else self._kept.opening_of(extrato, conta)
@@ -417,7 +475,7 @@ class Readings:
                 says = "Não consegui separar o que vocês pediram para deixar de fora. Está tudo na lista."
                 missed = [*missed, {"says": says, "lines": []}]
             self._db.run(
-                "UPDATE readings SET left_out = ?2, missed = ?3 WHERE attachment_id = ?1",
+                "UPDATE readings SET left_out = ?2, missed = ?3 WHERE id = ?1",
                 number,
                 list(out or ()),
                 missed,
@@ -431,35 +489,40 @@ class Readings:
         if row["left_out"] is None or row["conta_id"] is None:
             return
         extrato = Extrato.of_kept(row["extrato"])
-        self._db.run("DELETE FROM readings WHERE attachment_id = ?1", number)  # and its lines
+        attachment = row["attachment_id"]
+        self._db.run("DELETE FROM readings WHERE id = ?1", number)  # and its lines
         self._kept.put_in(
             row["conferencia_id"],
             extrato,
             row["conta_id"],
-            number,
+            attachment,
             missed=row["missed"],
             left_out=row["left_out"],
         )
         # What somebody who asks about the file later is told.
+        there = self._db.value("SELECT count(*) FROM extratos WHERE attachment_id = ?1", attachment)
         self._db.run(
-            "UPDATE attachments SET extracted = ?2 WHERE id = ?1", number, extrato.in_words()
+            "UPDATE attachments SET extracted = CASE WHEN ?3 > 1 THEN extracted || char(10, 10) ELSE '' END || ?2 WHERE id = ?1",
+            attachment,
+            extrato.in_words(),
+            there,
         )
 
     def _fail(self, row: DbRow, says: str) -> None:
         with self._db.transaction():
-            if self._there(row["attachment_id"]):
-                self._kept.take_away(row["conferencia_id"], says)
+            if self._there(row["id"]):
+                self._kept.leave_reading(row["id"], says, told=True)
 
     # --- what there is --------------------------------------------------------------------------------------------
 
     def _there(self, number: int) -> bool:
         """Its message may have been deleted, or the conferência discarded, while the model thought."""
-        return bool(self._db.value("SELECT 1 FROM readings WHERE attachment_id = ?1", number))
+        return bool(self._db.value("SELECT 1 FROM readings WHERE id = ?1", number))
 
     def _row(self, number: int) -> DbRow:
         row = self._db.row(
             "SELECT r.*, a.sent_at FROM readings r JOIN attachments a ON a.id = r.attachment_id"
-            " WHERE r.attachment_id = ?1",
+            " WHERE r.id = ?1",
             number,
         )
         if row is None:
@@ -479,7 +542,7 @@ class Readings:
                 one["outcome"],
             )
             for one in self._db.rows(
-                "SELECT * FROM reading_lines WHERE attachment_id = ?1 ORDER BY line", number
+                "SELECT * FROM reading_lines WHERE reading_id = ?1 ORDER BY line", number
             )
         ]
 
@@ -495,11 +558,17 @@ class Readings:
             [
                 self._db.value(
                     "SELECT f.message_id FROM readings r JOIN conferencias f ON f.id = r.conferencia_id"
-                    " WHERE r.attachment_id = ?1",
+                    " WHERE r.id = ?1",
                     number,
                 )
             ]
         )
+
+
+def _number(row: DbRow) -> tuple[str, str, str] | None:
+    """Of the conta, as the file says it. None: it does not."""
+    says = Proposed(**row["proposed"])
+    return (says.bank, says.agency, says.number) if says.number else None
 
 
 def off_said(extrato: Extrato) -> str:

@@ -73,7 +73,7 @@ async def test_what_a_device_keeps_of_the_painel_has_no_whole_number(casa, ana):
 async def test_one_can_be_of_both_and_the_rest_filled_in_later(casa, ana, bruno):
     conta = await made(bruno, name="Conta da casa", owners=[2, 1], agency="", number="", holders=[])
     assert (await painel(ana))["contas"][0] | {"cartoes": []} == {
-        "id": conta["id"], "name": "Conta da casa", "bank": "Banco Lua", "kind": "checking", "owners": ["Ana", "Bruno"], "principal_of": ["Ana", "Bruno"], "holders": [], "ends": None, "cartoes": [],
+        "id": conta["id"], "name": "Conta da casa", "bank": "Banco Lua", "kind": "checking", "owners": ["Ana", "Bruno"], "principal_of": ["Ana", "Bruno"], "holders": [], "ends": None, "cartoes": [], "checked_until": None,
     }  # fmt: skip
     answer = await change(ana, conta, number="77120-4", agency="9", holders=["ANA SOUZA", "BRUNO LIMA"])
     [now] = answer.json()["contas"]

@@ -425,6 +425,11 @@ class Database:
             ("previstos", "UPDATE"),
             ("conferencias", "INSERT"),  # and how far a conferência is
             ("conferencias", "UPDATE"),
+            ("readings", "INSERT"),  # and with each of its files
+            ("readings", "UPDATE"),
+            ("readings", "DELETE"),
+            ("extratos", "UPDATE"),
+            ("extratos", "DELETE"),
             ("conciliacoes", "INSERT"),
             ("conciliacoes", "DELETE"),
         ):

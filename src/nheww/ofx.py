@@ -6,6 +6,7 @@ What the banks write is known from their files, and taken as it is:
 - The sign of an amount tells whether it came in or went out. The type (TRNTYPE) is often wrong.
 - A day is the first eight digits. The hour and the time zone after it say more about the program than about the day.
 - Balances come as transactions like the others (extrato.balance).
+- When the file was made (DTSERVER) is nothing but zeros in some, or a day before what is in it: then it is not known.
 - The balance at the end (LEDGERBAL) is of the day it says. When that is after the last day of the extrato it is
   not what the extrato ended with, and when it is before, the extrato goes no further.
 """
@@ -24,6 +25,7 @@ from .extrato import Extrato, Movimento, balance, masked
 
 _TAG = re.compile(r"<(/?)([A-Za-z0-9._]+)[^<>]*>([^<]*)")
 _CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
+KINDS = {"CHECKING": "checking", "SAVINGS": "savings"}
 # In CURDEF, and it is the real: one bank writes it wrong.
 _REAIS = {"", "BRL", "BRC", "R$", "986"}
 
@@ -55,13 +57,14 @@ def extratos(text: str) -> list[Extrato]:
 class _Statement:
     card: bool
     org: str
+    made: str = ""
     head: dict[str, str] = field(default_factory=dict)
     said: list[dict[str, str]] = field(default_factory=list)  # what each transaction says
 
 
 def _statements(text: str) -> Iterator[_Statement]:
     """A transaction that nothing closes ends where the next begins."""
-    org = ""
+    org = made = ""
     now: _Statement | None = None
     said: dict[str, str] | None = None  # of the transaction that is being read
     exchanged = False  # is this about the currency of its amount, and not the one it was before?
@@ -72,12 +75,12 @@ def _statements(text: str) -> Iterator[_Statement]:
         if tag in ("STMTRS", "CCSTMTRS"):
             if now is not None and not closing:
                 yield now
-            now, said = now if closing else _Statement(tag == "CCSTMTRS", org), None
+            now, said = now if closing else _Statement(tag == "CCSTMTRS", org, made), None
             aside = False
         elif tag == "STMTTRN":
             said = None
             if not closing:
-                now = now or _Statement(False, org)
+                now = now or _Statement(False, org, made)
                 said = {}
                 now.said.append(said)
         elif closing and tag == "BANKTRANLIST":
@@ -95,6 +98,8 @@ def _statements(text: str) -> Iterator[_Statement]:
             now.head.setdefault(tag, value)
         elif tag == "ORG":
             org = value
+        elif tag == "DTSERVER":
+            made = value
     if now is not None:
         yield now
 
@@ -131,6 +136,7 @@ def _extrato(one: _Statement) -> Extrato | None:
         else:
             last = balance_of
     last = max(last, *days)
+    made = _day(one.made)
     code = re.sub(r"\D", "", one.head.get("BANKID", "")).lstrip("0")
     code = {"98": "33"}.get(code, code)  # as Santander once wrote it
     currency = one.head.get("CURDEF", "").upper()
@@ -147,6 +153,8 @@ def _extrato(one: _Statement) -> Extrato | None:
         closing=closing,
         currency="BRL" if currency in _REAIS else currency,
         unread=unread,
+        kind=KINDS.get(one.head.get("ACCTTYPE", "").upper(), ""),
+        made=made if made is not None and made >= max(days) else None,
     )
 
 

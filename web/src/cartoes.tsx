@@ -19,11 +19,12 @@ import type {
   FaturaShown,
   Painel,
   Person,
+  Proposed,
 } from "./api-types";
 import { REAIS } from "./amount";
 import type { Editable } from "./entry";
 import { changedMeanwhile, Field } from "./field";
-import { Frame, Gone, Loading, useAsBegun, useTyped, whyOf } from "./form";
+import { FilledIn, Frame, Gone, Loading, useAsBegun, useProposed, useTyped, whyOf } from "./form";
 import { Icon } from "./icons";
 import { inOnePiece } from "./links";
 import { cameBack, type Panel, positive } from "./painel";
@@ -101,8 +102,8 @@ const Total = ({ amount }: { amount: string }) => (
 
 // --- in the Painel -----------------------------------------------------------------------------------------
 
-/** One of them, or a new one that a conta pays. */
-export type WhichCartao = number | { conta: number };
+/** One of them, a new one that a conta pays, or the one of a fatura that waits for it. */
+export type WhichCartao = number | { conta: number } | { extrato: number };
 
 interface CartaoListProps {
   panel: Panel;
@@ -305,6 +306,8 @@ export function CartaoDialog({ panel, which, onClose }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const removed = useRef(false);
   const { begun, seen } = useAsBegun(panel.cartoes);
+  const extrato = typeof which === "object" && "extrato" in which ? which.extrato : undefined;
+  const { says, problem, waits, retry } = useProposed(extrato);
 
   const find = (list: Cartoes) => list.cartoes.find((one) => one.id === which);
   const close = () => dialog.current!.close(); // the focus goes back to where it was
@@ -321,8 +324,12 @@ export function CartaoDialog({ panel, which, onClose }: DialogProps) {
   if (removing && now) title = `Remover o cartão ${now.name}?`;
   return (
     <Frame {...{ dialog, title }} step={removing} onClose={() => onClose(removed.current)}>
-      {!begun || !seen ? (
-        <Loading error={whyOf(panel.cartoes.problem)} onRetry={panel.cartoes.retry} onClose={close} />
+      {!begun || !seen || waits ? (
+        <Loading
+          error={whyOf(problem ?? panel.cartoes.problem)}
+          onRetry={() => (problem ? retry() : panel.cartoes.retry())}
+          onClose={close}
+        />
       ) : gone ? (
         <Gone said="Este cartão não está mais na lista." onClose={close} />
       ) : (
@@ -331,7 +338,9 @@ export function CartaoDialog({ panel, which, onClose }: DialogProps) {
           <div hidden={removing}>
             <CartaoForm
               list={seen}
-              under={typeof which === "number" ? undefined : which.conta}
+              under={typeof which === "object" && "conta" in which ? which.conta : undefined}
+              extrato={extrato}
+              says={says}
               base={now || undefined}
               begun={find(begun)}
               onLearn={(latest) =>
@@ -381,6 +390,8 @@ const values = (one?: CartaoShown): Values => ({
 interface FormProps {
   list: Cartoes;
   under?: number; // the conta a new one was begun in
+  extrato?: number; // the fatura that waits for this new one, and what it says of it
+  says?: Proposed;
   base?: CartaoShown; // as it is now; undefined: a new one
   begun?: CartaoShown; // as it was when the form opened
   onLearn: (one: CartaoShown) => void;
@@ -389,12 +400,17 @@ interface FormProps {
   children: ComponentChildren;
 }
 
-function CartaoForm({ list, under, base, begun, onLearn, onDone, onCancel, children }: FormProps) {
+function CartaoForm({ list, under, extrato, says, base, begun, onLearn, onDone, onCancel, children }: FormProps) {
   const [take, setTake] = useState(list.cartoes.length === 0);
   const input = useRef<HTMLInputElement>(null);
   const conta = useId();
   // Of a new one: what most of them have, for the person to go on from.
   const [fresh] = useState<Values>(() => {
+    if (says?.cartao) {
+      const { name, conta, digits, person, closes, due } = says.cartao;
+      const uses = written([{ digits, use: "holder", person: String(person ?? "") }]);
+      return { name, conta: String(conta ?? ""), closes: String(closes ?? ""), due: String(due ?? ""), digits: uses };
+    }
     const owners = list.contas.find(({ id }) => id === under)?.owners ?? [];
     const person = owners.length === 1 ? String(owners[0]) : "";
     return { ...values(), conta: String(under ?? ""), digits: written([{ digits: "", use: "holder", person }]) };
@@ -429,7 +445,7 @@ function CartaoForm({ list, under, base, begun, onLearn, onDone, onCancel, child
       if (base) {
         const sent = Object.fromEntries(changed.map((name) => [name, all[name]]));
         onDone(await changeCartao(base.id, { revision: base.revision, ...sent }), "Cartão salvo.");
-      } else onDone(await addCartao({ ...all, take: take && list.loose > 0 }), "Cartão cadastrado.");
+      } else onDone(await addCartao({ ...all, take: take && list.loose > 0, extrato: extrato ?? null }), "Cartão cadastrado.");
     } catch (problem) {
       const latest = cartaoNow(problem);
       setBusy(false);
@@ -461,6 +477,7 @@ function CartaoForm({ list, under, base, begun, onLearn, onDone, onCancel, child
           {changedMeanwhile(base.changed_by, "este cartão")}
         </p>
       )}
+      {says && <FilledIn file={says.file} />}
       <div class="field">
         <Field
           label={LABELS.name}
@@ -523,7 +540,7 @@ function CartaoForm({ list, under, base, begun, onLearn, onDone, onCancel, child
           {busy ? "Salvando…" : "Salvar"}
         </button>
         <button type="button" onClick={onCancel}>
-          Cancelar
+          {says ? "Agora não" : "Cancelar"}
         </button>
       </div>
       {children}

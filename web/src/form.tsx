@@ -5,7 +5,8 @@
 // which one stays before anything is saved.
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { why } from "./api";
+import { proposedOf, why } from "./api";
+import type { Proposed } from "./api-types";
 import { CHOOSE_FIRST } from "./field";
 import { Icon } from "./icons";
 import type { Current } from "./painel";
@@ -96,6 +97,31 @@ export function useAsBegun<T extends { ledger: number; today: string }>(all: Cur
   });
   return { begun, seen };
 }
+
+/** What an extrato says of the conta or the cartão that a new form is for. Nothing keeps it. `file`: undefined, and there is nothing to wait for. */
+export function useProposed(file: number | undefined) {
+  const [says, setSays] = useState<Proposed>();
+  const [problem, setProblem] = useState<unknown>();
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (file === undefined) return;
+    let here = true;
+    setProblem(undefined);
+    proposedOf(file).then(
+      (found) => here && setSays(found),
+      (refused) => here && setProblem(refused),
+    );
+    return () => {
+      here = false;
+    };
+  }, [file, tries]);
+  return { says, problem, waits: file !== undefined && !says, retry: () => setTries((n) => n + 1) };
+}
+
+/** Above the form that came filled in. */
+export const FilledIn = ({ file }: { file: string }) => (
+  <p class="note">Já preenchi com o que está em {file}. Confira e complete o que faltar.</p>
+);
 
 // --- what was typed ---------------------------------------------------------------------------------------------
 

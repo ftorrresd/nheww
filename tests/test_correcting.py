@@ -64,7 +64,10 @@ async def entry(phone, number: int) -> dict:
 
 
 async def figures(phone, month: str = "2026-11") -> dict:
-    return (await phone.get(f"/api/painel?month={month}")).json()
+    seen = (await phone.get(f"/api/painel?month={month}")).json()
+    for one in seen["contas"] or ():
+        del one["checked_until"]  # this is what a conferência is for (test_several.py)
+    return seen
 
 
 def count(casa) -> int:

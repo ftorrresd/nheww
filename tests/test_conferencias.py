@@ -88,7 +88,7 @@ async def test_an_ofx_opens_a_conferencia_and_what_was_told_is_right(casa, ana, 
     assert casa.llm.requests == [] and casa.llm.routed == []  # no model
     one = given["conferencia"]
     assert (one["step"], one["count"], one["right"]) == ("collecting", 3, 0)
-    assert one["extratos"] == [{"conta": "Nubank da Ana", "first": "2026-11-01", "last": "2026-11-30", "count": 3, "off": None, "closing": None, "comes_to": None, "unread": 0, "missed": []}]
+    assert one["extratos"] == [{"id": 1, "conta": "Nubank da Ana", "first": "2026-11-01", "last": "2026-11-30", "count": 3, "new": 3, "held": False, "off": None, "closing": None, "comes_to": None, "unread": 0, "missed": []}]
     assert linked(await page(bruno, given)) == {"SABOR MINEIRO": None, "FARMACIA BOA HORA": None, "HORIZONTE AZUL": None}  # nothing before the word
 
     before = (await ana.get(f"/api/entries/{lunch}")).json()
@@ -116,10 +116,13 @@ async def test_when_nothing_is_left_it_ends_by_itself(casa, ana):
 async def test_no_figure_changes(casa, ana):
     await conta(ana)
     await tell(casa)
-    before = (await ana.get("/api/painel?month=2026-11")).json()
+
+    async def figures() -> dict:  # which day a conta was checked up to is no figure
+        return (await ana.get("/api/painel?month=2026-11")).json() | {"ledger": 0, "contas": None}
+
+    before = await figures()
     await begin(casa, ana, await give(casa, ana, LUNCH, CHEMIST, PAY))
-    after = (await ana.get("/api/painel?month=2026-11")).json()
-    assert after | {"ledger": 0} == before | {"ledger": 0}
+    assert await figures() == before
 
 
 @pytest.mark.parametrize("what", [
@@ -202,16 +205,6 @@ async def test_two_equal_movimentos_and_one_told_and_the_other_way_round(casa, a
 # --- the conta ---------------------------------------------------------------------------------------
 
 
-async def test_a_conta_that_is_not_registered(casa, ana):
-    assert await give(casa, ana, LUNCH) is None
-    assert (await items(ana))[-1]["text"] == (
-        "⚠️ Este extrato (Nubank, final 5678) é de uma conta que ainda não está cadastrada. Cadastre em Contas e cartões, "
-        "com a agência e o número, e envie o extrato de novo, por favor."
-    )
-    await conta(ana)
-    assert (await give(casa, ana, LUNCH, key="2"))["conferencia"]["count"] == 1  # the same file
-
-
 async def test_a_conta_without_its_number_is_the_one_when_it_is_the_only_one_of_that_bank(casa, ana):
     await conta(ana, agency="", number="")
     await conta(ana, name="Lua da Ana", bank="Banco Lua", number="777-1")
@@ -232,12 +225,13 @@ async def test_an_extrato_that_fits_two_contas_asks_which(casa, ana, bruno):
 
 
 async def test_and_it_may_be_of_none_of_them(casa, ana):
+    """Then it is a new one, and not lost."""
     await conta(ana, name="Uma", agency="1")
     await conta(ana, name="Outra", agency="2")
-    given = await give(casa, ana, LUNCH, agency="")
-    await ana.post(f"/api/conferencias/files/{given['conferencia']['readings'][0]['id']}/conta", json={"answer": None})
-    assert await item(ana) is None
-    assert (await items(ana))[-1]["text"].startswith("⚠️ Este extrato (Nubank, final 5678) é de uma conta que ainda não está cadastrada.")
+    [file] = (await give(casa, ana, LUNCH, agency=""))["conferencia"]["readings"]
+    await ana.post(f"/api/conferencias/files/{file['id']}/conta", json={"answer": None})
+    [file] = (await item(ana))["conferencia"]["readings"]
+    assert (file["asks"], file["called"]) == ("new_conta", "Nubank, final 5678")
 
 
 async def test_banks_that_share_a_code_are_told_apart_by_the_number(casa, ana):
@@ -251,25 +245,15 @@ async def test_banks_that_share_a_code_are_told_apart_by_the_number(casa, ana):
     assert [one["name"] for one in file["contas"]] == ["Rico da Ana", "XP do Bruno"]
 
 
-@pytest.mark.parametrize(("more", "said"), [({"card": True}, "Ainda não confiro faturas de cartão"), ({"bank": "999", "org": "Banco Sol"}, "(Banco Sol, final 5678) é de uma conta que ainda não")])
-async def test_what_opens_none(casa, ana, more, said):
+async def test_a_fatura_without_the_end_of_its_card_opens_none(casa, ana):
     await conta(ana)
-    assert await give(casa, ana, LUNCH, **more) is None
-    assert said in await told(casa)
+    assert await give(casa, ana, LUNCH, card=True, number="ab-77") is None
+    assert "Ainda não confiro faturas de cartão" in await told(casa)
 
 
 async def test_an_ofx_that_was_cut_is_refused_before_it_is_sent(casa, ana):
     answer = await upload(ana, ofx(LUNCH)[:-60].encode())
     assert (answer.status_code, answer.json()) == (422, {"error": "Este arquivo OFX está cortado. Baixe o extrato de novo e envie outra vez."})
-
-
-async def test_there_is_one_at_a_time(casa, ana, bruno):
-    await conta(ana)
-    first = await give(casa, ana, LUNCH)
-    assert (await give(casa, bruno, CHEMIST, key="2"))["id"] == first["id"]
-    assert (await items(ana))[-1]["text"].startswith("⚠️ Já há uma conferência em andamento")
-    await bruno.post(f"/api/conferencias/{first['conferencia']['id']}/end")
-    assert (await give(casa, bruno, CHEMIST, key="3"))["id"] != first["id"]
 
 
 # --- what is written with it -------------------------------------------------------------------------

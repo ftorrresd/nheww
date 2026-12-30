@@ -97,8 +97,11 @@ class Asking:
         return [self._question(those) for those in grouped(all_waiting(self._db, number))]
 
     def now(self, number: int) -> tuple[Question, int, int] | None:
-        """The question of now, which one it is and of how many. What was answered counts."""
-        groups = grouped(all_waiting(self._db, number))
+        """The question of now, which one it is and of how many. What was answered counts. While an extrato that joined is compared they are
+        the ones that people were asked before, and what it brings comes after them."""
+        every = grouped(all_waiting(self._db, number))
+        asks = self._db.value("SELECT step <> 'comparing' FROM conferencias WHERE id = ?1", number)
+        groups = [those for those in every if asks or any(one.asked for one in those)]
         if not groups:
             return None
         left = {key(those[0]) for those in groups}

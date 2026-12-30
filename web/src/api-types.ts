@@ -213,6 +213,7 @@ export interface ConferenciaShown {
   undone_by: string | null;
   extratos: Array<ExtratoShown>;
   readings: Array<ExtratoRead>;
+  can_begin: boolean;
   count: number;
   right: number;
   corrected: number;
@@ -270,6 +271,7 @@ export interface ContaShown {
   holders: Array<string>;
   ends: string | null;
   cartoes: Array<number>;
+  checked_until: string | null;
 }
 
 export interface ContaTerms {
@@ -483,20 +485,25 @@ export interface EntryDetail {
 export interface ExtratoRead {
   id: number;
   file: string;
-  asks: "is_one" | "conta" | null;
+  called: string;
+  asks: "is_one" | "conta" | "new_conta" | "new_cartao" | null;
   contas: Array<Choice>;
   conta: string | null;
   again: boolean;
   lines: number;
   done: number;
   read: boolean;
+  working: boolean;
 }
 
 export interface ExtratoShown {
+  id: number;
   conta: string;
   first: string;
   last: string;
   count: number;
+  new: number;
+  held: boolean;
   off: string | null;
   closing: string | null;
   comes_to: string | null;
@@ -731,11 +738,13 @@ export interface MovimentoShown {
   amount: string;
   way: "in" | "out";
   text: string;
+  conta: string;
   entry: Entry | null;
   came: "right" | "corrected" | "added" | "waits" | "out" | "undone";
   was: Was | null;
   doubt: Doubt | null;
   left_out: boolean;
+  held: boolean;
 }
 
 export interface NewAtalho {
@@ -749,6 +758,7 @@ export interface NewCartao {
   closes: number;
   due: number;
   take?: boolean;
+  extrato?: number | null;
 }
 
 export interface NewConta {
@@ -760,6 +770,7 @@ export interface NewConta {
   number?: string;
   holders?: Array<string>;
   principal_of?: Array<PrincipalChoice>;
+  extrato?: number | null;
 }
 
 export interface NewDigits {
@@ -1004,6 +1015,31 @@ export interface PrincipalChoice {
 
 export interface Problem {
   error: string;
+}
+
+export interface Proposed {
+  file: string;
+  conta: ProposedConta | null;
+  cartao: ProposedCartao | null;
+}
+
+export interface ProposedCartao {
+  name: string;
+  conta: number | null;
+  digits: string;
+  person: number | null;
+  closes: number | null;
+  due: number | null;
+}
+
+export interface ProposedConta {
+  name: string;
+  bank: string;
+  agency: string;
+  number: string;
+  kind: "checking" | "savings" | "investment";
+  owners: Array<number>;
+  holders: Array<string>;
 }
 
 export interface PushAddress {

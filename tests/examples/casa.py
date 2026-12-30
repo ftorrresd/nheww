@@ -98,6 +98,7 @@ class Casa:
                 casa = cls(settings, Store(db), llm, clock)
                 await casa._prepare(example)
                 yield casa
+                await casa.engine.stop(0)  # it may still be reading an extrato
             finally:
                 await db.close()
 
@@ -214,7 +215,7 @@ class Casa:
             terms = offer["terms"] or {}
             amount = {"amount": f"{Decimal(terms['cents']) / 100:.2f}"} if "cents" in terms else {}
             seen.fixos.append({"what": offer["what"], "month": offer["month"]} | terms | amount)
-        elif item["kind"] == "text":
+        elif item["kind"] == "text" or (item["text"] or "").startswith("Conferência de extratos"):
             seen.replies.append(to_plain(item["text"]))
         elif item["kind"] == "entry":
             seen.shown.append(item["entry"])

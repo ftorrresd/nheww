@@ -2,7 +2,8 @@
 
 **What becomes of a movimento**, in this order:
 
-1. an extrato of the same conta that came before had it: it is what that one was (`_seen_before`);
+1. an extrato of the same conta in an earlier conferência had it: it is what that one was (`_seen_before`). Of the extratos of one conferência that
+   have it only the first one's is here at all (Conferencias._count);
 2. it is certainly a lançamento that people told (comparing.py), which only gets its conta;
 3. the bank's words say that money only changed place, or that it is a yield (bankwords.apart): a doubt, until there are rules for each;
 4. the bank's words were seen before, and the program knows who that is and what it is always for (`_known`): it puts the lançamento right, or adds it;
@@ -159,7 +160,8 @@ class Reconciling:
                 return True
             if open_ones and waits_for_model and row["step"] == "comparing":
                 return False
-            step: Step = "asking" if any(each.came == "waits" for each in left) else "finished"
+            waits = any(each.came == "waits" for each in left) or one(db, number).files_wait
+            step: Step = "asking" if waits else "finished"
             self._kept.go_on(number, step, {"comparing", "asking"} - {step})
             return False
 
@@ -167,7 +169,7 @@ class Reconciling:
 
     def _seen_before(self, number: int) -> int:
         """Two extratos of a conta that cover the same day both list all of it, so a day has as many movimentos of one
-        amount as the extrato that has the most of them. What one of the two came to, the other did as well, whichever was
+        amount as the conferência that has the most of them. What one of the two came to, the other did as well, whichever was
         settled first. The words are not compared, nor is the bank's own name: both change from one file to the next. -> how
         many were settled."""
         ours, before = self._twins(number)
@@ -195,7 +197,7 @@ class Reconciling:
                             continue
                         # People are asked here from now on: an answer to that one is an answer to this one.
                         self._db.run(
-                            "UPDATE pending_entries SET movimento_id = ?2 WHERE movimento_id = ?1 AND asked_by IS NULL",
+                            "UPDATE pending_entries SET movimento_id = ?2, round = NULL WHERE movimento_id = ?1 AND asked_by IS NULL",
                             twin["id"],
                             each["id"],
                         )
@@ -215,27 +217,27 @@ class Reconciling:
         return 0
 
     def _twins(self, number: int) -> tuple[dict[Any, list[Row]], dict[Any, dict[int, list[Row]]]]:
-        """The movimentos of this conferência, and of the ones before it by extrato, by conta, day and amount."""
+        """The movimentos of this conferência, and of each one before it, by conta, day and amount."""
         ours: dict[Any, list[Row]] = defaultdict(list)
         before: dict[Any, dict[int, list[Row]]] = defaultdict(lambda: defaultdict(list))
         for row in self._db.rows(
-            "SELECT m.id, m.extrato_id, m.occurred_on, m.cents, e.conta_id, e.conferencia_id, f.message_id,"
+            "SELECT m.id, m.occurred_on, m.cents, e.conta_id, e.conferencia_id, f.message_id,"
             " c.transaction_id, COALESCE(c.said_by, 'person') AS said_by, c.change_id,"
             " CASE WHEN p.asked_by IS NULL THEN p.status END AS status,"
             " (c.movimento_id IS NOT NULL OR COALESCE(p.status = 'discarded', 0)) AS settled FROM movimentos m"
             " JOIN extratos e ON e.id = m.extrato_id JOIN conferencias f ON f.id = e.conferencia_id"
             " LEFT JOIN conciliacoes c ON c.movimento_id = m.id"
             " LEFT JOIN pending_entries p ON p.movimento_id = m.id"
-            " WHERE e.conferencia_id = ?1 OR (e.conferencia_id < ?1 AND f.undone_at IS NULL AND EXISTS (SELECT 1 FROM extratos o"
-            " WHERE o.conferencia_id = ?1 AND o.conta_id = e.conta_id"
-            " AND m.occurred_on BETWEEN o.first_day AND o.last_day)) ORDER BY m.id",
+            " WHERE m.same_as IS NULL AND NOT e.held AND (e.conferencia_id = ?1 OR (e.conferencia_id < ?1 AND f.undone_at IS NULL AND EXISTS (SELECT 1 FROM extratos o"
+            " WHERE o.conferencia_id = ?1 AND NOT o.held AND o.conta_id = e.conta_id"
+            " AND m.occurred_on BETWEEN o.first_day AND o.last_day))) ORDER BY m.id",
             number,
         ):
             key = (row["conta_id"], row["occurred_on"], row["cents"])
             if row["conferencia_id"] == number:
                 ours[key].append(row)
             else:
-                before[key][row["extrato_id"]].append(row)
+                before[key][row["conferencia_id"]].append(row)
         return ours, before
 
     # --- 2. what people told ---
@@ -407,7 +409,7 @@ class Reconciling:
             "SELECT t.*, p.name AS counterparty, c.said_by, EXISTS (SELECT 1 FROM entry_changes h, json_each(h.fields) f"
             " WHERE h.transaction_id = t.id AND h.user_id IS NOT NULL AND h.done = 'atualizado'"
             " AND json_extract(f.value, '$.field') = 'counterparty') AS corrected"
-            " FROM movimentos m JOIN conciliacoes c ON c.movimento_id = m.id"
+            " FROM movimentos m JOIN conciliacoes c ON c.movimento_id = COALESCE(m.same_as, m.id)"
             " JOIN transactions t ON t.id = c.transaction_id AND t.status = 'confirmed'"
             " JOIN counterparties p ON p.id = t.counterparty_id"
             " WHERE m.called = ?1 AND (m.cents < 0) = ?2 ORDER BY m.occurred_on, m.id",
@@ -427,7 +429,7 @@ class Reconciling:
         """The lançamentos that people said the movimentos with these words are, the latest first."""
         return self._db.rows(
             "SELECT t.*, p.name AS counterparty, c.name AS category FROM movimentos m"
-            " JOIN conciliacoes l ON l.movimento_id = m.id AND l.said_by = 'person'"
+            " JOIN conciliacoes l ON l.movimento_id = COALESCE(m.same_as, m.id) AND l.said_by = 'person'"
             " JOIN transactions t ON t.id = l.transaction_id AND t.status = 'confirmed'"
             " JOIN counterparties p ON p.id = t.counterparty_id"
             " LEFT JOIN categories c ON c.id = t.category_id"

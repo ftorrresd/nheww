@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Behind, Entry, MonthShown, Painel, PeriodShown, Share } from "./api-types";
+import type { Behind, Entry, ExtratoRead, MonthShown, Painel, PeriodShown, Share } from "./api-types";
 import { aheadName, COMING_WORDS, Foreseen, inOneSentence, Plan, pointedAt, stillToGo, UntilTheEnd } from "./ahead";
 import { REAIS } from "./amount";
 import { CartaoList, FaturaPage, inFatura, type WhichCartao } from "./cartoes";
@@ -8,7 +8,7 @@ import { CategoryList } from "./categories";
 import { dayAndHour, really } from "./clock";
 import { ConferenciaPage, inConferencia } from "./conferencias";
 import type { Completing } from "./edit";
-import { ContasPage } from "./contas";
+import { ContasPage, type WhichConta } from "./contas";
 import { CotaList } from "./cotas";
 import type { Editable } from "./entry";
 import { Expected, FixoList } from "./fixos";
@@ -28,16 +28,17 @@ interface PainelPageProps {
   onEdit: (what: Editable) => void; // of a lançamento
   onComplete: (what: Completing) => void; // of one that an extrato told
   onCota: (which: number | "new") => void;
-  onConta: (which: number | "new") => void;
+  onConta: (which: WhichConta) => void;
   onCartao: (which: WhichCartao) => void;
   onMeta: (which: number | "new") => void;
   onSaving: (what: Moving) => void; // money of a meta
+  onRegister: (what: ExtratoRead) => void; // the conta or the cartão of an extrato
 }
 
 /** The Painel, the lançamentos behind one of its figures, or the list of categorias
  * or of fixos: the page of one address. */
 export function PainelPage(props: PainelPageProps) {
-  const { panel, onEdit, onComplete, onSaving } = props;
+  const { panel, onEdit, onComplete, onSaving, onRegister } = props;
   useFigures(panel);
   const { of: here } = panel;
   const page = useRef<HTMLDivElement>(null);
@@ -116,7 +117,7 @@ export function PainelPage(props: PainelPageProps) {
       ) : inMeta(here) ? (
         <MetaPage {...{ panel, onSaving }} />
       ) : fromItem ? (
-        <ConferenciaPage {...{ panel, onEdit, onComplete }} />
+        <ConferenciaPage {...{ panel, onEdit, onComplete, onRegister }} />
       ) : listing ? (
         <List {...{ panel, onEdit, onSaving }} />
       ) : (

@@ -1,7 +1,7 @@
 """Things nheww does on its own clock: forgetting threads nobody came back to, trying the queue
 again while the model has no credits, listening again to an audio that could not be transcribed,
 erasing what was excluded 30 days ago, putting in the conversa what is expected on its day
-(confirming.py), ending a conferência that nobody answered for three days, reminding of questions nobody answered and of what is due, and reading what is
+(confirming.py), beginning a conferência ten minutes after its last file and ending one that nobody answered for three days, reminding of questions nobody answered and of what is due, and reading what is
 left of the model's credits (credits.py). The nightly backup has a clock of its own (nightly.py).
 
 The loop sleeps until the next moment something is due instead of polling. It looks at the
@@ -53,6 +53,7 @@ class Scheduler:
         self._again_at: datetime | None = None  # None = look now
         self._due_at: datetime | None = None  # None = look now
         self._silent_at: datetime | None = None  # None = look now
+        self._begin_at: datetime | None = None  # None = nothing begins by itself (Engine.may_begin)
         store.on_fixos = self._fixos_changed
         self._retry_at: datetime | None = None  # next attempt at a held queue
         self._tick_began: float | None = None  # on the engine's clock; None = asleep
@@ -62,7 +63,7 @@ class Scheduler:
         engine.on_withdrawn = self.erase
 
     def notify(self) -> None:
-        """A thread started waiting, an event waits for another try, or the queue was held:
+        """A thread started waiting, an event waits for another try, an extrato was read, or the queue was held:
         recompute what is due next."""
         self._sweep_at = self._again_at = None
         self._wake.set()
@@ -118,7 +119,9 @@ class Scheduler:
             self._due_at = self._show_due(now)
         if self._silent_at is None or now >= self._silent_at:
             self._silent_at = self._end_silent(now)
-        due = [self._sweep_at, self._erase_at, self._again_at, self._due_at, self._silent_at]
+        whens = (self._sweep_at, self._erase_at, self._again_at, self._due_at, self._silent_at)
+        # One that `notify` took back just now is not there: it wakes this anyway.
+        due = [at for at in whens if at is not None]
         if (think_at := self.engine.think_at) is not None:
             if now >= think_at:
                 await self.engine.think_again()
@@ -129,6 +132,10 @@ class Scheduler:
                 await self.engine.read_on()
             else:
                 due.append(read_at.astimezone(self.settings.tz))
+        if self.engine.may_begin or (self._begin_at is not None and now >= self._begin_at):
+            self._begin_at = await self._begin(now)
+        if self._begin_at is not None:
+            due.append(self._begin_at)
         if self.notifications is not None:
             due.append(self._remind(self.notifications, now))
 
@@ -138,6 +145,15 @@ class Scheduler:
         if self.credits is not None:
             due.append(await self.credits.look(now))
         return max(MIN_DELAY, (min(due) - now).total_seconds())
+
+    async def _begin(self, now: datetime) -> datetime | None:
+        """Begin a conferência ten minutes after its last file; return when to look again."""
+        try:
+            at = await self.engine.begin_alone(now)
+        except Exception:
+            log.exception("could not begin a conferência; trying again in an hour")
+            return now + timedelta(hours=1)
+        return at and at.astimezone(self.settings.tz)
 
     def _end_silent(self, now: datetime) -> datetime:
         """End a conferência that nobody answers; return when to look again. One that begins to ask after this look is not

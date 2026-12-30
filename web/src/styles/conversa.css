@@ -549,7 +549,7 @@
 }
 
 /* The item of a conferência */
-.bubble > .conferencia > :is(p, .answers) {
+.bubble > .conferencia > :is(p, .file, .answers) {
   margin-top: 4px;
 }
 .bubble > .conferencia > .answers {
@@ -557,6 +557,19 @@
   margin-top: 10px;
 }
 
+.conferencia .file > * + * {
+  margin-top: 4px;
+}
+.bubble > .conferencia > .file + .file {
+  margin-top: 14px;
+}
+.conferencia :is(.file, .of) > .answers {
+  gap: 4px 20px;
+  margin-top: 8px;
+}
+.conferencia :is(.file, .of) > .answers > .bare {
+  margin-inline: -15px; /* its words begin where the others do */
+}
 .conferencia > .done:empty {
   display: none;
 }

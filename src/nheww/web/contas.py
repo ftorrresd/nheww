@@ -9,7 +9,8 @@ chose another principal conta for the same person meanwhile, which may be on a c
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import date
 from typing import Any
 
 from starlette.exceptions import HTTPException
@@ -17,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import banks, contas
+from .. import banks, conferencias, contas, reading
 from ..cartoes import Cartao
 from ..store import Store
 from ..text import normalize
@@ -38,11 +39,13 @@ from .wire import (
 GONE = "Esta conta não está mais na lista."
 CHANGED = "Esta conta mudou enquanto você olhava. Confira como ficou."
 PRINCIPAL_CHANGED = "A conta principal de {} mudou enquanto você olhava. Confira como ficou."
+ANSWERED = "Alguém já disse de qual conta é este extrato. Não cadastrei outra."
 NOT_THEIRS = "Não entendi de quem é a conta."
 WRITTEN = re.compile(r"(?=.*[0-9])[0-9 ./-]*[xX]?")  # some check digits are an X
 
 
-def routes(store: Store) -> list[Route]:
+def routes(store: Store, registered: Callable[[int, int | None], None]) -> list[Route]:
+    """`registered`: a conta is new, or its number is, and maybe it is the one of an extrato that waits (Engine.registered)."""
     kept = contas.Contas(store)
 
     def terms(one: contas.Conta) -> ContaTerms:
@@ -82,6 +85,8 @@ def routes(store: Store) -> list[Route]:
             raise HTTPException(422, NOT_THEIRS) from exc
         except contas.Gone as exc:
             raise HTTPException(404, GONE) from exc
+        except (conferencias.Gone, reading.Settled) as exc:
+            raise HTTPException(409, ANSWERED) from exc
         except contas.Pays as exc:
             raise HTTPException(409, _pays(exc.cartoes)) from exc
         except contas.NameTaken:
@@ -112,16 +117,24 @@ def routes(store: Store) -> list[Route]:
         sent = await read(request, NewConta)
 
         def new() -> None:
-            kept.add(contas.Given(**_fields(sent)), _person(request), _chosen(sent))
+            with store.db.transaction():
+                conta = kept.add(contas.Given(**_fields(sent)), _person(request), _chosen(sent))
+                registered(conta.id, sent.extrato)
 
         return await unfit(sent) or await attempt(new)
 
     async def change(request: Request) -> Response:
         sent = await read(request, ContaChange)
         number, by = request.path_params["id"], _person(request)
-        return await unfit(sent) or await attempt(
-            lambda: kept.change(number, sent.revision, by, _fields(sent), _chosen(sent))
-        )
+
+        def changed() -> contas.Moved:
+            with store.db.transaction():
+                moved = kept.change(number, sent.revision, by, _fields(sent), _chosen(sent))
+                if sent.number is not None or sent.agency is not None or sent.bank is not None:
+                    registered(number, None)
+                return moved
+
+        return await unfit(sent) or await attempt(changed)
 
     async def remove(request: Request) -> Response:
         sent = await read(request, ContaSeen)
@@ -136,7 +149,9 @@ def routes(store: Store) -> list[Route]:
     ]
 
 
-def conta_shown(one: contas.Conta, cartoes: Sequence[Cartao]) -> ContaShown:
+def conta_shown(
+    one: contas.Conta, cartoes: Sequence[Cartao], checked: Mapping[int, date]
+) -> ContaShown:
     return ContaShown(
         id=one.id,
         name=one.name,
@@ -147,12 +162,13 @@ def conta_shown(one: contas.Conta, cartoes: Sequence[Cartao]) -> ContaShown:
         holders=list(one.given.holders),
         ends=one.ends,
         cartoes=[cartao.id for cartao in cartoes if cartao.conta == one.id],
+        checked_until=str(checked[one.id]) if one.id in checked else None,
     )
 
 
 def _fields(sent: NewConta | ContaChange) -> dict[str, Any]:
     """What was said, as contas.Given has it."""
-    fields = sent.model_dump(exclude={"revision", "principal_of"}, exclude_none=True)
+    fields = sent.model_dump(exclude={"revision", "principal_of", "extrato"}, exclude_none=True)
     if "holders" in fields:
         fields["holders"] = tuple(name for name in fields["holders"] if name)
     if "owners" in fields:

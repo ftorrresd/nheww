@@ -17,6 +17,7 @@ from starlette.routing import Route
 from .. import metas, previstos
 from ..ahead import Ahead, Column, Still, Sum
 from ..cartoes import Cartoes
+from ..conferencias import checked_until
 from ..contas import Contas
 from ..cotas import Cotas, Use, named
 from ..cotas import Month as MonthOfCotas
@@ -87,6 +88,7 @@ def routes(store: Store) -> list[Route]:
         now = cotas.of(this, figures if period == this else None)
         kept = now if period == this else cotas.of(period, figures)
         cards = cartoes.all()
+        checked = checked_until(db)
         return answer(
             Painel(
                 ledger=db.ledger,
@@ -110,7 +112,7 @@ def routes(store: Store) -> list[Route]:
                 methods=_shares(figures.methods) if begun else [],
                 previstos=expected(period),
                 cartoes=[cartao_shown(cartoes, one) for one in cards] if period == this else None,
-                contas=[conta_shown(one, cards) for one in contas.all()]
+                contas=[conta_shown(one, cards, checked) for one in contas.all()]
                 if period == this
                 else None,
                 metas=[meta_shown(one, db.today()) for one in metas.metas(db)]

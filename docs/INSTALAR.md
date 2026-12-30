@@ -91,14 +91,18 @@ O que já foi lançado não muda.
 O nheww compara o extrato do banco com o que vocês registraram, corrige o que estava quase certo e inclui o que ninguém contou.
 
 1. Em **Contas e cartões**, abra a conta e veja se a agência e o número estão lá. É por eles que o nheww sabe de qual conta é o
-   extrato.
+   extrato. Se a conta ainda não estiver cadastrada, tudo bem: veja o passo 3.
 2. No app ou no site do banco, exporte o extrato. Se tiver **OFX**, prefira esse formato, que não deixa dúvida. PDF, CSV, planilha, Word, foto e
    captura de tela também servem.
 3. Mande o arquivo na conversa. Aparece a **Conferência de extratos**, que mostra até onde o nheww já leu e, no fim, a conta, os dias e
-   quantas movimentações são. Se ele não souber de qual conta é, toque na certa.
+   quantas movimentações são. Se ele não souber de qual conta é, toque na certa. Se a conta for nova, toque em **Cadastrar a conta**: o
+   formulário já vem preenchido com o que está no arquivo, e é só conferir e salvar. Com **Agora não**, esse extrato fica esperando e os outros seguem.
+   Dá para mandar vários extratos, juntos ou um depois do outro, e cada um de vocês pode mandar os seus: entra tudo na mesma conferência.
+   Para tirar um deles antes de começar, toque no **Descartar** dele.
 4. Se a soma não bater com o saldo do banco, o nheww lê de novo. Se continuar sem bater, ele mostra a diferença, e vocês escolhem entre
    **Continuar assim mesmo** e **Descartar**. Em **Ver as movimentações** aparece também o que ele não conseguiu ler.
-5. Toque em **Pode conferir**. Enquanto o nheww compara, dá para continuar escrevendo.
+5. Toque em **Pode conferir**, ou espere: dez minutos depois do último arquivo, ele começa sozinho. Se chegar mais um extrato depois, ele
+   entra também, e o que vocês já responderam continua valendo. Enquanto o nheww compara, dá para continuar escrevendo.
 6. Toque em **Ver a conferência**. Em **Corrigidos** aparece como cada lançamento estava e como ficou. Em **Incluídos** está o que
    ninguém tinha contado, e em **Já estavam certos**, o que bateu.
 7. O que só vocês sabem, como um Pix para uma pessoa, o nheww pergunta na conversa, uma coisa de cada vez. Toque em uma das respostas ou
@@ -111,15 +115,18 @@ O nheww compara o extrato do banco com o que vocês registraram, corrige o que e
 Qualquer um de vocês pode responder, e vale a primeira resposta. O nheww avisa os dois quando tem perguntas e quando a conferência termina.
 No mês seguinte, ele não pergunta de novo o que vocês já responderam.
 
+Em **Contas e cartões**, cada conta mostra até que dia foi conferida, como **Conferida até 30/11**. Se faltar o extrato de alguns dias no meio, a
+data para antes deles.
+
 **Deu errado?** Na página da conferência, toque em **Desfazer conferência**. Antes de confirmar, aparece quantos lançamentos voltam a ser como eram,
 quantos saem e quantos ficam. O que um de vocês mudou depois fica como está, e a página mostra quais são. Dá para desfazer até 30 dias depois
-que ela termina, e mandar o mesmo extrato de novo.
+que ela termina, e mandar os mesmos extratos de novo. Se eram vários, todos voltam juntos.
 
 **Quer mudar um valor que veio do extrato?** Pode mudar. O formulário avisa de onde veio o valor e a data.
 
 Para deixar alguma coisa de fora, escreva junto com o arquivo, como "ignora as compras da Loja Azul".
 
-Por enquanto, o nheww confere só extratos de conta, um de cada vez, e não faturas de cartão. Se você escrever uma pergunta junto com o arquivo, como "quanto
+Por enquanto, o nheww confere só extratos de conta, e não faturas de cartão. Se você escrever uma pergunta junto com o arquivo, como "quanto
 saiu neste extrato?", ele só responde.
 
 ## Mandar um comprovante do app do banco

@@ -282,4 +282,4 @@ def _forget(store: Store, number: int) -> None:
     for table in ("conciliacoes", "pending_entries"):
         store.db.run(f"DELETE FROM {table} WHERE movimento_id IN {of_it}", number)
     # Of a file that is still being read. Whoever reads it looks whether it is there before writing anything.
-    store.db.run("DELETE FROM readings WHERE conferencia_id = ?1", number)
+    Conferencias(store).forget_waiting(number)

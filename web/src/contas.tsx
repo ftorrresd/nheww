@@ -6,20 +6,23 @@
 import type { ComponentChildren } from "preact";
 import { useId, useRef, useState } from "preact/hooks";
 import { addConta, changeConta, contasNow, removeConta, unfit, why } from "./api";
-import type { Contas, ContaShown, ContaTerms, Painel, PrincipalChoice } from "./api-types";
+import type { Contas, ContaShown, ContaTerms, Painel, PrincipalChoice, Proposed } from "./api-types";
 import { CartaoIn, Loose, type WhichCartao } from "./cartoes";
 import { Chips, changedMeanwhile, Field } from "./field";
-import { Frame, Gone, Loading, useAsBegun, useTyped, whyOf } from "./form";
+import { FilledIn, Frame, Gone, Loading, useAsBegun, useProposed, useTyped, whyOf } from "./form";
 import type { Panel } from "./painel";
 
 const names = new Intl.ListFormat("pt-BR");
 
 // --- the page ---------------------------------------------------------------------------------------------------
 
+/** One of them, a new one, or the one of an extrato that waits for it. */
+export type WhichConta = number | "new" | { extrato: number };
+
 interface PageProps {
   panel: Panel;
   seen: Painel;
-  onConta: (which: number | "new") => void;
+  onConta: (which: WhichConta) => void;
   onCartao: (which: WhichCartao) => void;
 }
 
@@ -60,6 +63,7 @@ export function ContasPage({ panel, seen, onConta, onCartao }: PageProps) {
           </div>
           <p class="note">{about(one)}</p>
           <p class="note">{whose(one)}</p>
+          {one.checked_until && <p class="note">Conferida até {short(one.checked_until, today)}</p>}
           {one.principal_of.length > 0 && <p class="is-principal">É a principal de {names.format(one.principal_of)}</p>}
           {one.cartoes.map((number) => {
             const cartao = cartoes.find(({ id }) => id === number);
@@ -94,6 +98,12 @@ const CALLED: Record<ContaShown["kind"], string> = {
   investment: "Conta de investimento",
 };
 
+/** "30/11", with its year when that is another one. */
+function short(day: string, today: string): string {
+  const [year, month, date] = day.split("-");
+  return [date, month, ...(today.startsWith(year!) ? [] : [year])].join("/");
+}
+
 /** "Banco Lua, final 2615" */
 const about = ({ bank, ends }: ContaShown) => (ends ? `${bank}, final ${ends}` : bank);
 
@@ -106,7 +116,7 @@ const whose = ({ kind, owners, holders }: ContaShown) =>
 interface DialogProps {
   me: number;
   panel: Panel;
-  which: number | "new";
+  which: WhichConta;
   onClose: (gone: boolean) => void; // `gone`: with its conta, what it was opened from goes too
 }
 
@@ -115,24 +125,30 @@ export function ContaDialog({ me, panel, which, onClose }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const removed = useRef(false);
   const { begun, seen } = useAsBegun(panel.contas);
+  const extrato = typeof which === "object" ? which.extrato : undefined;
+  const { says, problem, waits, retry } = useProposed(extrato);
 
   const find = (list: Contas) => list.contas.find((one) => one.id === which);
   const close = () => dialog.current!.close(); // the focus goes back to where it was
   const finish = (now: Contas, said: string) => {
-    removed.current = which !== "new" && !find(now);
+    removed.current = typeof which === "number" && !find(now);
     panel.tellOfConta(now.moved ? `${said} ${now.moved}` : said);
     close();
     panel.contas.take(now);
   };
   const now = seen && find(seen);
-  const gone = !!begun && which !== "new" && !now;
+  const gone = !!begun && typeof which === "number" && !now;
   if (gone) removed.current = true;
-  let title = which === "new" ? "Nova conta" : "Editar conta";
+  let title = typeof which === "number" ? "Editar conta" : "Nova conta";
   if (removing && now) title = `Remover “${now.name}”?`;
   return (
     <Frame {...{ dialog, title }} step={removing} onClose={() => onClose(removed.current)}>
-      {!begun || !seen ? (
-        <Loading error={whyOf(panel.contas.problem)} onRetry={panel.contas.retry} onClose={close} />
+      {!begun || !seen || waits ? (
+        <Loading
+          error={whyOf(problem ?? panel.contas.problem)}
+          onRetry={() => (problem ? retry() : panel.contas.retry())}
+          onClose={close}
+        />
       ) : gone ? (
         <Gone said="Esta conta não está mais na lista." onClose={close} />
       ) : (
@@ -142,6 +158,8 @@ export function ContaDialog({ me, panel, which, onClose }: DialogProps) {
             <ContaForm
               me={me}
               list={seen}
+              extrato={extrato}
+              says={says}
               base={now || undefined}
               begun={find(begun)}
               onLearn={(latest) => latest.ledger >= seen.ledger && panel.contas.take(latest)}
@@ -194,9 +212,18 @@ const written = (chosen: PrincipalChoice[]) =>
   chosen.map(({ person, instead_of }) => `${person}:${instead_of ?? 0}`).join(" ");
 const lines = (text: string) => text.split("\n").flatMap((line) => line.trim() || []);
 
+/** As if a person had typed it. Whose the conta is nobody guesses: it is asked when the extrato does not say it. */
+function said(says?: Proposed): Partial<Values> {
+  if (!says?.conta) return {};
+  const { name, bank, kind, agency, number, owners, holders } = says.conta;
+  return { name, bank, kind, agency, number, owners: owners.join(" "), holders: holders.join("\n") };
+}
+
 interface FormProps {
   me: number;
   list: Contas;
+  extrato?: number; // that waits for this new one, and what it says of it
+  says?: Proposed;
   base?: ContaTerms; // as it is now; undefined: a new one
   begun?: ContaTerms; // as it was when the form opened
   onLearn: (now: Contas) => void;
@@ -205,12 +232,12 @@ interface FormProps {
   children: ComponentChildren;
 }
 
-function ContaForm({ me, list, base, begun, onLearn, onDone, onCancel, children }: FormProps) {
+function ContaForm({ me, list, extrato, says, base, begun, onLearn, onDone, onCancel, children }: FormProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const none: Values = { name: "", bank: "", kind: "checking", owners: String(me), principal: "", agency: "", number: "", holders: "" };
   const [is, was] = [base ? values(base) : none, begun ? values(begun) : none];
-  const { value, changed, wrong, setWrong, busy, setBusy, form, type, errorOf, settled, theirs } = useTyped("conta", is, was);
+  const { value, changed, wrong, setWrong, busy, setBusy, form, type, errorOf, settled, theirs } = useTyped("conta", is, was, said(says));
   const owners = numbers(value.owners);
   // For whom it can be the principal conta. Nobody is asked about their only one, or their first conta corrente.
   const corrente = value.kind === "checking";
@@ -239,7 +266,7 @@ function ContaForm({ me, list, base, begun, onLearn, onDone, onCancel, children 
       if (base) {
         const sent = Object.fromEntries(changed.flatMap((name) => (name === "principal" ? [] : [[name, all[name]]])));
         onDone(await changeConta(base.id, { revision: base.revision, ...sent, principal_of: chosen }), "Conta salva.");
-      } else onDone(await addConta({ ...all, principal_of: chosen }), "Conta cadastrada.");
+      } else onDone(await addConta({ ...all, principal_of: chosen, extrato: extrato ?? null }), "Conta cadastrada.");
     } catch (problem) {
       const latest = contasNow(problem);
       setBusy(false);
@@ -289,6 +316,7 @@ function ContaForm({ me, list, base, begun, onLearn, onDone, onCancel, children 
           {changedMeanwhile(base.changed_by, "esta conta")}
         </p>
       )}
+      {says && <FilledIn file={says.file} />}
       {text("name", { hint: "Como vocês chamam a conta na conversa.", maxLength: 40 })}
       {text("bank", { maxLength: 80, list: `${id}-banks` })}
       <datalist id={`${id}-banks`}>
@@ -388,7 +416,7 @@ function ContaForm({ me, list, base, begun, onLearn, onDone, onCancel, children 
           {busy ? "Salvando…" : "Salvar"}
         </button>
         <button type="button" onClick={onCancel}>
-          Cancelar
+          {says ? "Agora não" : "Cancelar"}
         </button>
       </div>
       {children}

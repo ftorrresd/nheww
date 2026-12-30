@@ -5,6 +5,9 @@ cannot, and then one small call to the model says what it is, whether the person
 casa's contas it can be of. What the model may be wrong about costs little: the item says which conta it is, nothing changes before
 somebody says "Pode conferir", and a file that neither of the two is sure of is asked about.
 
+**When it is of none that is registered** people get the form of a new one with what the file says (`proposed`): the whole number, the agência and the
+holder, which are for people alone. The conta exists when somebody confirms it.
+
 **The number of a conta decides**, and only the program sees one: it looks for the numbers of the casa's contas in the file before
 anything is masked (`which_contas`).
 """
@@ -16,11 +19,12 @@ import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from datetime import date
+from typing import Literal, cast
 
 from . import banks, printed
-from .contas import Conta, is_in, same_number
-from .extrato import last_four, masked
+from .contas import Conta, Kind, is_in, same_number
+from .extrato import Extrato, last_four, masked
 from .llm import LLM, OutOfCredits
 from .perception import Reading
 from .text import normalize, quoted
@@ -67,6 +71,21 @@ class Seen:
     leaves_out: bool = False
     bank: str = ""
     contas: tuple[int, ...] = ()  # the ones it can be of, by what the model read
+
+
+@dataclass(frozen=True)
+class Proposed:
+    """What a file says of its conta, or of its cartão, for the form of a new one. What it does not say is "" or None."""
+
+    of: Literal["conta", "cartao"] = "conta"
+    bank: str = ""
+    agency: str = ""
+    number: str = ""  # whole; of a cartão only `digits`
+    kind: Kind = "checking"
+    holder: str = ""  # as the bank writes it
+    digits: str = ""
+    closes: int | None = None  # the days of a cartão
+    due: int | None = None
 
 
 _SAYS = re.compile(
@@ -158,6 +177,81 @@ def number_in(lines: Sequence[str]) -> tuple[str, str]:
     agency = next((found[1] for line in head if (found := _AGENCY.search(line))), "")
     number = next((found[1] for line in head if (found := _NAMED.search(line))), "")
     return agency, number
+
+
+_HOLDER = re.compile(
+    r"\b(?:titular|correntista|cliente|nome(?: d[oe] (?:titular|cliente|correntista))?)\b[\s:;|-]*"
+    r"((?:[^\W\d_][^\W\d_'.]*[ '.]+)+[^\W\d_]{2,})",
+    re.IGNORECASE,
+)
+_NO_NAME = set("cpf cnpj agencia ag conta banco periodo extrato data desde numero saldo".split())
+_CARD = re.compile(r"(?:[*xX•]{2,}[ .-]*|\bfinal\b\D{0,5})(\d{4})(?!\d)")
+
+
+def holder_in(lines: Sequence[str]) -> str:
+    """In whose name the start of a file says that it is, "" when it does not."""
+    for line in lines[:HEAD]:
+        if _of_another(line) or not (found := _HOLDER.search(line)):
+            continue
+        words = found[1].split()
+        ends = next((n for n, word in enumerate(words) if normalize(word) in _NO_NAME), len(words))
+        if ends >= 2:
+            return " ".join(words[:ends])[:100]
+    return ""
+
+
+_MADE = re.compile(r"\b(emitid[oa]|gerad[oa]|emissao|impress[oa]|exportad[oa]|extraid[oa])\b")
+
+
+def made_in(lines: Sequence[str]) -> date | None:
+    """The day on which a file says that the bank made it."""
+    for line in [*lines[:HEAD], *lines[HEAD:][-LAST:]]:
+        if (said := _MADE.search(normalize(line))) and not _of_another(line):
+            for one in printed.days(line):
+                if one.year is not None and one.start >= said.start():
+                    try:
+                        return date(one.year, one.month, one.day)
+                    except ValueError:
+                        continue
+    return None
+
+
+def proposed(lines: Sequence[str], bank: str) -> Proposed:
+    """Of a conta, as the start of a file has it. `lines`: as they are in the file."""
+    agency, number = number_in(lines)
+    head = normalize(" ".join(lines[:HEAD]))
+    kind: Kind = "checking"
+    if "conta corrente" not in head:
+        if "poupanca" in head:
+            kind = "savings"
+        elif re.search(r"\bconta (de )?investimentos?\b", head):
+            kind = "investment"
+    return Proposed("conta", bank, agency, number, kind, holder_in(lines))
+
+
+def proposed_card(lines: Sequence[str], bank: str) -> Proposed:
+    """Of a cartão, as the start of its fatura has it."""
+
+    def day(said: str) -> int | None:
+        there = (
+            days[0].day
+            for line in lines[:HEAD]
+            if said in normalize(line) and (days := printed.days(line))
+        )
+        return next(there, None)
+
+    digits = next((found[1] for line in lines[:HEAD] if (found := _CARD.search(line))), "")
+    return Proposed("cartao", bank, holder=holder_in(lines), digits=digits, closes=day("fechamento"), due=day("vencimento"))  # fmt: skip
+
+
+def proposed_of(extrato: Extrato) -> Proposed:
+    """As a file that names each of its fields says it."""
+    if extrato.of == "conta":
+        kind = cast(Kind, extrato.kind or "checking")
+        return Proposed("conta", extrato.bank_name, extrato.agency, extrato.number, kind, extrato.holder)  # fmt: skip
+    # Some banks have a number of their own there, which is of no card.
+    ends = re.fullmatch(r"[\dxX*•. -]*(\d{4})", extrato.number)
+    return Proposed("cartao", extrato.bank_name, holder=extrato.holder, digits=ends[1] if ends else "", closes=extrato.closes and extrato.closes.day, due=extrato.due and extrato.due.day)  # fmt: skip
 
 
 def which_contas(lines: Sequence[str], seen: Seen, contas: Sequence[Conta]) -> list[Conta]:

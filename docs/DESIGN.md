@@ -1845,8 +1845,8 @@ the conta that pays it, and moves to another in its form. The Painel has only th
 
 ### The conferência
 
-An extrato says what really happened, and people do not tell everything. The conferência (#72) goes through one until each movimento is a lançamento.
-So far it takes the extrato of one conta, in any format (#80), finds what is right already (#76), corrects what is nearly right and adds what nobody told (#77), and asks people
+An extrato says what really happened, and people do not tell everything. The conferência (#72) goes through one or several (#81) until each movimento is a lançamento.
+So far it takes extratos of contas, in any format (#80), finds what is right already (#76), corrects what is nearly right and adds what nobody told (#77), and asks people
 the rest (#78). What waits for their answer is a pending lançamento.
 
 | | Where |
@@ -1878,7 +1878,32 @@ extrato, a fatura or something else, whether the words with it only ask somethin
 - **A fatura** is told that nheww does not check faturas yet (#82), and nothing else is done with it. The old way would have recorded its lines as gastos.
 - **Not sure:** the item asks whether it is an extrato. "Não é" sends the message the ordinary way, without sending the file again.
 - **Which conta:** its number decides when the file has one, by the program alone. Else the bank and the words that came with it. When one conta fits, it is that one; when several do, the item has a
-  button for each, while the file is being read. When none does, nheww says that it is not registered, and opens nothing.
+  button for each, while the file is being read. When none does, people are offered to register it.
+- **A new conta** (`recognising.proposed`): bank, agência, number, kind and holder, as the file says them, are kept with the reading (`readings.proposed`) and fill in the form of a conta. The whole number goes
+  in the answer to that form and nowhere else: not to a model, not into the conversa, and no device keeps it. Who it belongs to is filled in when the first name of the holder is the name of one person.
+  Only a person makes the conta, by saving. The extrato gets it in the same transaction (`Readings.registered`), and so do the others that say the same number, and those whose conta is registered on its own page.
+  "Agora não" closes the form, and that extrato waits.
+- **A new cartão** is proposed in the same way, by a fatura that says the last four digits. Once it is registered the fatura leaves the conferência, because no fatura is compared before #82.
+
+**Several files, one conferência** (`Conferencias.open`). The casa has one that is not finished, or none. An extrato goes into the one there is, whoever sent it, by the app, Android or an atalho, at any step up to
+the last. That is looked up and written in one transaction, so two people who send at once make one.
+
+- **Each file of a message goes its own way:** the extratos into the conferência, a receipt to a run of its own. What was written with them ("ignora as compras da Loja Azul") holds for all of the extratos in that message and for no other.
+- **While it asks,** an extrato that joins takes it back to `comparing`. Nothing that was settled or answered is touched. The questions that people were asked stay on the screen, can be answered meanwhile and keep their order;
+  what the new one brings comes after them (`pending_entries.round`).
+- **Its item stays where it is.** When people talked since it began, whoever sent the file is told, in an answer to it, that it went in.
+- **It begins by itself** ten minutes after the last file arrived (`active_at`, `Conferencias.due`), by the clock of the database, so also after a stop. "Pode conferir" is the same, now.
+- **How the ten minutes and a file that waits meet.** While nheww has something to read by itself, nothing begins, neither by itself nor by a tap; when it has read it, and the ten minutes are over, it begins at once. What waits for a *person* holds up nobody:
+  whether it is an extrato, whose it is, a conta to register, a sum that is wrong (`extratos.held`). The others are compared without it. As soon as somebody answers, it joins like any other that comes late. With nothing but such files
+  there is nothing to begin.
+- **It does not end by itself** while a file still waits for a person. When somebody ends it, or after three days without an answer, that file is left out, and its message gets an answer that says so.
+- **One can be taken out** ("Descartar") until it is compared, and not after. "Desfazer" takes all of them back together.
+
+**What two of its extratos both have** is one movimento (`Conferencias._count`). Each lists all that happened on a day it covers, or all until the file was made, so a day has as many movimentos of one amount as the extrato
+that has the most of them: the second of two equal ones here is the second one there. The first is compared, asked about and shown, and the others point to it (`movimentos.same_as`). With an earlier conferência it is the same rule, a step later (`_seen_before`).
+
+**"Conferida até 30/11"** (`checked_until`) is worked out each time: from the first extrato of the conta that was compared, as far as the next ones go on without a day missing. The day on which a file was made is not whole (`extratos.whole_until`):
+DTSERVER of an OFX, "emitido em" in the others, or else the day it was sent. An undone conferência does not count, so undoing takes the day back. A cartão has none before #82.
 
 **From the file to movimentos.** Reading and deciding are two steps: a reader only makes an `Extrato`, and nothing after it knows what kind of file it was.
 
@@ -1910,9 +1935,9 @@ Thinking hard found nothing more and took five times as long, so the first readi
 
 | Step | It waits for |
 |---|---|
-| `collecting` | "Pode conferir" |
+| `collecting` | "Pode conferir", or ten minutes without another file |
 | `comparing` | nheww |
-| `asking` | people: what is left are doubts |
+| `asking` | people: what is left are doubts, or files that they have to say something about |
 | `finished` | nothing: no doubt is left, somebody tapped "Encerrar" (`ended_by`), or nobody answered for three days |
 
 **What is certain.** The same amount, the same way, a conta it can be of, and a day that is the bank's or up to three before it: what is paid on a
@@ -1966,10 +1991,10 @@ Any of its doubts finds it. The item in the conversa shows the first, with its n
 - **What a person says may raise one more question:** there is a lançamento told as paid otherwise that it may be, or a fixo that is expected. What they said is kept in the draft, so "É outro" is all it takes. A lançamento that somebody said it
   is not (`not_these`) is never linked to it, not even when the amounts become equal.
 - **It is remembered** by the lançamentos themselves, as above: what people answered of the same words counts before the rest of what that contraparte had, and holds for money that changes place too. Two different answers for the same words, and it is asked again.
-- **Its end.** Three days after the last answer or the last question (`active_at`) the scheduler ends it. What waits can be answered on its page. One that nobody began (`collecting`) does not end by itself.
+- **Its end.** Three days after the last answer or the last question (`active_at`) the scheduler ends it. What waits can be answered on its page. One that could not begin, because all its files wait for people, goes after the same three days.
 - **On the screen**, a question that takes the place of another takes no tap for 0.6 seconds: the second half of a double tap was meant for the one before.
 
-**Its runs** think with `max` and have 64,000 tokens and 10 minutes for an answer; no others do. The daily limit is looked at when somebody taps "Pode conferir" and not after that, and does not count them: one extrato may need a hundred. Without credits it waits with
+**Its runs** think with `max` and have 64,000 tokens and 10 minutes for an answer; no others do. The daily limit is looked at when it begins and not after that (one that would begin by itself waits for the next day), and does not count them: one extrato may need a hundred. Without credits it waits with
 the queue and goes on with it. When the model does not answer it is asked again after 1, 10, 60 and 240 minutes, and after that the part is left to people.
 
 **Apart from the queue.** It is a task of its own, so people are answered meanwhile. It settles 20 movimentos in a transaction and lets the others go on; the
@@ -2008,8 +2033,8 @@ handled in `exclusion._erase`. What reads conferências or extratos leaves out t
 
 **The form** of a lançamento with a conciliação says under the amount and the day that they came from the extrato, or what the extrato has when they differ. They can be changed all the same.
 
-**What is kept** of the bank's words has a CPF without its first and last digits, and the last four of the number of a conta. A CNPJ stays. When the message is deleted before
-anybody began, or somebody taps "Descartar" then, the conferência goes, and its item says so. After that it stays.
+**What is kept** of the bank's words has a CPF without its first and last digits, and the last four of the number of a conta. A CNPJ stays. When a message is deleted, its
+extratos that were not compared yet go. With the last of them, or when somebody taps "Descartar tudo" before it begins, the conferência goes, and its item says so. What was compared stays.
 
 ### Cartões and faturas
 

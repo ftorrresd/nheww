@@ -644,6 +644,9 @@ CREATE TABLE pending_entries (
     movimento_id   INTEGER UNIQUE REFERENCES movimentos (id) ON DELETE CASCADE,
     why            TEXT,
     may_be         JSON NOT NULL DEFAULT '[]',
+    -- In which round its conferência first asked it, from 1: what an extrato that joins brings is asked after what was asked
+    -- before. NULL: not yet.
+    round          INTEGER,
     not_these      JSON NOT NULL DEFAULT '[]',   -- the lançamentos that a person said it is not
     -- A later extrato has the same movimento, and people are asked there. If that one is undone they are asked here again.
     asked_by       INTEGER REFERENCES movimentos (id) ON DELETE SET NULL,
@@ -867,20 +870,21 @@ CREATE INDEX saving_changes_told_idx ON saving_changes (notified) WHERE notified
 
 -- ===== Conferências ================================================================================
 
--- The casa's extratos are compared with the ledger, once a person said "Pode conferir". `step`:
---   collecting  its extratos are read, and it waits for that word
+-- The casa's extratos are compared with the ledger, all that arrive before it ended, whoever sent them. `step`:
+--   collecting  its extratos are read, and it waits for "Pode conferir" or for ten minutes without another file
 --   comparing   nheww is at it
---   asking      what was clear is done, and the rest waits for people (pending_entries)
+--   asking      what was clear is done, and the rest waits for people (pending_entries, readings, extratos.held)
 --   finished    nothing waits, or a person ended it with what did
--- It is worked on apart from the messages, and goes on from its step after a stop.
+-- It is worked on apart from the messages, and goes on from its step after a stop. An extrato that joins one that asks takes
+-- it back to comparing.
 CREATE TABLE conferencias (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     message_id INTEGER NOT NULL UNIQUE REFERENCES messages (id),   -- its item in the conversa
     step       TEXT NOT NULL DEFAULT 'collecting' CHECK (step IN (
                    'collecting', 'comparing', 'asking', 'finished')),
     ended_by   INTEGER REFERENCES users (id),  -- of a finished one: NULL, nothing was left, or nobody answered
-    -- The last extrato, the last answer, or when people were first asked: three days after it a conferência that asks
-    -- ends by itself.
+    -- The last extrato, the last answer, or when people were last asked: three days after it a conferência that asks
+    -- ends by itself. While it collects, only the last file: ten minutes after it nheww begins.
     active_at  TIMESTAMP NOT NULL,
     asked_at   TIMESTAMP,                      -- when it first had something to ask
     ended_at   TIMESTAMP,
@@ -908,7 +912,11 @@ CREATE TABLE extratos (
     closing_cents  INTEGER,
     unread         INTEGER NOT NULL DEFAULT 0,  -- rows of an OFX with no day or amount that could be read
     -- What else was not read, as the page says it: [{"says", "lines"}] (reading.py).
-    missed         JSON NOT NULL DEFAULT '[]'
+    missed         JSON NOT NULL DEFAULT '[]',
+    -- The last day that it has whole: the one on which the file was made is not. Before `first_day`: none is.
+    whole_until    DATE NOT NULL,
+    held           INTEGER NOT NULL DEFAULT 0,  -- its sum is wrong and nobody said to go on: nothing of it is compared
+    compared       INTEGER NOT NULL DEFAULT 0   -- nheww went through all of it: until then a person can take it out
 );
 CREATE INDEX extratos_conferencia_idx ON extratos (conferencia_id);
 CREATE INDEX extratos_conta_idx ON extratos (conta_id, last_day);
@@ -928,8 +936,12 @@ CREATE TABLE movimentos (
     bank_key    TEXT,               -- the bank's own name for it, which it may repeat or give to another
     -- What was written with the extrato said to leave it out: from the start it is a movimento that people took out
     -- (conciliacoes, of no lançamento), and it is in the sum.
-    left_out    INTEGER NOT NULL DEFAULT 0
+    left_out    INTEGER NOT NULL DEFAULT 0,
+    -- The movimento of another extrato of this conferência that this one is as well (Conferencias._count). That one is
+    -- compared, asked about and shown, and this one is not.
+    same_as     INTEGER REFERENCES movimentos (id) ON DELETE SET NULL
 );
+CREATE INDEX movimentos_same_idx ON movimentos (same_as) WHERE same_as IS NOT NULL;
 CREATE INDEX movimentos_extrato_idx ON movimentos (extrato_id, occurred_on);
 CREATE INDEX movimentos_called_idx ON movimentos (called) WHERE called <> '';
 
@@ -958,13 +970,18 @@ CREATE TABLE stayed (
 );
 
 -- An extrato that is being read, or that waits for a person to say what or whose it is. Then it goes into
--- `extratos`, and this row goes with its lines. It is worked on apart from the messages, and goes on after a stop.
+-- `extratos`, and this row goes with its lines. It is worked on apart from the messages, and goes on after a stop. An OFX may
+-- have the extratos of several contas, each with a row.
 CREATE TABLE readings (
-    attachment_id  INTEGER PRIMARY KEY REFERENCES attachments (id) ON DELETE CASCADE,
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    attachment_id  INTEGER NOT NULL REFERENCES attachments (id) ON DELETE CASCADE,
     conferencia_id INTEGER NOT NULL REFERENCES conferencias (id) ON DELETE CASCADE,
     sure           INTEGER NOT NULL,            -- 0: a person is asked whether it is an extrato
     conta_id       INTEGER REFERENCES contas (id),
-    may_be         JSON NOT NULL DEFAULT '[]',  -- while there is no conta: the ones it may be of, which a person is asked
+    -- While there is no conta: the ones it may be of, which a person is asked. []: it is of none that is registered, and people are
+    -- offered the form of a new one, with what the file says (`proposed`, recognising.Proposed). Nothing but that form gets it.
+    may_be         JSON NOT NULL DEFAULT '[]',
+    proposed       JSON NOT NULL,
     called         TEXT NOT NULL DEFAULT '',    -- the bank, and the last digits of its number, as far as the file says them
     leave_out      TEXT NOT NULL DEFAULT '',    -- what was written with it, when that says to leave something out
     -- 1, or 2: the sum was wrong once, and all of it is read again. `before` is what the first time came to.
@@ -977,11 +994,12 @@ CREATE TABLE readings (
     left_out       JSON                         -- which of its movimentos, counted from 0; NULL: not looked at yet
 );
 CREATE INDEX readings_conferencia_idx ON readings (conferencia_id);
+CREATE INDEX readings_attachment_idx ON readings (attachment_id);
 
 -- Its lines, without what is of nobody else's business (extrato.masked). Each belongs to one movimento, or is accounted for
 -- in another way, once.
 CREATE TABLE reading_lines (
-    attachment_id INTEGER NOT NULL REFERENCES readings (attachment_id) ON DELETE CASCADE,
+    reading_id    INTEGER NOT NULL REFERENCES readings (id) ON DELETE CASCADE,
     line          INTEGER NOT NULL,     -- from 1
     place         JSON NOT NULL,        -- as in document_lines
     text          TEXT NOT NULL,
@@ -994,7 +1012,7 @@ CREATE TABLE reading_lines (
     cents         INTEGER,
     called        TEXT,
     bank_key      TEXT,
-    PRIMARY KEY (attachment_id, line)
+    PRIMARY KEY (reading_id, line)
 ) WITHOUT ROWID;
 
 
