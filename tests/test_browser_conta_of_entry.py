@@ -260,5 +260,6 @@ async def test_with_two_contas_correntes_the_form_shows_the_principal_one(two, n
     dialog = await adding(await new_page(**PHONE))
     await button(dialog, "Pix").click()
     await shows(dialog, "Conta", "Conta da casa")
+    await dialog.get_by_label("Quem recebeu").fill("Sabor Mineiro")
     await save(dialog, "45")
     assert await saved(two) == ("Conta da casa", None)
