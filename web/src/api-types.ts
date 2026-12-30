@@ -17,6 +17,26 @@ export interface Amount {
   estimate: boolean;
 }
 
+export interface AnswerDone {
+  said: string;
+  conferencia: ConferenciaShown;
+}
+
+export interface AnswerOffered {
+  code: string;
+  label: string;
+}
+
+export interface AnswerTapped {
+  code: string;
+  alone?: boolean;
+}
+
+export interface AnswerWritten {
+  text: string;
+  alone?: boolean;
+}
+
 export interface Around {
   items: Array<Item>;
   quoted: Array<Item>;
@@ -143,12 +163,34 @@ export interface Choices {
   now: string;
 }
 
+export interface ConferenciaAsks {
+  id: number;
+  said: string;
+  bank: string;
+  count: number;
+  answers: Array<AnswerOffered>;
+  more: Array<AnswerOffered>;
+  more_called: string;
+}
+
 export interface ConferenciaBehind {
   ledger: number;
   today: string;
   place: number;
   conferencia: ConferenciaShown;
   movimentos: Array<MovimentoShown>;
+  questions: Array<ConferenciaQuestion>;
+}
+
+export interface ConferenciaQuestion {
+  id: number;
+  said: string;
+  bank: string;
+  count: number;
+  answers: Array<AnswerOffered>;
+  more: Array<AnswerOffered>;
+  more_called: string;
+  movimentos: Array<number>;
 }
 
 export interface ConferenciaShown {
@@ -162,6 +204,11 @@ export interface ConferenciaShown {
   added: number;
   waits: number;
   out: number;
+  waits_out: string | null;
+  waits_in: string | null;
+  asks: ConferenciaAsks | null;
+  asks_number: number;
+  asks_of: number;
 }
 
 export interface Confirmed {
@@ -696,6 +743,7 @@ export interface NewEntry {
   seen?: Array<number>;
   previsto?: WhichPrevisto | null;
   doubt?: number | null;
+  alike?: boolean;
   not_previstos?: Array<WhichPrevisto>;
 }
 
@@ -714,6 +762,7 @@ export interface NewMessage {
   key: string;
   text: string;
   reply_to?: number | null;
+  asked?: number | null;
   files?: Array<SentFile>;
 }
 

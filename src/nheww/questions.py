@@ -1,0 +1,435 @@
+"""What a conferência asks people: one question for all the movimentos that the bank calls the same, in words, with the
+answers that a tap can give.
+
+A question is no row of its own. It is worked out of the doubts that are open (`conferencias.Waiting`), so what is answered,
+told in the conversa or corrected meanwhile is asked no more, wherever it is looked at. It is found by any of its doubts, and
+an answer to it settles all of the doubts that it has by then, or the one that somebody says it is about.
+
+**An answer is whole**: what a tap records has its contraparte, its description and its categoria (`Option.gives`). Where the
+bank names nobody there is no such answer, and people say it in their own words (answering.py) or in the form.
+
+**Another kind of question** is another `why`, with what it says in `_asked` and its answers in `Asking._options`. What an answer does is
+Reconciling.answer.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+from functools import cached_property
+from typing import Any
+
+from . import bankwords, confirming
+from .cartoes import Cartoes
+from .conferencias import Waiting, all_waiting, answered
+from .contas import Contas
+from .previstos import Previsto
+from .settling import FILED, New
+from .store import Store
+from .text import fmt_cents, normalize
+
+PLAIN = ("what_for", "unclear")  # all that is asked is what it was
+ONE_EACH = ("which", "expected")  # about one movimento and no other
+SHOWN = 5  # categorias offered at once; the others are a tap away
+OTHER, LEAVE = "other", "leave"
+
+
+@dataclass(frozen=True)
+class Option:
+    """An answer that a tap gives. `gives`: the lançamento it makes; `entry`: the one it says it is; with neither, it is
+    OTHER (none of what was offered) or LEAVE (no lançamento is to be made)."""
+
+    code: str
+    label: str
+    gives: New | None = None
+    entry: int | None = None
+    previsto: Previsto | None = None
+
+
+@dataclass(frozen=True)
+class Question:
+    doubts: tuple[Waiting, ...]  # by day
+    said: str
+    options: tuple[Option, ...]
+    more: tuple[Option, ...] = ()  # the less likely ones, behind `more_called`
+    more_called: str = ""
+
+    @property
+    def id(self) -> int:
+        """Any of its doubts finds it. This one is the first."""
+        return self.doubts[0].id
+
+    def option(self, code: str) -> Option | None:
+        every = (*self.options, *self.more, Option(LEAVE, ""))
+        return next((one for one in every if one.code == code), None)
+
+
+def key(one: Waiting) -> tuple[Any, ...]:
+    """Doubts with the same one are one question."""
+    if one.why in ONE_EACH or not one.called:
+        return ("one", one.movimento)
+    way = one.cents > 0
+    # Of money that changed place it matters which conta it was.
+    return (one.called, way) if one.why in PLAIN else (one.called, way, one.why, one.conta)
+
+
+def grouped(doubts: Sequence[Waiting]) -> list[tuple[Waiting, ...]]:
+    groups: dict[tuple[Any, ...], list[Waiting]] = {}
+    for one in doubts:
+        groups.setdefault(key(one), []).append(one)
+    return [tuple(those) for those in groups.values()]
+
+
+def party_of(one: Waiting) -> str | None:
+    """Who is on the other side, as far as that is known."""
+    return one.counterparty or bankwords.name(one.text)
+
+
+class Asking:
+    """The questions as they are at this moment: not to be kept for later, because what it read of the ledger it reads once."""
+
+    def __init__(self, store: Store) -> None:
+        self._store, self._db = store, store.db
+
+    def of(self, number: int) -> list[Question]:
+        """All that a conferência asks, in the order in which it does."""
+        return [self._question(those) for those in grouped(all_waiting(self._db, number))]
+
+    def now(self, number: int) -> tuple[Question, int, int] | None:
+        """The question of now, which one it is and of how many. What was answered counts."""
+        groups = grouped(all_waiting(self._db, number))
+        if not groups:
+            return None
+        left = {key(those[0]) for those in groups}
+        done = {key(one) for one in answered(self._db, number)} - left
+        return self._question(groups[0]), len(done) + 1, len(done) + len(groups)
+
+    def with_doubt(self, one: Waiting, *, alone: bool = False) -> Question:
+        """The question that an open doubt belongs to, or about it `alone`."""
+        those = [one]
+        if not alone and one.status == "open":
+            every = all_waiting(self._db, one.conferencia)
+            those = [other for other in every if key(other) == key(one)]
+        return self._question(those)
+
+    # --- one question ----------------------------------------------------------------------------------
+
+    def _question(self, those: Sequence[Waiting]) -> Question:
+        first = those[0]
+        known = self._entries(first) if first.why == "which" else []
+        expected = self.expected(first) if first.why == "expected" else []
+        plain = first.why in PLAIN or (first.why in ONE_EACH and not known and not expected)
+        said = f"{_happened(those, self._db.today())} "
+        if plain:
+            options, more = self._categorias(first)
+            called = "Foi um estorno" if first.cents > 0 else "Outra categoria"
+            return Question(tuple(those), said + _of_what(those), options, more, called)
+        return Question(
+            tuple(those),
+            said + self._asked(first, known, expected),
+            self._options(first, known, expected),
+        )
+
+    def _asked(
+        self, one: Waiting, known: Sequence[dict[str, Any]], expected: Sequence[Previsto]
+    ) -> str:
+        came_in = one.cents > 0
+        match one.why:
+            case "which" if len(known) == 1:
+                return f"É o mesmo que {_entry(known[0])}, que já está registrado?"
+            case "which":
+                return "É um destes, que já estão registrados?"
+            case "expected" if len(expected) == 1:
+                [fixo] = expected
+                return f"É o fixo {fixo.name}, previsto para {fixo.day:%d/%m}?"
+            case "expected":
+                return "É um destes fixos?"
+            case "fatura":
+                return "É de qual cartão?" if self._cartoes else "Foi pagamento de fatura?"
+            case "cash":
+                return "Foi depósito em dinheiro?" if came_in else "Foi saque?"
+            case "invested":
+                return "Foi resgate de investimento?" if came_in else "Foi para investimento?"
+            case "yield":
+                return "Foi rendimento da conta?"
+        return "Veio de qual conta de vocês?" if came_in else "Foi para qual conta de vocês?"
+
+    def _options(
+        self, one: Waiting, known: Sequence[dict[str, Any]], expected: Sequence[Previsto]
+    ) -> tuple[Option, ...]:
+        came_in, party = one.cents > 0, party_of(one)
+        method = bankwords.method(one.text) or one.method
+        bank = self._db.value("SELECT bank FROM contas WHERE id = ?1", one.conta)
+
+        def moved(counterparty: str, description: str, how: str = method, **more: int) -> New:
+            return New("transfer", counterparty, None, how, description, **more)
+
+        yes, no = "Sim", "Não, foi outra coisa"
+        match one.why:
+            case "which":
+                single = len(known) == 1
+                return (
+                    *(
+                        Option(f"same:{e['id']}", "É o mesmo" if single else _entry(e), entry=e["id"])
+                        for e in known
+                    ),
+                    Option(OTHER, "É outro" if single else "Nenhum destes"),
+                )  # fmt: skip
+            case "expected":
+                single = len(expected) == 1
+                return (
+                    *(
+                        Option(
+                            f"fixo:{e.fixo}:{e.month}",
+                            yes if single else f"{e.name}, {e.day:%d/%m}",
+                            New(e.kind, e.counterparty, e.category, method, e.name),
+                            previsto=e,
+                        )
+                        for e in expected
+                    ),
+                    Option(OTHER, no if single else "Nenhum destes"),
+                )
+            case "fatura":
+                paid = "Pagamento da fatura"
+                return (
+                    *(
+                        Option(f"fatura:{c.id}", c.name, moved(c.name, paid, cartao=c.id))
+                        for c in self._cartoes
+                    ),
+                    Option("fatura:0", "Outro cartão" if self._cartoes else yes, moved("Cartão", paid)),
+                    Option(OTHER, "Não foi fatura"),
+                )  # fmt: skip
+            case "cash":
+                gives = moved("Dinheiro", "Depósito em dinheiro" if came_in else "Saque", "cash")
+                return Option("cash", yes, gives), Option(OTHER, no)
+            case "invested":
+                gives = moved(bank, "Resgate" if came_in else "Aplicação")
+                return Option("invested", yes, gives), Option(OTHER, no)
+            case "yield":
+                kind = "income" if came_in else "expense"
+                what = "Rendimento da conta" if came_in else "Ajuste de rendimento"
+                category = None if came_in else self._usual(bank)
+                gives = New(kind, bank, category, method, what)
+                there = (Option("yield", yes, gives),) if came_in or category else ()
+                return (*there, Option(OTHER, no))
+        others = [conta for conta in self._contas if conta.id != one.conta]
+        what = "Transferência entre contas"
+        return (
+            *(
+                Option(f"conta:{c.id}", c.name, moved(c.name, what, other=c.id))
+                for c in others
+            ),
+            Option("conta:0", "Outra conta nossa", moved(party or "Outra conta", what)),
+            Option(OTHER, "Não foi entre nossas contas"),
+        )  # fmt: skip
+
+    def _categorias(self, one: Waiting) -> tuple[tuple[Option, ...], tuple[Option, ...]]:
+        """What it was for. -> the likeliest, and the others."""
+        came_in, party = one.cents > 0, party_of(one)
+        method = bankwords.method(one.text) or one.method
+        resembling = self._resembling(one, party)
+        if party is None:
+            return resembling, ()
+        what = _bought(method, came_in, party)
+        had = self._had(party)
+        names = [row["name"] for row in self._store_categories]
+
+        def rank(name: str) -> tuple[Any, ...]:
+            paid_so = self._by_method.get((method, name), 0)
+            return name not in had, normalize(name) == "outros", -paid_so, names.index(name)
+
+        kind = "refund" if came_in else "expense"
+        options = [
+            Option(
+                f"{'refund' if came_in else 'category'}:{self._numbers[name]}",
+                _with_what(name, had.get(name), party),
+                New(kind, party, name, method, had.get(name) or what),
+            )
+            for name in sorted(names, key=rank)
+        ]
+        if came_in:
+            return (Option("income", "Receita", New("income", party, None, method, what)),), tuple(
+                options
+            )
+        first = max(1, SHOWN - len(resembling))
+        return (*resembling, *options[:first]), tuple(options[first:])
+
+    def _resembling(self, one: Waiting, party: str | None) -> tuple[Option, ...]:
+        """People that the casa knows whose name is in the words of the bank, and what those always are."""
+        if one.counterparty is not None and normalize(one.counterparty) in self._known:
+            return ()
+        method = bankwords.method(one.text) or one.method
+        found = []
+        for slug, uses in self._known.items():
+            fitting = [use for use in uses if (use["kind"] == "expense") == (one.cents < 0)]
+            if len(fitting) != 1 or slug == normalize(party or ""):
+                continue
+            [use] = fitting
+            if use["kind"] == "transfer" or (use["category"] is None and use["kind"] in FILED):
+                continue
+            if bankwords.resemble(one.text, use["party"]):
+                gives = New(use["kind"], use["party"], use["category"], method, use["description"])
+                found.append(Option(f"party:{use['party_id']}", f"É {use['party']}", gives))
+        return tuple(found[:2])
+
+    # --- what may be meant ---------------------------------------------------------------------------------
+
+    def _entries(self, one: Waiting) -> list[dict[str, Any]]:
+        """The lançamentos it may be that nothing on an extrato is by now."""
+        return self._db.rows(
+            "SELECT t.id, t.amount_cents, t.occurred_on, p.name AS party FROM json_each(?1) j"
+            " JOIN transactions t ON t.id = j.value AND t.status = 'confirmed'"
+            " JOIN counterparties p ON p.id = t.counterparty_id WHERE NOT EXISTS (SELECT 1 FROM conciliacoes c"
+            " JOIN movimentos m ON m.id = c.movimento_id WHERE c.transaction_id = t.id"
+            " AND (m.cents < 0) = ?2) ORDER BY t.occurred_on, t.id",
+            [number for number in one.may_be if number not in one.isnt],
+            one.cents < 0,
+        )
+
+    def expected(self, one: Waiting) -> list[Previsto]:
+        """The previstos it may be."""
+        found = confirming.match(
+            self._store,
+            kind="income" if one.cents > 0 else "expense",
+            cents=abs(one.cents),
+            counterparty=party_of(one) or "",
+            category=one.draft.get("category"),
+            description=one.draft.get("description") or "",
+            day=one.day,
+        )
+        return [found.surely] if found.surely else list(found.perhaps)
+
+    # --- read once ------------------------------------------------------------------------------------------
+
+    @cached_property
+    def _contas(self) -> list[Any]:
+        return Contas(self._store).all()
+
+    @cached_property
+    def _cartoes(self) -> list[Any]:
+        return Cartoes(self._store).all()
+
+    @cached_property
+    def _store_categories(self) -> list[dict[str, Any]]:
+        return self._store.categories()  # the most used first
+
+    @cached_property
+    def _numbers(self) -> dict[str, int]:
+        return {row["name"]: row["id"] for row in self._store_categories}
+
+    @cached_property
+    def _by_method(self) -> dict[tuple[str, str], int]:
+        """What is paid by Pix is seldom what is paid with the cartão."""
+        rows = self._db.rows(
+            "SELECT t.method, c.name, count(*) AS uses FROM transactions t JOIN categories c ON c.id = t.category_id"
+            " WHERE t.status = 'confirmed' AND t.kind = 'expense' GROUP BY t.method, c.id"
+        )
+        return {(row["method"], row["name"]): row["uses"] for row in rows}
+
+    @cached_property
+    def _known(self) -> dict[str, list[dict[str, Any]]]:
+        """Every contraparte, by slug: each kind and categoria it had, the latest first, with what the last of them was."""
+        found: dict[str, list[dict[str, Any]]] = {}
+        for row in self._db.rows(
+            "SELECT p.id AS party_id, p.name AS party, p.slug, t.kind, c.name AS category, t.description,"
+            " max(t.occurred_on) AS latest FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
+            " LEFT JOIN categories c ON c.id = t.category_id WHERE t.status = 'confirmed'"
+            " GROUP BY p.id, t.kind, t.category_id ORDER BY latest DESC"
+        ):
+            found.setdefault(row["slug"], []).append(dict(row))
+        return found
+
+    def _had(self, party: str) -> dict[str, str]:
+        uses = self._known.get(normalize(party), ())
+        return {use["category"]: use["description"] for use in uses if use["kind"] in FILED and use["category"]}  # fmt: skip
+
+    def _usual(self, party: str) -> str | None:
+        return next(iter(self._had(party)), None)
+
+
+# --- in words -------------------------------------------------------------------------------------------------
+
+# How it moved: one, and several.
+_OUT = {
+    "pix": ("Pix", "Pix"),
+    "ted": ("TED", "TEDs"),
+    "bank_transfer": ("Transferência", "transferências"),
+    "debit_card": ("Compra no débito", "compras no débito"),
+    "boleto": ("Boleto", "boletos"),
+    "direct_debit": ("Débito automático", "débitos automáticos"),
+}
+_IN = {name: _OUT[name] for name in ("pix", "ted", "bank_transfer")}
+_AT_ONCE = 4  # movimentos named one by one
+
+
+def _named(method: str, came_in: bool) -> tuple[str, str]:
+    if came_in:
+        return _IN.get(method, ("Entrada", "entradas"))
+    return _OUT.get(method, ("Saída", "saídas"))
+
+
+def _to(method: str, came_in: bool, party: str) -> str:
+    return f"{'de' if came_in else 'em' if method == 'debit_card' else 'para'} {party}"
+
+
+def _bought(method: str, came_in: bool, party: str) -> str:
+    """What a lançamento says it was when nobody said more than its categoria."""
+    noun = {"Compra no débito": "Compra", "Saída": "Pagamento"}
+    one = _named(method, came_in)[0]
+    return f"{noun.get(one, one)} {_to(method, came_in, party)}"
+
+
+def _day(day: date, today: date) -> str:
+    return f"{day:%d/%m}" if abs((today - day).days) < 300 else f"{day:%d/%m/%Y}"
+
+
+def _reais(cents: int) -> str:
+    return f"R$ {fmt_cents(abs(cents))}"
+
+
+def _listed(parts: Sequence[str]) -> str:
+    return " e ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
+
+
+def _happened(those: Sequence[Waiting], today: date) -> str:
+    """ "3 Pix de R$ 80,00 para Ronalda, em 05/11, 12/11 e 19/11." """
+    first, came_in = those[0], those[0].cents > 0
+    method = bankwords.method(first.text) or first.method
+    one, several = _named(method, came_in)
+    # Of money that only changed place the bank's words name nobody.
+    party = party_of(first) if first.why in (*PLAIN, *ONE_EACH) else None
+    whose = f" {_to(method, came_in, party)}" if party else ""
+    if len(those) == 1:
+        return f"{one} de {_reais(first.cents)}{whose}, em {_day(first.day, today)}."
+    said = f"{len(those)} {several}"
+    days = [_day(each.day, today) for each in those]
+    few = len(those) <= _AT_ONCE
+    when = f"em {_listed(days)}" if few else f"de {days[0]} a {days[-1]}"
+    if len({each.cents for each in those}) == 1:
+        return f"{said} de {_reais(first.cents)}{whose}, {when}."
+    total = f"{said}{whose}, {_reais(sum(each.cents for each in those))} ao todo"
+    if not few:
+        return f"{total}, {when}."
+    each_one = [f"{_reais(each.cents)} em {day}" for each, day in zip(those, days, strict=True)]
+    return f"{total}: {_listed(each_one)}."
+
+
+def _of_what(those: Sequence[Waiting]) -> str:
+    were = "Foi" if len(those) == 1 else "Foram"
+    if party_of(those[0]) is None:
+        return "Veio de quem, e por quê?" if those[0].cents > 0 else f"{were} para quem, e de quê?"
+    return f"{were} de quê?"
+
+
+def _entry(row: Any) -> str:
+    return f"{row['party']}, {_reais(row['amount_cents'])}, {row['occurred_on']:%d/%m}"
+
+
+def _with_what(category: str, description: str | None, party: str) -> str:
+    """ "Faxina, em Casa": what a tap registers again, when it says more than the categoria."""
+    if description is None or normalize(party) in normalize(description):
+        return category
+    if normalize(description) == normalize(category) or len(description) > 30:
+        return category
+    return f"{description}, em {category}"

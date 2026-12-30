@@ -132,6 +132,11 @@ def is_doubt(movimento: int, why: str = "unclear", **more: Any) -> dict:
     return {"movimento": movimento, "result": "doubt", "why": why} | more
 
 
+def answers(**known: Any) -> Callable[[dict[str, int]], dict]:
+    """The words mean this of all that was asked about: answers(result="leave")."""
+    return lambda there: {"words": "answer", "answers": [{"movements": list(there.values())} | known]}
+
+
 class FakeLLM:
     """Plays back scripted turns and records what the engine sent to the model.
 
@@ -147,6 +152,9 @@ class FakeLLM:
         self.respond: Callable[[list[dict]], Awaitable[Turn]] | None = None
         self.requests: list[list[dict]] = []
         self.tools: list[dict] = []
+        # What somebody answers a conferência in their own words: scripted, each a function of the movimentos, and what it was told.
+        self.answers: list[Callable[[dict[str, int]], dict] | BaseException] = []
+        self.answered: list[list[dict]] = []
         # The first step: scripted answers, and what it was asked each time.
         self.routes: list[str | Exception] = []
         self.routed: list[str] = []
@@ -184,6 +192,8 @@ class FakeLLM:
     async def chat(self, messages: list[dict], tools: list[dict], *, hard: bool = False) -> Turn:
         if hard:
             return await self.settle(messages, tools)
+        if [tool["function"]["name"] for tool in tools] == ["answer_question"]:
+            return self.answer(messages)
         self.requests.append([dict(m) for m in messages])
         self.tools = tools
         if self.respond is not None:
@@ -195,6 +205,15 @@ class FakeLLM:
         if isinstance(turn, Exception):
             raise turn
         return turn
+
+    def answer(self, messages: list[dict]) -> Turn:
+        """What the words of a person mean. Without a scripted answer they are not clear."""
+        self.answered.append([dict(m) for m in messages])
+        said = self.answers.pop(0) if self.answers else lambda there: {"words": "unclear"}
+        if isinstance(said, BaseException):
+            raise said
+        there = {text.rpartition(" - ")[2] + f" {number}": int(number) for number, text in re.findall(r'^M(\d+) \|.*?\| "(.*?)" \|', messages[1]["content"], re.MULTILINE)}
+        return use(("answer_question", said(there)))
 
     async def settle(self, messages: list[dict], tools: list[dict]) -> Turn:
         """A conferência asks what some movimentos are. The next of `settles` is given them, by the last words of the bank, and

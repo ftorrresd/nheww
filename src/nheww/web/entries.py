@@ -386,7 +386,7 @@ def routes(store: Store) -> list[Route]:
                     conferencia=doubt.conferencia if doubt is not None else None,
                 )
                 if doubt is not None:
-                    reconciling.complete(doubt.id, entry["id"], me)
+                    reconciling.complete(doubt.id, entry["id"], me, alike=sent.alike)
                 one = found.surely
                 settled = one is not None and settle(store, one, entry["id"], me, key=sent.key)
                 if not settled and doubt is None:  # what a conferência adds has no line

@@ -1,7 +1,7 @@
 """Things nheww does on its own clock: forgetting threads nobody came back to, trying the queue
 again while the model has no credits, listening again to an audio that could not be transcribed,
 erasing what was excluded 30 days ago, putting in the conversa what is expected on its day
-(confirming.py), reminding of questions nobody answered and of what is due, and reading what is
+(confirming.py), ending a conferência that nobody answered for three days, reminding of questions nobody answered and of what is due, and reading what is
 left of the model's credits (credits.py). The nightly backup has a clock of its own (nightly.py).
 
 The loop sleeps until the next moment something is due instead of polling. It looks at the
@@ -120,6 +120,8 @@ class Scheduler:
                 await self.engine.think_again()
             else:
                 due.append(think_at.astimezone(self.settings.tz))
+        if (ends_at := self._end_silent(now)) is not None:
+            due.append(ends_at)
         if self.notifications is not None:
             due.append(self._remind(self.notifications, now))
 
@@ -129,6 +131,15 @@ class Scheduler:
         if self.credits is not None:
             due.append(await self.credits.look(now))
         return max(MIN_DELAY, (min(due) - now).total_seconds())
+
+    def _end_silent(self, now: datetime) -> datetime | None:
+        """End a conferência that nobody answers. Nobody wakes the loop when one begins to ask: it looks once a day at least."""
+        try:
+            at = self.engine.conferencias.end_silent(now)
+        except Exception:
+            log.exception("could not end a conferência; trying again in an hour")
+            return now + timedelta(hours=1)
+        return at.astimezone(self.settings.tz) if at is not None else None
 
     def _show_due(self, now: datetime) -> datetime:
         """Put the previstos of today in the conversa, and the ones of the days nheww was off;

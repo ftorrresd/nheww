@@ -436,13 +436,13 @@ async def test_and_not_as_something_else_than_the_bank_says(casa, ana, sent, fie
 async def test_or_throws_it_away(casa, ana, bruno):
     seen = await doubtful(casa, ana)
     doubt = seen["movimentos"][0]["doubt"]
-    for phone in (ana, bruno):
-        answer = await phone.post(f"/api/conferencias/doubts/{doubt['id']}/discard")
-        assert answer.status_code == 200 and answer.json()["out"] == 1
+    for phone, status in ((ana, 200), (ana, 200), (bruno, 409)):
+        answer = await phone.post(f"/api/conferencias/doubts/{doubt['id']}/tap", json={"code": "leave"})
+        assert answer.status_code == status
     await casa.engine.idle()
     assert (await item(ana))["conferencia"]["step"] == "finished"
     assert (await ana.post("/api/entries", json=form(doubt))).status_code == 409 and count(casa) == 0
-    assert (await ana.post("/api/conferencias/doubts/77/discard")).status_code == 404
+    assert (await ana.post("/api/conferencias/doubts/77/tap", json={"code": "leave"})).status_code == 404
 
 
 async def test_one_that_somebody_tells_after_all_waits_no_more(casa, ana):
@@ -458,8 +458,7 @@ def seen_as(seen: dict) -> dict:
     return {"conferencia": seen["conferencia"]}
 
 
-async def test_nobody_is_asked_and_the_model_knows_nothing_of_it(casa, ana):
-    """A question for each of them is still to come (#78)."""
+async def test_a_doubt_is_no_pending_lancamento_of_the_conversa(casa, ana):
     await doubtful(casa, ana)
     casa.pass_time(days=1)
     await casa.tick()
@@ -482,7 +481,7 @@ async def test_the_days_of_an_extrato_that_came_before_double_nothing(casa, ana)
     seen = await doubtful(casa, ana, CHEMIST, RONALDA, shop, book)
     assert came(seen) == ["added", "waits", "added", "waits"]
     await excluded(casa.store, numbers(seen)[2])
-    await ana.post(f"/api/conferencias/doubts/{seen['movimentos'][3]['doubt']['id']}/discard")
+    await ana.post(f"/api/conferencias/doubts/{seen['movimentos'][3]['doubt']['id']}/tap", json={"code": "leave"})
     await ana.post(f"/api/conferencias/{seen['conferencia']['id']}/end")
 
     again = await begin(casa, ana, await give(casa, ana, CHEMIST, RONALDA, shop, book, LUNCH, key="2"))
@@ -514,7 +513,7 @@ async def test_no_phone_rings_for_what_it_adds_nor_for_a_cota_of_a_month_that_is
     casa.llm.settles = [says(FARMACIA_BOA_HORA=lambda m: is_new(m, "Farmácia Boa Hora", "Saúde"))]
     assert came(await begin(casa, ana, given)) == ["added"]
     await casa.notify()
-    assert browser.told == []
+    assert browser.told == [("nheww", "A conferência do extrato terminou, com 1 movimentação conferida.")]
 
 
 async def test_one_that_is_erased_leaves_nothing_of_itself_and_never_comes_back(casa, ana):

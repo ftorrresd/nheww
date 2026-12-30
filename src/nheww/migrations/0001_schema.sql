@@ -635,6 +635,7 @@ CREATE TABLE pending_entries (
     movimento_id   INTEGER UNIQUE REFERENCES movimentos (id) ON DELETE CASCADE,
     why            TEXT,
     may_be         JSON NOT NULL DEFAULT '[]',
+    not_these      JSON NOT NULL DEFAULT '[]',   -- the lançamentos that a person said it is not
     draft          JSON NOT NULL,       -- what is known of it, and always its day
     told_by        INTEGER REFERENCES users (id),
     told_at        TIMESTAMP NOT NULL,  -- when the message that told it was sent
@@ -866,7 +867,14 @@ CREATE TABLE conferencias (
     message_id INTEGER NOT NULL UNIQUE REFERENCES messages (id),   -- its item in the conversa
     step       TEXT NOT NULL DEFAULT 'collecting' CHECK (step IN (
                    'collecting', 'comparing', 'asking', 'finished')),
-    ended_by   INTEGER REFERENCES users (id)   -- of a finished one: NULL, nothing was left
+    ended_by   INTEGER REFERENCES users (id),  -- of a finished one: NULL, nothing was left, or nobody answered
+    -- The last extrato, the last answer, or when people were first asked: three days after it a conferência that asks
+    -- ends by itself.
+    active_at  TIMESTAMP NOT NULL,
+    asked_at   TIMESTAMP,                      -- when it first had something to ask
+    ended_at   TIMESTAMP,
+    told       INTEGER NOT NULL DEFAULT 0,     -- what phones were notified of: 1, that it asks; 2, that it is over
+    reminded   INTEGER NOT NULL DEFAULT 0      -- on the morning after
 );
 -- The casa has one at a time.
 CREATE UNIQUE INDEX conferencias_unfinished_idx ON conferencias ((1)) WHERE step <> 'finished';

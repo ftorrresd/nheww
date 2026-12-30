@@ -458,7 +458,7 @@ async def test_no_phone_rings_for_each_lancamento(casa, ana):
     assert browser.told == [("Ana", "Enviou um arquivo OFX")]
     await begin(casa, ana, given)
     await casa.notify()
-    assert len(browser.told) == 1
+    assert browser.told[1:] == [("nheww", "A conferência do extrato terminou, com 3 movimentações conferidas.")]
 
 
 # --- a stop -----------------------------------------------------------------------------------------

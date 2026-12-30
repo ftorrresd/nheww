@@ -121,6 +121,9 @@ class New:
     category: str | None
     method: str
     description: str
+    # Of a transferência, which only a person says it is:
+    cartao: int | None = None  # whose fatura it paid
+    other: int | None = None  # the conta on its other side
 
 
 @dataclass(frozen=True)

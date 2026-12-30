@@ -14,9 +14,9 @@ from __future__ import annotations
 import html
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from sqlite3 import Row
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from . import bankwords
 from .comparing import off
@@ -35,6 +35,8 @@ Came = Literal["right", "corrected", "added", "waits", "out"]
 Why = Literal[
     "fatura", "cash", "invested", "yield", "ours", "expected", "which", "what_for", "unclear"
 ]
+
+SILENCE = timedelta(days=3)  # without an answer, and it ends by itself
 
 WITHDRAWN = "A mensagem com o extrato foi apagada, e a conferência também."
 
@@ -70,6 +72,7 @@ class Conferencia:
     extratos: tuple[OfConta, ...]
     count: int  # movimentos
     came: Mapping[Came, int]  # how many came to what
+    waits: tuple[int, ...]  # the cents of each that waits
 
     @property
     def right(self) -> int:
@@ -87,12 +90,22 @@ class Waiting:
     day: date  # these two are the movimento's
     cents: int
     text: str
+    called: str
     why: Why
     may_be: tuple[int, ...]  # lançamentos
-    counterparty: str | None  # what is known of it
-    method: str
+    isnt: frozenset[int]  # and the ones that somebody said it is not
+    draft: Mapping[str, Any]  # what is known of it
     status: Literal["open", "recorded", "discarded"]
     entry: int | None  # the lançamento it became
+    by: int | None  # who said so
+
+    @property
+    def counterparty(self) -> str | None:
+        return self.draft.get("counterparty")
+
+    @property
+    def method(self) -> str:
+        return self.draft["method"]
 
 
 @dataclass(frozen=True)
@@ -110,6 +123,7 @@ class Seen:
     before: Mapping[str, str]  # of a corrected one, what was not right: "amount", "date"
     after: Mapping[str, str]
     doubt: int | None  # the pending lançamento, while it waits for a person
+    isnt: frozenset[int] = frozenset()  # as in Waiting
 
 
 # --- what there is ----------------------------------------------------------------------------------------
@@ -135,7 +149,7 @@ def movimentos(db: Database, number: int) -> list[Seen]:
         _seen(row)
         for row in db.rows(
             "SELECT m.*, e.conta_id, c.movimento_id AS settled, t.id AS entry, h.done, h.fields,"
-            " p.id AS pending, p.status AS pending_status FROM movimentos m"
+            " p.id AS pending, p.status AS pending_status, p.not_these FROM movimentos m"
             " JOIN extratos e ON e.id = m.extrato_id"
             " LEFT JOIN conciliacoes c ON c.movimento_id = m.id"
             # One that is excluded stands for nothing, until it is brought back.
@@ -170,6 +184,7 @@ def _seen(row: Row) -> Seen:
         before={one["field"]: one["before"] for one in fields} if came == "corrected" else {},
         after={one["field"]: one["after"] for one in fields} if came == "corrected" else {},
         doubt=row["pending"] if row["pending_status"] == "open" else None,
+        isnt=frozenset(row["not_these"] or ()),
     )
 
 
@@ -181,9 +196,22 @@ def waiting(db: Database, number: int) -> Waiting:
     return found[0]
 
 
+def asking(db: Database) -> tuple[int, int, datetime] | None:
+    """The one that asks people now, the place of its item, and since when its question of now is there; None: none does."""
+    row = db.row("SELECT id, message_id, active_at FROM conferencias WHERE step = 'asking'")
+    return (row["id"], row["message_id"], row["active_at"]) if row else None
+
+
 def all_waiting(db: Database, number: int) -> list[Waiting]:
     """What waits for people in a conferência."""
     return _waiting(db, "e.conferencia_id = ?1 AND p.status = 'open'", number)
+
+
+def answered(db: Database, number: int) -> list[Waiting]:
+    """What people answered in a conferência."""
+    return _waiting(
+        db, "e.conferencia_id = ?1 AND p.status <> 'open' AND p.settled_by IS NOT NULL", number
+    )
 
 
 def _waiting(db: Database, which: str, value: int) -> list[Waiting]:
@@ -196,15 +224,17 @@ def _waiting(db: Database, which: str, value: int) -> list[Waiting]:
             day=row["occurred_on"],
             cents=row["cents"],
             text=row["text"],
+            called=row["called"],
             why=row["why"],
             may_be=tuple(row["may_be"]),
-            counterparty=row["draft"].get("counterparty"),
-            method=row["draft"]["method"],
+            isnt=frozenset(row["not_these"]),
+            draft=row["draft"],
             status=row["status"],
             entry=row["transaction_id"],
+            by=row["settled_by"],
         )
         for row in db.rows(
-            "SELECT p.*, m.occurred_on, m.cents, m.text, e.conta_id, e.conferencia_id FROM pending_entries p"
+            "SELECT p.*, m.occurred_on, m.cents, m.text, m.called, e.conta_id, e.conferencia_id FROM pending_entries p"
             " JOIN movimentos m ON m.id = p.movimento_id JOIN extratos e ON e.id = m.extrato_id"
             f" WHERE {which} ORDER BY m.occurred_on, m.id",
             value,
@@ -239,8 +269,11 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
         )
     )
     came: dict[Came, int] = {"right": 0, "corrected": 0, "added": 0, "waits": 0, "out": 0}
+    waits = []
     for each in movimentos(db, row["id"]):
         came[each.came] += 1
+        if each.came == "waits":
+            waits.append(each.cents)
     return Conferencia(
         id=row["id"],
         place=row["message_id"],
@@ -249,6 +282,7 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
         extratos=of,
         count=sum(each.count for each in of),
         came=came,
+        waits=tuple(waits),
     )
 
 
@@ -281,7 +315,8 @@ class Conferencias:
                 raise Unfinished
             place = self._store.add_line("", kind="notice", user_id=person, reply_to=reply_to)
             number = db.value(
-                "INSERT INTO conferencias (message_id) VALUES (?1) RETURNING id", place
+                "INSERT INTO conferencias (message_id, active_at) VALUES (?1, now()) RETURNING id",
+                place,
             )
             within = db.value(
                 "INSERT INTO extratos (conferencia_id, attachment_id, conta_id, first_day, last_day,"
@@ -328,7 +363,25 @@ class Conferencias:
 
     def end(self, number: int, person: int) -> None:
         """Somebody ends it with whatever is left. Of two people, the first did. Raises Gone."""
-        self.go_on(number, "finished", ("collecting", "comparing", "asking"), person)
+        with self._db.transaction():
+            if one(self._db, number).step == "collecting":  # nothing came of it, and nobody is told
+                self._db.run("UPDATE conferencias SET told = 2 WHERE id = ?1", number)
+            self.go_on(number, "finished", ("collecting", "comparing", "asking"), person)
+
+    def end_silent(self, now: datetime) -> datetime | None:
+        """End the one that nobody answered for so long. What was left can be answered on its page. -> when to look again;
+        None: none asks."""
+        row = self._db.row("SELECT id, active_at FROM conferencias WHERE step = 'asking'")
+        if row is None:
+            return None
+        if now < (due := row["active_at"] + SILENCE):
+            return due
+        self.go_on(row["id"], "finished", ("asking",))
+        return None
+
+    def touched(self, number: int) -> None:
+        """Somebody answered."""
+        self._db.run("UPDATE conferencias SET active_at = now() WHERE id = ?1", number)
 
     def go_on(
         self, number: int, step: Step, from_steps: Iterable[Step], by: int | None = None
@@ -342,6 +395,15 @@ class Conferencias:
                     step,
                     by,
                 )
+                if step == "asking":
+                    self.touched(number)
+                    if all_waiting(self._db, number):
+                        self._db.run(
+                            "UPDATE conferencias SET asked_at = COALESCE(asked_at, now()) WHERE id = ?1",
+                            number,
+                        )
+                if step == "finished":
+                    self._db.run("UPDATE conferencias SET ended_at = now() WHERE id = ?1", number)
                 self._store.items_changed([now.place])
 
     # --- when something else changes ---------------------------------------------------------------------

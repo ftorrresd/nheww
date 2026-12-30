@@ -131,6 +131,8 @@ class NewMessage(Wire):
     text: Annotated[str, StringConstraints(max_length=LONGEST_MESSAGE)]
     # The place of the item it replies to.
     reply_to: Annotated[int, Field(strict=True, ge=1, le=10**15)] | None = None
+    # The question of a conferência (`ConferenciaAsks.id`) that was on the screen when the person began to write.
+    asked: Annotated[int, Field(strict=True, ge=1, le=10**15)] | None = None
     files: Annotated[list[SentFile], Field(max_length=MOST_FILES)] = []
 
     @model_validator(mode="after")
@@ -362,6 +364,8 @@ class NewEntry(Wire):
     previsto: WhichPrevisto | None = None
     # The doubt of a conferência that this completes (`Doubt.id`). The amount and the conta are then the bank's.
     doubt: Annotated[int, Field(strict=True, ge=1, le=10**15)] | None = None
+    # Is it the same of all the movimentos that its question is about?
+    alike: bool = False
     not_previstos: Annotated[list[WhichPrevisto], Field(max_length=100)] = []
 
 
@@ -524,6 +528,37 @@ class ExtratoShown(Wire):
     unread: int  # rows of the file that could not be read
 
 
+class AnswerOffered(Wire):
+    code: str  # what AnswerTapped sends
+    label: str
+
+
+class ConferenciaAsks(Wire):
+    """A question of a conferência, about one movimento or several that the bank calls the same."""
+
+    id: int  # one of its doubts
+    said: str  # "3 Pix de R$ 80,00 para Ronalda, em 05/11, 12/11 e 19/11. Foram de quê?"
+    bank: str  # the bank's words of the first
+    count: int  # movimentos
+    answers: list[AnswerOffered]
+    more: list[AnswerOffered]  # the less likely ones, to be shown when `more_called` is tapped
+    more_called: str
+
+
+class AnswerTapped(Wire):
+    """To the question of a doubt, or about that one alone."""
+
+    code: Annotated[
+        str, StringConstraints(min_length=1, max_length=40)
+    ]  # "leave": no lançamento is to be made
+    alone: bool = False
+
+
+class AnswerWritten(Wire):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    alone: bool = False
+
+
 class ConferenciaShown(Wire):
     """The extratos of the casa, compared with the ledger. "collecting": it waits for "Pode conferir"; "comparing":
     nheww is at it; "asking": what `waits` is for people; "finished"."""
@@ -539,6 +574,13 @@ class ConferenciaShown(Wire):
     added: int
     waits: int
     out: int
+    # What those that wait come to: "640,00". They are in no total. None: none does.
+    waits_out: str | None
+    waits_in: str | None
+    # Of one that asks: the question of now, which one it is and of how many.
+    asks: ConferenciaAsks | None
+    asks_number: int
+    asks_of: int
 
 
 class Item(Wire):
@@ -807,12 +849,24 @@ class MovimentoShown(Wire):
     doubt: Doubt | None  # None also while nheww is still at it
 
 
+class ConferenciaQuestion(ConferenciaAsks):
+    movimentos: list[int]  # their numbers
+
+
+class AnswerDone(Wire):
+    """What an answer came to, and how the conferência is now."""
+
+    said: str
+    conferencia: ConferenciaShown
+
+
 class ConferenciaBehind(Fresh):
     """The page of a conferência."""
 
     place: int  # of its item in the conversa
     conferencia: ConferenciaShown
     movimentos: list[MovimentoShown]  # by day
+    questions: list[ConferenciaQuestion]  # also of one that is over: what was left can be answered
 
 
 class CotaUse(Wire):
