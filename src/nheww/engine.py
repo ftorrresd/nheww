@@ -189,18 +189,17 @@ def thread_expired(until: str, recorded: bool = True) -> str:
 
 def conta_not_found(extrato: Extrato, without_number: Sequence[str]) -> str:
     """`without_number`: the contas of that bank whose number nobody wrote yet."""
-    which = f"do {extrato.bank_name}" if extrato.bank_name else "de uma conta"
-    if extrato.ends:
-        which += f", final {extrato.ends},"
-    which = html.escape(which, quote=False)
+    known = [extrato.bank_name, f"final {extrato.ends}" if extrato.ends else ""]
+    named = ", ".join(filter(None, known))
+    which = html.escape(f"extrato ({named})" if named else "extrato", quote=False)
     if without_number:
         names = html.escape(" e ".join(without_number), quote=False)
         return (
-            f"⚠️ Este extrato {which} pode ser de {names}, mas falta o número da conta. Escreva a agência e o "
+            f"⚠️ Este {which} pode ser de {names}, mas falta o número da conta. Escreva a agência e o "
             "número em Contas e cartões, e envie o extrato de novo, por favor."
         )
     return (
-        f"⚠️ Este extrato {which} é de uma conta que ainda não está cadastrada. Cadastre em Contas e cartões, "
+        f"⚠️ Este {which} é de uma conta que ainda não está cadastrada. Cadastre em Contas e cartões, "
         "com a agência e o número, e envie o extrato de novo, por favor."
     )
 

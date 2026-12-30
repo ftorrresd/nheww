@@ -203,7 +203,7 @@ async def test_two_equal_movimentos_and_one_told_and_the_other_way_round(casa, a
 async def test_a_conta_that_is_not_registered(casa, ana):
     assert await give(casa, ana, LUNCH) is None
     assert (await items(ana))[-1]["text"] == (
-        "⚠️ Este extrato do Nubank, final 5678, é de uma conta que ainda não está cadastrada. Cadastre em Contas e cartões, "
+        "⚠️ Este extrato (Nubank, final 5678) é de uma conta que ainda não está cadastrada. Cadastre em Contas e cartões, "
         "com a agência e o número, e envie o extrato de novo, por favor."
     )
     await conta(ana)
@@ -231,7 +231,7 @@ async def test_banks_that_share_a_code_are_told_apart_by_the_number(casa, ana):
     assert "pode ser de mais de uma conta: Rico da Ana e XP do Bruno" in await told(casa)
 
 
-@pytest.mark.parametrize(("more", "said"), [({"card": True}, "é de um cartão"), ({"bank": "999", "org": "Banco Sol"}, "do Banco Sol, final 5678, é de uma conta que ainda não")])
+@pytest.mark.parametrize(("more", "said"), [({"card": True}, "é de um cartão"), ({"bank": "999", "org": "Banco Sol"}, "(Banco Sol, final 5678) é de uma conta que ainda não")])
 async def test_what_opens_none(casa, ana, more, said):
     await conta(ana)
     assert await give(casa, ana, LUNCH, **more) is None
