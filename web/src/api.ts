@@ -317,9 +317,9 @@ export const changeConta = (id: number, sent: ContaChange) =>
   read<Contas>(ask("PATCH", `/api/contas/${id}`, sent, soon()));
 export const removeConta = (id: number, sent: ContaSeen) =>
   read<Contas>(ask("POST", `/api/contas/${id}/remove`, sent, soon()));
-/** How the conta is, when somebody changed it meanwhile and so nothing was done to it. */
-export const contaNow = (problem: unknown) =>
-  problem instanceof Refused ? problem.answer?.conta : undefined;
+/** How they are, when somebody changed the conta, or whose principal one is which, and so nothing was done. */
+export const contasNow = (problem: unknown) =>
+  problem instanceof Refused ? problem.answer?.contas : undefined;
 
 /** The credit cards. Whatever is done to one is answered with all of them. */
 export const cartoes = () => read<Cartoes>(ask("GET", "/api/cartoes", undefined, soon()));

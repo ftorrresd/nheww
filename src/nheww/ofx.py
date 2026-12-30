@@ -19,9 +19,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from .banks import BANKS
+from . import banks
 from .extrato import Extrato, Movimento, balance, masked
-from .text import normalize
 
 _TAG = re.compile(r"<(/?)([A-Za-z0-9._]+)[^<>]*>([^<]*)")
 _CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
@@ -137,7 +136,7 @@ def _extrato(one: _Statement) -> Extrato | None:
     currency = one.head.get("CURDEF", "").upper()
     return Extrato(
         of="cartao" if one.card else "conta",
-        code=code.zfill(3) if code else _code_of(one.org),
+        code=code.zfill(3) if code else banks.code_of(one.org),
         bank=one.org,
         first=first,
         last=last,
@@ -149,11 +148,6 @@ def _extrato(one: _Statement) -> Extrato | None:
         currency="BRL" if currency in _REAIS else currency,
         unread=unread,
     )
-
-
-def _code_of(org: str) -> str:
-    said = normalize(org)
-    return next((code for code, names in BANKS.items() if said in map(normalize, names)), "")
 
 
 def _words(said: dict[str, str]) -> str:

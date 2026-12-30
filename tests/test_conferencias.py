@@ -220,6 +220,17 @@ async def test_a_conta_without_its_number_and_an_extrato_that_fits_two(casa, ana
     assert "Este extrato pode ser de mais de uma conta: Uma e Outra." in await told(casa)
 
 
+async def test_banks_that_share_a_code_are_told_apart_by_the_number(casa, ana):
+    await conta(ana, name="Rico da Ana", bank="Rico", number="5511-2")
+    await conta(ana, name="XP da Ana", bank="XP", number="5522-3")
+    given = await give(casa, ana, LUNCH, bank="348", org="XP Investimentos", agency="", number="5511-2")
+    assert given["conferencia"]["extratos"][0]["conta"] == "Rico da Ana"
+    await ana.post(f"/api/conferencias/{given['conferencia']['id']}/end")
+    await conta(ana, name="XP do Bruno", bank="XP", number="5511-2", owners=[2])
+    assert (await give(casa, ana, LUNCH, bank="348", agency="", number="5511-2", key="2"))["id"] == given["id"]
+    assert "pode ser de mais de uma conta: Rico da Ana e XP do Bruno" in await told(casa)
+
+
 @pytest.mark.parametrize(("more", "said"), [({"card": True}, "é de um cartão"), ({"bank": "999", "org": "Banco Sol"}, "do Banco Sol, final 5678, é de uma conta que ainda não")])
 async def test_what_opens_none(casa, ana, more, said):
     await conta(ana)

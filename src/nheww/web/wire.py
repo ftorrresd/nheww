@@ -398,7 +398,7 @@ class WhichCartao(Wire):
 class WhichConta(Wire):
     id: int
     name: str
-    only_of: list[int]  # the people of whom it is the only conta corrente
+    principal_of: list[int]  # the people whose principal one it is
 
 
 class Choices(Wire):
@@ -853,6 +853,7 @@ class ContaShown(Wire):
     bank: str
     kind: ContaKind
     owners: list[str]  # people of the casa
+    principal_of: list[str]  # the ones of them who have it as their principal one
     holders: list[str]  # as the bank writes them
     ends: (
         str | None
@@ -1122,6 +1123,7 @@ class ContaTerms(Wire):
     number: str
     kind: ContaKind
     owners: list[int]
+    principal_of: list[int]  # the ones of them who have it as their principal one
     holders: list[str]
     stays: str | None  # why it cannot be removed now, in words; None: it can
     changed_by: str | None  # who registered it, or changed it last
@@ -1133,6 +1135,8 @@ class Contas(Fresh):
     contas: list[ContaTerms]
     people: list[Person]  # whose one may be
     banks: list[str]  # to choose from: any other name will do
+    # Whose principal conta became another by itself with what was just done, in words. None: nobody's.
+    moved: str | None = None
 
 
 ContaName = Annotated[str, StringConstraints(max_length=40, strip_whitespace=True)]
@@ -1146,6 +1150,16 @@ Holders = Annotated[
 Owners = Annotated[list[Annotated[int, Field(strict=True, ge=1, le=10**15)]], Field(max_length=100)]
 
 
+class PrincipalChoice(Wire):
+    """The conta is to be the principal one of this person."""
+
+    person: Annotated[int, Field(strict=True, ge=1, le=10**15)]
+    instead_of: ContaId | None  # the one that was, as whoever chose saw it. None: there was none
+
+
+PrincipalChoices = Annotated[list[PrincipalChoice], Field(max_length=100)]
+
+
 class NewConta(Wire):
     name: ContaName
     bank: Bank
@@ -1154,6 +1168,7 @@ class NewConta(Wire):
     agency: Agency = ""
     number: Number = ""
     holders: Holders = []
+    principal_of: PrincipalChoices = []
 
 
 class ContaChange(Wire):
@@ -1167,6 +1182,7 @@ class ContaChange(Wire):
     agency: Agency | None = None
     number: Number | None = None
     holders: Holders | None = None
+    principal_of: PrincipalChoices = []
 
 
 class ContaSeen(Wire):
@@ -1176,10 +1192,11 @@ class ContaSeen(Wire):
 
 
 class ContaOutdated(Wire):
-    """Somebody changed the conta meanwhile, and nothing was done. `conta` is how it is."""
+    """Somebody changed the conta meanwhile, or whose principal one is which, and nothing was done. `contas`
+    is how they are."""
 
     error: str
-    conta: ContaTerms
+    contas: Contas
 
 
 class Metas(Fresh):

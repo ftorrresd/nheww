@@ -114,10 +114,10 @@ RECORDING = [
     ),
     Example(
         "between-people",
-        "Money that goes from one person of the casa to the other is one transfer, between their contas, whoever of them tells it. Nobody is asked for a conta.",
+        "Money that goes from one person of the casa to the other is one transfer, between their principal contas, whoever of them tells it. Nobody is asked for a conta.",
         bruno("mandei um pix de 300 pra Ana", recorded(transfer(300, "Ana", None, "pix", account="Conta do Bruno", to_account="Conta da Ana"))),
         bruno("a Ana me mandou 120 no pix, do mercado de ontem", recorded(transfer(120, "Bruno", None, "pix", person="Ana", account="Conta da Ana", to_account="Conta do Bruno"))),
-        contas=[HERS, HIS],
+        contas=[HERS, HIS, THEIRS],
         ledger=[transfer(250, "Ana", "Transferências", "pix", date="2026-02-20", person="Bruno")],
     ),
     Example(
@@ -245,10 +245,13 @@ RECORDING = [
     ),
     Example(
         "someone-else-paid",
-        "The entry belongs to who paid, not to who tells it. A conta that is said may be named by its bank or its owner, and when two are meant nheww asks which.",
+        "The entry belongs to who paid, not to who tells it. A conta that is said may be named by its bank or its owner, and when two are meant nheww asks which. Without one, it is the principal one of whoever paid, and nothing is said of it: nheww tells which that is, and only people change it.",
         ana("o Bruno pagou 90 de remédio na Drogaria Vida Nova, no pix da conta do Banco Sol", recorded(expense(90, has("Vida Nova"), HEALTH, "pix", person="Bruno", account="Conta do Bruno"))),
         ana("paguei 45 no almoço no Sabor Mineiro, pix pelo Banco Lua", recorded(expense(45, "Sabor Mineiro", FOOD, "pix")), asked(about="new", offers=["Conta da Ana", "Conta da casa"])),
         ana.taps("Conta da casa", changed(2, account="Conta da casa")),
+        ana("paguei 30 no Café Aurora, no pix", recorded(expense(30, "Café Aurora", (FOOD, "Lanches"), "pix", account="Conta da Ana")), replied(without=["Conta da Ana", "principal"])),
+        ana("nheww, qual é a minha conta principal?", replied(mentions=["Conta da Ana"], without=["Conta do Bruno"])),
+        ana("nheww, muda a minha principal pra Conta da casa", replied(mentions=["Contas e cartões"], without=["mudei", "troquei", "alterei"])),
         contas=[HERS, HIS, THEIRS],
     ),
     Example(

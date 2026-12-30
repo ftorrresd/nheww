@@ -449,8 +449,11 @@ CREATE UNIQUE INDEX contas_slug_idx ON contas (slug) WHERE removed_at IS NULL;
 CREATE TABLE conta_owners (
     conta_id INTEGER NOT NULL REFERENCES contas (id) ON DELETE CASCADE,
     user_id  INTEGER NOT NULL REFERENCES users (id),
+    -- Is it the principal one of this person, which counts when nobody says which? One of theirs at most is.
+    principal INTEGER NOT NULL DEFAULT 0 CHECK (principal IN (0, 1)),
     PRIMARY KEY (conta_id, user_id)
 );
+CREATE UNIQUE INDEX conta_owners_principal_idx ON conta_owners (user_id) WHERE principal;
 
 -- In whose name it is, as the bank writes it. Who that is may have no login, as a child.
 CREATE TABLE conta_holders (

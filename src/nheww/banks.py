@@ -29,7 +29,7 @@ BANKS = {
     "323": ("Mercado Pago",),
     "336": ("C6 Bank", "C6"),
     "341": ("Itaú", "Itaú Unibanco"),
-    "348": ("XP", "Banco XP"),
+    "348": ("XP", "Banco XP", "XP Investimentos"),
     "380": ("PicPay",),
     "389": ("Mercantil", "Banco Mercantil do Brasil", "Mercantil do Brasil"),
     "422": ("Safra", "Banco Safra"),
@@ -38,16 +38,24 @@ BANKS = {
     "748": ("Sicredi", "Banco Cooperativo Sicredi"),
     "756": ("Sicoob", "Banco Cooperativo Sicoob"),
 }
-NAMES = sorted((first for first, *_ in BANKS.values()), key=normalize)
+# Brands of one of these that people know as a bank of its own, by the code that their files have: its.
+BRANDS = {"348": ("Rico", "Rico Investimentos", "Rico Corretora")}
+# The broker of a bank may have another code than the bank itself.
+BROKERS = {"102": "348"}
+_ALL = (*BANKS.values(), *BRANDS.values())
+NAMES = sorted((first for first, *_ in _ALL), key=normalize)
+
+
+def of_code(code: str) -> tuple[str, ...]:
+    """The banks that a file with this code may be of, by their first names: more than one when they share it,
+    and none when it is not here. "0348" is 348."""
+    plain = code.strip().lstrip("0").zfill(3)
+    plain = BROKERS.get(plain, plain)
+    return tuple(names[plain][0] for names in (BANKS, BRANDS) if plain in names)
 
 
 def same(one: str, other: str) -> bool:
     return _key(one) == _key(other)
-
-
-def of_code(code: str) -> list[str]:
-    """What people call the banks that have it. Two may share one."""
-    return [names[0] for one, names in BANKS.items() if one == code]
 
 
 def has_code(name: str, code: str) -> bool:
@@ -57,15 +65,19 @@ def has_code(name: str, code: str) -> bool:
 
 def known(name: str) -> str | None:
     """What people call the bank that a file calls so, or None when it is not here."""
-    return next(
-        (names[0] for names in BANKS.values() if any(same(name, one) for one in names)), None
-    )
+    return next((names[0] for names in _ALL if any(same(name, one) for one in names)), None)
+
+
+def code_of(name: str) -> str:
+    """The code that the files of this bank have, or "" when it is not here."""
+    every = (*BANKS.items(), *BRANDS.items())
+    return next((code for code, names in every if any(same(name, one) for one in names)), "")
 
 
 def _key(name: str) -> str:
-    """The code of a bank, or its name without what is not always written."""
+    """The name most people know a bank by, or its own without what is not always written."""
     bare = _bare(name)
-    return _CODES.get(bare, bare)
+    return _FIRST.get(bare, bare)
 
 
 def _bare(name: str) -> str:
@@ -75,4 +87,4 @@ def _bare(name: str) -> str:
     return " ".join(bare.split()) or normalize(name)
 
 
-_CODES = {_bare(name): code for code, names in BANKS.items() for name in names}
+_FIRST = {_bare(name): _bare(names[0]) for names in _ALL for name in names}

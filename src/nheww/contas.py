@@ -5,6 +5,11 @@ A conta is **the same one** as another when the bank, the agência and the numbe
 three is written: `same_number` does not mind zeros in front, dots, or a check digit that only one of the two
 has. The bank is compared in banks.py. One without a number yet is the same as none.
 
+**The principal conta** of a person is the one that counts when nobody says which (moved.py). It is the first conta
+corrente that was theirs, until somebody chooses another. While they have a conta corrente they have one: when it is removed,
+is not theirs or is no conta corrente any more, the oldest of the others takes its place. One of another kind is it only by
+being chosen. Only people choose, and whoever does says which one they saw there, so that of two at once the second is told.
+
 **What leaves the server.** nheww's model is shown the name, the bank, the owners and `ends`. The agência, the
 whole number and the names of the holders are for the people: only the form of a conta gets the first two, and no
 device keeps them.
@@ -13,7 +18,7 @@ device keeps them.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -43,6 +48,18 @@ class Gone(LookupError):
 
 class Changed(Exception):
     """Somebody changed it since the person looked. Nothing was done."""
+
+
+class PrincipalChanged(Exception):
+    """The principal conta of this person is another one than whoever chose saw. Nothing was done."""
+
+    def __init__(self, person: int) -> None:
+        super().__init__(person)
+        self.person = person
+
+
+class NotTheirs(ValueError):
+    """It was to be the principal one of somebody who is no owner of it."""
 
 
 class NameTaken(ValueError):
@@ -85,6 +102,7 @@ class Conta:
     changed_by: str | None
     given: Given
     owners: tuple[User, ...]
+    principal_of: tuple[User, ...] = ()  # some of the owners, or all, or none
 
     @property
     def name(self) -> str:
@@ -99,6 +117,12 @@ class Conta:
         """The last four digits. None when that would be all of its number, or there is none."""
         plain = _plain(self.given.number)
         return plain[-4:].upper() if len(plain) > 4 else None
+
+
+# The people whose principal conta became another by itself, each with the one it is now, if any.
+Moved = list[tuple[User, Conta | None]]
+# For whom a conta is to be the principal one, and which one was it as the person who chose saw it.
+Chosen = Mapping[int, int | None]
 
 
 def same_number(one: str, other: str) -> bool:
@@ -145,11 +169,15 @@ class Contas:
     def all(self) -> list[Conta]:
         """In the order they were registered, without the removed ones."""
         owners: dict[int, list[User]] = {}
+        principal: dict[int, list[User]] = {}
         for row in self._db.rows(
-            "SELECT o.conta_id, u.id, u.name FROM conta_owners o JOIN users u ON u.id = o.user_id"
+            "SELECT o.conta_id, o.principal, u.id, u.name FROM conta_owners o JOIN users u ON u.id = o.user_id"
             " ORDER BY u.id"
         ):
-            owners.setdefault(row["conta_id"], []).append(User(row["id"], row["name"]))
+            who = User(row["id"], row["name"])
+            owners.setdefault(row["conta_id"], []).append(who)
+            if row["principal"]:
+                principal.setdefault(row["conta_id"], []).append(who)
         holders: dict[int, list[str]] = {}
         for row in self._db.rows("SELECT * FROM conta_holders ORDER BY place"):
             holders.setdefault(row["conta_id"], []).append(row["name"])
@@ -168,6 +196,7 @@ class Contas:
                     tuple(holders.get(row["id"], ())),
                 ),
                 tuple(owners[row["id"]]),
+                tuple(principal.get(row["id"], ())),
             )
             for row in self._db.rows(
                 "SELECT c.*, u.name AS person FROM contas c LEFT JOIN users u ON u.id = c.changed_by"
@@ -183,7 +212,7 @@ class Contas:
 
     def meant(self, said: str, person: int | None = None) -> list[Conta]:
         """The ones that words may mean: by the name, by the bank, or by whose or what kind it is ("a
-        poupança da Ana", "Banco Lua"). When several do, it is the one of the `person`, if that is one alone; or,
+        poupança da Ana", "Banco Lua", "a principal"). When several do, it is the one of the `person`, if that is one alone; or,
         when the words say whose it is, the one that is of nobody else."""
         there, words = self.all(), normalize(said).split()
         if found := [one for one in there if normalize(one.name).split() == words]:
@@ -200,6 +229,9 @@ class Contas:
             for who in one.owners
             if normalize(who.name).split()[0] in telling
         }
+        if "principal" in telling:  # of whoever was named, or of the person
+            whose = named or {person}
+            return [one for one in found if whose & {who.id for who in one.principal_of}]
         theirs = [
             one
             for one in found
@@ -235,9 +267,10 @@ class Contas:
 
     # --- what a person does to them --------------------------------------------------------------
 
-    def add(self, given: Given, by: int) -> Conta:
+    def add(self, given: Given, by: int, principal_of: Chosen | None = None) -> Conta:
         with self._db.transaction():
             self._free(given)
+            chosen = self._chosen(given, principal_of)
             number = self._db.value(
                 "INSERT INTO contas (name, slug, bank, agency, number, kind, changed_by)"
                 " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
@@ -245,14 +278,23 @@ class Contas:
                 by,
             )
             self._write_people(number, given)
+            self._settle_principal(number, chosen)
             self._log(by, "add_conta", number, given.name)
             return self.one(number)
 
-    def change(self, number: int, revision: int, by: int, changes: dict[str, object]) -> None:
+    def change(
+        self,
+        number: int,
+        revision: int,
+        by: int,
+        changes: dict[str, object],
+        principal_of: Chosen | None = None,
+    ) -> Moved:
         """`changes`: fields of Given."""
         with self._db.transaction():
             was = self._current(number, revision).given
             given = replace(was, **changes)  # type: ignore[arg-type]
+            chosen, before = self._chosen(given, principal_of), self._principals()
             self._free(given, but=number)
             self._write_people(number, given)
             self._db.run(
@@ -267,21 +309,29 @@ class Contas:
             ):  # by which what was said in the conversa is found (search.py)
                 self._store.entries_changed("?1 IN (conta_id, to_conta_id)", number)
                 Conferencias(self._store).renamed(number)
+            if was.kind == "checking" and given.kind != "checking":
+                self._no_principal(number)
+            self._settle_principal(number, chosen)
             self._log(by, "change_conta", number, given.name)
+            return self._moved(before, chosen)
 
-    def remove(self, number: int, revision: int, by: int) -> None:
+    def remove(self, number: int, revision: int, by: int) -> Moved:
         """Whatever names it goes on doing so. Not while it pays a cartão: that raises Pays."""
         with self._db.transaction():
             was = self._current(number, revision)
             if pays := self.pays(number):
                 raise Pays(pays)
+            before = self._principals()
             self._db.run(
                 "UPDATE contas SET removed_at = now(), revision = revision + 1, changed_by = ?2"
                 " WHERE id = ?1",
                 number,
                 by,
             )
+            self._no_principal(number)
+            self._settle_principal(number, [])
             self._log(by, "remove_conta", number, was.name)
+            return self._moved(before, [])
 
     def _current(self, number: int, revision: int) -> Conta:
         found = self.one(number)
@@ -302,12 +352,62 @@ class Contas:
             ):
                 raise Registered(one.name)
 
+    # --- the principal one of each person ---------------------------------------------------------
+
+    def _principals(self) -> dict[User, int]:
+        return {who: one.id for one in self.all() for who in one.principal_of}
+
+    def _chosen(self, given: Given, principal_of: Chosen | None) -> list[int]:
+        """The people for whom it was chosen, if they own it and the person saw what is there now."""
+        now = {who.id: number for who, number in self._principals().items()}
+        for person, seen in (principal_of or {}).items():
+            if person not in given.owners:
+                raise NotTheirs
+            if now.get(person) != seen:
+                raise PrincipalChanged(person)
+        return list(principal_of or ())
+
+    def _no_principal(self, number: int) -> None:
+        self._db.run("UPDATE conta_owners SET principal = 0 WHERE conta_id = ?1", number)
+
+    def _settle_principal(self, number: int, chosen: Sequence[int]) -> None:
+        """`number` is it for the `chosen`, and the oldest conta corrente for everybody who has none."""
+        for person in chosen:
+            self._db.run("UPDATE conta_owners SET principal = 0 WHERE user_id = ?1", person)
+            self._db.run(
+                "UPDATE conta_owners SET principal = 1 WHERE conta_id = ?1 AND user_id = ?2",
+                number,
+                person,
+            )
+        self._db.run(
+            "UPDATE conta_owners SET principal = 1 WHERE (conta_id, user_id) IN ("
+            "SELECT min(c.id), o.user_id FROM conta_owners o JOIN contas c ON c.id = o.conta_id"
+            " WHERE c.kind = 'checking' AND c.removed_at IS NULL"
+            " AND o.user_id NOT IN (SELECT user_id FROM conta_owners WHERE principal)"
+            " GROUP BY o.user_id)"
+        )
+
+    def _moved(self, before: Mapping[User, int], chosen: Sequence[int]) -> Moved:
+        """Whoever had one and has another now, or none, without anybody having chosen that."""
+        after = self._principals()
+        there = {one.id: one for one in self.all()}
+        return [
+            (who, there.get(after.get(who, 0)))
+            for who, was in before.items()
+            if who.id not in chosen and after.get(who) != was
+        ]
+
     def _write_people(self, number: int, given: Given) -> None:
-        for table in ("conta_owners", "conta_holders"):
-            self._db.run(f"DELETE FROM {table} WHERE conta_id = ?1", number)
+        kept = ", ".join(str(int(person)) for person in given.owners)
+        self._db.run(
+            f"DELETE FROM conta_owners WHERE conta_id = ?1 AND user_id NOT IN ({kept})", number
+        )
+        self._db.run("DELETE FROM conta_holders WHERE conta_id = ?1", number)
         for person in set(given.owners):
             self._db.run(
-                "INSERT INTO conta_owners (conta_id, user_id) VALUES (?1, ?2)", number, person
+                "INSERT INTO conta_owners (conta_id, user_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+                number,
+                person,
             )
         for place, name in enumerate(given.holders, 1):
             self._db.run(
@@ -325,7 +425,8 @@ class Contas:
 def _words(one: Conta) -> set[str]:
     """What a conta may be called by. Of its number, only what the model is shown too."""
     texts = [one.name, one.bank, *(who.name for who in one.owners), one.ends or ""]
-    return set(normalize(" ".join(texts)).split()) | _KINDS[one.given.kind]
+    principal = {"principal"} if one.principal_of else set()
+    return set(normalize(" ".join(texts)).split()) | _KINDS[one.given.kind] | principal
 
 
 def _columns(given: Given) -> Sequence[str]:

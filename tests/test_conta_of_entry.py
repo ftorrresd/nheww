@@ -44,7 +44,7 @@ SENT = {"kind": "transfer", "category": "", "counterparty": "Bruno", "descriptio
 # --- what is filled in ----------------------------------------------------------------------------------
 
 
-async def test_the_only_conta_corrente_of_a_person_is_filled_in(casa, ana):
+async def test_the_conta_corrente_of_a_person_is_filled_in(casa, ana):
     await both(ana)
     await conta(ana, name="Poupança da Ana", number="77", kind="savings")
     assert of(await added(ana)) == ("Conta da Ana", None)
@@ -52,12 +52,10 @@ async def test_the_only_conta_corrente_of_a_person_is_filled_in(casa, ana):
     assert of(await added(ana, amount="47", kind="income", category="", counterparty="Empresa X")) == ("Conta da Ana", None)
 
 
-async def test_with_two_or_none_it_stays_empty(casa, ana):
+async def test_without_one_it_stays_empty(casa, ana):
     assert of(await added(ana)) == (None, None)
-    await conta(ana)
-    await conta(ana, name="Conta da casa", number="9", owners=[1, 2])
+    await conta(ana, kind="savings")
     assert of(await added(ana, amount="46")) == (None, None)
-    assert of(await added(ana, amount="47", person=2)) == ("Conta da casa", None)
 
 
 @pytest.mark.parametrize("method", ["credit_card", "cash", "voucher"])
@@ -264,7 +262,18 @@ async def test_nheww_fills_in_what_nobody_said_and_asks_nothing(casa, ana, bruno
     assert (told["transaction"]["account"], told["transaction"]["to_account"]) == ("Conta da Ana", "Conta do Bruno")
     await conta(ana, name="Conta da casa", number="9", owners=[1, 2])
     told = await record(casa, bruno, amount=46)
-    assert told["ok"] and told["transaction"]["account"] is None and "which_account" not in told
+    assert told["transaction"]["account"] == "Conta do Bruno" and "which_account" not in told
+
+
+async def test_nobody_sends_a_transferencia_to_themselves_unless_it_goes_to_another_conta(casa, ana, bruno):
+    await both(ana)
+    told = await tell(casa, bruno, "a Ana me mandou 120", use(("record_transaction", MOVED | {"amount": 120, "person": "Ana", "counterparty": "Ana"})))
+    assert "Bruno in `counterparty`" in told["error"] and not casa.db.rows("SELECT 1 FROM transactions")
+    told = await tell(casa, bruno, "é, pra mim", use(("record_transaction", MOVED | {"amount": 120, "person": "Ana", "counterparty": "Bruno"})))
+    assert (told["transaction"]["account"], told["transaction"]["to_account"]) == ("Conta da Ana", "Conta do Bruno")
+    await conta(ana, name="Reserva", number="7", kind="savings")
+    told = await tell(casa, bruno, "a Ana guardou 80 na poupança", use(("record_transaction", MOVED | {"amount": 80, "person": "Ana", "counterparty": "Ana", "to_account": "Reserva"})))
+    assert (told["transaction"]["account"], told["transaction"]["to_account"]) == ("Conta da Ana", "Reserva")
 
 
 @pytest.mark.parametrize(

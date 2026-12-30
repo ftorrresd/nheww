@@ -32,7 +32,7 @@ const only = <T>(all: T[]) => (all.length === 1 ? all[0] : undefined);
 /** `is`: what the form has. `was`: the lançamento before; none while it is being added. */
 export function sides(is: Facts, was: EntryDetail | undefined, typed: Partial<Sides>, offer: Choices): Sides {
   const { contas, cartoes, people } = offer;
-  const onlyOf = (person: number | undefined) => contas.find(({ only_of }) => only_of.includes(person!))?.id;
+  const principalOf = (person: number | undefined) => contas.find(({ principal_of }) => principal_of.includes(person!))?.id;
   const receiver = (name: string) => {
     const said = plain(name);
     const named = people.map((one) => ({ id: one.id, name: plain(one.name) }));
@@ -69,12 +69,12 @@ export function sides(is: Facts, was: EntryDetail | undefined, typed: Partial<Si
   let [conta, to] = ["", ""];
   if (hasConta(is)) {
     conta = side(typed.conta, had, !!facts && why(facts) === why(is), () =>
-      cartao(is) ? card?.conta : filledIn(is) ? onlyOf(Number(is.person)) : undefined,
+      cartao(is) ? card?.conta : filledIn(is) ? principalOf(Number(is.person)) : undefined,
     );
   }
   if (hasTo(is)) {
     to = side(typed.to_conta, hadTo, !!facts && whyTo(facts) === whyTo(is), () =>
-      filledIn(is) ? onlyOf(receiver(is.counterparty)) : undefined,
+      filledIn(is) ? principalOf(receiver(is.counterparty)) : undefined,
     );
   }
   // The same on both sides: what was chosen stays, and then what was ever said.

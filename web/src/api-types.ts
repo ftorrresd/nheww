@@ -176,6 +176,7 @@ export interface ContaChange {
   agency?: string | null;
   number?: string | null;
   holders?: Array<string> | null;
+  principal_of?: Array<PrincipalChoice>;
 }
 
 export interface ContaChoice {
@@ -186,7 +187,7 @@ export interface ContaChoice {
 
 export interface ContaOutdated {
   error: string;
-  conta: ContaTerms;
+  contas: Contas;
 }
 
 export interface ContaSeen {
@@ -199,6 +200,7 @@ export interface ContaShown {
   bank: string;
   kind: "checking" | "savings" | "investment";
   owners: Array<string>;
+  principal_of: Array<string>;
   holders: Array<string>;
   ends: string | null;
   cartoes: Array<number>;
@@ -213,6 +215,7 @@ export interface ContaTerms {
   number: string;
   kind: "checking" | "savings" | "investment";
   owners: Array<number>;
+  principal_of: Array<number>;
   holders: Array<string>;
   stays: string | null;
   changed_by: string | null;
@@ -224,6 +227,7 @@ export interface Contas {
   contas: Array<ContaTerms>;
   people: Array<Person>;
   banks: Array<string>;
+  moved?: string | null;
 }
 
 export interface CotaCategory {
@@ -646,6 +650,7 @@ export interface NewConta {
   agency?: string;
   number?: string;
   holders?: Array<string>;
+  principal_of?: Array<PrincipalChoice>;
 }
 
 export interface NewDigits {
@@ -880,6 +885,11 @@ export interface Previsto {
   soon: boolean;
 }
 
+export interface PrincipalChoice {
+  person: number;
+  instead_of: number | null;
+}
+
 export interface Problem {
   error: string;
 }
@@ -1063,7 +1073,7 @@ export interface WhichCartao {
 export interface WhichConta {
   id: number;
   name: string;
-  only_of: Array<number>;
+  principal_of: Array<number>;
 }
 
 export interface WhichPrevisto {

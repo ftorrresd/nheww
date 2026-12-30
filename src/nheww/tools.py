@@ -931,6 +931,11 @@ WHICH_CARD = (
     "words already tell: then call update_transaction with it in card. For several entries of one "
     "message, ask once for all of them, naming them."
 )
+BOTH_ENDS = (
+    "Nothing was saved: {person} both sent and received it. `person` is who sent a transfer and `counterparty` "
+    "who received it. When {person} sent it to {teller}, who is telling you, pass {teller} in `counterparty`. When it went from "
+    "one account of {person} to another, pass that one in `to_account`."
+)
 WHICH_ACCOUNT = (
     "What they said may be any of these accounts: {options}. Ask which with ask_question, transaction_id {number} and "
     "these as options, and then call update_transaction with it in {field}."
@@ -1575,6 +1580,8 @@ class Toolbox:
         card = self._card(a.card or draft.get("card"))
         contas, doubts = {}, {}
         receiver = self.store.called(a.counterparty) if a.kind == "transfer" else None
+        if receiver == person.id != self.run.user.id and not a.to_account:
+            raise StoreError(BOTH_ENDS.format(person=person.name, teller=self.run.user.name))
         for name, whose in (("account", person.id), ("to_account", receiver or person.id)):
             one, several = self._account(name, getattr(a, name) or draft.get(name), whose)
             contas |= one

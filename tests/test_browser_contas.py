@@ -65,13 +65,13 @@ async def test_a_conta_is_registered_and_then_a_cartao_that_it_pays(december, ne
     await expect(dialog.get_by_label("Banco")).to_be_focused()
     await dialog.get_by_label("Banco").fill("Banco Lua")
     await button(dialog, "Poupança").click()
-    await expect(dialog.get_by_role("checkbox", name="Ana")).to_be_checked()  # whoever is registering it
-    await dialog.get_by_role("checkbox", name="Ana").uncheck()
+    await expect(dialog.get_by_role("checkbox", name="Ana", exact=True)).to_be_checked()  # whoever is registering it
+    await dialog.get_by_role("checkbox", name="Ana", exact=True).uncheck()
     await button(dialog, "Salvar").click()
     await expect(dialog.get_by_role("alert")).to_have_text("Escolha de quem é a conta.")
-    await expect(dialog.get_by_role("checkbox", name="Ana")).to_be_focused()
-    await dialog.get_by_role("checkbox", name="Ana").check()
-    await dialog.get_by_role("checkbox", name="Bruno").check()
+    await expect(dialog.get_by_role("checkbox", name="Ana", exact=True)).to_be_focused()
+    await dialog.get_by_role("checkbox", name="Ana", exact=True).check()
+    await dialog.get_by_role("checkbox", name="Bruno", exact=True).check()
     await dialog.get_by_label("Número").fill("não sei")
     await button(dialog, "Salvar").click()
     await expect(dialog.get_by_role("alert")).to_have_text("Escreva só os números, com o traço se tiver: 12345-6.")
@@ -128,7 +128,7 @@ async def test_a_cartao_moves_to_another_conta_and_then_the_first_can_go(decembe
     await button(page, "Editar a conta Conta da Ana").click()
     await button(page, "Remover").click()
     await button(page, "Remover").click()
-    await expect(done(page)).to_have_text("Você removeu a conta Conta da Ana.")
+    await expect(done(page)).to_have_text("Você removeu “Conta da Ana”. A conta principal de Ana agora é “Conta da casa”.")
     await expect(group(page, "Conta da Ana")).to_have_count(0)
 
 
@@ -140,7 +140,7 @@ async def test_what_the_other_person_changes_meanwhile_is_asked_about(december, 
     dialog = page.get_by_role("dialog", name="Editar conta")
     await expect(dialog.get_by_label("Agência")).to_have_value("0417")
     await dialog.get_by_label("Banco").fill("Banco Sol")
-    await dialog.get_by_role("checkbox", name="Bruno").check()
+    await dialog.get_by_role("checkbox", name="Bruno", exact=True).check()
     Contas(december.store).change(number, 1, 2, {"name": "Conta da casa", "bank": "Banco Terra"})
     await expect(dialog.get_by_role("alert")).to_contain_text("Bruno mudou esta conta enquanto você editava.")
     await expect(dialog.get_by_label("Nome")).to_have_value("Conta da casa")
@@ -244,3 +244,116 @@ async def test_contas_are_accessible(december, new_page, screen, scheme):
     await button(page, "Adicionar final").click()
     await button(page, "Salvar").scroll_into_view_if_needed()
     await check("cartao-digits")
+
+
+# --- the principal one of each person -----------------------------------------------------------------
+
+
+def principal(page: Page) -> Locator:
+    return page.get_by_role("group", name="Conta principal", exact=True)
+
+
+async def test_with_one_conta_corrente_each_nobody_has_anything_to_decide(december, new_page):
+    conta(december, "Conta da casa", owners=(1, 2))
+    page = await new_page(**PHONE)
+    await opened(page)
+    await expect(group(page, "Conta da casa")).to_contain_text("É a principal de Ana e Bruno")
+    await button(page, "Editar a conta Conta da casa").click()
+    await expect(page.get_by_label("Nome")).to_have_value("Conta da casa")
+    await expect(principal(page)).to_have_count(0)
+
+
+async def test_the_principal_conta_is_chosen_in_the_form_and_another_takes_the_place_of_one_removed(december, new_page):
+    conta(december)
+    conta(december, "Conta da casa", number="9", owners=(1, 2))
+    page = await new_page(**PHONE)
+    await opened(page)
+    await button(page, "Editar a conta Conta da Ana").click()
+    await expect(principal(page)).to_contain_text("É a principal de AnaPara trocar, edite a conta que vai ser a principal.")
+    await page.keyboard.press("Escape")
+    await button(page, "Editar a conta Conta da casa").click()
+    await expect(principal(page)).to_contain_text("Hoje é “Conta da Ana”")
+    await expect(principal(page).get_by_role("checkbox")).to_have_count(1)  # Bruno has no other
+    await principal(page).get_by_role("checkbox", name="Principal de Ana").check()
+    await button(page, "Salvar").click()
+    await expect(done(page)).to_have_text("Conta salva.")
+    await expect(group(page, "Conta da casa")).to_contain_text("É a principal de Ana e Bruno")
+    await expect(group(page, "Conta da Ana")).not_to_contain_text("principal")
+    await button(page, "Editar a conta Conta da casa").click()
+    await button(page, "Remover").click()
+    await button(page, "Remover").click()
+    await expect(done(page)).to_have_text("Você removeu “Conta da casa”. A conta principal de Ana agora é “Conta da Ana”.")
+
+
+async def test_whoever_chooses_second_is_told_and_sees_which_it_is_now(december, new_page):
+    conta(december)
+    ours = conta(december, "Conta da casa", number="9", owners=(1, 2))
+    page = await new_page(**COMPUTER)
+    await opened(page)
+    await button(page, "Nova conta").click()
+    dialog = page.get_by_role("dialog", name="Nova conta")
+    await dialog.get_by_label("Nome").fill("Salário")
+    await dialog.get_by_label("Banco").fill("Rico")
+    mine = principal(page).get_by_role("checkbox", name="Principal de Ana")
+    await mine.check()
+    Contas(december.store).change(ours, 1, 2, {}, {1: 1})
+    await expect(principal(page)).to_contain_text("Hoje é “Conta da casa”")
+    await button(dialog, "Salvar").click()
+    await expect(dialog.get_by_role("alert")).to_have_text("A conta principal de Ana mudou enquanto você olhava. Confira como ficou.")
+    await expect(mine).to_be_checked()
+    await expect(mine).to_be_focused()
+    await button(dialog, "Salvar").click()
+    await expect(done(page)).to_have_text("Conta cadastrada.")
+    await expect(group(page, "Salário")).to_contain_text("É a principal de Ana")
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
+async def test_the_principal_contas_are_accessible(december, new_page, screen, scheme):
+    page = await new_page(**screen, color_scheme=scheme)
+    size = screen["viewport"]
+
+    async def check(name: str) -> None:
+        await page.evaluate("document.fonts.ready")
+        await page.evaluate(AXE.read_text(encoding="utf-8"))
+        found = await page.evaluate("axe.run()")
+        assert [(v["id"], [n["html"] for n in v["nodes"]]) for v in found["violations"]] == [], name
+        for width in [size["width"], 320] if screen is PHONE else [size["width"]]:
+            await page.set_viewport_size({"width": width, "height": size["height"]})
+            await right(page)
+            if SHOTS:
+                await page.screenshot(path=f"{SHOTS}/principal-{name}-{width}-{scheme}.png", animations="disabled")
+        await page.set_viewport_size(size)
+
+    hers = conta(december)
+    await opened(page)
+    await expect(group(page, "Conta da Ana")).to_be_visible()
+    await check("one")
+    await button(page, "Editar a conta Conta da Ana").click()
+    await expect(page.get_by_label("Agência")).to_have_value("0417")
+    await page.get_by_label("Titulares").scroll_into_view_if_needed()
+    await check("one-form")
+    await page.keyboard.press("Escape")
+    his = conta(december, "Conta do Bruno", "Rico", "5510-2", (2,))
+    conta(december, "Conta da casa e das despesas do dia a dia", "Banco Sol", "9021-7", (1, 2))
+    await expect(group(page, "Conta da casa e das despesas do dia a dia")).to_be_visible()
+    await check("three")
+    await button(page, "Editar a conta Conta da casa e das despesas do dia a dia").click()
+    await principal(page).scroll_into_view_if_needed()
+    await check("choose")
+    await principal(page).get_by_role("checkbox", name="Principal de Bruno").check()
+    Contas(december.store).change(hers, 1, 2, {"owners": (1, 2)}, {2: his})
+    await expect(principal(page)).to_contain_text("Hoje é “Conta da Ana”Principal de Bruno")
+    await button(page, "Salvar").click()
+    await expect(principal(page).get_by_role("alert")).to_be_visible()
+    await principal(page).scroll_into_view_if_needed()
+    await check("told")
+    await page.keyboard.press("Escape")
+    await button(page, "Editar a conta Conta da Ana").click()
+    await principal(page).scroll_into_view_if_needed()
+    await check("is")
+    await button(page, "Remover").click()
+    await button(page, "Remover").click()
+    await expect(done(page)).to_contain_text("A conta principal de Ana")
+    await expect(group(page, "Conta da Ana")).to_have_count(0)
+    await check("removed")
