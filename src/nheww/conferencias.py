@@ -3,7 +3,8 @@ become one.
 
 **Its life** is one row and its step (the schema lists them). An extrato opens one (`open_with`), a person says
 "Pode conferir" (`begin`), reconciling.py does what there is to do, and it ends when nothing waits or a person says so
-(`end`). One that waits is taken away with the message it came in (`withdraw`). The casa has one at a time.
+(`end`). One that waits is taken away with the message it came in (`withdraw`). The casa has one at a time. All that one did
+can be undone (undoing.py), and then it is as if it had never been: only its movimentos are left, and who undid it.
 
 **What a movimento came to** (`Came`) is worked out of what was written of it: the lançamento it is (`conciliacoes`), with the change
 that was made to that one then, or the pending lançamento that people are to complete (`pending_entries`).
@@ -16,7 +17,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from sqlite3 import Row
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from . import bankwords
 from .comparing import off
@@ -29,8 +30,8 @@ if TYPE_CHECKING:
 
 Step = Literal["collecting", "comparing", "asking", "finished"]
 # What a movimento came to. "right": people had told it so; "corrected": with another amount or day; "added": nobody had, or a
-# person completed it since; "waits"; "out": people took it out.
-Came = Literal["right", "corrected", "added", "waits", "out"]
+# person completed it since; "waits"; "out": people took it out; "undone": nothing any more, as all of its conferência.
+Came = Literal["right", "corrected", "added", "waits", "out", "undone"]
 # Why a person has to say what one is. The first five the program tells by itself, from the bank's words (bankwords.Apart).
 Why = Literal[
     "fatura", "cash", "invested", "yield", "ours", "expected", "which", "what_for", "unclear"
@@ -73,6 +74,9 @@ class Conferencia:
     count: int  # movimentos
     came: Mapping[Came, int]  # how many came to what
     waits: tuple[int, ...]  # the cents of each that waits
+    ended_at: datetime | None = None
+    undone_by: str | None = None
+    undone_at: datetime | None = None  # None: it was not
 
     @property
     def right(self) -> int:
@@ -149,13 +153,13 @@ def movimentos(db: Database, number: int) -> list[Seen]:
         _seen(row)
         for row in db.rows(
             "SELECT m.*, e.conta_id, c.movimento_id AS settled, t.id AS entry, h.done, h.fields,"
-            " p.id AS pending, p.status AS pending_status, p.not_these FROM movimentos m"
-            " JOIN extratos e ON e.id = m.extrato_id"
+            " p.id AS pending, p.status AS pending_status, p.not_these, f.undone_at FROM movimentos m"
+            " JOIN extratos e ON e.id = m.extrato_id JOIN conferencias f ON f.id = e.conferencia_id"
             " LEFT JOIN conciliacoes c ON c.movimento_id = m.id"
             # One that is excluded stands for nothing, until it is brought back.
             " LEFT JOIN transactions t ON t.id = c.transaction_id AND t.status = 'confirmed'"
             " LEFT JOIN entry_changes h ON h.id = c.change_id"
-            " LEFT JOIN pending_entries p ON p.movimento_id = m.id"
+            " LEFT JOIN pending_entries p ON p.movimento_id = m.id AND p.asked_by IS NULL"
             " WHERE e.conferencia_id = ?1 ORDER BY m.occurred_on, m.id",
             number,
         )
@@ -165,7 +169,9 @@ def movimentos(db: Database, number: int) -> list[Seen]:
 def _seen(row: Row) -> Seen:
     fields = [one for one in row["fields"] or () if one["field"] in PUT_RIGHT]
     came: Came
-    if row["entry"] is not None:
+    if row["undone_at"] is not None:
+        came = "undone"
+    elif row["entry"] is not None:
         added = row["done"] == "registrado"
         came = "added" if added else "corrected" if fields else "right"
     elif row["settled"] is not None or row["pending_status"] == "discarded":
@@ -190,10 +196,22 @@ def _seen(row: Row) -> Seen:
 
 def waiting(db: Database, number: int) -> Waiting:
     """The pending lançamento with this number, whatever became of it. Raises Gone when an extrato told no such one."""
-    found = _waiting(db, "p.id = ?1", number)
+    found = _waiting(db, "p.id = ?1 AND p.asked_by IS NULL", number)
     if not found:
         raise Gone
     return found[0]
+
+
+def bank_says(db: Database, entry: int) -> list[tuple[date, int]]:
+    """The day and the amount of each movimento that a lançamento is."""
+    return [
+        (row["occurred_on"], row["cents"])
+        for row in db.rows(
+            "SELECT DISTINCT m.occurred_on, m.cents FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id"
+            " WHERE c.transaction_id = ?1 ORDER BY m.occurred_on, m.id",
+            entry,
+        )
+    ]
 
 
 def asking(db: Database) -> tuple[int, int, datetime] | None:
@@ -204,7 +222,9 @@ def asking(db: Database) -> tuple[int, int, datetime] | None:
 
 def all_waiting(db: Database, number: int) -> list[Waiting]:
     """What waits for people in a conferência."""
-    return _waiting(db, "e.conferencia_id = ?1 AND p.status = 'open'", number)
+    return _waiting(
+        db, "e.conferencia_id = ?1 AND p.status = 'open' AND p.asked_by IS NULL", number
+    )
 
 
 def answered(db: Database, number: int) -> list[Waiting]:
@@ -244,8 +264,9 @@ def _waiting(db: Database, which: str, value: int) -> list[Waiting]:
 
 def _find(db: Database, which: str, value: int) -> Conferencia | None:
     row = db.row(
-        "SELECT f.id, f.message_id, f.step, u.name AS ended_by"
-        f" FROM conferencias f LEFT JOIN users u ON u.id = f.ended_by WHERE {which}",
+        "SELECT f.id, f.message_id, f.step, f.ended_at, f.undone_at, u.name AS ended_by, w.name AS undone_by"
+        " FROM conferencias f LEFT JOIN users u ON u.id = f.ended_by"
+        f" LEFT JOIN users w ON w.id = f.undone_by WHERE {which}",
         value,
     )
     if row is None:
@@ -268,7 +289,7 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
             row["id"],
         )
     )
-    came: dict[Came, int] = {"right": 0, "corrected": 0, "added": 0, "waits": 0, "out": 0}
+    came: dict[Came, int] = {one: 0 for one in get_args(Came)}
     waits = []
     for each in movimentos(db, row["id"]):
         came[each.came] += 1
@@ -283,6 +304,9 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
         count=sum(each.count for each in of),
         came=came,
         waits=tuple(waits),
+        ended_at=row["ended_at"],
+        undone_by=row["undone_by"],
+        undone_at=row["undone_at"],
     )
 
 
@@ -292,7 +316,8 @@ def _in_words(one: Conferencia) -> str:
         f"{each.name}, de {each.first:%d/%m} a {each.last:%d/%m}" for each in one.extratos
     )
     count = "1 movimentação" if one.count == 1 else f"{one.count} movimentações"
-    return html.escape(f"Conferência de extratos: {of}, {count}.", quote=False)
+    undone = f" Desfeita por {one.undone_by}." if one.undone_at is not None else ""
+    return html.escape(f"Conferência de extratos: {of}, {count}.{undone}", quote=False)
 
 
 # --- what is done to one ----------------------------------------------------------------------------------
@@ -351,8 +376,9 @@ class Conferencias:
     def _closed_before(self, conta: int, first: date) -> int | None:
         """What the extrato that ends on the day before closed with."""
         return self._db.value(
-            "SELECT closing_cents FROM extratos WHERE conta_id = ?1 AND last_day = ?2"
-            " AND closing_cents IS NOT NULL ORDER BY id DESC LIMIT 1",
+            "SELECT e.closing_cents FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id"
+            " WHERE e.conta_id = ?1 AND e.last_day = ?2 AND e.closing_cents IS NOT NULL AND f.undone_at IS NULL"
+            " ORDER BY e.id DESC LIMIT 1",
             conta,
             first - timedelta(days=1),
         )
@@ -405,6 +431,17 @@ class Conferencias:
                 if step == "finished":
                     self._db.run("UPDATE conferencias SET ended_at = now() WHERE id = ?1", number)
                 self._store.items_changed([now.place])
+
+    def undone(self, number: int, person: int) -> None:
+        """It is nothing any more: undoing.py took back what it did, in the transaction this is in."""
+        self._db.run(
+            "UPDATE conferencias SET step = 'finished', ended_at = COALESCE(ended_at, now()), told = 2,"
+            " undone_by = ?2, undone_at = now() WHERE id = ?1",
+            number,
+            person,
+        )
+        now = one(self._db, number)
+        self._store.say_instead(now.place, _in_words(now))
 
     # --- when something else changes ---------------------------------------------------------------------
 

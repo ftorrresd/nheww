@@ -223,10 +223,13 @@ class Changed(Wire):
 
 class Happened(Wire):
     revision: int  # the one the lançamento had from then on
-    done: Literal["registrado", "atualizado", "excluído", "restaurado", "conferido"]
+    # The last two: when the conferência was undone, this was taken back, or it stayed.
+    done: Literal[
+        "registrado", "atualizado", "excluído", "restaurado", "conferido", "desfeito", "mantido"
+    ]
     person: str | None  # None: it is not known any more, or nobody did it
     by_nheww: bool  # because that person asked it to
-    conferencia: int | None  # of "conferido": the one that did it
+    conferencia: int | None  # the one that did it, or that was undone
     at: datetime
     changes: list[Changed]
     parcela: int | None  # done to this one alone, in the history of a whole purchase
@@ -247,6 +250,13 @@ class OnFatura(Wire):
     cartao: int
     month: str
     due: str
+
+
+class BankSays(Wire):
+    """What the extrato has of a lançamento."""
+
+    amount: str  # "45,90"
+    date: str
 
 
 class EntryDetail(Wire):
@@ -278,6 +288,7 @@ class EntryDetail(Wire):
     kind_stays: bool  # and the kind cannot
     today: str  # in the casa
     together: int  # how many were excluded with it, itself included, and come back with it
+    bank: BankSays | None  # None: no extrato has it, or it is a whole purchase
 
 
 Revision = Annotated[int, Field(strict=True, ge=1, le=10**15)]
@@ -566,6 +577,7 @@ class ConferenciaShown(Wire):
     id: int
     step: Literal["collecting", "comparing", "asking", "finished"]
     ended_by: str | None  # of a finished one: None when it ended by itself
+    undone_by: str | None  # somebody undid it: it is finished, and nothing came of it
     extratos: list[ExtratoShown]
     count: int  # movimentos
     # What they came to (see MovimentoShown.came).
@@ -843,8 +855,8 @@ class MovimentoShown(Wire):
     text: str  # the bank's
     entry: Entry | None  # the lançamento it is
     # "right": people had told it; "corrected": and `was` says how; "added": nobody had; "waits": nobody knows yet;
-    # "out": people excluded that lançamento, or threw the doubt away.
-    came: Literal["right", "corrected", "added", "waits", "out"]
+    # "out": people excluded that lançamento, or threw the doubt away; "undone": the conferência was.
+    came: Literal["right", "corrected", "added", "waits", "out", "undone"]
     was: Was | None
     doubt: Doubt | None  # None also while nheww is still at it
 
@@ -860,6 +872,23 @@ class AnswerDone(Wire):
     conferencia: ConferenciaShown
 
 
+class Undoing(Wire):
+    """What undoing a conferência comes to: how many lançamentos."""
+
+    back: int  # are again as they were
+    out: int  # were added by it, and go
+    changed: int  # stay, because a person corrected them since
+    elsewhere: int  # stay, because another conferência has them too
+    until: str | None  # the last day it can be done: "2026-12-31"; None: it is not over
+
+
+class Stayed(Wire):
+    """A lançamento that undoing left as it is."""
+
+    entry: Entry
+    why: Literal["changed", "elsewhere"]
+
+
 class ConferenciaBehind(Fresh):
     """The page of a conferência."""
 
@@ -867,6 +896,9 @@ class ConferenciaBehind(Fresh):
     conferencia: ConferenciaShown
     movimentos: list[MovimentoShown]  # by day
     questions: list[ConferenciaQuestion]  # also of one that is over: what was left can be answered
+    undoing: Undoing | None  # None: it cannot be undone, or not any more
+    undone_on: str | None
+    stayed: list[Stayed]  # of an undone one
 
 
 class CotaUse(Wire):

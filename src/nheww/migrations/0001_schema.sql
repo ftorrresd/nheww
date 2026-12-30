@@ -15,7 +15,7 @@
 --   Fixos            fixos, fixo_terms, previstos, fixo_offers
 --   Cotas            cotas, cota_terms, cota_categories, cota_alerts
 --   Metas            metas, savings, saving_changes
---   Conferências     conferencias, extratos, movimentos, conciliacoes
+--   Conferências     conferencias, extratos, movimentos, conciliacoes, stayed
 --
 -- Conventions, because SQLite has few types of its own:
 --   ids        INTEGER PRIMARY KEY AUTOINCREMENT: never given again, even after a delete.
@@ -606,13 +606,18 @@ CREATE TABLE entry_changes (
     transaction_id INTEGER REFERENCES transactions (id) ON DELETE CASCADE,
     purchase_id    INTEGER REFERENCES purchases (id) ON DELETE CASCADE,
     parcela        INTEGER,
-    -- 'conferido': an extrato has it too. It may have given it its conta, its amount and its day.
+    -- 'conferido': an extrato has it too. It may have given it its conta, its amount and its day. When the
+    -- conferência is undone: 'desfeito', that was taken back; 'mantido', it was not (`stayed` says why).
     done           TEXT NOT NULL CHECK (done IN (
-                       'registrado', 'atualizado', 'excluído', 'restaurado', 'conferido')),
+                       'registrado', 'atualizado', 'excluído', 'restaurado', 'conferido', 'desfeito', 'mantido')),
     user_id        INTEGER REFERENCES users (id),     -- who did it, or asked nheww to; NULL = not known, or nobody
     thread_id      INTEGER REFERENCES threads (id),   -- where nheww did it; NULL = the person, in the app
     conferencia_id INTEGER REFERENCES conferencias (id),   -- or a conferência did it
     fields         JSON NOT NULL DEFAULT '[]',        -- [{"field": "amount", "before": "45.00", "after": "54.00"}]
+    -- Of what a conferência did, the rows it wrote, as they are in their tables, by which it is undone (undoing.py):
+    -- [{"table", "id", "before": {column: value}, "after"}], only what changed; `before` is null of a row that is new.
+    -- NULL: it is no such change, or it was undone.
+    touched        JSON,
     at             TIMESTAMP NOT NULL,
     notified       INTEGER NOT NULL DEFAULT 0,
     CHECK ((transaction_id IS NULL) <> (purchase_id IS NULL))
@@ -620,6 +625,7 @@ CREATE TABLE entry_changes (
 CREATE INDEX entry_changes_transaction_idx ON entry_changes (transaction_id, id);
 CREATE INDEX entry_changes_purchase_idx ON entry_changes (purchase_id, id) WHERE purchase_id IS NOT NULL;
 CREATE INDEX entry_changes_notified_idx ON entry_changes (id) WHERE notified = 0;
+CREATE INDEX entry_changes_conferencia_idx ON entry_changes (conferencia_id) WHERE conferencia_id IS NOT NULL;
 
 -- What somebody told and nheww cannot record yet, because a detail is missing. It is no lançamento: it
 -- is in no total and in nothing that reads `transactions`. It waits for as long as it takes, and ends as
@@ -636,6 +642,8 @@ CREATE TABLE pending_entries (
     why            TEXT,
     may_be         JSON NOT NULL DEFAULT '[]',
     not_these      JSON NOT NULL DEFAULT '[]',   -- the lançamentos that a person said it is not
+    -- A later extrato has the same movimento, and people are asked there. If that one is undone they are asked here again.
+    asked_by       INTEGER REFERENCES movimentos (id) ON DELETE SET NULL,
     draft          JSON NOT NULL,       -- what is known of it, and always its day
     told_by        INTEGER REFERENCES users (id),
     told_at        TIMESTAMP NOT NULL,  -- when the message that told it was sent
@@ -874,7 +882,11 @@ CREATE TABLE conferencias (
     asked_at   TIMESTAMP,                      -- when it first had something to ask
     ended_at   TIMESTAMP,
     told       INTEGER NOT NULL DEFAULT 0,     -- what phones were notified of: 1, that it asks; 2, that it is over
-    reminded   INTEGER NOT NULL DEFAULT 0      -- on the morning after
+    reminded   INTEGER NOT NULL DEFAULT 0,     -- on the morning after
+    -- Somebody undid it (undoing.py). It is finished then, its movimentos are nothing, and it is as if it had never been.
+    undone_by  INTEGER REFERENCES users (id),
+    undone_at  TIMESTAMP,
+    CHECK (undone_at IS NULL OR step = 'finished')
 );
 -- The casa has one at a time.
 CREATE UNIQUE INDEX conferencias_unfinished_idx ON conferencias ((1)) WHERE step <> 'finished';
@@ -922,9 +934,20 @@ CREATE TABLE conciliacoes (
     -- Who said so. Only what the program found by amount and day may be of another contraparte than the bank's.
     said_by        TEXT NOT NULL CHECK (said_by IN ('program', 'model', 'person')),
     -- What was done to the lançamento then: it was recorded, or this put it right. NULL: nothing, an earlier extrato had it.
-    change_id      INTEGER REFERENCES entry_changes (id) ON DELETE SET NULL
+    change_id      INTEGER REFERENCES entry_changes (id) ON DELETE SET NULL,
+    -- The movimento of another extrato that this one is as well, when what it is was found there.
+    by_twin        INTEGER REFERENCES movimentos (id) ON DELETE CASCADE
 );
 CREATE INDEX conciliacoes_transaction_idx ON conciliacoes (transaction_id);
+
+-- The lançamentos that stayed when a conferência was undone, by number, and why: a person had corrected it
+-- since ('changed'), or another conferência has it too ('elsewhere').
+CREATE TABLE stayed (
+    conferencia_id INTEGER NOT NULL REFERENCES conferencias (id) ON DELETE CASCADE,
+    transaction_id INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,
+    why            TEXT NOT NULL CHECK (why IN ('changed', 'elsewhere')),
+    PRIMARY KEY (conferencia_id, transaction_id)
+);
 
 
 -- ===== What a new casa starts with =================================================================

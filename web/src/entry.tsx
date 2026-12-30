@@ -151,12 +151,16 @@ function Purchase({ parcelas, open }: { parcelas: Parcela[]; open: Entry }) {
 export const by = ({ person, by_nheww }: Happened) => `por ${person}${by_nheww ? ", pelo nheww" : ""}`;
 
 export function HistoryItem({ one }: { one: Happened }) {
-  const what = one.done[0]!.toUpperCase() + one.done.slice(1) + (one.conferencia === null ? "" : " com o extrato");
+  const undone = one.done === "desfeito" || one.done === "mantido";
+  const what = undone
+    ? "Conferência desfeita"
+    : one.done[0]!.toUpperCase() + one.done.slice(1) + (one.conferencia === null ? "" : " com o extrato");
   return (
     <li>
       {what}
       {one.parcela !== null && ` (parcela ${one.parcela})`}
       {one.person && ` ${by(one)}`} <time dateTime={one.at}>{dayAndHour(one.at)}</time>
+      {one.done === "mantido" && <span>Este lançamento ficou como estava.</span>}
       {one.changes.map(({ what, before, after }) => (
         <span key={what}>
           {inOnePiece(

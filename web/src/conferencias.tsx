@@ -5,8 +5,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Amount } from "./amount";
-import { answerAsked, answerInWords, beginConferencia, conferenciaDetail, endConferencia } from "./api";
-import type { AnswerDone, Behind, ConferenciaAsks, ConferenciaBehind, ConferenciaQuestion, ConferenciaShown, Entry, ExtratoShown, MovimentoShown, Was } from "./api-types";
+import { answerAsked, answerInWords, beginConferencia, conferenciaDetail, endConferencia, undoConferencia } from "./api";
+import type { AnswerDone, Behind, ConferenciaAsks, ConferenciaBehind, ConferenciaQuestion, ConferenciaShown, Entry, ExtratoShown, MovimentoShown, Stayed, Undoing, Was } from "./api-types";
 import type { Completing } from "./edit";
 import { type Editable, whyNot } from "./entry";
 import { inOnePiece } from "./links";
@@ -14,7 +14,7 @@ import { Line } from "./messages";
 import { What } from "./meta";
 import { type Panel, positive } from "./painel";
 import { Problem } from "./painel-page";
-import { dayName, periodName } from "./periods";
+import { dayName, fullDay, periodName } from "./periods";
 
 const NAME = "Conferência de extratos";
 
@@ -31,8 +31,8 @@ export type ConferenciaList = Behind & { conferencia: ConferenciaBehind };
 
 export async function conferenciaAt(id: string): Promise<ConferenciaList> {
   const found = await conferenciaDetail(id);
-  const { ledger, today, movimentos } = found;
-  const entries = movimentos.flatMap(({ entry }) => (entry ? [entry] : []));
+  const { ledger, today, movimentos, stayed } = found;
+  const entries = [...movimentos, ...stayed].flatMap(({ entry }) => (entry ? [entry] : []));
   return {
     ...{ ledger, today, entries, count: entries.length, name: NAME, conferencia: found, amount: null, of: CONFERENCIA },
     ...{ period: null, totals: null, pending: [], previstos: [], savings: [] },
@@ -84,6 +84,7 @@ function worth({ waits_out, waits_in }: ConferenciaShown): string {
 /** How far it is, and what came of it. */
 function said(one: ConferenciaShown): string {
   const { step, count, right, corrected, added, waits, out, ended_by } = one;
+  if (one.undone_by !== null) return `Desfeita por ${one.undone_by}.`;
   if (step === "collecting") return "";
   if (step === "comparing") {
     return `Conferindo… ${(count - waits).toLocaleString("pt-BR")} de ${movimentosOf(count)} já ${count - waits === 1 ? "resolvida" : "resolvidas"}.`;
@@ -290,7 +291,7 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
     );
   }
   const { today } = seen;
-  const { conferencia: one, movimentos, questions } = seen.conferencia;
+  const { conferencia: one, movimentos, questions, undoing, undone_on, stayed } = seen.conferencia;
   const those = (came: MovimentoShown["came"]) => movimentos.filter((each) => each.came === came);
   const waits = those("waits");
   // What nheww is still at, and what it has no model for, are no question to anybody.
@@ -310,11 +311,18 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
         </div>
       ))}
       <p class="how" role="status">
-        {inOnePiece(said(one))}
+        {undone_on ? (
+          <>
+            Desfeita por {one.undone_by} em {inOnePiece(fullDay(undone_on))}. Para conferir de novo, mande o extrato outra vez.
+          </>
+        ) : (
+          inOnePiece(said(one))
+        )}
       </p>
-      <Doing one={one} />
+      <Doing {...{ one, undoing }} />
+      <Stay {...{ panel, today, stayed, onEdit }} />
       {panel.chat.connected && <Problem of={list} />}
-      {one.step === "collecting" ? (
+      {one.step === "collecting" || undone_on ? (
         <Movimentos {...lines} title="No extrato" those={movimentos} />
       ) : (
         <>
@@ -343,60 +351,130 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
   );
 }
 
-/** What can be done with it now. Ending it with something left is asked once more: it does not open again. */
-function Doing({ one }: { one: ConferenciaShown }) {
+/** What can be done with it now. Ending it with something left is asked once more, because it does not open again, and so is undoing it. */
+function Doing({ one, undoing }: { one: ConferenciaShown; undoing: Undoing | null }) {
   const { busy, error, act } = useActing();
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"end" | "undo">();
   const id = useId();
   const stay = useRef<HTMLButtonElement>(null);
-  const start = useRef<HTMLButtonElement>(null);
-  const was = useRef(false);
+  const start = { end: useRef<HTMLButtonElement>(null), undo: useRef<HTMLButtonElement>(null) };
+  const was = useRef<"end" | "undo">(undefined);
+  const over = one.step === "finished";
+  // Somebody else may have done it, or its days may be over.
+  const open = asking === "undo" ? !!undoing : asking === "end" && !over;
   useEffect(() => {
-    if (asking) stay.current?.focus();
-    else if (was.current) start.current?.focus();
-    was.current = asking;
-  }, [asking]);
-  if (one.step === "finished") return null;
+    if (open) stay.current?.focus();
+    else if (was.current) (start[was.current].current ?? document.querySelector<HTMLElement>(".conferencia h1"))?.focus();
+    was.current = open ? asking : undefined;
+  }, [open]);
+  if (over && !undoing) return null;
   const problem = error && (
     <p class="error" role="alert">
       {error}
     </p>
   );
-  if (!asking) {
+  if (!open) {
     return (
       <div class="buttons">
         <Begin {...{ one, busy, act }} />
-        <button type="button" class="quiet" ref={start} onClick={() => setAsking(true)}>
-          Encerrar
-        </button>
+        {!over && (
+          <button type="button" class="quiet" ref={start.end} onClick={() => setAsking("end")}>
+            Encerrar
+          </button>
+        )}
+        {undoing && (
+          <button type="button" class="quiet" ref={start.undo} onClick={() => setAsking("undo")}>
+            Desfazer conferência
+          </button>
+        )}
+        {undoing?.until && <p class="note">Dá para desfazer até {inOnePiece(fullDay(undoing.until))}.</p>}
         {problem}
       </div>
     );
   }
-  const title = "Encerrar a conferência?";
+  const undo = asking === "undo";
+  const title = undo ? "Desfazer a conferência?" : "Encerrar a conferência?";
   return (
     <div
       class="leaving"
       role="alertdialog"
       aria-label={title}
       aria-describedby={id}
-      onKeyDown={(event) => event.key === "Escape" && setAsking(false)}
+      onKeyDown={(event) => event.key === "Escape" && setAsking(undefined)}
     >
       <strong>{title}</strong>
-      <p id={id}>
-        O que já foi conferido fica como está. O resto continua por responder nesta página, e não dá para reabrir a
-        conferência.
-      </p>
+      <div id={id} class="what">
+        {undo ? (
+          <>
+            <ul>
+              {becomes(undoing!, one).map((what) => (
+                <li key={what}>{inOnePiece(what)}</li>
+              ))}
+            </ul>
+            <p class="note">Se mudar de ideia, é só mandar o extrato de novo.</p>
+          </>
+        ) : (
+          <p>
+            O que já foi conferido fica como está. O resto continua por responder nesta página, e não dá para reabrir a
+            conferência.
+          </p>
+        )}
+      </div>
       {problem}
       <div>
-        <button type="button" class="main" ref={stay} onClick={() => setAsking(false)}>
+        <button type="button" class="main" ref={stay} onClick={() => setAsking(undefined)}>
           Cancelar
         </button>
-        <button type="button" class="danger" aria-disabled={busy} onClick={() => act(() => endConferencia(one.id))}>
-          Encerrar
+        <button
+          type="button"
+          class="danger"
+          aria-disabled={busy}
+          onClick={() => act(() => (undo ? undoConferencia : endConferencia)(one.id))}
+        >
+          {undo ? "Desfazer" : "Encerrar"}
         </button>
       </div>
     </div>
+  );
+}
+
+/** What undoing it comes to, a sentence for each kind of lançamento. */
+function becomes({ back, out, changed, elsewhere }: Undoing, { waits }: ConferenciaShown): string[] {
+  const count = (many: number, one: string, more: string) =>
+    many ? [many === 1 ? `1 lançamento ${one}.` : `${many.toLocaleString("pt-BR")} lançamentos ${more}.`] : [];
+  const all = [
+    ...count(back, "volta a ser como era", "voltam a ser como eram"),
+    ...count(out, "que veio do extrato sai", "que vieram do extrato saem"),
+    ...count(changed, "fica como está, porque alguém mudou depois", "ficam como estão, porque alguém mudou depois"),
+    ...count(elsewhere, "fica como está, porque também está em outra conferência", "ficam como estão, porque também estão em outra conferência"),
+  ];
+  if (!all.length) all.push("Nenhum lançamento muda.");
+  if (waits) all.push(waits === 1 ? "A movimentação por responder sai também." : "As movimentações por responder saem também.");
+  return all;
+}
+
+const WHY = { changed: "Alguém mudou depois da conferência.", elsewhere: "Também está em outra conferência." };
+
+/** What undoing it left as it was. */
+function Stay({ panel, today, stayed, onEdit }: Pick<PageProps, "panel" | "onEdit"> & { today: string; stayed: Stayed[] }) {
+  if (!stayed.length) return null;
+  const title = "Lançamentos que ficaram";
+  return (
+    <section>
+      <h2>
+        {title} <span class="note">{stayed.length.toLocaleString("pt-BR")}</span>
+      </h2>
+      <ul class="entries" aria-label={title}>
+        {stayed.flatMap(({ entry, why }, i) => [
+          entry.date !== stayed[i - 1]?.entry.date && (
+            <li key={entry.date} class="day">
+              <span>{dayName(entry.date, today)}</span>
+            </li>
+          ),
+          <Line key={entry.number} entry={entry} onEdit={onEdit} onOpen={(opened) => panel.hold(opened)} under={WHY[why]} />,
+        ])}
+      </ul>
+    </section>
   );
 }
 

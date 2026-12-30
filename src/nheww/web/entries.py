@@ -49,6 +49,7 @@ from .wire import (
     NOT_TAKEN,
     Added,
     Alike,
+    BankSays,
     Changed,
     Choices,
     Entry,
@@ -227,7 +228,19 @@ def routes(store: Store) -> list[Route]:
             divisible=store.divisible(number),
             kind_stays=store.kind_stays(number),
             together=store.excluded_together(number, whole=whole),
+            bank=None if entry.get("whole") else bank_says(number, entry),
         )
+
+    def bank_says(number: int, entry: Mapping[str, Any]) -> BankSays | None:
+        said = conferencias.bank_says(store.db, number)
+        if not said:
+            return None
+        # A transferência may be on two extratos, on another day in each.
+        day, cents = next(
+            (one for one in said if str(one[0]) == entry["date"]),
+            said[0],
+        )
+        return BankSays(amount=fmt_cents(abs(cents)), date=str(day))
 
     async def outdated(number: int, whole: bool) -> Response:
         return answer(Outdated(error=CHANGED, now=await detail(number, whole)), 409)
@@ -345,7 +358,10 @@ def routes(store: Store) -> list[Route]:
             amount = Decimal(abs(doubt.cents)) / 100
         async with store.recording:
             if doubt is not None:
-                doubt = conferencias.waiting(store.db, doubt.id)
+                try:
+                    doubt = conferencias.waiting(store.db, doubt.id)
+                except conferencias.Gone as exc:  # it was undone meanwhile
+                    raise HTTPException(404, NO_DOUBT) from exc
                 if doubt.status == "recorded" and doubt.entry is not None:
                     return await added(doubt.entry, False, new=False)
                 if doubt.status != "open":

@@ -442,6 +442,9 @@ class Store:
         "SELECT 1 FROM messages m JOIN attachments a ON a.message_id = m.id"
         " JOIN inbox i ON i.message_id = m.id AND i.status <> 'failed'"
         " WHERE m.user_id = ?1 AND m.created_at >= ?2 AND m.atalho IS NOT NULL AND m.deleted_at IS NULL"
+        # Nor is an extrato whose conferência was undone: it is sent again to be compared again.
+        " AND NOT EXISTS (SELECT 1 FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id"
+        " WHERE e.attachment_id = a.id AND f.undone_at IS NOT NULL)"
     )
 
     async def may_come_again(self, user_id: int, since: datetime) -> bool:
@@ -903,6 +906,10 @@ class Store:
                 f.get("thread_id"),
                 whole=whole,
                 conferencia=f.get("conferencia"),
+                touched=[
+                    {"table": "transactions", "id": one, "before": None}
+                    for one in ([tx_id] if divided is None else [tx_id, *others])
+                ],
             )
             if divided is not None:
                 self.entries_changed("id = ?1", tx_id)  # a purchase it joined is shown somewhere
@@ -1189,6 +1196,7 @@ class Store:
             whole = whole or again
             before = self._transaction(tx_id, whole=whole)
             assert before is not None  # noqa: S101 - as just above
+            were = {} if conferencia is None else self.rows_of(tx_id)
             if before["status"] == "void":
                 self.refuse_deleted(tx_id)
             if changes.get("kind", before["kind"]) != before["kind"] and self.kind_stays(tx_id):
@@ -1239,6 +1247,7 @@ class Store:
                     fields,
                     whole=whole and len(rows) > 1,
                     conferencia=conferencia,
+                    touched=self.differences(were, tx_id),
                 )
                 self.entries_changed("id = ?1", tx_id)
         return after
@@ -1497,14 +1506,16 @@ class Store:
         *,
         whole: bool = False,
         conferencia: int | None = None,
+        touched: Sequence[dict[str, Any]] | None = None,
     ) -> int:
         """-> its number. `whole`: it was done to the purchase the entry is a parcela of. `conferencia`: which
-        one did it. People are not notified of those: there may be hundreds."""
+        one did it. People are not notified of those: there may be hundreds. `touched`: of one of those, the rows it wrote,
+        as `differences` tells them, by which it can be undone."""
         return self.db.value(
             "INSERT INTO entry_changes"
-            " (transaction_id, purchase_id, done, user_id, thread_id, fields, at, conferencia_id, notified)"
+            " (transaction_id, purchase_id, done, user_id, thread_id, fields, at, conferencia_id, notified, touched)"
             " SELECT CASE WHEN ?6 THEN NULL ELSE id END, CASE WHEN ?6 THEN purchase_id END,"
-            " ?2, ?3, ?4, ?5, now(), ?7, ?7 IS NOT NULL FROM transactions WHERE id = ?1 RETURNING id",
+            " ?2, ?3, ?4, ?5, now(), ?7, ?7 IS NOT NULL, ?8 FROM transactions WHERE id = ?1 RETURNING id",
             tx_id,
             done,
             by,
@@ -1512,7 +1523,107 @@ class Store:
             list(fields),
             whole,
             conferencia,
+            list(touched) if conferencia is not None and touched is not None else None,
         )
+
+    # --- the rows that a conferência writes, as they are in their tables --------------------------
+
+    _KEPT = ("transactions", "purchases")  # whose rows are put back
+
+    def rows_of(self, tx_id: int) -> dict[tuple[str, int], dict[str, Any]]:
+        """The row of an entry; of a purchase in parcelas all of them, and its own."""
+        found = {}
+        for table, which in (
+            (
+                "transactions",
+                "id = ?1 OR purchase_id = (SELECT purchase_id FROM transactions WHERE id = ?1)",
+            ),
+            ("purchases", "id = (SELECT purchase_id FROM transactions WHERE id = ?1)"),
+        ):
+            for row in self.db.rows(f"SELECT {self._raw(table)} AS it FROM {table} WHERE {which}", tx_id):  # fmt: skip
+                it = json.loads(row["it"])
+                found[table, it["id"]] = it
+        return found
+
+    def _raw(self, table: str) -> str:
+        """All that is in a row, as SQLite has it."""
+        names = [row["name"] for row in self.db.rows(f"SELECT name FROM pragma_table_info('{table}')")]  # fmt: skip
+        return f"json_object({', '.join(f"'{name}', {name}" for name in names)})"
+
+    def differences(
+        self, were: Mapping[tuple[str, int], dict[str, Any]], tx_id: int
+    ) -> list[dict[str, Any]]:
+        """What became of those rows since `were` (rows_of), as entry_changes.touched has it."""
+        touched = []
+        for (table, number), now in self.rows_of(tx_id).items():
+            was = were.get((table, number))
+            columns = [c for c in now if c != "updated_at" and was is not None and was[c] != now[c]]
+            if was is None or columns:
+                one: dict[str, Any] = {"table": table, "id": number, "before": None}
+                if was is not None:
+                    one["before"] = {c: was[c] for c in columns}
+                    one["after"] = {c: now[c] for c in columns}
+                touched.append(one)
+        return touched
+
+    def put_back(
+        self,
+        tx_id: int,
+        touched: Iterable[Mapping[str, Any]],
+        by: int,
+        conferencia: int,
+        *,
+        whole: bool = False,
+    ) -> None:
+        """Undo what a conferência did to an entry and the rows that belong to it, the last of it first. What something else has changed since then
+        stays, and so does what referred to a categoria, for instance, that is gone."""
+        before = self._transaction(tx_id, whole=whole)
+        assert before is not None  # noqa: S101 - its change goes with it
+        for one in touched:
+            table = one["table"]
+            assert table in self._KEPT  # noqa: S101
+            row = self.db.row(f"SELECT {self._raw(table)} AS it FROM {table} WHERE id = ?1", one["id"])  # fmt: skip
+            if row is None or one["before"] is None:
+                continue
+            now = json.loads(row["it"])
+            refers = {
+                fk["from"]: fk["table"]
+                for fk in self.db.rows(f"SELECT * FROM pragma_foreign_key_list('{table}')")
+            }
+            back = {
+                c: was
+                for c, was in one["before"].items()
+                if now[c] == one["after"][c]
+                and (
+                    was is None
+                    or c not in refers
+                    or self.db.value(f"SELECT 1 FROM {refers[c]} WHERE id = ?1", was)
+                )
+            }
+            if back:
+                assignments = ", ".join(f"{c} = ?{n}" for n, c in enumerate(back, start=2))
+                self.db.run(f"UPDATE {table} SET {assignments} WHERE id = ?1", one["id"], *back.values())  # fmt: skip
+        self.db.run("UPDATE transactions SET updated_at = now() WHERE id = ?1", tx_id)
+        after = self._transaction(tx_id, whole=whole)
+        assert after is not None  # noqa: S101
+        fields = [
+            {"field": name, "before": before[name], "after": after[name]}
+            for name in _TOLD
+            if before[name] != after[name]
+        ]
+        self.keep_change(tx_id, "desfeito", by, None, fields, whole=whole, conferencia=conferencia)
+        self.entries_changed("id = ?1", tx_id)
+
+    def category_moved(self, source: int, target: int) -> None:
+        """What a conferência took from a categoria goes back to the one that has the others now."""
+        for row in self.db.rows(
+            "SELECT id, touched FROM entry_changes WHERE touched LIKE '%\"category_id\"%'"
+        ):
+            for one in row["touched"]:
+                for side in ("before", "after"):
+                    if (one.get(side) or {}).get("category_id") == source:
+                        one[side]["category_id"] = target
+            self.db.run("UPDATE entry_changes SET touched = ?2 WHERE id = ?1", row["id"], row["touched"])  # fmt: skip
 
     # The changes of the entries `t`, those of their purchases included.
     _CHANGES = """(h.transaction_id = t.id OR h.purchase_id = t.purchase_id

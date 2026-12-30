@@ -568,6 +568,13 @@ form.dates label,
 .leaving > div {
   margin-top: 12px;
 }
+.leaving > .what {
+  display: block;
+  margin-top: 0;
+}
+.leaving li {
+  margin-bottom: 4px;
+}
 .theirs p {
   width: 100%;
 }

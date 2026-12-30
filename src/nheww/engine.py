@@ -389,6 +389,7 @@ class Engine:
         self.reconciling = Reconciling(store)
         self._comparing: asyncio.Task | None = None
         self._compare_again = False
+        self._thinking: asyncio.Task | None = None  # the model, about movimentos
         # When a conferência may ask the model again after it did not answer. None: now.
         self.think_at: datetime | None = None
         self._failed = 0  # how often in a row it did not
@@ -591,6 +592,9 @@ class Engine:
     def compare(self) -> None:
         """Have the conferência that runs, if one does, go on by itself with what there is to do now."""
         self._compare_again = True
+        if self._thinking is not None:
+            # Not now: this may be in the middle of a transaction.
+            asyncio.get_running_loop().call_soon(self._think_no_more)
         if self._comparing is None and not self._stopping:
             try:
                 asyncio.get_running_loop()
@@ -599,6 +603,13 @@ class Engine:
             self._comparing = task = asyncio.create_task(self._compare())
             self._attending.add(task)
             task.add_done_callback(self._attending.discard)
+
+    def _think_no_more(self) -> None:
+        """Its conferência was undone or ended: the next one does not wait for an answer that nobody needs."""
+        if self._thinking is not None and not self.store.db.value(
+            "SELECT 1 FROM conferencias WHERE step = 'comparing'"
+        ):
+            self._thinking.cancel()
 
     async def think_again(self) -> None:
         """The time of `think_at` has come."""
@@ -640,7 +651,15 @@ class Engine:
         """The model says what a few movimentos of an extrato are. A run of its own, with no thread."""
         done, error = Settled(), None
         try:
-            await settle(self.llm, part, done)
+            self._thinking = asyncio.ensure_future(settle(self.llm, part, done))
+            await asyncio.wait([self._thinking])
+            if self._thinking.cancelled():
+                error = "not needed any more"
+                return {}
+            self._thinking.result()
+        except asyncio.CancelledError:
+            self._thinking.cancel()
+            raise
         except OutOfCredits:
             error = "out of credits"
             raise
@@ -649,6 +668,7 @@ class Engine:
             error, self._failed = type(exc).__name__, self._failed + 1
             raise _NoAnswer from exc
         finally:
+            self._thinking = None
             await self.store.add_run(
                 None,
                 steps=done.steps,

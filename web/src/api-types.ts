@@ -58,6 +58,11 @@ export interface Audio {
   state: "waiting" | "later" | "heard" | "nothing" | "failed";
 }
 
+export interface BankSays {
+  amount: string;
+  date: string;
+}
+
 export interface Behind {
   ledger: number;
   today: string;
@@ -180,6 +185,9 @@ export interface ConferenciaBehind {
   conferencia: ConferenciaShown;
   movimentos: Array<MovimentoShown>;
   questions: Array<ConferenciaQuestion>;
+  undoing: Undoing | null;
+  undone_on: string | null;
+  stayed: Array<Stayed>;
 }
 
 export interface ConferenciaQuestion {
@@ -197,6 +205,7 @@ export interface ConferenciaShown {
   id: number;
   step: "collecting" | "comparing" | "asking" | "finished";
   ended_by: string | null;
+  undone_by: string | null;
   extratos: Array<ExtratoShown>;
   count: number;
   right: number;
@@ -462,6 +471,7 @@ export interface EntryDetail {
   kind_stays: boolean;
   today: string;
   together: number;
+  bank: BankSays | null;
 }
 
 export interface ExtratoShown {
@@ -559,7 +569,7 @@ export interface Fresh {
 
 export interface Happened {
   revision: number;
-  done: "registrado" | "atualizado" | "excluído" | "restaurado" | "conferido";
+  done: "registrado" | "atualizado" | "excluído" | "restaurado" | "conferido" | "desfeito" | "mantido";
   person: string | null;
   by_nheww: boolean;
   conferencia: number | null;
@@ -688,7 +698,7 @@ export interface MovimentoShown {
   way: "in" | "out";
   text: string;
   entry: Entry | null;
-  came: "right" | "corrected" | "added" | "waits" | "out";
+  came: "right" | "corrected" | "added" | "waits" | "out" | "undone";
   was: Was | null;
   doubt: Doubt | null;
 }
@@ -1102,6 +1112,11 @@ export interface Span {
   match: boolean;
 }
 
+export interface Stayed {
+  entry: Entry;
+  why: "changed" | "elsewhere";
+}
+
 export interface Still {
   income: Amount;
   spending: Amount;
@@ -1120,6 +1135,14 @@ export interface Totals {
   to_pay: string | null;
   to_receive: string | null;
   to_move: string | null;
+}
+
+export interface Undoing {
+  back: number;
+  out: number;
+  changed: number;
+  elsewhere: number;
+  until: string | null;
 }
 
 export interface Unfit {

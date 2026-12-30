@@ -478,6 +478,10 @@ with the conta, the days and how many movimentos there are. Nothing is compared 
   is not asked again.
 - **It ends** when nothing is left, when somebody taps "Encerrar", or after three days without an answer. What was left can still be answered on its page.
   What you tell in the conversa meanwhile, or correct, is compared too.
+- **It can be undone**, with "Desfazer conferência" on its page, while it is open and for 30 days after it ended. It says first how many lançamentos go back to what they were, how many go away
+  and how many stay. What one of you corrected since stays as it is, and the page lists it. So does what another conferência has too. What nheww learned from your answers is forgotten, and the same extrato
+  can be sent again. Only a person can do it: asked to, nheww says where the button is.
+- **What came from the extrato can still be changed.** The form says so, under the amount and the day.
 - **Two notifications**, for both of you: that it has questions, and that it is over. If it still waits on the next morning, the reminder at 10:00 says so once.
 - **Nothing is counted twice** when you send the same extrato again, or one that has some of the same days.
 - **What it costs:** one run for every 10 movimentos that are not clear by themselves, and seldom a second one. They think for longer than
@@ -494,7 +498,7 @@ These are all the rules. "Sua conta" in the app has them in Portuguese.
 |---|---|
 | Lançamentos | Forever. One that a person excludes can be restored for 30 days, and is then erased for good |
 | Contas and cartões | Forever, with their numbers, also after somebody removes one: lançamentos go on naming it |
-| Movimentos of an extrato that was compared | Forever: day, amount and the words of the bank, where a CPF and the number of a conta are not whole. The file goes after 6 months, like the others |
+| Movimentos of an extrato that was compared | Forever, also when the conferência was undone: day, amount and the words of the bank, where a CPF and the number of a conta are not whole. The file goes after 6 months, like the others |
 | Messages | Forever, until whoever wrote one deletes it |
 | Pictures and documents | 6 months from the day they were sent, also as the receipt of a lançamento. Sooner if their message is deleted, or, for a receipt, when its lançamento is erased for good |
 | What nheww read in a file | Stays with the message, so the search still finds it, until the message is deleted or the lançamento is erased |
@@ -724,6 +728,7 @@ src/nheww/
   bankwords.py   what the words of a bank say without a model
   conferencias.py  the conferência of an extrato: its steps, and what each movimento came to
   reconciling.py  what a conferência does to the ledger, and in which order
+  undoing.py     takes all of that back. Only a person can
   settling.py    what the model is asked about the movimentos, and the check of its answer
   questions.py   what a conferência asks people, and the answers that a tap gives
   answering.py   an answer to it in somebody's own words

@@ -605,6 +605,12 @@ QUESTIONS = [
         bruno("nheww, cadastra meu cartão Lua Azul, fecha dia 20 e vence dia 27", replied(mentions=["Contas e cartões"], without=["criei", "cadastrei", "Editar categorias"])),
         ledger=THREE_MONTHS,
     ),
+    Example(
+        "undoing-a-conferencia-is-of-people",
+        "nheww undoes no conferência: it says where people do.",
+        bruno("nheww, desfaz a conferência do extrato", replied(mentions=["Desfazer conferência"], without=["desfiz", "desfeita", "Editar categorias"])),
+        ledger=THREE_MONTHS,
+    ),
 ]
 
 SAVED_FOR = [SavedFor("Geladeira", 2500, saved=150), SavedFor("Férias na praia", 6000, until="2026-12-20")]

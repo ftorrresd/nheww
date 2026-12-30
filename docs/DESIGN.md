@@ -61,6 +61,7 @@ that must always hold are code, and the model is only told that they exist:
 | Rule | Where it is enforced |
 |---|---|
 | Only a person excludes an entry | `exclusion.py` does it, for a logged-in device; `web/entries.py` is what calls it, and nothing that runs the model imports it. The model's `offer_exclusion` puts a button in the conversa and no more |
+| Only a person undoes a conferência | `undoing.py` does it, for a logged-in device; `web/conferencias.py` is what calls it, and nothing that runs the model imports it |
 | Only whoever wrote a message deletes it | `deletion.py` does it, for the device that person is logged in with, through `Engine.withdraw`. No tool of the model reaches it |
 | Only a person merges two categories or removes one | `categories.py` does it, for a logged-in device; `web/categories.py` is what calls it, and nothing that runs the model imports it. The model's `offer_merge` puts a button in the conversa and no more |
 | Only a person creates, changes or ends a fixo | `fixos.py` does it, for a logged-in device; `web/fixos.py` is what calls it, and nothing that runs the model imports it. The model's `offer_fixo` puts a button in the conversa and no more |
@@ -1857,6 +1858,7 @@ the rest (#78). What waits for their answer is a pending lançamento.
 | The order in which movimentos are settled, what an answer does, and what is written | `Reconciling` in `reconciling.py` |
 | What is asked, in words, and the answers that a tap gives | `Asking` in `questions.py` |
 | What an answer in somebody's own words means, and the check of it | `answering.py`, without a database |
+| Taking all of it back | `undoing.py` |
 | When: apart from the messages, with credits or without | `Engine.compare` |
 | Over HTTP, and on the screen | `web/conferencias.py`, `conferencias.tsx` |
 
@@ -1941,6 +1943,29 @@ extrato of that conta that ends on the day before closed with. A wrong sum is sa
 **An OFX as banks write it:** closed tags or not, more after its end, amounts with a point or a comma. The sign counts and not the type, and the day is the one that is
 written, whatever the time zone. A row that is a balance ("SALDO ANTERIOR", "SALDO DO DIA") is no movimento; whole known phrases are, so that "SALDO PAGAMENTO COLABORADORES" stays one.
 `LEDGERBAL` closes the extrato when it is of its last day or before; of a later day, it says nothing of it. `FITID` identifies nothing: banks repeat it and change it. A file without its end is refused.
+
+**Undoing it** (#79) leaves the ledger as if the extrato had never been sent: each lançamento, the figures, what was expected, and what was learned. A person does it on its page, after a
+confirmation with the numbers, while it is open and until the end of the 30th day after it ended. `undoing.py` is one transaction, under the lock that recording takes, so what the model or an
+answer brings meanwhile finds nothing to write to; the thinking is cut short, and the next extrato does not wait for it. The second of two people finds it done. Nobody is notified. The item
+and the page stay, and say who did it. The same file can be sent again, and is worked from the start. The contas that were registered for it stay.
+
+- **How.** Every write of a conferência to a lançamento is a row of `entry_changes` with its number and with `touched`: the raw columns it wrote, before and after, of the lançamento and of its purchase.
+  Undoing puts them back, the last one first, and takes out what was new, as an exclusion that is final does, but at once. There is no list of cases. The confirmation counts what the same
+  plan would do.
+- **What a person corrected since stays,** all of it, whatever they corrected, in the app or by asking nheww. The page names it. What was done in one go (the parcelas of a purchase) stays or goes in
+  one go. A reaction or a reply is no correction.
+- **What a person excluded stays excluded.** Brought back, a corrected one is as before the conferência, and an added one as it was excluded.
+- **Two conferências with the same lançamento.** When the earlier one is undone, a lançamento that the later has too stays, and what was done to it is from then on what the later one did, so undoing that one
+  takes it back. When the later one is undone, the earlier keeps what it had found, and what it only got from an answer given in the later is asked in the earlier again
+  (`conciliacoes.by_twin`, `pending_entries.asked_by`).
+- **A previsto** that an answer confirmed waits again, on its line in the conversa.
+
+**So whatever a conferência comes to do is undone too, if it** writes to a lançamento only through `Store.add` and `Store.correct` with `conferencia=`, or hands `keep_change` what
+`Store.differences` gives; never deletes the row of one, but excludes it (with `status`, `excluded_at` and `excluded_in` in `touched`); and says what a movimento is in `conciliacoes`, and what it asks in
+`pending_entries`. A new table that has rows put back is added to `Store._KEPT` and `Store.rows_of`. Anything else it writes has to follow from these or be cleared in `undoing._forget`. A reference to a lançamento is `ON DELETE SET NULL` or
+handled in `exclusion._erase`. What reads conferências or extratos leaves out those with `undone_at`. A lançamento that adds up several movimentos (#85) has to be added up again when one of two conferências goes.
+
+**The form** of a lançamento with a conciliação says under the amount and the day that they came from the extrato, or what the extrato has when they differ. They can be changed all the same.
 
 **What is kept** of the bank's words has a CPF without its first and last digits, and the last four of the number of a conta. A CNPJ stays. When the message is deleted before
 anybody began, the conferência goes with it, and its item says so. After that it stays.
@@ -2459,7 +2484,7 @@ a border, and a dashed one when it is only expected.
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, the conta it left or reached (two of a transferência) and whether nheww filled it in, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
-| `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored, or found on an extrato (`conferencia_id`); by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
+| `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored, or found on an extrato (`conferencia_id`), with the rows that wrote (`touched`), and whether that was taken back; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to, the entry it shows and when it was deleted. See "The conversa" in section 2. |
 | `reactions` | The reaction of each person to an item, and whether its writer was told. It stays without its emoji once it is taken back. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
@@ -2469,10 +2494,11 @@ a border, and a dashed one when it is only expected.
 | `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was, and how many pictures in it. Of a spreadsheet also its hidden sheets, and the rows with a formula without its result |
 | `pages_read` | What the model read of the scanned pages of a PDF, until all the files of its message are read. |
 | `document_lines` | The lines of a document too long for one run: place, text, what became of each, and the entry it is. |
-| `conferencias` | One conferência: its item in the conversa, its step, who ended it, when it last had an answer, and what was told of it. One at most is not `finished`. |
+| `conferencias` | One conferência: its item in the conversa, its step, who ended it, who undid it, when it last had an answer, and what was told of it. One at most is not `finished`. |
+| `stayed` | The lançamentos that undoing a conferência left as they were, and why. |
 | `extratos` | Each extrato of it: the file, while there is one, the conta, the days, both balances, and how many rows could not be read. |
 | `movimentos` | The lines of an extrato: day, amount (below zero, it went out), the bank's words, and its identifier, on which nothing rests. Nobody edits them, and they stay. |
-| `conciliacoes` | Which lançamento a movimento is. A movimento has one at most; a lançamento may have several, one for each conta it touched. Also who said so, and the change that was made then. Without a lançamento: that one was erased, and the movimento stays out. |
+| `conciliacoes` | Which lançamento a movimento is. A movimento has one at most; a lançamento may have several, one for each conta it touched. Also who said so, the change that was made then, and the movimento of another extrato it was found by. Without a lançamento: that one was erased, and the movimento stays out. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
 | `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. One that an extrato told has its movimento, why it is a doubt, the lançamentos it may be and the ones that a person said it is not, and no line. |
 | `notes` | Things you asked it to remember. |
@@ -3450,7 +3476,7 @@ Verified here, with the automated tests and manual runs:
   amounts and days, several tables in one file; 400 rows, a stop in the middle, two
   statements that overlap, equal rows. With a scripted model and invented files: no real bank's has been tried.
 - **The conferência:** two equal movimentos and one lançamento, and the other way round; what must never be linked; a conta nobody said; what is told, corrected and excluded while it is
-  open; every answer of the model that cannot be; what is told while it thinks; the same days in two extratos; no credits, no answer; a stop at any statement; each kind of question with each of its answers, by tap and in words; two people at once; three days of silence; the ways banks write an OFX and the number of a conta in it. The files are invented: no real one of the casa's has been tried.
+  open; every answer of the model that cannot be; what is told while it thinks; the same days in two extratos; no credits, no answer; a stop at any statement; each kind of question with each of its answers, by tap and in words; two people at once; three days of silence; undoing it, with each thing that can have changed since, a second one that has the same, and a stop at any statement; the ways banks write an OFX and the number of a conta in it. The files are invented: no real one of the casa's has been tried.
 - **XML and JSON:** an invented nota of 80 items and a JSON of 200 purchases, on one line and indented; five ways to write the letters, against what the XML declares; lists within
   lists, names that come twice, empty values; codes left out, and names, days and numbers that look like them kept; damaged ones, entities that grow or point outside, and files of
   25 MB with millions of values. With a scripted model: no real nota has been tried.

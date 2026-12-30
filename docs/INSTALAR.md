@@ -108,6 +108,12 @@ O nheww compara o extrato do banco com o que vocês registraram, corrige o que e
 Qualquer um de vocês pode responder, e vale a primeira resposta. O nheww avisa os dois quando tem perguntas e quando a conferência termina.
 No mês seguinte, ele não pergunta de novo o que vocês já responderam.
 
+**Deu errado?** Na página da conferência, toque em **Desfazer conferência**. Antes de confirmar, aparece quantos lançamentos voltam a ser como eram,
+quantos saem e quantos ficam. O que um de vocês mudou depois fica como está, e a página mostra quais são. Dá para desfazer até 30 dias depois
+que ela termina, e mandar o mesmo extrato de novo.
+
+**Quer mudar um valor que veio do extrato?** Pode mudar. O formulário avisa de onde veio o valor e a data.
+
 Por enquanto, o nheww confere só extratos de conta em OFX, um de cada vez. Se você escrever uma pergunta junto com o arquivo, como "quanto
 saiu neste extrato?", ele só responde.
 

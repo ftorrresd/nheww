@@ -13,6 +13,7 @@ import { type Editable, roles, whyNot } from "./entry";
 import { CHOOSE_FIRST, Chips, changedMeanwhile, lettersOf } from "./field";
 import { stateOf } from "./fixos";
 import { Frame, Loading, same, Theirs } from "./form";
+import { inOnePiece } from "./links";
 import { contaChoices, hasConta, hasTo, sides } from "./moved";
 import { fullDay, monthsBetween } from "./periods";
 
@@ -163,6 +164,7 @@ const blank = ({ today, now }: Choices, me: number): EntryDetail => ({
   kind_stays: false,
   today,
   together: 1,
+  bank: null,
 });
 
 function unfinished(offer: Choices, me: number, { doubt, way, amount, date }: Completing): EntryDetail {
@@ -318,6 +320,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
   const [ofAll, setOfAll] = useState(true); // the same of all that the question is about
   const kinds = theBanks ? KINDS.filter(([kind]) => kind === "transfer" || (kind === "expense") === (theBanks.way === "out")) : KINDS;
   const [is, was] = [values(base), values(begun)];
+  const { bank } = base;
   const value = filled(base);
   const kind = value.kind as Entry["kind"];
   // The hour of now is no hour of another day: that one nobody said yet.
@@ -574,6 +577,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       ) : (
       <Labelled
         {...field("amount", whole ? "Valor da compra em reais" : "Valor em reais")}
+        note={bank && (bank.amount === is.amount ? "Este valor veio do extrato." : `No extrato, o valor é R$ ${bank.amount}.`)}
         look="amount-field"
         letters={lettersOf(value.amount)}
       >
@@ -747,7 +751,10 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       </Labelled>
       {/* What says when it was stands side by side where there is room. */}
       <div class="when-it-was">
-        <Labelled {...field("date", inParts && whole ? firstDay(base) : remaining ? "Data da próxima parcela" : "Data")}>
+        <Labelled
+          {...field("date", inParts && whole ? firstDay(base) : remaining ? "Data da próxima parcela" : "Data")}
+          note={bank && (bank.date === is.date ? "Esta data é a do extrato." : `No extrato, a data é ${said("date", { ...is, date: bank.date }, offer)}.`)}
+        >
           {(more) => <input {...more} {...input("date")} type="date" required />}
         </Labelled>
         <Labelled {...field("time", "Hora (opcional)")}>
@@ -981,6 +988,7 @@ interface LabelledProps {
   group?: boolean; // a choice made with buttons
   look?: string; // more classes of the whole of it
   letters?: number; // how long its text is, when it is as large as it can be
+  note?: string | null; // what to know before it is changed
   theirs?: string; // what somebody else made of it while the person was typing something else
   onTheirs: () => void;
   onMine: () => void;
@@ -992,9 +1000,10 @@ interface LabelledProps {
 }
 
 function Labelled(props: LabelledProps) {
-  const { name, label, group, look = "", letters, error, theirs, onTheirs, onMine, children } = props;
+  const { name, label, group, look = "", letters, note: known, error, theirs, onTheirs, onMine, children } = props;
   const id = useId();
   const note = `${id}-note`;
+  const about = [known && `${id}-known`, (error || theirs !== undefined) && note].filter(Boolean).join(" ");
   return (
     <div
       class={`field ${look}`}
@@ -1014,8 +1023,13 @@ function Labelled(props: LabelledProps) {
       {children({
         id,
         "aria-invalid": error ? true : undefined,
-        "aria-describedby": error || theirs !== undefined ? note : undefined,
+        "aria-describedby": about || undefined,
       })}
+      {known && (
+        <p id={`${id}-known`} class="note">
+          {inOnePiece(known)}
+        </p>
+      )}
       {error && (
         <p id={note} class="error" role="alert">
           {error}

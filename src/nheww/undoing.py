@@ -1,0 +1,283 @@
+"""Undoing a conferência: the ledger is as if its extratos had never been sent. Only a person does it, logged in, after confirming,
+while it is open and for 30 days after it ended.
+
+nheww has no way in here, as with exclusion.py: `undo` asks for the device a person is logged in with, only the HTTP interface
+(web/conferencias.py) calls it, and nothing a run of the model can reach imports this module: a test looks.
+
+**There is no list of what a conferência can do.** Every write of one to the ledger is a row of `entry_changes` with its number, and with
+the rows it wrote (`touched`), as they were and as they became. Undoing puts those back, the last one first. What is new goes. **Whatever
+else a conferência comes to do** is undone as well if it
+
+- writes to a lançamento or its purchase through Store.add and Store.correct with `conferencia=`, or keeps its change itself with
+  `touched=Store.differences(...)`;
+- never deletes a row of one (excluding is no deleting);
+- says which lançamento a movimento is in `conciliacoes`, and what it asks in `pending_entries`, by the movimento;
+- keeps anything else in a table that follows from these, or is taken back in `_forget`.
+
+What was learned from its answers needs nothing: it is read from the conciliações, which go.
+
+**What stays** (`_plan` decides, and the confirmation counts the same):
+
+- A lançamento that a person corrected after the conferência had written to it, in the app or by asking nheww, whatever they corrected. It
+  stays as it is, all of it. What was done in one go stays or goes in one go: the parcelas that one movimento added, for instance.
+- One that a person excluded stays excluded. If it is brought back it is as it was before the conferência; one that the conferência had
+  added is brought back as it was excluded, until its 30 days are over.
+- One that another conferência has too, by a movimento that was settled after this one had done its part. That extrato says the same, so
+  the lançamento stays as both have it, and what was done to it is from then on what that conferência did. Undone in its turn, it takes that back.
+  The other way round nothing has to stay: what an earlier one had found before is not touched, and what it only got from an answer
+  given here is asked there again.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date
+from sqlite3 import Row
+from typing import Any, Literal
+
+from . import conferencias, confirming, exclusion
+from .conferencias import Conferencia, Conferencias
+from .db import Database
+from .models import Device
+from .store import Store
+
+Why = Literal["changed", "elsewhere"]
+
+GONE = exclusion.Words(
+    entry="O lançamento que estava aqui veio de uma conferência que foi desfeita.",
+    listed="saiu com a conferência desfeita",
+)
+
+
+class TooLate(Exception):
+    """It ended more than 30 days ago."""
+
+
+@dataclass(frozen=True)
+class Undoing:
+    """What undoing a conferência comes to: numbers of lançamentos, one for a purchase in parcelas."""
+
+    back: tuple[int, ...]  # are again as they were
+    out: tuple[int, ...]  # were added, and go
+    stays: tuple[tuple[int, Why], ...]
+    until: date | None  # the last day on which it can be done; None: it is not over yet
+
+
+@dataclass
+class _Plan:
+    undone: list[Row] = field(default_factory=list)  # its changes, the last one first
+    passed: dict[int, int] = field(default_factory=dict)  # those of another conferência from now on
+    kept: dict[int, Why] = field(default_factory=dict)  # lançamentos
+    excluded: set[int] = field(default_factory=set)  # added, and excluded by a person: left so
+    added: set[int] = field(default_factory=set)
+    back: set[int] = field(default_factory=set)
+    of: dict[int, int] = field(default_factory=dict)  # the purchase of one, below zero, or itself
+
+
+def would(store: Store, one: Conferencia) -> Undoing | None:
+    """What undoing it now comes to. None: it cannot be undone, or there is nothing to undo."""
+    if one.undone_at is not None or one.step == "collecting":
+        return None
+    until = _until(store, one)
+    if until is not None and store.db.today() > until:
+        return None
+    return _comes_to(_plan(store.db, one.id), until)
+
+
+def _comes_to(plan: _Plan, until: date | None) -> Undoing:
+    def once(those: set[int]) -> tuple[int, ...]:
+        by_purchase: dict[int, int] = {}
+        for number in sorted(those):
+            by_purchase.setdefault(plan.of[number], number)
+        return tuple(by_purchase.values())
+
+    stays = once(set(plan.kept))
+    return Undoing(
+        once(plan.back), once(plan.added), tuple((n, plan.kept[n]) for n in stays), until
+    )
+
+
+def stayed(db: Database, number: int) -> list[tuple[int, Why]]:
+    """The lançamentos that an undone one left, and why. One that was excluded since is no more to be seen to."""
+    return [
+        (row["id"], row["why"])
+        for row in db.rows(
+            "SELECT t.id, s.why FROM stayed s JOIN transactions t ON t.id = s.transaction_id"
+            " WHERE s.conferencia_id = ?1 AND t.status = 'confirmed' ORDER BY t.occurred_on, t.id",
+            number,
+        )
+    ]
+
+
+def undo(store: Store, number: int, device: Device) -> None:
+    """All of it, or nothing. The caller holds Store.recording. Of two people, the first did it. Raises conferencias.Gone and TooLate."""
+    db, person = store.db, device.person.id
+    with db.transaction():
+        one = conferencias.one(db, number)
+        if one.undone_at is not None:
+            return
+        until = _until(store, one)
+        if until is not None and db.today() > until:
+            raise TooLate
+        plan = _plan(db, number)
+        _hand_over(db, number)
+        for change, to in plan.passed.items():
+            db.run("UPDATE entry_changes SET conferencia_id = ?2 WHERE id = ?1", change, to)
+        _forget(store, number)
+        writes: dict[tuple[int, bool], list[dict[str, Any]]] = defaultdict(list)
+        for change in plan.undone:
+            its = _entries_of(db, change)
+            if not (plan.added | plan.excluded).issuperset(its):
+                writes[its[0], change["purchase_id"] is not None] += change["touched"]
+        for (entry, whole), touched in writes.items():
+            store.put_back(entry, touched, person, number, whole=whole)
+        for entry in sorted(plan.added):
+            confirming.wait_again(store, entry)
+            exclusion.erase_undone(store, entry, GONE)
+        for entry in sorted(plan.kept.keys() | plan.excluded):
+            store.keep_change(entry, "mantido", person, conferencia=number)
+            store.entries_changed("id = ?1", entry)
+        for entry, why in _comes_to(plan, until).stays:
+            db.run("INSERT INTO stayed (conferencia_id, transaction_id, why) VALUES (?1, ?2, ?3)", number, entry, why)  # fmt: skip
+        # Undone once: what is left of its changes is only told.
+        db.run("UPDATE entry_changes SET touched = NULL WHERE conferencia_id = ?1", number)
+        Conferencias(store).undone(number, person)
+
+
+def _until(store: Store, one: Conferencia) -> date | None:
+    return None if one.ended_at is None else exclusion.last_day(one.ended_at, store.tz)
+
+
+# --- what is to be done ------------------------------------------------------------------------------------
+
+
+def _entries_of(db: Database, change: Row) -> list[int]:
+    """The lançamentos that a change was done to. One that had nothing to put right wrote no row."""
+    wrote = [each["id"] for each in change["touched"] if each["table"] == "transactions"]
+    if wrote or change["transaction_id"] is not None:
+        return wrote or [change["transaction_id"]]
+    rows = db.rows("SELECT id FROM transactions WHERE purchase_id = ?1", change["purchase_id"])
+    return [row["id"] for row in rows]
+
+
+def _plan(db: Database, number: int) -> _Plan:
+    plan = _Plan()
+    changes = db.rows(
+        "SELECT id, done, transaction_id, purchase_id, touched FROM entry_changes"
+        " WHERE conferencia_id = ?1 AND touched IS NOT NULL ORDER BY id",
+        number,
+    )
+    entries = {change["id"]: _entries_of(db, change) for change in changes}
+    first: dict[int, int] = {}
+    for change in changes:
+        for entry in entries[change["id"]]:
+            first.setdefault(entry, change["id"])
+    row = {entry: db.row("SELECT id, status, purchase_id FROM transactions WHERE id = ?1", entry) for entry in first}  # fmt: skip
+    first = {entry: change for entry, change in first.items() if row[entry] is not None}
+    entries = {change: [one for one in those if one in first] for change, those in entries.items()}
+    plan.of = {one: -(row[one]["purchase_id"] or 0) or one for one in first}
+
+    others = _others(db, number)
+    changed = {entry for entry, change in first.items() if _changed_since(db, row[entry], change)}
+    # What was done in one go stays in one go, and with it all else that was done to the same ones.
+    grew = True
+    while grew:
+        grew = False
+        for those in entries.values():
+            if changed.intersection(those) and not changed.issuperset(those):
+                changed.update(those)
+                grew = True
+    plan.kept = dict.fromkeys((one for one in changed if row[one]["status"] == "confirmed"), "changed")  # fmt: skip
+    for change in reversed(changes):
+        its = entries[change["id"]]
+        after = [conferencia for one in its for conferencia, seen in others[one] if seen >= change["id"]]  # fmt: skip
+        if after:
+            plan.passed[change["id"]] = min(after)
+            for one in its:
+                if row[one]["status"] == "confirmed":
+                    plan.kept.setdefault(one, "elsewhere")
+        elif its and not changed.intersection(its):
+            plan.undone.append(change)
+            new = {each["id"] for each in change["touched"] if each["table"] == "transactions" and each["before"] is None}  # fmt: skip
+            gone = {one for one in new.intersection(its) if row[one]["status"] == "void"}
+            plan.excluded |= gone
+            plan.added |= new.intersection(its) - gone
+            wrote = {each["id"]: each["before"] for each in change["touched"] if each["table"] == "transactions" and each["before"]}  # fmt: skip
+            plan.back |= {one for one, was in wrote.items() if one in first and (row[one]["status"] == "confirmed" or "status" in was)}  # fmt: skip
+    plan.back -= plan.added | plan.excluded | plan.kept.keys()
+    return plan
+
+
+def _changed_since(db: Database, entry: Row, change: int) -> bool:
+    """Did a person correct it after that change? A conferência's own corrections are of nobody, also where an answer made them."""
+    return bool(
+        db.value(
+            "SELECT 1 FROM entry_changes WHERE id > ?3 AND done = 'atualizado' AND conferencia_id IS NULL"
+            " AND (transaction_id = ?1 OR purchase_id = ?2) LIMIT 1",
+            entry["id"],
+            entry["purchase_id"],
+            change,
+        )
+    )
+
+
+def _others(db: Database, number: int) -> dict[int, list[tuple[int, int]]]:
+    """Of each lançamento of this one, the other conferências that have it as well: up to which change they had seen."""
+    found: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for row in db.rows(
+        "SELECT c.transaction_id, e.conferencia_id, COALESCE(c.change_id, src.change_id, 0) AS seen,"
+        " s.conferencia_id = ?1 AS from_here"
+        " FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id"
+        " LEFT JOIN conciliacoes src ON src.movimento_id = c.by_twin"
+        " LEFT JOIN movimentos sm ON sm.id = c.by_twin LEFT JOIN extratos s ON s.id = sm.extrato_id"
+        " WHERE e.conferencia_id <> ?1 AND c.transaction_id IS NOT NULL",
+        number,
+    ):
+        # What an earlier one got from here goes from there.
+        if not (row["from_here"] and row["conferencia_id"] < number):
+            found[row["transaction_id"]].append((row["conferencia_id"], row["seen"]))
+    return found
+
+
+# --- its movimentos, and those of other extratos that are the same -------------------------------------------
+
+
+def _hand_over(db: Database, number: int) -> None:
+    """A later extrato that took over what a movimento is says so by itself from now on. An earlier one that got it from here has
+    nothing again, and what it asked is asked there."""
+    for row in db.rows(
+        "SELECT m.id, c.by_twin, c.change_id, p.asked_by FROM movimentos m JOIN extratos e ON e.id = m.extrato_id"
+        " LEFT JOIN conciliacoes c ON c.movimento_id = m.id"
+        " LEFT JOIN pending_entries p ON p.movimento_id = m.id WHERE e.conferencia_id = ?1 ORDER BY m.id",
+        number,
+    ):
+        twins = db.rows(
+            "SELECT c.movimento_id AS id, e.conferencia_id FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id"
+            " JOIN extratos e ON e.id = m.extrato_id WHERE c.by_twin = ?1 ORDER BY e.conferencia_id, m.id",
+            row["id"],
+        )
+        heir = row["by_twin"] or row["asked_by"]
+        if heir is None:
+            heir = next((one["id"] for one in twins if one["conferencia_id"] > number), None)
+            if heir is not None:
+                db.run(
+                    "UPDATE conciliacoes SET by_twin = NULL, change_id = ?2 WHERE movimento_id = ?1",
+                    heir,
+                    row["change_id"],
+                )
+        if heir is None:
+            db.run("DELETE FROM conciliacoes WHERE by_twin = ?1", row["id"])
+        else:
+            db.run("UPDATE conciliacoes SET by_twin = ?2 WHERE by_twin = ?1", row["id"], heir)
+        db.run("UPDATE pending_entries SET asked_by = ?2 WHERE asked_by = ?1", row["id"], heir)
+
+
+def _forget(store: Store, number: int) -> None:
+    """Which lançamentos its movimentos are, and what was asked and answered of them."""
+    of_it = (
+        "(SELECT m.id FROM movimentos m JOIN extratos e ON e.id = m.extrato_id"
+        " WHERE e.conferencia_id = ?1)"
+    )
+    for table in ("conciliacoes", "pending_entries"):
+        store.db.run(f"DELETE FROM {table} WHERE movimento_id IN {of_it}", number)

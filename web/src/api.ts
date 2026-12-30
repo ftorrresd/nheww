@@ -367,6 +367,8 @@ export const beginConferencia = (id: number) =>
   read<ConferenciaShown>(ask("POST", `/api/conferencias/${id}/begin`, undefined, soon()));
 export const endConferencia = (id: number) =>
   read<ConferenciaShown>(ask("POST", `/api/conferencias/${id}/end`, undefined, soon()));
+export const undoConferencia = (id: number) =>
+  read<ConferenciaShown>(ask("POST", `/api/conferencias/${id}/undo`, undefined, soon()));
 
 /** Money put into a meta or taken out of it. Whatever is done to it is answered with how it is then. */
 export const addSaving = (meta: number, sent: NewSaving) =>

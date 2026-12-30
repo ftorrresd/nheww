@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from sqlite3 import Row
 
@@ -32,6 +33,17 @@ DAYS = 30
 ERASED = "O lançamento que estava aqui foi excluído e apagado de vez."
 SAVING_ERASED = "O valor da meta que estava aqui foi excluído e apagado de vez."
 RECEIPT_ERASED = "O comprovante que estava aqui foi apagado com o lançamento."
+
+
+@dataclass(frozen=True)
+class Words:
+    """What is said where one was that is gone for good."""
+
+    entry: str  # its line
+    listed: str  # where nheww had listed it, after its number
+
+
+EXCLUDED = Words(ERASED, "excluído e apagado")
 
 
 def exclude(
@@ -163,7 +175,12 @@ def _erase_saving(store: Store, one: metas.Saving) -> None:
         db.run("DELETE FROM savings WHERE id = ?1", one.id)  # and its changes
 
 
-def _erase(store: Store, number: int) -> None:
+def erase_undone(store: Store, number: int, words: Words) -> None:
+    """A lançamento that a conferência had added, which was undone (undoing.py): it is gone at once."""
+    _erase(store, number, words)
+
+
+def _erase(store: Store, number: int, words: Words = EXCLUDED) -> None:
     """All of it, or nothing."""
     db = store.db
     with db.transaction():
@@ -172,6 +189,7 @@ def _erase(store: Store, number: int) -> None:
             " WHERE id = ?1",
             number,
         )
+        until = entry["excluded_at"] or db.clock()  # it may be in what was looked up by then
         numbers = [number]
         if entry["purchase_id"] is not None:
             stays = db.value(
@@ -180,7 +198,7 @@ def _erase(store: Store, number: int) -> None:
                 number,
             )
             if stays is not None:
-                _erase_parcela(store, number, entry, stays)
+                _erase_parcela(store, number, entry, stays, until, words)
                 return
             former = "SELECT former FROM purchases WHERE id = ?1"
             numbers += json.loads(
@@ -194,11 +212,11 @@ def _erase(store: Store, number: int) -> None:
             " text = CASE kind WHEN 'entry' THEN ?2 ELSE text END"
             " WHERE transaction_id = ?1 RETURNING id",
             number,
-            ERASED,
+            words.entry,
         ):
             store.items_changed([row["id"]])
         for one in numbers:
-            _erase_mentions(store, one, entry["excluded_at"])
+            _erase_mentions(store, one, until, words)
         _erase_pending(store, number)
         db.run("UPDATE questions SET transaction_id = NULL WHERE transaction_id = ?1", number)
         _erase_lines(store, number)
@@ -207,7 +225,9 @@ def _erase(store: Store, number: int) -> None:
         _erase_unused(store, entry)
 
 
-def _erase_parcela(store: Store, number: int, entry: Row, stays: int) -> None:
+def _erase_parcela(
+    store: Store, number: int, entry: Row, stays: int, until: datetime, words: Words
+) -> None:
     """One parcela, of a purchase that has others. What says something of the whole purchase stays:
     the receipt, and the items that show it, which refer to one that `stays`."""
     db = store.db
@@ -215,14 +235,22 @@ def _erase_parcela(store: Store, number: int, entry: Row, stays: int) -> None:
         "UPDATE messages SET kind = 'notice', text = ?2, transaction_id = NULL, done = NULL"
         " WHERE transaction_id = ?1 AND kind = 'entry' AND NOT whole RETURNING id",
         number,
-        ERASED,
+        words.entry,
     ):
         store.items_changed([row["id"]])
     for table in ("messages", "questions", "pending_entries", "previstos"):
         db.run(f"UPDATE {table} SET transaction_id = ?2 WHERE transaction_id = ?1", number, stays)
     _erase_lines(store, number)
-    _erase_from_lists(store, number)
-    _erase_from_log(store, number, entry["excluded_at"])
+    _erase_from_lists(store, number, words)
+    _erase_from_log(store, number, until)
+    # What a conferência did to the whole purchase has how this one was.
+    db.run(
+        "UPDATE entry_changes SET touched = (SELECT json_group_array(json(value)) FROM json_each(touched)"
+        " WHERE json_extract(value, '$.table') <> 'transactions' OR json_extract(value, '$.id') <> ?2)"
+        " WHERE purchase_id = ?1 AND touched IS NOT NULL",
+        entry["purchase_id"],
+        number,
+    )
     store.remember_former(entry["purchase_id"], number)
     db.run("DELETE FROM transactions WHERE id = ?1", number)
     _erase_unused(store, entry)
@@ -240,7 +268,7 @@ def _erase_unused(store: Store, entry: Row) -> None:
         _erase_receipt(store, entry["attachment_id"])
 
 
-def _erase_mentions(store: Store, number: int, excluded_at: datetime) -> None:
+def _erase_mentions(store: Store, number: int, until: datetime, words: Words) -> None:
     # The receipt shown again names the lançamento in its caption (tools._send_receipt).
     for row in store.db.rows(
         "UPDATE messages SET kind = 'notice', text = ?2, attachment_id = NULL"
@@ -249,8 +277,8 @@ def _erase_mentions(store: Store, number: int, excluded_at: datetime) -> None:
         RECEIPT_ERASED,
     ):
         store.items_changed([row["id"]])
-    _erase_from_lists(store, number)
-    _erase_from_log(store, number, excluded_at)
+    _erase_from_lists(store, number, words)
+    _erase_from_log(store, number, until)
 
 
 def _erase_lines(store: Store, number: int) -> None:
@@ -329,7 +357,7 @@ def _erase_receipt(store: Store, attachment_id: int) -> None:
         forget_attachment(store, attachment_id)
 
 
-def _erase_from_lists(store: Store, number: int) -> None:
+def _erase_from_lists(store: Store, number: int, words: Words) -> None:
     """The lists the program writes have one line for each entry: the report of a long document
     (documents.entry_line), and what was done before something failed (engine._with_changes)."""
     listed = re.compile(rf"^• (?:<b>#{number}</b> |Lançamento #{number} ).*$", re.M)
@@ -337,7 +365,7 @@ def _erase_from_lists(store: Store, number: int) -> None:
         "SELECT id, text FROM messages WHERE direction = 'out' AND text LIKE ?1",
         f"%• %#{number}%",
     ):
-        text = listed.sub(f"• <b>#{number}</b> excluído e apagado", row["text"])
+        text = listed.sub(f"• <b>#{number}</b> {words.listed}", row["text"])
         if text != row["text"]:
             store.db.run("UPDATE messages SET text = ?2 WHERE id = ?1", row["id"], text)
             store.items_changed([row["id"]])

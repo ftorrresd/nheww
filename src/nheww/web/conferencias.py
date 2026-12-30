@@ -1,5 +1,5 @@
 """A conferência over HTTP: what its item in the conversa and its page show, and what a person does with
-one: "Pode conferir", "Encerrar", and answering what it asks, with a tap or in their own words. A doubt can also be
+one: "Pode conferir", "Encerrar", "Desfazer conferência" (../undoing.py), and answering what it asks, with a tap or in their own words. A doubt can also be
 completed with the form of every lançamento (entries.py). The rest goes on by itself (../reconciling.py).
 
 Of two people who tap at the same time the first counts. Whoever answers a question after somebody else is told who was first (409), and one
@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import conferencias
+from .. import conferencias, undoing
 from ..engine import NotClear
 from ..llm import OutOfCredits
 from ..models import User
@@ -40,6 +40,8 @@ from .wire import (
     Entry,
     ExtratoShown,
     MovimentoShown,
+    Stayed,
+    Undoing,
     Was,
     answer,
     read,
@@ -49,6 +51,7 @@ log = logging.getLogger(__name__)
 
 GONE = "Esta conferência não existe mais."
 NO_DOUBT = "Esta movimentação não está mais por responder."
+TOO_LATE = "Já passaram os 30 dias para desfazer esta conferência."
 LIMIT = "Já cheguei ao meu limite de hoje. Toque em “Pode conferir” de novo amanhã, por favor."
 
 TAKEN = "{} já respondeu esta pergunta."
@@ -95,6 +98,7 @@ def conferencia_shown(store: Store, one: conferencias.Conferencia) -> Conferenci
         id=one.id,
         step=one.step,
         ended_by=one.ended_by,
+        undone_by=one.undone_by,
         extratos=[
             ExtratoShown(
                 conta=each.name,
@@ -147,6 +151,8 @@ def routes(
         doubts = {one.id: one for one in conferencias.all_waiting(db, found.id)}
         numbers = {m.entry for m in there if m.entry}
         numbers |= {number for one in doubts.values() for number in one.may_be}
+        stayed = undoing.stayed(db, found.id)
+        numbers |= {number for number, _ in stayed}
         entries = {e["id"]: e for e in store.entries(numbers)}
         marks = await store.marks(entries)
         shown = {
@@ -180,6 +186,15 @@ def routes(
                     )
                     for one in Asking(store).of(found.id)
                 ],
+                undoing=_undoing(undoing.would(store, found)),
+                undone_on=str(found.undone_at.astimezone(store.tz).date())
+                if found.undone_at
+                else None,
+                stayed=[
+                    Stayed(entry=shown[number], why=why)
+                    for number, why in stayed
+                    if number in shown
+                ],
             )
         )
 
@@ -194,6 +209,16 @@ def routes(
             return answer(conferencia_shown(store, the(number)))
 
         return done
+
+    async def undo(request: Request) -> Response:
+        """While nobody records: nheww may be writing what the model said, or an answer."""
+        number = the(request.path_params["id"]).id
+        try:
+            async with store.recording:
+                undoing.undo(store, number, request.state.device)
+        except undoing.TooLate as exc:
+            raise HTTPException(409, TOO_LATE) from exc
+        return answer(conferencia_shown(store, the(number)))
 
     async def tap(request: Request) -> Response:
         sent = await read(request, AnswerTapped)
@@ -260,7 +285,21 @@ def routes(
         Route("/api/conferencias/{id:int}", look, methods=["GET"]),
         Route("/api/conferencias/{id:int}/begin", does(kept.begin), methods=["POST"]),
         Route("/api/conferencias/{id:int}/end", does(kept.end, _person), methods=["POST"]),
+        Route("/api/conferencias/{id:int}/undo", undo, methods=["POST"]),
     ]
+
+
+def _undoing(one: undoing.Undoing | None) -> Undoing | None:
+    if one is None:
+        return None
+    why = [each for _, each in one.stays]
+    return Undoing(
+        back=len(one.back),
+        out=len(one.out),
+        changed=why.count("changed"),
+        elsewhere=why.count("elsewhere"),
+        until=str(one.until) if one.until else None,
+    )
 
 
 def _doubt(one: conferencias.Waiting, shown: dict[int, Entry]) -> Doubt:

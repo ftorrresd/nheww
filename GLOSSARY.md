@@ -177,7 +177,8 @@ _Avoid_: matching, dedupe, conferência (the whole work)
 **Conferência**:
 The work of going through one or more extratos until every movimento has its conciliação: what is
 wrong is corrected, what is missing is added, and people are asked about what is not clear. The casa has
-one at a time, and an extrato that arrives meanwhile joins it.
+one at a time, and an extrato that arrives meanwhile joins it. Undone, it is as if it had never been,
+but for what people changed since.
 _Avoid_: reconciliação, importação, conciliação (the link of one movimento)
 
 ### Cards

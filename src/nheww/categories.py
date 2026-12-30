@@ -55,6 +55,7 @@ def merge(store: Store, source: int, target: int, device: Device, seen: int) -> 
             target,
         )
         db.run("UPDATE fixo_terms SET category_id = ?2 WHERE category_id = ?1", source, target)
+        store.category_moved(source, target)
         store.category_now_called(old["name"], new["name"])
         db.run(
             "UPDATE former_categories SET category_id = ?2 WHERE category_id = ?1", source, target

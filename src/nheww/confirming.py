@@ -34,6 +34,9 @@ NEAR = dt.timedelta(days=10)  # a payment this far from the day it was expected 
 AHEAD = dt.timedelta(days=15)  # how long before its day one can be meant by a message
 
 
+ENDED = "Este fixo foi encerrado."
+
+
 class NotExpected(Exception):
     """That fixo gives nothing in that month."""
 
@@ -222,6 +225,23 @@ def settle(
         store.items_changed([one.place])
     reword(store, one.fixo)  # what a later one is estimated at
     return one.place is not None
+
+
+def wait_again(store: Store, transaction_id: int) -> None:
+    """The lançamento that came of a previsto is being taken out for good, as if it had never been. Its line in the conversa, if it had
+    one, is the one of the previsto again."""
+    for row in store.db.rows(
+        "SELECT fixo_id, month FROM previstos WHERE transaction_id = ?1", transaction_id
+    ):
+        place = store.db.value(
+            "UPDATE messages SET kind = 'text', done = NULL, text = '', transaction_id = NULL, user_id = NULL,"
+            " device_key = NULL WHERE id = (SELECT min(id) FROM messages WHERE transaction_id = ?1"
+            " AND kind = 'entry' AND done = 'registrado') RETURNING id",
+            transaction_id,
+        )
+        key = (row["fixo_id"], row["month"])
+        _keep(store, key, transaction_id=None, settled_by=None, message_id=place)
+        reword(store, row["fixo_id"], ENDED)
 
 
 def dismiss(store: Store, fixo: int, month: str, person: int) -> Previsto:

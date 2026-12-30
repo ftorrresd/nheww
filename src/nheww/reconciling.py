@@ -181,20 +181,29 @@ class Reconciling:
                     if not each["settled"] and settled:
                         # It is what that one was, with nothing done to it now.
                         twin = settled.pop()
-                        self._keep(each["id"], twin["transaction_id"], twin["said_by"], None)
+                        self._keep(
+                            each["id"], twin["transaction_id"], twin["said_by"], None, twin["id"]
+                        )
                     elif each["settled"] and open_there:
                         twin = open_there.pop(0)
-                        self._keep(twin["id"], each["transaction_id"], each["said_by"], each["change_id"])  # fmt: skip
+                        self._ask_there(twin["id"], each["id"])
+                        self._keep(twin["id"], each["transaction_id"], each["said_by"], each["change_id"], each["id"])  # fmt: skip
                         places.add(twin["message_id"])
                     elif open_there:
                         twin = open_there.pop(0)
                         if twin["status"] != "open" or each["status"] == "open":
                             continue
-                        # People are asked here from now on.
+                        # People are asked here from now on: an answer to that one is an answer to this one.
                         self._db.run(
-                            "UPDATE pending_entries SET movimento_id = ?2 WHERE movimento_id = ?1",
+                            "UPDATE pending_entries SET movimento_id = ?2 WHERE movimento_id = ?1 AND asked_by IS NULL",
                             twin["id"],
                             each["id"],
+                        )
+                        self._db.run(
+                            "INSERT INTO pending_entries (movimento_id, why, may_be, not_these, draft, told_at, asked_by)"
+                            " SELECT ?2, why, may_be, not_these, draft, told_at, ?1 FROM pending_entries WHERE movimento_id = ?1",
+                            each["id"],
+                            twin["id"],
                         )
                         places.add(twin["message_id"])
                     else:
@@ -211,12 +220,13 @@ class Reconciling:
         before: dict[Any, dict[int, list[Row]]] = defaultdict(lambda: defaultdict(list))
         for row in self._db.rows(
             "SELECT m.id, m.extrato_id, m.occurred_on, m.cents, e.conta_id, e.conferencia_id, f.message_id,"
-            " c.transaction_id, COALESCE(c.said_by, 'person') AS said_by, c.change_id, p.status,"
+            " c.transaction_id, COALESCE(c.said_by, 'person') AS said_by, c.change_id,"
+            " CASE WHEN p.asked_by IS NULL THEN p.status END AS status,"
             " (c.movimento_id IS NOT NULL OR COALESCE(p.status = 'discarded', 0)) AS settled FROM movimentos m"
             " JOIN extratos e ON e.id = m.extrato_id JOIN conferencias f ON f.id = e.conferencia_id"
             " LEFT JOIN conciliacoes c ON c.movimento_id = m.id"
             " LEFT JOIN pending_entries p ON p.movimento_id = m.id"
-            " WHERE e.conferencia_id = ?1 OR (e.conferencia_id < ?1 AND EXISTS (SELECT 1 FROM extratos o"
+            " WHERE e.conferencia_id = ?1 OR (e.conferencia_id < ?1 AND f.undone_at IS NULL AND EXISTS (SELECT 1 FROM extratos o"
             " WHERE o.conferencia_id = ?1 AND o.conta_id = e.conta_id"
             " AND m.occurred_on BETWEEN o.first_day AND o.last_day)) ORDER BY m.id",
             number,
@@ -314,20 +324,37 @@ class Reconciling:
     def _last_change(self, entry: int) -> int:
         return self._db.value("SELECT max(id) FROM entry_changes WHERE transaction_id = ?1", entry)
 
-    def _keep(self, movimento: int, entry: int | None, said_by: SaidBy, change: int | None) -> None:
+    def _keep(
+        self,
+        movimento: int,
+        entry: int | None,
+        said_by: SaidBy,
+        change: int | None,
+        twin: int | None = None,
+    ) -> None:
+        """`twin`: the movimento of another extrato that it is as well, which says so."""
         self._db.run(
-            "INSERT INTO conciliacoes (movimento_id, transaction_id, said_by, change_id) VALUES (?1, ?2, ?3, ?4)"
+            "INSERT INTO conciliacoes (movimento_id, transaction_id, said_by, change_id, by_twin) VALUES (?1, ?2, ?3, ?4, ?5)"
             # From one that was excluded meanwhile.
             " ON CONFLICT (movimento_id) DO UPDATE SET transaction_id = excluded.transaction_id,"
-            " said_by = excluded.said_by, change_id = excluded.change_id",
+            " said_by = excluded.said_by, change_id = excluded.change_id, by_twin = excluded.by_twin",
             movimento,
             entry,
             said_by,
             change,
+            twin,
         )
-        # Nobody has to be asked any more. What a person did with one stays.
+        # Nobody has to be asked any more. What a person did with one stays, and what is asked elsewhere waits behind that.
         self._db.run(
-            "DELETE FROM pending_entries WHERE movimento_id = ?1 AND status <> 'recorded'",
+            "DELETE FROM pending_entries WHERE movimento_id = ?1 AND status <> 'recorded' AND asked_by IS NULL",
+            movimento,
+        )
+
+    def _ask_there(self, twin: int, movimento: int) -> None:
+        """What is asked about a movimento of an earlier extrato is settled with this one, for as long as this one is there."""
+        self._db.run(
+            "UPDATE pending_entries SET asked_by = ?2 WHERE movimento_id = ?1 AND status = 'open' AND asked_by IS NULL",
+            twin,
             movimento,
         )
 
