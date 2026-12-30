@@ -11,6 +11,7 @@ import type { Entry, EntryDetail, Happened, Parcela } from "./api-types";
 import { Receipt } from "./attachments";
 import { faturaPlace } from "./cartoes";
 import { dayAndHour } from "./clock";
+import { conferenciaPlace } from "./conferencias";
 import { Icon } from "./icons";
 import { inOnePiece } from "./links";
 import { fullDay } from "./periods";
@@ -150,7 +151,7 @@ function Purchase({ parcelas, open }: { parcelas: Parcela[]; open: Entry }) {
 export const by = ({ person, by_nheww }: Happened) => `por ${person}${by_nheww ? ", pelo nheww" : ""}`;
 
 export function HistoryItem({ one }: { one: Happened }) {
-  const what = one.done[0]!.toUpperCase() + one.done.slice(1);
+  const what = one.done[0]!.toUpperCase() + one.done.slice(1) + (one.conferencia === null ? "" : " com o extrato");
   return (
     <li>
       {what}
@@ -167,6 +168,11 @@ export function HistoryItem({ one }: { one: Happened }) {
           )}
         </span>
       ))}
+      {one.conferencia !== null && (
+        <a class="link" href={conferenciaPlace(one.conferencia)}>
+          Ver a conferência
+        </a>
+      )}
     </li>
   );
 }

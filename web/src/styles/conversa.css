@@ -548,6 +548,15 @@
   color: var(--muted);
 }
 
+/* The item of a conferência */
+.bubble > .conferencia > :is(p, .answers) {
+  margin-top: 4px;
+}
+.bubble > .conferencia > .answers {
+  gap: 6px 16px;
+  margin-top: 10px;
+}
+
 /* What is asked, with the answers. Also under a lançamento (pending.tsx). */
 .answers {
   clear: both;

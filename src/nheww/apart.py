@@ -25,8 +25,9 @@ from typing import Any
 from . import unfold, word
 from .confine import confine
 from .documents import LONGEST_LINE, MAX_CHARS, MAX_LINES, MAX_PAGES
+from .extrato import MOST
 from .formats import FORMATS, HALVES, NotOpened, blanked, decoded, identify
-from .ofx import is_cut, ofx_table
+from .ofx import extratos, is_cut
 from .places import first_words
 from .sheets import Book, ods_book, tables, xls_book, xlsx_book
 from .tables import Table, csv_separator, csv_table, rendered
@@ -434,13 +435,21 @@ def csv_lines(data: bytes) -> dict[str, Any]:
     return table_lines([csv_table(written, csv_separator(written) or ";")])
 
 
-def ofx_lines(data: bytes) -> dict[str, Any]:
-    """-> also whether the file is `cut`: what comes after the last of the lines never arrived."""
+def ofx(data: bytes) -> dict[str, Any]:
+    """-> its `extratos` (extrato.py), and them in words. None is read in part: what is missing would look like
+    something that did not happen."""
     written = decoded(data) or ""
-    found = table_lines([ofx_table(written)])
-    if not found["lines"]:
-        raise NotOpened("broken")
-    return found | {"cut": is_cut(written)}
+    if is_cut(written):
+        raise NotOpened("cut")
+    found = extratos(written)
+    if not found:
+        raise NotOpened("nothing")
+    if sum(len(one.movimentos) for one in found) > MOST:
+        raise NotOpened("long")
+    return {
+        "text": "\n\n".join(one.in_words() for one in found),
+        "extratos": [one.kept() for one in found],
+    }
 
 
 def unfolded_lines(data: bytes) -> dict[str, Any]:
@@ -519,7 +528,7 @@ READERS: dict[str, tuple[Callable[[bytes], Any], Callable[[bytes], dict[str, Any
     "csv": (text, csv_lines),
     # Opened as they are read: one that is too much, or has nothing whole in it, is refused at once, and not after
     # it was accepted.
-    "ofx": (ofx_lines, ofx_lines),
+    "ofx": (ofx, ofx),
     "xlsx": (xlsx_lines, xlsx_lines),
     "xls": (xls_lines, xls_lines),
     "ods": (ods_lines, ods_lines),

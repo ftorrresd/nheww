@@ -75,7 +75,6 @@ class Content:
     pictures: int = 0  # in it, and not read; those of a PDF are not counted
     hidden: list[str] = field(default_factory=list)  # sheets that are not shown, and were not read
     unsolved: list[Place] = field(default_factory=list)  # rows with a formula that has no result
-    cut: bool = False  # the file did not arrive whole: something came after the last line
     table: bool = False  # its lines are rows (tables.py)
     room: int = PART_CHARS  # letters that one run takes of it
 
@@ -101,7 +100,6 @@ class Document:
     pictures: int = 0
     hidden: list[str] = field(default_factory=list)  # sheets that are not shown, and were not read
     unsolved: list[Place] = field(default_factory=list)  # rows with a formula that has no result
-    cut: bool = False  # the file did not arrive whole: something came after the last line
     lines: list[Line] = field(default_factory=list)
 
     @property
@@ -118,13 +116,6 @@ class Document:
     @property
     def open(self) -> list[Line]:
         return [line for line in self.lines if line.outcome is None]
-
-    @property
-    def last_whole(self) -> Line | None:
-        """The last one of a file that is cut. None when there was more in it than is read of one, or its words are
-        gone."""
-        last = self.lines[-1] if self.lines and not self.stopped else None
-        return last if last and last.text else None
 
     def having(self, outcome: str) -> list[Line]:
         return [line for line in self.lines if line.outcome == outcome]
@@ -299,12 +290,6 @@ def summary(document: Document) -> list[str]:
         out.append(
             f"Not read, past the limit of one file: from {document.stopped.for_model} to the end."
         )
-    if document.cut:
-        last = document.last_whole
-        out.append(
-            "The file is cut, and its end is not in it"
-            + (f": nothing after {last.place.for_model}." if last else ".")
-        )
     if document.hidden:
         out.append(
             "Hidden sheets, not read: "
@@ -416,19 +401,6 @@ def report(
         blocks.append(
             f"⚠️ Não li {document.words.the}{of.removeprefix(document.words.of)} {html.escape(document.stopped.onward, quote=False)}: "
             f"{LIMITS}. Envie o resto em outro arquivo, por favor."
-        )
-    if document.cut:
-        the = document.words.the + of.removeprefix(document.words.of)
-        last = document.last_whole
-        blocks.append(
-            f"⚠️ {the[0].upper()}{the[1:]} está cortado"
-            + (
-                f". O último lançamento inteiro nele é “{html.escape(last.text[:200], quote=False)}”, e o que vinha "
-                "depois não chegou. "
-                if last
-                else ", e o fim dele não chegou. "
-            )
-            + "Baixe o extrato de novo e envie outra vez, por favor."
         )
     if document.unsolved:
         where = html.escape(places.by_sheet(document.unsolved), quote=False)

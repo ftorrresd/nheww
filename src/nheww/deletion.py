@@ -10,7 +10,8 @@ adds nothing by sending it again. Every other table that had its words or its fi
 in `delete`. **Whatever else comes to copy a message has to be erased there too.**
 
 What nheww itself wrote in the conversa stays, though it may repeat something: a person sees it
-there. So do its notes, and what was recorded: a person said those are to be kept.
+there. So do its notes, and what was recorded: a person said those are to be kept. And so do the movimentos of an
+extrato, once somebody said "Pode conferir".
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from . import metas
+from .conferencias import Conferencias
 from .store import Store, StoreError
 
 OFFER_GONE = "A mensagem foi apagada, e a minha sugestão sobre o fixo também."
@@ -72,6 +74,7 @@ def delete(store: Store, place: int, person: int) -> dict | None:
             place,
         )
         db.run("DELETE FROM reactions WHERE message_id = ?1", place)
+        Conferencias(store).withdraw(place)  # by its files, which go now
         _erase_files(store, place)
         # The answer somebody gave in their own words, where it was copied to.
         answered = db.rows("SELECT id FROM questions WHERE answered_in = ?1", place)

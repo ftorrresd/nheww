@@ -147,11 +147,9 @@ FORMATS = {
         "arquivo OFX",
         "o",
         "bank statement, OFX",
-        "its transactions, one to a line",
+        "what it adds up to, and its movements, one to a line. A minus is money that went out. nheww compares a statement "
+        "with the ledger by itself, when it is sent without a question: record nothing from this one",
         {"ofx": "application/x-ofx", "txt": "text/plain"},
-        rows=_IN_A_TABLE
-        + " In an OFX that is Tipo (DEBIT, CREDIT) and the sign: a minus is money that went out, and in the statement "
-        "of a credit card, a purchase.",
     ),
     "xml": Format(
         "arquivo XML",
@@ -415,7 +413,8 @@ def one_line(text: str) -> str:
 
 class NotOpened(Exception):
     """A file that cannot be read. `why`: "broken", "large" (too many points), "pages" (a picture of several),
-    "pictures" (a document of nothing else), "password", "stopped" (time or memory), or one of REFUSED: it is
+    "pictures" (a document of nothing else), "password", "stopped" (time or memory), "cut" (it did not arrive whole),
+    "nothing" (an extrato without a movimento), "long" (one with too many), or one of REFUSED: it is
     nothing nheww reads. `format`: of a document, once it is known. `refusal` has the words for the person."""
 
     def __init__(self, why: str, format: str | None = None) -> None:
@@ -456,10 +455,15 @@ _NOT_OPENED = {
     ("voice", "broken"): "Não consegui abrir este áudio. Grave de novo.",
     ("pdf", "broken"): "Não consegui abrir este PDF. Envie outro arquivo ou uma foto.",
     ("pdf", "password"): "Este PDF tem senha. Envie uma cópia sem senha ou uma foto.",
+    ("ofx", "cut"): "Este arquivo OFX está cortado. Baixe o extrato de novo e envie outra vez.",
     (
         "ofx",
-        "broken",
-    ): "Este arquivo OFX está cortado e não tem nenhum lançamento inteiro. Baixe o extrato de novo e envie outra vez.",
+        "nothing",
+    ): "Não achei nenhum movimento neste arquivo OFX. Confira o período do extrato e baixe de novo.",
+    (
+        "ofx",
+        "long",
+    ): "Este extrato tem movimentos demais para mim. Baixe um período menor, como um mês, e envie de novo.",
     ("pdf", "stopped"): "Este PDF é pesado demais para mim. Divida em partes ou envie uma foto.",
     **{
         (format, why): said

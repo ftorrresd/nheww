@@ -5,6 +5,7 @@ import type { Entry, Item } from "./api-types";
 import { saysAudio, type Spoken, SpokenMark } from "./audio";
 import { Merge } from "./categories";
 import type { Chat } from "./chat";
+import { ConferenciaItem } from "./conferencias";
 import { dayOf, hourOf, really, useMidnight } from "./clock";
 import { Files, type Shown, waiting as notSent } from "./attachments";
 import { Arrow, type Editable, EntryDetails, Exclusion } from "./entry";
@@ -366,7 +367,8 @@ function Bubble({ chat, message, first, ends, near, last, onQuote, onReply, onOp
         )}
         {files.length > 0 && <Files files={files} whose={mine ? "sua" : `de ${who}`} />}
         {audio && <SpokenMark audio={audio} />}
-        {(text || !(files.length || audio)) && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
+        {item?.conferencia && <ConferenciaItem one={item.conferencia} today={chat.day} />}
+        {(text || !(files.length || audio)) && !item?.conferencia && <Words item={item ?? { text, blocks: [], author: chat.person }} />}
         {!isNheww && <span class="time">
           {time}
           {progress !== undefined && (
@@ -407,6 +409,7 @@ interface LineProps {
   last?: boolean;
   look?: string; // is it in one receipt with the one above, or below?
   children?: ComponentChildren; // what is over it
+  under?: ComponentChildren; // what the bank says of it
   onReply?: (place: number) => void;
   onEdit: (what: Editable) => void;
   onOpen?: (number: number) => void;
@@ -415,7 +418,7 @@ interface LineProps {
 /** A lançamento: one line, which opens to show the rest of it. */
 export function Line(props: LineProps) {
   const { message, entry, near = false, filled = false, last = false, look = "" } = props;
-  const { chat, onReply, onEdit, onOpen, children } = props;
+  const { chat, onReply, onEdit, onOpen, children, under } = props;
   const { place, found, item } = message ?? {};
   const [open, setOpen] = useState(false);
   const row = useRef<HTMLDivElement>(null);
@@ -468,6 +471,7 @@ export function Line(props: LineProps) {
           />
           <Arrow />
         </button>
+        {under && <p class="under">{under}</p>}
         {open ? (
           <EntryDetails entry={entry} onEdit={() => onEdit(entry)} />
         ) : (

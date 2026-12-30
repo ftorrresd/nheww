@@ -50,8 +50,10 @@ from weakref import WeakValueDictionary
 
 from . import deletion, formats, metas, previstos
 from .agent import run_agent
+from .conferencias import Conferencias, Unfinished
 from .config import Settings
 from .confirming import said_of
+from .contas import Contas
 from .conversa import Conversa
 from .documents import (
     FEW,
@@ -63,6 +65,7 @@ from .documents import (
     reading_in_parts,
     report,
 )
+from .extrato import Extrato
 from .files import Files
 from .llm import LLM, OutOfCredits
 from .models import (
@@ -126,6 +129,16 @@ MSG_NO_MODEL = (
     "Vocês podem continuar conversando."
 )
 MSG_DOCUMENT_READ = "✅ Terminei de ler {the}."
+MSG_UNFINISHED = (
+    "⚠️ Já há uma conferência em andamento, e faço uma de cada vez. "
+    "Encerre a que está aberta e envie este extrato de novo, por favor."
+)
+MSG_ONE_EXTRATO = "⚠️ Confiro um extrato de cada vez. Envie um arquivo por mensagem, por favor."
+MSG_FATURA_OFX = (
+    "⚠️ Este arquivo OFX é de um cartão, e em OFX só confiro o extrato de uma conta. "
+    "Envie a fatura em PDF, por favor."
+)
+MSG_ABROAD = "⚠️ Este extrato está em outra moeda, e só confiro os que estão em reais."
 MSG_DISCARDED = "✅ Descartei o lançamento pendente."
 MSG_MOVED = "✅ Anotei na meta."
 MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
@@ -134,6 +147,12 @@ MSG_FIXO = "É só confirmar no botão abaixo."
 MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes de eu terminar."
 
 SAVINGS_SHOWN = 10  # of what was put into metas or taken out, the latest, in the context
+
+
+async def _keep_nothing(page: int, text: str | None) -> None: ...
+
+
+_NO_PAGES = ReadBefore({}, _keep_nothing)  # what has none
 
 # How many pending entries a run is shown, whatever it is about. The others are only counted.
 PENDING_SHOWN = 10
@@ -165,6 +184,32 @@ def thread_expired(until: str, recorded: bool = True) -> str:
     return (
         f"⚠️ Ninguém respondeu até {until}, e não registrei nada. "
         "Quando puder, envie a mensagem de novo."
+    )
+
+
+def conta_not_found(extrato: Extrato, without_number: Sequence[str]) -> str:
+    """`without_number`: the contas of that bank whose number nobody wrote yet."""
+    which = f"do {extrato.bank_name}" if extrato.bank_name else "de uma conta"
+    if extrato.ends:
+        which += f", final {extrato.ends},"
+    which = html.escape(which, quote=False)
+    if without_number:
+        names = html.escape(" e ".join(without_number), quote=False)
+        return (
+            f"⚠️ Este extrato {which} pode ser de {names}, mas falta o número da conta. Escreva a agência e o "
+            "número em Contas e cartões, e envie o extrato de novo, por favor."
+        )
+    return (
+        f"⚠️ Este extrato {which} é de uma conta que ainda não está cadastrada. Cadastre em Contas e cartões, "
+        "com a agência e o número, e envie o extrato de novo, por favor."
+    )
+
+
+def two_contas(names: Sequence[str]) -> str:
+    said = html.escape(" e ".join(names), quote=False)
+    return (
+        f"⚠️ Este extrato pode ser de mais de uma conta: {said}. Complete a agência e o número delas em "
+        "Contas e cartões, e envie o extrato de novo, por favor."
     )
 
 
@@ -300,6 +345,11 @@ class Engine:
         if llm is not None:
             self.llm = llm = cast(LLM, _Watched(llm, self._moved))
         self.router = Router(store, llm, settings.thread_minutes)
+        self.conferencias = Conferencias(store)
+        self._comparing: asyncio.Task | None = None
+        self._compare_again = False
+        # What was told may be what a conferência misses.
+        store.db.on_ledger.append(self.compare)
         # One lock per person: a person's events are worked one at a time, in order, while
         # other people's are worked at the same moment.
         self._lines: dict[int, asyncio.Lock] = {}
@@ -337,6 +387,7 @@ class Engine:
                 await self._work_line(user_id, only_first=True)
         except Exception:
             log.exception("could not take up what was interrupted")
+        self.compare()
         await self.drain()
 
     async def receive(self, ev: Inbound) -> tuple[int, bool]:
@@ -492,6 +543,30 @@ class Engine:
 
     def _moved(self) -> None:
         self.moved_at = self.monotonic()
+
+    def compare(self) -> None:
+        """Have the conferência that runs, if one does, go on by itself with what there is to do now."""
+        self._compare_again = True
+        if self._comparing is None and not self._stopping:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                return  # a script, and not the program
+            self._comparing = task = asyncio.create_task(self._compare())
+            self._attending.add(task)
+            task.add_done_callback(self._attending.discard)
+
+    async def _compare(self) -> None:
+        """Never raises. It comes to an end: what changes the ledger while it is at it is looked at again, and
+        when nothing is certain any more it changes nothing."""
+        try:
+            while self._compare_again and not self._stopping:
+                self._compare_again = False
+                await self.conferencias.compare()
+        except Exception:
+            log.exception("a conferência stopped on an unexpected error")
+        finally:
+            self._comparing = None
 
     # --- the queue -------------------------------------------------------------------------------
 
@@ -681,6 +756,8 @@ class Engine:
             return
 
         ev = await self._hear(job, ev)
+        if job["thread_id"] is None and await self._extrato(job, ev, user):
+            return
 
         # Known without the model, so that someone who called nheww sees at once that it noticed.
         called = await self.router.calls(ev)
@@ -724,6 +801,61 @@ class Engine:
                 hints.append(INTERRUPTED)
             await self._read_in_parts(job, ev, user, hints)
             await self._run(job, user, ev, hints=hints, called=called, before=before, target=target)
+
+    async def _extrato(self, job: dict, ev: Inbound, user: User) -> bool:
+        """An extrato in a form that needs no model opens a conferência, unless the person only asks something about it.
+        -> whether that was all of the message."""
+        files = await self.store.attachments(job["message_id"]) if ev.attachments else []
+        mine = [n for n, kept in enumerate(files) if kept["format"] == "ofx"]
+        if not mine or files[mine[0]]["extracted"] is not None:  # it was seen to before a stop
+            return False
+        if ev.text.strip() and await self.router.only_asks(ev.text):
+            return False
+        await self._working(user.id, True)
+        read = [
+            (files[n], await perceive(self.llm, self.files, ev.attachments[n], (), _NO_PAGES))
+            for n in mine
+        ]
+        extratos = [extrato for _, reading in read for extrato in reading.extratos]
+        alone = len(mine) == len(files)
+        with self.store.db.transaction():
+            await self.store.keep_readings(
+                [(kept["id"], reading.text, None) for kept, reading in read]
+            )
+            wrong = self._open_conferencia(extratos, read[0][0]["id"], job["message_id"], user)
+            if wrong:
+                await self.conversa.say(
+                    wrong, person=user.id, reply_to=job["message_id"], notice=not alone
+                )
+            if alone:
+                await self.store.finish_queued(job["id"], "failed" if wrong else "done")
+        return alone
+
+    def _open_conferencia(
+        self, extratos: Sequence[Extrato], attachment: int, message: int, user: User
+    ) -> str | None:
+        """-> why not, for the person."""
+        if len(extratos) > 1:
+            return MSG_ONE_EXTRATO
+        [extrato] = extratos
+        if extrato.of == "cartao":
+            return MSG_FATURA_OFX
+        if extrato.currency != "BRL":
+            return MSG_ABROAD
+        contas = Contas(self.store)
+        found = contas.of_extrato(extrato)
+        if len(found) > 1:
+            return two_contas([one.name for one in found])
+        if not found:
+            unknown = [one.name for one in contas.of_bank(extrato) if not one.given.number]
+            return conta_not_found(extrato, unknown)
+        try:
+            self.conferencias.open_with(
+                extrato, found[0].id, attachment, person=user.id, reply_to=message
+            )
+        except Unfinished:
+            return MSG_UNFINISHED
+        return None
 
     async def _hear(self, job: dict, ev: Inbound) -> Inbound:
         """The message as if its audio had been written. Raises PerceptionError when it comes to

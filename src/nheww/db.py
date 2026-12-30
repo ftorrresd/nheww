@@ -423,6 +423,10 @@ class Database:
             ("fixo_terms", "DELETE"),
             ("previstos", "INSERT"),
             ("previstos", "UPDATE"),
+            ("conferencias", "INSERT"),  # and how far a conferência is
+            ("conferencias", "UPDATE"),
+            ("conciliacoes", "INSERT"),
+            ("conciliacoes", "DELETE"),
         ):
             if table in tables:  # some tests have migrations of their own
                 self.conn.execute(

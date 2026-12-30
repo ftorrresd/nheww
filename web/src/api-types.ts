@@ -143,6 +143,23 @@ export interface Choices {
   now: string;
 }
 
+export interface ConferenciaBehind {
+  ledger: number;
+  today: string;
+  place: number;
+  conferencia: ConferenciaShown;
+  movimentos: Array<MovimentoShown>;
+}
+
+export interface ConferenciaShown {
+  id: number;
+  step: "collecting" | "comparing" | "asking" | "finished";
+  ended_by: string | null;
+  extratos: Array<ExtratoShown>;
+  count: number;
+  right: number;
+}
+
 export interface Confirmed {
   fixo: number;
   month: string;
@@ -382,6 +399,15 @@ export interface EntryDetail {
   together: number;
 }
 
+export interface ExtratoShown {
+  conta: string;
+  first: string;
+  last: string;
+  count: number;
+  off: string | null;
+  unread: number;
+}
+
 export interface FaturaBehind {
   ledger: number;
   today: string;
@@ -468,9 +494,10 @@ export interface Fresh {
 
 export interface Happened {
   revision: number;
-  done: "registrado" | "atualizado" | "excluído" | "restaurado";
+  done: "registrado" | "atualizado" | "excluído" | "restaurado" | "conferido";
   person: string | null;
   by_nheww: boolean;
+  conferencia: number | null;
   at: string;
   changes: Array<Changed>;
   parcela: number | null;
@@ -488,6 +515,7 @@ export interface Item {
   pending: Pending | null;
   question: Question | null;
   saving: SavingShown | null;
+  conferencia: ConferenciaShown | null;
   merge: MergeOffer | null;
   previsto: Previsto | null;
   fixo: "create" | "change" | "end" | null;
@@ -586,6 +614,15 @@ export interface MonthShown {
   still_size: number;
   total: string;
   estimate: boolean;
+}
+
+export interface MovimentoShown {
+  number: number;
+  date: string;
+  amount: string;
+  way: "in" | "out";
+  text: string;
+  entry: Entry | null;
 }
 
 export interface NewAtalho {

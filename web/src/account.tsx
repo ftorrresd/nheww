@@ -299,6 +299,10 @@ const KEPT: [string, string][] = [
     "Ficam para sempre. Se alguém excluir um, dá para restaurar em até 30 dias. Depois disso, ele é apagado de vez.",
   ],
   ["Contas e cartões", "Continuam guardados mesmo depois de removidos, com os números que vocês escreveram."],
+  [
+    "Extratos conferidos",
+    "Os movimentos ficam para sempre, com o dia, o valor e o texto do banco. O arquivo que vocês enviaram é apagado depois de 6 meses, como os outros.",
+  ],
   ["Mensagens", "Ficam para sempre, a não ser que quem escreveu apague."],
   [
     "Fotos e documentos",

@@ -81,12 +81,13 @@ nheww looks at what is in a file, and not at its name, to decide what to do with
 |---|---|
 | A picture: JPEG, PNG, WebP, GIF, HEIC, AVIF, TIFF, BMP | Reads it. One in TIFF with several pages is refused |
 | A PDF | Reads its text, and its scanned pages as photos |
-| A statement from the bank or the card, exported as CSV or OFX, or any other table in CSV | Goes through it row by row. A CSV that is no table, or an OFX without a transaction that can be read, is read as text |
+| An extrato of a conta, exported as OFX | Compares it with what is registered, once somebody says so: see "The conferência" below. An OFX without a transaction that can be read is read as text |
+| A statement from the bank or the card, exported as CSV, or any other table in CSV | Goes through it row by row. A CSV that is no table is read as text |
 | A spreadsheet from Excel, Google Sheets or LibreOffice: XLSX, XLS, ODS | Goes through it row by row, sheet by sheet, as its cells show. It does not read hidden sheets, and names them. What a bank calls `.xls` and is text inside is read as what it is |
 | A Word document: DOCX, or ODT, which LibreOffice and Google make | Reads its text and its tables, but not the pictures inside it: the reply says how many there are, so that you send a photo of one that matters |
 | An XML or a JSON, such as the XML of a nota fiscal or the purchases another program exports | Reads what is in it, whatever its layout, without the signatures and other long codes that only programs use. One that is damaged is read as text |
 | Text: a TXT, a web page | Reads it as it is written |
-| A spreadsheet of another kind (XLSB), a document in the old format of Word (.doc), one with nothing but pictures, a video, an audio from another app, a compressed file, a program, a file with a password, an OFX that was cut before its first transaction ends, an empty one, one over 25 MB, or anything else | Refuses it, says why and what to send instead, and keeps nothing of it. The other files and what you wrote stay ready to be sent |
+| A spreadsheet of another kind (XLSB), a document in the old format of Word (.doc), one with nothing but pictures, a video, an audio from another app, a compressed file, a program, a file with a password, an OFX that was cut on its way, an empty one, one over 25 MB, or anything else | Refuses it, says why and what to send instead, and keeps nothing of it. The other files and what you wrote stay ready to be sent |
 
 On an Android phone with the app installed, nheww is also in the Share menu of the other apps, such as
 the bank's. What you share waits above the text field, with what you were writing, until you send it.
@@ -138,7 +139,9 @@ the device.
 | Send a receipt as a photo, a PDF, a Word document or a text | Reads the receipt and records it, on the day and hour printed on it; the receipt stays linked to the entry |
 | "almoço de ontem", with a receipt of another day | Records nothing yet: it asks which day is right, with the two as buttons |
 | Send a scanned PDF | Reads its pages as it reads photos, up to 10 in one file, and names the others |
-| Send a statement in CSV or OFX, or a spreadsheet, short or long | Records each row on its own day, recognises the ones that are recorded already (also when the days of two statements overlap), and leaves out balances and totals. Two equal purchases are two. A row it could not record is quoted with its number, "linha 12", as a spreadsheet program shows it; in an OFX it is the 12th transaction, and in a spreadsheet the sheet is named too ("aba Dezembro, linha 12"). Of an OFX that was cut on its way it says which transaction is the last whole one. It also names the rows with a formula that was saved without its result |
+| Send the OFX of a conta | Shows the conferência of it, with a button to begin: see "The conferência" below |
+| Send it with a question, "quanto saiu neste extrato?" | Answers, and compares and records nothing |
+| Send a statement in CSV, or a spreadsheet, short or long | Records each row on its own day, recognises the ones that are recorded already (also when the days of two statements overlap), and leaves out balances and totals. Two equal purchases are two. A row it could not record is quoted with its number, "linha 12", as a spreadsheet program shows it; in a spreadsheet the sheet is named too ("aba Dezembro, linha 12"). It also names the rows with a formula that was saved without its result |
 | Send the XML of a nota fiscal, or a JSON | Records a nota as one lançamento, with its total, day and hour, and a list of purchases as one for each. When the file is about something else, it says what it seems to be and records nothing. One it could not read to the end is told by the words where it stopped |
 | Send a long PDF, Word document or text, such as a card statement | Reads it from the first line to the last, in parts, and lists the entries it made. The reply names the pages, or the line from which on, it did not read (past 60 pages, 1,500 lines or 150,000 characters, or that it could not read) and quotes the lines it could not record |
 | Answer nheww's question by tapping an option, by replying, or by just typing the answer | Completes the entry it asked about |
@@ -453,6 +456,21 @@ up to 5 seconds; nothing is ever read half-written.
 Pictures and documents are in the folder `files` next to the database (`/data/files` in production), for 6 months. The
 nightly copies do not have them, neither on the server nor on Google Drive (see "Backups").
 
+## The conferência
+
+An extrato says what really happened in a conta. Send its OFX, from the app or the site of the bank, and nheww shows a "Conferência de extratos"
+with the conta, the days and how many movimentos there are. Nothing is compared until somebody taps "Pode conferir".
+
+- **The conta has to be registered**, with its agência and number, in "Contas e cartões". nheww finds it by them.
+- **What is right already:** a movimento with exactly one lançamento that can be it, by the amount, whether it came in or went out, the conta and
+  the day. The bank may enter it up to three days later. That lançamento gets the conta of the extrato, unless it was already
+  told. Nothing else of it changes.
+- **What is still to be settled** is listed apart: nobody told it, or two lançamentos fit. What you tell in the conversa meanwhile, or
+  correct, is compared too. It ends by itself when nothing is left, or when somebody taps "Encerrar".
+- **The sum** of the movimentos is checked with the balance before and after. Few OFX have the one before, so it is taken from the extrato
+  that ends the day before, if you sent it. The page says whether the sum is right, wrong, or could not be checked.
+- One at a time, of one conta in reais. nheww does not correct or add anything from it yet, and a fatura is not compared yet: send its PDF or CSV.
+
 ## What is kept, and for how long
 
 These are all the rules. "Sua conta" in the app has them in Portuguese.
@@ -461,6 +479,7 @@ These are all the rules. "Sua conta" in the app has them in Portuguese.
 |---|---|
 | Lançamentos | Forever. One that a person excludes can be restored for 30 days, and is then erased for good |
 | Contas and cartões | Forever, with their numbers, also after somebody removes one: lançamentos go on naming it |
+| Movimentos of an extrato that was compared | Forever: day, amount and the words of the bank, where a CPF and the number of a conta are not whole. The file goes after 6 months, like the others |
 | Messages | Forever, until whoever wrote one deletes it |
 | Pictures and documents | 6 months from the day they were sent, also as the receipt of a lançamento. Sooner if their message is deleted, or, for a receipt, when its lançamento is erased for good |
 | What nheww read in a file | Stays with the message, so the search still finds it, until the message is deleted or the lançamento is erased |
@@ -620,7 +639,7 @@ happens.
 The model cost is an estimate from DeepSeek's price list and the size of nheww's prompts. Every
 message is first read by a small call that decides whether it is for nheww, some 900 tokens,
 US$0.00014; a message people write to each other costs that and no more. It is not a run. A document of
-more than 50 lines or 6,000 characters (24,000 of an XML or a JSON) costs one more run for every 50 lines or so, a CSV, an OFX or a
+more than 50 lines or 6,000 characters (24,000 of an XML or a JSON) costs one more run for every 50 lines or so, a CSV or a
 spreadsheet of any length at least one, and a receipt photo or a voice note
 one more call, to read or hear it; so does each scanned page of a PDF, up to 10 in one file. The notices call no model; neither does the history of who was
 paid, which is a database query. `NHEWW_DAILY_RUN_LIMIT` (default 300) is the most runs in one day,
@@ -684,7 +703,10 @@ src/nheww/
   pending.py     which pending entry a message may settle
   documents.py   a document too long for one run: its parts, and what is said of it
   tables.py      rows of a table into lines, each cell under its heading; CSV
-  ofx.py         the transactions of an OFX, as rows of a table
+  extrato.py     an extrato in its one form, whatever file it came in
+  ofx.py         an OFX, into that form
+  comparing.py   which lançamento a movimento certainly is, and the sum of an extrato: only the rule
+  conferencias.py  the conferência of an extrato: its steps, what is right already and what is left
   sheets.py      the sheets of an XLSX, an XLS or an ODS, as tables
   word.py        a Word document, DOCX or ODT, into lines: its text and its tables
   unfold.py      XML and JSON into lines, a record to each

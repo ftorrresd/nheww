@@ -198,6 +198,7 @@ def routes(store: Store) -> list[Route]:
                     done=one["done"],
                     person=one["person"],
                     by_nheww=one["by_nheww"],
+                    conferencia=one["conferencia"],
                     at=one["at"],
                     changes=_changes(one["fields"], entry),
                     parcela=one["parcela"] if whole else None,

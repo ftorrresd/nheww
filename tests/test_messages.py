@@ -5,16 +5,21 @@ from __future__ import annotations
 import re
 
 from nheww import engine
+from nheww.ofx import extratos
+from tests.extratos import ofx
+
+[EXTRATO] = extratos(ofx(("05", "-45.00", "Sabor Mineiro")))
 
 
 def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
     fixed = [getattr(engine, name) for name in dir(engine) if name.startswith("MSG_")]
-    assert len(fixed) == 16
-    # The ones that are built: the notices about a thread, and to who answered second.
+    assert len(fixed) == 20
+    # The ones that are built: the notices about a thread, to who answered second, and why an extrato is not compared.
     settled = {"settled_by": "Bruno", "status": "recorded"}
     built = [
         engine.thread_expired("21:40"), engine.thread_expired("21:40", recorded=False),
         engine.answered_before("Ana", settled), engine.answered_before("Bruno", settled | {"status": "discarded"}),
+        engine.conta_not_found(EXTRATO, []), engine.conta_not_found(EXTRATO, ["Nubank da Ana"]), engine.two_contas(["Uma", "Outra"]),
     ]
     slang = re.compile(r"\b(oi|opa|valeu|fechou|beleza|show|pra|tá|tenta|manda)\b", re.IGNORECASE)
     for text in (*fixed, *built):

@@ -612,6 +612,15 @@ form.dates .error {
 .metas > .meter {
   margin-top: 14px;
 }
+.painel > .conferencia > :is(.of, .how, .buttons, .leaving, .trouble) {
+  margin-top: 14px;
+}
+.painel > .conferencia > section {
+  margin-top: 28px;
+}
+.conferencia h2 .note {
+  font-weight: 450;
+}
 .more {
   display: grid;
   gap: 8px;

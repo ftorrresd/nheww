@@ -16,6 +16,8 @@ import type {
   Confirmed,
   ContaChange,
   ContaOutdated,
+  ConferenciaBehind,
+  ConferenciaShown,
   Contas,
   ContaSeen,
   CotaChange,
@@ -348,6 +350,14 @@ export const metaDetail = (id: string) =>
 /** How the meta is, when it changed meanwhile and so nothing was done to it. */
 export const metaNow = (problem: unknown) =>
   problem instanceof Refused ? problem.answer?.meta : undefined;
+
+/** What each movimento of its extratos is. Beginning and ending one is answered with how it is then. */
+export const conferenciaDetail = (id: string) =>
+  read<ConferenciaBehind>(ask("GET", `/api/conferencias/${id}`, undefined, soon()));
+export const beginConferencia = (id: number) =>
+  read<ConferenciaShown>(ask("POST", `/api/conferencias/${id}/begin`, undefined, soon()));
+export const endConferencia = (id: number) =>
+  read<ConferenciaShown>(ask("POST", `/api/conferencias/${id}/end`, undefined, soon()));
 
 /** Money put into a meta or taken out of it. Whatever is done to it is answered with how it is then. */
 export const addSaving = (meta: number, sent: NewSaving) =>

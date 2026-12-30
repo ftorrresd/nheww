@@ -95,6 +95,19 @@
   outline-offset: 2px;
   border-radius: var(--button);
 }
+/* What the bank says of it, under its line */
+.line > .under {
+  margin: -4px 24px 10px 52px; /* under the name, beside the drawing */
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 620px) {
+  .line > .under {
+    margin-left: 46px;
+  }
+}
 .line .what {
   flex: 1 1 var(--room, min-content); /* meta.tsx */
   min-width: 0;

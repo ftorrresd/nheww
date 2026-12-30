@@ -1,7 +1,13 @@
-"""OFX, in which banks and cards export a statement for finance programs: each of its transactions is a row of
-a table (tables.py). There are two forms of it, an older one that closes only the tags that hold others, and one
-that is XML. Banks take liberties with both, so it is read tag by tag, and one that is damaged as far as it goes.
-This runs in the process of apart.py.
+"""OFX, in which banks export an extrato for finance programs, read into the one form of extrato.py. There are two
+forms of it, an older one that closes only the tags that hold others, and one that is XML. Banks take liberties with
+both, so it is read tag by tag. This runs in the process of apart.py.
+
+What the banks write is known from their files, and taken as it is:
+- The sign of an amount tells whether it came in or went out. The type (TRNTYPE) is often wrong.
+- A day is the first eight digits. The hour and the time zone after it say more about the program than about the day.
+- Balances come as transactions like the others (extrato.balance).
+- The balance at the end (LEDGERBAL) is of the day it says. When that is after the last day of the extrato it is
+  not what the extrato ended with, and when it is before, the extrato goes no further.
 """
 
 from __future__ import annotations
@@ -9,24 +15,18 @@ from __future__ import annotations
 import html
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from .tables import Table
-from .text import fmt_cents
-
-HEADING = ("Data", "Valor", "Tipo", "Descrição", "Conta")
+from .banks import BANKS
+from .extrato import Extrato, Movimento, balance, masked
+from .text import normalize
 
 _TAG = re.compile(r"<(/?)([A-Za-z0-9._]+)[^<>]*>([^<]*)")
 _CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
-_WHEN = re.compile(
-    r"(\d{4})(\d\d)(\d\d)(?:(\d\d)(\d\d)(?:\d\d(?:\.\d*)?)?)?\s*(?:\[([+-]?\d{1,2})\b.*)?"
-)
-_ACCOUNTS = {
-    "CHECKING": "corrente",
-    "SAVINGS": "poupança",
-    "CREDITLINE": "limite de crédito",
-    "MONEYMRKT": "investimento",
-}
+# In CURDEF, and it is the real: one bank writes it wrong.
+_REAIS = {"", "BRL", "BRC", "R$", "986"}
 
 
 def is_ofx(text: str) -> bool:
@@ -35,89 +35,146 @@ def is_ofx(text: str) -> bool:
     return (
         re.search(r"<OFX\b", text[:10_000], re.IGNORECASE) is not None
         and re.search(r"<INVTRAN>", text, re.IGNORECASE) is None
-        and (next(_transactions(text), None) is not None or _is_cut_in_the_first(text))
+        and (
+            any(any(one.said) for one in _statements(text))
+            or (is_cut(text) and re.search(r"<STMTTRN>\s*<", text, re.IGNORECASE) is not None)
+        )
     )
 
 
-def _is_cut_in_the_first(text: str) -> bool:
-    """Of a text it would be an amount like any other."""
-    return is_cut(text) and re.search(r"<STMTTRN>\s*<", text, re.IGNORECASE) is not None
-
-
 def is_cut(text: str) -> bool:
-    """Did it not arrive whole? Then its last transaction may be a part of one."""
+    """Did it not arrive whole? Then nobody knows what is missing."""
     return re.search(r"</OFX\b", text, re.IGNORECASE) is None
 
 
-def ofx_table(text: str) -> Table:
-    """Its rows are counted from the first transaction: many of these files are a single line."""
-    rows = (({"row": number}, cells) for number, cells in enumerate(_transactions(text), start=1))
-    return Table(rows, HEADING)
+def extratos(text: str) -> list[Extrato]:
+    """One for each conta or cartão in the file that has a movimento. Most have one."""
+    return [found for one in _statements(text) if (found := _extrato(one)) is not None]
 
 
-def _transactions(text: str) -> Iterator[list[str]]:
-    """The whole ones. One that nothing closes ends where the next begins, or with the file, unless that was cut."""
-    about = {"bank": "", "account": "", "currency": ""}
-    said: dict[str, str] | None = None  # what the transaction that is being read says
+@dataclass
+class _Statement:
+    card: bool
+    org: str
+    head: dict[str, str] = field(default_factory=dict)
+    said: list[dict[str, str]] = field(default_factory=list)  # what each transaction says
+
+
+def _statements(text: str) -> Iterator[_Statement]:
+    """A transaction that nothing closes ends where the next begins."""
+    org = ""
+    now: _Statement | None = None
+    said: dict[str, str] | None = None  # of the transaction that is being read
     exchanged = False  # is this about the currency of its amount, and not the one it was before?
+    aside = False  # a balance that is not the one of the conta
     text = _CDATA.sub(lambda found: html.escape(found[1]), text)
     for closing, tag, value in _TAG.findall(text):
         tag, value = tag.upper(), html.unescape(value).strip()
-        if tag == "STMTTRN" or (closing and tag == "BANKTRANLIST"):
-            if said:
-                yield _cells(said, about)
-            said = None if closing else {}
+        if tag in ("STMTRS", "CCSTMTRS"):
+            if now is not None and not closing:
+                yield now
+            now, said = now if closing else _Statement(tag == "CCSTMTRS", org), None
+            aside = False
+        elif tag == "STMTTRN":
+            said = None
+            if not closing:
+                now = now or _Statement(False, org)
+                said = {}
+                now.said.append(said)
+        elif closing and tag == "BANKTRANLIST":
+            said = None
         elif tag in ("CURRENCY", "ORIGCURRENCY"):
             exchanged = tag == "CURRENCY" and not closing
-        elif closing:
+        elif tag in ("AVAILBAL", "BALLIST"):
+            aside = not closing
+        elif closing or not value:
             continue
         elif said is not None:
-            if value and (tag != "CURSYM" or exchanged):
+            if tag != "CURSYM" or exchanged:
                 said.setdefault(tag, value)
+        elif now is not None and not aside:
+            now.head.setdefault(tag, value)
         elif tag == "ORG":
-            about["bank"] = value
-        elif tag in ("STMTRS", "CCSTMTRS"):
-            about["account"] = "cartão de crédito" if tag == "CCSTMTRS" else ""
-        elif tag == "ACCTTYPE":
-            about["account"] = _ACCOUNTS.get(value.upper(), value)
-        elif tag == "CURDEF":
-            about["currency"] = value.upper()
-    if said and not is_cut(text):
-        yield _cells(said, about)
+            org = value
+    if now is not None:
+        yield now
 
 
-def _cells(said: dict[str, str], about: dict[str, str]) -> list[str]:
+def _extrato(one: _Statement) -> Extrato | None:
+    movimentos, days, opening, unread = [], [], None, 0
+    for line, said in enumerate(one.said, start=1):
+        text = _words(said)
+        cents = _cents(said.get("TRNAMT", ""))
+        if kind := balance(text):
+            if kind == "before" and opening is None:
+                opening = cents
+            continue
+        day = _day(said.get("DTPOSTED") or said.get("DTUSER", ""))
+        abroad = said.get("CURSYM", "").upper() not in _REAIS
+        if day is None or cents is None or abroad:
+            unread += 1
+            continue
+        if cents == 0:
+            continue
+        days.append(day)
+        key = said.get("FITID")
+        movimentos.append(
+            Movimento(day, cents, masked(text), (line,), key=masked(key) if key else None)
+        )
+    if not movimentos:
+        return None
+    first, last = _day(one.head.get("DTSTART", "")), _day(one.head.get("DTEND", ""))
+    first, last = min(first or days[0], *days), last or max(days)
+    closing, balance_of = _cents(one.head.get("BALAMT", "")), _day(one.head.get("DTASOF", ""))
+    if closing is not None and balance_of is not None:
+        if balance_of > last:
+            closing = None
+        else:
+            last = balance_of
+    last = max(last, *days)
+    code = re.sub(r"\D", "", one.head.get("BANKID", "")).lstrip("0")
+    code = {"98": "33"}.get(code, code)  # as Santander once wrote it
+    currency = one.head.get("CURDEF", "").upper()
+    return Extrato(
+        of="cartao" if one.card else "conta",
+        code=code.zfill(3) if code else _code_of(one.org),
+        bank=one.org,
+        first=first,
+        last=last,
+        movimentos=tuple(movimentos),
+        agency=one.head.get("BRANCHID", ""),
+        number=one.head.get("ACCTID", ""),
+        opening=opening,
+        closing=closing,
+        currency="BRL" if currency in _REAIS else currency,
+        unread=unread,
+    )
+
+
+def _code_of(org: str) -> str:
+    said = normalize(org)
+    return next((code for code, names in BANKS.items() if said in map(normalize, names)), "")
+
+
+def _words(said: dict[str, str]) -> str:
     name, memo = said.get("NAME", ""), said.get("MEMO", "")
-    what = memo if name in memo else name if memo in name else f"{name}, {memo}"
-    currency = said.get("CURSYM", about["currency"]).upper()
-    amount = _amount(said.get("TRNAMT", ""))
-    return [
-        _when(said.get("DTPOSTED") or said.get("DTUSER", "")),
-        amount if currency in ("", "BRL") or not amount else f"{amount} {currency}",
-        said.get("TRNTYPE", ""),
-        what,
-        ", ".join(filter(None, (about["account"], about["bank"]))),
-    ]
+    both = memo if name in memo else name if memo in name else f"{name}, {memo}"
+    return " ".join(both.split())
 
 
-def _when(value: str) -> str:
-    """20261202143310[-3:BRT] -> "02/12/2026 14:33 -03:00". What is no day stays as it is."""
-    found = _WHEN.fullmatch(value)
-    if found is None:
-        return value
-    year, month, day, hour, minute, zone = found.groups()
-    shown = f"{day}/{month}/{year}"
-    if hour:
-        shown += f" {hour}:{minute}" + (f" {int(zone):+03d}:00" if zone else "")
-    return shown
+def _day(value: str) -> date | None:
+    try:
+        return date(int(value[:4]), int(value[4:6]), int(value[6:8]))
+    except ValueError:
+        return None
 
 
-def _amount(value: str) -> str:
-    """-1234.56, and -1234,56 or -1.234,56 as some banks have it -> "-1.234,56". The last mark is that of the cents."""
-    whole, mark, cents = re.sub(r"\s", "", value).replace(",", ".").rpartition(".")
+def _cents(value: str) -> int | None:
+    """-1234.56, and -1234,56 or -1.234,56 as some banks have it. The last mark is that of the cents."""
+    whole, mark, cents = re.sub(r"\s|R\$", "", value).replace(",", ".").rpartition(".")
     number = f"{whole.replace('.', '')}.{cents}" if mark else cents
     try:
         in_cents = Decimal(number) * 100
-        return fmt_cents(int(in_cents)) if in_cents == int(in_cents) else value
+        return int(in_cents) if in_cents == int(in_cents) else None
     except (InvalidOperation, ValueError, OverflowError):
-        return value
+        return None

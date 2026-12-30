@@ -13,6 +13,7 @@ from openai import APIConnectionError, AuthenticationError
 
 from nheww.config import Settings
 from nheww.llm import OutOfCredits
+from nheww.router import ONLY_ASKS
 from tests.examples.__main__ import main
 from tests.examples.cases import EXAMPLES
 from tests.examples.checks import figures_in, tone_of
@@ -554,6 +555,7 @@ AS_IT_SHOULD = {
             ("set_lines_aside", {"lines": "1-4, 7", "reason": "not_an_entry"}), record(24.5, "Padaria Estrela Dalva", "pix", "Mercado", lines="5", printed_date="2026-03-12"),
             record(63.2, "Farmácia Vida Nova", "pix", "Saúde", lines="6", printed_date="2026-03-14"),
         ), say("ok"), say("✅ Li a planilha e registrei o que você anotou, Ana."),
+        say("Saíram R$ 199,70 neste extrato, Bruno."),
     ],
     "files-of-programs": [
         use(record(58.77, "Supermercado Girassol", "pix", "Mercado", receipt=1, printed_date="2026-03-16", printed_time="18:42")), say("-"),
@@ -644,7 +646,11 @@ AS_IT_SHOULD = {
 
 @pytest.mark.parametrize("name", AS_IT_SHOULD)
 async def test_the_examples_that_take_several_steps_hold_when_nheww_does_as_it_should(settings, name):
-    llm = FakeLLM()
+    class Told(FakeLLM):
+        async def classify(self, instructions, content):
+            return say('{"asks": true}') if instructions == ONLY_ASKS else await super().classify(instructions, content)
+
+    llm = Told()
     llm.route('{"kind": "money"}', '{"kind": "answer", "thread": 1}')
     example = next(example for example in EXAMPLES if example.name == name)
     one = await attempt(settings, example, *AS_IT_SHOULD[name], llm=llm)

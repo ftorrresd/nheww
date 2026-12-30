@@ -22,7 +22,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from math import inf
 from typing import Any, Literal, NamedTuple
 
-from . import keeping, metas, moved, previstos
+from . import conferencias, keeping, metas, moved, previstos
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .models import Activity, Atalho, Device, Inbound, User
@@ -1465,19 +1465,22 @@ class Store:
         fields: Sequence[dict[str, Any]] = (),
         *,
         whole: bool = False,
+        conferencia: int | None = None,
     ) -> int:
-        """-> its number. `whole`: it was done to the purchase the entry is a parcela of."""
+        """-> its number. `whole`: it was done to the purchase the entry is a parcela of. `conferencia`: which
+        one did it. People are not notified of those: there may be hundreds."""
         return self.db.value(
             "INSERT INTO entry_changes"
-            " (transaction_id, purchase_id, done, user_id, thread_id, fields, at)"
+            " (transaction_id, purchase_id, done, user_id, thread_id, fields, at, conferencia_id, notified)"
             " SELECT CASE WHEN ?6 THEN NULL ELSE id END, CASE WHEN ?6 THEN purchase_id END,"
-            " ?2, ?3, ?4, ?5, now() FROM transactions WHERE id = ?1 RETURNING id",
+            " ?2, ?3, ?4, ?5, now(), ?7, ?7 IS NOT NULL FROM transactions WHERE id = ?1 RETURNING id",
             tx_id,
             done,
             by,
             thread_id,
             list(fields),
             whole,
+            conferencia,
         )
 
     # The changes of the entries `t`, those of their purchases included.
@@ -1490,13 +1493,14 @@ class Store:
 
     async def history(self, tx_id: int, *, whole: bool = False) -> list[dict]:
         """Everything done to an entry, oldest first: `id`, what was `done`, the `person`, whether
-        nheww did it for them (`by_nheww`), `at`, and for a correction its `fields`, each with
+        nheww did it for them (`by_nheww`), the `conferencia` that did it, if one did, `at`, and for a correction its `fields`, each with
         what it was `before` and `after` (as in get_transaction). What was done to all of its
         purchase is part of it. `whole`: also what was done to each `parcela`."""
         return [
             dict(r) | {"by_nheww": bool(r["by_nheww"])}
             for r in self.db.rows(
                 "SELECT h.id, h.done, u.name AS person, h.thread_id IS NOT NULL AS by_nheww,"
+                " h.conferencia_id AS conferencia,"
                 " h.fields, h.at, CASE WHEN q.parcelas > 1 THEN COALESCE(h.parcela, own.parcela) END"
                 " AS parcela FROM transactions t"
                 f" JOIN entry_changes h ON {self._CHANGES}"
@@ -2345,7 +2349,7 @@ class Store:
         entry, whose line shows the question too. `merge`: the two categorias, by their ids, that its
         button merges. `previsto`: the one whose line it is, until it is confirmed. `fixo`: what its
         button does to a fixo ("create", "change" or "end"). `saving`: the money put into a meta or taken
-        out of it, whose line it is. `message_at`: when the message it came
+        out of it, whose line it is. `conferencia`: the one whose item it is. `message_at`: when the message it came
         from was sent, which is the last one of its thread before it; its own moment when there is
         none."""
         rows = self.db.rows(
@@ -2428,6 +2432,9 @@ class Store:
             )
             item["fixo"] = row["what"]
             item["saving"] = metas.saving(self.db, row["saving_id"]) if row["saving_id"] else None
+            item["conferencia"] = (
+                conferencias.shown_at(self.db, row["id"]) if row["kind"] == "notice" else None
+            )
             item["again"] = row["asked_about"] is not None and not is_line
             item["marks"] = marks[row["whole"]].get(row["transaction_id"])
             item["question"] = (
@@ -2590,7 +2597,7 @@ class Store:
         """Keep what was read of the attachments of a message, all of them or none: (its
         number, the text, and for a document how many `pages` it has, the ones that gave nothing (`beyond`,
         `blank`, `unread`, `skipped`: see Document), the place from which nothing was read (`stopped`), how many `pictures`
-        in it were not, of a spreadsheet its `hidden` sheets and the places of its `unsolved` formulas, whether it is `cut`, and its `lines`
+        in it were not, of a spreadsheet its `hidden` sheets and the places of its `unsolved` formulas, and its `lines`
         (Place, text) when it is worked through line by line: then each one is accounted for)."""
         with self.db.transaction():
             for attachment_id, extracted, read in readings:
@@ -2602,7 +2609,7 @@ class Store:
                     continue
                 self.db.run(
                     "INSERT INTO documents (attachment_id, pages, beyond, blank, unread, skipped, stopped, pictures,"
-                    " hidden, unsolved, cut) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                    " hidden, unsolved) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                     attachment_id,
                     read["pages"],
                     list(read["beyond"]),
@@ -2613,7 +2620,6 @@ class Store:
                     read["pictures"],
                     list(read["hidden"]),
                     [place.kept() for place in read["unsolved"]],
-                    read["cut"],
                 )
                 for number, (place, text) in enumerate(read["lines"], start=1):
                     self.db.run(
@@ -2836,7 +2842,6 @@ class Store:
                 pictures=r["pictures"],
                 hidden=r["hidden"],
                 unsolved=[Place(**place) for place in r["unsolved"]],
-                cut=bool(r["cut"]),
                 lines=[
                     Line(**dict(line) | {"place": Place(**line["place"])})
                     for line in self.db.rows(

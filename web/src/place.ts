@@ -15,6 +15,7 @@
 //   "#/painel/fatura/3-2027-01" one fatura of a cartão, by the month it closes in: a notification
 //                               leads here
 //   "#/painel/meta/3"           what went into a meta, and came out of it
+//   "#/painel/conferencia/3"    a conferência of extratos: its item in the conversa leads here
 //   "#/cotas", "#/metas",       one part of the Painel by itself, as it is now: they are places of the rail
 //   "#/fixos", "#/contas"       "#/contas" has the cartões too, each under the conta that pays it
 import { useEffect, useState } from "preact/hooks";

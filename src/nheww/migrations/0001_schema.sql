@@ -15,6 +15,7 @@
 --   Fixos            fixos, fixo_terms, previstos, fixo_offers
 --   Cotas            cotas, cota_terms, cota_categories, cota_alerts
 --   Metas            metas, savings, saving_changes
+--   Conferências     conferencias, extratos, movimentos, conciliacoes
 --
 -- Conventions, because SQLite has few types of its own:
 --   ids        INTEGER PRIMARY KEY AUTOINCREMENT: never given again, even after a delete.
@@ -351,8 +352,7 @@ CREATE TABLE documents (
     stopped       JSON,                         -- from where on nothing was read, when it has no pages
     pictures      INTEGER NOT NULL DEFAULT 0,   -- how many are in a Word document: they are not read
     hidden        JSON NOT NULL DEFAULT '[]',   -- the names of a spreadsheet's hidden sheets: neither are they
-    unsolved      JSON NOT NULL DEFAULT '[]',   -- its rows with a formula that was saved without its result
-    cut           INTEGER NOT NULL DEFAULT 0    -- an OFX that did not arrive whole
+    unsolved      JSON NOT NULL DEFAULT '[]'    -- its rows with a formula that was saved without its result
 );
 
 -- What the model read so far of the scanned pages of a PDF, until all of the message's files are read
@@ -603,9 +603,12 @@ CREATE TABLE entry_changes (
     transaction_id INTEGER REFERENCES transactions (id) ON DELETE CASCADE,
     purchase_id    INTEGER REFERENCES purchases (id) ON DELETE CASCADE,
     parcela        INTEGER,
-    done           TEXT NOT NULL CHECK (done IN ('registrado', 'atualizado', 'excluído', 'restaurado')),
-    user_id        INTEGER REFERENCES users (id),     -- who did it, or asked nheww to; NULL = not known
+    -- 'conferido': an extrato has it too. It may have given it its conta.
+    done           TEXT NOT NULL CHECK (done IN (
+                       'registrado', 'atualizado', 'excluído', 'restaurado', 'conferido')),
+    user_id        INTEGER REFERENCES users (id),     -- who did it, or asked nheww to; NULL = not known, or nobody
     thread_id      INTEGER REFERENCES threads (id),   -- where nheww did it; NULL = the person, in the app
+    conferencia_id INTEGER REFERENCES conferencias (id),   -- or a conferência did it
     fields         JSON NOT NULL DEFAULT '[]',        -- [{"field": "amount", "before": "45.00", "after": "54.00"}]
     at             TIMESTAMP NOT NULL,
     notified       INTEGER NOT NULL DEFAULT 0,
@@ -837,6 +840,64 @@ CREATE TABLE saving_changes (
 );
 CREATE INDEX saving_changes_idx ON saving_changes (saving_id);
 CREATE INDEX saving_changes_told_idx ON saving_changes (notified) WHERE notified = 0;
+
+
+-- ===== Conferências ================================================================================
+
+-- The casa's extratos are compared with the ledger, once a person said "Pode conferir". `step`:
+--   collecting  its extratos are read, and it waits for that word
+--   comparing   nheww is at it
+--   asking      what was certain is done, and the rest waits to be settled
+--   finished    nothing was left, or a person ended it with what was
+-- It is worked on apart from the messages, and goes on from its step after a stop.
+CREATE TABLE conferencias (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id INTEGER NOT NULL UNIQUE REFERENCES messages (id),   -- its item in the conversa
+    step       TEXT NOT NULL DEFAULT 'collecting' CHECK (step IN (
+                   'collecting', 'comparing', 'asking', 'finished')),
+    ended_by   INTEGER REFERENCES users (id)   -- of a finished one: NULL, nothing was left
+);
+-- The casa has one at a time.
+CREATE UNIQUE INDEX conferencias_unfinished_idx ON conferencias ((1)) WHERE step <> 'finished';
+
+-- An extrato that arrived, of one conta. The file goes after its months, or with its message; this stays.
+CREATE TABLE extratos (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    conferencia_id INTEGER NOT NULL REFERENCES conferencias (id) ON DELETE CASCADE,
+    attachment_id  INTEGER REFERENCES attachments (id) ON DELETE SET NULL,
+    conta_id       INTEGER NOT NULL REFERENCES contas (id),
+    first_day      DATE NOT NULL,
+    last_day       DATE NOT NULL,
+    -- The balances, in cents: NULL when the file does not say. `opening_cents` may be what the extrato
+    -- before it closed with. Whether the sum is right is worked out (conferencias.py).
+    opening_cents  INTEGER,
+    closing_cents  INTEGER,
+    unread         INTEGER NOT NULL DEFAULT 0   -- rows with no day or amount that could be read
+);
+CREATE INDEX extratos_conferencia_idx ON extratos (conferencia_id);
+CREATE INDEX extratos_conta_idx ON extratos (conta_id, last_day);
+CREATE INDEX extratos_attachment_idx ON extratos (attachment_id) WHERE attachment_id IS NOT NULL;
+
+-- What the bank says happened, as it says it: nothing changes a row, and it is kept for good. It is no
+-- lançamento, and in no figure.
+CREATE TABLE movimentos (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    extrato_id  INTEGER NOT NULL REFERENCES extratos (id) ON DELETE CASCADE,
+    occurred_on DATE NOT NULL,      -- the day the bank entered it
+    cents       INTEGER NOT NULL CHECK (typeof(cents) = 'integer' AND cents <> 0),   -- below 0: it went out
+    text        TEXT NOT NULL,      -- the bank's words, without what is of nobody else's business (extrato.py)
+    bank_key    TEXT                -- the bank's own name for it, which it may repeat or give to another
+);
+CREATE INDEX movimentos_extrato_idx ON movimentos (extrato_id, occurred_on);
+
+-- Which lançamento a movimento is. A movimento is one at most. A lançamento may be several: a transferência
+-- leaves one conta and reaches another. While the lançamento is excluded this row says nothing, and
+-- when it is erased the row goes with it.
+CREATE TABLE conciliacoes (
+    movimento_id   INTEGER PRIMARY KEY REFERENCES movimentos (id) ON DELETE CASCADE,
+    transaction_id INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE
+);
+CREATE INDEX conciliacoes_transaction_idx ON conciliacoes (transaction_id);
 
 
 -- ===== What a new casa starts with =================================================================

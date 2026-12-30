@@ -62,7 +62,7 @@ export const fullDay = (text: string) => dayAndYear.format(date(text));
 export const shortDay = (text: string) => text.split("-").reverse().join("/");
 
 /** What a period is called at the top of its page. */
-export function periodName({ kind, first, last }: PeriodShown, today: string): string {
+export function periodName({ kind, first, last }: Pick<PeriodShown, "kind" | "first" | "last">, today: string): string {
   if (kind === "year") return first.slice(0, 4);
   if (kind === "month") return sameYear(first, today) ? capital(monthName(first)) : fullMonth(first);
   if (first === last) return dayName(first, today);

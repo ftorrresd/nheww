@@ -221,9 +221,10 @@ class Changed(Wire):
 
 class Happened(Wire):
     revision: int  # the one the lançamento had from then on
-    done: Literal["registrado", "atualizado", "excluído", "restaurado"]
-    person: str | None  # None: it is not known any more
+    done: Literal["registrado", "atualizado", "excluído", "restaurado", "conferido"]
+    person: str | None  # None: it is not known any more, or nobody did it
     by_nheww: bool  # because that person asked it to
+    conferencia: int | None  # of "conferido": the one that did it
     at: datetime
     changes: list[Changed]
     parcela: int | None  # done to this one alone, in the history of a whole purchase
@@ -508,6 +509,31 @@ class Previsto(Wire):
     soon: bool  # of this month, of one before it or of the next: it can be confirmed already
 
 
+class ExtratoShown(Wire):
+    """An extrato of a conta, in a conferência."""
+
+    conta: str  # its name
+    first: str  # "2026-11-01"
+    last: str
+    count: int  # movimentos
+    # How much the closing balance is above what the movimentos come to: "0,00" when the sum is right, "-12,30".
+    # None: there is no balance to check it with.
+    off: str | None
+    unread: int  # rows of the file that could not be read
+
+
+class ConferenciaShown(Wire):
+    """The extratos of the casa, compared with the ledger. "collecting": it waits for "Pode conferir"; "comparing":
+    nheww is at it; "asking": what is not `right` is still to be settled; "finished"."""
+
+    id: int
+    step: Literal["collecting", "comparing", "asking", "finished"]
+    ended_by: str | None  # of a finished one: None when it ended by itself
+    extratos: list[ExtratoShown]
+    count: int  # movimentos
+    right: int  # those that are a lançamento
+
+
 class Item(Wire):
     """One item of the conversa. `id` is its place, and `changed` the number of its latest
     change, from the same count. The line of a lançamento has its `entry`, and no `text`. The
@@ -526,6 +552,7 @@ class Item(Wire):
     pending: Pending | None
     question: Question | None
     saving: SavingShown | None  # the line of what was put into a meta: its `text` says it in words
+    conferencia: ConferenciaShown | None  # likewise: the item of one
     merge: MergeOffer | None  # what a person can confirm under its `text`
     previsto: Previsto | None
     fixo: Literal["create", "change", "end"] | None  # likewise: what it does to a fixo
@@ -732,6 +759,25 @@ class Fresh(Wire):
 
     ledger: int
     today: str  # in the casa
+
+
+class MovimentoShown(Wire):
+    """What the bank says happened."""
+
+    number: int
+    date: str
+    amount: str  # "1.234,56", whichever way it went
+    way: Literal["in", "out"]
+    text: str  # the bank's
+    entry: Entry | None  # the lançamento it is; None: still to be settled
+
+
+class ConferenciaBehind(Fresh):
+    """The page of a conferência."""
+
+    place: int  # of its item in the conversa
+    conferencia: ConferenciaShown
+    movimentos: list[MovimentoShown]  # by day
 
 
 class CotaUse(Wire):

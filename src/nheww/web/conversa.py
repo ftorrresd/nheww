@@ -31,6 +31,7 @@ from ..search import Search
 from ..search import Span as Matched
 from ..store import Store, StoreError, TooLate
 from ..text import fmt_money, laid_out, method_shown
+from .conferencias import conferencia_shown
 from .entries import entry_shown, previsto_shown
 from .files import file_shown, harmless
 from .metas import saving_shown
@@ -454,6 +455,7 @@ def _item(item: dict[str, Any], visible: set[int], today: date) -> Item:
         previsto=previsto_shown(item["previsto"], today) if item["previsto"] else None,
         fixo=item["fixo"],
         saving=saving_shown(item["saving"]) if item["saving"] else None,
+        conferencia=conferencia_shown(item["conferencia"]) if item["conferencia"] else None,
         files=_files(item),
         audio=_audio(item),
         quote=item["reply_to"] if _quotes(item) and item["reply_to"] in visible else None,

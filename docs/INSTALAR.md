@@ -83,6 +83,23 @@ em branco, e o nheww não pergunta.
 
 **A conta é de uma criança?** Em **Titulares**, escreva o nome dela como o banco escreve, e marque um de vocês em **De quem é**.
 
+## Conferir o extrato da conta
+
+O nheww compara o extrato do banco com o que vocês registraram e mostra o que falta.
+
+1. Em **Contas e cartões**, abra a conta e veja se a agência e o número estão lá. É por eles que o nheww sabe de qual conta é o
+   extrato.
+2. No app ou no site do banco, exporte o extrato em **OFX**. Em alguns bancos, essa opção só existe no site.
+3. Mande o arquivo na conversa, sem escrever nada. Aparece a **Conferência de extratos**, com a conta, os dias e quantos movimentos
+   são.
+4. Toque em **Pode conferir**. Enquanto o nheww compara, dá para continuar escrevendo.
+5. Toque em **Ver a conferência**. Em **Já estavam certos** está o que bateu. Em **Falta resolver** está o que ninguém contou, ou
+   que se parece com mais de um lançamento. O que vocês contarem na conversa sai dessa lista sozinho.
+6. Quando não quiser mais mexer nela, toque em **Encerrar**.
+
+Por enquanto, o nheww confere só extratos de conta em OFX, um de cada vez. Se você escrever uma pergunta junto com o arquivo, como "quanto
+saiu neste extrato?", ele só responde.
+
 ## Mandar um comprovante do app do banco
 
 ### No Android

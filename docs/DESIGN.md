@@ -122,8 +122,8 @@ The path is fixed by the program: **conversa and queue → first step → one ag
      line, in the document's order. A scanned page, which has no text or only a footer, is drawn and read as a
      photo is, one call to the model each: see "Scanned pages" below.
    - **Any other document** → read into lines by a program of our own, no model call, each line with its place: text and
-     Word documents ("Files of every kind" below), CSV and OFX ("Statements and other tables"), "Spreadsheets", and
-     "XML and JSON". What a file is, its content decides.
+     Word documents ("Files of every kind" below), CSV ("Statements and other tables"), "Spreadsheets", and
+     "XML and JSON". What a file is, its content decides. An OFX is an extrato, which opens a conferência: see "The conferência".
 
    A document too long for one run is worked through in parts before the message is answered: see
    "Long documents" below.
@@ -1141,7 +1141,7 @@ instead. The model is not asked, so it costs nothing and the same file always ge
 | | Where |
 |---|---|
 | What a file is, what it is called (in the app, in notifications, to the model), its endings, and the reasons for refusing one | `formats.py` |
-| How a document is opened and read into lines | `READERS` in `apart.py`; what is more than a few lines has a module of its own: `word.py`, `tables.py` (CSV), `ofx.py`, `sheets.py`, `unfold.py` (XML and JSON). Only a PDF needs more: its scanned pages (above) |
+| How a document is opened and read into lines | `READERS` in `apart.py`; what is more than a few lines has a module of its own: `word.py`, `tables.py` (CSV), `sheets.py`, `unfold.py` (XML and JSON). Only a PDF needs more: its scanned pages (above). An OFX is no lines but an `Extrato` (`ofx.py`) |
 | Where a line of it is, in words | `places.py` |
 
 An attachment is an `image`, a `voice` or a `document`, and a document has a format. The app gets that in words (`what`:
@@ -1180,7 +1180,7 @@ it is: only the program can tell.
 
 ### Statements and other tables
 
-A CSV or an OFX is a table (`tables.py`, `ofx.py`). A `Table` is its rows, each with its place, and its heading when the format
+A CSV is a table (`tables.py`). A `Table` is its rows, each with its place, and its heading when the format
 knows it; `rendered` makes one line of each row, and from there on it is a document like the others. A new kind of table
 only has to give its rows.
 
@@ -1204,12 +1204,6 @@ only has to give its rows.
   account's a minus is money out, in a card's it is a payment or an estorno), so the model is told both, in `Format.rows`.
 - **An hour that says nothing is taken out:** midnight, with which banks fill in the one they do not give, noon when every day of
   the column has it, and any other that is the same in a whole column of three rows or more. The day always stays.
-- **OFX** is read tag by tag, so both its forms go the same way. **Without its end (`</OFX>`) it was cut:** a last transaction
-  that nothing closes is left out, because its amount may be a part of one, and the reply says so and quotes the last whole one
-  (`documents.cut`). One that was cut inside its first transaction is refused. A currency counts when the amount is in it (`CURRENCY`), and
-  not when it was exchanged already (`ORIGCURRENCY`). Each row has the day, the amount,
-  the type, `NAME` and `MEMO`, and the account. Its number is that of the transaction, because many of these files are a single line. `FITID` is not
-  used: the check for repeated entries also finds what was told in the conversa. One with trades of investments is no table: it is read as the XML it is, or as text.
 
 ### Spreadsheets
 
@@ -1831,6 +1825,57 @@ the conta that pays it, and moves to another in its form. The Painel has only th
 - **In the form** (`web/src/moved.ts`) the conta appears only in a casa that has any, already filled in as nheww would. The rule is
   written there again to show it at once; what is not chosen is not sent, and `moved.py` decides.
 
+### The conferência
+
+An extrato says what really happened, and people do not tell everything. The conferência (#72) goes through one until each movimento is a lançamento.
+So far (#76) it takes the OFX of one conta, finds what is right already without a model, and lists the rest. It corrects and adds nothing.
+
+| | Where |
+|---|---|
+| An extrato in its one form, whatever file it came in: whose it is, its days, its balances, its movimentos | `Extrato` in `extrato.py`. A new format only has to give one |
+| An OFX into that form | `ofx.py` |
+| Which lançamento a movimento certainly is, and the sum | `comparing.py`: facts go in and pairs come out, without a database, a model or a clock |
+| The tables, the steps, and everything that changes one | `Conferencias` in `conferencias.py` |
+| Over HTTP, and on the screen | `web/conferencias.py`, `conferencias.tsx` |
+
+**From the file to its item.** An OFX sent without words opens one, and no model is asked. With words, a small call says whether they are a question that
+the extrato itself answers (`Router.only_asks`); then the message is answered as any other, with the extrato in words and its totals added up by the
+program. When the call fails it is opened: that compares nothing before a person says so. The conta is found by the bank (its code, or its name when there
+is none) and by agência and number, which some banks write as one (`Contas.of_extrato`). Two banks may share a code. When none fits, or two do, nheww says so and opens nothing.
+
+**The steps** are in `conferencias.step`:
+
+| Step | It waits for |
+|---|---|
+| `collecting` | "Pode conferir" |
+| `comparing` | nheww |
+| `asking` | what is left to be settled |
+| `finished` | nothing: everything is a lançamento, or somebody tapped "Encerrar" (`ended_by`) |
+
+**What is certain.** The same amount, the same way, a conta it can be of, and a day that is the bank's or up to three before it: what is paid on a
+Saturday is entered on Monday. One lançamento for the movimento, and one movimento for the lançamento. Of two equal movimentos with one lançamento the
+nearest in days gets it. With two lançamentos that fit, neither: nothing is guessed.
+
+- **The conta.** One that a person said is the only one it can be of. One that nheww filled in is a guess, so any other conta of the same person fits as
+  well; neither is preferred. Without one, any fits. Linking puts the conta of the extrato there, as said.
+- **Never:** a purchase on the cartão, what was paid in cash or with a vale, another currency, what is excluded, pending or expected. Of a transferência, each side
+  whose conta is known is a movimento of that conta, so it has two conciliações when both extratos are sent.
+- **In the history** of the lançamento it is a row of its own ("Conferido com o extrato"), which leads to the conferência. Nobody is notified of it.
+
+**Apart from the queue.** It is a task of its own, so people are answered meanwhile. It settles 20 movimentos in a transaction and lets the others go on; the
+item counts each time. The next few are looked for from the start, so what was told in between is a candidate. The step is left in the same
+transaction that finds nothing more. Whatever changes the ledger wakes it again while it is `asking`. All of it is in the database, so after a stop it goes on from there.
+
+**The sum.** Opening balance, plus the movimentos, should be the closing one. An OFX seldom has the first: then it is what the
+extrato of that conta that ends on the day before closed with. A wrong sum is said before anybody begins, with the difference, and does not stop them.
+
+**An OFX as banks write it:** closed tags or not, more after its end, amounts with a point or a comma. The sign counts and not the type, and the day is the one that is
+written, whatever the time zone. A row that is a balance ("SALDO ANTERIOR", "SALDO DO DIA") is no movimento; whole known phrases are, so that "SALDO PAGAMENTO COLABORADORES" stays one.
+`LEDGERBAL` closes the extrato when it is of its last day or before; of a later day, it says nothing of it. `FITID` identifies nothing: banks repeat it and change it. A file without its end is refused.
+
+**What is kept** of the bank's words has a CPF without its first and last digits, and the last four of the number of a conta. A CNPJ stays. When the message is deleted before
+anybody began, the conferência goes with it, and its item says so. After that it stays.
+
 ### Cartões and faturas
 
 A cartão is a name, the conta that pays it, a closing day, a due day (#27), and the last digits of each card that buys on it, with
@@ -2343,16 +2388,20 @@ a border, and a dashed one when it is only expected.
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
 | `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, the conta it left or reached (two of a transferência) and whether nheww filled it in, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
-| `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
+| `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored, or found on an extrato (`conferencia_id`); by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to, the entry it shows and when it was deleted. See "The conversa" in section 2. |
 | `reactions` | The reaction of each person to an item, and whether its writer was told. It stays without its emoji once it is taken back. |
 | `threads` | One subject, and who began it: where it stands and until when it waits. |
 | `inbox` | The queue: each event as received, its status, the stages it reached (thread, route, which rule decided; `quiet` is what nheww stayed out of), the tokens of the first step, and when it is tried again, if it has to wait. |
 | `attachments` | For each file of a message, what it is (a document has a format), its name (its content identifies it), what the sender called it, the hash of what the device made it from, and the text read from it, until it is erased with its entry (the two hashes stay), and when it was sent and when its 6 months ended; of an audio, its seconds and what became of it. Not the file. |
 | `files` | One row for each file that is on the disk: its name, kind, size and measures, or seconds. An attachment without one shows that there is nothing to open. |
-| `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was, and how many pictures in it. Of a spreadsheet also its hidden sheets, and the rows with a formula without its result; of an OFX, whether it was cut. |
+| `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was, and how many pictures in it. Of a spreadsheet also its hidden sheets, and the rows with a formula without its result |
 | `pages_read` | What the model read of the scanned pages of a PDF, until all the files of its message are read. |
 | `document_lines` | The lines of a document too long for one run: place, text, what became of each, and the entry it is. |
+| `conferencias` | One conferência: its item in the conversa, its step, and who ended it. One at most is not `finished`. |
+| `extratos` | Each extrato of it: the file, while there is one, the conta, the days, both balances, and how many rows could not be read. |
+| `movimentos` | The lines of an extrato: day, amount (below zero, it went out), the bank's words, and its identifier, on which nothing rests. Nobody edits them, and they stay. |
+| `conciliacoes` | Which lançamento a movimento is. A movimento has one at most; a lançamento may have several, one for each conta it touched. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
 | `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. |
 | `notes` | Things you asked it to remember. |
@@ -3326,9 +3375,11 @@ Verified here, with the automated tests and manual runs:
   answering and one that does a line at a time; equal lines, and one the ledger already had; a
   line that needs the person's answer. All with a scripted model: how well the real one reads
   real statements has not been tried.
-- **Statements in CSV and OFX:** the three separators, quotes that hold them or a line break or are never closed, both ways to write
-  amounts and days, several tables in one file, both forms of OFX and damaged ones; 400 rows, a stop in the middle, two
+- **Statements in CSV:** the three separators, quotes that hold them or a line break or are never closed, both ways to write
+  amounts and days, several tables in one file; 400 rows, a stop in the middle, two
   statements that overlap, equal rows. With a scripted model and invented files: no real bank's has been tried.
+- **The conferência:** two equal movimentos and one lançamento, and the other way round; what must never be linked; a conta nobody said; what is told, corrected and excluded while it is
+  open; a stop at any statement; the ways banks write an OFX and the number of a conta in it. The files are invented: no real one of the casa's has been tried.
 - **XML and JSON:** an invented nota of 80 items and a JSON of 200 purchases, on one line and indented; five ways to write the letters, against what the XML declares; lists within
   lists, names that come twice, empty values; codes left out, and names, days and numbers that look like them kept; damaged ones, entities that grow or point outside, and files of
   25 MB with millions of values. With a scripted model: no real nota has been tried.
@@ -3573,7 +3624,8 @@ Not verified:
   picture on less than half of it, such as a small receipt in the middle of a page, and a footer, is not drawn.
 - The text of a PDF comes in the order the file stores it. A statement laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.
-- The hour of a CSV or an OFX that a bank fills with anything but midnight or noon, in a file of one or two rows, is taken for a real one.
+- The hour of a CSV that a bank fills with anything but midnight or noon, in a file of one or two rows, is taken for a real one.
+- The same extrato sent again after its conferência ended opens another, in which what was linked before is left as still to be settled.
 - A code of an XML or a JSON that looks like a word, or is shorter than 24 characters, is read with the rest: it costs a little and loses nothing.
 - In an XLS, a formula that was saved without its result and without the mark for it is read as zero or as empty. So is one whose result is a text
   or an error, when LibreOffice saved the XLS: it writes a zero there itself.

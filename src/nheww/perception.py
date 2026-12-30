@@ -11,6 +11,7 @@ from typing import Any
 
 from .apart import apart
 from .documents import LIMITS, MAX_CHARS, MAX_LINES, MAX_SCANNED, PART_CHARS, Content
+from .extrato import Extrato
 from .files import Files
 from .formats import FORMATS, NotOpened, refusal
 from .llm import LLM, NotWhole, OutOfCredits, Unacceptable
@@ -88,7 +89,8 @@ class ReadBefore:
 @dataclass
 class Reading:
     text: str
-    document: Content | None = None  # None: a photo
+    document: Content | None = None  # None: a photo, or an extrato
+    extratos: list[Extrato] = field(default_factory=list)  # what is compared with the ledger
 
 
 async def perceive(
@@ -138,6 +140,8 @@ async def _read_document(
         raise PerceptionError(
             f"❌ Não consegui abrir {FORMATS[format].the}. Envie de novo, por favor."
         ) from exc
+    if "extratos" in found:
+        return Reading(found["text"], extratos=[Extrato.of_kept(one) for one in found["extratos"]])
     if format == "pdf":
         pages = await _read_pdf(llm, files, file, found, names, before)
         return Reading("\n".join(pages.texts.values()), pages.content)
@@ -149,7 +153,6 @@ async def _read_document(
         pictures=found.get("pictures", 0),
         hidden=found.get("hidden", []),
         unsolved=[Place(**place) for place in found.get("unsolved", ())],
-        cut=found.get("cut", False),
         table=bool(FORMATS[format].rows),
         room=FORMATS[format].room or PART_CHARS,
     )

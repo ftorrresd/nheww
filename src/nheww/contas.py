@@ -18,6 +18,8 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from . import banks
+from .conferencias import Conferencias
+from .extrato import Extrato
 from .models import User
 from .store import Store
 from .text import normalize
@@ -105,6 +107,27 @@ def same_number(one: str, other: str) -> bool:
     return a == b or a == _without_check_digit(other) or _without_check_digit(one) == b
 
 
+def _is_in(agency: str, number: str, their_agency: str, theirs: str) -> bool:
+    """Is a conta the one a file names? Some banks write the agência and the number as one, with a bar, zeros or
+    nothing in between, and leave out the check digit."""
+    numbers = {_plain(number), _without_check_digit(number)} - {"", None}
+    if not numbers or not theirs:
+        return False
+    if "/" in theirs:
+        before, _, theirs = theirs.rpartition("/")
+        their_agency = their_agency or before
+    if same_number(number, theirs):
+        return not (agency and their_agency) or same_number(agency, their_agency)
+    agencies = {_plain(agency), _without_check_digit(agency)} - {"", None}
+    whole = _plain(theirs)
+    return any(
+        whole.startswith(a) and whole.endswith(n) and not whole[len(a) : -len(n)].strip("0")
+        for a in agencies
+        for n in numbers
+        if len(a) + len(n) <= len(whole)
+    )
+
+
 def _plain(number: str) -> str:
     return re.sub(r"[^0-9a-z]", "", number.casefold()).lstrip("0")
 
@@ -184,6 +207,22 @@ class Contas:
         ]
         return theirs if len(theirs) == 1 else found
 
+    def of_extrato(self, extrato: Extrato) -> list[Conta]:
+        """The ones it can be of: the same bank, and the same number, as far as each of the two says it."""
+        return [
+            one
+            for one in self.of_bank(extrato)
+            if _is_in(one.given.agency, one.given.number, extrato.agency, extrato.number)
+        ]
+
+    def of_bank(self, extrato: Extrato) -> list[Conta]:
+        return [
+            one
+            for one in self.all()
+            if banks.has_code(one.bank, extrato.code)
+            or (extrato.bank and banks.same(one.bank, extrato.bank))
+        ]
+
     def pays(self, number: int) -> list[str]:
         """The names of the cartões whose fatura it pays."""
         return [
@@ -227,6 +266,7 @@ class Contas:
                 given.name != was.name
             ):  # by which what was said in the conversa is found (search.py)
                 self._store.entries_changed("?1 IN (conta_id, to_conta_id)", number)
+                Conferencias(self._store).renamed(number)
             self._log(by, "change_conta", number, given.name)
 
     def remove(self, number: int, revision: int, by: int) -> None:

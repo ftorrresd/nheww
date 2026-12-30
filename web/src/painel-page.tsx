@@ -6,6 +6,7 @@ import { REAIS } from "./amount";
 import { CartaoList, FaturaPage, inFatura, type WhichCartao } from "./cartoes";
 import { CategoryList } from "./categories";
 import { dayAndHour, really } from "./clock";
+import { ConferenciaPage, inConferencia } from "./conferencias";
 import { ContasPage } from "./contas";
 import { CotaList } from "./cotas";
 import type { Editable } from "./entry";
@@ -73,7 +74,8 @@ export function PainelPage(props: PainelPageProps) {
   });
 
   const all = parts(here).of === ALL;
-  const back = inFatura(here) || inMeta(here) ? "#/painel" : `#/painel/${parts(here).period}`;
+  const fromItem = inConferencia(here); // in the conversa
+  const back = fromItem ? "#" : inFatura(here) || inMeta(here) ? "#/painel" : `#/painel/${parts(here).period}`;
   return (
     <div
       class={`page painel${listing ? "" : " figures-page"}${part ? " part" : ""}`}
@@ -88,7 +90,7 @@ export function PainelPage(props: PainelPageProps) {
       {listing && !all && here.startsWith("#/painel") && (
         <a class="back" href={back} onClick={(event) => backTo(event, back)}>
           <Icon of="left" size={18} />
-          Painel
+          {fromItem ? "Conversa" : "Painel"}
         </a>
       )}
       {managed ? (
@@ -111,6 +113,8 @@ export function PainelPage(props: PainelPageProps) {
         <FaturaPage panel={panel} onEdit={onEdit} />
       ) : inMeta(here) ? (
         <MetaPage {...{ panel, onSaving }} />
+      ) : fromItem ? (
+        <ConferenciaPage {...{ panel, onEdit }} />
       ) : listing ? (
         <List {...{ panel, onEdit, onSaving }} />
       ) : (

@@ -1,4 +1,4 @@
-"""Statements exported as CSV and OFX (#61): a table reaches the model row by row, each cell under its heading, and
+"""Statements exported as CSV (#61): a table reaches the model row by row, each cell under its heading, and
 every row is accounted for. Over HTTP, as a phone sends them."""
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from datetime import timedelta
 
 import pytest
 
+from tests.extratos import ofx
 from tests.helpers import say, told, use
 from tests.over_http import ana, bruno  # noqa: F401 - fixtures
 from tests.test_files import casa, entry, recorded, send, upload  # noqa: F401 - the casa is a fixture
@@ -336,114 +337,10 @@ async def test_what_only_has_commas_in_it_is_a_text(casa, ana, text):
 
 
 # --- OFX --------------------------------------------------------------------------------------------
-
-OLD = """OFXHEADER:100
-DATA:OFXSGML
-VERSION:102
-SECURITY:NONE
-ENCODING:USASCII
-CHARSET:1252
-COMPRESSION:NONE
-
-<OFX>
-<SIGNONMSGSRSV1><SONRS><DTSERVER>20261130120000[-3:BRT]<LANGUAGE>POR<FI><ORG>Banco Lua Azul<FID>999</FI></SONRS></SIGNONMSGSRSV1>
-<BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKACCTFROM><BANKID>999<ACCTID>12345-6<ACCTTYPE>CHECKING</BANKACCTFROM>
-<BANKTRANLIST><DTSTART>20261101120000[-3:BRT]<DTEND>20261130120000[-3:BRT]
-<STMTTRN>
-<TRNTYPE>CREDIT
-<DTPOSTED>20261105120000[-3:BRT]
-<TRNAMT>5200.00
-<FITID>N10001
-<MEMO>SALÁRIO HORIZONTE AZUL
-</STMTTRN>
-<STMTTRN>
-<TRNTYPE>DEBIT
-<DTPOSTED>20261106143310[-3:BRT]
-<TRNAMT>-1234.56
-<FITID>N10002
-<CHECKNUM>N10002
-<NAME>Ronalda &amp; Filhos
-<MEMO>PIX ENVIADO
-</STMTTRN>
-<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261107000000<TRNAMT>-8,00<FITID>N10003<NAME>CAFE AURORA<MEMO>CAFE AURORA</STMTTRN>
-</BANKTRANLIST><LEDGERBAL><BALAMT>3957.44<DTASOF>20261130120000[-3:BRT]</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
-"""
+# An extrato in it opens a conferência: test_conferencias.py, and how it is read: test_ofx.py.
 
 
-def as_xml(old: str) -> str:
-    """The same statement as OFX 2 writes it: every tag closed, all of it in one line."""
-    body = re.sub(r"<([A-Z]+)>([^<\r\n]+)", r"<\1>\2</\1>", old[old.index("<OFX>") :])
-    return '<?xml version="1.0" encoding="UTF-8"?><?OFX OFXHEADER="200" VERSION="211" SECURITY="NONE"?>' + body.replace("\n", "")
-
-
-@pytest.mark.parametrize("data", [OLD.encode("cp1252"), OLD.replace("\n", "\r\n").encode(), as_xml(OLD).encode()], ids=["old", "old, utf-8", "xml"])
-async def test_an_ofx_has_one_row_for_each_of_its_transactions(casa, ana, data):
-    reader = await given(casa, ana, data, name="extrato.ofx")
-    assert reader.rows == [
-        "Data: 05/11/2026 12:00 -03:00; Valor: 5.200,00; Tipo: CREDIT; Descrição: SALÁRIO HORIZONTE AZUL; Conta: corrente, Banco Lua Azul",
-        "Data: 06/11/2026 14:33 -03:00; Valor: -1.234,56; Tipo: DEBIT; Descrição: Ronalda & Filhos, PIX ENVIADO; Conta: corrente, Banco Lua Azul",
-        "Data: 07/11/2026; Valor: -8,00; Tipo: DEBIT; Descrição: CAFE AURORA; Conta: corrente, Banco Lua Azul",
-    ]
-    assert [(amount, day) for _, amount, day in await ledger(casa)] == [(5200.0, "2026-11-05"), (1234.56, "2026-11-06"), (8.0, "2026-11-07")]
-    file = reader.file
-    assert (file["what"], file["name"]) == ("Arquivo OFX", "extrato.ofx")
-    given_back = await ana.get(f"/api/files/{file['id']}")
-    assert given_back.content == data and given_back.headers["content-type"].split(";")[0] == "application/x-ofx"
-
-
-async def test_an_ofx_of_a_card_and_another_currency_say_so(casa, ana):
-    card = OLD.replace("STMTRS", "CCSTMTRS").replace("<ACCTTYPE>CHECKING", "").replace("<CURDEF>BRL", "<CURDEF>USD")
-    reader = await given(casa, ana, card, name="fatura.ofx")
-    assert reader.rows[2] == "Data: 07/11/2026; Valor: -8,00 USD; Tipo: DEBIT; Descrição: CAFE AURORA; Conta: cartão de crédito, Banco Lua Azul"
-
-
-async def test_a_day_that_a_bank_gives_in_greenwich_time_is_the_day_in_the_file(casa, ana):
-    """Midnight in Brasília, in every row."""
-    reader = await given(casa, ana, re.sub(r"<DTPOSTED>(\d{8})[^<\n]*", r"<DTPOSTED>\g<1>030000.000[0:GMT]", OLD))
-    assert [row[:16] for row in reader.rows] == ["Data: 05/11/2026", "Data: 06/11/2026", "Data: 07/11/2026"]
-
-
-LAST = "“Data: 06/11/2026 14:33 -03:00; Valor: -1.234,56; Tipo: DEBIT; Descrição: Ronalda &amp; Filhos, PIX ENVIADO; Conta: corrente, Banco Lua Azul”"
-OPEN = OLD.replace("</STMTTRN>\n", "").replace("</STMTTRN>", "")  # as some banks write it
-
-
-@pytest.mark.parametrize("whole", [OLD, as_xml(OLD), OPEN], ids=["old", "xml", "never closed"])
-@pytest.mark.parametrize("cut", ["34.56", "8,00", "8.00", "<MEMO>CAFE AURORA", "<TRNTYPE>DEBIT<DTPOSTED>20261107", "<TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20261107", "<LEDGERBAL>"])
-async def test_an_ofx_that_was_cut_gives_only_whole_transactions_and_says_so(casa, ana, whole, cut):
-    if cut not in whole:
-        return
-    data = whole[: whole.index(cut)]
-    reader = await given(casa, ana, data, name="extrato.ofx")
-    complete = {"34.56": 1, "<LEDGERBAL>": 3}.get(cut, 2)
-    assert [re.search("Valor: ([^;]*)", row)[1] for row in reader.rows] == ["5.200,00", "-1.234,56", "-8,00"][:complete]
-    said = await told(casa)
-    assert "⚠️ O arquivo OFX está cortado. O último lançamento inteiro nele é “" in said
-    assert "”, e o que vinha depois não chegou. Baixe o extrato de novo e envie outra vez, por favor." in said
-    if complete == 2:
-        assert LAST in said
-    assert "The file is cut" in casa.llm.last_context
-
-
-@pytest.mark.parametrize("data", [OLD, as_xml(OLD), OPEN], ids=["old", "xml", "never closed"])
-async def test_an_ofx_that_is_whole_is_not_called_cut(casa, ana, data):
-    assert len((await given(casa, ana, data, name="extrato.ofx")).rows) == 3
-    assert "cortado" not in await told(casa)
-
-
-async def test_an_ofx_cut_in_its_first_transaction_is_refused(casa, ana):
-    answer = await upload(ana, OLD[: OLD.index("00.00\n<FITID>N10001")].encode())
-    assert answer.status_code == 422
-    assert answer.json() == {"error": "Este arquivo OFX está cortado e não tem nenhum lançamento inteiro. Baixe o extrato de novo e envie outra vez."}
-
-
-async def test_only_what_was_not_exchanged_yet_has_another_currency(casa, ana):
-    abroad = "<{0}><CURRATE>5.10<CURSYM>USD</{0}>".format
-    text = OLD.replace("<MEMO>PIX ENVIADO\n", "<MEMO>PIX ENVIADO\n" + abroad("ORIGCURRENCY")).replace("<MEMO>CAFE AURORA", "<MEMO>CAFE AURORA" + abroad("CURRENCY"))
-    reader = await given(casa, ana, text, name="extrato.ofx")
-    assert [re.search("Valor: ([^;]*)", row)[1] for row in reader.rows] == ["5.200,00", "-1.234,56", "-8,00 USD"]
-
-
-@pytest.mark.parametrize("damaged", [OLD[: OLD.index("<STMTTRN>")], OLD.replace("STMTTRN>", "XXX>"), "OFXHEADER:100\n<OFX>"])
+@pytest.mark.parametrize("damaged", [ofx(), ofx(("05", "-45.00", "Café Aurora")).replace("STMTTRN>", "XXX>"), "OFXHEADER:100\n<OFX>"])
 async def test_an_ofx_without_a_transaction_that_can_be_read_is_a_text(casa, ana, damaged):
     casa.llm.queue(say("Não achei nada neste arquivo, Ana."))
     [file] = (await send(ana, damaged.encode(), text="@nheww", name="extrato.ofx")).json()["files"]

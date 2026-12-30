@@ -45,6 +45,23 @@ def same(one: str, other: str) -> bool:
     return _key(one) == _key(other)
 
 
+def of_code(code: str) -> list[str]:
+    """What people call the banks that have it. Two may share one."""
+    return [names[0] for one, names in BANKS.items() if one == code]
+
+
+def has_code(name: str, code: str) -> bool:
+    """Is it a bank with this code?"""
+    return any(same(name, one) for one in of_code(code))
+
+
+def known(name: str) -> str | None:
+    """What people call the bank that a file calls so, or None when it is not here."""
+    return next(
+        (names[0] for names in BANKS.values() if any(same(name, one) for one in names)), None
+    )
+
+
 def _key(name: str) -> str:
     """The code of a bank, or its name without what is not always written."""
     bare = _bare(name)

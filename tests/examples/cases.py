@@ -48,6 +48,7 @@ from tests.examples.example import (
     spreadsheet,
     transfer,
 )
+from tests.extratos import ofx
 from tests.made_by_programs import nota
 
 # The casa starts with the list of migrations/0001_schema.sql, and has besides whatever its ledger uses.
@@ -783,7 +784,7 @@ LEGIBILITY: good"""),
     ),
     Example(
         "statements-in-csv",
-        "In the statement of an account a minus is money that went out, and in a card's it is a payment or an estorno. Equal rows are two, balances are none, and the payment that both have is one. What a spreadsheet plans did not happen.",
+        "In the statement of an account a minus is money that went out, and in a card's it is a payment or an estorno. Equal rows are two, balances are none, and the payment that both have is one. What a spreadsheet plans did not happen. A question sent with an OFX is only answered.",
         ana(
             "extrato da minha conta, registra tudo",
             csv(
@@ -827,6 +828,15 @@ LEGIBILITY: good"""),
                 expense("63.20", has("Vida Nova"), HEALTH, "pix", date="2026-03-14", receipt=True),
             ),
             replied(repeats=("Pix",)),  # as the person said
+        ),
+        bruno(
+            "quanto saiu neste extrato?",
+            made(ofx(
+                ("20260304", "-112.00", "Compra no débito - SABOR MINEIRO"), ("20260305", "3100.00", "Transferência recebida - HORIZONTE AZUL"),
+                ("20260309", "-63.20", "Compra no débito - DROGARIA VIDA NOVA"), ("20260311", "-24.50", "Pix enviado - PADARIA ESTRELA DALVA"),
+                first="20260301", last="20260315", closing=2900.3,
+            ), "ofx"),
+            replied(figures=["199.70"]),
         ),
     ),
     Example(

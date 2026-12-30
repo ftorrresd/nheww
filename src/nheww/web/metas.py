@@ -134,6 +134,7 @@ def routes(store: Store) -> list[Route]:
             today=str(db.today()),
             history=[
                 Happened(
+                    conferencia=None,
                     revision=change["id"],
                     done=change["done"],
                     person=change["person"],

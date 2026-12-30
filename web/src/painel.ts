@@ -5,6 +5,7 @@ import { behind, cartoes, categories, contas, cotas, entryDetail, fixos, metas, 
 import type { Behind, Cartoes, Categories, Contas, Cotas, Entry, Fixos, Fresh, Metas, Painel } from "./api-types";
 import { type FaturaList, faturaAt, inFatura } from "./cartoes";
 import type { Chat } from "./chat";
+import { conferenciaAt, type ConferenciaList, inConferencia } from "./conferencias";
 import type { Kept } from "./kept";
 import { inMeta, metaAt, type MetaList } from "./metas";
 import { isPart, parts } from "./place";
@@ -98,7 +99,7 @@ export class Current<T extends Fresh> {
 }
 
 /** What a list of the Painel can be of. */
-type Listed = Behind | FaturaList | MetaList;
+type Listed = Behind | FaturaList | MetaList | ConferenciaList;
 
 export class Panel {
   /** The Painel's own address, also while only the conversa is on the screen. */
@@ -162,6 +163,8 @@ export class Panel {
           ? await faturaAt(of!)
           : inMeta(path!)
             ? await metaAt(of!)
+          : inConferencia(path!)
+            ? await conferenciaAt(of!)
           : of === ALL
             ? await search({ ...wantedAt(period!, query!), size: Number(size) })
             : await behind(period!, of!, Number(size));
@@ -250,8 +253,9 @@ export class Panel {
     }
     this.of = here;
     if (of && place.startsWith("#/painel")) this.opened = of;
-    // A fatura and a meta are of no month. The figures of the list are most often there, asked for as "this month".
-    if (all || inFatura(place) || inMeta(place)) this.figures.want(this.figures.wanted ?? "");
+    // A fatura, a meta and a conferência are of no month. The figures of the list are most often there, asked for as
+    // "this month".
+    if (all || inFatura(place) || inMeta(place) || inConferencia(place)) this.figures.want(this.figures.wanted ?? "");
     else if (!of || this.figures.seen?.period.text !== period) this.figures.want(period);
     this.categories.want(of === CATEGORIES || all ? CATEGORIES : null);
     this.fixos.want(of === FIXOS ? of : null);

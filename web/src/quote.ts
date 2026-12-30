@@ -1,7 +1,7 @@
 // How an item of the conversa is said in short, wherever another one refers to it: above the text
 // field, inside the bubble of a reply, and in the name of the reply button. It is always read from
 // the item as it is now.
-import type { Entry, File, Item, Pending } from "./api-types";
+import type { ConferenciaShown, Entry, File, Item, Pending } from "./api-types";
 import { saysAudio } from "./audio";
 import type { Chat } from "./chat";
 import { dayOf } from "./clock";
@@ -36,9 +36,12 @@ export function brief(chat: Chat, place: number): Brief {
     const entry = { waiting: "pale", confirmed: "filled", dismissed: "out" } as const;
     return { name: item.previsto.name, text: previstoSaid(item.previsto, chat), entry: entry[item.previsto.state] };
   }
+  if (item.conferencia) return { name: "Conferência de extratos", text: contasOf(item.conferencia) };
   if (item.saving) return { name: item.saving.name, text: savingSaid(item.saving), entry: item.saving.excluded ? "out" : "filled" };
   return { name: chat.mine(item) ? "Você" : (item.author?.name ?? "nheww"), text: says(item) };
 }
+
+const contasOf = ({ extratos }: ConferenciaShown) => list.format(extratos.map(({ conta }) => conta));
 
 /** One line for each kind of item, added by the ticket that brings it to the app. */
 function says(item: Item): string {

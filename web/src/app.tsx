@@ -5,6 +5,7 @@ import type { LoggedIn, Person } from "./api-types";
 import { CartaoDialog, type WhichCartao } from "./cartoes";
 import { Chat } from "./chat";
 import { setAhead, setClock, useClock } from "./clock";
+import { inConferencia } from "./conferencias";
 import { ContaDialog } from "./contas";
 import { Conversa } from "./conversa";
 import { CotaDialog } from "./cotas";
@@ -176,6 +177,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   }, []);
   useEffect(() => panel.tell(""), [panel, place]); // of the place one was at
   const where = whereIs(place);
+  const at = inConferencia(place) ? "conversa" : where; // where it was opened from, and "back" leads
   const covered = where !== "conversa" || (searching && found === null);
   const add = () => {
     panel.tell("");
@@ -184,7 +186,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   const unsent = async () => Math.max(chat.waiting.length + chat.taps.length, await kept.countWaiting());
   return (
     <div class="casa" ref={app}>
-      {rail && <Rail me={person} where={where} />}
+      {rail && <Rail me={person} where={at} />}
       <Header {...{ chat, rail, where, place }} onAdd={add} />
       {/* In the conversa its line says it */}
       <Told {...{ panel }} quiet={!covered} />
@@ -211,7 +213,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
         )}
         {where === "account" && <Account name={person.name} unsent={unsent} kept={kept} />}
       </div>
-      {!rail && <Tabs me={person} where={where} />}
+      {!rail && <Tabs me={person} where={at} />}
       {adding && (
         <AddEntry
           me={person.id}
