@@ -7,7 +7,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { addEntry, alikeOf, choices, correct, entryDetail, now, Refused, restore, unfit } from "./api";
-import type { Added, Choices, Doubt, Entry, EntryCorrection, EntryDetail, MovimentoShown, NewEntry, Previsto } from "./api-types";
+import type { Added, BankSays, Choices, Doubt, Entry, EntryCorrection, EntryDetail, MovimentoShown, NewEntry, Previsto } from "./api-types";
 import { cartaoChoices, OTHER, onCartao, sentCartao } from "./cartoes";
 import { type Editable, roles, whyNot } from "./entry";
 import { CHOOSE_FIRST, Chips, changedMeanwhile, lettersOf } from "./field";
@@ -58,6 +58,17 @@ interface Props extends Editable {
   /** The one the page last heard of: when it changes, the form looks again. */
   revision?: number;
   onClose: () => void;
+}
+
+/** What the extrato has of the amount. The yields of a month are many movimentos. */
+function amountNote({ amount, adds_up }: BankSays, now: string): string {
+  if (adds_up > 1) return amount === now ? `Soma de ${adds_up} movimentações do extrato.` : `No extrato, a soma é R$ ${amount}.`;
+  return amount === now ? "Este valor veio do extrato." : `No extrato, o valor é R$ ${amount}.`;
+}
+
+function dateNote({ date, adds_up }: BankSays, now: string, there: string): string {
+  if (adds_up > 1) return date === now ? "É o dia da última movimentação somada." : `No extrato, a última movimentação somada é de ${there}.`;
+  return date === now ? "Esta data é a do extrato." : `No extrato, a data é ${there}.`;
 }
 
 export function EditEntry({ number, whole: asked, typed, revision, onClose }: Props) {
@@ -577,7 +588,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       ) : (
       <Labelled
         {...field("amount", whole ? "Valor da compra em reais" : "Valor em reais")}
-        note={bank && (bank.amount === is.amount ? "Este valor veio do extrato." : `No extrato, o valor é R$ ${bank.amount}.`)}
+        note={bank && amountNote(bank, is.amount)}
         look="amount-field"
         letters={lettersOf(value.amount)}
       >
@@ -753,7 +764,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       <div class="when-it-was">
         <Labelled
           {...field("date", inParts && whole ? firstDay(base) : remaining ? "Data da próxima parcela" : "Data")}
-          note={bank && (bank.date === is.date ? "Esta data é a do extrato." : `No extrato, a data é ${said("date", { ...is, date: bank.date }, offer)}.`)}
+          note={bank && dateNote(bank, is.date, said("date", { ...is, date: bank.date }, offer))}
         >
           {(more) => <input {...more} {...input("date")} type="date" required />}
         </Labelled>

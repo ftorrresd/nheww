@@ -257,6 +257,7 @@ class BankSays(Wire):
 
     amount: str  # "45,90"
     date: str
+    adds_up: int  # how many movimentos: the yields of a month, whose sum `amount` is and whose last day `date`. 0: it is of one
 
 
 class EntryDetail(Wire):
@@ -880,9 +881,7 @@ class Doubt(Wire):
     id: int
     # "which": it may be one of `may_be`; "what_for": nobody knows what it was; "expected": it seems to be a fixo; "unclear";
     # the others are what the bank's words say, and are none of what people buy or earn.
-    why: Literal[
-        "fatura", "cash", "invested", "yield", "ours", "expected", "which", "what_for", "unclear"
-    ]
+    why: Literal["fatura", "cash", "yield", "ours", "expected", "which", "what_for", "unclear"]
     kind: Kind  # the likeliest
     counterparty: str | None
     method: Method
@@ -899,12 +898,24 @@ class MovimentoShown(Wire):
     way: Literal["in", "out"]
     text: str  # the bank's
     entry: Entry | None  # the lançamento it is
+    adds_up: bool  # it is one of the yields that `entry` is the sum of
+    saving: SavingShown | None  # or it is this money of a meta, and no lançamento
     # "right": people had told it; "corrected": and `was` says how; "added": nobody had; "waits": nobody knows yet;
     # "out": people excluded that lançamento, or threw the doubt away; "undone": the conferência was.
     came: Literal["right", "corrected", "added", "waits", "out", "undone"]
     was: Was | None
     doubt: Doubt | None  # None also while nheww is still at it
     left_out: bool  # what was written with the extrato said so
+
+
+class YieldsOf(Wire):
+    """What a lançamento of yields adds up, of every extrato."""
+
+    entry: int
+    amount: str
+    count: int
+    first: str
+    last: str
 
 
 class ConferenciaQuestion(ConferenciaAsks):
@@ -925,6 +936,7 @@ class Undoing(Wire):
     out: int  # were added by it, and go
     changed: int  # stay, because a person corrected them since
     elsewhere: int  # stay, because another conferência has them too
+    less: int  # the yields of a month that stay with what the other conferências have of them
     until: str | None  # the last day it can be done: "2026-12-31"; None: it is not over
 
 
@@ -941,6 +953,7 @@ class ConferenciaBehind(Fresh):
     place: int  # of its item in the conversa
     conferencia: ConferenciaShown
     movimentos: list[MovimentoShown]  # by day
+    yields: list[YieldsOf]
     questions: list[ConferenciaQuestion]  # also of one that is over: what was left can be answered
     undoing: Undoing | None  # None: it cannot be undone, or not any more
     undone_on: str | None

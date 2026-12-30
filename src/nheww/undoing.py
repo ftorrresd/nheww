@@ -12,7 +12,8 @@ else a conferência comes to do** is undone as well if it
   `touched=Store.differences(...)`;
 - never deletes a row of one (excluding is no deleting);
 - says which lançamento a movimento is in `conciliacoes`, and what it asks in `pending_entries`, by the movimento;
-- keeps anything else in a table that follows from these, or is taken back in `_forget`.
+- keeps anything else in a table that follows from these, or is taken back in `_forget`. A lançamento that adds up what several extratos
+  have is added up again (`_add_up_again`).
 
 What was learned from its answers needs nothing: it is read from the conciliações, which go.
 
@@ -31,15 +32,17 @@ What was learned from its answers needs nothing: it is read from the conciliaç�
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from sqlite3 import Row
 from typing import Any, Literal
 
-from . import conferencias, confirming, exclusion
+from . import bankwords, conferencias, confirming, exclusion, yields
 from .conferencias import Conferencia, Conferencias
 from .db import Database
 from .models import Device
+from .reconciling import ask
+from .settling import Doubt
 from .store import Store
 
 Why = Literal["changed", "elsewhere"]
@@ -62,6 +65,9 @@ class Undoing:
     out: tuple[int, ...]  # were added, and go
     stays: tuple[tuple[int, Why], ...]
     until: date | None  # the last day on which it can be done; None: it is not over yet
+    less: frozenset[int] = (
+        frozenset()
+    )  # of those that stay, the yields of a month that get another sum
 
 
 @dataclass
@@ -82,7 +88,17 @@ def would(store: Store, one: Conferencia) -> Undoing | None:
     until = _until(store, one)
     if until is not None and store.db.today() > until:
         return None
-    return _comes_to(_plan(store.db, one.id), until)
+    found = _comes_to(_plan(store.db, one.id), until)
+    elsewhere = {entry for entry, why in found.stays if why == "elsewhere"}
+    less = {
+        each.entry
+        for each in yields.of_conferencia(store.db, one.id)
+        if each.amount
+        and each.entry in elsewhere
+        and (there := yields.of_entry(store.db, each.entry)) is not None
+        and yields.without(store.db, each.entry, one.id) != there.cents
+    }
+    return replace(found, less=frozenset(less))
 
 
 def _comes_to(plan: _Plan, until: date | None) -> Undoing:
@@ -121,6 +137,7 @@ def undo(store: Store, number: int, device: Device) -> None:
         if until is not None and db.today() > until:
             raise TooLate
         plan = _plan(db, number)
+        added_up = yields.of_conferencia(db, number)
         _hand_over(db, number)
         for change, to in plan.passed.items():
             db.run("UPDATE entry_changes SET conferencia_id = ?2 WHERE id = ?1", change, to)
@@ -140,9 +157,27 @@ def undo(store: Store, number: int, device: Device) -> None:
             store.entries_changed("id = ?1", entry)
         for entry, why in _comes_to(plan, until).stays:
             db.run("INSERT INTO stayed (conferencia_id, transaction_id, why) VALUES (?1, ?2, ?3)", number, entry, why)  # fmt: skip
+        for entry in added_up:
+            _add_up_again(store, entry)
         # Undone once: what is left of its changes is only told.
         db.run("UPDATE entry_changes SET touched = NULL WHERE conferencia_id = ?1", number)
         Conferencias(store).undone(number, person)
+
+
+def _add_up_again(store: Store, one: yields.Before) -> None:
+    """What another conferência has of the yields of a month is their sum from now on. When that would be of less than nothing, people are asked
+    what was taken."""
+    left = yields.add_up_again(store, one)
+    if left is None:
+        return
+    db = store.db
+    for number in {row["conferencia_id"] for row in db.rows("SELECT e.conferencia_id FROM movimentos m JOIN extratos e ON e.id = m.extrato_id JOIN json_each(?1) j ON j.value = m.id", left)}:  # fmt: skip
+        for each in conferencias.movimentos(db, number):
+            if each.id in left:
+                db.run("DELETE FROM conciliacoes WHERE movimento_id = ?1 OR by_twin = ?1", each.id)
+                ask(db, each, Doubt("unclear" if bankwords.taxed(each.text) else "yield"))
+        store.items_changed([conferencias.one(db, number).place])
+    exclusion.erase_undone(store, one.entry, GONE)
 
 
 def _until(store: Store, one: Conferencia) -> date | None:

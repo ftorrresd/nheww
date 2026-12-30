@@ -84,6 +84,13 @@ def resemble(one: str, other: str) -> bool:
     return bool(ours & theirs)
 
 
+def names(text: str, party: str) -> int:
+    """How many words of the name of somebody the bank wrote, when it wrote all of those that name them; 0 when it did not."""
+    there = set(_words(text))
+    wanted = {word for word in _words(party) if len(word) >= 3 and _names(word)}
+    return len(wanted) if wanted <= there and wanted - _TRADES else 0
+
+
 # In this order: the first that is written there.
 _METHODS = (
     ("boleto", r"boleto|cobranca|titulo"),
@@ -113,6 +120,19 @@ _APART: tuple[tuple[Apart, str], ...] = (
     ("cash", r"saques?|saq|(deposito|dep) (em )?(dinheiro|especie)"),
     ("ours", r"mobilepag tit|mesma titularidade|transf mma titularidade|entre contas( proprias)?"),
 )  # fmt: skip
+
+
+# What is taken from a yield. A bare IOF is of a limit that was used, or of a purchase abroad.
+_TAX = (
+    r"irrf|imposto (de )?renda( retido)?( na)?( fonte)?|"
+    r"(ir|iof|imposto)\b.*\b(rend\w*|rentab\w*|aplic\w*|resg\w*|invest\w*|poupanca|rdb|cdb|contamax)|"
+    r"(rend\w*|rentab\w*|aplic\w*|resg\w*|invest\w*|poupanca|rdb|cdb|contamax)\b.*\b(ir|iof|imposto)"
+)
+
+
+def taxed(text: str) -> bool:
+    """Is it the tax on what a balance yields, on a line of its own?"""
+    return re.search(rf"\b({_TAX})\b", " ".join(_words(text))) is not None
 
 
 def apart(text: str, holders: Iterable[str]) -> Apart | None:

@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import conferencias, formats, reading, undoing
+from .. import conferencias, formats, metas, reading, undoing, yields
 from ..engine import NotClear
 from ..llm import OutOfCredits
 from ..models import User
@@ -27,6 +27,7 @@ from ..reconciling import MOVES, Answered, NotOffered, Reconciling, Settled
 from ..store import Store
 from ..text import fmt_cents, fmt_money
 from .entries import entry_shown
+from .metas import saving_shown
 from .wire import (
     AnswerDone,
     AnswerOffered,
@@ -48,6 +49,7 @@ from .wire import (
     Stayed,
     Undoing,
     Was,
+    YieldsOf,
     answer,
     read,
 )
@@ -204,12 +206,25 @@ def routes(
                         way="in" if one.cents > 0 else "out",
                         text=one.text,
                         entry=shown[one.entry] if one.entry else None,
+                        adds_up=one.adds_up,
+                        saving=saving_shown(metas.saving(db, one.saving)) if one.saving else None,
                         came=one.came,
                         was=_was(one),
                         doubt=_doubt(doubts[one.doubt], shown) if one.doubt in doubts else None,
                         left_out=one.left_out,
                     )
                     for one in there
+                ],
+                yields=[
+                    YieldsOf(
+                        entry=number,
+                        amount=fmt_cents(sum_of.cents),
+                        count=sum_of.count,
+                        first=str(sum_of.first),
+                        last=str(sum_of.last),
+                    )
+                    for number in sorted({one.entry for one in there if one.adds_up and one.entry})
+                    if (sum_of := yields.of_entry(db, number)) is not None
                 ],
                 questions=[
                     ConferenciaQuestion(
@@ -362,7 +377,8 @@ def _undoing(one: undoing.Undoing | None) -> Undoing | None:
         back=len(one.back),
         out=len(one.out),
         changed=why.count("changed"),
-        elsewhere=why.count("elsewhere"),
+        elsewhere=why.count("elsewhere") - len(one.less),
+        less=len(one.less),
         until=str(one.until) if one.until else None,
     )
 

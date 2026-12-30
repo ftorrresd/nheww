@@ -24,7 +24,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import conferencias, exclusion, previstos
+from .. import conferencias, exclusion, previstos, yields
 from ..cartoes import Cartoes
 from ..comparing import Entered, happened
 from ..confirming import Match, match, said_of, settle, too_late
@@ -232,6 +232,10 @@ def routes(store: Store) -> list[Route]:
         )
 
     def bank_says(number: int, entry: Mapping[str, Any]) -> BankSays | None:
+        if (there := yields.of_entry(store.db, number)) is not None:
+            return BankSays(
+                amount=fmt_cents(there.cents), date=str(there.last), adds_up=there.count
+            )
         said = conferencias.bank_says(store.db, number)
         if not said:
             return None
@@ -240,7 +244,7 @@ def routes(store: Store) -> list[Route]:
             (one for one in said if str(one[0]) == entry["date"]),
             said[0],
         )
-        return BankSays(amount=fmt_cents(abs(cents)), date=str(day))
+        return BankSays(amount=fmt_cents(abs(cents)), date=str(day), adds_up=0)
 
     async def outdated(number: int, whole: bool) -> Response:
         return answer(Outdated(error=CHANGED, now=await detail(number, whole)), 409)

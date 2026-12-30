@@ -33,10 +33,8 @@ Step = Literal["collecting", "comparing", "asking", "finished"]
 # What a movimento came to. "right": people had told it so; "corrected": with another amount or day; "added": nobody had, or a
 # person completed it since; "waits"; "out": people took it out; "undone": nothing any more, as all of its conferência.
 Came = Literal["right", "corrected", "added", "waits", "out", "undone"]
-# Why a person has to say what one is. The first five the program tells by itself, from the bank's words (bankwords.Apart).
-Why = Literal[
-    "fatura", "cash", "invested", "yield", "ours", "expected", "which", "what_for", "unclear"
-]
+# Why a person has to say what one is. The first four the program tells by itself, from the bank's words (bankwords.Apart).
+Why = Literal["fatura", "cash", "yield", "ours", "expected", "which", "what_for", "unclear"]
 
 SILENCE = timedelta(days=3)  # without an answer, and it ends by itself
 
@@ -161,6 +159,8 @@ class Seen:
     doubt: int | None  # the pending lançamento, while it waits for a person
     left_out: bool  # what was written with the extrato said to leave it out
     isnt: frozenset[int] = frozenset()  # as in Waiting
+    adds_up: bool = False  # one of the yields that its lançamento is (yields.py)
+    saving: int | None = None  # the money of a meta that it is, when it is no lançamento
 
 
 # --- what there is ----------------------------------------------------------------------------------------
@@ -186,11 +186,14 @@ def movimentos(db: Database, number: int) -> list[Seen]:
         _seen(row)
         for row in db.rows(
             "SELECT m.*, e.conta_id, c.movimento_id AS settled, t.id AS entry, h.done, h.fields,"
-            " p.id AS pending, p.status AS pending_status, p.not_these, f.undone_at FROM movimentos m"
+            " p.id AS pending, p.status AS pending_status, p.not_these, f.undone_at, s.id AS saving, COALESCE(c.adds_up, 0) AS adds_up,"
+            " c.adds_up AND EXISTS (SELECT 1 FROM entry_changes r WHERE r.transaction_id = t.id AND r.done = 'registrado'"
+            " AND r.conferencia_id IS NOT NULL) AS nobody_told FROM movimentos m"
             " JOIN extratos e ON e.id = m.extrato_id JOIN conferencias f ON f.id = e.conferencia_id"
             " LEFT JOIN conciliacoes c ON c.movimento_id = m.id"
             # One that is excluded stands for nothing, until it is brought back.
             " LEFT JOIN transactions t ON t.id = c.transaction_id AND t.status = 'confirmed'"
+            " LEFT JOIN savings s ON s.id = c.saving_id AND s.excluded_at IS NULL"
             " LEFT JOIN entry_changes h ON h.id = c.change_id"
             " LEFT JOIN pending_entries p ON p.movimento_id = m.id AND p.asked_by IS NULL"
             " WHERE e.conferencia_id = ?1 ORDER BY m.occurred_on, m.id",
@@ -205,8 +208,11 @@ def _seen(row: Row) -> Seen:
     if row["undone_at"] is not None:
         came = "undone"
     elif row["entry"] is not None:
-        added = row["done"] == "registrado"
+        # The yields of a month that an extrato added: more of them is no correction.
+        added = row["done"] == "registrado" or (row["nobody_told"] and bool(fields))
         came = "added" if added else "corrected" if fields else "right"
+    elif row["saving"] is not None:
+        came = "right"
     elif row["settled"] is not None or row["pending_status"] == "discarded":
         came = "out"
     else:
@@ -225,7 +231,18 @@ def _seen(row: Row) -> Seen:
         doubt=row["pending"] if row["pending_status"] == "open" else None,
         left_out=bool(row["left_out"]) and came == "out",
         isnt=frozenset(row["not_these"] or ()),
+        adds_up=bool(row["adds_up"]),
+        saving=row["saving"],
     )
+
+
+def of_sums(there: Iterable[Seen]) -> dict[int, Came]:
+    """What the lançamentos that add up several movimentos of a conferência came to in it. What was there already says nothing of what else came."""
+    found: dict[int, Came] = {}
+    for each in there:
+        if each.adds_up and each.entry is not None and found.get(each.entry, "right") == "right":
+            found[each.entry] = each.came
+    return found
 
 
 def waiting(db: Database, number: int) -> Waiting:
@@ -327,7 +344,13 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
     )
     came: dict[Came, int] = {one: 0 for one in get_args(Came)}
     waits = []
-    for each in movimentos(db, row["id"]):
+    there = movimentos(db, row["id"])
+    sums = of_sums(there)
+    for of_sum in sums.values():
+        came[of_sum] += 1  # thirty yields are one lançamento
+    for each in there:
+        if each.adds_up and each.entry in sums:
+            continue
         came[each.came] += 1
         if each.came == "waits":
             waits.append(each.cents)

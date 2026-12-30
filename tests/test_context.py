@@ -175,7 +175,7 @@ def extrato(text: str) -> str:
     one = Candidate(ToldOne(31, day, -4500, None), "expense", text, text, text, "pix", text, 1)
     known = Known(
         bank={1: text}, categories=[{"name": text, "slug": "x", "formerly": [], "description": text}], people=[text],
-        habits=[{"name": text, "entries": 2, "uses": [{"kind": "expense", "category": text, "entries": 2}]}], notes=[text],
+        habits=[{"name": text, "entries": 2, "uses": [{"kind": "expense", "category": text, "entries": 2}]}], notes=[text], expected=[(text, text)],
     )  # fmt: skip
     return part_of_extrato(Part((Item(Entered(12, day, -4590, 1), text, (one,)),), known))
 
@@ -185,7 +185,7 @@ def test_nor_can_it_in_what_is_shown_of_an_extrato(seed):
     text = hostile(seed)
     shown = extrato(text)
     assert STRING.sub('""', shown) == STRING.sub('""', extrato("almoço")) and shown.splitlines() == shown.split("\n")
-    assert from_outside(shown)[1].count(text) == 12
+    assert from_outside(shown)[1].count(text) == 14
 
 
 async def reading(text: str) -> list[str]:

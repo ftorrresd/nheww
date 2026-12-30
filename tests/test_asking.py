@@ -264,8 +264,6 @@ async def test_money_that_came_in(casa, ana):
 
 @pytest.mark.parametrize(("text", "amount", "said", "tapped", "made"), [
     ("SAQUE 24H", "-200.00", "Saída de R$ 200,00, em 05/11. Foi saque?", "Sim", ("transfer", "Dinheiro", "Saque")),
-    ("Aplicação RDB", "-500.00", "Saída de R$ 500,00, em 05/11. Foi para investimento?", "Sim", ("transfer", "Nubank", "Aplicação")),
-    ("RENDIMENTOS", "3.10", "Entrada de R$ 3,10, em 05/11. Foi rendimento da conta?", "Sim", ("income", "Nubank", "Rendimento da conta")),
     ("Pix enviado - ANA PRADO LIMA", "-500.00", "Pix de R$ 500,00, em 05/11. Foi para qual conta de vocês?", "Poupança", ("transfer", "Poupança", "Transferência entre contas")),
     ("Pagamento de fatura", "-900.00", "Saída de R$ 900,00, em 05/11. Foi pagamento de fatura?", "Sim", ("transfer", "Cartão", "Pagamento da fatura")),
 ])  # fmt: skip
@@ -297,13 +295,13 @@ async def test_and_when_it_was_something_else_it_is_asked_what(casa, ana):
 
 @pytest.fixture
 async def rent(casa):
-    """In November, with the rent that is expected on the 5th."""
+    """In November, with the rent that is expected on the 5th, and a payment that is more than it was to be."""
     casa.now = datetime(2026, 11, 3, 15, tzinfo=UTC)
     ana = await casa.logged_in("Ana")
     await conta(ana)
     await make(ana, RENT, month="2026-11")
     casa.llm.settles = [says(IMOBILIARIA_SOL=lambda m: is_new(m, "Imobiliária Sol", "Casa"))]
-    return ana, await begin(casa, ana, await give(casa, ana, ("05", "-2400.00", "Pix enviado - IMOBILIARIA SOL", "r")))
+    return ana, await begin(casa, ana, await give(casa, ana, ("05", "-2650.00", "Pix enviado - IMOBILIARIA SOL", "r")))
 
 
 @pytest.mark.parametrize("yes", [True, False])

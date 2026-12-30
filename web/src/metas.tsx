@@ -307,12 +307,13 @@ interface SavingLineProps {
   reactions?: ComponentChildren;
   onSaving: (what: Moving) => void;
   onExclude?: (now: SavingShown) => void;
+  under?: ComponentChildren; // what the bank says of it
   children?: ComponentChildren; // what is beside it
 }
 
 /** One line, which opens to show the rest of it, as that of a lançamento does. */
 export function SavingLine(props: SavingLineProps) {
-  const { one, alone, signed, by, day, look = "", place, reactions, onSaving, onExclude, children } = props;
+  const { one, alone, signed, by, day, look = "", place, reactions, onSaving, onExclude, under, children } = props;
   const [open, setOpen] = useState(false);
   const { name, what, amount, person, excluded, edited, closing } = one;
   const adds = signed && what === "out";
@@ -341,6 +342,7 @@ export function SavingLine(props: SavingLineProps) {
           <Amount of={amount} way={adds ? "in" : null} says={adds && "voltou"} />
           <Arrow />
         </button>
+        {under && <p class="under">{under}</p>}
         {open && <SavingDetails {...{ one, onSaving, onExclude }} />}
         {reactions}
       </div>
