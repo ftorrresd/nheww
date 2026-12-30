@@ -270,6 +270,7 @@ async def test_the_others_go_on_while_nobody_confirms_it(casa, ana):
     await send_all(casa, ana, ofx(LUNCH), ofx(COFFEE, **LUA), ofx(BAKERY, **LUA))
     seen = (await begin(casa, ana, await item(ana)))["conferencia"]
     assert (seen["step"], len(seen["readings"])) == ("asking", 2)
+    assert casa.db.value("SELECT text FROM messages WHERE id = ?1", (await item(ana))["id"]).endswith("Faltam 2 arquivos.")
     file = seen["readings"][0]["id"]
     new = {"name": "Lua", "bank": "Banco Lua", "agency": "", "number": "777-1", "kind": "checking", "owners": [1], "holders": [], "extrato": file}
     assert (await ana.post("/api/contas", json=new)).status_code == 200

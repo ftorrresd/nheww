@@ -495,7 +495,11 @@ def _in_words(one: Conferencia) -> str:
         f"{each.name}, de {each.first:%d/%m} a {each.last:%d/%m}" for each in one.extratos
     )
     count = "1 movimentação" if one.count == 1 else f"{one.count} movimentações"
-    more = f" Falta {places.count(still, 'arquivo', 'arquivos')}." if still else ""
+    more = (
+        f" {'Falta' if still == 1 else 'Faltam'} {places.count(still, 'arquivo', 'arquivos')}."
+        if still
+        else ""
+    )
     return html.escape(
         f"Conferência de extratos: {of}, {count}.{more} {undone}".rstrip(), quote=False
     )
