@@ -265,8 +265,22 @@ saved) when there is an equal one."""
         'an expense or a refund by credit card is on, or whose bill a transfer paid. "other" = they '
         "named one that is not listed. Empty = nobody said.",
     )
+    account: str | None = Field(
+        None,
+        max_length=MAX_COUNTERPARTY,
+        description='Which of the accounts listed under "# Accounts" the money left, or reached when it came in, '
+        'only when they say it or a file shows it, in their words: its name, its bank or whose it is ("Banco Lua", '
+        '"conta do Bruno"). "other" = they named one that is not listed. Empty = nobody said, which is no reason '
+        "to ask. A purchase by credit card has none.",
+    )
+    to_account: str | None = Field(
+        None,
+        max_length=MAX_COUNTERPARTY,
+        description="Only for a transfer, and likewise: the one it reached.",
+    )
     person: str | None = Field(
-        None, description="Who paid or received. Empty = whoever sent the new message."
+        None,
+        description="Who paid or received; of a transfer, who sent it. Empty = whoever sent the new message.",
     )
     notes: str | None = Field(
         None,
@@ -323,6 +337,16 @@ class UpdateTransaction(_Read):
     method: Method | None = None
     card: str | None = Field(
         None, max_length=MAX_COUNTERPARTY, description='A card listed under "# Cards", or "other".'
+    )
+    account: str | None = Field(
+        None,
+        max_length=MAX_COUNTERPARTY,
+        description='The account the money left or reached: one listed under "# Accounts", or "other" for none of them.',
+    )
+    to_account: str | None = Field(
+        None,
+        max_length=MAX_COUNTERPARTY,
+        description="Of a transfer: likewise, the one it reached.",
     )
     person: str | None = Field(None, description="Who paid or received.")
     counterparty: str | None = Field(
@@ -388,7 +412,8 @@ class FindTransactions(_Args):
 listed once, by the installment of now: for the one of another month, give the dates of that month."""
 
     text: str | None = Field(
-        None, description="Part of the description, of the counterparty's name or of the notes."
+        None,
+        description="Part of the description, of the counterparty's name, of the notes or of an account's name.",
     )
     date_from: dt.date | None = None
     date_to: dt.date | None = None
@@ -474,6 +499,8 @@ record_transaction; leave out what is not known."""
     category: str | None = Field(None, max_length=MAX_CATEGORY)
     method: Method | None = None
     card: str | None = Field(None, max_length=MAX_COUNTERPARTY)
+    account: str | None = Field(None, max_length=MAX_COUNTERPARTY)
+    to_account: str | None = Field(None, max_length=MAX_COUNTERPARTY)
     notes: str | None = Field(None, max_length=500)
 
 
@@ -904,6 +931,10 @@ WHICH_CARD = (
     "words already tell: then call update_transaction with it in card. For several entries of one "
     "message, ask once for all of them, naming them."
 )
+WHICH_ACCOUNT = (
+    "What they said may be any of these accounts: {options}. Ask which with ask_question, transaction_id {number} and "
+    "these as options, and then call update_transaction with it in {field}."
+)
 FATURAS_NOTE = (
     "A bill has what was bought between two closing days, so its total is not what was spent in a month: "
     "never add or compare the two. If you give both, say that they cover different days. The totals are of "
@@ -975,6 +1006,10 @@ def _day(text: str) -> dt.date:
 
 def _hour(text: str | None) -> dt.time | None:
     return dt.time.fromisoformat(text) if text else None
+
+
+def _quoted(names: Sequence[str]) -> str:
+    return ", ".join(f'"{name}"' for name in names)
 
 
 def _between(draft: Mapping[str, Any]) -> Differ | None:
@@ -1208,8 +1243,7 @@ class Toolbox:
         fills = {"transaction_id", "receipt", "whole", *also}
         if entry["method"] == "unknown":
             fills.add("method")
-        if entry["card"] is None:
-            fills.add("card")
+        fills |= {name for name in ("card", "account", "to_account") if entry[name] is None}
         if not entry["notes"]:
             fills.add("notes")
         return args.model_fields_set <= fills
@@ -1364,6 +1398,29 @@ class Toolbox:
             )
         return {"cartao_id": cartao.id}
 
+    def _account(
+        self, field_name: str, said: str | None, person: int | None
+    ) -> tuple[dict[str, int | None], list[str]]:
+        """Which conta was said for a side of an entry (`account`, `to_account`), as the store takes it: nothing
+        when nobody said, or none is registered. And the names of all it may be, when that is more
+        than one. `person`: whose it is, as a rule."""
+        there = self.store.live_contas()
+        column = {"account": "conta_id", "to_account": "to_conta_id"}[field_name]
+        if said is None or not there:
+            return {}, []
+        if normalize(said) == OTHER_CARD:
+            return {column: None}, []
+        found = self.contas.meant(said, person)
+        if not found:
+            raise StoreError(
+                f"Nothing was saved: {said!r} is none of the accounts. They are: {', '.join(there.values())}. "
+                f'When it certainly is one that is not among them, pass "{OTHER_CARD}". When you cannot tell, '
+                "leave it out."
+            )
+        if len(found) > 1:
+            return {column: None}, [one.name for one in found]
+        return {column: found[0].id}, []
+
     def _which_card(self, tx: Mapping[str, Any], said: Mapping[str, Any]) -> dict[str, str]:
         """What the model is told of an entry by credit card when nobody said which."""
         there = self.store.live_cartoes()
@@ -1372,6 +1429,18 @@ class Toolbox:
             return {}
         options = ", ".join(f'"{name}"' for name in [*list(there.values())[:7], "Outro cartão"])
         return {"which_card": WHICH_CARD.format(number=tx["id"], options=options)}
+
+    def _which_account(
+        self, tx: Mapping[str, Any], doubts: Mapping[str, list[str]]
+    ) -> dict[str, str]:
+        """What the model is told when what they said may be more than one conta."""
+        if tx["kind"] in IN_CATEGORIES and tx["method"] == "credit_card":
+            return {}  # it is of a cartão, and of no conta
+        told = [
+            WHICH_ACCOUNT.format(options=_quoted(names), number=tx["id"], field=name)
+            for name, names in doubts.items()
+        ]
+        return {"which_account": " ".join(told)} if told else {}
 
     async def _pending(self, number: int) -> dict[str, Any]:
         """The pending entry of a number the model gave, if the new message can be about it."""
@@ -1504,6 +1573,13 @@ class Toolbox:
         if a.lines and receipt is None:
             raise StoreError("Pass in `receipt` the attachment those lines belong to.")
         card = self._card(a.card or draft.get("card"))
+        contas, doubts = {}, {}
+        receiver = self.store.called(a.counterparty) if a.kind == "transfer" else None
+        for name, whose in (("account", person.id), ("to_account", receiver or person.id)):
+            one, several = self._account(name, getattr(a, name) or draft.get(name), whose)
+            contas |= one
+            if several:
+                doubts[name] = several
         method = a.method
         if card and method == "unknown" and a.kind in IN_CATEGORIES:
             method = "credit_card"
@@ -1612,6 +1688,7 @@ class Toolbox:
                     counterparty=a.counterparty,
                     method=method,
                     **card,
+                    **contas,
                     user_id=person.id,
                     category_id=category_id,
                     notes=a.notes or draft.get("notes"),
@@ -1634,6 +1711,7 @@ class Toolbox:
             "transaction": tx,
             "category": category,
             **self._which_card(tx, card),
+            **self._which_account(tx, doubts),
             **(
                 {"category_created": "The system tells everyone of it, so your reply does not."}
                 if created
@@ -1744,6 +1822,20 @@ class Toolbox:
                 created = self.store.find_category(value) is None
             elif key == "card":
                 changes |= self._card(value)
+            elif key in ("account", "to_account"):
+                payer = self._person(a.person or entry["person"]).id
+                receiver = self.store.called(a.counterparty or entry["counterparty"])
+                one, several = self._account(
+                    key, value, receiver or payer if key == "to_account" else payer
+                )
+                if several:
+                    raise StoreError(
+                        "Nothing was changed. "
+                        + WHICH_ACCOUNT.format(
+                            options=_quoted(several), number=entry["id"], field=key
+                        )
+                    )
+                changes |= one
             elif key == "notes":
                 changes[key] = value or None  # an empty string removes them
             else:

@@ -408,8 +408,12 @@ class Money:
             add("t.kind = ?{n}", wanted.kind)
         if wanted.method is not None:
             add("t.method = ?{n}", wanted.method)
+        contas = self._db.rows("SELECT id, slug FROM contas")
         for word in normalize(wanted.words).split():
-            add("instr(t.search, ?{n}) > 0", word)
+            clause = "instr(t.search, ?{n}) > 0"
+            if ids := ", ".join(str(one["id"]) for one in contas if word in one["slug"]):
+                clause = f"({clause} OR t.conta_id IN ({ids}) OR t.to_conta_id IN ({ids}))"
+            add(clause, word)
         # Over the whole ledger the rows are read in their order. An index of all of them leads to one
         # at a time, eight times slower; those of a period or of a categoria are few.
         whole = wanted.when is None and wanted.category is None
@@ -450,7 +454,8 @@ class Money:
             return False
         if wanted.when == "coming" and max(days) <= self._db.month_end():
             return False
-        said = " ".join(normalize(draft.get(one) or "") for one in ("description", "counterparty"))
+        parts = ("description", "counterparty", "account", "to_account")
+        said = " ".join(normalize(draft.get(one) or "") for one in parts)
         if any(word not in said for word in normalize(wanted.words).split()):
             return False
         for value, known in (

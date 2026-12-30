@@ -75,6 +75,8 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
     ["Categoria", entry.category ?? "Sem categoria"],
     ["Pagamento", entry.method ?? "Não informado"],
     ...(detail?.cartao ? [[entry.kind === "transfer" ? "Pagou a fatura" : "Cartão", detail.cartao]] : []),
+    ...(detail?.conta ? [[entry.kind === "transfer" ? "De" : "Conta", detail.conta]] : []),
+    ...(detail?.to_conta ? [["Para", detail.to_conta]] : []),
     [roles(entry.kind).person, entry.person ?? "Não informado"],
     ["Lançamento", `#${number}`],
     ...(detail ? [["Descrição", detail.description]] : []),

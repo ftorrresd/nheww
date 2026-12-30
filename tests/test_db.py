@@ -406,7 +406,7 @@ async def test_report_query_can_do_what_the_model_is_taught(db, store, ana, brun
 async def test_the_example_queries_in_the_models_instructions_run(db, store):
     await _seed(store)
     examples = LEDGER_SCHEMA.split("Examples:")[1].split(";")[:-1]
-    assert len(examples) == 2
+    assert len(examples) == 3
     for sql in examples:
         await db.query_readonly(sql)
 

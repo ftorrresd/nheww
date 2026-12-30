@@ -30,7 +30,7 @@ from ..confirming import Match, match, said_of, settle, too_late
 from ..money import FIRST_YEAR, LAST_YEAR, Period
 from ..parcelas import Plan, plan
 from ..previstos import month_of, months_after
-from ..store import IN_CATEGORIES, KindStays, NotDivisible, Store, TooSmall
+from ..store import IN_CATEGORIES, KindStays, NotDivisible, SameConta, Store, TooSmall
 from ..store import Outdated as ChangedMeanwhile
 from ..text import (
     KINDS,
@@ -63,6 +63,7 @@ from .wire import (
     Seen,
     Unfit,
     WhichCartao,
+    WhichConta,
     answer,
     read,
 )
@@ -76,6 +77,8 @@ KIND_STAYS = "Não dá para mudar o tipo deste lançamento."
 TOO_SMALL = "O valor é baixo demais para dividir em tantas parcelas."
 ALIKE = "Parece que este lançamento já está registrado."
 NO_CARTAO = "Este cartão não está mais na lista. Escolha outro."
+NO_CONTA = "Esta conta não está mais na lista. Escolha outra."
+SAME_CONTA = "Escolha duas contas diferentes."
 EXPECTED = "Parece um fixo que estava previsto."
 CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
 
@@ -90,6 +93,7 @@ _MISSING = {
     "counterparty": "Escreva quem recebeu ou pagou.",
     "category": "Escolha uma categoria.",
 }
+CONTAS = {"conta", "to_conta"}
 _LABELS = {
     "kind": "Tipo",
     "amount": "Valor",
@@ -162,6 +166,7 @@ def routes(store: Store) -> list[Route]:
         if entry is None:
             raise HTTPException(404, GONE)
         marks = (await store.marks([number], whole=whole))[number]
+        conta_filled, to_conta_filled = store.contas_filled(number)
         parcelas = await store.parcelas(number)
         today = store.db.today()
         people = {person.name: person.id for person in await store.people()}
@@ -173,6 +178,12 @@ def routes(store: Store) -> list[Route]:
             method_code=entry["method"],
             cartao=entry["card"],
             cartao_id=entry["cartao_id"],
+            conta=entry["account"],
+            conta_id=entry["conta_id"],
+            conta_filled=conta_filled,
+            to_conta=entry["to_account"],
+            to_conta_id=entry["to_conta_id"],
+            to_conta_filled=to_conta_filled,
             fatura=None if entry.get("whole") else on_fatura(number),
             installments=entry["installments"],
             person_id=people.get(entry["person"]),
@@ -239,6 +250,10 @@ def routes(store: Store) -> list[Route]:
             fields["cartao_id"] = fields.pop("cartao")
             if _unknown_cartao(store, fields["cartao_id"], before.cartao_id):
                 return answer(Unfit(field="cartao", error=NO_CARTAO), 422)
+        for name in CONTAS & fields.keys():
+            fields[f"{name}_id"] = chosen = fields.pop(name)
+            if _unknown_conta(store, chosen, before.conta_id, before.to_conta_id):
+                return answer(Unfit(field=name, error=NO_CONTA), 422)
         day = date.fromisoformat(fields.pop("date")) if "date" in fields else None
         hour = (hour_of(fields.pop("time")) or "none") if "time" in fields else None
         if before.entry.excluded and sent.revision == before.entry.revision:
@@ -261,6 +276,8 @@ def routes(store: Store) -> list[Route]:
             raise HTTPException(409, NOT_DIVISIBLE) from exc
         except TooSmall:
             return answer(Unfit(field="amount", error=TOO_SMALL), 422)
+        except SameConta:
+            return answer(Unfit(field="to_conta", error=SAME_CONTA), 422)
         return answer(await detail(number, whole or "installments" in fields))
 
     async def add(request: Request) -> Response:
@@ -274,6 +291,12 @@ def routes(store: Store) -> list[Route]:
             return answer(wrong, 422)
         if _unknown_cartao(store, sent.cartao):
             return answer(Unfit(field="cartao", error=NO_CARTAO), 422)
+        contas = {name: getattr(sent, name) for name in CONTAS & sent.model_fields_set}
+        for name, chosen in contas.items():
+            if _unknown_conta(store, chosen):
+                return answer(Unfit(field=name, error=NO_CONTA), 422)
+        if sent.kind == "transfer" and sent.conta is not None and sent.conta == sent.to_conta:
+            return answer(Unfit(field="to_conta", error=SAME_CONTA), 422)
         divided = sent.installments is not None and sent.installments > 1
         if await store.person(sent.person) is None or (
             (sent.kind != "expense" or (sent.left or 1) > (sent.installments or 1))
@@ -328,6 +351,7 @@ def routes(store: Store) -> list[Route]:
                     category_id=category[0],
                     created_by=me,
                     **({"cartao_id": sent.cartao} if "cartao" in sent.model_fields_set else {}),
+                    **{f"{name}_id": chosen for name, chosen in contas.items()},
                 )
                 one = found.surely
                 if one is None or not settle(store, one, entry["id"], me, key=sent.key):
@@ -399,6 +423,17 @@ def routes(store: Store) -> list[Route]:
         await store.restore_transaction(number, by=request.state.device.person.id, whole=whole)
         return answer(await detail(number, whole))
 
+    async def contas() -> list[WhichConta]:
+        only = {person.id: store.only_conta(person.id) for person in await store.people()}
+        return [
+            WhichConta(
+                id=number,
+                name=name,
+                only_of=[person for person, conta in only.items() if conta == number],
+            )
+            for number, name in store.live_contas().items()
+        ]
+
     async def choices(request: Request) -> Response:
         now = store.db.clock().astimezone(store.tz)
         return answer(
@@ -414,9 +449,9 @@ def routes(store: Store) -> list[Route]:
                 ],
                 people=[Person(id=p.id, name=p.name) for p in await store.people()],
                 cartoes=[
-                    WhichCartao(id=number, name=name)
-                    for number, name in store.live_cartoes().items()
+                    WhichCartao(id=one.id, name=one.name, conta=one.conta) for one in cartoes.all()
                 ],
+                contas=await contas(),
                 today=str(now.date()),
                 now=f"{now:%H:%M}",
             )
@@ -440,6 +475,10 @@ def _whole(request: Request) -> bool:
 def _unknown_cartao(store: Store, sent: int | None, had: int | None = None) -> bool:
     """One that was removed is no choice, but stays where it is."""
     return sent is not None and sent != had and sent not in store.live_cartoes()
+
+
+def _unknown_conta(store: Store, sent: int | None, *had: int | None) -> bool:
+    return sent is not None and sent not in had and sent not in store.live_contas()
 
 
 def amount_error(typed: str) -> str | None:
@@ -495,6 +534,9 @@ def _changes(fields: list[dict[str, Any]], entry: Mapping[str, Any]) -> list[Cha
                 what = "Quem devolveu" if entry["kind"] == "refund" else "Quem pagou"
             else:
                 what = "Quem recebeu"
+        elif name in ("account", "to_account"):
+            of_two = "De onde saiu" if name == "account" else "Para onde foi"
+            what = of_two if entry["kind"] == "transfer" or name == "to_account" else "Conta"
         else:
             what = _LABELS[name]
         if name == "amount":

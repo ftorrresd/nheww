@@ -232,6 +232,11 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
   gap: 20px 10px;
+  align-items: start;
+}
+/* The contas of a transferência: wider, for their names to be whole. On a phone one is under the other. */
+.when-it-was.sides {
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
 }
 .varies {
   margin-top: -14px;

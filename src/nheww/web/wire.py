@@ -255,6 +255,12 @@ class EntryDetail(Wire):
     method_code: str
     cartao: str | None  # of a purchase by credit card, or whose fatura a transfer paid
     cartao_id: int | None
+    conta: str | None  # that the money left or reached; of a transfer, the one it left
+    conta_id: int | None
+    conta_filled: bool  # by nheww: nobody said it, and it follows the person
+    to_conta: str | None  # of a transfer, the one it reached
+    to_conta_id: int | None
+    to_conta_filled: bool
     fatura: OnFatura | None  # of one lançamento, not of a whole purchase in parcelas
     installments: int | None
     person_id: int | None
@@ -276,6 +282,7 @@ Revision = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 
 Kind = Literal["expense", "income", "transfer", "refund"]
 CartaoId = Annotated[int, Field(strict=True, ge=1, le=10**15)]
+ContaId = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 
 
 class EntryCorrection(Wire):
@@ -300,6 +307,8 @@ class EntryCorrection(Wire):
     )
     method: Method = "unknown"
     cartao: CartaoId | None = None  # None: another one, that is not registered
+    conta: ContaId | None = None  # None: not known
+    to_conta: ContaId | None = None
     installments: Annotated[int, Field(strict=True, ge=1, le=120)] | None = None
     person: Annotated[int, Field(strict=True, ge=1, le=10**15)] = 0
     # The whole purchase, and not only this parcela: then `amount` is what all of them cost, and
@@ -336,6 +345,10 @@ class NewEntry(Wire):
     # The credit card it was paid with, or whose fatura a transfer paid. None: one that is not registered.
     # Not sent: nobody said, which is the only one there is.
     cartao: CartaoId | None = None
+    # The conta the money left or reached, and the one a transfer reached. None: not known. Not sent: nobody
+    # said, and nheww fills in what it can (../moved.py).
+    conta: ContaId | None = None
+    to_conta: ContaId | None = None
     person: Annotated[int, Field(strict=True, ge=1, le=10**15)]
     # In parcelas: how many it was divided into, how many of them are still to be paid ("faltam 4 de
     # 10": only those are recorded, the next one on `date`), and whether `amount` is of each one.
@@ -378,6 +391,13 @@ class MethodName(Wire):
 class WhichCartao(Wire):
     id: int
     name: str
+    conta: int  # the one that pays it
+
+
+class WhichConta(Wire):
+    id: int
+    name: str
+    only_of: list[int]  # the people of whom it is the only conta corrente
 
 
 class Choices(Wire):
@@ -388,6 +408,7 @@ class Choices(Wire):
     methods: list[MethodName]
     people: list[Person]
     cartoes: list[WhichCartao]
+    contas: list[WhichConta]
     today: str  # in the casa
     now: str  # there too, "20:14"
 
@@ -410,6 +431,7 @@ class Unfit(Wire):
         "due",
         "cartao",
         "conta",
+        "to_conta",
         "digits",
         "bank",
         "agency",

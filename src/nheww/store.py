@@ -22,7 +22,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from math import inf
 from typing import Any, Literal, NamedTuple
 
-from . import keeping, metas, previstos
+from . import keeping, metas, moved, previstos
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .models import Activity, Atalho, Device, Inbound, User
@@ -39,7 +39,8 @@ from .text import entry_card, normalize, shortened, to_plain
 # are, and `installment` is None.
 _TX_SELECT = """
 SELECT t.id, t.kind, t.amount_cents AS amount, t.currency, t.occurred_on AS date, t.occurred_at,
-       t.description, p.name AS counterparty, t.method, k.name AS card, t.cartao_id, u.name AS person,
+       t.description, p.name AS counterparty, t.method, k.name AS card, t.cartao_id,
+       a.name AS account, t.conta_id, b.name AS to_account, t.to_conta_id, u.name AS person,
        c.name AS category,
        CASE WHEN q.parcelas > 1 THEN q.parcelas END AS installments,
        CASE WHEN q.parcelas > 1 THEN t.parcela END AS installment, t.purchase_id AS purchase,
@@ -50,6 +51,8 @@ LEFT JOIN users u ON u.id = t.user_id
 LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN counterparties p ON p.id = t.counterparty_id
 LEFT JOIN cartoes k ON k.id = t.cartao_id
+LEFT JOIN contas a ON a.id = t.conta_id
+LEFT JOIN contas b ON b.id = t.to_conta_id
 """
 
 # Columns update_transaction may set directly. When an entry happened is changed through its
@@ -67,6 +70,8 @@ _TX_COLUMNS = (
     "notes",
     "attachment_id",
     "cartao_id",
+    "conta_id",
+    "to_conta_id",
 )
 
 
@@ -84,6 +89,8 @@ _TOLD = (
     "category",
     "method",
     "card",
+    "account",
+    "to_account",
     "installments",
     "person",
     "notes",
@@ -138,7 +145,8 @@ def _hour(occurred_at: str | None) -> dt_time | None:
 
 def _said(row: sqlite3.Row) -> dict[str, Any]:
     """All that a correction can change in a row of transactions."""
-    return {name: row[name] for name in row.keys() if name != "updated_at"}  # noqa: SIM118
+    apart = ("updated_at", "conta_filled", "to_conta_filled")
+    return {name: row[name] for name in row.keys() if name not in apart}  # noqa: SIM118
 
 
 class NotDivisible(StoreError):
@@ -151,6 +159,10 @@ class KindStays(StoreError):
 
 class TooSmall(StoreError):
     """There is not a cent for each parcela."""
+
+
+class SameConta(StoreError):
+    """A transferência was said to leave and to reach the same conta."""
 
 
 class Outdated(Exception):
@@ -783,7 +795,8 @@ class Store:
         purchase has one.
 
         `cartao_id` is which credit card it was paid with, or None for one that is not registered;
-        left out, nobody said (see _cartao)."""
+        left out, nobody said (see _cartao). So `conta_id`, the conta the money left or reached,
+        and `to_conta_id`, the one a transfer reached (see _contas)."""
         if (moment := f.get("occurred_at")) is not None:
             moment = moment.astimezone(self.tz)
             f |= {"occurred_on": moment.date(), "hour": moment.time()}
@@ -814,8 +827,7 @@ class Store:
                 "thread_id": f.get("thread_id"),
                 "attachment_id": f.get("attachment_id"),
                 "created_by": f.get("created_by"),
-                "cartao_id": self._cartao(f["kind"], f["method"], f),
-            }
+            } | self._of_which(f, counterparty)
             if divided is None:
                 tx_id = self._add_row(
                     columns
@@ -849,7 +861,15 @@ class Store:
                     )
                 ):
                     f["cartao_id"] = its
-                columns["cartao_id"] = self._cartao(f["kind"], f["method"], f)
+                if "conta_id" not in f and (
+                    its := self.db.value(
+                        "SELECT max(conta_id) FROM transactions WHERE purchase_id = ?1"
+                        " AND NOT conta_filled",
+                        joined,
+                    )
+                ):
+                    f["conta_id"] = its
+                columns |= self._of_which(f, counterparty)
                 tx_id, *others = [
                     self._add_row(
                         columns
@@ -902,6 +922,91 @@ class Store:
             return said["cartao_id"]
         there = list(self.live_cartoes())
         return there[0] if len(there) == 1 else None
+
+    def _of_which(self, f: Mapping[str, Any], counterparty: str | None) -> dict[str, Any]:
+        """The cartão and the contas of an entry that is being recorded."""
+        cartao = self._cartao(f["kind"], f["method"], f)
+        now = f | {"cartao_id": cartao, "user_id": f.get("user_id"), "counterparty": counterparty}
+        return {"cartao_id": cartao} | self._contas(now, f)
+
+    def live_contas(self) -> dict[int, str]:
+        """The contas of the casa, by number (contas.py has the rest of them)."""
+        rows = self.db.rows("SELECT id, name FROM contas WHERE removed_at IS NULL ORDER BY id")
+        return {row["id"]: row["name"] for row in rows}
+
+    def only_conta(self, person: int | None) -> int | None:
+        """The conta corrente of a person who has one and no other."""
+        found = self.db.rows(
+            "SELECT c.id FROM contas c JOIN conta_owners o ON o.conta_id = c.id"
+            " WHERE o.user_id = ?1 AND c.kind = 'checking' AND c.removed_at IS NULL LIMIT 2",
+            person,
+        )
+        return found[0]["id"] if len(found) == 1 else None
+
+    def called(self, name: str | None) -> int | None:
+        """The person of the casa with this name, or the only one with this first name."""
+        wanted = normalize(name or "")
+        people = [
+            (row["id"], normalize(row["name"])) for row in self.db.rows("SELECT * FROM users")
+        ]
+        found = [number for number, one in people if one == wanted] or [
+            number for number, one in people if one.split()[:1] == [wanted]
+        ]
+        return found[0] if len(found) == 1 else None
+
+    def _contas(
+        self, now: Mapping[str, Any], said: Mapping[str, Any], was: sqlite3.Row | None = None
+    ) -> dict[str, Any]:
+        """The contas of an entry, as moved.py settles them. `now` has the name of its `counterparty`;
+        `was`: its row before it was corrected."""
+
+        def facts(one: Mapping[str, Any] | sqlite3.Row, counterparty: str | None) -> moved.Facts:
+            receiver = self.called(counterparty) if one["kind"] == "transfer" else None
+            return moved.Facts(
+                one["kind"], one["method"], one["user_id"], receiver, one["cartao_id"]
+            )
+
+        before = None
+        if was is not None:
+            party = self.db.value(
+                "SELECT name FROM counterparties WHERE id = ?1", was["counterparty_id"]
+            )
+            before = (
+                facts(was, party),
+                moved.Sides(
+                    moved.Side(was["conta_id"], bool(was["conta_filled"])),
+                    moved.Side(was["to_conta_id"], bool(was["to_conta_filled"])),
+                ),
+            )
+        names = {"conta_id": "conta", "to_conta_id": "to"}
+        try:
+            sides = moved.settle(
+                facts(now, now["counterparty"]),
+                {names[column]: said[column] for column in names if column in said},
+                before,
+                only=self.only_conta,
+                pays=lambda cartao: self.db.value(
+                    "SELECT c.id FROM cartoes k JOIN contas c ON c.id = k.conta_id"
+                    " WHERE k.id = ?1 AND c.removed_at IS NULL",
+                    cartao,
+                ),
+            )
+        except moved.SameConta as exc:
+            raise SameConta(
+                "Nothing was saved: a transfer goes from one account to another, and these two are "
+                "the same one."
+            ) from exc
+        return {
+            "conta_id": sides.conta.conta,
+            "conta_filled": sides.conta.filled,
+            "to_conta_id": sides.to.conta,
+            "to_conta_filled": sides.to.filled,
+        }
+
+    def contas_filled(self, tx_id: int) -> tuple[bool, bool]:
+        """Did nheww fill in the conta of an entry, and the one it went to? Nobody said them then."""
+        row = self.db.row("SELECT * FROM transactions WHERE id = ?1", tx_id)
+        return bool(row["conta_filled"]), bool(row["to_conta_filled"])
 
     def _add_row(self, columns: dict[str, Any]) -> int:
         places = ", ".join(f"?{i}" for i in range(1, len(columns) + 1))
@@ -1262,6 +1367,8 @@ class Store:
     ) -> None:
         hour = _hour(row["occurred_at"]) if time is None else None if time == "none" else time
         now = {**dict(row), **changes}
+        if changes.get("to_conta_id") and "cartao_id" not in changes:
+            now["cartao_id"] = None  # it went to a conta, and so paid no fatura
         counterparty = self.db.value(
             "SELECT name FROM counterparties WHERE id = ?1", now["counterparty_id"]
         )
@@ -1269,8 +1376,11 @@ class Store:
         was = (row["kind"] == "transfer", self._on_a_card(row["kind"], row["method"]))
         same = was == (now["kind"] == "transfer", self._on_a_card(now["kind"], now["method"]))
         said = {"cartao_id": now["cartao_id"]} if same or "cartao_id" in changes else {}
-        columns = changes | {
-            "cartao_id": self._cartao(now["kind"], now["method"], said),
+        now["cartao_id"] = self._cartao(now["kind"], now["method"], said)
+        contas = self._contas(now | {"counterparty": counterparty}, changes, row)
+        columns = changes | contas
+        columns |= {
+            "cartao_id": now["cartao_id"],
             "occurred_at": _moment(day, hour),
             "occurred_on": day,
             "search": _search_text(now["description"], counterparty, now["notes"]),
@@ -1566,7 +1676,9 @@ class Store:
             where.append("t.status = 'confirmed'")
         if text:
             add(
-                "t.search LIKE '%' || ?{n} || '%' ESCAPE '\\'",
+                "(t.search LIKE '%' || ?{n} || '%' ESCAPE '\\' OR EXISTS (SELECT 1 FROM contas o"
+                " WHERE o.id IN (t.conta_id, t.to_conta_id)"
+                " AND o.slug LIKE '%' || ?{n} || '%' ESCAPE '\\'))",
                 normalize(text).replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_"),
             )
         if date_from:

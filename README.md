@@ -246,7 +246,10 @@ you choose, and leaves the months before and every lançamento as they are.
 one with "Nova conta": a name, the bank, the type and whose it is, one of you or both. The agência, the number and
 the holders' names as the bank writes them can wait. The conta of a child has the child's name as holder, and one of you as owner. Ask
 "quais contas a gente tem?" at any time. The model is told the name, the bank, the owners and the last four digits of each,
-and never the agência or the whole number. A conta that pays a cartão cannot be removed before the cartão is moved or removed.
+and never the agência or the whole number. Each lançamento can have its conta, and a transferência has two, "De" and "Para". Say it if
+you like ("45 no pix do Banco Lua"): when you do not, nheww fills it in for whoever has a single conta corrente, leaves it
+empty otherwise, and never asks. What is bought by credit card has its cartão instead. Ask "quanto saiu do Banco Lua este
+mês?" and the answer also says how many lançamentos have no conta. A conta that pays a cartão cannot be removed before the cartão is moved or removed.
 
 **Cartões.** Register a credit card in "Contas e cartões", with "Novo cartão" under the conta that pays its fatura: a name, the day
 the fatura closes, the day it is due and, if you like, the last four digits of each card that buys on it, with who uses it: also the

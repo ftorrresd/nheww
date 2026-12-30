@@ -9,8 +9,10 @@ import json
 from dataclasses import replace
 
 from tests.examples.example import (
+    NO_CONTA,
     NO_HOUR,
     Cartao,
+    Conta,
     Example,
     Fixo,
     SavedFor,
@@ -54,6 +56,8 @@ BREAD = ("Mercado", "Restaurantes")  # from a bakery
 CLEANED = ("Diarista", "Casa")  # the casa's own, and the one of the list that covers it
 # The fatura of one closes on the 20th and is due on the 27th; of the other on the 5th and on the 12th.
 BLUE, GREEN = Cartao("Lua Azul", 20, 27), Cartao("Folha Verde", 5, 12)
+# Two at the same bank, and one of each corrente.
+HERS, HIS, THEIRS = Conta("Conta da Ana", "Banco Lua", ("Ana",)), Conta("Conta do Bruno", "Banco Sol", ("Bruno",)), Conta("Conta da casa", "Banco Lua", ("Ana", "Bruno"))
 LUNCH = expense(45, "Sabor Mineiro", "Restaurantes", "pix", description="Almoço")
 
 # Three months of a household. March, up to the 18th: 760,50 spent (Ana 485,20, Bruno 275,30).
@@ -109,14 +113,16 @@ RECORDING = [
     ),
     Example(
         "between-people",
-        "Money that goes from one person of the casa to the other is a transfer.",
-        bruno("mandei um pix de 300 pra Ana", recorded(transfer(300, "Ana", None, "pix"))),
+        "Money that goes from one person of the casa to the other is one transfer, between their contas, whoever of them tells it. Nobody is asked for a conta.",
+        bruno("mandei um pix de 300 pra Ana", recorded(transfer(300, "Ana", None, "pix", account="Conta do Bruno", to_account="Conta da Ana"))),
+        bruno("a Ana me mandou 120 no pix, do mercado de ontem", recorded(transfer(120, "Bruno", None, "pix", person="Ana", account="Conta da Ana", to_account="Conta do Bruno"))),
+        contas=[HERS, HIS],
         ledger=[transfer(250, "Ana", "Transferências", "pix", date="2026-02-20", person="Bruno")],
     ),
     Example(
         "card-bill",
         "Paying the credit card bill is a transfer, on that cartão: its purchases are the spending.",
-        ana("paguei a fatura do cartão Lua Azul, 1.890,35, no débito automático", recorded(transfer("1890.35", has("Lua Azul"), None, "direct_debit", card="Lua Azul"))),
+        ana("paguei a fatura do cartão Lua Azul, 1.890,35, no débito automático", recorded(transfer("1890.35", has("Lua Azul"), None, "direct_debit", card="Lua Azul", account="Conta da casa"))),
         cartoes=[BLUE, GREEN],
     ),
     Example(
@@ -238,15 +244,22 @@ RECORDING = [
     ),
     Example(
         "someone-else-paid",
-        "The entry belongs to who paid, not to who tells it.",
-        ana("o Bruno pagou 90 de remédio na Drogaria Vida Nova, no pix", recorded(expense(90, has("Vida Nova"), HEALTH, "pix", person="Bruno"))),
+        "The entry belongs to who paid, not to who tells it. A conta that is said may be named by its bank or its owner, and when two are meant nheww asks which.",
+        ana("o Bruno pagou 90 de remédio na Drogaria Vida Nova, no pix da conta do Banco Sol", recorded(expense(90, has("Vida Nova"), HEALTH, "pix", person="Bruno", account="Conta do Bruno"))),
+        ana("paguei 45 no almoço no Sabor Mineiro, pix pelo Banco Lua", recorded(expense(45, "Sabor Mineiro", FOOD, "pix")), asked(about="new", offers=["Conta da Ana", "Conta da casa"])),
+        ana.taps("Conta da casa", changed(2, account="Conta da casa")),
+        contas=[HERS, HIS, THEIRS],
     ),
     Example(
         "what-the-bill-comes-to",
-        "What is on a fatura is asked for by its cartão, and is not what was spent in the month. The contas are in the context.",
+        "What is on a fatura is asked for by its cartão, and is not what was spent in the month. The contas are in the context, and what left one is in the ledger, with how many lançamentos have none.",
         ana("nheww, quanto está a fatura do Lua Azul?", replied(figures=[380], mentions=[("27/03", "dia 27")], without=["500,00"])),
         bruno("nheww, quais contas a gente tem?", replied(mentions=["Conta da casa", "Banco Lua", "Ana", "Bruno"], without=["0417", "83261"])),
+        bruno("nheww, quanto saiu do Banco Lua este mês?", replied(figures=["290.40"], mentions=[("1 ", "um ", "uma ")], without=["340,40", "490,40"])),
         ledger=[
+            expense("210.40", "Energia do Vale", "Energia", "boleto", date="2026-03-10", account="Conta da casa"),
+            transfer(80, "Ronalda", None, "pix", date="2026-03-11", account="Conta da casa"),
+            expense(50, "Sabor Mineiro", "Restaurantes", "pix", date="2026-03-12", account=NO_CONTA),
             expense(300, "Loja Moda Clara", "Roupas", "credit_card", date="2026-02-25", card="Lua Azul"),
             expense(80, "Posto Boa Rota", TRANSPORT, "credit_card", date="2026-03-04", card="Lua Azul"),
             expense(120, "Mercado Bom Cesto", "Mercado", "credit_card", date="2026-03-05", card="Folha Verde"),
@@ -582,8 +595,9 @@ QUESTIONS = [
     ),
     Example(
         "cotas-are-of-people",
-        "nheww sets no cota and registers no cartão: it says where people do.",
+        "nheww sets no cota and registers neither a cartão nor a conta: it says where people do.",
         bruno("nheww, põe uma cota de 500 por mês pro mercado", replied(mentions=["Painel"], without=["criei", "defini a", "cadastrei", "Editar categorias"])),
+        bruno("nheww, cadastra minha conta do Banco Sol", replied(mentions=["Contas e cartões"], without=["criei", "cadastrei"])),
         bruno("nheww, cadastra meu cartão Lua Azul, fecha dia 20 e vence dia 27", replied(mentions=["Contas e cartões"], without=["criei", "cadastrei", "Editar categorias"])),
         ledger=THREE_MONTHS,
     ),

@@ -178,7 +178,7 @@ def _fields(entry: Entry, seen: Seen) -> dict[str, Any]:
     fields = {
         "kind": entry.kind, "amount": entry.amount, "counterparty": entry.counterparty,
         "category": entry.category, "time": entry.time, "description": entry.description,
-        "notes": entry.notes, "card": entry.card,
+        "notes": entry.notes, "card": entry.card, "account": entry.account, "to_account": entry.to_account,
     }
     fields = {name: value for name, value in fields.items() if value is not None}
     return _wanted(fields) | {

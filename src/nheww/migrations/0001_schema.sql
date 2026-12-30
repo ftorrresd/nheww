@@ -552,6 +552,12 @@ CREATE TABLE transactions (
     -- Of an expense or an estorno by credit card: which one, when it is known. Of a transfer: the cartão
     -- whose fatura it paid.
     cartao_id       INTEGER REFERENCES cartoes (id),
+    -- The conta the money left (expense, transfer) or reached (income, refund), and the one a transfer reached:
+    -- NULL when nobody knows. `filled`: nheww put it there, nobody said it (moved.py has the rule).
+    conta_id        INTEGER REFERENCES contas (id),
+    conta_filled    INTEGER NOT NULL DEFAULT 0 CHECK (conta_filled IN (0, 1)),
+    to_conta_id     INTEGER REFERENCES contas (id),
+    to_conta_filled INTEGER NOT NULL DEFAULT 0 CHECK (to_conta_filled IN (0, 1)),
     user_id         INTEGER REFERENCES users (id),   -- who paid (expense) or received (income, refund)
     category_id     INTEGER REFERENCES categories (id),
     notes           TEXT,
@@ -567,7 +573,8 @@ CREATE TABLE transactions (
     attachment_id   INTEGER REFERENCES attachments (id) ON DELETE SET NULL,   -- its receipt
     created_by      INTEGER REFERENCES users (id),     -- who told it
     updated_at      TIMESTAMP NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f000', 'now')),
-    CHECK (occurred_at IS NULL OR occurred_on = substr(occurred_at, 1, 10))
+    CHECK (occurred_at IS NULL OR occurred_on = substr(occurred_at, 1, 10)),
+    CHECK (to_conta_id IS NULL OR (kind = 'transfer' AND conta_id IS NOT to_conta_id))
 );
 -- The figures of any period (money.py) are read from this index alone, without the rows. Partial,
 -- because what is excluded is in no figure.
@@ -582,6 +589,8 @@ CREATE INDEX transactions_counterparty_idx ON transactions (counterparty_id, kin
 -- Whether one is there already: the same amount around the same day.
 CREATE INDEX transactions_dedupe_idx ON transactions (amount_cents, occurred_on) WHERE status = 'confirmed';
 CREATE INDEX transactions_cartao_idx ON transactions (cartao_id, occurred_on) WHERE cartao_id IS NOT NULL;
+CREATE INDEX transactions_conta_idx ON transactions (conta_id, occurred_on) WHERE conta_id IS NOT NULL;
+CREATE INDEX transactions_to_conta_idx ON transactions (to_conta_id, occurred_on) WHERE to_conta_id IS NOT NULL;
 CREATE UNIQUE INDEX transactions_purchase_idx ON transactions (purchase_id, parcela) WHERE purchase_id IS NOT NULL;
 CREATE INDEX transactions_thread_idx ON transactions (thread_id);
 CREATE INDEX transactions_attachment_idx ON transactions (attachment_id) WHERE attachment_id IS NOT NULL;
@@ -644,6 +653,10 @@ SELECT t.id,
        p.name AS counterparty,
        t.method,
        k.name AS card,
+       CASE WHEN t.kind IN ('expense', 'transfer') THEN a.name END AS left_account,
+       CASE t.kind WHEN 'transfer' THEN b.name WHEN 'expense' THEN NULL ELSE a.name END AS reached_account,
+       t.conta_id IS NULL AND t.method NOT IN ('cash', 'voucher')
+           AND (t.method <> 'credit_card' OR t.kind NOT IN ('expense', 'refund')) AS no_account,
        u.name AS person,
        c.name AS category,
        CASE WHEN q.parcelas > 1 THEN q.parcelas END AS installments,
@@ -658,6 +671,8 @@ LEFT JOIN categories c ON c.id = t.category_id
 LEFT JOIN counterparties p ON p.id = t.counterparty_id
 LEFT JOIN purchases q ON q.id = t.purchase_id
 LEFT JOIN cartoes k ON k.id = t.cartao_id
+LEFT JOIN contas a ON a.id = t.conta_id
+LEFT JOIN contas b ON b.id = t.to_conta_id
 WHERE t.status = 'confirmed';
 
 

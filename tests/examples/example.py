@@ -65,6 +65,8 @@ class Entry:
     recorded: Any = None  # in the ledger, "2026-03-17": the day it was recorded, when not the day it happened
     person: Any = None  # "Bruno"; None is the sender (in the ledger, Ana)
     card: Any = None  # the name of one of the example's cartões
+    account: Any = None  # and of its contas; NO_CONTA when it has none. None is not checked (in the ledger, nobody said)
+    to_account: Any = None
     description: Any = None  # in the ledger, the name of the counterparty when left out
     notes: Any = None
     installments: Any = None  # with the `amount` of all that are recorded together
@@ -73,6 +75,7 @@ class Entry:
     deleted: bool = False  # in the ledger: it was excluded
 
 
+NO_CONTA = (None,)  # likewise the `account`
 NO_HOUR = (None,)  # the `time` of an entry of which nobody knows it
 
 
@@ -388,6 +391,15 @@ class Cota:
 
 
 @dataclass(frozen=True)
+class Conta:
+    """A conta corrente."""
+
+    name: str
+    bank: str
+    owners: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Cartao:
     name: str
     closes: int
@@ -421,6 +433,7 @@ class Example:
     memory: Sequence[str] = field(default=())
     cotas: Sequence[Cota] = field(default=())  # since before anything here happened
     fixos: Sequence[Fixo] = field(default=())
+    contas: Sequence[Conta] = field(default=())  # the first pays the cartões; left out, with cartões there is "Conta da casa"
     cartoes: Sequence[Cartao] = field(default=())
     metas: Sequence[SavedFor] = field(default=())
     before: str | None = None  # an old message of Ana's, which nheww did not answer
@@ -430,7 +443,7 @@ class Example:
     known: str | None = None
 
     def __init__(self, name: str, about: str, *conversa: Message, **more: Any) -> None:
-        unknown = more.keys() - {"ledger", "memory", "fixos", "cartoes", "cotas", "metas", "before", "now", "clock", "known"}
+        unknown = more.keys() - {"ledger", "memory", "fixos", "contas", "cartoes", "cotas", "metas", "before", "now", "clock", "known"}
         if unknown:
             raise TypeError(f"{name}: an example has no {', '.join(sorted(unknown))}")
         for key, value in {"name": name, "about": about, "conversa": conversa, **more}.items():

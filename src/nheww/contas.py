@@ -24,6 +24,16 @@ from .text import normalize
 
 Kind = Literal["checking", "savings", "investment"]
 
+# What each kind is called, and the words that say nothing of which one is meant.
+_KINDS = {
+    "checking": {"corrente"},
+    "savings": {"poupanca"},
+    "investment": {"investimento", "investimentos"},
+}
+_IDLE = set(
+    "a o as os da do das dos de na no em e pra pro para minha meu conta contas banco".split()
+)
+
 
 class Gone(LookupError):
     """There is no such conta, or not any more."""
@@ -148,6 +158,32 @@ class Contas:
                 return conta
         raise Gone
 
+    def meant(self, said: str, person: int | None = None) -> list[Conta]:
+        """The ones that words may mean: by the name, by the bank, or by whose or what kind it is ("a
+        poupança da Ana", "Banco Lua"). When several do, it is the one of the `person`, if that is one alone; or,
+        when the words say whose it is, the one that is of nobody else."""
+        there, words = self.all(), normalize(said).split()
+        if found := [one for one in there if normalize(one.name).split() == words]:
+            return found
+        telling = set(words) - _IDLE
+        found = [
+            one
+            for one in there
+            if banks.same(one.bank, said) or (telling and telling <= _words(one))
+        ]
+        named = {
+            who.id
+            for one in there
+            for who in one.owners
+            if normalize(who.name).split()[0] in telling
+        }
+        theirs = [
+            one
+            for one in found
+            if (set(one.given.owners) == named if named else person in one.given.owners)
+        ]
+        return theirs if len(theirs) == 1 else found
+
     def pays(self, number: int) -> list[str]:
         """The names of the cartões whose fatura it pays."""
         return [
@@ -176,7 +212,8 @@ class Contas:
     def change(self, number: int, revision: int, by: int, changes: dict[str, object]) -> None:
         """`changes`: fields of Given."""
         with self._db.transaction():
-            given = replace(self._current(number, revision).given, **changes)  # type: ignore[arg-type]
+            was = self._current(number, revision).given
+            given = replace(was, **changes)  # type: ignore[arg-type]
             self._free(given, but=number)
             self._write_people(number, given)
             self._db.run(
@@ -186,6 +223,10 @@ class Contas:
                 by,
                 number,
             )
+            if (
+                given.name != was.name
+            ):  # by which what was said in the conversa is found (search.py)
+                self._store.entries_changed("?1 IN (conta_id, to_conta_id)", number)
             self._log(by, "change_conta", number, given.name)
 
     def remove(self, number: int, revision: int, by: int) -> None:
@@ -239,6 +280,12 @@ class Contas:
     def _log(self, by: int, what: str, number: int, name: str) -> None:
         """Without its numbers: they are in one place only."""
         self._store.log(None, by, what, {"conta": number, "name": name}, True, "in the app")
+
+
+def _words(one: Conta) -> set[str]:
+    """What a conta may be called by. Of its number, only what the model is shown too."""
+    texts = [one.name, one.bank, *(who.name for who in one.owners), one.ends or ""]
+    return set(normalize(" ".join(texts)).split()) | _KINDS[one.given.kind]
 
 
 def _columns(given: Given) -> Sequence[str]:

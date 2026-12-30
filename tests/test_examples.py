@@ -572,13 +572,26 @@ AS_IT_SHOULD = {
         use(("get_figures", {"period": "2026-03", "category": "Restaurantes"})), say("Restam <b>R$ 748,60</b> da cota de Restaurantes e Delivery neste mês, Ana."),
         use(("get_figures", {"period": "2026-03", "category": "Mercado"})), say("Não há cota para o mercado. Neste mês, vocês gastaram <b>R$ 398,70</b> com ele."),
     ],
-    "cotas-are-of-people": [say("Só vocês definem as cotas, Bruno: é no Painel, em Cotas, no botão Nova cota."), say("Os cartões são vocês que cadastram, Bruno: é no menu, em Contas e cartões.")],
+    "cotas-are-of-people": [say("Só vocês definem as cotas, Bruno: é no Painel, em Cotas, no botão Nova cota."), say("As contas são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Os cartões são vocês que cadastram, Bruno: é no menu, em Contas e cartões.")],
     "which-card": [
         use(record(80, "Posto Boa Rota", "credit_card", "Transporte")),
         use(("ask_question", {"question": "A gasolina foi em qual cartão, Ana?", "options": ["Lua Azul", "Folha Verde", "Outro cartão"], "transaction_id": 1})), say("-"),
         use(("update_transaction", {"transaction_id": 1, "card": "Folha Verde"})), say("-"),
     ],
-    "what-the-bill-comes-to": [use(("get_faturas", {"card": "Lua Azul"})), say("A fatura do Lua Azul está em <b>R$ 380,00</b>, Ana, e vence em 27/03."), say("Vocês têm uma, Bruno: a Conta da casa, no Banco Lua, que é da Ana e do Bruno.")],
+    "what-the-bill-comes-to": [use(("get_faturas", {"card": "Lua Azul"})), say("A fatura do Lua Azul está em <b>R$ 380,00</b>, Ana, e vence em 27/03."), say("Vocês têm uma, Bruno: a Conta da casa, no Banco Lua, que é da Ana e do Bruno."),
+        use(("query_ledger", {"sql": "SELECT sum(amount) FILTER (WHERE left_account = 'Conta da casa'), sum(no_account) FROM ledger WHERE kind IN ('expense', 'transfer')"})),
+        say("Saíram <b>R$ 290,40</b> da Conta da casa este mês, Bruno. Mais 1 lançamento está sem conta."),
+    ],
+    "between-people": [
+        use(("record_transaction", {"kind": "transfer", "amount": 300, "description": "Pix", "counterparty": "Ana", "method": "pix"})), say("-"),
+        use(("record_transaction", {"kind": "transfer", "amount": 120, "description": "Mercado", "counterparty": "Bruno", "method": "pix", "person": "Ana"})), say("-"),
+    ],
+    "someone-else-paid": [
+        use(("record_transaction", {"kind": "expense", "amount": 90, "description": "Remédio", "counterparty": "Drogaria Vida Nova", "category": "Saúde", "method": "pix", "person": "Bruno", "account": "Banco Sol"})), say("-"),
+        use(("record_transaction", {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "account": "Banco Lua"})),
+        use(("ask_question", {"question": "O almoço saiu de qual conta, Ana?", "options": ["Conta da Ana", "Conta da casa"], "transaction_id": 2})), say("-"),
+        use(("update_transaction", {"transaction_id": 2, "account": "Conta da casa"})), say("-"),
+    ],
     "reimbursed-by-the-employer": [
         use(record(60, "Horizonte Azul", "pix", None, kind="income")), say("-"),
         use(("ask_question", {"question": "Quem fez o reembolso de R$ 80,00, Bruno?", "entry": {"amount": 80}})),

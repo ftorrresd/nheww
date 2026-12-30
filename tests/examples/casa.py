@@ -30,7 +30,7 @@ from nheww.parcelas import plan
 from nheww.router import names_nheww
 from nheww.store import _FIRST, Store
 from nheww.text import normalize, to_plain
-from tests.examples.example import NO_HOUR, Entry, Example, Message
+from tests.examples.example import NO_CONTA, NO_HOUR, Conta, Entry, Example, Message
 from tests.helpers import ANA, BRUNO, FakeFiles, excluded, let_in
 
 
@@ -103,10 +103,12 @@ class Casa:
 
     async def _prepare(self, example: Example) -> None:
         people = {person.name: (await let_in(self.store, person)).id for person in (ANA, BRUNO)}
-        if example.cartoes:
-            theirs = Contas(self.store).add(Holding("Conta da casa", "Banco Lua", "checking", tuple(people.values()), "0417", "83261-5"), ANA.id)
+        contas = example.contas or ([Conta("Conta da casa", "Banco Lua", (ANA.name, BRUNO.name))] if example.cartoes else [])
+        for at, conta in enumerate(contas):
+            owners = tuple(people[name] for name in conta.owners)
+            Contas(self.store).add(Holding(conta.name, conta.bank, "checking", owners, "0417", f"8326{at + 1}-5"), ANA.id)
         for cartao in example.cartoes:
-            Cartoes(self.store).add(cartao.name, cartao.closes, cartao.due, ANA.id, conta=theirs.id)
+            Cartoes(self.store).add(cartao.name, cartao.closes, cartao.due, ANA.id, conta=1)
         for entry in example.ledger:
             await self._insert(entry, people)
         for cota in example.cotas:
@@ -136,6 +138,8 @@ class Casa:
         person = people[entry.person or ANA.name]
         # When it was recorded is the clock's to say: as a rule, when it happened.
         recorded = when if entry.recorded is None else datetime.fromisoformat(f"{entry.recorded} 12:00")
+        contas = {name: number for number, name in self.store.live_contas().items()}
+        said = {"conta_id": entry.account, "to_conta_id": entry.to_account}
         self._clock[0] = min(recorded.replace(tzinfo=self.tz), now)
         saved = await self.store.insert_transaction(
             kind=entry.kind, amount=entry.amount, currency="BRL",
@@ -145,6 +149,7 @@ class Casa:
             installments=None if entry.installment else entry.installments,
             plan=plan(int(entry.amount * 100), entry.installments, which=entry.installment, day=when.date()) if entry.installment else None,
             notes=entry.notes, created_by=person,
+            **{side: None if name == NO_CONTA else contas[name] for side, name in said.items() if name},
             **({"cartao_id": Cartoes(self.store).named(entry.card).id} if entry.card else {}),
         )
         self._clock[0] = now

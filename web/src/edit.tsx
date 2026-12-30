@@ -4,7 +4,7 @@
 // somebody else changes the lançamento meanwhile, the fields that were not touched follow, and the
 // ones that were keep what was typed, beside what it became: the person says which one stays before
 // anything is saved.
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { addEntry, alikeOf, choices, correct, entryDetail, now, Refused, restore, unfit } from "./api";
 import type { Added, Choices, Entry, EntryCorrection, EntryDetail, NewEntry, Previsto } from "./api-types";
@@ -13,6 +13,7 @@ import { type Editable, roles, whyNot } from "./entry";
 import { CHOOSE_FIRST, Chips, changedMeanwhile, lettersOf } from "./field";
 import { stateOf } from "./fixos";
 import { Frame, Loading, same, Theirs } from "./form";
+import { contaChoices, hasConta, hasTo, sides } from "./moved";
 import { fullDay, monthsBetween } from "./periods";
 
 type Name =
@@ -24,6 +25,8 @@ type Name =
   | "category"
   | "method"
   | "cartao"
+  | "conta"
+  | "to_conta"
   | "installments"
   | "person"
   | "description";
@@ -43,6 +46,8 @@ const values = (detail: EntryDetail): Values => ({
   category: detail.entry.category ?? "",
   method: detail.method_code,
   cartao: String(detail.cartao_id ?? ""),
+  conta: String(detail.conta_id ?? ""),
+  to_conta: String(detail.to_conta_id ?? ""),
   installments: String(detail.installments ?? ""),
   person: String(detail.person_id ?? ""),
   description: detail.description,
@@ -140,6 +145,12 @@ const blank = ({ today, now }: Choices, me: number): EntryDetail => ({
   method_code: "unknown",
   cartao: null,
   cartao_id: null,
+  conta: null,
+  conta_id: null,
+  conta_filled: false,
+  to_conta: null,
+  to_conta_id: null,
+  to_conta_filled: false,
   fatura: null,
   installments: null,
   person_id: me,
@@ -257,8 +268,9 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
 
-  /** What is in the form, over what the lançamento is `now`. */
-  function filled(now: Values): Values {
+  /** What is in the form, over what the lançamento is now. */
+  function filled(detail: EntryDetail): Values {
+    const now = values(detail);
     const all = { ...now, ...typed };
     if (base.kind_stays) all.kind = now.kind;
     // The one it has says nothing of what it is now, if that has another reason to be of one.
@@ -266,11 +278,19 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       const only = cardOf(all) === "purchase" && offer.cartoes.length === 1;
       all.cartao = only ? String(offer.cartoes[0]!.id) : "";
     }
-    return all;
+    return { ...all, ...contasOf(all, detail, typed) };
   }
 
+  const contasOf = (all: Values, detail: EntryDetail, chosen: Partial<Values>) =>
+    sides({ ...all, kind: all.kind as Entry["kind"] }, adding ? undefined : detail, chosen, offer);
+  /** Did the person choose another than the one that would be there anyway? */
+  const chose = (name: "conta" | "to_conta", all: Values, detail: EntryDetail) => {
+    const { [name]: mine, ...others } = typed;
+    return mine !== undefined && all[name] === mine && mine !== contasOf(all, detail, others)[name];
+  };
+
   const [is, was] = [values(base), values(begun)];
-  const value = filled(is);
+  const value = filled(base);
   const kind = value.kind as Entry["kind"];
   // The hour of now is no hour of another day: that one nobody said yet.
   if (adding && typed.time === undefined && value.date !== is.date) value.time = "";
@@ -279,6 +299,12 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
   const cards = cartaoChoices(offer.cartoes, base);
   const hasCartao = onCartao(kind, value.method) && cards.length > 0;
   const fresh = kind !== "transfer" && cardOf(value) !== cardOf(is);
+  const from = contaChoices(offer, base.conta_id, base.conta);
+  const to = contaChoices(offer, base.to_conta_id, base.to_conta);
+  const has = {
+    conta: (from.length > 0 || to.length > 0) && hasConta({ kind, method: value.method }),
+    to_conta: (from.length > 0 || to.length > 0) && hasTo({ kind, cartao: value.cartao }),
+  };
   const unsaid = hasCartao && fresh && !value.cartao;
   const names = Object.keys(is) as Name[];
   // How a purchase is divided can be corrected when all of it is there; and only of all of it.
@@ -288,16 +314,20 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
     base.divisible &&
     (whole || !inParts) &&
     (value.method === "credit_card" || is.installments !== "");
-  const toSave = (now: Values) =>
-    names.filter(
-      (name) =>
+  const toSave = (detail: EntryDetail) => {
+    const [now, all] = [values(detail), filled(detail)];
+    return names.filter((name) => {
+      if (name === "conta" || name === "to_conta") return has[name] && chose(name, all, detail);
+      return (
         (name !== "installments" || divided) &&
         (name !== "cartao" || hasCartao) &&
-        (!same(name, filled(now)[name], now[name]) ||
-          (name === "cartao" && typed.cartao !== undefined && cardOf(filled(now)) !== cardOf(now))),
-    );
+        (!same(name, all[name], now[name]) ||
+          (name === "cartao" && typed.cartao !== undefined && cardOf(all) !== cardOf(now)))
+      );
+    });
+  };
   /** Typed here, and changed by someone else to something else. */
-  const disputed = toSave(is).filter((name) => is[name] !== was[name] && kept[name] !== is[name]);
+  const disputed = toSave(base).filter((name) => is[name] !== was[name] && kept[name] !== is[name]);
 
   const type = (name: Name) => (text: string) => {
     setTyped((had) => ({ ...had, [name]: text }));
@@ -318,13 +348,18 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       form.current!.querySelector<HTMLElement>("[name=cartao]")?.focus();
       return;
     }
+    if (has.to_conta && value.conta && value.conta === value.to_conta) {
+      setWrong({ field: "to_conta", error: "Escolha duas contas diferentes." });
+      form.current!.querySelector<HTMLElement>("[name=to_conta]")?.focus();
+      return;
+    }
     if (adding) return add(adding);
     if (disputed.length) {
       setWrong({ error: CHOOSE_FIRST });
       form.current!.querySelector<HTMLElement>(".theirs button")?.focus();
       return;
     }
-    const changed = toSave(is);
+    const changed = toSave(base);
     if (!changed.length) return onDone();
     setBusy(true);
     setWrong(undefined);
@@ -336,7 +371,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       const latest = now(problem);
       if (latest) {
         // Also when the answer to the first attempt was lost: then there is nothing left to save.
-        if (!toSave(values(latest)).length && !latest.entry.excluded) return onDone();
+        if (!toSave(latest).length && !latest.entry.excluded) return onDone();
         onLearn(latest);
       } else {
         const field = unfit(problem);
@@ -359,13 +394,16 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
   }
 
   async function add({ key, onAdded, onAlready }: Adding) {
-    const { kind: _, installments, person, method, cartao, ...texts } = value;
+    const { kind: _, installments, person, method, cartao, conta, to_conta, ...texts } = value;
     const sent: Omit<NewEntry, "seen"> = {
       ...texts,
       key,
       kind,
       method: method as NewEntry["method"],
       ...(hasCartao && { cartao: sentCartao(cartao) }),
+      // Not sent, nobody said: nheww fills in the one that is shown.
+      ...(has.conta && typed.conta !== undefined && { conta: sentConta(conta) }),
+      ...(has.to_conta && typed.to_conta !== undefined && { to_conta: sentConta(to_conta) }),
       person: Number(person),
       installments: inParcelas ? Number(installments) : null,
       left: remaining ? Number(remaining) : null,
@@ -438,7 +476,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
       setWrong({ error: whyNot(problem) });
     }
   }
-  const over = monthsOver(base, whole, value, toSave(is));
+  const over = monthsOver(base, whole, value, toSave(base));
 
   const field = (name: Name, label: string) => ({
     name,
@@ -591,6 +629,18 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
           )}
         </Labelled>
       )}
+      {has.conta && (
+        <div class="when-it-was sides">
+          <Labelled {...field("conta", kind === "transfer" ? "De" : "Conta")}>
+            {(more) => <Contas {...more} {...select("conta")} options={from} />}
+          </Labelled>
+          {has.to_conta && (
+            <Labelled {...field("to_conta", "Para")}>
+              {(more) => <Contas {...more} {...select("to_conta")} options={to} />}
+            </Labelled>
+          )}
+        </div>
+      )}
       {divided && (
         <Labelled {...field("installments", "Parcelas")}>
           {(more) => (
@@ -677,6 +727,21 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
     </form>
   );
 }
+
+type ContasProps = JSX.IntrinsicElements["select"] & { options: (readonly [value: string, name: string])[] };
+
+const Contas = ({ options, ...more }: ContasProps) => (
+  <select {...more}>
+    <option value="">Não informada</option>
+    {options.map(([one, name]) => (
+      <option key={one} value={one}>
+        {name}
+      </option>
+    ))}
+  </select>
+);
+
+const sentConta = (value: string) => (value ? Number(value) : null);
 
 const which = ({ fixo, month }: Previsto) => ({ fixo, month });
 
@@ -802,12 +867,14 @@ const options = (usual: string[], own: string) =>
   !own || usual.includes(own) ? usual : [own, ...usual];
 
 function correction(revision: number, value: Values, changed: Name[]): EntryCorrection {
-  const { kind, installments, person, method, cartao, ...texts } = value;
+  const { kind, installments, person, method, cartao, conta, to_conta, ...texts } = value;
   const all = {
     ...texts,
     kind: kind as EntryCorrection["kind"],
     method: method as EntryCorrection["method"],
     cartao: sentCartao(cartao),
+    conta: sentConta(conta),
+    to_conta: sentConta(to_conta),
     installments: installments ? Number(installments) : null,
     person: Number(person),
   };
@@ -819,7 +886,7 @@ const cardOf = ({ kind, method }: Values) =>
   kind === "transfer" ? "fatura" : kind !== "income" && method === "credit_card" ? "purchase" : "";
 
 /** What a field of the lançamento says, for people. */
-function said(name: Name, now: Values, { methods, people, cartoes }: Choices): string {
+function said(name: Name, now: Values, { methods, people, cartoes, contas }: Choices): string {
   const text = now[name];
   if (name === "amount") return `R$ ${text}`;
   if (name === "date") return text.split("-").reverse().join("/");
@@ -827,6 +894,7 @@ function said(name: Name, now: Values, { methods, people, cartoes }: Choices): s
   if (name === "method") return methods.find(({ code }) => code === text)?.name ?? text;
   if (name === "person") return people.find(({ id }) => String(id) === text)?.name ?? "não informado";
   if (name === "cartao") return cartoes.find(({ id }) => String(id) === text)?.name ?? "outro cartão";
+  if (name === "conta" || name === "to_conta") return contas.find(({ id }) => String(id) === text)?.name ?? "não informada";
   if (name === "time") return text || "não informada";
   if (name === "installments") return text ? `${text}x` : "à vista";
   return text;

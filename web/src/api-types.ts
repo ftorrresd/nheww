@@ -138,6 +138,7 @@ export interface Choices {
   methods: Array<MethodName>;
   people: Array<Person>;
   cartoes: Array<WhichCartao>;
+  contas: Array<WhichConta>;
   today: string;
   now: string;
 }
@@ -347,6 +348,8 @@ export interface EntryCorrection {
   category?: string;
   method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
   cartao?: number | null;
+  conta?: number | null;
+  to_conta?: number | null;
   installments?: number | null;
   person?: number;
   whole?: boolean;
@@ -359,6 +362,12 @@ export interface EntryDetail {
   method_code: string;
   cartao: string | null;
   cartao_id: number | null;
+  conta: string | null;
+  conta_id: number | null;
+  conta_filled: boolean;
+  to_conta: string | null;
+  to_conta_id: number | null;
+  to_conta_filled: boolean;
   fatura: OnFatura | null;
   installments: number | null;
   person_id: number | null;
@@ -619,6 +628,8 @@ export interface NewEntry {
   category: string;
   method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
   cartao?: number | null;
+  conta?: number | null;
+  to_conta?: number | null;
   person: number;
   installments?: number | null;
   left?: number | null;
@@ -999,7 +1010,7 @@ export interface Totals {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "time" | "day" | "due" | "cartao" | "conta" | "digits" | "bank" | "agency" | "number" | "owners";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "time" | "day" | "due" | "cartao" | "conta" | "to_conta" | "digits" | "bank" | "agency" | "number" | "owners";
 }
 
 export interface Uploaded {
@@ -1009,6 +1020,13 @@ export interface Uploaded {
 export interface WhichCartao {
   id: number;
   name: string;
+  conta: number;
+}
+
+export interface WhichConta {
+  id: number;
+  name: string;
+  only_of: Array<number>;
 }
 
 export interface WhichPrevisto {

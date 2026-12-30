@@ -260,6 +260,14 @@ Available table (SQLite): ledger, one valid entry per row.
                          direct_debit, voucher, other, unknown
   card          text     which credit card it was paid with, or whose bill a transfer paid; NULL when
                          that is not known. What is on a bill comes from get_faturas
+  left_account  text     the bank account the money left: of an expense or a transfer. NULL when that
+                         is not known, or it left none (credit card, cash, voucher)
+  reached_account text   the one it reached: of an income, a refund or a transfer; NULL likewise
+  no_account    integer  1 when an account is missing: the money left or reached one, and nobody said
+                         which. "Quanto saiu do Banco Lua?" is sum(amount) of the expenses and the
+                         transfers with left_account among the accounts of that bank ("# Accounts"), and
+                         the answer says how many others of that period have none, if any: count them in
+                         the same query
   person        text     name of who paid or received
   category      text     category name
   installments  integer  into how many the purchase was divided; NULL when it was not
@@ -300,6 +308,11 @@ Examples:
   SELECT counterparty, round(sum(spent), 2) AS total, count(*) AS n FROM ledger
   WHERE spent <> 0 AND strftime('%Y-%m', occurred_on) = strftime('%Y-%m', today())
   GROUP BY counterparty ORDER BY total DESC LIMIT 10;
+
+  SELECT round(sum(amount) FILTER (WHERE left_account IN ('Conta da Ana')), 2) AS total_left,
+         sum(no_account) AS without_account
+  FROM ledger WHERE kind IN ('expense', 'transfer')
+  AND strftime('%Y-%m', occurred_on) = strftime('%Y-%m', today());
 
   SELECT strftime('%Y-%m', occurred_on) AS month, round(sum(spent), 2) AS total
   FROM ledger WHERE search LIKE '%farmacia%'
@@ -379,6 +392,10 @@ def _transaction_line(tx: dict, currency: str, cards: bool = False) -> str:
         parts.append(f"card: {quoted(tx['card'])}")
     elif cards and tx["method"] == "credit_card" and tx["kind"] in ("expense", "refund"):
         parts.append("card: not known")
+    if tx.get("account"):
+        parts.append(f"account: {quoted(tx['account'])}")
+    if tx.get("to_account"):
+        parts.append(f"to account: {quoted(tx['to_account'])}")
     if tx.get("counterparty"):
         parts.append(f"counterparty: {quoted(tx['counterparty'])}")
     if tx.get("installment"):
@@ -478,7 +495,10 @@ CONTAS_HEADING = "# Accounts (contas): the bank accounts they registered"
 
 CONTAS_NOTE = """\
 Answer from here what accounts they have. This is all you are told of each: neither the rest of its number nor \
-what is in it."""
+what is in it. When they say which one the money left or reached, pass it in `account`, and in `to_account` the one a \
+transfer reached. When they do not, the system fills in the only one it can be, and nobody is asked. \
+"Transferi 500 pro Bruno" is one transfer: `person` sent it and `counterparty` received it, whoever of them tells it. What \
+left or reached an account: query_ledger."""
 
 
 def _conta_line(one: Conta) -> str:
@@ -539,7 +559,7 @@ known and its number in `pending`.
 
 def _pending_block(one: Mapping[str, Any], now: datetime, thread_id: int | None) -> list[str]:
     draft = one["draft"]
-    texts = ("counterparty", "category", "description", "card")
+    texts = ("counterparty", "category", "description", "card", "account", "to_account")
     known = [
         f"{name}: {quoted(draft[name]) if name in texts else draft[name]}"
         for name in (
@@ -547,7 +567,7 @@ def _pending_block(one: Mapping[str, Any], now: datetime, thread_id: int | None)
             "amount",
             *texts[:3],
             "method",
-            "card",
+            *texts[3:],
             "date",
             "time",
             "installments",

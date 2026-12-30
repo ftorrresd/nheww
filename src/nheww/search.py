@@ -485,7 +485,7 @@ class Search:
                    q.text AS question, q.options, q.status, q.answer, q.pending_id AS asked_about,
                    t.kind AS entry_kind, t.amount_cents, t.currency, t.description,
                    t.purchase_id, t.attachment_id, t.status AS entry_status,
-                   k.name AS counterparty, c.name AS category, v.fixo_id, v.month,
+                   k.name AS counterparty, c.name AS category, a.name AS conta, b.name AS to_conta, v.fixo_id, v.month,
                    s.id AS saving_id, s.told_in,
                    CASE WHEN m.done = 'registrado' OR p.id IS NOT NULL THEN (
                        SELECT id FROM messages WHERE thread_id = m.thread_id
@@ -500,6 +500,8 @@ class Search:
             LEFT JOIN transactions t ON t.id = m.transaction_id
             LEFT JOIN counterparties k ON k.id = t.counterparty_id
             LEFT JOIN categories c ON c.id = t.category_id
+            LEFT JOIN contas a ON a.id = t.conta_id
+            LEFT JOIN contas b ON b.id = t.to_conta_id
             LEFT JOIN previstos v ON v.message_id = m.id
             LEFT JOIN savings s ON s.message_id = m.id
             WHERE {which}
@@ -554,6 +556,7 @@ class Search:
                 amount=amount_shown(draft) if draft.get("amount") is not None else "",
                 said=[
                     _together(draft.get("description"), draft.get("category")),
+                    _between(draft.get("kind"), draft.get("account"), draft.get("to_account")),
                     *([in_one_line(row["question"] or ""), *_answers(row)] if waits else []),
                 ],
                 state="pending" if waits else "discarded",
@@ -581,7 +584,11 @@ class Search:
             key=key,
             title=row["counterparty"],
             amount=amount_shown(amount),
-            said=[_together(row["description"], row["category"]), parcelas or ""],
+            said=[
+                _together(row["description"], row["category"]),
+                parcelas or "",
+                _between(row["entry_kind"], row["conta"], row["to_conta"]),
+            ],
             state="excluded" if status == "void" else None,
             source=row["source"],
             receipt=row["attachment_id"],
@@ -611,6 +618,13 @@ class Search:
 
 def _together(description: str | None, category: str | None) -> str:
     return ", ".join(filter(None, (description, category)))
+
+
+def _between(kind: str | None, conta: str | None, to: str | None) -> str:
+    """The contas of a lançamento, as a result of the search tells them."""
+    if kind != "transfer":
+        return conta or ""
+    return ", ".join(f"{word} {one}" for word, one in (("de", conta), ("para", to)) if one)
 
 
 def _answers(row: Any) -> list[str]:

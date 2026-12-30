@@ -194,7 +194,7 @@ async def test_with_one_cartao_what_is_bought_by_credit_card_is_of_it(casa, ana)
 
 async def test_with_two_it_is_of_the_one_that_is_said(casa, ana):
     blue, green = await made(ana), await made(ana, "Folha Verde", 20, 27)
-    assert (await ana.get("/api/choices")).json()["cartoes"] == [{"id": one["id"], "name": one["name"]} for one in (blue, green)]
+    assert (await ana.get("/api/choices")).json()["cartoes"] == [{"id": one["id"], "name": one["name"], "conta": one["conta"]} for one in (blue, green)]
     unsaid = await bought(ana, "2026-12-01", "10")
     assert (unsaid["cartao"], unsaid["fatura"]) == (None, None)
     assert (await cartoes(ana))["loose"] == 1

@@ -37,7 +37,7 @@ def test_schemas_are_plain_json_schema_the_provider_accepts(toolbox):
     assert record["properties"]["notes"]["type"] == "string"
     # People are an enum of who actually exists; optional fields are not wrapped in anyOf.
     assert record["properties"]["person"] == {
-        "description": "Who paid or received. Empty = whoever sent the new message.", "type": "string",
+        "description": "Who paid or received; of a transfer, who sent it. Empty = whoever sent the new message.", "type": "string",
         "enum": ["Ana", "Bruno"],
     }
     assert tools["find_transactions"]["parameters"]["properties"]["person"]["enum"] == ["Ana", "Bruno"]

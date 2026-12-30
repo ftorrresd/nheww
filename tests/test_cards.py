@@ -410,7 +410,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     thread = await store.create_thread(ana.id)
     toolbox = Toolbox(store, settings, RunState(thread, ana, dt.datetime.now(settings.tz)), [ana])
     schema = next(t["function"]["parameters"] for t in toolbox.schemas if t["function"]["name"] == "ask_question")
-    assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "description", "date", "time", "person", "counterparty", "category", "method", "card", "notes", "installments", "amount_is", "installment", "installments_left", "purchase_date", "printed_date", "printed_time", "printed_zone"}
+    assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "description", "date", "time", "person", "counterparty", "category", "method", "card", "account", "to_account", "notes", "installments", "amount_is", "installment", "installments_left", "purchase_date", "printed_date", "printed_time", "printed_zone"}
     assert schema["required"] == ["question"] and "required" not in schema["properties"]["entry"]
 
     asked = json.loads(await toolbox.call("ask_question", json.dumps({"question": "Onde foi?", "entry": {"kind": "expense", "amount": "45,90"}})))
@@ -420,7 +420,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     # With no day given, the entry is shown with the day of the message it came in.
     assert question.entry == {
         "kind": "expense", "amount": Decimal("45.90"), "date": toolbox.run.written_at.date(),
-        "counterparty": None, "category": None, "method": None, "card": None, "currency": "BRL", "description": None, "time": None, "person": None, "notes": None,
+        "counterparty": None, "category": None, "method": None, "card": None, "account": None, "to_account": None, "currency": "BRL", "description": None, "time": None, "person": None, "notes": None,
         "installments": None, "amount_is": None, "installment": None, "installments_left": None, "purchase_date": None,
     }
     assert toolbox.only_asked  # still a run that only asked

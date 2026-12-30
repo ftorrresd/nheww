@@ -1809,6 +1809,28 @@ A conta is a name, a bank, an agência, a number, a type, its owners and its hol
 **In the app** (`contas.tsx`), "Contas e cartões" has each conta with its cartões under it. A cartão is registered from
 the conta that pays it, and moves to another in its form. The Painel has only the cartões, for their faturas, and leads there.
 
+**The conta of a lançamento** (#75, `moved.py`) is the one the money left, or reached when it came in. A transferência has two,
+"De" and "Para", and either may be empty.
+
+- **Nobody is asked for it.** It is the one that was said. Without that, it is the only conta corrente of the person, or empty.
+  The payment of a fatura leaves the conta that pays the cartão, and reaches none. A transferência to a person of the casa,
+  named as who received it, reaches the only conta corrente of that person; it is one lançamento, in no total.
+- **What has none:** a purchase by credit card, which has its cartão, and a gasto, receita or estorno in cash or by
+  vale. A gasto of which nobody said how it was paid gets one only when somebody says it: it may have been the cartão.
+- **What was said stays, what nheww filled in follows** (`conta_filled`, `to_conta_filled`). When the person, the payment, the cartão
+  or whoever received it is corrected, a conta that nobody said is worked out again. Correcting anything else
+  touches none, so registering a conta changes no lançamento of before. "Não informada", chosen in the form, was said too.
+- **The two are never the same.** Said to be, it is refused. When nheww would have filled one in like that, it stays empty.
+- **In the conversa** a conta is understood by its name, its bank, or whose or what type it is (`Contas.meant`). Of several that fit, it is
+  the one of the person. If that does not settle it, the lançamento is recorded without one and nheww asks which.
+- **What left a conta** ("quanto saiu do Banco Lua este mês?") is a query of `ledger`: `left_account`, `reached_account` and
+  `no_account`, which counts the lançamentos whose conta nobody knows, for the answer to say how many they are.
+- **Everywhere it is told,** it is by the name the conta has now, also one that was removed: details, history, the full list and the search
+  of the conversa. A previsto that is confirmed has the conta of the month before, if somebody said it. The parcelas of a
+  purchase have one conta when they are recorded together.
+- **In the form** (`web/src/moved.ts`) the conta appears only in a casa that has any, already filled in as nheww would. The rule is
+  written there again to show it at once; what is not chosen is not sent, and `moved.py` decides.
+
 ### Cartões and faturas
 
 A cartão is a name, the conta that pays it, a closing day, a due day (#27), and the last digits of each card that buys on it, with
@@ -2319,7 +2341,7 @@ a border, and a dashed one when it is only expected.
 | `savings` | Money put into a meta (above zero) or taken out (below): when it happened, whose it was, who told it, in which message or form, its line in the conversa, and since when it is excluded. |
 | `saving_changes` | What was done to each of those, as `entry_changes` has it of an entry. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
-| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. |
+| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, the conta it left or reached (two of a transferência) and whether nheww filled it in, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
 | `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to, the entry it shows and when it was deleted. See "The conversa" in section 2. |

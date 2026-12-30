@@ -77,6 +77,10 @@ Basta uma pessoa da casa fazer isso, e dá para completar depois.
 4. Na conta que paga o cartão de crédito, toque em **Novo cartão**. Escreva um nome e escolha os dias em que a fatura
    fecha e vence. Se quiser, escreva os 4 últimos números de cada cartão e quem usa.
 
+Depois disso, cada lançamento pode ter a sua conta. Quem tem uma só conta corrente não precisa dizer nada: o nheww já preenche.
+Quem tem mais de uma pode dizer qual foi ("45 no pix do Banco Lua") ou escolher em **Editar**. Se ninguém disser, a conta fica
+em branco, e o nheww não pergunta.
+
 **A conta é de uma criança?** Em **Titulares**, escreva o nome dela como o banco escreve, e marque um de vocês em **De quem é**.
 
 ## Mandar um comprovante do app do banco
