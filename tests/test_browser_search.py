@@ -349,6 +349,30 @@ async def test_with_the_keyboard_alone(talk, new_page, screen):
     await expect(field(page)).to_be_visible()
 
 
+async def test_an_answer_that_comes_while_a_message_is_open_does_not_lose_the_way_back(talk, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    await look_for(page, "padari", "1 resultado")
+    asked, open_now = asyncio.Event(), asyncio.Event()
+
+    async def hold(route) -> None:
+        asked.set()
+        await open_now.wait()
+        await route.continue_()
+
+    await page.route(ASKING, hold)
+    await box(page).press("End")
+    await page.keyboard.type("a")
+    await asked.wait()
+    await results(page).click()  # what is there still answers the word without its last letter
+    await expect(page.locator(".message:focus")).to_contain_text("a Padaria do Zé abriu")
+    async with page.expect_response(ASKING):
+        open_now.set()
+    await page.keyboard.press("Escape")
+    await expect(box(page)).to_have_value("padaria")
+    await expect(results(page)).to_be_focused()
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @SCREENS
 async def test_it_is_accessible_in_light_and_dark(talk, new_page, screen, scheme):

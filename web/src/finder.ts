@@ -73,7 +73,8 @@ export class Finder {
       this.looking = null;
       this.results = found.results;
       this.words = found.words;
-      this.opened = null;
+      // The person may have gone to one before this answer was here, and comes back to it.
+      if (!found.results.some((one) => keyOf(one) === this.opened)) this.opened = null;
       this.scrolled = 0;
     });
   };
