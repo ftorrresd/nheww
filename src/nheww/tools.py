@@ -2000,8 +2000,8 @@ class Toolbox:
         today = self.run.written_at.date()
         if not (cartoes := self.cartoes.all()):
             raise StoreError(
-                "No card is registered, so there are no bills to show. The people register one in the "
-                'Painel, under "Cartões": say so.'
+                "No card is registered, so there are no bills to show. The people register one "
+                'themselves, under "Contas e cartões" in the menu: say so.'
             )
         if a.card is not None:
             named = self.cartoes.named(a.card)
