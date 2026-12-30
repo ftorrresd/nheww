@@ -1,7 +1,7 @@
 """How nheww writes in the conversa: the one interface between the engine and what people see.
 
 What is written goes into the messages table, as one item of a sequence everyone in the casa
-shares (migrations/0003_one_conversa.sql). A change to an item (a question answered, an entry
+shares (migrations/0001_schema.sql). A change to an item (a question answered, an entry
 corrected) is made by the store together with whatever caused it, and takes the next number of
 the same sequence; `Store.conversa` reads items by it.
 

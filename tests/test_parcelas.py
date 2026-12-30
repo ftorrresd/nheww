@@ -468,21 +468,6 @@ async def test_a_run_taken_up_again_knows_the_purchase_it_recorded(casa):
     assert len(await casa.store.parcelas(1)) == 10
 
 
-# --- what was there before -------------------------------------------------------------------------
-
-
-async def test_a_lancamento_from_before_stays_as_it_was_until_its_number_is_corrected(casa):
-    ana = await casa.logged_in()
-    await recorded(casa, ana, installments=None)
-    casa.db.run("UPDATE transactions SET installments = 10")  # as the program before wrote it
-    [line] = await lines(ana)
-    assert (line["amount"], line["method"], line["parcelas"]) == ("3.000,00", "Crédito em 10x", 0)
-    assert await spending(ana, "2026-12", "2027-01") == ["3.000,00", "0,00"]
-    answer = await ana.patch("/api/entries/1", json={"revision": line["revision"], "installments": 5})
-    assert answer.json()["entry"]["method"] == "Crédito em 5x de R$ 600,00"
-    assert await spending(ana, "2026-12", "2027-01") == ["600,00", "600,00"]
-
-
 # --- told to the others ----------------------------------------------------------------------------
 
 

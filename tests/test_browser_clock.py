@@ -137,36 +137,6 @@ async def test_without_internet_what_was_kept_is_on_the_casas_clock(casa, new_pa
     await casa.start()
 
 
-async def test_a_device_that_kept_things_before_it_knew_the_clock_learns_it_when_it_connects(casa, new_page):
-    """Until then its own clock is all it has, as in the version before."""
-    zone, moment = AHEAD
-    casa.now = datetime.fromisoformat(moment)
-    await said(casa, 1, "oi")
-    page = await far_away(casa, new_page, zone, moment)
-    await enter(page)
-    await installed(page)
-    await stored(page)
-    # As the version before left it.
-    await page.evaluate("""() => new Promise(done => {
-        const asked = indexedDB.open('nheww');
-        asked.onsuccess = () => {
-            const all = asked.result.transaction('kept', 'readwrite'), kept = all.objectStore('kept');
-            kept.delete('timezone');
-            const last = kept.get('last');
-            last.onsuccess = () => {
-                for (const item of last.result.items) delete item.message_at;
-                kept.put(last.result, 'last');
-            };
-            all.oncomplete = () => { asked.result.close(); done(); };
-        };
-    })""")
-    await casa.stop()
-    page = await opened_again(page)
-    await expect(page.locator(".message time")).to_have_text("05:15")
-    await casa.start()
-    await expect(page.locator(".message time")).to_have_text("17:15", timeout=15_000)
-
-
 @pytest.mark.parametrize("place", ["conversa", "conta"])
 async def test_another_clock_reaches_the_apps_that_are_open(casa, bruno, new_page, place):
     zone, moment = AHEAD

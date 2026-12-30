@@ -306,8 +306,7 @@ class KeptFiles:
     def _tidy_asides(self, now: datetime) -> datetime | None:
         """What a restore put aside has a database of its own, which says when its files were sent.
         They have their 6 months and no more, though the rest of it stays longer. One that cannot be
-        read, or that is from before files had a day, is left as it is: it goes as a whole within
-        weeks (nightly.py)."""
+        read is left as it is: it goes as a whole within weeks (nightly.py)."""
         looks, tz = [], self._store.tz
         for aside in self.folder.parent.glob(f"{ASIDE}*"):
             database = aside / self._store.db.path.name

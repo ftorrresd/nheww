@@ -528,7 +528,7 @@ messages and the text it read in each file are in it:
 - **On the server**, in `backups/` next to the database: the database as it is, `nheww-YYYY-MM-DD_HHMM.db`,
   not encrypted. It is for undoing something quickly, and is lost with the server.
 - **On your Google Drive**, once `make backup-setup` was done: the same, encrypted before it leaves the server.
-  Nothing else goes there. What an earlier version sent is deleted there at the next copy.
+  Nothing else goes there.
 
 Both are kept 30 days (`NHEWW_BACKUP_KEEP_DAYS`; "Sua conta" says 30 whatever you set). If a copy fails, or nheww was off that night, it
 says so in the conversa, and what to do.
@@ -551,7 +551,7 @@ What was deleted or erased is still in the copies made before that (see "What is
 Restoring one of them brings it back as it was in that copy, but for the pictures and documents whose 6 months are over.
 
 A copy from an earlier version of nheww is upgraded when it is restored. One from a newer version is
-refused. Dev mode makes no copies and never contacts Google.
+refused, and so is one made before nheww began again on a new schema ("Starting from scratch", below). Dev mode makes no copies and never contacts Google.
 
 ### Upgrades
 
@@ -575,19 +575,14 @@ make deploy
 
 ### Starting from scratch
 
-This erases every entry and the whole conversa: pull a backup first if they matter. It is needed
-only to begin anew, or for a database made before nheww had migrations, which cannot be upgraded
-(`Cannot start: The database was made before nheww had migrations`). nheww leaves such a database
-as it was; erase it, and the next start creates a new one.
+In December 2026 nheww began again on one new schema, and nothing is carried over to it: no lançamentos,
+messages, logins, devices or files. A database from before is refused (`Cannot start: An earlier version of nheww
+made this database`) and left exactly as it was, and so is a copy of one. Put it aside, and the next start
+creates a new one.
 
-- Dev mode: `make dev-clear`, then `make dev`.
-- Production: stop nheww and delete its volume, then deploy:
-
-```sh
-make prod-stop
-DOCKER_HOST=ssh://nheww@192.0.2.10 docker volume rm nheww-prod_data
-make deploy
-```
+- Dev mode: `make dev-clear`, which erases the dev database, then `make dev`.
+- Production: [docs/SERVER.md](docs/SERVER.md), "Beginning again with an empty nheww", step by step. It moves the old
+  data into a folder of its own on the server and deletes nothing.
 
 `nheww init` creates the database, or upgrades it, without starting nheww.
 
@@ -709,7 +704,7 @@ src/nheww/
   credits.py     the warning before the model's credits run out
   scheduler.py   expiry, credit retries, reminders
   text.py        amounts, days and entries in words             models.py  what goes between the parts
-  migrations/    the database schema, step by step
+  migrations/    the database schema, and later each change to it
 server/          what docs/SERVER.md installs on the server: firewall, SSH, kernel, updates
 Caddyfile        the proxy in front of nheww
 web/             the web app: TypeScript and Preact, built by build.mjs into src/nheww/web/static

@@ -75,10 +75,10 @@ class FakeGoogle:
     def is_by_hand(self, name: str) -> bool:
         return "by_hand" in self.named(name)
 
-    def sent_before(self, name: str, folder: str, content: bytes = b"age-encryption.org/v1") -> None:
-        """A picture or document that a nheww from before #66 sent."""
+    def sent_before(self, name: str, folder: str) -> None:
+        """A file that nheww sent another night."""
         [parent] = [f["id"] for f in self.files.values() if f["name"] == folder]
-        self._new({"name": name, "parents": [parent]}, content)
+        self._new({"name": name, "parents": [parent]}, b"age-encryption.org/v1")
 
     # --- what nheww asks -------------------------------------------------------------------------------
 

@@ -332,6 +332,58 @@ async def test_a_tab_that_was_not_told_puts_nothing_back(casa, new_page):
     assert await on_the_device(page) == "[]"
 
 
+# --- nheww began again ------------------------------------------------------------------------------
+
+# A device as the last app of before left it (#73): its storage was at version 3.
+OF_BEFORE = """() => new Promise((done, failed) => {
+    indexedDB.deleteDatabase('nheww');
+    const asked = indexedDB.open('nheww', 3);
+    asked.onupgradeneeded = () => {
+        const make = (name, keyPath) => asked.result.createObjectStore(name, keyPath && { keyPath });
+        const person = { id: 1, name: 'Ana' };
+        const kept = make('kept');
+        kept.put({ person, login: 'de antes' }, 'owner');
+        kept.put({ at: 7, revision: 7, restored: 0, items: [], quoted: [], people: [person], earlier: false }, 'last');
+        kept.put('um rascunho secreto', 'draft');
+        make('waiting', 'key').put({ key: 'de-antes', text: 'um segredo', at: Date.now() });
+        make('taps', 'place').put({ place: 5, question: 5, option: 0, at: Date.now() });
+        make('chosen', 'original');
+        make('raw', 'key');
+        make('shared', 'key').put({ key: 's', at: Date.now(), person: 1, text: 'um link secreto', files: [] });
+    };
+    asked.onsuccess = () => { asked.result.close(); done(); };
+    asked.onerror = failed;
+})"""
+
+
+@pytest.mark.parametrize("internet", [True, False])
+async def test_a_phone_from_before_nheww_began_again_goes_to_the_login_with_nothing_of_the_old_conversa(casa, new_page, internet):
+    page = await new_page()
+    await until(page, "navigator.serviceWorker.controller?.state === 'activated'")
+    await page.goto("/api/me")  # the site without the app
+    await page.evaluate(OF_BEFORE)
+    assert "um segredo" in await on_the_device(page)
+    seen = []
+    await page.context.expose_function("seen", seen.append)
+    await page.context.add_init_script("""new MutationObserver(() => {
+        if (/secret|segredo/.test(document.body?.innerText + document.querySelector('textarea')?.value)) window.seen(document.body.innerText);
+    }).observe(document, { childList: true, subtree: true })""")
+    if not internet:
+        await casa.stop()
+    page = await opened_again(page)
+    if not internet:
+        await expect(page.get_by_role("button", name="Tentar de novo")).to_be_visible(timeout=15_000)
+        assert await on_the_device(page) == "[]"
+        await casa.start()
+        await page.reload()
+    await enter(page)
+    await expect(field(page)).to_have_value("")
+    await field(page).fill("oi de novo")
+    await page.get_by_role("button", name="Enviar").click()
+    await expect(bubbles(page)).to_have_text(["oi de novo"])
+    assert seen == [] and [item["text"] for item in await casa.store.conversa()] == ["oi de novo"]
+
+
 # --- one version after another ----------------------------------------------------------------------
 
 

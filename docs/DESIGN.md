@@ -541,8 +541,6 @@ the server writes in words is on it already; this is about the app.
   login page shows no date and is told nothing: strangers do not learn where the casa is.
 - **When the setting changes** nheww starts again, every app connects again, and the first event of the feed
   says the clock (`News`). Everything on the screen is then shown anew. The days of the ledger do not move.
-- **A device with things kept from before this** has no clock with them. If its first opening is without
-  internet it shows its own, as it always had, until it connects.
 - **A device whose clock is wrong does no harm.** While it is connected, "Hoje" and "Ontem" count from the day
   the program says (`chat.day`). The first event of each connection also says what time it is (`now` in
   `News`), and the device keeps how far its own clock is from that (`ahead` in `kept.ts`). Without a connection the
@@ -828,6 +826,11 @@ the live feed is made again, which is what a deploy looks like from a phone. The
 Going back to an earlier version is the same path: it is only another file. An older app also opens
 storage that a newer one changed, as long as changes to it only add (`VERSION` in `kept.ts`).
 
+**When nheww began again** on an empty database (#73), nothing on the phones belonged to it any more. The app of
+since then empties storage of before (`FIRST` in `kept.ts`) the first time it opens it, also without internet: the old
+conversa is not shown, and what waited to be sent does not go into the new one. The device's cookie opens nothing, so it goes to the
+login, as a disconnected device does.
+
 **When something goes wrong.**
 
 - *The app is broken, or shows nothing.* Deploy a version that works, or the previous one. The phones
@@ -838,14 +841,13 @@ storage that a newer one changed, as long as changes to it only add (`VERSION` i
   nothing but remove the files the others kept. The app then comes from the server at every opening,
   and does not open without internet. Put `"sw"` back to have that again.
 - *Never remove `/sw.js`.* A phone that finds it missing (404, or the guard's 401) keeps the old
-  service worker, and the old app, for good. For the same reason a version from before #14 must not be
-  deployed again.
+  service worker, and the old app, for good.
 
 **What is stored** (`web/src/kept.ts`) is in one database of the browser (IndexedDB): the last 50
 messages, those not sent and the answers tapped meanwhile, the one being written with its files, how far the person
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
-from (`PAINEL` goes up when its shape changes, and an older one is then left aside). localStorage, used
-before, holds only text and a few megabytes; this holds files as they are. Pictures and documents that
+from (`PAINEL` goes up when its shape changes, and an older one is then left aside). It holds files as they are, which
+localStorage does not. Pictures and documents that
 wait, and audio, go with their message in `Waiting`. The installed app asks the browser not to throw it away when the device is full.
 
 - **It belongs to one login, and goes with it.** Logging out, being disconnected and a password reset
@@ -911,8 +913,8 @@ questions, and text goes after what is written. "Veio de outro app. Confira ante
 - **Another site can send the same form**, and a service worker is told nothing that tells the two
   apart. So the way in can do nothing but put something in front of the person, marked as
   coming from outside. It opens no page inside another site's.
-- **When it reaches the server** (`web/share.py`), because the phone has no service worker yet or
-  one from before this, the program reads it, keeps and logs nothing, and leads to the same page. That
+- **When it reaches the server** (`web/share.py`), because the phone has no service worker yet,
+  the program reads it, keeps and logs nothing, and leads to the same page. That
   finds nothing and asks the person to share again, which then works. It has to read it all: Chrome
   shows a redirect only after everything was sent. This is the only address that takes a POST from
   outside the app and without a code, and it changes nothing. Without a device's cookie the proxy stops at 4 KB and says
@@ -1018,8 +1020,7 @@ name "nheww". The others are told as of any message.
 - **What:** the lançamentos, in the words the others get, and what nheww asks; with neither, what nheww said, such as why it
   could not read the file. nheww may say nothing, when it stays out of a message: then nothing is told.
 - **When:** once nheww is done with the message, however late: after a wait for credits, a restart or another try. It is
-  the same mark as for the others (`inbox.notified` is 1), written in the same transaction, so a restart repeats nothing. Messages
-  from before the update have no atalho and are told of to nobody. It needed no migration.
+  the same mark as for the others (`inbox.notified` is 1), written in the same transaction, so a restart repeats nothing.
 - **One for each file.** What is told to that person of it later has the same `tag` and takes its place: the lançamento that somebody
   else's answer completed, a correction by somebody else, and the reminder of the next morning, if it is of that question alone. Which file a lançamento came
   from is known by its receipt, or else by the subject it was recorded in, if only one file came there through an atalho.
@@ -1281,8 +1282,8 @@ its own clock (`made_at` in `web/wire.py`). So a clock that is a year off gives 
 zones play no part. For an audio it is when the recording stopped, also if the person sent it later.
 
 - **It is left aside, and the message counts from its arrival,** when the result is later than the
-  arrival or earlier than the login of that device, when it is no number, and when nothing is said (an
-  older version of the app). The person is told nothing: the message arrived, and that is what they need.
+  arrival or earlier than the login of that device, when it is no number, and when nothing is said.
+  The person is told nothing: the message arrived, and that is what they need.
 - **The first time stays.** A message that is sent again, because the answer was lost, is known by its key before
   its time is looked at.
 - **It travels in two headers,** and not in the body. The program refuses a field it does not know (422), and
@@ -1561,8 +1562,7 @@ beside its field. It never becomes a pending entry: the person is there to fill 
 
 **The history.** `entry_changes` has a row for each thing done to an entry: recorded, corrected,
 excluded, restored; by whom, when, whether nheww did it for them, and for a correction what each
-field was before and after. The number of the latest one is the entry's `revision`. For what
-happened before it existed, the migration took what the audit log knows: who and when, not what.
+field was before and after. The number of the latest one is the entry's `revision`.
 
 **Two people at once.** A correction and an exclusion name the revision the person was looking at.
 If it is not the latest, nothing is done, and the answer (409) is the entry as it is now. The form
@@ -1978,8 +1978,7 @@ received (`user_id`, by default whoever sent the message) and who reported it (`
 ### Categories
 
 The household keeps the list, and nheww files with it. A new database gets eleven categories, each
-with a short description; one that had categories or entries before keeps its own
-(`migrations/0012_categories.sql`). Every run is shown the list: name, description, number of
+with a short description (`migrations/0001_schema.sql`). Every run is shown the list: name, description, number of
 entries, and what a category was called before. Names are the same when they differ only in accents,
 capitals or spaces.
 
@@ -2293,7 +2292,7 @@ a border, and a dashed one when it is only expected.
 | `savings` | Money put into a meta (above zero) or taken out (below): when it happened, whose it was, who told it, in which message or form, its line in the conversa, and since when it is excluded. |
 | `saving_changes` | What was done to each of those, as `entry_changes` has it of an entry. |
 | `counterparties` | The shops, companies and people that were paid or that paid: name as first written, accent-free slug (unique). |
-| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. `installments` is only of entries from before there were parcelas. |
+| `transactions` | The ledger: kind, amount, when it happened, when it was reported, description, counterparty (required), method, cartão, who paid or received, who reported, category, notes, status, link to thread and receipt, and of a parcela its purchase and which one it is. |
 | `purchases` | What the parcelas of a purchase have in common: how many it was divided into, and the month and day it was made. |
 | `entry_changes` | What was done to each entry: recorded, corrected (each field before and after), excluded, restored; by whom, when, and in which thread when nheww did it. It goes with the entry. What was done to a whole purchase is one row, of the purchase. |
 | `messages` | The conversa: every item in one sequence, with its kind, whose it is, the thread it belongs to, what it replies to, the entry it shows and when it was deleted. See "The conversa" in section 2. |
@@ -2372,17 +2371,18 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
 
 ### Migrations
 
-The schema is a series of numbered SQL files in `src/nheww/migrations/`; the first is the whole
-schema as it was when migrations began. A database keeps the number of the last one it ran, its
-version, in SQLite's own `user_version`. `Database.initialize()` runs at every start, with the
+The schema is a series of numbered SQL files in `src/nheww/migrations/`; the first, `0001_schema.sql`, is the whole
+schema and says what each table is for. A database keeps the number of the last one it ran, its
+version, in SQLite's own `user_version`, and in `application_id` that it is of this series (`SERIES` in `db.py`). `Database.initialize()` runs at every start, with the
 lock of "One nheww per database" held:
 
 | What it finds | What it does |
 |---|---|
 | An empty database | Runs every migration, in order |
-| An earlier version | Copies the database, then runs the migrations it is missing |
+| An earlier version of this series | Copies the database, then runs the migrations it is missing |
 | The version of the program | Nothing, and no copy |
-| A newer version, or tables and no version (made before migrations) | Raises `SchemaMismatch`: the program exits with `Cannot start: ...` and the database is left as it was |
+| A newer version | Raises `SchemaMismatch`: the program exits with `Cannot start: ...` and the database is left as it was |
+| Tables, and no mark of this series | The same, with `NotCarriedOver`: it is from before the series began anew, or of another program |
 
 - **All or nothing.** The missing migrations and the new version number are one transaction. If
   the third of three fails, the first two are undone too, so the previous version of nheww still
@@ -2400,8 +2400,14 @@ lock of "One nheww per database" held:
   missing or used twice stop the program, and the tests, before the database is touched.
 
 To add one, put the next number in that folder; the notes for writing it are at the top of
-`src/nheww/migrations/__init__.py`. Databases from before migrations are not imported. Until
-December 2026 the schema was one file, and any change to it meant a new, empty database.
+`src/nheww/migrations/__init__.py`.
+
+**The series began anew in December 2026** (#73), breaking on purpose, before lançamentos, cartões and faturas changed
+their meaning. The 32 upgrades until then became one file, without what was there only for older data, and nothing
+is carried over. The numbers count from 1 again, so a database of before (version 1 to 32) can have a higher number than the program, as a newer one has.
+The mark tells them apart, so each gets the right advice. A copy of a database keeps the mark, and `nheww restore`
+refuses one without it. The program deletes nothing of before: docs/SERVER.md, "Beginning again
+with an empty nheww", puts it aside.
 
 ### When it happened, and when it was recorded
 
@@ -2425,7 +2431,7 @@ that told it:
 | The hour | "paguei 45 no almoço às 13h" | the message's | that one |
 | Both | a receipt printed 30/11 21:10 | as printed | as printed, on the household's clock |
 | Only the day a document prints | a line of a card statement, also of the day it was sent | as printed | not known |
-| A purchase in parcelas from before | "faltam 4 de 10", or the day it was bought | of each parcela | not known, unless given |
+| A purchase in parcelas made earlier | "faltam 4 de 10", or the day it was bought | of each parcela | not known, unless given |
 
 A correction moves only what it names: "foi ontem" keeps the hour, or the lack of one, and "foi às 20h" keeps the day.
 `time: "none"` takes the hour away. The form does both, and an empty "Hora" is an hour that is not known. The form
@@ -2436,10 +2442,6 @@ of the tap, also when it was late.
 The parcelas of a purchase each have their day, and the hour of the purchase; one that joins it later gets that hour
 if its own is not known. On one day, entries with an hour come first in a search, the latest on top.
 
-**Hours from before migration 0020** stay, except those of the lines of documents, which had the hour of the message
-the document came with. Which those are, `document_lines` says for a document read in parts. A shorter one left no such
-list: there they are the entries one file made that have the very same hour, to the second. An hour that a
-person had corrected stays. No day moved.
 
 A message that waited for hours, on a phone without a signal or in a held queue, still records "hoje" as
 the day it was written.
@@ -2463,8 +2465,6 @@ household that stays put.
 - *In the model's queries* it has the same name and is on the household's clock, like the other times there:
   the copy of the ledger they run on converts it (`Database._read_only`). Whoever opens the file and
   reads the view `ledger` sees UTC.
-- *Entries from before it* (migration 0019) have the moment of the first change in their history and, without
-  one, the time that was kept until then, which was that of the message. No day moved.
 
 Where there is an hour, `occurred_on` repeats the first ten characters of `occurred_at` on purpose: a plain date
 column is what the report indexes below are built on. The store writes both from the same day and hour,
@@ -2931,8 +2931,7 @@ too, to the computer of whoever runs it, and is the only way to have them away f
   much arrived and goes on from there, within a night's try; one cut off by a restart begins again.
 - **What leaves.** Copies go after `NHEWW_BACKUP_KEEP_DAYS` (30), in the folders of old keys too. So what was
   erased for good is on Drive at most as long as the copies made before. Deleted means deleted, not moved to
-  the trash. The pictures and documents that versions before #66 sent are deleted, in all folders, by the
-  first copy that finds them, and before anything is sent: a Drive they had filled has room again.
+  the trash. It is done before anything is sent, so a full Drive has room again.
 - The folder of an old key stays, empty. Deleting a folder deletes what others put in it too, and with
   `drive.file` nheww cannot see whether anybody did.
 
@@ -2946,7 +2945,7 @@ off is told at the next start, if that is after 06:00; a start before that is st
 
 1. *Get ready*, in a folder of its own, while nheww may be running: fetch the copy, open it, have SQLite check
    it, run the migrations it is missing, and gather the pictures and documents: those the server still has, also in
-   what an earlier restore put aside, and the others from where the copy is. Each is compared with its hash. Another key, a damaged copy or one from a newer nheww ends here, with nothing changed.
+   what an earlier restore put aside, and the others from where the copy is. Each is compared with its hash. Another key, a damaged copy, one from a newer nheww or one from before the schema began anew ends here, with nothing changed.
    A receipt that is missing or damaged does not: the owner is told how many and decides. From Google Drive
    none is expected, so it is told before and after what the copy goes without, and nobody is asked about it.
    Either way the app says of each file that it is no longer there (`Store.forget_file`). Files whose 6 months are over
@@ -3092,8 +3091,8 @@ Verified here, with the automated tests and manual runs:
 - **Copies**, against a stand-in for Google that keeps files in memory (`tests/google.py`): the whole round, from a
   casa with lançamentos and receipts to an empty server that shows the same figures and conversa, with its
   files from the owner's computer and without them from Drive; one a night across restarts; 30 days kept; only
-  the database on Drive, what earlier versions sent deleted and the owner's own files untouched; uploads and downloads whose line drops; every failure told once a night, and its end;
-  the nights nheww was off; a swap stopped at each of its steps; wrong keys, damaged and newer copies
+  the database on Drive, the copies that are too old deleted first and the owner's own files untouched; uploads and downloads whose line drops; every failure told once a night, and its end;
+  the nights nheww was off; a swap stopped at each of its steps; wrong keys, damaged and newer copies, and those from before the schema began anew,
   that change nothing; the real program sending its copy, with no secret in its log; dev mode, set up for
   copies, asking Google for nothing. On 28 December 2026 the `make` commands were run against real Docker
   29 with that stand-in, and the real `age` opened a copy. **Not verified:** Google itself, from the
@@ -3126,7 +3125,7 @@ Verified here, with the automated tests and manual runs:
 - The casa's clock, in Chromium on devices in Tokyo and Los Angeles, at moments when they are on another day
   than the casa (`test_browser_clock.py`): messages and their days, midnight with the app open, the
   history, pending entries, exclusions, the connected devices; the Painel in Tokyo; what was kept, without
-  internet; clocks a day and a year off, across midnight, with and without a connection; a device from before; the setting changed under open apps; the day on the lines; the form and
+  internet; clocks a day and a year off, across midnight, with and without a connection; the setting changed under open apps; the day on the lines; the form and
   the full list.
 - The Painel, over HTTP: figures of every kind of period against sums done by hand, what is behind each
   adding up to it, transfers and excluded entries nowhere, months ending at the casa's midnight, the
@@ -3198,10 +3197,10 @@ Verified here, with the automated tests and manual runs:
   2026: `receipt-of-another-day`, `receipt-completes-the-words` and `receipt-in-brasilia-time` held 20 of 20 times
   each, `installment-on-a-bill` 14 of 14 and `card-statement` 19 of 20 (once it took two equal lines for one).
 - When it was recorded, over HTTP: every way in, every correction, parcelas, a message that comes late, the two answers
-  about yesterday; and the upgrade. The real model tells "o que lançamos ontem" from "o que gastamos
+  about yesterday. The real model tells "o que lançamos ontem" from "o que gastamos
   ontem" (`recorded-yesterday`) since the ledger's description names the verbs people use for it.
 - **The hour, when it is known:** over HTTP (`test_hour.py`): told, pending, in a document, in parcelas, of a previsto, corrected by
-  nheww and in the form, asked about; and the upgrade. In Chromium: the details and both forms with and without one.
+  nheww and in the form, asked about. In Chromium: the details and both forms with and without one.
   On 28 December 2026 the real model held `yesterday-evening` 22 of 22, `hour-corrected` 18 of 18 and `by-the-hour`, which
   says how many entries have none, 22 of 22.
 - **nheww in the conversa:** a talk that leaves no trace; a run that stays out, also of a thread
@@ -3306,9 +3305,8 @@ Verified here, with the automated tests and manual runs:
   a start with nothing to do makes none; an upgrade that fails in its second migration (on a
   constraint, a broken reference, a `COMMIT`, an unfinished statement) leaves the data and the
   version as they were, tried twice, with one copy; no upgrade without a copy; a table that
-  others point at rebuilt; a newer database and one from before migrations refused and
-  unchanged, also by the real program; the conversations of the version before the conversa left
-  behind and its ledger kept; `nheww backup` from a second
+  others point at rebuilt; a newer database, and those from before the series began anew, refused and
+  unchanged, also by the real program, each with its own advice; `nheww backup` from a second
   process while another has the database open writes a copy that opens at the same version.
 - **Several people at once:** one person is answered while another's run is still going; one
   person's messages are worked one at a time and in the order sent; five people sending four
@@ -3337,7 +3335,7 @@ Verified here, with the automated tests and manual runs:
   already queued worked to its end, a question whose time ran out given up by the scheduler, a
   clean stop on SIGTERM, a refusal to start without a DeepSeek key, and no key in the logs.
 - **Dev mode:** the real program started with no key, next to a database that the settings name and
-  that is left byte for byte as it was, and on a dev database from an earlier version, upgraded
+  that is left byte for byte as it was, and on a dev database of another day,
   without a copy, with the settings of a server; listening anywhere else refused; the clearing, which takes the dev database and
   nothing next to it. Its cookie and the `Secure` one were tried by hand at `http://localhost` in
   December 2026: Chromium 159, Chrome and Firefox keep both, and WebKitGTK 2.54, which has Safari's
@@ -3518,9 +3516,6 @@ Not verified:
 - The first step can be wrong about the thread, too. A message taken for a continuation is handled inside that thread; a
   message taken for a new subject leaves its question unanswered.
 - During a credit hold the database is polled every minute.
-- Entries recorded with a number of installments before there were parcelas (#25) stay as they
-  were: one entry, counted whole in its first month and shown as "Crédito em 10x". The migration does not
-  divide them, because that would change months people have already seen. Correcting the number does.
 - Two equal purchases in parcelas of the same shop, amount and month, read from faturas, are told apart only
   by the parcela: a line joins the older one that lacks it.
 - A parcela that the shop charges with other cents than the program's division joins its purchase all the
@@ -3539,7 +3534,7 @@ Not verified:
 - A previsto whose message names neither the counterparty nor the name of the fixo, and has another amount, is not
   recognised: it is recorded, and the previsto goes on waiting until somebody says "Não teve este mês".
 - An estorno does not follow its purchase: when that one gets another category, the estorno has to be
-  corrected too. Estornos told before there were any (#35) are income until somebody says what they were.
+  corrected too.
 - One currency per household. Told an amount in another, nheww asks for it in reais and keeps the
   original in the notes.
 - Conversation history with nheww is kept indefinitely; there is no retention setting yet.

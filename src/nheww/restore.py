@@ -2,7 +2,7 @@
 
 `prepare` gets the copy, opens it with the recovery key and checks it, all in a folder of its own
 (`restore`, next to the database): nheww may be running, and nothing of what is there changes. A
-wrong key, a damaged copy or one from a newer nheww ends here.
+wrong key, a damaged copy, one from a newer nheww or one from before the schema began anew ends here.
 
 `swap` puts it in place, with nheww stopped. What was there goes aside, whole, into
 `before-restore-...`. It can be stopped at any moment: the database is the one from before or the
@@ -39,7 +39,7 @@ from .copies import (
     taken,
     write_private,
 )
-from .db import Database, MigrationFailed, SchemaMismatch, parse_utc
+from .db import Database, MigrationFailed, NotCarriedOver, SchemaMismatch, parse_utc
 from .drive import Drive, OnDrive
 from .nightly import alone, folder_of
 from .store import Store
@@ -79,8 +79,7 @@ class InFolder:
 
 
 class InDrive:
-    """Those that were made for one recovery key. Files that an earlier version sent are fetched
-    while they are there: the next copy deletes them."""
+    """Those that were made for one recovery key."""
 
     with_files = False
 
@@ -204,6 +203,12 @@ async def _make_usable(
     try:
         try:
             await db.initialize(copy=False)
+        except NotCarriedOver as exc:
+            raise NotRestored(
+                "An earlier version of nheww made this copy, and what is in it is not carried over to"
+                " this one. Nothing was replaced. Choose a copy made since then. This one can still be"
+                ' read without nheww (docs/SERVER.md, "Opening a copy without nheww").'
+            ) from exc
         except (SchemaMismatch, MigrationFailed) as exc:
             raise NotRestored(f"This nheww cannot use the database in this copy: {exc}") from exc
         held, store, now = _held(db.conn, db.tz), Store(db), _now(settings)
@@ -256,7 +261,7 @@ async def _receipts(
         if await asyncio.to_thread(_have, [place / file for place in places], folder / file, file):
             continue
         if there is None:
-            there = set(await source.names())
+            there = set(await source.names()) if source.with_files else set()
         copy = key.receipt_name(file)
         try:
             if copy not in there:

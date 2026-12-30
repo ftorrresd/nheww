@@ -250,25 +250,6 @@ async def test_a_newer_copy_finds_the_files_that_an_earlier_restore_put_aside(ca
     assert await as_seen(casa) == later
 
 
-async def test_what_an_earlier_nheww_left_on_drive_still_comes_back(casa, key, google, tmp_path):
-    """The server is lost before the first copy of this version, which deletes them."""
-    settings = await copied(casa, key, google)
-    before = await as_seen(casa)
-    for name in await pulled(settings, tmp_path / "pulled"):
-        if not taken(name):
-            google.sent_before(name, nightly.folder_of(key), (tmp_path / "pulled" / name).read_bytes())
-    new = settings_of(tmp_path / "second")
-    Approval(new.google_approval).save(google.refresh_token)
-    async with nightly.drive_of(new) as drive:
-        source = InDrive(drive, key)
-        ready = await prepare(new, source, key, records(await source.names())[0])
-    assert (ready.receipts, ready.missing) == (2, 0)
-    await swap(new, casa.now)
-    back = await started(new.database)
-    assert await as_seen(back) == before
-    await back.stop()
-
-
 async def test_a_swap_that_was_stopped_anywhere_is_finished_by_the_next(casa, key, google, tmp_path, monkeypatch):
     settings = await copied(casa, key, google)
     at_the_copy = await as_seen(casa)
@@ -322,7 +303,7 @@ async def test_a_swap_that_was_stopped_anywhere_is_finished_by_the_next(casa, ke
 # --- what changes nothing -----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("trouble", ["another key", "damaged", "cut", "no database", "newer nheww"])
+@pytest.mark.parametrize("trouble", ["another key", "damaged", "cut", "no database", "newer nheww", "earlier version"])
 async def test_a_copy_that_cannot_be_used_changes_nothing(casa, key, google, tmp_path, trouble):
     settings = await copied(casa, key, google)
     await casa.stop()
@@ -339,15 +320,19 @@ async def test_a_copy_that_cannot_be_used_changes_nothing(casa, key, google, tmp
     elif trouble == "no database":
         (tmp_path / "text").write_text("isto não é um banco de dados " * 100)
         Sealer(key.public).seal_records(tmp_path / "text", closed)
-    elif trouble == "newer nheww":
-        newer = tmp_path / "newer.db"
-        key.open_records(closed, newer)
-        conn = sqlite3.connect(newer)
-        conn.execute("PRAGMA user_version = 999")
+    elif trouble in ("newer nheww", "earlier version"):
+        other = tmp_path / "other.db"
+        key.open_records(closed, other)
+        conn = sqlite3.connect(other)
+        # Those of before the schema began anew went up to 32, and had no application_id.
+        conn.execute("PRAGMA user_version = 999" if trouble == "newer nheww" else "PRAGMA user_version = 32")
+        if trouble == "earlier version":
+            conn.execute("PRAGMA application_id = 0")
         conn.close()
-        Sealer(key.public).seal_records(newer, closed)
+        Sealer(key.public).seal_records(other, closed)
     before = everything(settings.database.parent)
-    with pytest.raises(NotRestored if trouble in ("no database", "newer nheww") else CannotOpen):
+    said = {"no database": "is no database", "newer nheww": "a newer nheww made it", "earlier version": "not carried over.*Nothing was replaced"}
+    with pytest.raises(NotRestored if trouble in said else CannotOpen, match=said.get(trouble)):
         await prepare(settings, InFolder(copies), RecoveryKey.new() if trouble == "another key" else key, name)
     assert everything(settings.database.parent) == before and not settings.restoring.exists()
     with pytest.raises(NotRestored, match="Nothing is ready"):
@@ -713,22 +698,3 @@ async def test_what_was_put_aside_and_cannot_be_read_is_left_as_it_is(casa, key,
     await casa.tick()
     assert len(list(settings.database.parent.glob("before-restore-*/files/*"))) == 2
     assert list(settings.files.iterdir()) == []
-
-
-async def test_files_kept_before_there_was_a_limit_have_the_day_of_their_message(tmp_path):
-    """A clock that was behind for one of them does not make it old."""
-    from nheww.migrations import FOLDER, load
-
-    conn = sqlite3.connect(tmp_path / "old.db")
-    conn.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, created_at TIMESTAMP, attachment_id INTEGER)")
-    conn.execute("CREATE TABLE transactions (id INTEGER PRIMARY KEY, attachment_id INTEGER)")
-    conn.execute("CREATE TABLE attachments (id INTEGER PRIMARY KEY, message_id INTEGER)")
-    moments = ("2026-12-01 10:00:00.000000", "2020-01-01 00:00:00.000000", "2026-12-05 10:00:00.000000")
-    for number, at in enumerate(moments, start=1):
-        conn.execute("INSERT INTO messages (id, created_at) VALUES (?, ?)", (number, at))
-        conn.execute("INSERT INTO attachments VALUES (?, ?)", (number, number))
-    [migration] = [one for one in load(FOLDER) if one.name.endswith("six_months")]
-    for statement in migration.statements():
-        conn.execute(statement)
-    assert [at for [at] in conn.execute("SELECT sent_at FROM attachments ORDER BY id")] == [moments[0], moments[0], moments[2]]
-    conn.close()

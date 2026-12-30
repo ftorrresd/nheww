@@ -9,7 +9,7 @@
 //   it to go when the person logs out: `forget` empties every store.
 // - What another app shared is in `shared`, put there by the service worker (worker/sw.ts), perhaps
 //   while nobody is logged in: it has rules of its own, in `forget` and `takeShared`.
-import type { Item, Painel, Person, PersonReach, Piece } from "./api-types";
+import type { Painel, Person, PersonReach, Piece } from "./api-types";
 
 /** A picture or a document (picture.ts) or an audio (recorder.ts) that is ready to be sent. */
 export interface Chosen {
@@ -77,14 +77,17 @@ interface Owner {
 
 // To change this, add: a device may go back to an earlier version of the app, which then finds what
 // a later one left (`open`).
-const VERSION = 3;
+const VERSION = 4;
+// Below this it is of a casa that is no more: nheww began again on an empty database (#73). None of it is
+// shown, also without a connection, nor sent.
+const FIRST = 4;
 const STORES: Record<string, IDBObjectStoreParameters> = {
   kept: {}, // "owner", "last", "painel", "draft", "attached", "audio", "reply", "read", "reached", "installRefused", "notify", "calledBack", "timezone", "ahead"
   waiting: { keyPath: "key" }, // each its own record: two tabs cannot erase each other's
-  taps: { keyPath: "place" }, // the same, of answers that were tapped (2)
-  chosen: { keyPath: "original" }, // the files of the message being written; "attached" is their order (3)
-  raw: { keyPath: "key" }, // files that are being made ready (3)
-  shared: { keyPath: "key" }, // (3)
+  taps: { keyPath: "place" }, // the same, of answers that were tapped
+  chosen: { keyPath: "original" }, // the files of the message being written; "attached" is their order
+  raw: { keyPath: "key" }, // files that are being made ready
+  shared: { keyPath: "key" },
 };
 
 // --- the database -------------------------------------------------------------------------------
@@ -94,7 +97,10 @@ let connection: Promise<IDBDatabase> | undefined;
 function open(version?: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const asked = indexedDB.open("nheww", version);
-    asked.onupgradeneeded = () => {
+    asked.onupgradeneeded = ({ oldVersion }) => {
+      if (oldVersion < FIRST) {
+        for (const name of [...asked.result.objectStoreNames]) asked.result.deleteObjectStore(name);
+      }
       for (const [name, how] of Object.entries(STORES)) {
         if (!asked.result.objectStoreNames.contains(name)) asked.result.createObjectStore(name, how);
       }
@@ -323,19 +329,7 @@ export class Kept {
       const asked = stores.objectStore("kept").get(name);
       asked.onsuccess = () => asked.result !== undefined && then(asked.result as never);
     };
-    get("last", (last: Last) => {
-      // An earlier version of the app kept it without what the items have by now.
-      const whole = (item: Item) => ({
-        ...item,
-        reactions: item.reactions ?? [],
-        deleted: item.deleted ?? false,
-        message_at: item.message_at ?? item.sent_at,
-        files: (item.files ?? []).map((file) =>
-          file.kind === "image" ? file : { ...file, kind: "document" as const, what: file.what ?? "PDF" },
-        ),
-      });
-      this.last = { ...last, items: last.items.map(whole), quoted: last.quoted.map(whole) };
-    });
+    get("last", (last) => (this.last = last));
     get("calledBack", (keys) => (this.noLonger = keys));
     get("painel", ({ version, ...painel }: KeptPainel & { version: number }) => {
       if (version === PAINEL) this.painel = painel;
@@ -406,7 +400,7 @@ export class Kept {
   }
 
   /** The casa's clock, as the program last told it, for the days and hours that are shown without a
-   * connection. null: nothing told it yet, or what is here is from before #45. */
+   * connection. null: nothing told it yet. */
   get timezone(): string | null {
     return this.zone;
   }

@@ -1,6 +1,5 @@
 """When a lançamento was recorded, apart from when it happened (#46): the moment nheww put it in the
-ledger, which nobody gives and nothing changes. How it looks is in test_browser.py, and
-the upgrade in test_migrations.py."""
+ledger, which nobody gives and nothing changes. How it looks is in test_browser.py."""
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 

@@ -41,7 +41,7 @@ _TX_SELECT = """
 SELECT t.id, t.kind, t.amount_cents AS amount, t.currency, t.occurred_on AS date, t.occurred_at,
        t.description, p.name AS counterparty, t.method, k.name AS card, t.cartao_id, u.name AS person,
        c.name AS category,
-       CASE WHEN q.id IS NULL THEN t.installments WHEN q.parcelas > 1 THEN q.parcelas END AS installments,
+       CASE WHEN q.parcelas > 1 THEN q.parcelas END AS installments,
        CASE WHEN q.parcelas > 1 THEN t.parcela END AS installment, t.purchase_id AS purchase,
        t.notes, t.status, t.attachment_id AS receipt, t.recorded_at
 FROM transactions t
@@ -64,7 +64,6 @@ _TX_COLUMNS = (
     "method",
     "user_id",
     "category_id",
-    "installments",
     "notes",
     "attachment_id",
     "cartao_id",
@@ -1088,8 +1087,6 @@ class Store:
                     )
             rows = self._corrected(tx_id, whole)
             if again:
-                if before["purchase"] is None:  # one from before purchases, counted whole
-                    self.db.run("UPDATE transactions SET installments = NULL WHERE id = ?1", tx_id)
                 kind = changes.get("kind", before["kind"])
                 rows = self._redivide(tx_id, rows, count or 1, kind)
             amounts = [row["amount_cents"] for row in rows]
@@ -1153,7 +1150,7 @@ class Store:
         the kind of the fixo."""
         return bool(
             self.db.value(
-                "SELECT COALESCE(q.parcelas, t.installments, 1) > 1"
+                "SELECT COALESCE(q.parcelas, 1) > 1"
                 " OR EXISTS (SELECT 1 FROM previstos WHERE transaction_id = t.id)"
                 " FROM transactions t LEFT JOIN purchases q ON q.id = t.purchase_id WHERE t.id = ?1",
                 tx_id,
@@ -2601,7 +2598,7 @@ class Store:
 
     def _files(self, which: str, *args: Any) -> list[dict]:
         """Attachments as the conversa shows them. `which`: a condition on attachments `a`.
-        `kept`: can it be opened, and `until` which day? None: not known, or it is over and nheww has
+        `kept`: can it be opened, and `until` which day? None: it is over, and nheww has
         yet to read it. Why not: `expired`, its 6 months were over (also if its lançamento was erased
         after that), or `erased`, it went with its lançamento, or else it was lost. Its file may still
         be on the disk, because it was sent twice or is about to go, and it is not shown any more."""
@@ -2610,8 +2607,7 @@ class Store:
             "SELECT a.id, a.kind, a.format, a.file, a.name, a.seconds, a.heard, f.size, f.width, f.height,"
             " f.file IS NOT NULL AS kept, a.expired_at IS NOT NULL AS expired,"
             " a.erased_at IS NOT NULL AND a.expired_at IS NULL AS erased,"
-            " (SELECT CASE WHEN count(*) = count(b.sent_at) THEN CAST(max(b.sent_at) AS TEXT) END"
-            "  FROM attachments b WHERE b.file = f.file AND b.erased_at IS NULL"
+            " (SELECT CAST(max(b.sent_at) AS TEXT) FROM attachments b WHERE b.file = f.file AND b.erased_at IS NULL"
             "  AND b.expired_at IS NULL) AS sent"
             " FROM attachments a LEFT JOIN files f ON f.file = a.file AND a.erased_at IS NULL"
             f" AND a.expired_at IS NULL WHERE {which}",

@@ -37,7 +37,7 @@ def routes(store: Store, files: KeptFiles) -> list[Route]:
         if length.isdigit() and int(length) > LARGEST_FILE:
             raise HTTPException(413, TOO_LARGE)
         try:
-            # An audio that was recorded here says nothing (web/src/api.ts), nor does an older app.
+            # An audio that was recorded here says nothing (web/src/api.ts).
             chosen = "chosen" in request.query_params
             kept = await files.receive(request.stream(), chosen=chosen)
         except Refused as exc:

@@ -10,8 +10,7 @@ name, and in it the database of each night, kept NHEWW_BACKUP_KEEP_DAYS days. Wh
 of Drive every night and remembered nowhere, so a file somebody deleted goes again, and a database
 that was restored has nothing wrong to say about it.
 
-The pictures and documents do not go there. Earlier versions sent them, each as a file of its own:
-those are deleted by the first copy that finds them.
+The pictures and documents do not go there.
 
 It is a part of the program on its own, and not of the scheduler, because sending can take long: a
 Google that is busy is waited for.
@@ -31,7 +30,7 @@ from pathlib import Path
 
 from .config import ASIDE, BACKUP_HOUR, Settings
 from .conversa import Conversa
-from .copies import Sealer, is_receipt, records_name, taken
+from .copies import Sealer, records_name, taken
 from .db import backup_now
 from .drive import Approval, Drive, DriveFailed, Google, OnDrive
 from .engine import STOPPED_AFTER
@@ -220,13 +219,11 @@ class Backup:
     async def _tidy(
         self, drive: Drive, files: list[OnDrive], now: datetime, *, spare: bool
     ) -> list[OnDrive]:
-        """Deletes the copies of the database that were kept long enough, and the pictures and
-        documents an earlier version sent. -> the other files. `spare`: not the newest copy, while
+        """Deletes the copies of the database that were kept long enough. -> the other files. `spare`: not the newest copy, while
         it may be the only one."""
         made = {file.id: at.date() for file in files if (at := taken(file.name))}
         newest = max(made, key=lambda number: made[number], default=None) if spare else None
         old = {number for number, day in made.items() if day < self._oldest(now)} - {newest}
-        old |= {file.id for file in files if is_receipt(file.name)}
         for number in old:
             await drive.delete(number)
         return [file for file in files if file.id not in old]

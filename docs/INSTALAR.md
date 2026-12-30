@@ -162,6 +162,20 @@ Para rever os passos, toque em **Ver os passos**, em **Atalho do iPhone**, em **
 3. Escolha o comprovante na **Fototeca** ou em **Escolher Arquivos**.
 4. Se quiser, escreva algo junto. Toque em **Enviar**.
 
+## Quando o nheww recomeça do zero
+
+Às vezes quem cuida do nheww avisa que ele vai recomeçar vazio. Os lançamentos e as conversas de antes não aparecem
+mais, e cada pessoa entra de novo:
+
+1. **Antes**, abra o app com internet e espere sair tudo o que ainda não foi enviado. O que ficar no celular sem
+   enviar se perde.
+2. **Depois**, abra o nheww pelo ícone de sempre. Não precisa instalar de novo. Ele se atualiza sozinho e pede seu login e sua
+   senha: use a senha que você receber de quem cuida do nheww.
+3. [Ative as notificações](#ativar-as-notificações) outra vez.
+4. **No iPhone, se você usa o atalho**, o código antigo não vale mais. Em **Sua conta**, em **Atalho do iPhone**, toque em
+   **Criar código**. No app **Atalhos**, abra **Enviar ao nheww** e troque o código em **Cabeçalhos**. O resto do
+   atalho fica como está.
+
 ## Sem internet
 
 Pode escrever assim mesmo. A mensagem fica com um pequeno relógio e é enviada quando a internet voltar. Se

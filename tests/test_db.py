@@ -35,7 +35,8 @@ async def test_a_new_database_has_the_schema_the_program_needs(db):
     assert await db.fetchval("PRAGMA journal_mode") == "wal"
     assert await db.fetchval("PRAGMA foreign_keys") == 1
     # A notice about a thread is a kind of message of its own; anything unknown is refused.
-    await db.execute("INSERT INTO threads DEFAULT VALUES")
+    await db.execute("INSERT INTO users (name, name_key) VALUES ('Ana', 'ana')")
+    await db.execute("INSERT INTO threads (user_id) VALUES (1)")
     await db.execute("INSERT INTO messages (thread_id, direction, kind, changed, turn) VALUES (1, 'out', 'notice', 1, 1)")
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         await db.execute("INSERT INTO messages (thread_id, direction, kind, changed, turn) VALUES (1, 'out', 'memo', 2, 2)")

@@ -1,7 +1,7 @@
 """What another app shares with nheww (Android's Share menu), when it reaches the program.
 
 It should not: the app's service worker takes it and keeps it on the device (web/worker/sw.ts). It
-comes here while a device has no service worker yet, or one from before sharing existed. The
+comes here while a device has no service worker yet. The
 browser itself sends it, as a form, so it has no Origin of ours; and any other site can make a
 browser send the same.
 

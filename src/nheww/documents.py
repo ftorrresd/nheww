@@ -56,7 +56,7 @@ class Line:
     number: int  # from 1, through all that has something in it
     place: Place
     text: str
-    outcome: str | None = None  # see migrations/0002; None = still to be handled
+    outcome: str | None = None  # see document_lines in the schema; None = still to be handled
     entry: int | None = None
     note: str | None = None
 

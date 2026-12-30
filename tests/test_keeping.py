@@ -288,14 +288,6 @@ async def test_a_clock_that_was_behind_when_a_file_arrived_does_not_make_it_old(
     assert (await item(ana, message["id"]))["files"][0]["until"] == "2027-11-10"
 
 
-async def test_a_file_without_a_day_is_never_due(casa, ana):
-    message = await sent_on(casa, ana, "2026-12-31")
-    casa.db.run("UPDATE attachments SET sent_at = NULL")
-    await go_to(casa, ana, noon("2036-12-31"))
-    assert await opens(ana, message) == 200
-    assert (await item(ana, message["id"]))["files"][0]["until"] is None
-
-
 # --- days off, and stops in the middle ------------------------------------------------------------
 
 

@@ -167,10 +167,6 @@ async def test_a_fatura_is_not_due_on_the_day_it_closes(casa, ana):
     for days in ({"closes": 17}, {"due": 10}, {"closes": 3, "due": 3}):
         refused = await change(ana, cartao, **days)
         assert (refused.status_code, refused.json()) == (422, same)
-    # One from before this was refused can still have another name.
-    casa.db.run("UPDATE cartao_terms SET due = closes")
-    [now] = (await change(ana, cartao, name="Lua Nova")).json()["cartoes"]
-    assert (now["name"], now["closes"], now["due"]) == ("Lua Nova", 10, 10)
 
 
 # --- which cartão -----------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 """The hour of a lançamento, when it is known (#47): it has one only when somebody gave it, a document says it,
-or it happened when the message was written. The upgrade is in test_migrations.py, and how the
-details and the form look without one in test_browser_list.py."""
+or it happened when the message was written.
+How the details and the form look without one is in test_browser_list.py."""
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 

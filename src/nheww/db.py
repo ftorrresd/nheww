@@ -60,6 +60,12 @@ log = logging.getLogger(__name__)
 
 BUSY_TIMEOUT_MS = 5000  # how long a write waits for another process holding the file
 
+# What SQLite keeps in a file as its `application_id`: that its version counts the migrations of
+# today's series. Those of the series before #73, which went up to 32, have none, and their numbers say
+# nothing here: without this, one at 32 would look like that of a newer nheww, and one at 1 like today's.
+# Another beginning would need another number.
+SERIES = int.from_bytes(b"nhw2")
+
 
 # What a lançamento counts for, by its `kind`, in whichever unit {amount} is in: the rule behind every
 # figure, those of money.py and those the model works out with SQL. A transfer counts for nothing. An
@@ -131,8 +137,13 @@ class QueryRejected(Exception):
 
 
 class SchemaMismatch(RuntimeError):
-    """This version of nheww cannot use the database: a newer one made it, or one from before
-    there were migrations. Nothing in it was changed."""
+    """This version of nheww cannot use the database, which a newer one made. Nothing in it was
+    changed."""
+
+
+class NotCarriedOver(SchemaMismatch):
+    """It is not of the series of upgrades this nheww knows: one from before the schema began anew
+    (#73) made it, or another program."""
 
 
 class MigrationFailed(RuntimeError):
@@ -244,15 +255,9 @@ class Database:
         conn.execute("PRAGMA secure_delete = ON")  # what is erased for good is overwritten
         conn.execute("PRAGMA temp_store = MEMORY")  # the container's /tmp is small
         conn.create_function("now", 0, lambda: utc_text(self.clock()))
-        # For the migrations, which read times that were kept on the household's clock (0019).
-        conn.create_function("moment", 1, self._moment, deterministic=True)
         conn.create_function("normalize", 1, lambda text: normalize(text or ""), deterministic=True)
         conn.create_function("written", 2, _written, deterministic=True)
         self._conn = conn
-
-    def _moment(self, wall_clock: str) -> str:
-        """A time on the household's clock, '2026-12-01 23:50:00', as the text of a TIMESTAMP."""
-        return utc_text(datetime.fromisoformat(wall_clock).replace(tzinfo=self.tz))
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -349,7 +354,7 @@ class Database:
         returns the names of the migrations that had to run (none, at most starts).
 
         The version of a database is the number of the last migration it ran, kept in SQLite's
-        own `user_version`: 0 is an empty file. The missing migrations run in one transaction,
+        own `user_version`: 0 is an empty file. A file that is not empty has to have SERIES too. The missing migrations run in one transaction,
         all of them or none, so a failed upgrade leaves a database the previous version of
         nheww still runs on. Before the first one, a copy of the database goes into the folder
         `copies` ("backups" next to the database, unless told otherwise), or nowhere without
@@ -366,6 +371,8 @@ class Database:
             with self.transaction():  # BEGIN IMMEDIATE: two processes starting at once take turns
                 version = self.value("PRAGMA user_version")
                 self._check_version(version, len(known))
+                if not version:
+                    self.run(f"PRAGMA application_id = {SERIES}")
                 missing = known[version:]
                 if missing and version and copy:
                     self._copy_before_upgrade(copies, version)
@@ -456,20 +463,24 @@ class Database:
 
     def up_to_date(self) -> bool:
         """Is the schema the one of this version of nheww?"""
-        return self.value("PRAGMA user_version") == len(load(FOLDER))
+        return self._of_series() and self.value("PRAGMA user_version") == len(load(FOLDER))
+
+    def _of_series(self) -> bool:
+        return self.value("PRAGMA application_id") == SERIES
 
     def _check_version(self, version: int, latest: int) -> None:
+        if not self._of_series() and (version or self.value("SELECT count(*) FROM sqlite_master")):
+            raise NotCarriedOver(
+                "An earlier version of nheww made this database (or another program did), and what is"
+                " in it is not carried over to this one. Nothing was changed. Put it aside, with the"
+                " folder of files next to it, and start again: nheww makes a new one (README,"
+                ' "Starting from scratch").'
+            )
         if version > latest:
             raise SchemaMismatch(
                 f"The database is at version {version}: a newer nheww made it, and this one knows"
                 f" only up to version {latest}. Nothing was changed. Start the newer nheww again,"
                 ' or put back a copy from before the upgrade (README, "Backups").'
-            )
-        if version == 0 and self.value("SELECT count(*) FROM sqlite_master"):
-            raise SchemaMismatch(
-                "The database was made before nheww had migrations, or by another program, and"
-                " cannot be upgraded. Nothing was changed. Save a copy if you want to keep what is"
-                ' in it, then erase it and start again (README, "Starting from scratch").'
             )
 
     def _copy_before_upgrade(self, folder: Path, version: int) -> None:

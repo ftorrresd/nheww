@@ -10,7 +10,6 @@ import os
 import pty
 import re
 import select
-import shutil
 import signal
 import sys
 import time
@@ -22,7 +21,7 @@ import pytest
 
 from nheww.conversa import StoredConversa
 from nheww.copies import RecoveryKey
-from nheww.db import FOLDER, Database
+from nheww.db import SERIES, Database
 from nheww.drive import Approval
 from nheww.models import Inbound
 from tests.google import CLIENT_ID, CLIENT_SECRET, FakeGoogle
@@ -248,7 +247,7 @@ async def test_the_process_refuses_to_start_without_a_deepseek_key(deepseek, tmp
 
 async def test_init_and_backup_from_the_command_line_and_a_database_it_cannot_use(deepseek, tmp_path):
     """A missing database file is created with the schema; a backup is a complete copy; a
-    database from a newer nheww, or from before migrations, stops nheww at the start, and
+    database from a newer nheww, or from before the schema began anew, stops nheww at the start, and
     is left as it was found."""
     path = tmp_path / "data" / "nheww.db"
     env = environment(deepseek, path)
@@ -263,7 +262,7 @@ async def test_init_and_backup_from_the_command_line_and_a_database_it_cannot_us
 
     assert not path.exists()
     code, out, err = await nheww("init")
-    assert code == 0 and out.startswith("database ready: ran 0001_first_schema"), err
+    assert code == 0 and out.startswith("database ready: ran 0001_schema"), err
     assert (await nheww("init"))[:2] == (0, "database already up to date\n")
     database = Database(path)
     await database.connect()
@@ -281,8 +280,9 @@ async def test_init_and_backup_from_the_command_line_and_a_database_it_cannot_us
         assert await backup.fetchval("SELECT count(*) FROM users") == 1
         await backup.close()
 
-        for version, reason in ((999, "The database is at version 999: a newer nheww made it"), (0, "The database was made before nheww had migrations")):
+        for version, series, reason in ((999, SERIES, "The database is at version 999: a newer nheww made it"), (32, 0, "An earlier version of nheww made this database")):
             await database.execute(f"PRAGMA user_version = {version}")
+            await database.execute(f"PRAGMA application_id = {series}")
             for command in ("run", "init"):
                 code, _, err = await nheww(command)
                 assert code == 1 and "Traceback" not in err
@@ -393,17 +393,13 @@ def test_the_password_is_asked_for_twice_in_a_terminal_and_can_be_given_up(tmp_p
 
 
 async def test_dev_mode_starts_with_the_settings_of_the_server_and_leaves_every_other_database_alone(deepseek, tmp_path):
-    # The database of the program as it was, which the settings name, and a dev database from an
-    # earlier version, with a person of its own.
+    # The database of the program, which the settings name, and one of dev mode from another day.
     real = tmp_path / "data" / "nheww.db"
     dev = tmp_path / "data" / "dev" / "nheww-dev.db"
-    earlier = tmp_path / "earlier"
-    earlier.mkdir()
-    shutil.copy(FOLDER / "0001_first_schema.sql", earlier)
     for path in (real, dev):
         database = Database(path)
         await database.connect()
-        await database.initialize(migrations=earlier)
+        await database.initialize()
         await database.close()
     before = real.read_bytes()
     # One settings file for both: the server's, with .env a link to it. Its address is not dev mode's.
@@ -468,7 +464,7 @@ async def test_dev_mode_starts_with_the_settings_of_the_server_and_leaves_every_
     assert real.read_bytes() == before
     left = {str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*") if path.is_file()}
     keys = {f"{folder}/{name}" for folder in ("data", "data/dev") for name in ("backup-key.txt", "google-drive.json")}
-    assert left == keys | {".env", ".env.prod", "earlier/0001_first_schema.sql", "data/nheww.db", "data/dev/nheww-dev.db", "data/dev/nheww-dev.db.lock"}
+    assert left == keys | {".env", ".env.prod", "data/nheww.db", "data/dev/nheww-dev.db", "data/dev/nheww-dev.db.lock"}
     await google.stop()
     assert google.requests == []
 

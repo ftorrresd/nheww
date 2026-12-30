@@ -237,7 +237,7 @@ make backup-setup
 
 It makes the first copy at once and ends with `Done`. On your Drive there is now a folder "nheww" with
 eight letters and digits, the name of your key, and in it one file for each night. Do not change them; nheww
-deletes what is older than 30 days by itself, and the pictures and documents that an earlier version sent.
+deletes what is older than 30 days by itself.
 The folder of a key you replaced stays there, empty in the end: delete it yourself if you like.
 
 **Try it once**, now that there is little to lose: `make restore` (below), with your key, choosing the
@@ -268,6 +268,60 @@ nothing. nheww is stopped only for the last moment.
   `ssh nheww@192.0.2.10 "docker exec nheww-prod-nheww-1 sh -c 'rm -r /data/before-restore-*'"`.
 - **From this computer**, without Google and with the pictures and documents: `make restore FROM=backups`. With
   `FROM=` one file, only the database.
+
+A copy made before nheww began again (next section) is refused, before anything is replaced.
+
+## Beginning again with an empty nheww
+
+The version of nheww with the new schema (December 2026) starts empty: lançamentos, messages, logins, devices and
+files of before are not carried over. It refuses to start on the old database and leaves it as it is. These
+steps put the old data aside, where it stays until you delete it yourself. They are the same for whoever wants to
+begin again later. The recovery key and the approval of Google Drive stay as they are.
+
+1. **While the old version still runs**, bring a last copy to this computer, with the pictures and documents, and
+   put that folder where the next copies do not mix with it:
+
+   ```sh
+   make backup-pull
+   mv backups ../nheww-copies-of-before
+   ```
+
+2. **Tell the others** to open the app once with internet, so that what waits there to be sent goes. What is
+   still waiting on a phone when nheww begins again is lost.
+3. **Stop nheww and put the old data aside**, on the server:
+
+   ```sh
+   make prod-stop
+   DOCKER_HOST=ssh://nheww@192.0.2.10 docker run --rm -v nheww-prod_data:/data alpine sh -c \
+     'cd /data && mkdir of-before && for one in nheww.db* files backups before-restore-*; do
+        if [ -e "$one" ]; then mv "$one" of-before/ || exit 1; fi; done; ls . of-before'
+   ```
+
+   The list at the end shows `nheww.db`, `files` and `backups` in `of-before`, and outside it only
+   `backup-key.txt` and `google-drive.json`, if step 8 was done, and perhaps an empty folder. If it says that `of-before` exists, it was done
+   already: give the new one another name, but none that begins with `before-restore-`, which nheww deletes
+   after 30 days.
+4. **Start the new version**, and create the logins again, one for each person:
+
+   ```sh
+   make deploy
+   make prod-login NAME=Ana
+   ```
+
+5. **On each phone**, as [INSTALAR.md](INSTALAR.md) tells it ("Quando o nheww recomeça do zero"): open the app, which
+   changes version by itself and asks for the login; turn the notifications on; on an iPhone, create a new
+   code and put it in the atalho. Whoever does not have the app installs it.
+6. **Check the copies:** `make backup` makes one now. If it complains about Google Drive, `make backup-setup`.
+
+The old copies on Google Drive are in the same folder as the new ones, and go when they are 30 days old, like any
+other. To keep them, give that folder another name on Drive before step 4, one that does not begin with "nheww ";
+nheww then makes a new one.
+
+**To go back** to the version of before: `make prod-stop`, move what the new one made into another folder and the contents of
+`of-before` back to `/data`, in the same way as in step 3, and `make deploy` from the commit that ran until then.
+
+**Only when nobody wants the old data any more**, delete it for good:
+`ssh nheww@192.0.2.10 "docker run --rm -v nheww-prod_data:/data alpine rm -r /data/of-before"`.
 
 ## A copy on this computer
 
@@ -302,7 +356,8 @@ copies made until then cannot be opened any more, by anybody.
 
 ## Afterwards
 
-- **A new version:** `make deploy`. **Another address:** change `NHEWW_ADDRESS`, `make deploy`.
+- **A new version:** `make deploy`. If it stops with `An earlier version of nheww made this database`:
+  "Beginning again with an empty nheww", above. **Another address:** change `NHEWW_ADDRESS`, `make deploy`.
 - **Docker itself** is not among the automatic updates. Now and then, `ssh nheww@192.0.2.10`,
   `su -` with root's password, and `apt update && apt full-upgrade -y`. nheww is away for a few
   seconds.

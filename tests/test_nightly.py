@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import httpx
 import pytest
 
-from nheww.copies import RecoveryKey, taken
+from nheww.copies import RecoveryKey, records_name, taken
 from nheww.drive import Approval, Drive, Google
 from nheww.files import KeptFiles
 from nheww.nightly import MSG_FAILED, MSG_WORKS_AGAIN, Backup, Nightly, alone, folder_of
@@ -113,7 +113,7 @@ async def test_after_a_night_with_pictures_and_documents_drive_has_only_copies_o
     assert nights.conversa.items == [] and len(await nights.files.names()) == 2
 
 
-async def test_files_that_an_earlier_nheww_sent_are_deleted_in_the_folders_of_all_keys_and_no_others(nights, google, key):
+async def test_copies_that_are_too_old_are_deleted_first_in_the_folders_of_all_keys_and_nothing_else_is(nights, google, key):
     nights.set_up(key)
     await nights.pass_to("2026-12-01 03:00")
     new = RecoveryKey.new()
@@ -121,8 +121,8 @@ async def test_files_that_an_earlier_nheww_sent_are_deleted_in_the_folders_of_al
     await nights.pass_to("2026-12-02 03:00")
     google.page = 2  # the list comes in pieces
     for made_for in (key, new):
-        for letter in "abc":
-            google.sent_before(made_for.receipt_name(letter * 64 + ".jpg"), folder_of(made_for))
+        for day in ("2026-10-01", "2026-10-02", "2026-11-03"):
+            google.sent_before(records_name(nights.at(f"{day} 03:00")), folder_of(made_for))
         google.by_hand(f"receipt-{made_for.name * 8}.pdf.age", folder_of(made_for))
         google.by_hand(f"férias {made_for.name}.jpg", folder_of(made_for))
     google.full = True  # with nothing deleted first there would never be room
@@ -186,8 +186,8 @@ async def test_a_full_drive_and_a_lost_connection_are_told_too(nights, google, k
 async def test_what_was_done_before_a_failure_is_not_done_again(nights, google, key):
     nights.set_up(key)
     await nights.pass_to("2026-12-01 03:00")
-    for letter in "abc":
-        google.sent_before(key.receipt_name(letter * 64 + ".jpg"), folder_of(key))
+    for day in ("2026-10-01", "2026-10-02", "2026-10-03"):
+        google.sent_before(records_name(nights.at(f"{day} 03:00")), folder_of(key))
     delete = google._delete
 
     def one_and_no_more(number: str) -> None:

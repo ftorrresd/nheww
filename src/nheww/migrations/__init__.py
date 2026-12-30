@@ -1,6 +1,7 @@
-"""The database's schema, as the numbered migrations in this folder.
+"""The database's schema, as the numbered migrations in this folder. The first, `0001_schema.sql`, is
+all of it, and says until when it may still be changed itself.
 
-To change the schema, add the next file: `0002_what_it_does.sql`, plain SQL statements, each
+From then on, to change the schema, add the next file: `0002_what_it_does.sql`, plain SQL statements, each
 ending its line. That is all: the next start of nheww copies the database, runs what is missing
 and records the new version (Database.initialize). What to know when writing one:
 
@@ -15,7 +16,9 @@ and records the new version (Database.initialize). What to know when writing one
     ALTER TABLE new_x RENAME TO x; then create x's indexes and the views again. Never rename
     the old table out of the way instead: the tables that point at it would follow it.
     With AUTOINCREMENT, before DROP TABLE x carry over the number it had reached, or those of
-    rows that are gone are given again: see `sqlite_sequence` in 0027.
+    rows that are gone are given again:
+      DELETE FROM sqlite_sequence WHERE name = 'new_x';
+      INSERT INTO sqlite_sequence (name, seq) SELECT 'new_x', seq FROM sqlite_sequence WHERE name = 'x';
 """
 
 from __future__ import annotations

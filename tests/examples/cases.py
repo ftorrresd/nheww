@@ -48,7 +48,7 @@ from tests.examples.example import (
 )
 from tests.made_by_programs import nota
 
-# The casa starts with the list of migrations/0012, and has besides whatever its ledger uses.
+# The casa starts with the list of migrations/0001_schema.sql, and has besides whatever its ledger uses.
 FOOD, HEALTH, TRANSPORT, HOME = "Restaurantes", "Saúde", "Transporte", "Casa"
 BREAD = ("Mercado", "Restaurantes")  # from a bakery
 CLEANED = ("Diarista", "Casa")  # the casa's own, and the one of the list that covers it

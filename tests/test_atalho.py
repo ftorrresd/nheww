@@ -557,6 +557,20 @@ async def test_the_code_can_be_typed_with_bearer_or_a_space_around_it(casa, ana)
         assert (await share(iphone(casa, typed), text=str(n))).text == "Recebido"
 
 
+async def test_a_code_and_a_login_from_before_nheww_began_again_are_worth_nothing(casa, ana, tmp_path):
+    """The same iPhone, and the same address: only the database is another one (#73)."""
+    phone = iphone(casa, await new_code(ana))
+    assert (await share(phone)).text == "Recebido"
+    await casa.engine.idle()
+    casa.path = tmp_path / "again" / "nheww.db"
+    casa.path.parent.mkdir()
+    await casa.restart()
+    await casa.identity.set_login("Ana", PASSWORD)
+    answer = await share(phone)
+    assert (answer.status_code, answer.text) == (401, WORTHLESS)
+    assert (await ana.get("/api/me")).status_code == 401 and await messages(casa) == []
+
+
 async def test_a_code_that_is_cancelled_while_the_file_comes_in_sends_nothing(casa, ana):
     phone, sent = iphone(casa, await new_code(ana)), form(PIX)
 
