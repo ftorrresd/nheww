@@ -8,7 +8,7 @@ from datetime import date
 
 import pytest
 
-from nheww.contas import _is_in
+from nheww.contas import is_in
 from nheww.extrato import Extrato, Movimento, balance, masked
 from nheww.ofx import extratos, is_cut, is_ofx
 from tests.extratos import ofx
@@ -128,7 +128,7 @@ def test_what_is_kept_of_the_words_of_a_bank(text, stored):
     ("0417", "789-0", "", "0417567890", False),
 ])  # fmt: skip
 def test_the_conta_a_file_names(agency, number, their_agency, theirs, is_it):
-    assert _is_in(agency, number, their_agency, theirs) is is_it
+    assert is_in(agency, number, their_agency, theirs) is is_it
 
 
 def test_in_words_it_is_added_up_and_has_no_whole_number():

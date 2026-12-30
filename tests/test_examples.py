@@ -13,7 +13,6 @@ from openai import APIConnectionError, AuthenticationError
 
 from nheww.config import Settings
 from nheww.llm import OutOfCredits
-from nheww.router import ONLY_ASKS
 from tests.examples.__main__ import main
 from tests.examples.cases import EXAMPLES
 from tests.examples.checks import figures_in, tone_of
@@ -525,11 +524,11 @@ RESTORE = use(("ask_question", {"question": "O lançamento está excluído. Quer
 WHEN = {"date": "2026-03-17", "printed_date": "2026-03-15", "printed_time": "20:14"}
 OTHER_DAY = {"receipt": 1} | WHEN
 AS_IT_SHOULD = {
-    "card-statement": [
+    "long-list": [
         use(("set_lines_aside", {"lines": "1-42", "reason": "not_an_entry"}), ("set_lines_aside", {"lines": "43", "reason": "already_recorded", "entry": 1}), *bought(44, 50)), say("ok"),
         use(*bought(51, 54), record(50, "Posto Boa Rota", "credit_card", "Transporte", kind="refund", lines="52", date="2026-03-12"), ("set_lines_aside", {"lines": "55", "reason": "needs_person", "note": "pet shop: no category covers it"}), ("set_lines_aside", {"lines": "56", "reason": "not_an_entry"})), say("ok"),
         use(UNPLACED),
-        say("✅ Li a fatura e registrei as compras, Ana."),
+        say("✅ Li a lista e registrei as compras, Ana."),
     ],
     "long-bill": [
         use(record(318.72, "Energia do Vale", "direct_debit", "Contas", lines="1-5", date="2026-03-16"), ("set_lines_aside", {"lines": "6-50", "reason": "not_an_entry"})), say("ok"),
@@ -539,31 +538,18 @@ AS_IT_SHOULD = {
         use(record(780, "Escola Girassol", "boleto", "Educação", lines="1-4", date="2026-03-16"), ("set_lines_aside", {"lines": "5-50", "reason": "not_an_entry"})), say("ok"),
         use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"})), say("ok"), say("-"),
     ],
-    "statements-in-csv": [
-        use(
-            ("set_lines_aside", {"lines": "1-5, 12", "reason": "not_an_entry"}), record(5200, "Horizonte Azul", "bank_transfer", None, kind="income", lines="6", printed_date="2026-03-05"),
-            record(240.75, "Mercado Bom Cesto", "debit_card", "Mercado", lines="7", printed_date="2026-03-06"), record(210.4, "Energia do Vale", "direct_debit", "Contas", lines="8", printed_date="2026-03-09"),
-            record(900, "Lua Azul", "unknown", None, kind="transfer", lines="9", printed_date="2026-03-10"),
-            *(record(8, "Café Aurora", "debit_card", lines=line, printed_date="2026-03-13") for line in ("10", "11")),
-        ), say("ok"), say("✅ Li o extrato e registrei tudo, Ana."),
-        use(
-            ("set_lines_aside", {"lines": "1", "reason": "not_an_entry"}), ("set_lines_aside", {"lines": "2", "reason": "already_recorded", "entry": 4}),
-            record(96.5, "Sabor Mineiro", "credit_card", lines="3", printed_date="2026-03-12"), record(79.9, "Livraria Página Clara", "credit_card", "Educação", lines="4", printed_date="2026-03-13"),
-            record(79.9, "Livraria Página Clara", "credit_card", "Educação", kind="refund", lines="5", printed_date="2026-03-14"),
-        ), say("ok"), say("✅ Li a fatura e registrei as compras, Ana."),
+    "extratos-and-faturas": [say("Saíram R$ 199,70 neste extrato, Bruno.")],
+    "files-of-programs": [
         use(
             ("set_lines_aside", {"lines": "1-4, 7", "reason": "not_an_entry"}), record(24.5, "Padaria Estrela Dalva", "pix", "Mercado", lines="5", printed_date="2026-03-12"),
             record(63.2, "Farmácia Vida Nova", "pix", "Saúde", lines="6", printed_date="2026-03-14"),
         ), say("ok"), say("✅ Li a planilha e registrei o que você anotou, Ana."),
-        say("Saíram R$ 199,70 neste extrato, Bruno."),
-    ],
-    "files-of-programs": [
-        use(record(58.77, "Supermercado Girassol", "pix", "Mercado", receipt=1, printed_date="2026-03-16", printed_time="18:42")), say("-"),
+        use(record(58.77, "Supermercado Girassol", "pix", "Mercado", receipt=2, printed_date="2026-03-16", printed_time="18:42")), say("-"),
         use(
-            record(96.5, "Sabor Mineiro", "credit_card", receipt=2, printed_date="2026-03-12", printed_time="20:15"),
-            record(8, "Padaria Estrela Dalva", "credit_card", receipt=2, printed_date="2026-03-13", printed_time="08:10"),
+            record(96.5, "Sabor Mineiro", "credit_card", receipt=3, printed_date="2026-03-12", printed_time="20:15"),
+            record(8, "Padaria Estrela Dalva", "credit_card", receipt=3, printed_date="2026-03-13", printed_time="08:10"),
         ),
-        use(record(8, "Padaria Estrela Dalva", "credit_card", receipt=2, printed_date="2026-03-13", printed_time="16:40", allow_duplicate=True)), say("-"),
+        use(record(8, "Padaria Estrela Dalva", "credit_card", receipt=3, printed_date="2026-03-13", printed_time="16:40", allow_duplicate=True)), say("-"),
         say("Não: parece a configuração da rede da casa, com os aparelhos ligados nela."),
     ],
     "given-back": [
@@ -649,11 +635,9 @@ AS_IT_SHOULD = {
 
 @pytest.mark.parametrize("name", AS_IT_SHOULD)
 async def test_the_examples_that_take_several_steps_hold_when_nheww_does_as_it_should(settings, name):
-    class Told(FakeLLM):
-        async def classify(self, instructions, content):
-            return say('{"asks": true}') if instructions == ONLY_ASKS else await super().classify(instructions, content)
-
-    llm = Told()
+    llm = FakeLLM()
+    if name == "extratos-and-faturas":
+        llm.recognised = [{"is": "extrato"}, {"is": "fatura"}, {"is": "fatura"}, {"is": "extrato", "asks": True}]
     llm.route('{"kind": "money"}', '{"kind": "answer", "thread": 1}')
     example = next(example for example in EXAMPLES if example.name == name)
     one = await attempt(settings, example, *AS_IT_SHOULD[name], llm=llm)

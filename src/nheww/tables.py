@@ -1,4 +1,4 @@
-"""Files that are tables, such as the statement a bank exports: each row becomes one line, with every cell
+"""Files that are tables, such as the extrato a bank exports or a list of purchases: each row becomes one line, with every cell
 under the heading of its column. So a row says by itself what it is, in whatever part of a long
 file it is read, and an amount in "Débito" cannot pass for one in "Crédito".
 
@@ -20,6 +20,8 @@ from .formats import NO_RESULT, one_line
 from .text import DAY_BY_A_PROGRAM, DAY_BY_PEOPLE
 
 Row = tuple[dict[str, Any], Sequence[str]]  # its place, as Place.kept() gives it, and its cells
+# How many cells the heading over a row has (0: there is none), and its own, without the empty ones at its end.
+Cells = tuple[int, Sequence[str]]
 
 
 @dataclass
@@ -64,8 +66,8 @@ LONGEST_HEADING = 80
 SHOWN_HEADING = 40
 
 
-def rendered(table: Table, most: int) -> Iterator[tuple[dict[str, Any], str]]:
-    """Each row with something in it, as (its place, its line). At most `most` of them are looked at."""
+def rendered(table: Table, most: int) -> Iterator[tuple[dict[str, Any], str, Cells]]:
+    """Each row with something in it, as (its place, its line, its cells). At most `most` of them are looked at."""
     rows: list[tuple[dict[str, Any], list[str], int, bool]] = []
     after_break = True
     for place, written in table.rows:
@@ -87,12 +89,12 @@ def rendered(table: Table, most: int) -> Iterator[tuple[dict[str, Any], str]]:
         if not table.heading and begins and _is_heading(cells, after):
             heading = list(table.heading_from(place, cells) if table.heading_from else cells)
             across = width
-            yield place, " | ".join(filter(None, cells))
+            yield place, " | ".join(filter(None, cells)), (across, cells)
         elif heading and width != across and (_filled(cells) > 1 or not cells[0]):
             # Nobody knows which cell is under which name: the row of an amount that a comma broke in two.
-            yield place, _as_written(cells, width, table.separator)
+            yield place, _as_written(cells, width, table.separator), (across, cells)
         else:
-            yield place, _line(cells, heading)
+            yield place, _line(cells, heading), (across, cells)
 
 
 def _clean(cells: Sequence[str]) -> list[str]:

@@ -1,10 +1,11 @@
 """A conferência: an extrato of the casa is compared with the ledger, so that what the bank has and what people told
 become one.
 
-**Its life** is one row and its step (the schema lists them). An extrato opens one (`open_with`), a person says
-"Pode conferir" (`begin`), reconciling.py does what there is to do, and it ends when nothing waits or a person says so
-(`end`). One that waits is taken away with the message it came in (`withdraw`). The casa has one at a time. All that one did
-can be undone (undoing.py), and then it is as if it had never been: only its movimentos are left, and who undid it.
+**Its life** is one row and its step (the schema lists them). A file that is an extrato opens one (`open`), and is in it once it
+is read (`put_in`); one that is being read, or that nheww asks something about, is one of its `readings` until then (reading.py). A person says
+"Pode conferir" (`begin`), which counts once nothing is being read, reconciling.py does what there is to do, and it ends when nothing waits or a person says so
+(`end`). One that waits is taken away with the message it came in (`withdraw`), or when a person says so (`discard`). The casa has one at a time.
+All that one did can be undone (undoing.py), and then it is as if it had never been: only its movimentos are left, and who undid it.
 
 **What a movimento came to** (`Came`) is worked out of what was written of it: the lançamento it is (`conciliacoes`), with the change
 that was made to that one then, or the pending lançamento that people are to complete (`pending_entries`).
@@ -13,7 +14,7 @@ that was made to that one then, or the pending lançamento that people are to co
 from __future__ import annotations
 
 import html
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from sqlite3 import Row
@@ -40,6 +41,7 @@ Why = Literal[
 SILENCE = timedelta(days=3)  # without an answer, and it ends by itself
 
 WITHDRAWN = "A mensagem com o extrato foi apagada, e a conferência também."
+DISCARDED = "descartou esta conferência. Nada mudou nos lançamentos."
 
 
 class Gone(LookupError):
@@ -48,6 +50,33 @@ class Gone(LookupError):
 
 class Unfinished(Exception):
     """The casa has one that did not end yet."""
+
+
+class Unread(Exception):
+    """An extrato of it is still being read, or waits for a person to say something about it."""
+
+
+class Begun(Exception):
+    """It is not only waiting any more."""
+
+
+@dataclass(frozen=True)
+class BeingRead:
+    """An extrato that is not in it yet."""
+
+    attachment: int
+    name: str  # of the file, "" when nobody gave it one
+    kind: str  # an AttachmentKind
+    format: str | None
+    sure: bool  # False: a person is asked whether it is an extrato
+    may_be: tuple[
+        tuple[int, str], ...
+    ]  # contas by number and name: a person is asked which. (): it is known
+    conta: str | None  # its name
+    again: bool  # the sum was wrong, and it is read a second time
+    lines: int  # 0: it was not opened yet
+    done: int  # lines that are accounted for
+    read: bool  # it only waits for what is asked
 
 
 @dataclass(frozen=True)
@@ -62,6 +91,8 @@ class OfConta:
     closing: int | None
     off: int | None  # comparing.off: 0 when the sum is right, None when it could not be checked
     unread: int
+    opening: int | None
+    missed: tuple[Mapping[str, Any], ...]  # {"says", "lines"}: what of the file was not read
 
 
 @dataclass(frozen=True)
@@ -71,6 +102,7 @@ class Conferencia:
     step: Step
     ended_by: str | None
     extratos: tuple[OfConta, ...]
+    readings: tuple[BeingRead, ...]
     count: int  # movimentos
     came: Mapping[Came, int]  # how many came to what
     waits: tuple[int, ...]  # the cents of each that waits
@@ -127,6 +159,7 @@ class Seen:
     before: Mapping[str, str]  # of a corrected one, what was not right: "amount", "date"
     after: Mapping[str, str]
     doubt: int | None  # the pending lançamento, while it waits for a person
+    left_out: bool  # what was written with the extrato said to leave it out
     isnt: frozenset[int] = frozenset()  # as in Waiting
 
 
@@ -190,6 +223,7 @@ def _seen(row: Row) -> Seen:
         before={one["field"]: one["before"] for one in fields} if came == "corrected" else {},
         after={one["field"]: one["after"] for one in fields} if came == "corrected" else {},
         doubt=row["pending"] if row["pending_status"] == "open" else None,
+        left_out=bool(row["left_out"]) and came == "out",
         isnt=frozenset(row["not_these"] or ()),
     )
 
@@ -281,6 +315,8 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
             closing=r["closing_cents"],
             off=off(r["opening_cents"], [r["total"]], r["closing_cents"]),
             unread=r["unread"],
+            opening=r["opening_cents"],
+            missed=tuple(r["missed"]),
         )
         for r in db.rows(
             "SELECT e.*, a.name, count(m.id) AS there, sum(m.cents) AS total FROM extratos e"
@@ -301,6 +337,7 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
         step=row["step"],
         ended_by=row["ended_by"],
         extratos=of,
+        readings=_readings(db, row["id"]),
         count=sum(each.count for each in of),
         came=came,
         waits=tuple(waits),
@@ -310,14 +347,52 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
     )
 
 
+def _readings(db: Database, number: int) -> tuple[BeingRead, ...]:
+    names: dict[int, str] = {}
+    rows = db.rows(
+        "SELECT r.*, a.name, a.kind, a.format, c.name AS conta,"
+        " (SELECT count(*) FROM reading_lines l WHERE l.attachment_id = r.attachment_id) AS lines,"
+        " (SELECT count(*) FROM reading_lines l WHERE l.attachment_id = r.attachment_id"
+        "   AND l.outcome IS NOT NULL) AS done"
+        " FROM readings r JOIN attachments a ON a.id = r.attachment_id"
+        " LEFT JOIN contas c ON c.id = r.conta_id WHERE r.conferencia_id = ?1 ORDER BY r.attachment_id",
+        number,
+    )
+    if any(row["may_be"] for row in rows):
+        names = {
+            row["id"]: row["name"]
+            for row in db.rows("SELECT id, name FROM contas WHERE removed_at IS NULL")
+        }
+    return tuple(
+        BeingRead(
+            attachment=row["attachment_id"],
+            name=row["name"] or "",
+            kind=row["kind"],
+            format=row["format"],
+            sure=bool(row["sure"]),
+            may_be=tuple((n, names[n]) for n in row["may_be"] if n in names)
+            if row["conta"] is None
+            else (),
+            conta=row["conta"],
+            again=row["time"] == 2,
+            lines=row["lines"],
+            done=row["done"],
+            read=row["extrato"] is not None,
+        )
+        for row in rows
+    )
+
+
 def _in_words(one: Conferencia) -> str:
     """What its item says where only words fit: quoted in a reply, found in a search, in a notification."""
+    undone = f"Desfeita por {one.undone_by}." if one.undone_at is not None else ""
+    if not one.extratos:
+        return html.escape(f"Conferência de extratos: {undone or 'lendo o arquivo.'}", quote=False)
     of = "; ".join(
         f"{each.name}, de {each.first:%d/%m} a {each.last:%d/%m}" for each in one.extratos
     )
     count = "1 movimentação" if one.count == 1 else f"{one.count} movimentações"
-    undone = f" Desfeita por {one.undone_by}." if one.undone_at is not None else ""
-    return html.escape(f"Conferência de extratos: {of}, {count}.{undone}", quote=False)
+    return html.escape(f"Conferência de extratos: {of}, {count}. {undone}".rstrip(), quote=False)
 
 
 # --- what is done to one ----------------------------------------------------------------------------------
@@ -330,10 +405,8 @@ class Conferencias:
     def is_unfinished(self) -> bool:
         return bool(self._db.value("SELECT 1 FROM conferencias WHERE step <> 'finished'"))
 
-    def open_with(
-        self, extrato: Extrato, conta: int, attachment: int, *, person: int, reply_to: int
-    ) -> Conferencia:
-        """An extrato of a conta arrived, in a message. Raises Unfinished."""
+    def open(self, *, person: int, reply_to: int) -> int:
+        """An extrato arrived, in a message. -> the number of the conferência. Raises Unfinished."""
         db = self._db
         with db.transaction():
             if self.is_unfinished():
@@ -343,35 +416,62 @@ class Conferencias:
                 "INSERT INTO conferencias (message_id, active_at) VALUES (?1, now()) RETURNING id",
                 place,
             )
+            self._store.say_instead(place, _in_words(one(db, number)))
+            return number
+
+    def put_in(
+        self,
+        number: int,
+        extrato: Extrato,
+        conta: int,
+        attachment: int,
+        *,
+        missed: Sequence[Mapping[str, Any]] = (),
+        left_out: Collection[int] = (),
+    ) -> None:
+        """An extrato that was read, of a conta. `left_out`: the movimentos of it, counted from 0, that whoever sent it said
+        to leave out."""
+        db = self._db
+        with db.transaction():
             within = db.value(
                 "INSERT INTO extratos (conferencia_id, attachment_id, conta_id, first_day, last_day,"
-                " opening_cents, closing_cents, unread) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"
-                " RETURNING id",
+                " opening_cents, closing_cents, unread, missed)"
+                " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) RETURNING id",
                 number,
                 attachment,
                 conta,
                 extrato.first,
                 extrato.last,
-                extrato.opening
-                if extrato.opening is not None
-                else self._closed_before(conta, extrato.first),
+                self.opening_of(extrato, conta),
                 extrato.closing,
                 extrato.unread,
+                list(missed),
             )
-            for each in extrato.movimentos:
-                db.run(
-                    "INSERT INTO movimentos (extrato_id, occurred_on, cents, text, bank_key, called)"
-                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            for n, each in enumerate(extrato.movimentos):
+                movimento = db.value(
+                    "INSERT INTO movimentos (extrato_id, occurred_on, cents, text, bank_key, called, left_out)"
+                    " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
                     within,
                     each.day,
                     each.cents,
                     each.text,
                     each.key,
                     bankwords.called(each.text),
+                    n in left_out,
                 )
-            opened = one(db, number)
-            self._store.say_instead(place, _in_words(opened))
-            return opened
+                if n in left_out:
+                    db.run(
+                        "INSERT INTO conciliacoes (movimento_id, said_by) VALUES (?1, 'person')",
+                        movimento,
+                    )
+            now = one(db, number)
+            self._store.say_instead(now.place, _in_words(now))
+
+    def opening_of(self, extrato: Extrato, conta: int) -> int | None:
+        """The balance before its first movimento. When it does not say, what the extrato that ends on the day before closed with."""
+        if extrato.opening is not None:
+            return extrato.opening
+        return self._closed_before(conta, extrato.first)
 
     def _closed_before(self, conta: int, first: date) -> int | None:
         """What the extrato that ends on the day before closed with."""
@@ -384,8 +484,26 @@ class Conferencias:
         )
 
     def begin(self, number: int) -> None:
-        """Somebody said "Pode conferir". Said again, it changes nothing. Raises Gone."""
-        self.go_on(number, "comparing", ("collecting",))
+        """Somebody said "Pode conferir". Said again, it changes nothing. Raises Gone, and Unread."""
+        with self._db.transaction():
+            now = one(self._db, number)
+            if now.step == "collecting" and (now.readings or not now.extratos):
+                raise Unread
+            self.go_on(number, "comparing", ("collecting",))
+
+    def discard(self, number: int, person: str) -> None:
+        """Somebody does not want it, before it began: it is as if the extratos had never come. Raises Gone, and Begun."""
+        with self._db.transaction():
+            if one(self._db, number).step != "collecting":
+                raise Begun
+            self.take_away(number, f"{html.escape(person, quote=False)} {DISCARDED}")
+
+    def take_away(self, number: int, says: str) -> None:
+        """One that did not begin, with all of it. `says`: what its item says from now on, as light HTML."""
+        with self._db.transaction():
+            place = one(self._db, number).place
+            self._db.run("DELETE FROM conferencias WHERE id = ?1", number)
+            self._store.say_instead(place, says)
 
     def end(self, number: int, person: int) -> None:
         """Somebody ends it with whatever is left. Of two people, the first did. Raises Gone."""
@@ -449,14 +567,15 @@ class Conferencias:
         """The message is being deleted. What nobody told nheww to compare yet goes with it; what was compared
         stays, as all that was recorded does."""
         row = self._db.row(
-            "SELECT f.id, f.message_id FROM conferencias f JOIN extratos e ON e.conferencia_id = f.id"
-            " JOIN attachments a ON a.id = e.attachment_id"
-            " WHERE a.message_id = ?1 AND f.step = 'collecting'",
+            "SELECT f.id FROM conferencias f WHERE f.step = 'collecting' AND f.id IN ("
+            " SELECT e.conferencia_id FROM extratos e JOIN attachments a ON a.id = e.attachment_id"
+            "  WHERE a.message_id = ?1"
+            " UNION SELECT r.conferencia_id FROM readings r JOIN attachments a ON a.id = r.attachment_id"
+            "  WHERE a.message_id = ?1)",
             message,
         )
         if row is not None:
-            self._db.run("DELETE FROM conferencias WHERE id = ?1", row["id"])  # and all of it
-            self._store.say_instead(row["message_id"], WITHDRAWN)
+            self.take_away(row["id"], WITHDRAWN)
 
     def renamed(self, conta: int) -> None:
         """A conta is called something else."""

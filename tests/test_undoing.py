@@ -13,7 +13,18 @@ import pytest
 from nheww import categories, exclusion, undoing
 from nheww.db import Database
 from nheww.models import Device
-from tests.helpers import FakeLLM, answers, excluded, is_doubt, is_entry, is_new, say, use
+from tests.helpers import (
+    FakeLLM,
+    answers,
+    excluded,
+    is_doubt,
+    is_entry,
+    is_new,
+    mechanical,
+    rows_with,
+    say,
+    use,
+)
 from tests.over_http import ana, bruno, casa, with_people  # noqa: F401 - fixtures
 from tests.phones import Casa
 from tests.test_asking import asked, code, message, pix, rent, tap  # noqa: F401
@@ -31,7 +42,19 @@ from tests.test_conferencias import (
 )
 from tests.test_correcting import came, count, entry, form, lunch_of, numbers, says, seen_as
 from tests.test_cotas import created
+from tests.test_files import send
 from tests.test_fixos import RENT, make
+from tests.test_reading import (
+    COLUMNS,
+    EXTRATO,
+    LINES,
+    ONE_COLUMN,
+    READ,
+    UNNUMBERED,
+    registered,
+    sent,
+    there,
+)
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
@@ -448,6 +471,59 @@ async def test_one_that_did_not_begin(casa, ana):
     given = await give(casa, ana, LUNCH)
     assert (await page(ana, given))["undoing"] is None
     assert (await undo(ana, given))["undone_by"] == "Ana"
+
+
+async def test_undone_while_its_file_is_read_nothing_of_it_is_written(casa, ana):
+    """Its page offers "Descartar" then, but an undoing may still come in."""
+    await registered(ana, casa)
+    reads, goes_on = asyncio.Event(), asyncio.Event()
+
+    async def slow(there):
+        reads.set()
+        await goes_on.wait()
+        return mechanical(there)
+
+    casa.llm.lines = [slow]
+    await send(ana, "\n".join(LINES).encode(), name="extrato.txt")
+    await asyncio.wait_for(reads.wait(), 5)
+    given = await item(ana)
+    assert given["conferencia"]["readings"] and rows_with(casa.db, "COMPRA SABOR MINEIRO")
+    await undo(ana, given)
+    goes_on.set()
+    await casa.engine.idle()
+    now = await item(ana)
+    assert (now["conferencia"]["undone_by"], now["conferencia"]["readings"], now["conferencia"]["extratos"]) == ("Ana", [], [])
+    assert now["text"] == "Conferência de extratos: Desfeita por Ana."
+    assert rows_with(casa.db, "COMPRA SABOR MINEIRO") == [] and (await page(ana, now))["movimentos"] == []
+    casa.llm.recognised = [EXTRATO]
+    again = await sent(casa, ana, "\n".join(LINES), key="2", name="extrato.txt")
+    assert await there(ana, again) == READ
+
+
+async def test_undone_while_nheww_asks_whose_the_file_is(casa, ana):
+    await registered(ana, casa, {"is": "extrato", "contas": []})
+    await conta(ana, name="Outra", number="999-1")
+    casa.llm.recognised, casa.llm.columns = [{"is": "extrato", "contas": [1, 2]}], [COLUMNS]
+    given = await sent(casa, ana, UNNUMBERED)
+    [reading] = given["conferencia"]["readings"]
+    assert reading["asks"] == "conta"
+    await undo(ana, given)
+    late = await ana.post(f"/api/conferencias/files/{reading['id']}/conta", json={"answer": 1})
+    assert late.status_code == 404, late.text
+    assert casa.db.value("SELECT count(*) FROM movimentos") == 0
+
+
+async def test_what_was_asked_to_be_left_out_is_so_no_more(casa, ana):
+    await registered(ana, casa, EXTRATO | {"leaves_out": True})
+    casa.llm.columns, casa.llm.leaves = [COLUMNS], ["1"]
+    seen = await begin(casa, ana, await sent(casa, ana, ONE_COLUMN, text="ignora as compras do Sabor Mineiro"))
+    assert [one["left_out"] for one in seen["movimentos"]] == [True, False]
+    await undo(ana, seen)
+    assert [one["left_out"] for one in (await page(ana, seen))["movimentos"]] == [False, False]
+    casa.llm.recognised, casa.llm.columns = [EXTRATO], [COLUMNS]
+    again = await sent(casa, ana, ONE_COLUMN, key="2")
+    assert came(await page(ana, again)) == ["waits", "waits"]
+    assert came(await begin(casa, ana, again)) == ["waits", "waits"]
 
 
 # --- who, and until when -----------------------------------------------------------------------------------------------------

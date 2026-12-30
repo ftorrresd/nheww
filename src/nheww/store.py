@@ -2732,7 +2732,7 @@ class Store:
         return [
             dict(r)
             for r in self.db.rows(
-                "SELECT id, kind, format, file, original, extracted, erased_at FROM attachments"
+                "SELECT id, kind, format, file, original, name, extracted, erased_at, taken_for FROM attachments"
                 " WHERE message_id = ?1"
                 " ORDER BY id",
                 message_id,
@@ -2776,6 +2776,23 @@ class Store:
                         place.kept(),
                         text,
                     )
+
+    def take_for(self, attachment_id: int, what: Literal["other", "question"]) -> None:
+        """What a file is taken for that opens no conferência (see the schema)."""
+        self.db.run("UPDATE attachments SET taken_for = ?2 WHERE id = ?1", attachment_id, what)
+
+    def work_again(self, attachment_id: int) -> int:
+        """The message of this attachment is worked on once more, as if it had just come. -> whose it is."""
+        person = self.db.value(
+            "UPDATE inbox SET status = 'queued', finished_at = NULL, begun = 0, tries = 0"
+            " WHERE message_id = (SELECT message_id FROM attachments WHERE id = ?1) RETURNING user_id",
+            attachment_id,
+        )
+        self.db.run(
+            "UPDATE attachments SET extracted = NULL WHERE id = ?1 AND taken_for = 'other'",
+            attachment_id,
+        )
+        return person
 
     async def pages_read(self, attachment_id: int) -> dict[int, str | None]:
         """What the model read so far of the scanned pages of a PDF that is not read whole yet."""

@@ -41,8 +41,9 @@ export function brief(chat: Chat, place: number): Brief {
   return { name: chat.mine(item) ? "Você" : (item.author?.name ?? "nheww"), text: says(item) };
 }
 
-const contasOf = ({ extratos, undone_by }: ConferenciaShown) =>
-  list.format(extratos.map(({ conta }) => conta)) + (undone_by === null ? "" : ", desfeita");
+const contasOf = ({ extratos, readings, undone_by }: ConferenciaShown) =>
+  list.format([...extratos.map(({ conta }) => conta), ...readings.map(({ conta, file }) => conta ?? file)]) +
+  (undone_by === null ? "" : ", desfeita");
 
 /** One line for each kind of item, added by the ticket that brings it to the app. */
 function says(item: Item): string {

@@ -274,10 +274,12 @@ def _hand_over(db: Database, number: int) -> None:
 
 
 def _forget(store: Store, number: int) -> None:
-    """Which lançamentos its movimentos are, and what was asked and answered of them."""
+    """Which lançamentos its movimentos are, and what was asked and answered of them, those that were to be left out too."""
     of_it = (
         "(SELECT m.id FROM movimentos m JOIN extratos e ON e.id = m.extrato_id"
         " WHERE e.conferencia_id = ?1)"
     )
     for table in ("conciliacoes", "pending_entries"):
         store.db.run(f"DELETE FROM {table} WHERE movimento_id IN {of_it}", number)
+    # Of a file that is still being read. Whoever reads it looks whether it is there before writing anything.
+    store.db.run("DELETE FROM readings WHERE conferencia_id = ?1", number)

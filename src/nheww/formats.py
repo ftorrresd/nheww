@@ -90,9 +90,8 @@ _BY_A_PROGRAM = (
 _ROOM = 24_000  # a nota of some 35 items, which is then read whole: names and codes make it long, not entries
 
 _BY_THE_SIGN = (
-    " Without one the sign tells, and the rows with a known shop show how: in the "
-    "statement of an account a minus is money that went out. In that of a credit card the purchases, "
-    "which are most of its rows, usually have no sign, and a minus is an estorno, or the payment of the bill."
+    " Without one the sign tells, and the rows with a known shop show how: where most rows have a minus it is money that went "
+    "out, and where most have none they are what was bought, and a minus is an estorno."
 )
 
 NO_RESULT = (

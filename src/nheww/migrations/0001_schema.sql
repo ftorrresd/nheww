@@ -15,7 +15,7 @@
 --   Fixos            fixos, fixo_terms, previstos, fixo_offers
 --   Cotas            cotas, cota_terms, cota_categories, cota_alerts
 --   Metas            metas, savings, saving_changes
---   Conferências     conferencias, extratos, movimentos, conciliacoes, stayed
+--   Conferências     conferencias, extratos, movimentos, conciliacoes, stayed, readings, reading_lines
 --
 -- Conventions, because SQLite has few types of its own:
 --   ids        INTEGER PRIMARY KEY AUTOINCREMENT: never given again, even after a delete.
@@ -181,6 +181,9 @@ CREATE TABLE attachments (
     -- and this is how it is recognised then.
     original   TEXT,
     name       TEXT,                 -- what its sender called it, made harmless; only to be shown
+    -- It is no extrato (recognising.py), or somebody only asks about the one it is: it is read as any other file, and
+    -- not asked about again after a stop. NULL: nobody looked yet, or it is one.
+    taken_for  TEXT CHECK (taken_for IN ('other', 'question')),
     -- What was read of it; NULL until then. Of an audio always: its words are the text of its message.
     extracted  TEXT,
     seconds    INTEGER,              -- of an audio, how long it is
@@ -903,7 +906,9 @@ CREATE TABLE extratos (
     -- before it closed with. Whether the sum is right is worked out (conferencias.py).
     opening_cents  INTEGER,
     closing_cents  INTEGER,
-    unread         INTEGER NOT NULL DEFAULT 0   -- rows with no day or amount that could be read
+    unread         INTEGER NOT NULL DEFAULT 0,  -- rows of an OFX with no day or amount that could be read
+    -- What else was not read, as the page says it: [{"says", "lines"}] (reading.py).
+    missed         JSON NOT NULL DEFAULT '[]'
 );
 CREATE INDEX extratos_conferencia_idx ON extratos (conferencia_id);
 CREATE INDEX extratos_conta_idx ON extratos (conta_id, last_day);
@@ -920,7 +925,10 @@ CREATE TABLE movimentos (
     -- And without what is another one each time (bankwords.called), '' when they name nobody. What the lançamentos with
     -- the same one were tells who that is and what it is for: nothing else has to be kept with a contraparte.
     called      TEXT NOT NULL,
-    bank_key    TEXT                -- the bank's own name for it, which it may repeat or give to another
+    bank_key    TEXT,               -- the bank's own name for it, which it may repeat or give to another
+    -- What was written with the extrato said to leave it out: from the start it is a movimento that people took out
+    -- (conciliacoes, of no lançamento), and it is in the sum.
+    left_out    INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX movimentos_extrato_idx ON movimentos (extrato_id, occurred_on);
 CREATE INDEX movimentos_called_idx ON movimentos (called) WHERE called <> '';
@@ -948,6 +956,46 @@ CREATE TABLE stayed (
     why            TEXT NOT NULL CHECK (why IN ('changed', 'elsewhere')),
     PRIMARY KEY (conferencia_id, transaction_id)
 );
+
+-- An extrato that is being read, or that waits for a person to say what or whose it is. Then it goes into
+-- `extratos`, and this row goes with its lines. It is worked on apart from the messages, and goes on after a stop.
+CREATE TABLE readings (
+    attachment_id  INTEGER PRIMARY KEY REFERENCES attachments (id) ON DELETE CASCADE,
+    conferencia_id INTEGER NOT NULL REFERENCES conferencias (id) ON DELETE CASCADE,
+    sure           INTEGER NOT NULL,            -- 0: a person is asked whether it is an extrato
+    conta_id       INTEGER REFERENCES contas (id),
+    may_be         JSON NOT NULL DEFAULT '[]',  -- while there is no conta: the ones it may be of, which a person is asked
+    called         TEXT NOT NULL DEFAULT '',    -- the bank, and the last digits of its number, as far as the file says them
+    leave_out      TEXT NOT NULL DEFAULT '',    -- what was written with it, when that says to leave something out
+    -- 1, or 2: the sum was wrong once, and all of it is read again. `before` is what the first time came to.
+    time           INTEGER NOT NULL DEFAULT 1,
+    before         JSON,
+    asked          JSON NOT NULL DEFAULT '[]',  -- the sheets whose columns the model was asked about
+    said           JSON NOT NULL DEFAULT '[]',  -- balances and days that its lines say of the whole (linereading.Said)
+    missed         JSON NOT NULL DEFAULT '[]',  -- as in extratos
+    extrato        JSON,                        -- once all is read (extrato.Extrato)
+    left_out       JSON                         -- which of its movimentos, counted from 0; NULL: not looked at yet
+);
+CREATE INDEX readings_conferencia_idx ON readings (conferencia_id);
+
+-- Its lines, without what is of nobody else's business (extrato.masked). Each belongs to one movimento, or is accounted for
+-- in another way, once.
+CREATE TABLE reading_lines (
+    attachment_id INTEGER NOT NULL REFERENCES readings (attachment_id) ON DELETE CASCADE,
+    line          INTEGER NOT NULL,     -- from 1
+    place         JSON NOT NULL,        -- as in document_lines
+    text          TEXT NOT NULL,
+    width         INTEGER,              -- of a row: how many cells the heading over it has
+    cells         JSON,                 -- and its own
+    outcome       TEXT CHECK (outcome IN ('movimento', 'nothing', 'lost')),   -- NULL: still to be read
+    -- The first line of the movimento, which has the rest of it.
+    of            INTEGER,
+    occurred_on   DATE,
+    cents         INTEGER,
+    called        TEXT,
+    bank_key      TEXT,
+    PRIMARY KEY (attachment_id, line)
+) WITHOUT ROWID;
 
 
 -- ===== What a new casa starts with =================================================================

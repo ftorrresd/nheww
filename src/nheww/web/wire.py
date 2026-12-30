@@ -526,6 +526,13 @@ class Previsto(Wire):
     soon: bool  # of this month, of one before it or of the next: it can be confirmed already
 
 
+class Missed(Wire):
+    """What of a file was not read."""
+
+    says: str
+    lines: list[str]  # as they are in the file
+
+
 class ExtratoShown(Wire):
     """An extrato of a conta, in a conferência."""
 
@@ -536,7 +543,44 @@ class ExtratoShown(Wire):
     # How much the closing balance is above what the movimentos come to: "0,00" when the sum is right, "-12,30".
     # None: there is no balance to check it with.
     off: str | None
+    # With a sum that is wrong, what it is made of: the balance the bank gives, and the one that the movimentos come to.
+    closing: str | None
+    comes_to: str | None
     unread: int  # rows of the file that could not be read
+    missed: list[Missed]
+
+
+class Choice(Wire):
+    id: int
+    name: str
+
+
+class IsExtrato(Wire):
+    """Is this file an extrato?"""
+
+    answer: bool
+
+
+class IsOf(Wire):
+    """Which conta is it of? None: none of those."""
+
+    answer: int | None
+
+
+class ExtratoRead(Wire):
+    """An extrato of a conferência that is not read yet, or that a person is asked something about. By the number of its file."""
+
+    id: int
+    file: str  # "extrato.csv", or "a foto"
+    asks: (
+        Literal["is_one", "conta"] | None
+    )  # whether it is an extrato at all, or which conta it is of
+    contas: list[Choice]  # to choose from
+    conta: str | None  # the name of its conta, once it is known
+    again: bool  # the sum was wrong, and it is read once more
+    lines: int  # 0: not opened yet
+    done: int  # how many were read
+    read: bool  # all of it
 
 
 class AnswerOffered(Wire):
@@ -579,6 +623,7 @@ class ConferenciaShown(Wire):
     ended_by: str | None  # of a finished one: None when it ended by itself
     undone_by: str | None  # somebody undid it: it is finished, and nothing came of it
     extratos: list[ExtratoShown]
+    readings: list[ExtratoRead]  # while there is one it cannot begin
     count: int  # movimentos
     # What they came to (see MovimentoShown.came).
     right: int
@@ -859,6 +904,7 @@ class MovimentoShown(Wire):
     came: Literal["right", "corrected", "added", "waits", "out", "undone"]
     was: Was | None
     doubt: Doubt | None  # None also while nheww is still at it
+    left_out: bool  # what was written with the extrato said so
 
 
 class ConferenciaQuestion(ConferenciaAsks):

@@ -15,18 +15,26 @@ import pytest
 
 from nheww.cartoes import Cartao, Digits
 from nheww.cartoes import Terms as CardTerms
+from nheww.columns import read_table
 from nheww.comparing import Entered
 from nheww.comparing import Told as ToldOne
 from nheww.contas import Conta, Given
 from nheww.documents import Document, Line, part_context
+from nheww.extrato import Movimento
+from nheww.leaving import which
+from nheww.linereading import Row, next_part, read_part
 from nheww.metas import Meta, Saving
 from nheww.models import Inbound, User
+from nheww.one_call import Spent
 from nheww.places import Place
 from nheww.previstos import Fixo, Previsto, Terms, Told
+from nheww.printed import Year
 from nheww.prompts import build_context
+from nheww.recognising import recognise
 from nheww.router import Router
 from nheww.settling import Candidate, Item, Known, Part
 from nheww.settling import context as part_of_extrato
+from tests.helpers import say
 
 NOW = dt.datetime(2026, 12, 2, 15, 30)
 STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
@@ -178,3 +186,33 @@ def test_nor_can_it_in_what_is_shown_of_an_extrato(seed):
     shown = extrato(text)
     assert STRING.sub('""', shown) == STRING.sub('""', extrato("almoço")) and shown.splitlines() == shown.split("\n")
     assert from_outside(shown)[1].count(text) == 12
+
+
+async def reading(text: str) -> list[str]:
+    """What the model is shown while a file is told to be an extrato and read, with `text` in all that a bank or a person wrote."""
+    shown: list[str] = []
+
+    class Listens:
+        async def classify(self, instructions, content):
+            shown.append(content)
+            return say('{"is": "other"}')
+
+        async def chat(self, messages, tools, **more):
+            shown.append(messages[1]["content"])
+            return say("")
+
+    llm, year, spent, day = Listens(), Year(None, None, dt.date(2026, 12, 2)), Spent(), dt.date(2026, 11, 5)
+    conta = Conta(1, 1, None, Given(text, text, "checking", (1,), "0417", "83261-5"), (User(1, "Ana"),))
+    await recognise(llm, [text], text, text, "Ana", [conta])
+    await read_part(llm, next_part([Row(1, Place(row=1), f"05/11 {text} 8,00")], set(), set(), year), spent)
+    await read_table(llm, [Row(n, Place(row=n), text, ("05/11/2026", text, "8,00"), 3) for n in (1, 2)], year, spent)
+    with pytest.raises(ValueError):
+        await which(llm, [Movimento(day, -800, text)], text, spent)
+    return shown
+
+
+@pytest.mark.parametrize("seed", range(30))
+async def test_nor_can_it_while_a_file_is_read_into_an_extrato(seed):
+    text = hostile(seed)[:100]
+    for shown, harmless in zip(await reading(text), await reading("almoço"), strict=True):
+        assert written_by_the_program(shown) == written_by_the_program(harmless)

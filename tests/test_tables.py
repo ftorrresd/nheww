@@ -1,5 +1,5 @@
-"""Statements exported as CSV (#61): a table reaches the model row by row, each cell under its heading, and
-every row is accounted for. Over HTTP, as a phone sends them."""
+"""Tables that are no extrato (#61), such as a list of purchases that somebody keeps: they reach the model row by row, each cell
+under its heading, and every row is accounted for. Over HTTP, as a phone sends them. An extrato: test_reading.py."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from tests.test_keeping import go_to
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
 
-BANK = """Extrato de conta corrente;;;;
+BANK = """Caixa da casa;;;;
 Titular: Ana Souza;;;;
 Período: 01/11/2026 a 02/11/2026;;;;
 
@@ -56,7 +56,7 @@ class Reader:
             if rows:
                 self.runs.append(rows)
         if not rows:
-            return say("✅ Li o extrato, Ana.")
+            return say("✅ Li a lista, Ana.")
         if len(messages) > 2:
             return self.again(messages)
         return use(*(self.handled(row) for row in rows))
@@ -106,7 +106,7 @@ async def ledger(casa) -> list[tuple]:
     return [(row["counterparty"], row["amount"], str(row["occurred_on"])) for row in rows]
 
 
-async def given(casa, ana, data: bytes | str, reader: Reader | None = None, key: str = "1", name: str = "extrato.csv") -> Reader:
+async def given(casa, ana, data: bytes | str, reader: Reader | None = None, key: str = "1", name: str = "compras.csv") -> Reader:
     """Send a file and wait until nheww has worked through it."""
     casa.llm.respond = reader = reader or Reader()
     answer = await send(ana, data.encode() if isinstance(data, str) else data, key=key, text="@nheww registra", name=name)
@@ -122,7 +122,7 @@ async def given(casa, ana, data: bytes | str, reader: Reader | None = None, key:
 async def test_each_cell_of_a_row_reaches_the_model_under_its_heading(casa, ana):
     reader = await given(casa, ana, BANK)
     assert reader.rows == [
-        "Extrato de conta corrente",
+        "Caixa da casa",
         "Titular: Ana Souza",
         "Período: 01/11/2026 a 02/11/2026",
         "Data | Histórico | Crédito (R$) | Débito (R$) | Saldo (R$)",
@@ -203,24 +203,17 @@ async def test_a_row_with_another_number_of_cells_is_given_as_it_is_written(casa
     assert reader.rows[31:] == ["02/12/2026,CAFE,45,90,,", "03/12/2026 SILVA,45.90,,", '04/12/2026,"SILVA, ANA",45,90,,', "Data: 05/12/2026; Historico: CAFE; Credito: 8.00"]
 
 
-CARD = "date,title,amount\n2026-11-05,Mercado Bom Cesto,1234.56\n2026-11-06,Café Aurora,8\n2026-11-07,Pagamento recebido,-900.5\n"
+LIST = "date,title,amount\n2026-11-05,Mercado Bom Cesto,1234.56\n2026-11-06,Café Aurora,8\n2026-11-07,Pagamento recebido,-900.5\n"
 
 
 async def test_amounts_and_days_as_programs_write_them(casa, ana):
-    reader = await given(casa, ana, CARD)
+    reader = await given(casa, ana, LIST)
     assert reader.rows[1:] == [
         "date: 2026-11-05; title: Mercado Bom Cesto; amount: 1234.56",
         "date: 2026-11-06; title: Café Aurora; amount: 8",
         "date: 2026-11-07; title: Pagamento recebido; amount: -900.5",
     ]
     assert (await ledger(casa))[:2] == [("Mercado Bom Cesto", 1234.56, "2026-11-05"), ("Café Aurora", 8.0, "2026-11-06")]
-
-
-async def test_the_model_is_told_how_the_sign_of_a_card_and_of_an_account_differ(casa, ana):
-    reader = await given(casa, ana, CARD)
-    before = reader.contexts[0].split("# Lines to handle now")[0]
-    assert "in the statement of an account a minus is money that went out" in before
-    assert "the purchases" in before and "a minus is an estorno, or the payment of the bill" in before
 
 
 async def test_a_row_without_a_day_in_the_call_is_sent_back_with_the_one_it_prints(casa, ana):
@@ -237,7 +230,7 @@ async def test_a_row_without_a_day_in_the_call_is_sent_back_with_the_one_it_prin
             assert "06/11" in back[1] and "no day" in back[1]
             return use(*(Reader.handled(self, row) for row in shown(messages) if "date: " in row))
 
-    await given(casa, ana, CARD, Forgets())
+    await given(casa, ana, LIST, Forgets())
     assert [day for _, _, day in await ledger(casa)] == ["2026-11-05", "2026-11-06", "2026-11-07"]
 
 
@@ -300,8 +293,8 @@ async def test_a_second_heading_with_fewer_names_begins_a_table_too(casa, ana):
 
 
 async def test_a_table_under_a_title_in_brackets_is_a_table(casa, ana):
-    reader = await given(casa, ana, "[Extrato];;\n" + written(";"))
-    assert reader.rows[:3] == ["[Extrato]", "Data | Histórico | Valor", "Data: 01/11/2026; Histórico: MERCADO BOM CESTO; LOJA 2; Valor: -1.234,56"]
+    reader = await given(casa, ana, "[Compras];;\n" + written(";"))
+    assert reader.rows[:3] == ["[Compras]", "Data | Histórico | Valor", "Data: 01/11/2026; Histórico: MERCADO BOM CESTO; LOJA 2; Valor: -1.234,56"]
 
 
 async def test_what_stands_above_the_heading_is_not_taken_for_it(casa, ana):
@@ -353,12 +346,12 @@ async def test_an_ofx_without_a_transaction_that_can_be_read_is_a_text(casa, ana
 
 
 def month(first: int, last: int) -> str:
-    """The rows of a statement: a shop and an amount of its own for each, in days that go on."""
+    """The rows of a long list: a shop and an amount of its own for each, in days that go on."""
     rows = [[f"{n // 20 + 1:02}/11/2026", f"LOJA {n}", f"-{n},{n % 100:02}"] for n in range(first, last + 1)]
-    return written(";", [["Extrato"], [], ["Data", "Histórico", "Valor"], *rows, ["", "SALDO", "9,99"]])
+    return written(";", [["Compras"], [], ["Data", "Histórico", "Valor"], *rows, ["", "SALDO", "9,99"]])
 
 
-async def test_every_row_of_a_long_statement_is_recorded_under_its_heading_in_every_part(casa, ana):
+async def test_every_row_of_a_long_list_is_recorded_under_its_heading_in_every_part(casa, ana):
     reader = await given(casa, ana, month(1, 400))
     assert [shop for shop, _, _ in await ledger(casa)] == [f"LOJA {n}" for n in range(1, 401)]
     assert len(reader.runs) == 9 and all(re.match(r"\d+\| Data: ", run[-2]) for run in reader.runs)
@@ -390,7 +383,7 @@ async def test_a_stop_in_the_middle_repeats_and_loses_no_row(casa, ana):
     assert [shop for shop, _, _ in await ledger(casa)] == [f"LOJA {n}" for n in range(1, 201)]
 
 
-async def test_two_statements_whose_days_overlap_leave_each_purchase_once(casa, ana):
+async def test_two_lists_whose_days_overlap_leave_each_purchase_once(casa, ana):
     await given(casa, ana, month(1, 90))
     await given(casa, ana, month(61, 130), key="2")
     assert [shop for shop, _, _ in await ledger(casa)] == [f"LOJA {n}" for n in range(1, 131)]
@@ -418,7 +411,7 @@ async def test_a_row_that_was_not_recorded_is_named_as_a_spreadsheet_counts_it(c
             turn.tool_calls = [call for call in turn.tool_calls if "FEIRA" not in call.arguments]
             return turn if turn.tool_calls or turn.content else say("ok")
 
-    rows = [["Extrato"], [], ["Data", "Histórico", "Valor"], ["05/11/2026", "PIX\nENVIADO", "-8,00"], ["05/11/2026", "FEIRA", "-9,00"], ["05/11/2026", "CAFE", "-7,00"]]
+    rows = [["Compras"], [], ["Data", "Histórico", "Valor"], ["05/11/2026", "PIX\nENVIADO", "-8,00"], ["05/11/2026", "FEIRA", "-9,00"], ["05/11/2026", "CAFE", "-7,00"]]
     await given(casa, ana, written(";", rows), Lost())
     said = await told(casa)
     assert "• linha 4: Data: 05/11/2026; Histórico: PIX ENVIADO; Valor: -8,00 (para quem foi)" in said
@@ -440,7 +433,7 @@ async def test_past_the_limit_of_lines_the_reply_says_from_which_row_on(casa, an
 async def test_a_short_table_is_shown_to_the_run_that_answers_with_what_became_of_it(casa, ana):
     await given(casa, ana, BANK)
     last = casa.llm.last_context
-    assert "(table, CSV):\n  | Extrato de conta corrente" in last and "New entries, recorded from it just now: 1" in last
+    assert "(table, CSV):\n  | Caixa da casa" in last and "New entries, recorded from it just now: 1" in last
 
 
 async def test_after_six_months_the_rows_are_left_without_the_file(casa, ana):
@@ -463,6 +456,6 @@ async def test_what_is_written_in_a_table_cannot_pass_for_something_of_nhewws(ca
 async def test_the_file_is_the_receipt_of_each_lancamento_and_is_given_back_as_it_came(casa, ana):
     file = (await given(casa, ana, BANK)).file
     shown = (await entry(ana))["receipt"]
-    assert (shown["id"], shown["what"], shown["name"]) == (file["id"], "Arquivo CSV", "extrato.csv")
+    assert (shown["id"], shown["what"], shown["name"]) == (file["id"], "Arquivo CSV", "compras.csv")
     answer = await ana.get(f"/api/files/{file['id']}")
     assert answer.content == BANK.encode() and answer.headers["content-type"].split(";")[0] == "text/csv"

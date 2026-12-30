@@ -131,7 +131,7 @@ def same_number(one: str, other: str) -> bool:
     return a == b or a == _without_check_digit(other) or _without_check_digit(one) == b
 
 
-def _is_in(agency: str, number: str, their_agency: str, theirs: str) -> bool:
+def is_in(agency: str, number: str, their_agency: str, theirs: str) -> bool:
     """Is a conta the one a file names? Some banks write the agência and the number as one, with a bar, zeros or
     nothing in between, and leave out the check digit."""
     numbers = {_plain(number), _without_check_digit(number)} - {"", None}
@@ -244,7 +244,7 @@ class Contas:
         return [
             one
             for one in self.of_bank(extrato)
-            if _is_in(one.given.agency, one.given.number, extrato.agency, extrato.number)
+            if is_in(one.given.agency, one.given.number, extrato.agency, extrato.number)
         ]
 
     def of_bank(self, extrato: Extrato) -> list[Conta]:

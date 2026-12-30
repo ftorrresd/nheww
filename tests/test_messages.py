@@ -4,13 +4,9 @@ from __future__ import annotations
 
 import re
 
-from nheww import engine
-from nheww.ofx import extratos
+from nheww import engine, reading
 from nheww.reconciling import Answered
-from tests.extratos import ofx
 from tests.helpers import ANA, BRUNO
-
-[EXTRATO] = extratos(ofx(("05", "-45.00", "Sabor Mineiro")))
 
 
 def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
@@ -21,7 +17,7 @@ def test_fixed_messages_are_serious_and_carry_no_emoji_but_the_status_marks():
     built = [
         engine.thread_expired("21:40"), engine.thread_expired("21:40", recorded=False),
         engine.answered_before("Ana", settled), engine.answered_before("Bruno", settled | {"status": "discarded"}),
-        engine.conta_not_found(EXTRATO, []), engine.conta_not_found(EXTRATO, ["Nubank da Ana"]), engine.two_contas(["Uma", "Outra"]),
+        engine.conta_not_found("Nubank, final 5678"), engine.conta_not_found(""), reading.NOTHING_READ, reading.NOTHING_IN_IT,
         engine.answered_first(ANA, BRUNO), engine.answered_first(ANA, ANA), engine.answered_first(ANA, None),
         *(engine.answer_taken(Answered(1, *what), left) for what in (((7,),), ((7, 8),), ((), 2), ((), 0, 1)) for left in (0, 1, 2)),
     ]

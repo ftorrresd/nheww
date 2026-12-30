@@ -618,6 +618,21 @@ form.dates .error {
 .painel > .conferencia > section {
   margin-top: 28px;
 }
+.conferencia .wrong {
+  margin-top: 6px;
+}
+.conferencia .missed {
+  margin-top: 10px;
+  font-size: 0.9375rem;
+}
+.conferencia .missed ul {
+  margin: 6px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 2px solid var(--line);
+  list-style: none;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .questions > li {
   padding: 16px 0 12px;
   content-visibility: auto; /* an extrato may ask many */

@@ -5,8 +5,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Amount } from "./amount";
-import { answerAsked, answerInWords, beginConferencia, conferenciaDetail, endConferencia, undoConferencia } from "./api";
-import type { AnswerDone, Behind, ConferenciaAsks, ConferenciaBehind, ConferenciaQuestion, ConferenciaShown, Entry, ExtratoShown, MovimentoShown, Stayed, Undoing, Was } from "./api-types";
+import { answerAsked, answerInWords, beginConferencia, conferenciaDetail, discardConferencia, endConferencia, sayConta, sayIsExtrato, undoConferencia } from "./api";
+import type { AnswerDone, Behind, ConferenciaAsks, ConferenciaBehind, ConferenciaQuestion, ConferenciaShown, Entry, ExtratoRead, ExtratoShown, MovimentoShown, Stayed, Undoing, Was } from "./api-types";
 import type { Completing } from "./edit";
 import { type Editable, whyNot } from "./entry";
 import { inOnePiece } from "./links";
@@ -56,7 +56,7 @@ const isWrong = ({ off }: ExtratoShown) => off !== null && off !== "0,00";
 
 /** What came of adding the movimentos up. */
 function Sum({ extrato }: { extrato: ExtratoShown }) {
-  const { off, unread } = extrato;
+  const { off, unread, closing, comes_to } = extrato;
   const lost =
     unread > 0 && ` Não deu para ler ${unread === 1 ? "1 linha" : `${unread.toLocaleString("pt-BR")} linhas`} do arquivo.`;
   if (off === null) {
@@ -65,8 +65,85 @@ function Sum({ extrato }: { extrato: ExtratoShown }) {
   if (!isWrong(extrato)) return <>A soma bate com o saldo do extrato.{lost}</>;
   return (
     <>
-      <b>A soma não bate com o saldo do extrato.</b> A diferença é de {inOnePiece(`R$ ${positive(off)}`)}.{lost} Pode faltar
-      alguma movimentação no arquivo.
+      <b>A soma não bate com o saldo do extrato.</b> No fim, o banco diz {money(closing)}, e as movimentações que eu li dão{" "}
+      {money(comes_to)}. A diferença é de {money(positive(off))}.{lost} Pode faltar alguma movimentação.
+    </>
+  );
+}
+
+const money = (amount: string | null) => inOnePiece(`R$ ${amount}`);
+
+/** What of the file nobody read, and so may be missing. */
+function Missed({ extrato: { missed } }: { extrato: ExtratoShown }) {
+  return (
+    <>
+      {missed.map(({ says, lines }) => (
+        <div key={says} class="missed">
+          <p>{says}</p>
+          {lines.length > 0 && (
+            <ul>
+              {lines.map((line, n) => (
+                <li key={n}>{line}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** How far nheww is with a file. */
+function progress({ file, lines, done, again, read }: ExtratoRead): string {
+  if (read) return "";
+  if (!lines) return `Abrindo ${file}…`;
+  if (done === lines) return "Já li tudo. Falta só separar o que é para deixar de fora.";
+  const far = `${done.toLocaleString("pt-BR")} de ${lines.toLocaleString("pt-BR")} linhas`;
+  return again ? `A soma não bateu, e estou lendo de novo com mais atenção: ${far}.` : `Lendo ${file}… ${far}.`;
+}
+
+/** An extrato that is not read yet, with what nheww asks about it. */
+function Reading({ one, busy, act }: { one: ExtratoRead } & Acting) {
+  const far = one.asks !== "is_one" && progress(one);
+  return (
+    <>
+      {far && (
+        <p class="how" role="status">
+          {inOnePiece(far)}
+        </p>
+      )}
+      {one.asks && (
+        <>
+          <p>
+            {one.asks === "is_one"
+              ? `Não tenho certeza do que é ${one.file}. É o extrato de uma conta?`
+              : "De qual conta é este extrato?"}
+          </p>
+          <div class="answers">
+            {one.asks === "is_one" ? (
+              <>
+                <button type="button" aria-disabled={busy} onClick={() => act(() => sayIsExtrato(one.id, true))}>
+                  Sim, é um extrato
+                </button>
+                <button type="button" aria-disabled={busy} onClick={() => act(() => sayIsExtrato(one.id, false))}>
+                  Não é
+                </button>
+              </>
+            ) : (
+              <>
+                {one.contas.map(({ id, name }) => (
+                  <button key={id} type="button" aria-disabled={busy} onClick={() => act(() => sayConta(one.id, id))}>
+                    {name}
+                  </button>
+                ))}
+                <button type="button" aria-disabled={busy} onClick={() => act(() => sayConta(one.id, null))}>
+                  {one.contas.length === 1 ? "Não é esta" : "Nenhuma destas"}
+                </button>
+              </>
+            )}
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -122,12 +199,24 @@ function useActing() {
   return { busy, error, act };
 }
 
+type Acting = Pick<ReturnType<typeof useActing>, "busy" | "act">;
+
 /** The word that nheww waits for. With a sum that is wrong it says that one goes on in spite of it. */
-function Begin({ one, busy, act }: { one: ConferenciaShown } & Pick<ReturnType<typeof useActing>, "busy" | "act">) {
-  if (one.step !== "collecting") return null;
+function Begin({ one, busy, act }: { one: ConferenciaShown } & Acting) {
+  if (one.step !== "collecting" || one.readings.length || !one.extratos.length) return null;
   return (
     <button type="button" class="main" aria-disabled={busy} onClick={() => act(() => beginConferencia(one.id))}>
-      {one.extratos.some(isWrong) ? "Conferir mesmo assim" : "Pode conferir"}
+      {one.extratos.some(isWrong) ? "Continuar assim mesmo" : "Pode conferir"}
+    </button>
+  );
+}
+
+/** Before it begins it can go as if it had never come. Its item offers that only when something is wrong or not read yet. */
+function Discard({ one, busy, act }: { one: ConferenciaShown } & Acting) {
+  if (one.step !== "collecting") return null;
+  return (
+    <button type="button" class={one.readings.length ? undefined : "bare"} aria-disabled={busy} onClick={() => act(() => discardConferencia(one.id))}>
+      Descartar
     </button>
   );
 }
@@ -223,11 +312,17 @@ export function ConferenciaItem({ one, today, onReply }: ItemProps) {
         </p>
       ))}
       {one.step === "collecting" &&
-        one.extratos.filter(isWrong).map((extrato) => (
+        one.extratos.filter((extrato) => isWrong(extrato) || extrato.off === null).map((extrato) => (
           <p key={extrato.conta}>
             <Sum extrato={extrato} />
           </p>
         ))}
+      {one.step === "collecting" && one.extratos.some(({ missed }) => missed.length) && (
+        <p>Uma parte do arquivo não foi lida. Veja qual antes de continuar.</p>
+      )}
+      {one.readings.map((reading) => (
+        <Reading key={reading.id} {...{ one: reading, busy, act }} />
+      ))}
       {how && <p>{inOnePiece(how)}</p>}
       <p class="note done" role="status">
         {done}
@@ -258,9 +353,12 @@ export function ConferenciaItem({ one, today, onReply }: ItemProps) {
       )}
       <div class="answers">
         <Begin {...{ one, busy, act }} />
-        <a class="link" href={conferenciaPlace(one.id)}>
-          {one.step === "collecting" ? "Ver as movimentações" : one.asks_of > 1 ? "Ver todas as perguntas" : "Ver a conferência"}
-        </a>
+        {(one.extratos.some(isWrong) || one.readings.some(({ asks }) => !asks)) && <Discard {...{ one, busy, act }} />}
+        {one.extratos.length > 0 && (
+          <a class="link" href={conferenciaPlace(one.id)}>
+            {one.step === "collecting" ? "Ver as movimentações" : one.asks_of > 1 ? "Ver todas as perguntas" : "Ver a conferência"}
+          </a>
+        )}
         {error && (
           <p class="error" role="alert">
             {error}
@@ -292,7 +390,8 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
   }
   const { today } = seen;
   const { conferencia: one, movimentos, questions, undoing, undone_on, stayed } = seen.conferencia;
-  const those = (came: MovimentoShown["came"]) => movimentos.filter((each) => each.came === came);
+  const [ignored, kept] = [movimentos.filter(({ left_out }) => left_out), movimentos.filter(({ left_out }) => !left_out)];
+  const those = (came: MovimentoShown["came"]) => kept.filter((each) => each.came === came);
   const waits = those("waits");
   // What nheww is still at, and what it has no model for, are no question to anybody.
   const open = waits.filter(({ doubt }) => !doubt);
@@ -305,9 +404,10 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
           <p>
             <Of {...{ extrato, today }} />
           </p>
-          <p class="note">
+          <p class={isWrong(extrato) ? "wrong" : "note"}>
             <Sum extrato={extrato} />
           </p>
+          <Missed extrato={extrato} />
         </div>
       ))}
       <p class="how" role="status">
@@ -323,7 +423,7 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
       <Stay {...{ panel, today, stayed, onEdit }} />
       {panel.chat.connected && <Problem of={list} />}
       {one.step === "collecting" || undone_on ? (
-        <Movimentos {...lines} title="No extrato" those={movimentos} />
+        <Movimentos {...lines} title="No extrato" those={kept} />
       ) : (
         <>
           <Questions
@@ -347,6 +447,12 @@ export function ConferenciaPage({ panel, onEdit, onComplete }: PageProps) {
           />
         </>
       )}
+      <Movimentos
+        {...lines}
+        title="Deixadas de fora a pedido"
+        note="Vocês pediram para ignorar estas. Elas contam na soma do extrato, e não viram lançamento."
+        those={ignored}
+      />
     </div>
   );
 }
@@ -373,10 +479,24 @@ function Doing({ one, undoing }: { one: ConferenciaShown; undoing: Undoing | nul
       {error}
     </p>
   );
-  if (!open) {
+  if (one.step === "collecting") {
+    const discarded = async () => {
+      await discardConferencia(one.id);
+      location.hash = ""; // there is no such page any more
+    };
     return (
       <div class="buttons">
         <Begin {...{ one, busy, act }} />
+        <button type="button" class="quiet" aria-disabled={busy} onClick={() => act(discarded)}>
+          Descartar
+        </button>
+        {problem}
+      </div>
+    );
+  }
+  if (!open) {
+    return (
+      <div class="buttons">
         {!over && (
           <button type="button" class="quiet" ref={start.end} onClick={() => setAsking("end")}>
             Encerrar

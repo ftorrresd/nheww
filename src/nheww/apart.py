@@ -30,7 +30,7 @@ from .formats import FORMATS, HALVES, NotOpened, blanked, decoded, identify
 from .ofx import extratos, is_cut
 from .places import first_words
 from .sheets import Book, ods_book, tables, xls_book, xlsx_book
-from .tables import Table, csv_separator, csv_table, rendered
+from .tables import Cells, Table, csv_separator, csv_table, rendered
 
 log = logging.getLogger(__name__)
 
@@ -417,17 +417,20 @@ def _divided(line: str) -> Iterator[str]:
 
 def table_lines(tables: Iterable[Table]) -> dict[str, Any]:
     """Read tables row by row, one after the other, within the limits of one file: as text_lines does a text. No row
-    is read in part."""
+    is read in part. -> also the `cells` of each of the `lines`: None for a line that is a part of a long row."""
     kept = _Kept()
+    every: list[Cells | None] = []
     sheet = None
     for table in tables:
-        for place, line in rendered(table, MAX_LINES + 1):
-            if not kept.take(place, *_divided(line)):
-                return kept.read(place)
+        for place, line, cells in rendered(table, MAX_LINES + 1):
+            pieces = list(_divided(line))
+            if not kept.take(place, *pieces):
+                return kept.read(place) | {"cells": every}
+            every += [cells] if len(pieces) == 1 else [None] * len(pieces)
             if sheet != (sheet := place.get("sheet")):
                 kept.whole.append(f"[aba {sheet}]")
             kept.whole.append(line)
-    return kept.read(None)
+    return kept.read(None) | {"cells": every}
 
 
 def csv_lines(data: bytes) -> dict[str, Any]:
