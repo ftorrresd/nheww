@@ -376,7 +376,7 @@ removed when it next connects. Logging out always asks first, and says how many 
 
 Each device can tell you what the others did while the conversa is not on its screen: what they write,
 the lançamentos they record, edit, exclude or restore, and the money they put into a meta or take out. You are never told of what you did
-yourself, except for a file you sent through an atalho: then nheww tells you what it recorded, what it asks, or why it could make nothing of the file. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out, and when a cota reaches 80% and 100%. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed, and of a fatura, unless it was paid. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
+yourself, except for a file you sent through an atalho: then nheww tells you what it recorded, what it asks, or why it could make nothing of the file. A reaction is told only to whoever wrote the message. Everyone is told when the model's credits are running low and when they run out, and when a cota reaches 80% and 100%. Everyone is told of a fixo that is due the next day, at 10:00, unless it was confirmed, and of a fatura, unless it was paid. A conferência tells everyone that it has questions, and that it is over. If a question of nheww's still holds up a lançamento, everyone is reminded once, at 10:00 the next
 morning.
 
 - **Turn them on** with "Ativar", above the conversa, or later in "Sua conta", under "Notificações". Say
@@ -472,8 +472,13 @@ with the conta, the days and how many movimentos there are. Nothing is compared 
   shows what it was and what it is, and so does the history of the lançamento.
 - **What nobody told is added**, tarifas, juros and IOF included, with the categoria that place always has. nheww remembers what the bank calls each one.
 - **What only you can say** waits under "Por responder": a Pix to a person, an amount too far from the one told, the payment of a fatura, a saque, money put into an
-  investment, a yield, a transfer between your contas. These are in no total until somebody taps "Completar". "Descartar" leaves one out.
-  What you tell in the conversa meanwhile, or correct, is compared too. It ends by itself when nothing is left, or when somebody taps "Encerrar".
+  investment, a yield, a transfer between your contas. These are in no total until somebody answers.
+- **It asks you**, one question at a time in the conversa and all of them on its page, in any order. Tap an answer, write it in your own words ("foi a faxina, ela vem toda semana"), or
+  fill in the form with "Completar". "Não registrar" leaves it out. Three Pix to the same person are one question, and one of them can be answered alone. The first answer counts. Next month it
+  is not asked again.
+- **It ends** when nothing is left, when somebody taps "Encerrar", or after three days without an answer. What was left can still be answered on its page.
+  What you tell in the conversa meanwhile, or correct, is compared too.
+- **Two notifications**, for both of you: that it has questions, and that it is over. If it still waits on the next morning, the reminder at 10:00 says so once.
 - **Nothing is counted twice** when you send the same extrato again, or one that has some of the same days.
 - **What it costs:** one run for every 10 movimentos that are not clear by themselves, and seldom a second one. They think for longer than
   the others. The daily limit is looked at before it begins, and a conferência takes nothing of it.
@@ -720,6 +725,8 @@ src/nheww/
   conferencias.py  the conferência of an extrato: its steps, and what each movimento came to
   reconciling.py  what a conferência does to the ledger, and in which order
   settling.py    what the model is asked about the movimentos, and the check of its answer
+  questions.py   what a conferência asks people, and the answers that a tap gives
+  answering.py   an answer to it in somebody's own words
   sheets.py      the sheets of an XLSX, an XLS or an ODS, as tables
   word.py        a Word document, DOCX or ODT, into lines: its text and its tables
   unfold.py      XML and JSON into lines, a record to each

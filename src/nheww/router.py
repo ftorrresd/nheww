@@ -119,8 +119,9 @@ ASKED = "C"
 ABOUT_ASKED = (
     "[C] is about money that is already on the bank statement: nheww only asks what it was. An answer to it says who or what it was, "
     'or yes or no, and has no payment of its own ("foi a faxina", "é o presente da Bia", "é outro", "não registra"). Then '
-    'say {"kind": "answer", "thread": "C"}. A message that tells of a payment with its own shop or amount ("gastei 30 na '
-    'padaria") is "money", as if nothing had been asked.'
+    'say {"kind": "answer", "thread": "C"}. A new payment with an amount of its own ("gastei 30 na padaria") is "money", as if '
+    "[C] had not been asked. The other open questions are answered as ever: what fits one of them, also with only the name of a shop, "
+    "is the answer to that one."
 )
 TALK_LENGTH = 300
 WAITING = 8  # pending entries it is shown, at most

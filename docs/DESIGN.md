@@ -174,7 +174,7 @@ Decided in code, without a model:
 For the rest, one small call (JSON mode, no thinking, no tools, 15 seconds) says what the message
 is: `money`, `unsure`, `request`, `answer` or `talk`. Only `talk` is left alone. An `answer` comes
 with the number of the thread it continues, or with 0 when it fits several and does not say which.
-It is shown the threads it may continue, whoever they began with (of the pending entries, only the
+It is shown the question of a conferência too, as `C`, when the message can be about it (see "The conferência"), the threads it may continue, whoever they began with (of the pending entries, only the
 ones a message like this can be about: see "Pending entries"), the last eight messages of the 12 hours before it was written (cut to 300 characters each) and the
 new message whole. Texts reach it only through `quoted`, and it has no tool: the most a message
 can talk it into is a run that was not needed, or silence about that same message.
@@ -1034,7 +1034,8 @@ name "nheww". The others are told as of any message.
   lançamento pendente that expires after ten minutes is not told of again.
 
 **nheww's own words do not notify** otherwise: not its answers, nor its questions, nor that the credits are back.
-They follow from what a person did, and the others were told of that. There are five exceptions more. A cota that reached 80% or 100% is
+They follow from what a person did, and the others were told of that. There are six exceptions more. A conferência tells everyone, also whoever began it, that it has questions and that it is over: once each (`conferencias.told`), however it goes on and off between
+them. One that needed no answer tells only the second, and one that was ended before it compared anything tells nothing. In the reminder of the next morning, below, one that still asks counts as one thing, once. A cota that reached 80% or 100% is
 told to everyone, also where the conversa is on the screen, because nothing in it says so (see "Cotas"). An expense that is
 expected (a previsto) is told once, at 10:00 of the day before, to everyone, unless it was confirmed or dismissed by then; if nheww was off that
 morning, on the day itself, and not later. Several of one day are one notification. An income is not told. So is a fatura that is due, in the same way, unless it is empty or
@@ -1842,8 +1843,8 @@ the conta that pays it, and moves to another in its form. The Painel has only th
 ### The conferência
 
 An extrato says what really happened, and people do not tell everything. The conferência (#72) goes through one until each movimento is a lançamento.
-So far it takes the OFX of one conta, finds what is right already (#76), corrects what is nearly right and adds what nobody told (#77). What only a
-person can say waits as a pending lançamento. Nobody is asked about it in the conversa yet.
+So far it takes the OFX of one conta, finds what is right already (#76), corrects what is nearly right and adds what nobody told (#77), and asks people
+the rest (#78). What waits for their answer is a pending lançamento.
 
 | | Where |
 |---|---|
@@ -1853,7 +1854,9 @@ person can say waits as a pending lançamento. Nobody is asked about it in the c
 | What the words of a bank say alone: who, how, and money that only changes place | `bankwords.py`, likewise |
 | The tables, the steps, and what each movimento came to | `Conferencias` in `conferencias.py` |
 | What is asked of the model, and the check of its answer | `settling.py`, without a database |
-| The order in which movimentos are settled, and what is written | `Reconciling` in `reconciling.py` |
+| The order in which movimentos are settled, what an answer does, and what is written | `Reconciling` in `reconciling.py` |
+| What is asked, in words, and the answers that a tap gives | `Asking` in `questions.py` |
+| What an answer in somebody's own words means, and the check of it | `answering.py`, without a database |
 | When: apart from the messages, with credits or without | `Engine.compare` |
 | Over HTTP, and on the screen | `web/conferencias.py`, `conferencias.tsx` |
 
@@ -1869,7 +1872,7 @@ is none) and by agência and number, which some banks write as one (`Contas.of_e
 | `collecting` | "Pode conferir" |
 | `comparing` | nheww |
 | `asking` | people: what is left are doubts |
-| `finished` | nothing: no doubt is left, or somebody tapped "Encerrar" (`ended_by`) |
+| `finished` | nothing: no doubt is left, somebody tapped "Encerrar" (`ended_by`), or nobody answered for three days |
 
 **What is certain.** The same amount, the same way, a conta it can be of, and a day that is the bank's or up to three before it: what is paid on a
 Saturday is entered on Monday. One lançamento for the movimento, and one movimento for the lançamento. Of two equal movimentos with one lançamento the
@@ -1904,9 +1907,26 @@ not see, or saw otherwise, is asked anew. Movimentos and their lançamentos are 
 **What the bank calls somebody** is kept nowhere apart: it is read from the movimentos and the lançamentos they are now (`movimentos.called`). So who corrects the contraparte of one corrects what the words mean, and what is erased is
 forgotten. What a person said counts before what the model did. Two contrapartes for the same words mean that they name nobody, as those of a payment company.
 
-**A doubt** is a row of `pending_entries` with a `movimento_id` and a `why`, in no total. It has no line in the conversa and no run is told of it. On the page a person completes it, with the form of
-any lançamento but for the amount and the conta, or discards it. That works after the conferência ended too. If somebody tells it instead, or corrects the lançamento it is, the doubt goes. An excluded lançamento, and a discarded doubt, stay out:
-no extrato brings them back.
+**A doubt** is a row of `pending_entries` with a `movimento_id` and a `why`, in no total. It has no line of its own in the conversa and no run is told of it: it is asked about, as below. It can also be completed with the form of
+any lançamento but for the amount and the conta. All of that works after the conferência ended too. If somebody tells it instead, or corrects the lançamento it is, the doubt goes. An excluded lançamento, and a doubt answered with "Não registrar", stay out:
+no extrato brings them back. That says nothing of the next payment to the same person.
+
+**A question** is about all the doubts with the same words of the bank, the same way and the same kind of doubt; which lançamento one is, and which fixo, is asked of each movimento.
+It is stored nowhere: `Asking` works it out of the open doubts each time, so what was told or corrected meanwhile is asked no more, and what came to a group while it was on the screen is answered with it.
+Any of its doubts finds it. The item in the conversa shows the first, with its number, and the page shows all.
+
+- **A tap is a whole lançamento** (`Option.gives`): contraparte, description, categoria, how it was paid, the conta, and who has that conta, or who answered when several do. The categorias offered are the ones that contraparte had, and then the
+  ones that are most often paid that way; the others are one tap further. Where the bank names nobody, there is no such button.
+- **In one's own words**, in the conversa or on the page: a small run with one tool, which has no field for an amount or a day. The program checks it, three times at most. It can tell the movimentos of a question apart, and say that
+  the words are about something else. Then a message goes on as any other, as if nothing had been asked.
+- **Which question a message is about.** A reply to the item is about its question. Another message is held against the question by the first step while the question is less than ten minutes old (`thread_minutes`), or when the message
+  names what is asked about. The app sends which question was on the screen when the person began to write (`asked`), so an answer is never taken for the question that came in its place.
+- **The first answer counts.** Whoever comes after is told who was first (409). The same tap sent twice is done once.
+- **What a person says may raise one more question:** there is a lançamento told as paid otherwise that it may be, or a fixo that is expected. What they said is kept in the draft, so "É outro" is all it takes. A lançamento that somebody said it
+  is not (`not_these`) is never linked to it, not even when the amounts become equal.
+- **It is remembered** by the lançamentos themselves, as above: what people answered of the same words counts before the rest of what that contraparte had, and holds for money that changes place too. Two different answers for the same words, and it is asked again.
+- **Its end.** Three days after the last answer or the last question (`active_at`) the scheduler ends it. What waits can be answered on its page. One that nobody began (`collecting`) does not end by itself.
+- **On the screen**, a question that takes the place of another takes no tap for 0.6 seconds: the second half of a double tap was meant for the one before.
 
 **Its runs** think with `max` and have 64,000 tokens and 10 minutes for an answer; no others do. The daily limit is looked at when somebody taps "Pode conferir" and not after that, and does not count them: one extrato may need a hundred. Without credits it waits with
 the queue and goes on with it. When the model does not answer it is asked again after 1, 10, 60 and 240 minutes, and after that the part is left to people.
@@ -2225,6 +2245,8 @@ in five places, each read when it matters:
 | The context (`FIXOS_NOTE`, `CARDS_NOTE`, `CONTAS_NOTE`, `METAS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, cartões, contas, metas, pending entries, earlier conversations or a long document | The runs that have one |
 | The results and errors of the tools (`tools.py`, `store.refuse_deleted`) | What to do next, at the moment it is known: an equal entry, a deleted one, a month that is over, what is left to say (`your_reply`) | The run it happened in |
 | `router.INSTRUCTIONS` | What a message is | The first step |
+| `router.ABOUT_ASKED` | How an answer to a conferência is told from a new payment | The first step, when one asks |
+| `answering.INSTRUCTIONS` | What the words of an answer to a conferência mean | The small run that reads one |
 
 **Where a new rule goes.** First ask whether the program can guarantee it: then it is code, and
 the model needs at most to be told of a refusal. Otherwise the most specific place that is still read in time:
@@ -2447,12 +2469,12 @@ a border, and a dashed one when it is only expected.
 | `documents` | For each document, its number of pages if it has any, and what was not read: the pages past the limits, empty, unreadable, or scanned and past the tenth, or the place from which on nothing was, and how many pictures in it. Of a spreadsheet also its hidden sheets, and the rows with a formula without its result |
 | `pages_read` | What the model read of the scanned pages of a PDF, until all the files of its message are read. |
 | `document_lines` | The lines of a document too long for one run: place, text, what became of each, and the entry it is. |
-| `conferencias` | One conferência: its item in the conversa, its step, and who ended it. One at most is not `finished`. |
+| `conferencias` | One conferência: its item in the conversa, its step, who ended it, when it last had an answer, and what was told of it. One at most is not `finished`. |
 | `extratos` | Each extrato of it: the file, while there is one, the conta, the days, both balances, and how many rows could not be read. |
 | `movimentos` | The lines of an extrato: day, amount (below zero, it went out), the bank's words, and its identifier, on which nothing rests. Nobody edits them, and they stay. |
 | `conciliacoes` | Which lançamento a movimento is. A movimento has one at most; a lançamento may have several, one for each conta it touched. Also who said so, and the change that was made then. Without a lançamento: that one was erased, and the movimento stays out. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
-| `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. One that an extrato told has its movimento, why it is a doubt and the lançamentos it may be, and no line. |
+| `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. One that an extrato told has its movimento, why it is a doubt, the lançamentos it may be and the ones that a person said it is not, and no line. |
 | `notes` | Things you asked it to remember. |
 | `audit_log` | Every tool call: arguments, result, who triggered it. |
 | `runs` | One row per agent run: steps, tokens, error. Feeds the daily limit and cost queries. |
@@ -3428,7 +3450,7 @@ Verified here, with the automated tests and manual runs:
   amounts and days, several tables in one file; 400 rows, a stop in the middle, two
   statements that overlap, equal rows. With a scripted model and invented files: no real bank's has been tried.
 - **The conferência:** two equal movimentos and one lançamento, and the other way round; what must never be linked; a conta nobody said; what is told, corrected and excluded while it is
-  open; every answer of the model that cannot be; what is told while it thinks; the same days in two extratos; no credits, no answer; a stop at any statement; the ways banks write an OFX and the number of a conta in it. The files are invented: no real one of the casa's has been tried.
+  open; every answer of the model that cannot be; what is told while it thinks; the same days in two extratos; no credits, no answer; a stop at any statement; each kind of question with each of its answers, by tap and in words; two people at once; three days of silence; the ways banks write an OFX and the number of a conta in it. The files are invented: no real one of the casa's has been tried.
 - **XML and JSON:** an invented nota of 80 items and a JSON of 200 purchases, on one line and indented; five ways to write the letters, against what the XML declares; lists within
   lists, names that come twice, empty values; codes left out, and names, days and numbers that look like them kept; damaged ones, entities that grow or point outside, and files of
   25 MB with millions of values. With a scripted model: no real nota has been tried.

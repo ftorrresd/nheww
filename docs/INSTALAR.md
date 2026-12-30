@@ -98,11 +98,15 @@ O nheww compara o extrato do banco com o que vocês registraram, corrige o que e
 4. Toque em **Pode conferir**. Enquanto o nheww compara, dá para continuar escrevendo.
 5. Toque em **Ver a conferência**. Em **Corrigidos** aparece como cada lançamento estava e como ficou. Em **Incluídos** está o que
    ninguém tinha contado, e em **Já estavam certos**, o que bateu.
-6. Em **Por responder** está o que só vocês sabem, como um Pix para uma pessoa. Toque em **Completar** e diga o que foi, ou em **Descartar**
-   se não quiser registrar. Até lá, nada disso entra nos totais. O que vocês contarem na conversa sai dessa lista sozinho.
-7. Quando não quiser mais mexer nela, toque em **Encerrar**.
+6. O que só vocês sabem, como um Pix para uma pessoa, o nheww pergunta na conversa, uma coisa de cada vez. Toque em uma das respostas ou
+   escreva do seu jeito, como "foi a faxina, ela vem toda semana". Se não quiser registrar, toque em **Não registrar**.
+7. Para ver todas as perguntas e responder em qualquer ordem, abra a conferência: elas estão em **Por responder**. **Completar** abre o
+   formulário inteiro. Até alguém responder, nada disso entra nos totais.
+8. Ela termina sozinha quando não falta mais nada, ou depois de três dias sem resposta. Para terminar antes, toque em **Encerrar**. O que
+   ficou por responder continua lá, e dá para responder depois.
 
-Pagamento de fatura, saque, aplicação, rendimento e transferência entre contas de vocês também ficam em **Por responder**, por enquanto.
+Qualquer um de vocês pode responder, e vale a primeira resposta. O nheww avisa os dois quando tem perguntas e quando a conferência termina.
+No mês seguinte, ele não pergunta de novo o que vocês já responderam.
 
 Por enquanto, o nheww confere só extratos de conta em OFX, um de cada vez. Se você escrever uma pergunta junto com o arquivo, como "quanto
 saiu neste extrato?", ele só responde.
