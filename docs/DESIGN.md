@@ -1799,6 +1799,9 @@ A cota is the most the casa means to spend in a month on one or more categorias 
 them, and adds up `spent` with the rule of `money.py`: so an estorno lowers the use, below zero too, a
 parcela counts in its month, and what is pending, excluded or only expected counts for nothing.
 
+- **Each lançamento once** (#96). One with two categorias of a cota is once in it, and one with categorias in two
+  cotas is whole in each. So the cotas are never added up: `Money.filed` adds up the month by the set of categorias
+  that each lançamento has, and a cota, all of them together and "Fora das cotas" are each a choice among those sets.
 - **It has no name of its own.** It is called by its categorias ("Restaurantes e Delivery"), and follows
   them when they are renamed. A categoria is in one cota at most, by a unique row in the database.
 - **How it is, from a month on** (`cota_terms`, `cota_categories`). A change, or removing it, writes how it is from this
@@ -1812,7 +1815,10 @@ parcela counts in its month, and what is pending, excluded or only expected coun
   (`Cotas.follow`). If the one that stays is in no cota, it takes the place of the one that goes; if it is
   in another cota, the spending counts there. No limit changes. A cota left with no categoria ends. The
   person reads which of these it will be before confirming.
-- **In the line of the month**, over the conversa, all the cotas together, once there is one; until then, what was spent.
+- **In the line of the month**, over the conversa, all the cotas together, once there is one, against the sum
+  of their limits; until then, what was spent. A lançamento that is in two of them is there once, so the line can
+  say less than the cotas add up to.
+- **"Fora das cotas"** has only what is in no cota at all, and names the categorias of just that.
 
 **Who is told, and when.** At 80% and at 100%, everyone, whoever spent it, once for each cota, threshold
 and month (`cota_alerts`). It is looked for where the notifications look for everything else, after the
@@ -1821,6 +1827,7 @@ fact, and only in the month that runs.
 | What happens | Then |
 |---|---|
 | one lançamento crosses both | One notification, the one of 100% |
+| one lançamento takes two cotas past a threshold | One notification for each cota |
 | it goes below, and above again | Nothing more that month |
 | 100% after 80% | It takes the place of the first on the screen |
 | the cota is made, or changed, or two categorias are merged, and it is already above | Nobody is told: whoever did it sees it |
@@ -2406,7 +2413,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `move_meta_money`, `correct_meta_money` | Puts money into a meta or takes it out; corrects that. Refuses more than there is, and a probable repeat until told otherwise. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. |
-| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too. |
+| `get_figures` | The figures of a period, all of it or of one category, person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too, and all of them together with each entry once. |
 | `get_faturas` | The faturas of the cartões: the one to be paid, the open one and the next, or the one due in a month, with total, days, what was paid and what is on it. |
 | `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
@@ -3001,7 +3008,7 @@ indexes are chosen.
 
 | Query | Index used | Time |
 |---|---|---|
-| One month by category, through `ledger` | `transactions_report_idx`, covering | 0.1 ms |
+| One month by category, through `ledger` | `transactions_report_idx`, and the categories of each entry | 0.3 ms, with 37,400 entries on 31 December |
 | One year by month and kind | `transactions_report_idx` | 2.4 ms |
 | Text search (`search LIKE '%padaria%'`, 20 results) | none: a scan | 0.8 ms |
 | Duplicate check before an insert | `transactions_dedupe_idx` | under 0.01 ms |
@@ -3470,6 +3477,18 @@ the time of two cores of a Ryzen 5 5600GT: a small VPS can take two or three tim
 | The cartões, a fatura, the metas, the cotas, the categorias | 1–27 ms |
 | Everything before the model is asked; `get_figures`; `query_ledger` | 120–150 ms; 11–36 ms; 230 ms |
 | A message, until the other person's live feed has it | 3 ms |
+
+When the categorias became lists (#92) the same questions were timed before and after, on 31 December 2026, in the program alone with 37,400
+invented lançamentos of one categoria each and no container, medians of 7:
+
+| | One in a column | A list |
+|---|---|---|
+| The figures of a month; of ten years | 0.3 ms; 24 ms | 0.4 ms; 36 ms |
+| One categoria over ten years: its figures; by month; the list behind it | 3.4; 3.0; 3.9 ms | 6.1; 3.1; 6.5 ms |
+| What is behind a cota of three categorias, in a month | 1.2 ms | 1.6 ms |
+| The list of categorias; what each counterparty was | 21 ms; 35 ms | 28 ms; 60 ms |
+
+The upgrade itself took 0.2 s, the copy included. The file grew from 12.3 to 13.0 MB.
 
 It answers 1.3 to 1.5 s after the container started. The search then reads everything for some 2.4 s, in pieces that let others be answered.
 Memory is 140 MB, against 60 with an empty database, and a copy takes 1.4 s. What keeps these low as the years go by:

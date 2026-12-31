@@ -85,8 +85,8 @@ def routes(store: Store) -> list[Route]:
         figures, begun = seen.recorded, period.state(db.today()) != "coming"
         sums = {"income": seen.income, "spending": seen.spending, "left": seen.left, "coming": seen.coming}  # fmt: skip
         this = Period.month(db.today())
-        now = cotas.of(this, figures if period == this else None)
-        kept = now if period == this else cotas.of(period, figures)
+        now = cotas.of(this)
+        kept = now if period == this else cotas.of(period)
         cards = cartoes.all()
         checked = checked_until(db)
         return answer(

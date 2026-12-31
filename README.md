@@ -229,10 +229,11 @@ entries exist even if you never answer.
 
 **Cotas.** A cota is how much you mean to spend in a month on one or more categories. Create one in the
 Painel, under "Cotas", with "Nova cota"; tap it to see its lançamentos, change it or remove it. A category
-can be in one cota only. The bar shows how much was used, with a mark for how far the month is, and says it
+can be in one cota only. A lançamento with categories in two cotas counts whole in each, and once in a cota
+that has both. The bar shows how much was used, with a mark for how far the month is, and says it
 in words from 80% on. nheww never refuses a lançamento because of a cota: at 80% and at 100% it notifies you both, once
 each in a month. A change counts from this month on, and the months before keep the limit they had. Once
-there is a cota, the same line shows all of them together. Ask "quanto ainda dá pra
+there is a cota, the same line shows all of them together, with each lançamento once. Ask "quanto ainda dá pra
 comer fora?" and nheww answers with the same number.
 
 **Fixos.** What you pay or receive every month (rent, electricity, a salary) is a fixo. Tell nheww, or use "Editar fixos" in
