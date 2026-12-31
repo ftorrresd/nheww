@@ -21,7 +21,7 @@ from starlette.routing import Route
 from .. import banks, conferencias, contas, reading
 from ..cartoes import Cartao
 from ..store import Store
-from ..text import normalize
+from ..text import listed, normalize
 from .wire import (
     ContaChange,
     ContaOutdated,
@@ -187,7 +187,7 @@ def _pays(cartoes: list[str]) -> str:
             " para outra conta ou remova o cartão."
         )
     return (
-        f"Esta conta paga os cartões {contas.listed(cartoes)}. Para remover a conta, primeiro passe os cartões"
+        f"Esta conta paga os cartões {listed(cartoes)}. Para remover a conta, primeiro passe os cartões"
         " para outra conta ou remova os cartões."
     )
 

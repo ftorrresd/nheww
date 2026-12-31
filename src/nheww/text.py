@@ -7,7 +7,7 @@ import html
 import json
 import re
 import unicodedata
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -39,7 +39,7 @@ def method_shown(entry: Mapping[str, Any]) -> str | None:
     return said[0].upper() + said[1:] if said else None
 
 
-def _listed(numbers: Collection[int]) -> str:
+def _in_runs(numbers: Collection[int]) -> str:
     """[1, 2, 3, 5] -> "1 a 3 e 5"."""
     runs: list[list[int]] = []
     for number in sorted(numbers):
@@ -50,7 +50,7 @@ def _listed(numbers: Collection[int]) -> str:
     parts = []
     for run in runs:
         parts += [f"{run[0]} a {run[-1]}"] if len(run) > 2 else [str(number) for number in run]
-    return " e ".join([", ".join(parts[:-1]), parts[-1]]) if len(parts) > 1 else parts[0]
+    return listed(parts)
 
 
 def parcelas_shown(entry: Mapping[str, Any]) -> str | None:
@@ -68,8 +68,13 @@ def parcelas_shown(entry: Mapping[str, Any]) -> str | None:
     if recorded is None or len(recorded) == count:
         return f"em {count}x{each}"
     one = len(recorded) == 1
-    which = f"parcela{'' if one else 's'} {_listed(recorded)} de {count}"
+    which = f"parcela{'' if one else 's'} {_in_runs(recorded)} de {count}"
     return which + (f",{each}" if each and not one else "")
+
+
+def listed(names: Sequence[str]) -> str:
+    """ "Ana, Bruno e Caio"."""
+    return " e ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else "".join(names)
 
 
 def before_and_after(changes: Collection[tuple[str, str, str]]) -> str:

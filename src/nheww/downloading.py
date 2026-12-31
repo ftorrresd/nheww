@@ -22,7 +22,7 @@ from .download_file import SECONDS, Format
 from .download_file import Wanted as Asked
 from .money import Money, Period, Wanted
 from .store import Store
-from .text import METHOD_NAMES, MONTHS, fmt_day
+from .text import METHOD_NAMES, MONTHS, fmt_day, listed
 
 KINDS_OF_FILE: dict[Format, str] = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -118,7 +118,7 @@ def in_words(
     filters = []
     if categories:
         one = len(categories) == 1
-        names = " e ".join(filter(None, (", ".join(categories[:-1]), categories[-1])))
+        names = listed(categories)
         filters.append(f"categoria {names}" if one else f"categorias {names} ao mesmo tempo")
     if person:
         filters.append(f"pessoa {person}")

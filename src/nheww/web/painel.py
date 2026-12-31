@@ -22,12 +22,12 @@ from ..apart import Stopped
 from ..cartoes import Cartoes
 from ..conferencias import checked_until
 from ..contas import Contas
-from ..cotas import Cotas, Use, named
+from ..cotas import Cotas, Use
 from ..cotas import Month as MonthOfCotas
 from ..downloading import KINDS_OF_FILE
 from ..money import Money, NoSuchFigure, Part, Period, Wanted
 from ..store import Store
-from ..text import fmt_cents
+from ..text import fmt_cents, listed
 from .cartoes import every as every_cartao
 from .contas import conta_shown
 from .entries import entry_shown, previsto_shown
@@ -312,7 +312,7 @@ def _cotas(month: MonthOfCotas) -> CotasShown:
     if month.cotas and month.outside_entries:
         outside = Share(
             of="cota:none",
-            name=named(month.outside_names),
+            name=listed(month.outside_names),
             amount=fmt_cents(month.outside),
             size=0,
             entries=month.outside_entries,

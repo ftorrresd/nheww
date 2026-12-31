@@ -45,7 +45,7 @@ from datetime import date
 from .models import Opens
 from .money import Filed, Listed, Money, NoSuchFigure, Period
 from .store import Store
-from .text import normalize
+from .text import listed, normalize
 
 THRESHOLDS = (80, 100)  # per cent
 MAX_NAME = 60  # of one that joins others
@@ -113,11 +113,6 @@ class InAnother(ValueError):
         self.category, self.cota = category, cota
 
 
-def named(names: Sequence[str]) -> str:
-    """ "Mercado, Casa e Delivery"."""
-    return " e ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else "".join(names)
-
-
 @dataclass(frozen=True)
 class Terms:
     """How a cota is in a month."""
@@ -134,7 +129,7 @@ class Terms:
 
     @property
     def name(self) -> str:
-        return self.own_name or named(self.names)
+        return self.own_name or listed(self.names)
 
     @property
     def called(self) -> str:
@@ -406,7 +401,7 @@ class Cotas:
     def _refuse_name_of_joint(self, categories: Sequence[int]) -> None:
         """A cota of categorias is called by them, and nobody could tell the two apart by name."""
         names = {row["id"]: row["name"] for row in self._db.rows("SELECT id, name FROM categories")}
-        name = normalize(named([names[one] for one in categories]))
+        name = normalize(listed([names[one] for one in categories]))
         for one in self.terms():
             if one.own_name and normalize(one.own_name) == name:
                 raise NameOfJoint(one.own_name)

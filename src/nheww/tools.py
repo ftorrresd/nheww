@@ -103,6 +103,7 @@ from .text import (
     called,
     day_in_words,
     fmt_cents,
+    listed,
     normalize,
     parcelas_shown,
     parse_amount,
@@ -3267,7 +3268,7 @@ class Toolbox:
         self._refuse_guess(unsaid)
         if a.categories:
             raise cotas.OtherSort
-        names = cotas.named([one.name for one in parts.values()])
+        names = listed([one.name for one in parts.values()])
         limit = cents if cents is not None else sum(one.limit for one in parts.values())
         number = self.cotas.join(a.name or "", limit, list(parts), by)
         line = f"Cota criada: {self._cota_of(number).name}, R$ {fmt_cents(limit)} por mês"
@@ -3318,11 +3319,11 @@ class Toolbox:
         changes = [
             ("Nome", was.own_name or "", new.own_name or ""),
             ("Limite", f"R$ {fmt_cents(was.limit)}", f"R$ {fmt_cents(new.limit)}"),
-            ("Categorias", cotas.named(was.names), cotas.named(new.names)),
+            ("Categorias", listed(was.names), listed(new.names)),
             (
                 "Junta",
-                cotas.named([one.name for one in was.parts]),
-                cotas.named([one.name for one in new.parts]),
+                listed([one.name for one in was.parts]),
+                listed([one.name for one in new.parts]),
             ),
         ]
         self._kept(
@@ -3727,7 +3728,7 @@ class Toolbox:
         owners = self._owners(a.owners) or [self.run.user]
         self._refuse_guess(unsaid)
         assert a.kind  # noqa: S101 - refused above
-        whose = contas.listed([one.name for one in owners])
+        whose = listed([one.name for one in owners])
         named = a.name if a.name and words.has(a.name) and not banks.same(a.name, bank) else None
         there = self.contas.all()
         if named is None:
@@ -3750,7 +3751,7 @@ class Toolbox:
         parts = [] if banks.same(made.name, bank) else [bank]
         line = f"Conta cadastrada: {', '.join([made.name, *parts, f'{_KIND_NAMES[a.kind].lower()} de {whose}'])}."
         if made.principal_of:
-            line += f" É a principal de {contas.listed([one.name for one in made.principal_of])}."
+            line += f" É a principal de {listed([one.name for one in made.principal_of])}."
         line += " Para completar com a agência e o número, toque em Editar."
         self._kept(line, "conta", made.id)
         return {"ok": True, "account": made.name, **IN_THE_LINE}
@@ -3780,7 +3781,7 @@ class Toolbox:
         now = self.contas.one(was.id)
 
         def people(one: Conta) -> str:
-            return contas.listed([who.name for who in one.owners])
+            return listed([who.name for who in one.owners])
 
         changes = [
             ("Nome", was.name, now.name),
@@ -3796,7 +3797,7 @@ class Toolbox:
             self._is_registered("conta", now.id)
         line = f"Conta alterada: {now.name}. {told}"
         if came := [one.name for one in now.principal_of if one not in was.principal_of]:
-            line += f" Agora é a principal de {contas.listed(came)}."
+            line += f" Agora é a principal de {listed(came)}."
         if said := contas.moved_said(
             [one for one in moved if one[1] is None or one[1].id != now.id], self.contas.all()
         ):
@@ -3894,7 +3895,7 @@ class Toolbox:
         closes, due = a.closes or was.now.closes, a.due or was.now.due
 
         def ends(those: Sequence[Digits]) -> str:
-            return contas.listed([one.digits for one in those]) if those else "nenhum"
+            return listed([one.digits for one in those]) if those else "nenhum"
 
         changes = [
             ("Nome", was.name, name),

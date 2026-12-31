@@ -27,7 +27,7 @@ from .conferencias import Conferencias
 from .extrato import Extrato
 from .models import Opens, User
 from .store import Store
-from .text import called, normalize
+from .text import called, listed, normalize
 
 Kind = Literal["checking", "savings", "investment"]
 
@@ -140,12 +140,6 @@ def moved_said(moved: Moved, there: Sequence[Conta]) -> str | None:
         )
         or None
     )
-
-
-def listed(names: Sequence[str]) -> str:
-    """ "Ana, Bruno e Caio" """
-    *others, last = names
-    return f"{', '.join(others)} e {last}" if others else last
 
 
 def same_number(one: str, other: str) -> bool:
