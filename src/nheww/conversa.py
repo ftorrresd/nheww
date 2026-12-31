@@ -10,10 +10,11 @@ the same sequence; `Store.conversa` reads items by it.
 
 from __future__ import annotations
 
+import html
 from datetime import datetime
 from typing import Any, Protocol
 
-from .models import OutFixo
+from .models import Opens, OutFixo, OutRemoval
 from .store import Store
 
 
@@ -82,6 +83,18 @@ class Conversa(Protocol):
 
     async def offer_fixo(self, offer: OutFixo, *, person: int, thread_id: int | None = None) -> int:
         """The button that creates, changes or ends a fixo, for anyone to press."""
+        ...
+
+    async def show_change(
+        self, line: str, opens: Opens, *, person: int, thread_id: int | None = None
+    ) -> int:
+        """What was created or changed, in a line (light HTML) that opens the form of it."""
+        ...
+
+    async def offer_removal(
+        self, offer: OutRemoval, *, person: int, thread_id: int | None = None
+    ) -> int:
+        """The button that removes something of the casa's, for anyone to press and confirm."""
         ...
 
     async def show_file(
@@ -185,6 +198,21 @@ class StoredConversa:
             terms=offer.terms,
             user_id=person,
             thread_id=thread_id,
+        )
+
+    async def show_change(
+        self, line: str, opens: Opens, *, person: int, thread_id: int | None = None
+    ) -> int:
+        return self.store.add_opening(
+            line, opens, kind="notice", user_id=person, thread_id=thread_id
+        )
+
+    async def offer_removal(
+        self, offer: OutRemoval, *, person: int, thread_id: int | None = None
+    ) -> int:
+        said = html.escape(offer.said, quote=False)
+        return self.store.add_opening(
+            said, offer.of, removing=True, user_id=person, thread_id=thread_id
         )
 
     async def show_file(

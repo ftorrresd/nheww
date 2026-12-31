@@ -249,7 +249,7 @@ async def test_an_example_says_what_the_casa_already_has(settings):
     one = await attempt(
         settings, example, say("Certo."), use(("restore_transaction", {"transaction_id": 2})), say("✅ Restaurei o café."),
         use(("remember", {"text": "O mercado é no crédito do Bruno."})), say("✅ Vou lembrar."),
-        use(("rename_category", {"category": "Mercado", "new_name": "Compras"})), say("✅ Renomeei a categoria."), llm=llm,
+        use(("save_category", {"category": "Mercado", "name": "Compras"})), say("✅ Renomeei a categoria."), llm=llm,
     )
     assert one["held"], one["problems"]
     first = llm.requests[0][1]["content"]

@@ -27,7 +27,7 @@ from typing import Literal
 from . import filing
 from .db import Database
 from .parcelas import day_of
-from .text import MONTHS, fmt_cents
+from .text import MONTHS, fmt_cents, normalize
 
 Status = Literal["waiting", "confirmed", "dismissed"]
 
@@ -297,12 +297,15 @@ def month_said(month: str) -> str:
 
 
 def fixo_said(kind: str, terms: Terms, month: str) -> str:
-    """ "R$ 2.400,00 todo dia 5 para Imobiliária Sol, em Casa, a partir de janeiro de 2027"."""
+    """ "R$ 2.400,00 todo dia 5 para Imobiliária Sol, em Casa, a partir de janeiro de 2027". Whom it is paid to
+    is left out when that is what the fixo is called."""
     about = "cerca de " if terms.varies else ""
-    party = f"{'de' if kind == 'income' else 'para'} {terms.counterparty}"
+    party = f" {'de' if kind == 'income' else 'para'} {terms.counterparty}"
+    if normalize(terms.counterparty) == normalize(terms.name):
+        party = ""
     where = f", em {filing.said(terms.categories)}" if terms.categories else ""
     return (
-        f"{about}R$ {fmt_cents(terms.cents)} todo dia {terms.day} {party}{where},"
+        f"{about}R$ {fmt_cents(terms.cents)} todo dia {terms.day}{party}{where},"
         f" a partir de {month_said(month)}"
     )
 

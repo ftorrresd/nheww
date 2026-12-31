@@ -61,7 +61,8 @@ it ("a TV é 200 por mês, faltam 4 de 10").
 - "request": it wants what only nheww does: a figure or a list from the ledger ("quanto gastamos \
 no mercado?", "quanto ainda dá pra gastar com roupa?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito", \
 "o #31 foi do Bruno"), deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), the \
-receipt of an entry ("me mostra o comprovante do #31"), a change to a category, something paid or received every month to be expected, changed or \
+receipt of an entry ("me mostra o comprovante do #31"), a category to be created, renamed, merged or removed, the most to spend in \
+a month on something ("no máximo 350 por mês com roupa", "a cota de roupa agora é 400"), something paid or received every month to be expected, changed or \
 ended ("a academia é 90 todo dia 10", "todo mês pago 90 de academia"), or that there was none of it \
 this month ("este mês não teve aula de violão"), a meta, which is an amount to save for something, to be created or \
 changed ("queremos juntar 8 mil para o carro", "a meta do carro agora é 9 mil", and only "o carro vai ser 9 mil" \
@@ -76,7 +77,7 @@ unless it goes on from what the other person has just said. Give the number of t
 "thread", or 0 when it fits more than one and does not say which.
 - "talk": everything else, whatever numbers it has. A time, a date, an address. A price, a quote or \
 an offer that nobody has paid ("o encanador cobra 200", "vi a TV por 2.000"). A debt or a promise \
-("te devo 50"). A plan or a wish ("vou comprar uma TV em 10x", "amanhã pago a luz"). Something that \
+("te devo 50"). A plan or a wish ("vou comprar uma TV em 10x", "amanhã pago a luz", "a gente precisa economizar"). Something that \
 ran out ("acabou o gás"). A favor or a chore ("apaga a luz da sala"). What one person asks the other \
 ("você pagou a luz?", "quanto deu o almoço?"). A greeting, thanks, a joke.
 

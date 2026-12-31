@@ -31,6 +31,7 @@ from ..models import (
     MAX_DESCRIPTION,
     Activity,
     Device,
+    Kept,
 )
 from ..relatorios import MAX_NAME as MAX_RELATORIO
 from ..relatorios import MAX_TEXT
@@ -741,6 +742,15 @@ class ConferenciaShown(Wire):
     missing: list[MissingFatura]  # until somebody sends them
 
 
+class Opens(Wire):
+    """What a line of the conversa is about: its form opens from there, at once at the step that removes it if `removing`.
+    It may be gone by then."""
+
+    of: Kept
+    id: int
+    removing: bool
+
+
 class Item(Wire):
     """One item of the conversa. `id` is its place, and `changed` the number of its latest
     change, from the same count. The line of a lançamento has its `entry`, and no `text`. The
@@ -764,6 +774,7 @@ class Item(Wire):
     merge: MergeOffer | None  # what a person can confirm under its `text`
     previsto: Previsto | None
     fixo: Literal["create", "change", "end"] | None  # likewise: what it does to a fixo
+    opens: Opens | None
     files: list[File]
     audio: Audio | None
     quote: int | None  # the place of the item shown above it, which it replies to

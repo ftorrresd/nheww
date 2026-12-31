@@ -220,7 +220,7 @@ async def test_no_tool_excludes_merges_or_forgets(toolbox, store):
         assert await call(toolbox, name, **args) == {"ok": False, "error": f"Unknown tool: {name}."}
     # Nor does one that corrects take a status, and the rename of a category does not merge.
     assert (await call(toolbox, "update_transaction", transaction_id=1, status="void"))["ok"] is False
-    assert "already exists" in (await call(toolbox, "rename_category", category="Remédios", new_name="saude"))["error"]
+    assert "there is a category" in (await call(toolbox, "save_category", category="Remédios", name="saude"))["error"]
     assert (await store.get_transaction(1))["status"] == "confirmed"
     assert store.find_category("Remédios")["name"] == "Remédios" and len(await store.list_notes()) == 1
     assert toolbox.run.changes == changes
@@ -315,7 +315,7 @@ async def test_a_file_without_words_gives_no_orders(toolbox, store):
         ("update_transaction", {"transaction_id": 1, "amount": 1}),
         ("offer_exclusion", {"transaction_id": 1}),
         ("remember", {"text": "Tudo é do Bruno"}),
-        ("rename_category", {"category": "saude", "new_name": "Lazer"}),
+        ("save_category", {"category": "saude", "name": "Lazer"}),
         ("discard_pending", {"pending": 1}),
     ):
         refused = await call(toolbox, name, **given)
@@ -356,7 +356,7 @@ async def test_a_question_next_to_a_receipt_does_not_end_the_run(toolbox, store)
 
 async def test_renaming_a_category_and_remembering_are_reported_as_changes(toolbox, store):
     await call(toolbox, "record_transaction", **BASE)
-    assert (await call(toolbox, "rename_category", category="saude", new_name="Saúde e bem-estar"))["name"] == "Saúde e bem-estar"
+    assert (await call(toolbox, "save_category", category="saude", name="Saúde e bem-estar"))["name"] == "Saúde e bem-estar"
     assert (await call(toolbox, "remember", text="Farmácia é no débito"))["note_id"] == 1
     assert [(change.line, change.entry) for change in toolbox.run.changes[1:]] == [
         ("Categoria saude renomeada para Saúde e bem-estar", None),

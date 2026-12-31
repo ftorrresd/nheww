@@ -157,7 +157,27 @@ class OutFixo:
     terms: dict[str, Any] | None = None  # all of a new one, or what is to change
 
 
-OutItem = OutQuestion | OutFile | OutExclusion | OutMerge | OutFixo
+# What nheww can create and change because it was asked to, and what the conversa opens the form of.
+Kept = Literal["category", "cota", "meta", "fixo", "conta", "cartao", "relatorio"]
+
+
+@dataclass(frozen=True)
+class Opens:
+    """The form of one of them, by its number."""
+
+    what: Kept
+    number: int
+
+
+@dataclass
+class OutRemoval:
+    """The button that opens the step of the form that removes it: also for a person."""
+
+    of: Opens
+    said: str  # "Remover a cota de Restaurantes?"
+
+
+OutItem = OutQuestion | OutFile | OutExclusion | OutMerge | OutFixo | OutRemoval
 
 
 # --- what was saved, as people are told of it ---------------------------------------------------
@@ -178,4 +198,5 @@ class Change:
     line: str
     entry: dict[str, Any] | None = None
     done: str = ""
+    opens: Opens | None = None  # what the line opens the form of
     shown: bool = False  # its own line is in the conversa already, as that of a meta's money is

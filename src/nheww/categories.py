@@ -18,7 +18,7 @@ from typing import Any
 
 from . import filing
 from .cotas import Cotas
-from .models import Device
+from .models import Device, Opens
 from .store import Store
 
 
@@ -92,5 +92,6 @@ def _leave(
     that were to merge it, or something into it, say what became of it."""
     Cotas(store).follow(old["id"], into, device.person.id)
     store.close_merge_offers(old["id"], html.escape(said, quote=False))
+    store.close_removals(Opens("category", old["id"]), said)
     store.db.run("DELETE FROM categories WHERE id = ?1", old["id"])
     store.log(None, device.person.id, "merge_category" if "into" in logged else "remove_category", logged, True, "in the app")  # fmt: skip

@@ -188,9 +188,9 @@ async def test_an_estorno_takes_all_that_its_purchase_has(casa, ana):
 
 async def test_a_payment_of_a_fixo_has_all_that_people_gave_it(casa, ana):
     offer = OFFER | {"more_categories": ["Presentes"]}
-    await told(casa, ana, "@nheww aluguel 2.400 todo dia 5", use(("offer_fixo", offer)), say("-"))
+    await told(casa, ana, "@nheww aluguel 2.400 todo dia 5", use(("save_fixo", offer)), say("-"))
     assert await listed(ana) == [] and not casa.llm.tool_results()[-1]["ok"]  # nobody named it
-    await told(casa, ana, "@nheww aluguel 2.400 todo dia 5, é casa e presente", use(("offer_fixo", offer)), say("-"))
+    await told(casa, ana, "@nheww aluguel 2.400 todo dia 5, é casa e presente", use(("save_fixo", offer)), say("-"))
     assert (await take(ana)).status_code == 204
     assert (await listed(ana))[0]["category"] == "Casa, Presentes"
     paid = {"kind": "expense", "amount": 2400, "description": "Aluguel", "counterparty": "Imobiliária Sol", "category": "Casa", "method": "pix"}
@@ -200,8 +200,8 @@ async def test_a_payment_of_a_fixo_has_all_that_people_gave_it(casa, ana):
 
 async def test_a_fixo_gets_one_more_and_keeps_the_other(casa, ana):
     rent = await make(ana)
-    more = {"what": "change", "fixo": rent, "more_categories": ["Presentes"]}
-    await told(casa, ana, "@nheww o aluguel também é presente", use(("offer_fixo", more)), say("-"))
+    more = {"fixo": rent, "more_categories": ["Presentes"]}
+    await told(casa, ana, "@nheww o aluguel também é presente", use(("save_fixo", more)), say("-"))
     await take(ana)
     assert (await listed(ana))[0]["category"] == "Casa, Presentes"
 

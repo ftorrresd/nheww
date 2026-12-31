@@ -27,7 +27,7 @@ from . import metas
 from .db import parse_utc
 from .deletion import forget_attachment
 from .metas import AlreadyOut, Changed, Metas
-from .models import Device
+from .models import Device, Opens
 from .store import Store
 
 DAYS = 30
@@ -130,6 +130,8 @@ def remove_meta(kept: Metas, store: Store, number: int, revision: int, saved: in
             at = db.clock().astimezone(db.tz)
             kept.insert(number, -now.saved, at.date(), at.time(), by, by, closing=1)
         db.run("UPDATE metas SET removed_at = now(), changed_by = ?2 WHERE id = ?1", number, by)
+        who = db.value("SELECT name FROM users WHERE id = ?1", by)
+        store.close_removals(Opens("meta", number), f"{who} removeu a meta {now.name}.")
         for row in db.rows("SELECT id FROM savings WHERE meta_id = ?1", number):
             kept.reword(row["id"])  # its details do not offer to change it any more
 

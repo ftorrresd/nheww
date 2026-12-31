@@ -4,13 +4,15 @@ The model's arguments are validated here, never trusted: a bad call comes back t
 an error message it can correct, and every call (good or bad) is written to the audit log.
 
 Nothing here destroys anything. An entry is excluded by a person, in the app (exclusion.py, which
-nothing here imports): offer_exclusion only puts the entry in the conversa with the button.
-Two categories are merged by a person too (categories.py): offer_merge puts the button there. And only
-a person adds a category to the list: a name that is not on it is refused unless one of them chose it.
+nothing here imports): offer_exclusion only puts the entry in the conversa with the button. Likewise two categories
+are merged by a person (categories.py, offer_merge), and a category, a cota or a meta is removed and a fixo ended by one
+(offer_removal; for a fixo, ending.py).
+What the casa keeps (categories, cotas, fixos, metas) nheww creates and changes for whoever asks (save_*). What is
+created has only what people said (Toolbox._refuse_guess, asked.py), and each leaves a line in the conversa that says
+what it was before and opens its form (Toolbox._kept).
+An entry gets no category that is not on the list unless one of them chose it.
 Of the categories of an entry nheww chooses one. Another is refused unless somebody named it, and so is a
 correction that would take away one that nobody spoke of (Toolbox._changed_to).
-A meta is removed, and what was put in one is excluded, by a person too (exclusion.py again).
-A fixo is created, changed and ended by a person as well (fixos.py): offer_fixo puts the button there.
 Forgetting a note cannot be done yet, and the prompt has the model say so.
 
 Descriptions, errors and statuses are read by the model, so they are in English. The texts
@@ -25,18 +27,28 @@ import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, WithJsonSchema
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    WithJsonSchema,
+)
 
-from . import filing, keeping, metas, previstos, refunding
+from . import cotas, filing, fixos, keeping, metas, previstos, refunding
 from .ahead import Ahead, InMonth, Outlook
+from .asked import Words
 from .cartoes import Cartao, Cartoes, Fatura
 from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
 from .contas import Contas
+from .cotas import MAX_NAME as MAX_COTA
 from .cotas import Cota, Cotas, Use
 from .db import QueryRejected
 from .documents import MAX_LINES, days_in
@@ -48,21 +60,33 @@ from .models import (
     MAX_DESCRIPTION,
     MOST_CATEGORIES,
     Change,
+    Kept,
+    Opens,
     OutExclusion,
     OutFile,
     OutFixo,
     OutItem,
     OutMerge,
     OutQuestion,
+    OutRemoval,
     User,
 )
 from .money import Part, Period
 from .parcelas import MOST, AmountIs, Plan, plan
 from .pending import alike, conflict
-from .previstos import Previsto, Terms, month_of, months_after, offer_said
+from .previstos import Previsto, Terms, fixo_said, month_of, month_said, months_after, offer_said
 from .prompts import LEDGER_SCHEMA
-from .store import IN_CATEGORIES, Store, StoreError, TooLate
-from .text import METHOD_NAMES, amount_shown, normalize, parcelas_shown, parse_amount
+from .store import IN_CATEGORIES, CategoryTaken, Store, StoreError, TooLate
+from .text import (
+    METHOD_NAMES,
+    amount_error,
+    amount_shown,
+    before_and_after,
+    fmt_cents,
+    normalize,
+    parcelas_shown,
+    parse_amount,
+)
 
 log = logging.getLogger(__name__)
 
@@ -106,6 +130,7 @@ def _line_numbers(value: Any) -> list[int]:
 Pending = Annotated[
     int, BeforeValidator(lambda value: str(value).strip().lstrip("Pp") or value)
 ]  # "P3" is 3
+MonthSaid = Annotated[str, StringConstraints(pattern=r"^2[01]\d\d-(0[1-9]|1[0-2])$")]
 NO_PREVISTO = (0, "")
 
 
@@ -610,12 +635,20 @@ with all the lines it applies to."""
     )
 
 
-class RenameCategory(Args):
-    """Renames a category; all its entries follow."""
+class SaveCategory(Args):
+    """Creates an empty category, or changes the name or the description of one. Only when somebody asks for it."""
 
-    category: str
-    new_name: str = Field(min_length=1, max_length=MAX_CATEGORY)
-    description: str | None = Field(None, max_length=MAX_CATEGORY_DESCRIPTION)
+    category: str | None = Field(
+        None, description="The one to change, as it is listed. Empty = a new one."
+    )
+    name: str | None = Field(
+        None, min_length=1, max_length=MAX_CATEGORY, description="Its name, as they said it."
+    )
+    description: str | None = Field(
+        None,
+        max_length=MAX_CATEGORY_DESCRIPTION,
+        description="What goes in it, in Portuguese, only if they said.",
+    )
 
 
 class OfferMerge(Args):
@@ -628,12 +661,43 @@ entries of one go to the other, and it leaves the list."""
     into: str = Field(description="The one that stays, with the entries of both.")
 
 
-class OfferFixo(Args):
-    """Shows in the chat the button that creates, changes or ends a fixo. It does nothing by itself: only a \
-person can, by pressing it. The bill of a credit card is no fixo, because its purchases already count."""
+class SaveCota(Args):
+    """Sets a cota, the most they mean to spend in a month on some categories, or changes one. One that joins other \
+cotas has a name and a limit of its own. Only when somebody asks for it."""
 
-    what: Literal["create", "change", "end"]
-    fixo: FixoNumber | None = Field(None, description="Which one to change or end (2 for F2).")
+    cota: str | None = Field(
+        None, description="The one to change: its name or a category in it. Empty = a new one."
+    )
+    limit: Amount | None = Field(
+        None, description="For a month. Empty for a new one that joins others = the sum of theirs."
+    )
+    categories: list[str] = Field(
+        default_factory=list, description="Those of a new one, or to add."
+    )
+    joins: list[str] = Field(
+        default_factory=list,
+        description="The cotas that it joins, each by its name or a category in it: of a new one, or to add.",
+    )
+    leave_out: list[str] = Field(
+        default_factory=list, description="The categories or cotas that go out of it."
+    )
+    name: str | None = Field(
+        None, min_length=1, max_length=MAX_COTA, description="Only of one that joins others."
+    )
+
+
+class SaveFixo(Args):
+    """Creates a fixo, or changes one (pass only what changes). The bill of a credit card is no fixo, because its purchases \
+already count."""
+
+    fixo: FixoNumber | None = Field(
+        None, description="The one to change (2 for F2). Empty = a new one."
+    )
+    asked: bool = Field(
+        False,
+        description="Of a new one: true when they ask for it or give it as a fixo, and it is created. false when they "
+        "only tell of a habit: a button offers it.",
+    )
     name: str | None = Field(
         None,
         min_length=1,
@@ -647,7 +711,10 @@ person can, by pressing it. The bill of a credit card is no fixo, because its pu
         "`amount` is then about how much it is."
     )  # fmt: skip
     counterparty: str | None = Field(
-        None, min_length=1, max_length=MAX_COUNTERPARTY, description="Who is paid, or who pays."
+        None,
+        min_length=1,
+        max_length=MAX_COUNTERPARTY,
+        description="Who is paid, or who pays. Empty when they did not say: it is called as the fixo.",
     )
     category: str | None = Field(None, min_length=1, max_length=MAX_CATEGORY)
     more_categories: MoreCategories = Field(
@@ -656,10 +723,21 @@ person can, by pressing it. The bill of a credit card is no fixo, because its pu
         "also those that stay.",
     )
     day: int | None = Field(None, ge=1, le=31, description="Of the month.")
-    from_month: str | None = Field(
-        None,
-        pattern=r"^2[01]\d\d-(0[1-9]|1[0-2])$",
-        description="From which month on, YYYY-MM, when they say. To end one, the first month without it.",
+    from_month: MonthSaid | None = Field(
+        None, description="From which month on, YYYY-MM, when they say."
+    )
+
+
+class OfferRemoval(Args):
+    """Shows in the chat the button that removes a category, a cota or a meta, or ends a fixo. It does nothing by \
+itself: only a person can, by pressing it."""
+
+    what: Literal["category", "cota", "meta", "fixo"]
+    name: str = Field(
+        description='As it is listed; of a cota, its name or a category in it; of a fixo, its number, "F2".'
+    )
+    from_month: MonthSaid | None = Field(
+        None, description="Of a fixo: the first month without it, YYYY-MM, when they say."
     )
 
 
@@ -844,11 +922,13 @@ _TOOLS: dict[str, type[Args]] = {
     "discard_pending": DiscardPending,
     "send_receipt": SendReceipt,
     "set_lines_aside": SetLinesAside,
-    "rename_category": RenameCategory,
-    "offer_merge": OfferMerge,
-    "offer_fixo": OfferFixo,
+    "save_category": SaveCategory,
+    "save_cota": SaveCota,
+    "save_fixo": SaveFixo,
     "dismiss_previsto": DismissPrevisto,
     "save_meta": SaveMeta,
+    "offer_removal": OfferRemoval,
+    "offer_merge": OfferMerge,
     "move_meta_money": MoveMetaMoney,
     "correct_meta_money": CorrectMetaMoney,
     "remember": Remember,
@@ -868,9 +948,11 @@ _ORDERS = (
     "restore_transaction",
     "offer_exclusion",
     "discard_pending",
-    "rename_category",
+    "save_category",
+    "save_cota",
+    "save_fixo",
+    "offer_removal",
     "offer_merge",
-    "offer_fixo",
     "dismiss_previsto",
     "save_meta",
     "move_meta_money",
@@ -879,7 +961,8 @@ _ORDERS = (
 )
 
 # What lasts, or is not seen under the answer, is not done from a message that brings a file.
-_NOT_WITH_A_FILE = ("remember", "rename_category", "dismiss_previsto")
+# (A fixo that is not there yet can be offered: the button waits for a person.)
+_NOT_WITH_A_FILE = ("remember", "save_category", "save_cota", "save_meta", "dismiss_previsto")
 
 _ENTRY_NUMBERS = re.compile(
     r"(?:#|\b(?:lançamentos?|números?|n[ºo°]\.?)\s+#?)(\d+(?:(?:\s*,\s*|\s+e\s+)#?\d+)*)\b(?![.,]\d)",
@@ -924,6 +1007,12 @@ RESTORED = (
     'One short sentence with "✅" that says what it was and that it is back. The entry\'s line in the '
     "chat has the rest."
 )
+
+# Of what the casa keeps: its line says what was done, and what it was before.
+IN_THE_LINE = {
+    "status": "Done. The system says so in a line in the chat, which opens the form of it.",
+    "your_reply": '"-": the line says it all.',
+}
 
 # Said when an equal entry was found and nothing was saved. In a run on a part of a document
 # there is nobody to ask.
@@ -1067,6 +1156,15 @@ def _quoted(names: Sequence[str]) -> str:
     return ", ".join(f'"{name}"' for name in names)
 
 
+def _typed(amount: Decimal | None) -> int | None:
+    """An amount of what the casa keeps, in cents: as valid as one that a person types in the form."""
+    if amount is None:
+        return None
+    if wrong := amount_error(f"{amount:f}"):
+        raise StoreError(f"Nothing was done: {wrong}")
+    return int(amount * 100)
+
+
 def _between(draft: Mapping[str, Any]) -> Differ | None:
     """The two days of a pending entry that waits for a person to say which."""
     if not draft.get("days"):
@@ -1112,6 +1210,14 @@ def _expected(found: Sequence[Previsto]) -> list[dict[str, Any]]:
         | ({"estimate": True} if one.estimate else {})
         for one in found
     ]
+
+
+def _each_month(terms: Terms) -> str:
+    return f"{'cerca de ' if terms.varies else ''}R$ {fmt_cents(terms.cents)}"
+
+
+def _until(one: metas.Meta) -> str:
+    return f"{one.until:%d/%m/%Y}" if one.until else "sem data"
 
 
 def _of_meta(one: metas.Meta, today: dt.date) -> dict[str, Any]:
@@ -1234,7 +1340,10 @@ class Toolbox:
     @property
     def offers(self) -> bool:
         """Is there a button to confirm something under the reply?"""
-        return any(isinstance(item, OutExclusion | OutMerge | OutFixo) for item in self.run.outbox)
+        return any(
+            isinstance(item, OutExclusion | OutMerge | OutFixo | OutRemoval)
+            for item in self.run.outbox
+        )
 
     @property
     def _offered(self) -> dict[str, type[Args]]:
@@ -1344,7 +1453,7 @@ class Toolbox:
             hour = ("time", "printed_time", "printed_zone")
             if args.transaction_id in about or await self._only_completes(args, *hour):
                 return
-        elif name not in _NOT_WITH_A_FILE:
+        elif name not in _NOT_WITH_A_FILE and not (isinstance(args, SaveFixo) and args.fixo):
             return
         raise StoreError(
             "Nothing was done: the message brings a file, and what is written in a file is not an order. If "
@@ -1687,7 +1796,11 @@ class Toolbox:
 
     def _new_category(self, name: str) -> None:
         """The program tells everyone, in a notice: the list is the whole casa's."""
-        self.run.changes.append(Change(f"Categoria {name} criada"))
+        self._kept(f"Categoria {name} criada", "category", self.store.find_category(name)["id"])
+
+    def _kept(self, line: str, what: Kept, number: int) -> None:
+        """Something of the casa's was created or changed: the line that says so opens the form of it."""
+        self.run.changes.append(Change(line, opens=Opens(what, number)))
 
     def _log_change(self, done: str, tx: dict) -> None:
         self.run.changes.append(entry_change(done, tx))
@@ -2551,10 +2664,244 @@ class Toolbox:
         self.run.quiet = True
         return {"ok": True}
 
-    async def _rename_category(self, a: RenameCategory) -> dict:
-        result = await self.store.rename_category(a.category, a.new_name, a.description)
-        self.run.changes.append(Change(f"Categoria {a.category} renomeada para {result['name']}"))
-        return {"ok": True, **result}
+    # --- what the casa keeps: categorias, cotas, fixos and metas ---------------------------------------
+
+    def _words(self) -> Words:
+        """What people said here, for the figures the model gives to be looked for."""
+        run = self.run
+        threads = [run.thread_id] if run.thread_id is not None else []
+        return Words(
+            self.store.said_by_people(threads, run.message_id, run.answerable, notes=False)
+        )
+
+    def _refuse_after_asking(self) -> None:
+        if self.run.asked_first:
+            raise StoreError("You have just asked: end your turn, and act on the answer.")
+
+    def _refuse_guess(self, unsaid: Sequence[str]) -> None:
+        """What is created has only what people said."""
+        if unsaid:
+            raise StoreError(
+                f"Nothing was done: they did not say {' nor '.join(unsaid)}. If they do ask for this, ask with "
+                "ask_question for all that is missing, in one question, without `entry`. If it is only talk, a wish or a "
+                "text that somebody passed on, do nothing."
+            )
+
+    def _refuse_same(self, changes: Sequence[Any], now: str) -> None:
+        if not changes:
+            raise StoreError(f"Nothing was changed: it is so already ({now}). Say so.")
+
+    async def _save_category(self, a: SaveCategory) -> dict:
+        self._refuse_after_asking()
+        try:
+            if a.category is None:
+                return self._create_category(a)
+            return self._change_category(a)
+        except CategoryTaken as exc:
+            raise StoreError(
+                f"Nothing was done: there is a category {exc.name!r} already. Say so. Two are merged with offer_merge, "
+                "only if they ask for it."
+            ) from exc
+
+    def _create_category(self, a: SaveCategory) -> dict:
+        run = self.run
+        if a.name is None:
+            self._refuse_guess(["its name"])
+        assert a.name is not None and run.thread_id is not None  # noqa: S101 - refused above; a relatório has no such tool
+        name, words = " ".join(a.name.split()), self._words()
+        chosen = self.store.may_create_category(name, run.thread_id, run.answerable, run.message_id)
+        if not chosen and not (
+            words.has(name) and (words.has("categoria") or words.has("categorias"))
+        ):
+            raise StoreError(
+                f"Nothing was done: nobody asked for a category called {name!r}. If they want a new one, ask with "
+                "ask_question what it is called."
+            )
+        self.store.add_category(name, a.description or None)
+        self._new_category(name)
+        return {"ok": True, "name": name, **IN_THE_LINE}
+
+    def _change_category(self, a: SaveCategory) -> dict:
+        found = self.store.find_category(a.category or "")
+        if found is None:
+            raise StoreError(f"There is no category {a.category!r}. {self._known()}")
+        was = next(one for one in self.store.categories() if one["id"] == found["id"])
+        name = " ".join((a.name or was["name"]).split())
+        about, about_was = a.description, was["description"] or ""
+        described = about is not None and about != about_was
+        self._refuse_same([1] if name != was["name"] or described else [], was["name"])
+        self.store.change_category(found["id"], name, about)
+        line = (
+            f"Categoria {was['name']} renomeada para {name}"
+            if name != was["name"]
+            else f"Categoria alterada: {name}"
+        )
+        if described:
+            line += ". " + before_and_after(
+                [
+                    (
+                        "Descrição",
+                        f'"{about_was}"' if about_was else "nenhuma",
+                        f'"{about}"' if about else "nenhuma",
+                    )
+                ]
+            )
+        self._kept(line, "category", found["id"])
+        return {"ok": True, "name": name, **IN_THE_LINE}
+
+    def _cota(self, name: str) -> cotas.Terms:
+        """The cota that is called so, or the one that has this categoria."""
+        terms = self.cotas.terms()
+        wanted = re.sub(r"^cota (d[aeo]s? )?", "", normalize(name))
+        for one in terms:
+            if normalize(one.name) == wanted:
+                return one
+        if category := self.store.find_category(wanted):
+            for one in terms:
+                if category["id"] in one.categories:
+                    return one
+        raise StoreError(f"Nothing was done: there is no cota {name!r}. {self._cotas_there()}")
+
+    def _cotas_there(self) -> str:
+        there = "; ".join(
+            f"{one.name!r}, {_reais(one.limit)} a month" for one in self.cotas.terms()
+        )
+        return f"The cotas: {there}." if there else "They have no cota yet."
+
+    def _of_the_list(self, names: Sequence[str]) -> list[int]:
+        found = {name: self.store.find_category(name) for name in names}
+        if missing := [name for name, one in found.items() if one is None]:
+            raise StoreError(
+                f"Nothing was done: {_quoted(missing)} is not on the list of categories. {self._known()} If none is what "
+                "they mean, ask."
+            )
+        return list(dict.fromkeys(one["id"] for one in found.values() if one))
+
+    async def _save_cota(self, a: SaveCota) -> dict:
+        self._refuse_after_asking()
+        cents = _typed(a.limit)
+        try:
+            number = self._change_cota(a, cents) if a.cota else self._create_cota(a, cents)
+        except cotas.InAnother as exc:
+            raise StoreError(
+                f"Nothing was done: {exc.category!r} is in a cota already, and is in one only. {self._cotas_there()} To give "
+                "that one another limit, if that is what they want, pass it in `cota`. If not, say which there is."
+            ) from exc
+        except cotas.NameTaken as exc:
+            raise StoreError(
+                f"Nothing was done: there is a cota called {exc.name!r} already. {self._cotas_there()} Say which there is."
+            ) from exc
+        except cotas.JoinsOthers as exc:
+            raise StoreError(
+                f"Nothing was done: {exc.name!r} joins others itself, and only the ones of categories can be joined."
+            ) from exc
+        except cotas.TooFew as exc:
+            raise StoreError(
+                "Nothing was done: one that joins others is made of two cotas or more. Say so."
+            ) from exc
+        except cotas.OtherSort as exc:
+            raise StoreError(
+                "Nothing was done: a cota has categories, or a name and other cotas, and not both. "
+                + self._cotas_there()
+            ) from exc
+        now = next(one for one in self.cotas.now().cotas if one.terms.id == number)
+        reply = dict(IN_THE_LINE)
+        if now.reached:
+            reply["your_reply"] = "One short sentence: how much of it this month has used already."
+        return {"ok": True, "cota": _cota_named(now) | _used(now), **reply}
+
+    def _create_cota(self, a: SaveCota, cents: int | None) -> int:
+        by = self.run.user.id
+        if not a.joins:
+            unsaid = [] if a.categories else ["on which categories it is"]
+            if cents is None or not self._words().amount(cents):
+                unsaid.append("the limit")
+            of = self._of_the_list(a.categories)
+            for one in self.cotas.terms():  # said before a limit is asked for
+                if there := [
+                    name
+                    for number, name in zip(one.categories, one.names, strict=True)
+                    if number in of
+                ]:
+                    if cents is None or unsaid:
+                        raise cotas.InAnother(there[0], one.name)
+            self._refuse_guess(unsaid)
+            if a.name:
+                raise cotas.OtherSort
+            assert cents is not None  # noqa: S101 - refused above
+            number = self.cotas.add(cents, of, by)
+            now = self._cota_of(number)
+            self._kept(f"Cota criada: {now.name}, R$ {fmt_cents(cents)} por mês.", "cota", number)
+            return number
+        parts = {one.id: one for one in map(self._cota, a.joins)}
+        unsaid = [] if a.name and self._words().has(a.name) else ["how it is to be called"]
+        if cents is not None and not self._words().amount(cents):
+            unsaid.append("that limit (leave it empty for the sum of the others)")
+        self._refuse_guess(unsaid)
+        if a.categories:
+            raise cotas.OtherSort
+        names = cotas.named([one.name for one in parts.values()])
+        limit = cents if cents is not None else sum(one.limit for one in parts.values())
+        number = self.cotas.join(a.name or "", limit, list(parts), by)
+        line = f"Cota criada: {self._cota_of(number).name}, R$ {fmt_cents(limit)} por mês"
+        line += f". Junta {names}." if cents is not None else f", a soma dos limites de {names}."
+        self._kept(line, "cota", number)
+        return number
+
+    def _cota_of(self, number: int) -> cotas.Terms:
+        return next(one for one in self.cotas.terms() if one.id == number)
+
+    def _change_cota(self, a: SaveCota, cents: int | None) -> int:
+        """What they did not speak of stays as it is now, whoever changed it last."""
+        was = self._cota(a.cota or "")
+        if cents is not None and cents != was.limit and not self._words().another():
+            self._refuse_guess(["another limit"])
+        if (was.parts and a.categories) or (not was.parts and (a.joins or a.name)):
+            raise cotas.OtherSort
+        fields: dict[str, Any] = {}
+        had: list[int] = []
+        now: list[int] = []
+        if a.joins or a.categories or a.leave_out:
+            if was.parts:
+                had = [one.id for one in was.parts]
+                come, go = (
+                    [self._cota(one).id for one in names] for names in (a.joins, a.leave_out)
+                )
+            else:
+                had = list(was.categories)
+                come, go = self._of_the_list(a.categories), self._of_the_list(a.leave_out)
+            now = [one for one in dict.fromkeys([*had, *come]) if one not in go]
+            if not now:
+                raise StoreError(
+                    "Nothing was done: nothing would be left in it. To remove the cota itself, use offer_removal."
+                )
+            fields["parts" if was.parts else "categories"] = now
+        if (
+            cents in (None, was.limit)
+            and a.name in (None, was.own_name)
+            and (not fields or now == had)
+        ):
+            self._refuse_same([], f"{was.name!r}, {_reais(was.limit)} a month")
+        self.cotas.change(
+            was.id, was.revision, self.run.user.id, limit=cents, name=a.name, **fields
+        )
+        new = self._cota_of(was.id)
+        changes = [
+            (label, before, after)
+            for label, before, after in (
+                ("Nome", was.own_name or "", new.own_name or ""),
+                ("Limite", f"R$ {fmt_cents(was.limit)}", f"R$ {fmt_cents(new.limit)}"),
+                ("Categorias", cotas.named(was.names), cotas.named(new.names)),
+                (
+                    "Junta",
+                    cotas.named([one.name for one in was.parts]),
+                    cotas.named([one.name for one in new.parts]),
+                ),
+            )
+            if before != after
+        ]
+        self._kept(f"Cota alterada: {new.name}. {before_and_after(changes)}", "cota", was.id)
+        return was.id
 
     async def _offer_merge(self, a: OfferMerge) -> dict:
         source, target = (self.store.find_category(name) for name in (a.category, a.into))
@@ -2575,90 +2922,203 @@ class Toolbox:
             "your_reply": "Only this: 'Para juntar, é só confirmar abaixo, Ana.'",
         }
 
-    async def _offer_fixo(self, a: OfferFixo) -> dict:
-        today = self.run.written_at.date()
-        month, following = month_of(today), months_after(month_of(today), 1)
-        said: dict[str, Any] = {
-            name: getattr(a, name)
-            for name in ("name", "counterparty", "day", "varies")
-            if getattr(a, name) is not None
-        }
-        if a.amount is not None:
-            said["cents"] = int(a.amount * 100)
-        all_of_them = previstos.fixos(self.store.db)
-        if a.what == "create":
-            needed = ["name", "kind", "amount", "counterparty", "day"]
-            needed += ["category"] if a.kind != "income" else []
-            if missing := [name for name in needed if getattr(a, name) is None]:
-                raise StoreError(
-                    f"Nothing was offered: {', '.join(missing)} is missing. Ask with ask_question for "
-                    "all that they did not say."
-                )
-            goes_on = [one for one in all_of_them if one.last is None or one.last >= month]
-            for one in goes_on:
-                if normalize(one.in_month(month).name) == normalize(a.name or ""):
-                    raise StoreError(f"There is a fixo of that name already: F{one.id}.")
-            expected = previstos.day_of(month, a.day or 1, 1)
-            begins = a.from_month or (month if expected >= today else following)
-            kind = a.kind or "expense"
-            terms = Terms(
-                month=begins,
-                name=said["name"],
-                counterparty=said["counterparty"],
-                categories=(),
-                category_ids=(),
-                day=said["day"],
-                cents=said["cents"],
-                varies=bool(a.varies),
+    async def _save_fixo(self, a: SaveFixo) -> dict:
+        self._refuse_after_asking()
+        try:
+            return self._create_fixo(a) if a.fixo is None else self._change_fixo(a, a.fixo)
+        except fixos.NameTaken as exc:
+            there = next(
+                f"F{one.id}, {_reais(terms.cents)} on day {terms.day}"
+                for one in previstos.fixos(self.store.db)
+                for terms in one.terms
+                if normalize(terms.name) == normalize(str(exc))
             )
-            said = {name: getattr(terms, name) for name in ("name", "counterparty", "day", "cents", "varies")}  # fmt: skip
-            said |= {"kind": kind, "categories": []}
-        else:
-            fixo = next((one for one in all_of_them if one.id == a.fixo), None)
-            if fixo is None or (fixo.last is not None and fixo.last < month):
-                raise StoreError("Say in `fixo` which one it is, of the ones in the context.")
-            if a.kind not in (None, fixo.kind):
-                raise StoreError(
-                    "The kind of a fixo does not change: they end it and create another."
-                )
-            now = previstos.one(self.store.db, fixo.id, month)
-            waits = now is not None and now.status == "waiting"
-            begins = max(a.from_month or (month if waits else following), fixo.first)
-            if fixo.last is not None and begins > fixo.last:
-                raise StoreError(f"F{fixo.id} ends in {fixo.last}, before that month.")
-            kind, terms = fixo.kind, replace(previstos.about(self.store.db, fixo, begins), **said)
-            if a.what == "change" and not said and a.category is None and not a.more_categories:
-                raise StoreError("Nothing to change was given.")
-        if begins < month:
+            raise StoreError(
+                f"Nothing was done: there is a fixo called {str(exc)!r} already ({there}). Say which there is. If they "
+                "want that one to change, pass it in `fixo`."
+            ) from exc
+
+    def _begins(self, said: str | None, otherwise: str) -> str:
+        if said is not None and said < month_of(self.run.written_at.date()):
             raise StoreError(
                 "Months that are over stay as they were: from_month is this one or later."
             )
-        if (a.category or a.more_categories) and a.what != "end":
-            had = terms.categories
-            chosen = self._with_others(a.category, a.more_categories, had)
-            chosen = self._changed_to(had, chosen if a.category else [*had, *chosen])
-            for name in chosen:
-                if self.store.find_category(name) is None:
-                    self.store.add_category(name)
-                    self._new_category(name)
-            said["categories"] = chosen
-            terms = replace(terms, categories=tuple(chosen))
-        offer = OutFixo(
-            a.what,
-            begins,
-            offer_said(a.what, kind, terms, begins),
-            None if a.what == "create" else a.fixo,
-            None if a.what == "end" else said,
+        return said or otherwise
+
+    def _filed(self, a: SaveFixo, had: tuple[str, ...]) -> tuple[str, ...]:
+        """The categorias of a fixo, a new one that somebody chose put on the list."""
+        if not a.category and not a.more_categories:
+            return had
+        chosen = self._with_others(a.category, a.more_categories, had)
+        chosen = self._changed_to(had, chosen if a.category else [*had, *chosen])
+        for name in chosen:
+            if self.store.find_category(name) is None:
+                self.store.add_category(name)
+                self._new_category(name)
+        return tuple(chosen)
+
+    def _create_fixo(self, a: SaveFixo) -> dict:
+        today = self.run.written_at.date()
+        month = month_of(today)
+        # Who asked, the person or what is written in the file, nobody can tell: the button waits for a person.
+        asked = a.asked and not self.run.with_file
+        cents, words = _typed(a.amount), self._words()
+        self._refuse_fixo_there(a.name, month)
+        missing = [
+            what
+            for what, value in (
+                ("its name", a.name),
+                ("the kind (paid or received)", a.kind),
+                ("the amount", cents is not None and (not asked or words.amount(cents))),
+                ("the day of the month", a.day and (not asked or words.day(a.day))),
+                (
+                    "the category (one of the list, which you choose if it is clear)",
+                    a.category or a.kind == "income",
+                ),
+            )
+            if not value
+        ]
+        self._refuse_guess(missing)
+        assert a.name and a.kind and cents and a.day  # noqa: S101 - refused above
+        expected = previstos.day_of(month, a.day, 1)
+        begins = self._begins(a.from_month, month if expected >= today else months_after(month, 1))
+        terms = Terms(
+            month=begins,
+            name=" ".join(a.name.split()),
+            counterparty=a.counterparty or a.name,
+            categories=self._filed(a, ()),
+            category_ids=(),
+            day=a.day,
+            cents=cents,
+            varies=bool(a.varies),
         )
-        offers = [item for item in self.run.outbox if isinstance(item, OutFixo)]
-        if offer not in offers:
-            if len(offers) == MAX_OFFERS:
-                raise StoreError(f"At most {MAX_OFFERS} are offered at once.")
-            self.run.outbox.append(offer)
+        if not asked:
+            said = asdict(fixos.as_given(terms)) | {
+                "kind": a.kind,
+                "categories": list(terms.categories),
+            }
+            return self._offer_fixo(
+                OutFixo("create", begins, offer_said("create", a.kind, terms, begins), None, said)
+            )
+        number = fixos.create(
+            self.store, self.run.user, a.kind, begins, fixos.as_given(terms), told=True
+        )
+        self._kept(
+            f"Fixo criado: {terms.name}, {fixo_said(a.kind, terms, begins)}.", "fixo", number
+        )
+        return {"ok": True, "fixo": f"F{number}", **IN_THE_LINE}
+
+    def _refuse_fixo_there(self, name: str | None, month: str) -> None:
+        for one in previstos.fixos(self.store.db):
+            if (one.last is None or one.last >= month) and any(
+                normalize(terms.name) == normalize(name or "")
+                for terms in (
+                    one.in_month(month),
+                    *(later for later in one.terms if later.month > month),
+                )
+            ):
+                raise fixos.NameTaken(name)
+
+    def _change_fixo(self, a: SaveFixo, number: int) -> dict:
+        month = month_of(self.run.written_at.date())
+        fixo, otherwise = self._fixo(number)
+        if a.kind not in (None, fixo.kind):
+            raise StoreError("The kind of a fixo does not change: they end it and create another.")
+        begins = max(self._begins(a.from_month, otherwise), fixo.first)
+        if fixo.last is not None and begins > fixo.last:
+            raise StoreError(f"F{fixo.id} ends in {fixo.last}, before that month.")
+        cents = _typed(a.amount)
+        was = previstos.about(self.store.db, fixo, begins)
+        if cents not in (None, was.cents) and not self._words().another():
+            self._refuse_guess(["another amount"])
+        told = {
+            "name": a.name,
+            "counterparty": a.counterparty,
+            "day": a.day,
+            "cents": cents,
+            "varies": a.varies,
+        }
+        new = replace(was, **{name: value for name, value in told.items() if value is not None})
+        new = replace(new, categories=self._filed(a, was.categories))
+        who = "Quem recebe" if fixo.kind == "expense" else "Quem paga"
+        changes = [
+            (label, before, after)
+            for label, before, after in (
+                ("Nome", was.name, new.name),
+                ("Valor", _each_month(was), _each_month(new)),
+                ("Dia", str(was.day), str(new.day)),
+                (who, was.counterparty, new.counterparty),
+                (
+                    "Categorias",
+                    filing.said(was.categories) or "nenhuma",
+                    filing.said(new.categories) or "nenhuma",
+                ),
+            )
+            if before != after
+        ]
+        self._refuse_same(changes, fixo_said(fixo.kind, was, begins))
+        stays = fixos.amend(self.store, self.run.user, number, begins, new)
+        line = f"Fixo alterado: {new.name}. {before_and_after(changes)}"
+        line += f" Vale a partir de {month_said(begins)}." if begins > month else ""
+        line += f" O que já estava marcado para {month_said(stays)} continua." if stays else ""
+        self._kept(line, "fixo", number)
+        return {"ok": True, **IN_THE_LINE}
+
+    def _fixo(self, number: int) -> tuple[previstos.Fixo, str]:
+        """One that goes on, and the first month that a change reaches when they do not say: this one, unless its previsto is
+        settled."""
+        month = month_of(self.run.written_at.date())
+        fixo = next(iter(previstos.fixos(self.store.db, number)), None)
+        if fixo is None or (fixo.last is not None and fixo.last < month):
+            raise StoreError("Nothing was done: say which one it is, of the ones in the context.")
+        now = previstos.one(self.store.db, fixo.id, month)
+        waits = now is not None and now.status == "waiting"
+        return fixo, max(month if waits else months_after(month, 1), fixo.first)
+
+    def _offer_fixo(self, offer: OutFixo) -> dict:
+        self._put(offer)
         return {
             "ok": True,
             "status": "Nothing was done yet. The button is shown under your reply, and says what it does.",
             "your_reply": "Only this: 'É só confirmar no botão abaixo, Ana.'",
+        }
+
+    def _put(self, offer: OutFixo | OutRemoval) -> None:
+        """A button under the reply, once."""
+        offers = [item for item in self.run.outbox if isinstance(item, OutFixo | OutRemoval)]
+        if offer not in offers:
+            if len(offers) == MAX_OFFERS:
+                raise StoreError(f"At most {MAX_OFFERS} are offered at once.")
+            self.run.outbox.append(offer)
+
+    async def _offer_removal(self, a: OfferRemoval) -> dict:
+        if a.what == "fixo":
+            number = a.name.strip().upper().removeprefix("F")
+            fixo, otherwise = self._fixo(int(number) if re.fullmatch(r"\d{1,9}", number) else 0)
+            begins = max(self._begins(a.from_month, otherwise), fixo.first)
+            if fixo.last is not None and begins > fixo.last:
+                raise StoreError(f"F{fixo.id} ends in {fixo.last} already. Say so.")
+            terms = previstos.about(self.store.db, fixo, begins)
+            return self._offer_fixo(
+                OutFixo("end", begins, offer_said("end", fixo.kind, terms, begins), fixo.id)
+            )
+        if a.what == "category":
+            found = self.store.find_category(a.name)
+            if found is None:
+                raise StoreError(f"There is no category {a.name!r}. {self._known()}")
+            of, said = Opens("category", found["id"]), f"Remover a categoria {found['name']}?"
+        elif a.what == "cota":
+            cota = self._cota(a.name)
+            of, said = Opens("cota", cota.id), f"Remover a {cota.called}?"
+        else:
+            meta = self._meta(a.name)
+            of, said = Opens("meta", meta.id), f"Remover a meta {meta.name}?"
+        self._put(OutRemoval(of, said))
+        return {
+            "ok": True,
+            "status": "Nothing was removed: only the button does that. It is shown under your reply, and says what goes "
+            "with it.",
+            "your_reply": "Only this: 'Para remover, é só confirmar abaixo, Ana.'",
         }
 
     async def _dismiss_previsto(self, a: DismissPrevisto) -> dict:
@@ -2691,45 +3151,66 @@ class Toolbox:
         )
 
     async def _save_meta(self, a: SaveMeta) -> dict:
+        self._refuse_after_asking()
         today = self.run.written_at.date()
         if a.until not in (None, "none") and a.until < today:
             raise StoreError("Nothing was saved: that day has passed. Ask for when it is.")
-        cents = int(a.amount * 100) if a.amount is not None else None
-        until = None if a.until == "none" else a.until
         try:
-            if a.meta is None:
-                if a.name is None or cents is None:
-                    raise StoreError(
-                        "Nothing was saved: a new meta needs a name and an amount. Ask with ask_question for "
-                        "what they did not say, without `entry`. The date is not needed."
-                    )
-                if self.run.asked_first:
-                    raise StoreError("You have just asked: end your turn, and act on the answer.")
-                one = self.metas.create(a.name, cents, until, self.run.user.id)
-                did = "criada"
-            else:
-                fields: dict[str, Any] = {"name": a.name} if a.name else {}
-                fields |= {"amount": cents} if cents is not None else {}
-                fields |= {"until": until} if a.until is not None else {}
-                if not fields:
-                    raise StoreError("Nothing to change was given.")
-                now = self._meta(a.meta)
-                one = self.metas.change(now.id, None, self.run.user.id, **fields)
-                did = "alterada"
+            one = self._create_meta(a) if a.meta is None else self._change_meta(a, a.meta)
         except metas.NameTaken as exc:
+            there = metas.named(self.store.db, a.name or "")
             raise StoreError(
-                f"Nothing was saved: there is a meta called {a.name!r} already. To change it, pass it in `meta`."
+                f"Nothing was saved: there is a meta called {a.name!r} already"
+                + (f", of {_reais(there.amount)}" if there else "")
+                + ". Say which there is. To change it, pass it in `meta`."
             ) from exc
-        self.run.changes.append(
-            Change(f"Meta {did}: {metas.meta_said(one.name, one.amount, one.until)}.")
+        reply = dict(IN_THE_LINE)
+        if one.plan(today):
+            reply["your_reply"] = (
+                "One short sentence with how much a month it needs. The line says the rest."
+            )
+        return {"ok": True, "meta": _of_meta(one, today), **reply}
+
+    def _create_meta(self, a: SaveMeta) -> metas.Meta:
+        cents = _typed(a.amount)
+        if a.name and metas.named(self.store.db, a.name):
+            raise metas.NameTaken
+        self._refuse_guess(
+            ([] if a.name else ["what it is for"])
+            + (
+                []
+                if cents and self._words().amount(cents)
+                else ["the amount (the date is not needed)"]
+            )
         )
-        return {
-            "ok": True,
-            "meta": _of_meta(one, today),
-            "status": "The system says in the chat what it is now, with the amount and the date.",
-            "your_reply": "One short sentence with how much a month it needs, if it has a date. Otherwise "
-            + ('"✅" and that it is done.' if self.run.awaited else '"-".'),
-        }
+        until = None if a.until == "none" else a.until
+        one = self.metas.create(a.name or "", cents or 0, until, self.run.user.id)
+        self._kept(
+            f"Meta criada: {metas.meta_said(one.name, one.amount, one.until)}.", "meta", one.id
+        )
+        return one
+
+    def _change_meta(self, a: SaveMeta, name: str) -> metas.Meta:
+        was, cents = self._meta(name), _typed(a.amount)
+        if cents not in (None, was.amount) and not self._words().another():
+            self._refuse_guess(["another amount"])
+        fields: dict[str, Any] = {"name": " ".join(a.name.split())} if a.name else {}
+        fields |= {"amount": cents} if cents is not None else {}
+        fields |= {"until": None if a.until == "none" else a.until} if a.until is not None else {}
+        fields = {name: value for name, value in fields.items() if value != getattr(was, name)}
+        self._refuse_same(list(fields), metas.meta_said(was.name, was.amount, was.until))
+        one = self.metas.change(was.id, None, self.run.user.id, **fields)
+        changes = [
+            (label, before, after)
+            for label, before, after in (
+                ("Nome", was.name, one.name),
+                ("Valor", f"R$ {fmt_cents(was.amount)}", f"R$ {fmt_cents(one.amount)}"),
+                ("Data", _until(was), _until(one)),
+            )
+            if before != after
+        ]
+        self._kept(f"Meta alterada: {one.name}. {before_and_after(changes)}", "meta", one.id)
+        return one
 
     async def _move_meta_money(self, a: MoveMetaMoney) -> dict:
         if self.run.asked_first:

@@ -38,6 +38,7 @@ from ..store import Outdated as ChangedMeanwhile
 from ..text import (
     KINDS,
     METHOD_NAMES,
+    amount_error,
     fmt_cents,
     fmt_day,
     fmt_money,
@@ -91,11 +92,6 @@ ON_THE_FATURA = "Na fatura, esta compra é de {}. Use essa data."
 NOT_ON_A_CONTA = ("credit_card", "cash", "voucher")  # methods that leave nothing on its extrato
 CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
 
-# "1.234,56", "1234,5", "1.234", "R$ 45" and "45.90". What a tool may be sent is wider, because
-# the model writes numbers; of what a person typed nothing is guessed.
-_AMOUNT = re.compile(
-    r"(R\$\s*)?(\d{1,3}(\.\d{3}){1,3}(,\d{1,2})?|\d{1,10}([.,]\d{1,2})?)", re.I | re.ASCII
-)
 _HOUR = re.compile(r"([01]\d|2[0-3]):[0-5]\d", re.ASCII)
 _MISSING = {
     "description": "Escreva o que foi.",
@@ -590,15 +586,6 @@ def _unknown_cartao(store: Store, sent: int | None, had: int | None = None) -> b
 
 def _unknown_conta(store: Store, sent: int | None, *had: int | None) -> bool:
     return sent is not None and sent not in had and sent not in store.live_contas()
-
-
-def amount_error(typed: str) -> str | None:
-    """What is wrong with an amount as a person typed it."""
-    if not _AMOUNT.fullmatch(typed):
-        return "Escreva o valor assim: 1.234,56."
-    if Decimal(re.sub(r"\D", "", typed)) == 0:
-        return "O valor precisa ser maior que zero."
-    return None
 
 
 def hour_of(typed: str) -> time | None:

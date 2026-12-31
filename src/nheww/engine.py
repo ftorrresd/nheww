@@ -83,6 +83,7 @@ from .models import (
     OutFixo,
     OutMerge,
     OutQuestion,
+    OutRemoval,
     User,
 )
 from .one_call import Spent
@@ -172,6 +173,7 @@ MSG_ASKED_NO_MORE = "⚠️ Essa pergunta da conferência não espera mais respo
 MSG_OFFERED = "Para excluir, toque em Excluir e confirme."
 MSG_MERGE = "Para juntar, toque em Juntar e confirme."
 MSG_FIXO = "É só confirmar no botão abaixo."
+MSG_REMOVAL = "Para remover, toque em Remover e confirme."
 MSG_CUT_SHORT = "⚠️ Os créditos acabaram antes de eu terminar."
 
 SAVINGS_SHOWN = 10  # of what was put into metas or taken out, the latest, in the context
@@ -313,6 +315,10 @@ PROBE = 'Answer with the JSON object {"ok": true} and nothing else.'
 
 class _CutShort(OutOfCredits):
     """Credits ended after the run had saved something: the event is finished, not run again."""
+
+
+def _marked(change: Change) -> str:
+    return f"✅ {html.escape(change.line, quote=False)}"
 
 
 def _with_changes(message: str, changes: Sequence[Change]) -> str:
@@ -2052,6 +2058,9 @@ class Engine:
         fixos = [item for item in run.outbox if isinstance(item, OutFixo)]
         if fixos and not text:
             text = MSG_FIXO
+        removals = [item for item in run.outbox if isinstance(item, OutRemoval)]
+        if removals and not text:
+            text = MSG_REMOVAL
         moved = run.moved_before or any(change.shown for change in run.changes)
         if not (text or entries or others or about_documents or files or questions or run.discarded or moved):  # fmt: skip
             text = MSG_EMPTY
@@ -2062,9 +2071,11 @@ class Engine:
             await self.conversa.say(
                 about_documents, **to, reply_to=None if text else reply_to, notice=True
             )
-        if others:
-            lines = "\n".join(f"✅ {html.escape(change.line, quote=False)}" for change in others)
-            await self.conversa.say(lines, **to, notice=True)
+        if plain := [_marked(change) for change in others if change.opens is None]:
+            await self.conversa.say("\n".join(plain), **to, notice=True)
+        for change in others:
+            if change.opens is not None:
+                await self.conversa.show_change(_marked(change), change.opens, **to)
         for file in files:
             await self.conversa.show_file(
                 file.attachment_id, html.escape(file.caption, quote=False), **to
@@ -2080,8 +2091,10 @@ class Engine:
             await self.conversa.offer_merge(merge.source, merge.target, **to)
         for offer in fixos:
             await self.conversa.offer_fixo(offer, **to)
+        for removal in removals:
+            await self.conversa.offer_removal(removal, **to)
         shown = {entry["id"] for entry in entries} | {o.transaction_id for o in offers}
-        said = bool(text or about_documents or files or offers or merges or fixos)
+        said = bool(text or about_documents or files or offers or merges or fixos or removals)
         for item in questions:
             await self.conversa.ask(
                 to_html(item.text),

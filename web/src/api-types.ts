@@ -686,6 +686,7 @@ export interface Item {
   merge: MergeOffer | null;
   previsto: Previsto | null;
   fixo: "create" | "change" | "end" | null;
+  opens: Opens | null;
   files: Array<File>;
   audio: Audio | null;
   quote: number | null;
@@ -994,6 +995,12 @@ export interface Opening {
   reached: Array<PersonReach>;
   at: number;
   restored: string;
+}
+
+export interface Opens {
+  of: "category" | "cota" | "meta" | "fixo" | "conta" | "cartao" | "relatorio";
+  id: number;
+  removing: boolean;
 }
 
 export interface Outdated {

@@ -55,6 +55,7 @@ from .wire import (
     NewMessage,
     News,
     Opening,
+    Opens,
     Page,
     Pending,
     Person,
@@ -468,6 +469,9 @@ def _item(store: Store, item: dict[str, Any], visible: set[int], today: date) ->
         merge=MergeOffer(source=item["merge"][0], into=item["merge"][1]) if item["merge"] else None,
         previsto=previsto_shown(item["previsto"], today) if item["previsto"] else None,
         fixo=item["fixo"],
+        opens=Opens(of=item["opens"][0], id=item["opens"][1], removing=item["opens"][2])
+        if item["opens"]
+        else None,
         saving=saving_shown(item["saving"]) if item["saving"] else None,
         conferencia=conferencia_shown(store, item["conferencia"]) if item["conferencia"] else None,
         files=_files(item),

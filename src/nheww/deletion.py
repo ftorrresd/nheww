@@ -23,6 +23,7 @@ from .conferencias import Conferencias
 from .store import Store, StoreError
 
 OFFER_GONE = "A mensagem foi apagada, e a minha sugestão sobre o fixo também."
+REMOVAL_GONE = "A mensagem foi apagada, e o botão que ela pediu também."
 
 # When the event of a message ended or, while nheww is at it, now.
 _WHILE_AT_IT = "BETWEEN i.received_at AND COALESCE(i.finished_at, now())"
@@ -200,6 +201,12 @@ def _close_if_empty(store: Store, thread_id: int) -> None:
         thread_id,
     ):
         store.say_instead(row["message_id"], OFFER_GONE)
+    for row in db.rows(
+        "DELETE FROM opens WHERE removing = 1 AND message_id IN (SELECT id FROM messages WHERE thread_id = ?1)"
+        " RETURNING message_id",
+        thread_id,
+    ):
+        store.say_instead(row["message_id"], REMOVAL_GONE)
     if db.value(
         "SELECT 1 FROM pending_entries WHERE thread_id = ?1 AND status = 'open'", thread_id
     ) or db.value("SELECT 1 FROM inbox WHERE thread_id = ?1 AND status = 'queued'", thread_id):  # fmt: skip

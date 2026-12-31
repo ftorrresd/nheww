@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import re
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from nheww import previstos
 from nheww.models import Attachment, Inbound
 from tests.helpers import FakeFiles, excluded, rows_with, say, use
 from tests.over_http import ana, bruno, casa, filed  # noqa: F401 - fixtures
@@ -159,10 +161,7 @@ async def test_one_that_varies_is_still_estimated_by_the_last_one_after_it_is_ch
     await casa.store.update_transaction(1, {"amount": "205.10"}, by=1)
     assert await expected(ana, "2027-01") == [("Conta de luz", "waiting", "2027-01-12", "205,10")]
     # Nor when nheww is asked for the change.
-    await told(casa, ana, "a luz agora vence dia 14", use(("offer_fixo", {"what": "change", "fixo": power, "day": 14})), say("-"))
-    offer = (await items(ana))[-1]
-    assert "205,10" in offer["text"]
-    await take(ana)
+    await told(casa, ana, "a luz agora vence dia 14", use(("save_fixo", {"fixo": power, "day": 14})), say("-"))
     assert await expected(ana, "2027-01") == [("Conta de luz", "waiting", "2027-01-14", "205,10")]
     # What somebody says it is about counts until one was paid.
     await change(ana, power, POWER, month="2027-01", amount="300,00")
@@ -499,7 +498,7 @@ async def test_whoever_confirms_is_told_of_to_the_other_as_with_any_lancamento(c
 # --- asked of nheww in the conversa ----------------------------------------------------------------------
 
 OFFER = {
-    "what": "create", "name": "Aluguel", "kind": "expense", "amount": 2400, "counterparty": "Imobiliária Sol",
+    "name": "Aluguel", "kind": "expense", "amount": 2400, "counterparty": "Imobiliária Sol",
     "category": "Casa", "day": 5,
 }  # fmt: skip
 
@@ -523,7 +522,7 @@ async def texts(phone) -> list[str]:
 
 
 async def test_nheww_offers_a_fixo_and_a_person_creates_it(casa, ana, bruno):
-    await told(casa, ana, "aluguel 2.400 todo dia 5", use(("offer_fixo", OFFER)), say("Confirme abaixo, Ana."))
+    await told(casa, ana, "aluguel 2.400 todo dia 5", use(("save_fixo", OFFER)), say("Confirme abaixo, Ana."))
     offer = (await items(ana))[-1]
     assert (offer["fixo"], offer["text"]) == (
         "create", "Criar o fixo Aluguel? R$ 2.400,00 todo dia 5 para Imobiliária Sol, em Casa, a partir de dezembro de 2026.",
@@ -541,15 +540,15 @@ async def test_nheww_offers_a_fixo_and_a_person_creates_it(casa, ana, bruno):
 
 
 async def test_one_that_nobody_wants_leaves_nothing(casa, ana):
-    await told(casa, ana, "todo mês pago 2.400 de aluguel", use(("offer_fixo", OFFER)), say("Se quiser, é só confirmar."))
+    await told(casa, ana, "todo mês pago 2.400 de aluguel", use(("save_fixo", OFFER)), say("Se quiser, é só confirmar."))
     assert (await take(ana, False)).status_code == 204
     assert (await texts(ana))[-1] == "O fixo Aluguel não foi criado." and await listed(ana) == []
 
 
-@pytest.mark.parametrize("missing", ["amount", "counterparty", "category", "day", "name", "kind"])
+@pytest.mark.parametrize("missing", ["amount", "category", "day", "name", "kind"])
 async def test_what_a_fixo_lacks_is_asked(casa, ana, missing):
     lacking = {name: value for name, value in OFFER.items() if name != missing}
-    await told(casa, ana, "aluguel todo mês", use(("offer_fixo", lacking)), use(("ask_question", {"question": "Quanto é o aluguel, Ana?"})))
+    await told(casa, ana, "aluguel todo mês", use(("save_fixo", lacking)), use(("ask_question", {"question": "Quanto é o aluguel, Ana?"})))
     refused = casa.llm.tool_results()[-1]
     assert not refused["ok"] and missing in refused["error"]
     assert (await texts(ana))[-1] == "Quanto é o aluguel, Ana?" and await listed(ana) == []
@@ -557,7 +556,7 @@ async def test_what_a_fixo_lacks_is_asked(casa, ana, missing):
 
 async def test_after_its_day_a_new_one_begins_in_the_next_month(casa, ana):
     casa.pass_time(days=9)
-    await told(casa, ana, "aluguel 2.400 todo dia 5", use(("offer_fixo", OFFER)), say("-"))
+    await told(casa, ana, "aluguel 2.400 todo dia 5", use(("save_fixo", OFFER)), say("-"))
     assert (await items(ana))[-1]["text"].endswith("a partir de janeiro de 2027.")
     # Pressed only months later, it does not begin in the past.
     casa.pass_time(days=80)
@@ -565,10 +564,16 @@ async def test_after_its_day_a_new_one_begins_in_the_next_month(casa, ana):
     assert (await listed(ana))[0]["first"] == "2027-02"
 
 
-async def test_nheww_offers_to_change_and_to_end_one(casa, ana):
+async def offered_change(casa, rent: int) -> None:
+    """A button of before nheww changed one by itself (#98), which nobody has pressed yet."""
+    [fixo] = previstos.fixos(casa.db)
+    said = previstos.offer_said("change", fixo.kind, replace(fixo.terms[0], cents=260000), "2027-03")
+    await casa.store.offer_fixo("change", "2027-03", said, fixo=rent, terms={"cents": 260000}, user_id=1)
+
+
+async def test_nheww_offers_to_end_one_and_an_old_button_still_changes_one(casa, ana):
     rent = await make(ana)
-    change_ = {"what": "change", "fixo": f"F{rent}", "amount": 2600, "from_month": "2027-03"}
-    await told(casa, ana, "o aluguel vai pra 2.600 em março", use(("offer_fixo", change_)), say("-"))
+    await offered_change(casa, rent)
     assert (await items(ana))[-1]["text"] == "Mudar o fixo Aluguel? Fica assim: R$ 2.600,00 todo dia 5 para Imobiliária Sol, em Casa, a partir de março de 2027."
     # Somebody changes it meanwhile: the button says what it would be now.
     await change(ana, rent, day=8)
@@ -577,7 +582,7 @@ async def test_nheww_offers_to_change_and_to_end_one(casa, ana):
     assert await expected(ana, "2027-02") == [("Aluguel", "waiting", "2027-02-08", "2.400,00")]
     assert await expected(ana, "2027-03") == [("Aluguel", "waiting", "2027-03-08", "2.600,00")]
 
-    await told(casa, ana, "o aluguel acaba em abril", use(("offer_fixo", {"what": "end", "fixo": rent, "from_month": "2027-05"})), say("-"))
+    await told(casa, ana, "o aluguel acaba em abril", use(("offer_removal", {"what": "fixo", "name": f"F{rent}", "from_month": "2027-05"})), say("-"))
     assert (await items(ana))[-1]["text"] == "Encerrar o fixo Aluguel? Não conto mais com ele a partir de maio de 2027."
     assert (await listed(ana))[0]["last"] is None
     await take(ana)
@@ -586,18 +591,15 @@ async def test_nheww_offers_to_change_and_to_end_one(casa, ana):
 
 async def test_an_offer_for_one_that_ended_goes_with_it(casa, ana):
     rent = await make(ana)
-    await told(casa, ana, "o aluguel vai pra 2.600", use(("offer_fixo", {"what": "change", "fixo": rent, "amount": 2600})), say("-"))
+    await offered_change(casa, rent)
     await end(ana, rent, "2026-12")
     assert (await items(ana))[-1]["fixo"] is None
 
 
-def test_nheww_has_no_way_to_a_fixo_of_its_own():
-    """Whatever the model is told, nothing it can reach creates, changes or ends one."""
+def test_only_the_modules_of_the_fixos_write_them():
     source = Path(__file__).parents[1] / "src" / "nheww"
-    knows = {file.stem for file in source.rglob("*.py") if re.search(r"^\s*(from|import) [^(\n]*(\([^)]*)?\bfixos\b", file.read_text(), re.M)}
-    assert knows == {"app", "fixos"}  # the HTTP interface
-    writes = {file for file in source.rglob("*.py") if re.search(r"(INTO fixos|INTO fixo_terms|UPDATE fixos)\b", file.read_text())}
-    assert writes == {source / "fixos.py"}
+    writes = {file.stem for file in source.rglob("*.py") if re.search(r"(INTO fixos|INTO fixo_terms|UPDATE fixos)\b", file.read_text())}
+    assert writes == {"fixos", "ending"}
 
 
 async def test_none_this_month_said_in_the_conversa(casa, ana):
@@ -732,7 +734,7 @@ async def test_what_the_model_is_told_of_fixos(casa, ana):
 
 
 async def test_the_words_of_a_deleted_message_go_from_what_it_asked_for(casa, ana):
-    await told(casa, ana, "aluguel 2.400 todo dia 5", use(("offer_fixo", OFFER)), say("-"))
+    await told(casa, ana, "aluguel 2.400 todo dia 5", use(("save_fixo", OFFER)), say("-"))
     [mine] = [one["id"] for one in await items(ana) if one["author"]]
     assert (await ana.post("/api/conversa/delete", json={"place": mine})).status_code == 200
     assert (await items(ana))[-1]["fixo"] is None

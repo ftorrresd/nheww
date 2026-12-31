@@ -1,0 +1,86 @@
+"""What people said in so many words. The model tells what somebody asks for, and may be wrong: it may take a wish for an
+order, or give a limit that nobody said. So before something of the casa's is created or changed because somebody asked
+for it (a cota, a fixo, a meta), the figures the model gives are looked for here.
+
+`Words` is made of what people wrote or spoke in a conversation, and the answers they gave in it (Store.said_by_people):
+never of a file that came with it, nor of a memória.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+
+from .text import normalize, parse_amount
+
+_UNITS = (
+    "dois tres quatro cinco seis sete oito nove dez onze doze treze quatorze quinze dezesseis dezessete"
+    " dezoito dezenove"
+).split()
+_TENS = "vinte trinta quarenta cinquenta sessenta setenta oitenta noventa".split()
+_HUNDREDS = (
+    "duzentos trezentos quatrocentos quinhentos seiscentos setecentos oitocentos novecentos".split()
+)
+_NUMBERS = (
+    {word: at for at, word in enumerate(_UNITS, 2)}
+    | {word: (at + 2) * 10 for at, word in enumerate(_TENS)}
+    | {word: (at + 2) * 100 for at, word in enumerate(_HUNDREDS)}
+    | {"catorze": 14, "cem": 100, "cento": 100, "duas": 2}
+)
+_WORD = re.compile(r"\d[\d.]*(?:,\d+)?|[a-z]+")
+# How another amount is asked for without saying it.
+_RELATIVE = re.compile(r"\b(dobr\w*|tripl\w*|metade|soma|mesm[oa]|igual)\b")
+_SOME_DAY = re.compile(r"\b(primeiro|ultimo|fim|final|comeco|inicio|hoje|ontem|amanha)\b")
+
+
+def _digits(word: str) -> int | None:
+    try:
+        return int(parse_amount(word.rstrip(".")) * 100)
+    except ValueError:  # nothing, or something like "3.4.5"
+        return None
+
+
+def _figures(text: str) -> Iterator[int]:
+    """The numbers in a text, in cents: "1.234,56", "5 mil", "2,5 mil", "3 mil e 500", "oitocentos e cinquenta"."""
+    so_far: int | None = None  # of a number that goes on, without its thousands
+    thousands = 0
+    for word in [*_WORD.findall(normalize(text)), ""]:
+        number = _digits(word) if word[:1].isdigit() else None
+        if number is not None:
+            if so_far is not None:
+                yield thousands + so_far
+            if so_far != 0 or number >= 1000_00:  # it does not go on from "3 mil e"
+                thousands = 0
+            so_far = number
+        elif word in ("mil", "k"):
+            thousands, so_far = (so_far or 100) * 1000, 0
+        elif word in _NUMBERS or (word == "um" and so_far):
+            so_far = (so_far or 0) + _NUMBERS.get(word, 1) * 100
+        elif word != "e" and so_far is not None:
+            yield thousands + so_far
+            so_far, thousands = None, 0
+
+
+class Words:
+    def __init__(self, said: str) -> None:
+        self._said = normalize(said)
+        self._figures = set(_figures(said))
+
+    def amount(self, cents: int) -> bool:
+        """Did somebody say this amount?"""
+        return cents in self._figures
+
+    def another(self) -> bool:
+        """Did somebody say an amount, or how it is to change ("o dobro", "50 a mais")?"""
+        return bool(self._figures) or bool(_RELATIVE.search(self._said))
+
+    def day(self, day: int) -> bool:
+        """Did somebody say this day of the month, or name it otherwise ("no fim do mês")?"""
+        return day * 100 in self._figures or bool(_SOME_DAY.search(self._said))
+
+    def has(self, name: str) -> bool:
+        words = re.findall(r"[^\W_]+", normalize(name))
+        return (
+            bool(words)
+            and f" {' '.join(words)} " in f" {' '.join(re.findall(r'[^\W_]+', self._said))} "
+        )

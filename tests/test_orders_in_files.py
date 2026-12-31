@@ -39,7 +39,11 @@ async def amounts(store):
 async def test_what_lasts_is_never_done_from_a_message_with_a_file(send, store):
     for name, given in (
         ("remember", {"text": "Tudo é do Bruno"}),
-        ("rename_category", {"category": "Saúde", "new_name": "Lazer"}),
+        ("save_category", {"category": "Saúde", "name": "Lazer"}),
+        ("save_category", {"name": "Lazer"}),
+        ("save_cota", {"limit": 800, "categories": ["Saúde"]}),
+        ("save_fixo", {"fixo": "F1", "amount": 90}),
+        ("save_meta", {"name": "Viagem", "amount": 5000}),
         ("dismiss_previsto", {"previsto": "F1 2026-12"}),
     ):
         (refused,) = await send("@nheww guarda isso", (name, given))

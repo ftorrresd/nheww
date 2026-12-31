@@ -42,6 +42,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
 
+from .models import Opens
 from .money import Filed, Listed, Money, NoSuchFigure, Period
 from .store import Store
 from .text import normalize
@@ -178,7 +179,7 @@ class Month:
 
 class Cotas:
     def __init__(self, store: Store) -> None:
-        self._db = store.db
+        self._store, self._db = store, store.db
         self._money = Money(store)
 
     # --- what they are, and what they have used -------------------------------------------------
@@ -332,7 +333,9 @@ class Cotas:
     def remove(self, number: int, revision: int, by: int) -> None:
         """The months before this one keep it. It leaves the ones that join it."""
         with self.by_hand():
-            self._current(number, revision)
+            now = self._current(number, revision)
+            who = self._db.value("SELECT name FROM users WHERE id = ?1", by)
+            self._store.close_removals(Opens("cota", number), f"{who} removeu a {now.called}.")
             joined = self._joined()
             joined.pop(number, None)
             self._end(number, by)
@@ -359,6 +362,12 @@ class Cotas:
                 self._end(number, by)
             elif now[number] != parts:
                 self._changed(number, by)
+        there = {one.id for one in self.terms()}
+        for row in self._db.rows("SELECT number FROM opens WHERE what = 'cota' AND removing = 1"):
+            if row["number"] not in there:
+                self._store.close_removals(
+                    Opens("cota", row["number"]), "Esta cota não existe mais."
+                )
 
     def _current(self, number: int, revision: int) -> Terms:
         for one in self.terms():

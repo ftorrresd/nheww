@@ -72,6 +72,11 @@ def parcelas_shown(entry: Mapping[str, Any]) -> str | None:
     return which + (f",{each}" if each and not one else "")
 
 
+def before_and_after(changes: Collection[tuple[str, str, str]]) -> str:
+    """ "Limite: antes R$ 800,00, agora R$ 900,00." for each (what, before, after)."""
+    return " ".join(f"{what}: antes {before}, agora {after}." for what, before, after in changes)
+
+
 def normalize(text: str) -> str:
     """Lowercase, accent-free, single-spaced: the form used for search and category slugs."""
     decomposed = unicodedata.normalize("NFKD", text)
@@ -107,6 +112,22 @@ def parse_amount(value: object) -> Decimal:
     if number <= 0:
         raise ValueError("the amount must be greater than zero")
     return number
+
+
+# "1.234,56", "1234,5", "1.234", "R$ 45" and "45.90". What a tool may be sent is wider, because
+# the model writes numbers; of what a person typed nothing is guessed.
+_TYPED_AMOUNT = re.compile(
+    r"(R\$\s*)?(\d{1,3}(\.\d{3}){1,3}(,\d{1,2})?|\d{1,10}([.,]\d{1,2})?)", re.I | re.ASCII
+)
+
+
+def amount_error(typed: str) -> str | None:
+    """What is wrong with an amount as a person typed it."""
+    if not _TYPED_AMOUNT.fullmatch(typed):
+        return "Escreva o valor assim: 1.234,56."
+    if Decimal(re.sub(r"\D", "", typed)) == 0:
+        return "O valor precisa ser maior que zero."
+    return None
 
 
 def fmt_money(amount: Decimal | int | float | str, currency: str = "BRL") -> str:

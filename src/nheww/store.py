@@ -26,7 +26,7 @@ from . import conferencias, filing, keeping, metas, moved, previstos
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .filing import IN_CATEGORIES
-from .models import Activity, Atalho, Device, Inbound, User
+from .models import Activity, Atalho, Device, Inbound, Opens, User
 from .parcelas import Plan, begun, day_of, each_of, plan, split
 from .places import Place
 from .text import entry_card, normalize, shortened, to_plain
@@ -713,6 +713,31 @@ class Store:
                 terms,
             )
         return place
+
+    # --- what an item opens the form of ---
+
+    def add_opening(self, text: str, of: Opens, *, removing: bool = False, **columns: Any) -> int:
+        """A line about something of the casa's (light HTML), which opens the form of it, or with `removing` the step
+        that removes it. -> its place."""
+        with self.db.transaction():
+            place = self.add_line(text, **columns)
+            self.db.run(
+                "INSERT INTO opens (message_id, what, number, removing) VALUES (?1, ?2, ?3, ?4)",
+                place,
+                of.what,
+                of.number,
+                int(removing),
+            )
+        return place
+
+    def close_removals(self, of: Opens, said: str) -> None:
+        """It is gone: the buttons that were to remove it say so."""
+        for row in self.db.rows(
+            "DELETE FROM opens WHERE removing = 1 AND what = ?1 AND number = ?2 RETURNING message_id",
+            of.what,
+            of.number,
+        ):
+            self.say_instead(row["message_id"], html.escape(said, quote=False))
 
     # --- counterparties --------------------------------------------------------------------------
 
@@ -2693,7 +2718,7 @@ class Store:
         entry, whose line shows the question too. `merge`: the two categorias, by their ids, that its
         button merges. `previsto`: the one whose line it is, until it is confirmed. `fixo`: what its
         button does to a fixo ("create", "change" or "end"). `saving`: the money put into a meta or taken
-        out of it, whose line it is. `titled`: it is a relatório, and begins with its name. `conferencia`: the one whose item it is. `message_at`: when the message it came
+        out of it, whose line it is. `opens`: what the form it opens is of, its number, and whether that is to remove it. `titled`: it is a relatório, and begins with its name. `conferencia`: the one whose item it is. `message_at`: when the message it came
         from was sent, which is the last one of its thread before it; its own moment when there is
         none."""
         rows = self.db.rows(
@@ -2713,7 +2738,7 @@ class Store:
                    q.id AS question_id, q.text AS question, q.options, q.status, q.answer,
                    q.pending_id AS asked_about, who.name AS answered_by,
                    o.source_id, o.target_id, v.fixo_id, v.month, f.what,
-                   s.id AS saving_id,
+                   s.id AS saving_id, w.what AS opens, w.number, w.removing,
                    EXISTS (SELECT 1 FROM relatorios_told WHERE message_id = m.id) AS titled
             FROM messages m
             LEFT JOIN users u ON u.id = m.user_id
@@ -2729,6 +2754,7 @@ class Store:
             LEFT JOIN previstos v ON v.message_id = m.id
             LEFT JOIN fixo_offers f ON f.message_id = m.id
             LEFT JOIN savings s ON s.message_id = m.id
+            LEFT JOIN opens w ON w.message_id = m.id
             LEFT JOIN messages came ON m.direction = 'out' AND came.id = (
                 SELECT id FROM messages WHERE thread_id = m.thread_id AND (turn, id) < (m.turn, m.id)
                 AND direction = 'in' ORDER BY turn DESC, id DESC LIMIT 1)
@@ -2776,6 +2802,9 @@ class Store:
                 previstos.one(self.db, row["fixo_id"], row["month"]) if row["fixo_id"] else None
             )
             item["fixo"] = row["what"]
+            item["opens"] = (
+                (row["opens"], row["number"], bool(row["removing"])) if row["opens"] else None
+            )
             item["saving"] = metas.saving(self.db, row["saving_id"]) if row["saving_id"] else None
             item["conferencia"] = (
                 conferencias.shown_at(self.db, row["id"]) if row["kind"] == "notice" else None
@@ -3537,10 +3566,15 @@ class Store:
         ) or ""  # fmt: skip
 
     def said_by_people(
-        self, threads: Collection[int], message_id: int | None, pending: Collection[int]
+        self,
+        threads: Collection[int],
+        message_id: int | None,
+        pending: Collection[int],
+        *,
+        notes: bool = True,
     ) -> str:
         """What may name a categoria: what people wrote or spoke in these threads, in the threads of these pending entries and in
-        the message this one replies to, the answers they gave there, and the memórias. Not what was read of a file. A question
+        the message this one replies to, the answers they gave there, and the memórias unless `notes` is False. Not what was read of a file. A question
         that was answered with a yes was said too."""
         here = json.dumps(list(threads)), json.dumps(list(pending)), message_id
         parts = [
@@ -3553,7 +3587,7 @@ class Store:
                 " UNION ALL SELECT a.extracted FROM attachments a JOIN messages m ON m.id = a.message_id"
                 " WHERE a.kind = 'voice' AND m.deleted_at IS NULL"
                 f" AND (m.id = ?3 OR m.thread_id {_IN_LIST.format(n=1)})"
-                " UNION ALL SELECT text FROM notes",
+                + (" UNION ALL SELECT text FROM notes" if notes else ""),
                 *here,
             )
         ]
@@ -3586,7 +3620,7 @@ class Store:
         if wanted in map(normalize, offered):
             return True
         said = _words(self.said_in(message_id))
-        chose = " categoria " in said or self.db.value(
+        chose = re.search(" categorias? ", said) or self.db.value(
             "SELECT 1 FROM questions WHERE answered_in = ?1 AND new_category IS NOT NULL",
             message_id,
         )

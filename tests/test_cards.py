@@ -268,7 +268,7 @@ async def test_a_run_shows_each_entry_once_and_says_what_else_it_changed(engine,
             ("record_transaction", SALARY | {"date": "2026-12-01"}),
             ("record_transaction", LUNCH),
             ("update_transaction", {"transaction_id": 2, "amount": 54}),
-            ("rename_category", {"category": "Restaurantes", "new_name": "Comer & beber"}),
+            ("save_category", {"category": "Restaurantes", "name": "Comer & beber"}),
         ),
         say("✅ Registrei os dois, Ana."),
     )

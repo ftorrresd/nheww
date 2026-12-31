@@ -16,12 +16,11 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import confirming, filing, fixos, previstos
+from .. import confirming, ending, filing, fixos, previstos
 from ..previstos import month_of
 from ..store import Store, TooLate
-from ..text import fmt_cents, normalize, parse_amount
+from ..text import amount_error, fmt_cents, normalize, parse_amount
 from . import filed
-from .entries import amount_error
 from .wire import (
     Confirmed,
     Dismissed,
@@ -86,7 +85,11 @@ def routes(store: Store) -> list[Route]:
         with _refused():
             try:
                 fixos.create(
-                    store, request.state.device, sent.kind, sent.month, _given(sent, categories)
+                    store,
+                    request.state.device.person,
+                    sent.kind,
+                    sent.month,
+                    _given(sent, categories),
                 )
             except (fixos.NameTaken, fixos.NoSuchCategory) as exc:
                 return answer(_unfit(exc, sent), 422)
@@ -108,7 +111,7 @@ def routes(store: Store) -> list[Route]:
         with _refused():
             try:
                 fixos.change(
-                    store, request.state.device, number, sent.month, _given(sent, categories)
+                    store, request.state.device.person, number, sent.month, _given(sent, categories)
                 )
             except (fixos.NameTaken, fixos.NoSuchCategory) as exc:
                 return answer(_unfit(exc, sent), 422)
@@ -117,13 +120,13 @@ def routes(store: Store) -> list[Route]:
     async def end(request: Request) -> Response:
         sent = await read(request, Ending)
         with _refused():
-            fixos.end(store, request.state.device, _id(request), sent.month)
+            ending.end(store, request.state.device, _id(request), sent.month)
         return listed()
 
     async def offer(request: Request) -> Response:
         sent = await read(request, OfferTaken)
         try:
-            fixos.take_offer(store, sent.place, request.state.device, accepted=sent.accepted)
+            ending.take_offer(store, sent.place, request.state.device, accepted=sent.accepted)
         except fixos.Gone as exc:
             raise HTTPException(409, OFFER_GONE) from exc
         except (fixos.NameTaken, fixos.NoSuchCategory) as exc:

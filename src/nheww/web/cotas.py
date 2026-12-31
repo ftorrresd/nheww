@@ -16,8 +16,7 @@ from starlette.routing import Route
 
 from .. import cotas
 from ..store import Store
-from ..text import fmt_cents, parse_amount
-from .entries import amount_error
+from ..text import amount_error, fmt_cents, parse_amount
 from .wire import (
     NOT_TAKEN,
     CotaCategory,
