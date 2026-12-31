@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
+from datetime import date
 from typing import Any
 
 from starlette.exceptions import HTTPException
@@ -16,12 +17,13 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import cartoes, conferencias, contas, reading
+from .. import cartoes, conferencias, contas, faturas, reading
 from ..previstos import months_after
 from ..store import Store
 from ..text import fmt_cents, normalize
 from .entries import entry_shown
 from .wire import (
+    BankFatura,
     CardDigits,
     CartaoChange,
     CartaoOutdated,
@@ -55,7 +57,7 @@ def routes(store: Store, registered: Callable[[int, int | None], None]) -> list[
             Cartoes(
                 ledger=store.db.ledger,
                 today=str(store.db.today()),
-                cartoes=[cartao_shown(kept, one) for one in kept.all()],
+                cartoes=every(store),
                 loose=kept.loose(),
                 contas=[
                     ContaChoice(id=one.id, name=one.name, owners=[who.id for who in one.owners])
@@ -70,7 +72,7 @@ def routes(store: Store, registered: Callable[[int, int | None], None]) -> list[
         try:
             what(*args, **more)
         except cartoes.Changed:
-            now = cartao_shown(kept, kept.one(args[0]))
+            [now] = [one for one in every(store) if one.id == args[0]]
             return answer(CartaoOutdated(error=CHANGED, cartao=now), 409)
         except cartoes.Gone as exc:
             raise HTTPException(404, GONE) from exc
@@ -163,6 +165,7 @@ def routes(store: Store, registered: Callable[[int, int | None], None]) -> list[
                 today=str(store.db.today()),
                 cartao=cartao.name,
                 fatura=_fatura(found),
+                not_there=sorted(found.not_there),
                 earlier=months_after(month, -1),
                 later=months_after(month, 1),
                 entries=[
@@ -181,7 +184,12 @@ def routes(store: Store, registered: Callable[[int, int | None], None]) -> list[
     ]
 
 
-def cartao_shown(kept: cartoes.Cartoes, one: cartoes.Cartao) -> CartaoShown:
+def every(store: Store) -> list[CartaoShown]:
+    kept, checked = cartoes.Cartoes(store), faturas.checked_until(store.db)
+    return [_shown(kept, one, checked.get(one.id)) for one in kept.all()]
+
+
+def _shown(kept: cartoes.Cartoes, one: cartoes.Cartao, checked: date | None) -> CartaoShown:
     return CartaoShown(
         id=one.id,
         revision=one.revision,
@@ -194,6 +202,7 @@ def cartao_shown(kept: cartoes.Cartoes, one: cartoes.Cartao) -> CartaoShown:
             for each in one.digits
         ],
         changed_by=one.changed_by,
+        checked_until=str(checked) if checked else None,
         faturas=[_fatura(each) for each in kept.current(one)],
     )
 
@@ -210,6 +219,20 @@ def _fatura(one: cartoes.Fatura) -> FaturaShown:
         paid=fmt_cents(one.paid) if one.paid else None,
         left=fmt_cents(one.left),
         entries=len(one.entries),
+        sent=_bank(one.sent) if one.sent else None,
+    )
+
+
+def _bank(one: faturas.Sent) -> BankFatura:
+    return BankFatura(
+        conferencia=one.conferencia,
+        open=one.open,
+        checked=one.checked,
+        says_total=one.says_total,
+        waits=one.waits.count,
+        waits_amount=fmt_cents(one.waits.cents) if one.waits.count else None,
+        parcelas=one.parcelas.count,
+        parcelas_amount=fmt_cents(one.parcelas.cents) if one.parcelas.count else None,
     )
 
 

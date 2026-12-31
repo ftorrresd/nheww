@@ -123,7 +123,7 @@ async def test_everything_is_as_it_was(casa, ana, bruno):
     late = await tell(casa, day="2026-10-31", amount="70", party="Loja Lua", category="Casa")
     await change(casa, ana, late, time="21:40")
     before = await ledger(casa, ana)
-    assert before["painel"][1]["cotas"]
+    assert before["painel"][2]["cotas"]
     casa.llm.settles = [says(
         FARMACIA_BOA_HORA=KNOWN["FARMACIA_BOA_HORA"], RONALDA_SOUZA=lambda m: is_doubt(m, "what_for", counterparty="Ronalda"),
         SABOR_MINEIRO=lambda m: is_entry(m, lunch), LOJA_LUA=lambda m: is_entry(m, late),

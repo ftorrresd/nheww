@@ -286,8 +286,7 @@ class Asking:
             "SELECT t.id, t.amount_cents, t.occurred_on, p.name AS party FROM json_each(?1) j"
             " JOIN transactions t ON t.id = j.value AND t.status = 'confirmed'"
             " JOIN counterparties p ON p.id = t.counterparty_id WHERE NOT EXISTS (SELECT 1 FROM conciliacoes c"
-            " JOIN movimentos m ON m.id = c.movimento_id WHERE c.transaction_id = t.id"
-            " JOIN extratos e ON e.id = m.extrato_id"
+            " JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id WHERE c.transaction_id = t.id"
             f" AND (m.cents < 0) = ?2 AND NOT {faturas.LEFT}) ORDER BY t.occurred_on, t.id",
             [number for number in one.may_be if number not in one.isnt],
             one.cents < 0,

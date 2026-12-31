@@ -86,6 +86,7 @@ class BeingRead:
     asks: AsksOfFile | None
     may_be: tuple[tuple[int, str], ...]  # contas, or cartões, by number and name, to choose from
     conta: str | None  # its name, or that of its cartão
+    fatura: bool  # it is of a cartão
     again: bool  # the sum was wrong, and it is read a second time
     lines: int  # 0: it was not opened yet
     done: int  # lines that are accounted for
@@ -136,6 +137,7 @@ class Conferencia:
     count: int  # movimentos, each once, without those of an extrato that is held while the others go on
     came: Mapping[Came, int]  # how many of these came to what
     waits: tuple[int, ...]  # the cents of each that waits
+    later: int = 0  # what the parcelas that nobody told come to, in cents
     ended_at: datetime | None = None
     undone_by: str | None = None
     undone_at: datetime | None = None  # None: it was not
@@ -453,6 +455,7 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
         count=len(there),
         came=came,
         waits=tuple(waits),
+        later=sum(each.cents for each in there if each.came == "later"),
         ended_at=row["ended_at"],
         undone_by=row["undone_by"],
         undone_at=row["undone_at"],
@@ -505,6 +508,7 @@ def _readings(db: Database, number: int) -> tuple[BeingRead, ...]:
             if asks not in (None, "is_one")
             else (),
             conta=row["conta"],
+            fatura=row["proposed"]["of"] == "cartao",
             again=row["time"] == 2,
             lines=row["lines"],
             done=row["done"],
@@ -639,7 +643,9 @@ class Conferencias:
         whoever sent it said to leave out."""
         db = self._db
         with db.transaction():
-            opening = self.opening_of(extrato, conta)
+            opening, closing = self.opening_of(extrato, conta), extrato.closing
+            if opening is None and cartao_of(conta) is not None:
+                closing = None  # what an OFX gives as the balance of a cartão is not always the total: nothing says that it is
             sent = db.value("SELECT sent_at FROM attachments WHERE id = ?1", attachment)
             made = min(extrato.made or date.max, sent.astimezone(self._store.tz).date())
             within = db.value(
@@ -652,11 +658,11 @@ class Conferencias:
                 extrato.first,
                 extrato.last,
                 opening,
-                extrato.closing,
+                closing,
                 extrato.unread,
                 list(missed),
                 min(extrato.last, made - timedelta(days=1)),
-                bool(off(opening, [each.cents for each in extrato.movimentos], extrato.closing)),
+                bool(off(opening, [each.cents for each in extrato.movimentos], closing)),
                 cartao_of(conta),
                 month,
                 extrato.closes,
@@ -770,7 +776,7 @@ class Conferencias:
     def _owed_before(self, one: Extrato, cartao: int) -> int | None:
         """What the fatura says of it, or the total of the last one, when only that makes the sum right."""
         cents = [each.cents for each in one.movimentos]
-        if not off(one.opening, cents, one.closing):
+        if one.closing is None or off(one.opening, cents, one.closing) == 0:
             return one.opening
         for row in self._db.rows(
             "SELECT e.closing_cents FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id WHERE e.cartao_id = ?1"

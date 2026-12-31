@@ -85,12 +85,10 @@ _PLAIN = set(
 
 
 def _names_another(store: Store, one: Seen, cartao: Cartao) -> bool:
-    name = bankwords.name(one.text)
-    if name is None:
-        return False
     bank = store.db.value("SELECT bank FROM contas WHERE id = ?1", cartao.conta) or ""
     known = set(bankwords.called(f"{bank} {cartao.name}").split()) | _PLAIN
-    return bool({word for word in bankwords.called(name).split() if len(word) > 2} - known)
+    said = " ".join(bankwords.name(part) or "" for part in one.text.split(" - "))
+    return bool({word for word in bankwords.called(said).split() if len(word) > 2} - known)
 
 
 def _came_to(cartoes: Cartoes, cartao: Cartao, one: Seen) -> bool:

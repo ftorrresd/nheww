@@ -24,7 +24,7 @@ from ..cotas import Month as MonthOfCotas
 from ..money import Money, NoSuchFigure, Part, Period, Wanted
 from ..store import Store
 from ..text import fmt_cents
-from .cartoes import cartao_shown
+from .cartoes import every as every_cartao
 from .contas import conta_shown
 from .entries import entry_shown, previsto_shown
 from .metas import meta_shown, saving_shown
@@ -111,7 +111,7 @@ def routes(store: Store) -> list[Route]:
                 people=_shares(figures.people) if begun else [],
                 methods=_shares(figures.methods) if begun else [],
                 previstos=expected(period),
-                cartoes=[cartao_shown(cartoes, one) for one in cards] if period == this else None,
+                cartoes=every_cartao(store) if period == this else None,
                 contas=[conta_shown(one, cards, checked) for one in contas.all()]
                 if period == this
                 else None,

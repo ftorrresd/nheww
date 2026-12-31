@@ -192,6 +192,13 @@ class Cartoes:
 
     def all(self) -> list[Cartao]:
         """In the order they were registered, without the removed ones."""
+        return self._those(removed=False)
+
+    def ever(self, number: int) -> Cartao:
+        """Also a removed one: a fatura of it may have been sent."""
+        return next(one for one in self._those(removed=True) if one.id == number)
+
+    def _those(self, *, removed: bool) -> list[Cartao]:
         terms: dict[int, list[Terms]] = {}
         for row in self._db.rows("SELECT * FROM cartao_terms ORDER BY month"):
             terms.setdefault(row["cartao_id"], []).append(
@@ -221,7 +228,8 @@ class Cartoes:
             for row in self._db.rows(
                 "SELECT k.*, c.name AS conta, u.name AS person FROM cartoes k"
                 " JOIN contas c ON c.id = k.conta_id LEFT JOIN users u ON u.id = k.changed_by"
-                " WHERE k.removed_at IS NULL ORDER BY k.id"
+                " WHERE k.removed_at IS NULL OR ?1 ORDER BY k.id",
+                removed,
             )
         ]
 

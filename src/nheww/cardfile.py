@@ -103,7 +103,8 @@ def period(movimentos: Sequence[Movimento]) -> tuple[date, date]:
 
 
 def of_ofx(one: Extrato) -> Extrato:
-    """An OFX has the words of each movimento and one balance, which some banks write with another sign, and some of another day."""
+    """An OFX has the words of each movimento and one balance, which some banks write with another sign, and some of another day. Without what makes the sum right, whoever knows
+    the fatura before may (Conferencias.opening_of)."""
     movimentos = one.movimentos
     if turned(movimentos):
         movimentos = tuple(replace(each, cents=-each.cents) for each in movimentos)
@@ -112,7 +113,7 @@ def of_ofx(one: Extrato) -> Extrato:
     before = [one.opening] if one.opening is not None else []
     opening, closing = balances(before, said, movimentos)
     if closing is None or closing - (opening or 0) != sum(each.cents for each in movimentos):
-        opening = closing = None
+        opening, closing = None, next(iter(said), None)
     first, last = period(movimentos)
     return replace(
         one, movimentos=movimentos, opening=opening, closing=closing, first=first, last=last

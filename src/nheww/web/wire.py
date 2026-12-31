@@ -290,6 +290,8 @@ class EntryDetail(Wire):
     today: str  # in the casa
     together: int  # how many were excluded with it, itself included, and come back with it
     bank: BankSays | None  # None: no extrato has it, or it is a whole purchase
+    refund_of: Entry | None  # of an estorno, the purchase it gives back, when it is known
+    refunds: list[Entry]  # of a purchase, the estornos that gave back all of it or a part
 
 
 Revision = Annotated[int, Field(strict=True, ge=1, le=10**15)]
@@ -538,11 +540,31 @@ ExtratoId = Annotated[int, Field(strict=True, ge=1, le=10**15)] | None
 ContaKind = Literal["checking", "savings", "investment"]
 
 
+class SentFatura(Wire):
+    """What an extrato has that is the fatura of a cartão."""
+
+    cartao: int
+    month: str  # "2026-12"
+    open: bool  # it was still open when the file was made
+    due: str  # the day, as the bank has it or as the cartão has it
+    total: str | None  # what is to be paid; None: the file does not say it
+    unknown: list[str]  # the last digits on it that are of no cartão
+
+
+class MissingFatura(Wire):
+    """A conta paid it, and nobody sent it."""
+
+    cartao: int
+    name: str  # of the cartão
+    month: str
+
+
 class ExtratoShown(Wire):
-    """An extrato of a conta, in a conferência."""
+    """An extrato of a conta, or the fatura of a cartão, in a conferência."""
 
     id: int
-    conta: str  # its name
+    conta: str  # its name, or that of its cartão
+    fatura: SentFatura | None  # None: it is of a conta
     first: str  # "2026-11-01"
     last: str
     count: int  # movimentos
@@ -570,7 +592,7 @@ class IsExtrato(Wire):
 
 
 class IsOf(Wire):
-    """Which conta is it of? None: none of those."""
+    """Which conta, or cartão, is it of? None: none of those."""
 
     answer: int | None
 
@@ -582,11 +604,12 @@ class ExtratoRead(Wire):
     file: str  # "extrato.csv", or "a foto"
     called: str  # "Nubank, final 5678": as far as the file says whose it is
     # Whether it is an extrato at all, which conta it is of, or to register its conta, or the cartão of a fatura (`Proposed`).
-    asks: Literal["is_one", "conta", "new_conta", "new_cartao"] | None
+    asks: Literal["is_one", "conta", "cartao", "new_conta", "new_cartao"] | None
+    fatura: bool  # it is of a cartão
     contas: list[
         Choice
-    ]  # to choose from: of "new_conta" all there are, because it may be registered in another way
-    conta: str | None  # the name of its conta, once it is known
+    ]  # to choose from: of "new_conta" and "new_cartao" all there are, because it may be registered in another way
+    conta: str | None  # the name of its conta, or its cartão, once it is known
     again: bool  # the sum was wrong, and it is read once more
     lines: int  # 0: not opened yet
     done: int  # how many were read
@@ -673,6 +696,8 @@ class ConferenciaShown(Wire):
     added: int
     waits: int
     out: int
+    later: int  # parcelas of purchases that nobody told
+    later_amount: str | None  # what those come to
     # What those that wait come to: "640,00". They are in no total. None: none does.
     waits_out: str | None
     waits_in: str | None
@@ -680,6 +705,7 @@ class ConferenciaShown(Wire):
     asks: ConferenciaAsks | None
     asks_number: int
     asks_of: int
+    missing: list[MissingFatura]  # until somebody sends them
 
 
 class Item(Wire):
@@ -926,7 +952,8 @@ class Doubt(Wire):
     kind: Kind  # the likeliest
     counterparty: str | None
     method: Method
-    conta: int  # whose extrato it is on
+    conta: int | None  # whose extrato it is on
+    cartao: int | None  # or whose fatura
     may_be: list[Entry]
 
 
@@ -938,13 +965,15 @@ class MovimentoShown(Wire):
     amount: str  # "1.234,56", whichever way it went
     way: Literal["in", "out"]
     text: str  # the bank's
-    conta: str  # whose extrato it is on
+    conta: str  # whose extrato it is on, or the cartão of the fatura
+    digits: str | None  # of the card it was bought with
+    parcela: str | None  # "3/10"
     entry: Entry | None  # the lançamento it is
     adds_up: bool  # it is one of the yields that `entry` is the sum of
     saving: SavingShown | None  # or it is this money of a meta, and no lançamento
     # "right": people had told it; "corrected": and `was` says how; "added": nobody had; "waits": nobody knows yet;
-    # "out": people excluded that lançamento, or threw the doubt away; "undone": the conferência was.
-    came: Literal["right", "corrected", "added", "waits", "out", "undone"]
+    # "out": people excluded that lançamento, or threw the doubt away; "later": a parcela of a purchase that nobody told; "undone": the conferência was.
+    came: Literal["right", "corrected", "added", "waits", "out", "later", "undone"]
     was: Was | None
     doubt: Doubt | None  # None also while nheww is still at it
     left_out: bool  # what was written with the extrato said so
@@ -1024,6 +1053,19 @@ class CotasShown(Wire):
     outside: Share | None  # what was spent in no cota, called by its categorias; None: nothing
 
 
+class BankFatura(Wire):
+    """What is known of a fatura because somebody sent it."""
+
+    conferencia: int
+    open: bool  # only the open one was sent: its total is worked out
+    checked: bool  # that conferência is over
+    says_total: bool  # the file has its total
+    waits: int  # movimentos on it that wait for an answer
+    waits_amount: str | None
+    parcelas: int  # of purchases that nobody told
+    parcelas_amount: str | None
+
+
 class FaturaShown(Wire):
     """What was charged to a cartão between two closing days."""
 
@@ -1037,6 +1079,7 @@ class FaturaShown(Wire):
     paid: str | None  # what people said they paid of it; None: nothing
     left: str  # still to be paid, never below zero
     entries: int
+    sent: BankFatura | None  # None: it is worked out from what people told
 
 
 class NewDigits(Wire):
@@ -1060,6 +1103,9 @@ class CartaoShown(Wire):
     closes: int  # the days of the month, as they were said: a month without one has it on its last
     due: int
     changed_by: str | None  # who registered it, or changed it last
+    checked_until: (
+        str | None
+    )  # the last day up to which its faturas were compared, without one missing
     # The closed one until the day it is due, the open one, and the next.
     faturas: list[FaturaShown]
 
@@ -1524,6 +1570,7 @@ class FaturaBehind(Fresh):
 
     cartao: str  # its name
     fatura: FaturaShown
+    not_there: list[int]  # of `entries`, the ones that the bank does not have on it
     earlier: str  # the months of the ones beside it
     later: str
     entries: list[Entry]

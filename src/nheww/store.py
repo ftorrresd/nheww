@@ -1285,6 +1285,21 @@ class Store:
         )
         return row is None or row["parcelas"] == row["there"]
 
+    def gives_back(self, tx_id: int) -> list[int]:
+        """The purchase that this estorno gives back, when it is known and there."""
+        return self._linked("SELECT refund_of FROM transactions WHERE id = ?1", tx_id)
+
+    def given_back(self, tx_id: int) -> list[int]:
+        """The estornos of this purchase."""
+        return self._linked("SELECT id FROM transactions WHERE refund_of = ?1", tx_id)
+
+    def _linked(self, which: str, tx_id: int) -> list[int]:
+        rows = self.db.rows(
+            f"SELECT id FROM transactions WHERE status = 'confirmed' AND id IN ({which}) ORDER BY occurred_on, id",
+            tx_id,
+        )
+        return [row["id"] for row in rows]
+
     def kind_stays(self, tx_id: int) -> bool:
         """Is its kind what it has to be? Only an expense is in parcelas, and what a fixo came to is of
         the kind of the fixo."""

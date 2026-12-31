@@ -18,7 +18,8 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import banks, conferencias, metas, reading, undoing, yields
+from .. import banks, conferencias, metas, paying, reading, undoing, yields
+from ..cartoes import Cartoes
 from ..contas import Conta, Contas
 from ..engine import NotClear
 from ..extrato import last_four
@@ -48,10 +49,12 @@ from .wire import (
     IsExtrato,
     IsOf,
     Missed,
+    MissingFatura,
     MovimentoShown,
     Proposed,
     ProposedCartao,
     ProposedConta,
+    SentFatura,
     Stayed,
     Undoing,
     Was,
@@ -125,6 +128,7 @@ def _came_to(waits: list[int]) -> str | None:
 
 def conferencia_shown(store: Store, one: conferencias.Conferencia) -> ConferenciaShown:
     now = Asking(store).now(one.id) if one.step in ("comparing", "asking") else None
+    cartoes = Cartoes(store)
     waits = one.waits
     return ConferenciaShown(
         id=one.id,
@@ -135,14 +139,17 @@ def conferencia_shown(store: Store, one: conferencias.Conferencia) -> Conferenci
             ExtratoShown(
                 id=each.id,
                 conta=each.name,
+                fatura=_fatura(cartoes, each),
                 first=str(each.first),
                 last=str(each.last),
                 count=each.count,
                 new=each.new,
                 held=each.held,
                 off=None if each.off is None else fmt_cents(each.off),
-                closing=None if not each.off else fmt_cents(each.closing or 0),
-                comes_to=None if not each.off else fmt_cents((each.closing or 0) - each.off),
+                closing=None if not each.off else fmt_cents(_way(each) * (each.closing or 0)),
+                comes_to=None
+                if not each.off
+                else fmt_cents(_way(each) * ((each.closing or 0) - each.off)),
                 unread=each.unread,
                 missed=[Missed(says=m["says"], lines=m["lines"]) for m in each.missed],
             )
@@ -154,6 +161,7 @@ def conferencia_shown(store: Store, one: conferencias.Conferencia) -> Conferenci
                 file=each.file,
                 called=each.called,
                 asks=each.asks,
+                fatura=each.fatura,
                 contas=[Choice(id=number, name=name) for number, name in each.may_be],
                 conta=each.conta,
                 again=each.again,
@@ -171,11 +179,36 @@ def conferencia_shown(store: Store, one: conferencias.Conferencia) -> Conferenci
         added=one.came["added"],
         waits=one.came["waits"],
         out=one.came["out"],
+        later=one.came["later"],
+        later_amount=fmt_cents(-one.later) if one.came["later"] else None,
         waits_out=_came_to([cents for cents in waits if cents < 0]),
         waits_in=_came_to([cents for cents in waits if cents > 0]),
         asks=ConferenciaAsks(**_asks(now[0])) if now else None,
         asks_number=now[1] if now else 0,
         asks_of=now[2] if now else 0,
+        missing=[
+            MissingFatura(cartao=each.cartao, name=each.name, month=each.month)
+            for each in (paying.missing(store, one.id) if one.undone_at is None else [])
+        ],
+    )
+
+
+def _way(one: conferencias.OfConta) -> int:
+    """People read what they owe as an amount, and not as a balance below zero."""
+    return -1 if one.fatura else 1
+
+
+def _fatura(cartoes: Cartoes, one: conferencias.OfConta) -> SentFatura | None:
+    if one.fatura is None:
+        return None
+    cartao, its = cartoes.ever(-one.conta), one.fatura
+    return SentFatura(
+        cartao=cartao.id,
+        month=its.month,
+        open=its.open,
+        due=str(its.due or cartao.due_day(its.month)),
+        total=None if its.total is None else fmt_cents(its.total),
+        unknown=list(its.unknown),
     )
 
 
@@ -233,6 +266,8 @@ def routes(
                         way="in" if one.cents > 0 else "out",
                         text=one.text,
                         conta=names[one.conta],
+                        digits=one.digits,
+                        parcela="/".join(map(str, one.parcela)) if one.parcela else None,
                         entry=shown[one.entry] if one.entry else None,
                         adds_up=one.adds_up,
                         saving=saving_shown(metas.saving(db, one.saving)) if one.saving else None,
@@ -502,10 +537,17 @@ def _doubt(one: conferencias.Waiting, shown: dict[int, Entry]) -> Doubt:
     return Doubt(
         id=one.id,
         why=one.why,
-        kind="transfer" if one.why in MOVES else "income" if one.cents > 0 else "expense",
+        kind="transfer"
+        if one.why in MOVES
+        else "expense"
+        if one.cents < 0
+        else "refund"
+        if one.conta < 0
+        else "income",
         counterparty=one.counterparty,
         method=one.method,
-        conta=one.conta,
+        conta=one.conta if one.conta > 0 else None,
+        cartao=conferencias.cartao_of(one.conta),
         may_be=[shown[number] for number in one.may_be if number in shown],
     )
 

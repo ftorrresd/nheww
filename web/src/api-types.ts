@@ -58,6 +58,17 @@ export interface Audio {
   state: "waiting" | "later" | "heard" | "nothing" | "failed";
 }
 
+export interface BankFatura {
+  conferencia: number;
+  open: boolean;
+  checked: boolean;
+  says_total: boolean;
+  waits: number;
+  waits_amount: string | null;
+  parcelas: number;
+  parcelas_amount: string | null;
+}
+
 export interface BankSays {
   amount: string;
   date: string;
@@ -119,6 +130,7 @@ export interface CartaoShown {
   closes: number;
   due: number;
   changed_by: string | null;
+  checked_until: string | null;
   faturas: Array<FaturaShown>;
 }
 
@@ -222,11 +234,14 @@ export interface ConferenciaShown {
   added: number;
   waits: number;
   out: number;
+  later: number;
+  later_amount: string | null;
   waits_out: string | null;
   waits_in: string | null;
   asks: ConferenciaAsks | null;
   asks_number: number;
   asks_of: number;
+  missing: Array<MissingFatura>;
 }
 
 export interface Confirmed {
@@ -411,7 +426,8 @@ export interface Doubt {
   kind: "expense" | "income" | "transfer" | "refund";
   counterparty: string | null;
   method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
-  conta: number;
+  conta: number | null;
+  cartao: number | null;
   may_be: Array<Entry>;
 }
 
@@ -482,13 +498,16 @@ export interface EntryDetail {
   today: string;
   together: number;
   bank: BankSays | null;
+  refund_of: Entry | null;
+  refunds: Array<Entry>;
 }
 
 export interface ExtratoRead {
   id: number;
   file: string;
   called: string;
-  asks: "is_one" | "conta" | "new_conta" | "new_cartao" | null;
+  asks: "is_one" | "conta" | "cartao" | "new_conta" | "new_cartao" | null;
+  fatura: boolean;
   contas: Array<Choice>;
   conta: string | null;
   again: boolean;
@@ -501,6 +520,7 @@ export interface ExtratoRead {
 export interface ExtratoShown {
   id: number;
   conta: string;
+  fatura: SentFatura | null;
   first: string;
   last: string;
   count: number;
@@ -518,6 +538,7 @@ export interface FaturaBehind {
   today: string;
   cartao: string;
   fatura: FaturaShown;
+  not_there: Array<number>;
   earlier: string;
   later: string;
   entries: Array<Entry>;
@@ -534,6 +555,7 @@ export interface FaturaShown {
   paid: string | null;
   left: string;
   entries: number;
+  sent: BankFatura | null;
 }
 
 export interface File {
@@ -723,6 +745,12 @@ export interface Missed {
   lines: Array<string>;
 }
 
+export interface MissingFatura {
+  cartao: number;
+  name: string;
+  month: string;
+}
+
 export interface MonthShown {
   month: string;
   spending: string;
@@ -741,10 +769,12 @@ export interface MovimentoShown {
   way: "in" | "out";
   text: string;
   conta: string;
+  digits: string | null;
+  parcela: string | null;
   entry: Entry | null;
   adds_up: boolean;
   saving: SavingShown | null;
-  came: "right" | "corrected" | "added" | "waits" | "out" | "undone";
+  came: "right" | "corrected" | "added" | "waits" | "out" | "later" | "undone";
   was: Was | null;
   doubt: Doubt | null;
   left_out: boolean;
@@ -1164,6 +1194,15 @@ export interface Search {
 export interface Seen {
   revision: number;
   whole?: boolean;
+}
+
+export interface SentFatura {
+  cartao: number;
+  month: string;
+  open: boolean;
+  due: string;
+  total: string | null;
+  unknown: Array<string>;
 }
 
 export interface SentFile {

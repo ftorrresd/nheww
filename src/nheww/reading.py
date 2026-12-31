@@ -549,7 +549,7 @@ class Readings:
 
     def _of_month(self, row: DbRow, one: Extrato) -> tuple[Extrato, str]:
         """With what its cartão tells of it: which fatura it is, and whether it was still open."""
-        cartao = Cartoes(self._store).one(row["cartao_id"])
+        cartao = Cartoes(self._store).ever(row["cartao_id"])
         name = self._db.value("SELECT name FROM attachments WHERE id = ?1", row["attachment_id"])
         if one.due is None and (due := faturas.day_in_name(cartao, name or "")) is not None:
             one = replace(one, due=due)

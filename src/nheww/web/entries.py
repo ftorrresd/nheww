@@ -14,7 +14,7 @@ decides again, knowing.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import date, time
 from decimal import Decimal
 from typing import Any
@@ -85,6 +85,7 @@ SAME_CONTA = "Escolha duas contas diferentes."
 EXPECTED = "Parece um fixo que estava previsto."
 NO_DOUBT = "Esta movimentação não está mais por responder."
 NOT_THAT_DAY = "O banco lançou em {}. Escolha essa data, ou até três dias antes."
+ON_THE_FATURA = "Na fatura, esta compra é de {}. Use essa data."
 NOT_ON_A_CONTA = ("credit_card", "cash", "voucher")  # methods that leave nothing on its extrato
 CHANGED = "Este lançamento mudou enquanto você olhava. Confira como ficou."
 
@@ -166,8 +167,7 @@ def routes(store: Store) -> list[Route]:
         if (found := cartoes.of_entry(number)) is None:
             return None
         cartao, month = found
-        due = cartao.in_month(month).due_day(month)
-        return OnFatura(cartao=cartao.id, month=month, due=str(due))
+        return OnFatura(cartao=cartao.id, month=month, due=str(cartao.due_day(month)))
 
     async def detail(number: int, whole: bool = False) -> EntryDetail:
         entry = await store.get_transaction(number, whole=whole) if number <= 10**15 else None
@@ -229,7 +229,16 @@ def routes(store: Store) -> list[Route]:
             kind_stays=store.kind_stays(number),
             together=store.excluded_together(number, whole=whole),
             bank=None if entry.get("whole") else bank_says(number, entry),
+            refund_of=next(iter(await lines_of(store.gives_back(number))), None),
+            refunds=await lines_of(store.given_back(number)),
         )
+
+    async def lines_of(numbers: Collection[int]) -> list[Entry]:
+        marks = await store.marks(numbers) if numbers else {}
+        return [
+            entry_shown(one, marks[one["id"]], None, None)
+            for one in (store.entries(numbers) if numbers else ())
+        ]
 
     def bank_says(number: int, entry: Mapping[str, Any]) -> BankSays | None:
         if (there := yields.of_entry(store.db, number)) is not None:
@@ -325,9 +334,9 @@ def routes(store: Store) -> list[Route]:
                 raise HTTPException(404, NO_DOUBT) from exc
             if wrong := _not_the_banks(sent, doubt):
                 return answer(wrong, 422)
-            contas["to_conta" if sent.kind == "transfer" and doubt.cents > 0 else "conta"] = (
-                doubt.conta
-            )
+            if doubt.conta > 0:
+                into = sent.kind == "transfer" and doubt.cents > 0
+                contas["to_conta" if into else "conta"] = doubt.conta
         for name, chosen in contas.items():
             if _unknown_conta(store, chosen):
                 return answer(Unfit(field=name, error=NO_CONTA), 422)
@@ -337,6 +346,9 @@ def routes(store: Store) -> list[Route]:
             and contas["conta"] == contas.get("to_conta")
         ):
             return answer(Unfit(field="to_conta", error=SAME_CONTA), 422)
+        cartao = {"cartao_id": sent.cartao} if "cartao" in sent.model_fields_set else {}
+        if doubt is not None and doubt.conta < 0:
+            cartao = {"cartao_id": -doubt.conta}
         divided = sent.installments is not None and sent.installments > 1
         if await store.person(sent.person) is None or (
             (sent.kind != "expense" or (sent.left or 1) > (sent.installments or 1))
@@ -401,7 +413,7 @@ def routes(store: Store) -> list[Route]:
                     user_id=sent.person,
                     category_id=category[0],
                     created_by=me,
-                    **({"cartao_id": sent.cartao} if "cartao" in sent.model_fields_set else {}),
+                    **cartao,
                     **{f"{name}_id": chosen for name, chosen in contas.items()},
                     conferencia=doubt.conferencia if doubt is not None else None,
                 )
@@ -524,15 +536,21 @@ def routes(store: Store) -> list[Route]:
 
 def _not_the_banks(sent: NewEntry, doubt: conferencias.Waiting) -> Unfit | None:
     """What an extrato has cannot have happened otherwise than the bank says."""
+    on_a_card = doubt.conta < 0
     ways = ("income", "refund", "transfer") if doubt.cents > 0 else ("expense", "transfer")
+    if on_a_card:
+        ways = ("refund",) if doubt.cents > 0 else ("expense",)
     if (
         sent.kind not in ways
-        or (sent.kind != "transfer" and sent.method in NOT_ON_A_CONTA)
+        or (on_a_card and sent.method != "credit_card")
+        or (not on_a_card and sent.kind != "transfer" and sent.method in NOT_ON_A_CONTA)
         or (sent.installments or 1) > 1
     ):
         raise HTTPException(422, NOT_TAKEN)  # the form offers none of these
     movimento = Entered(doubt.movimento, doubt.day, doubt.cents, doubt.conta)
     told = date.fromisoformat(sent.date)
+    if on_a_card and told != doubt.day:
+        return Unfit(field="date", error=ON_THE_FATURA.format(fmt_day(doubt.day)))
     if happened(movimento, told) != told:
         return Unfit(field="date", error=NOT_THAT_DAY.format(fmt_day(doubt.day)))
     return None

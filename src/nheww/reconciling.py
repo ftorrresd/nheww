@@ -521,7 +521,7 @@ class Reconciling:
         self, number: int, each: Seen, open_ones: Sequence[Seen]
     ) -> Literal["done", "later", ""]:
         """What the words of a fatura say by themselves. "later": when more is known; "": nothing."""
-        cartao = Cartoes(self._store).one(-each.conta)
+        cartao = Cartoes(self._store).ever(-each.conta)
         if paying.by_cartao(each):
             self._pay(number, each, cartao)
             return "done"
@@ -1006,7 +1006,7 @@ class Reconciling:
     def _is_covered(self, conta: int, day: date) -> bool:
         """Is there an extrato of the conta with that day, or a fatura of the cartão? Then a purchase of that day is on it, and what is left over was told wrong."""
         if (cartao := cartao_of(conta)) is not None:
-            return faturas.covers(Cartoes(self._store).one(cartao), day)
+            return faturas.covers(Cartoes(self._store).ever(cartao), day)
         return bool(
             self._db.value(
                 "SELECT 1 FROM extratos e JOIN conferencias f ON f.id = e.conferencia_id WHERE e.conta_id = ?1"
