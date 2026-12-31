@@ -8,10 +8,10 @@ import pytest
 
 from nheww import printed
 from tests.extratos import ofx
-from tests.helpers import is_new, use
+from tests.helpers import is_new
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.test_adding import added
-from tests.test_cartoes import bought, cartoes, fatura, made, on, pay
+from tests.test_cartoes import bought, fatura, made, on, pay
 from tests.test_conferencias import begin, item, items, page
 from tests.test_correcting import came, count, entry, figures, says
 from tests.test_files import send
@@ -186,11 +186,12 @@ async def test_without_its_fatura_a_payment_asks_for_it_until_it_comes(casa, ana
     await go_to(casa, "2026-12-07")
     seen = await checked(casa, ana, the_extrato(("20261205", "-45.00", "PAGAMENTO DE FATURA"), first="20261201", last="20261206"))
     assert seen["conferencia"]["step"] == "finished" and came(seen) == ["added"]
-    assert seen["conferencia"]["missing"] == [{"cartao": cartao["id"], "name": "Lua Azul", "month": "2026-11"}]
+    assert seen["conferencia"]["missing"] == [{"cartao": cartao["id"], "name": "Lua Azul", "month": "2026-11", "due": "2026-12-05"}]
     casa.llm.settles = [says(**{"SABOR_MINEIRO_BELO_HORIZ": lambda m: is_new(m, "Sabor Mineiro", "Restaurantes")})]
     first = await item(ana)
     await checked(casa, ana, the_fatura(LUNCH, total=45), key="2")
-    assert (await page(ana, first))["conferencia"]["missing"] == []
+    there = [one for one in await items(ana) if one["id"] == first["id"]]
+    assert [one["conferencia"]["missing"] for one in (await page(ana, first), *there)] == [[], []]
     now = (await fatura(ana, cartao, "2026-11"))["fatura"]
     assert (now["paid"], now["left"], len(await transfers(casa))) == ("45,00", "0,00", 1)
 
@@ -236,7 +237,11 @@ async def test_the_day_before_it_is_due_the_notification_has_the_banks_total(cas
     await lua_azul(ana)
     seen = await checked(casa, ana, the_fatura(LUNCH, SHOES, total=244.90))
     assert came(seen) == ["waits", "waits"]
-    await go_to(casa, "2026-12-04")
+    _, browser = await casa.notified_phone("Bruno")
+    await casa.notify()
+    browser.got.clear()
+    await go_to(casa, "2026-12-04", 10)
+    assert ("nheww", "Lua Azul: a fatura vence amanhã. O total é R$ 244,90.") in browser.told
 
 
 # --- cards and people --------------------------------------------------------------------------------------------

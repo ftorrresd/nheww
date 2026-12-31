@@ -942,8 +942,8 @@ WHICH_ACCOUNT = (
 )
 FATURAS_NOTE = (
     "A bill has what was bought between two closing days, so its total is not what was spent in a month: "
-    "never add or compare the two. If you give both, say that they cover different days. The totals are of "
-    "what is in the ledger: the bank's may have more."
+    "never add or compare the two. If you give both, say that they cover different days. A total is the bank's "
+    "when total_from says so. Another one is of what is in the ledger, and the bank's may have more."
 )
 
 WHICH_PARCELAS = (
@@ -2138,6 +2138,7 @@ class Toolbox:
             "closes": str(one.closes),
             "due": str(one.due),
             "total": _reais(one.total),
+            "total_from": "the bank's bill" if one.is_the_banks else "the ledger",
             **({"paid": _reais(one.paid), "left": _reais(one.left)} if one.paid else {}),
             "count": len(one.entries),
             "entries": [

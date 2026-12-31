@@ -124,14 +124,6 @@ async def test_what_is_none_goes_the_way_it_always_went(casa, ana, data):
     assert "Li, Ana." in await told(casa) and len(casa.llm.shown) == 1 and casa.llm.requests
 
 
-async def test_a_fatura_is_not_checked_yet_and_nothing_of_it_is_recorded(casa, ana):
-    await conta(ana)
-    casa.llm.recognised = [{"is": "fatura"}]
-    assert await sent(casa, ana, ONE_COLUMN, text="registra as compras") is None
-    assert (await items(ana))[-1]["text"] == "⚠️ Ainda não confiro faturas de cartão, só extratos de conta. Não registrei nada desta."
-    assert casa.llm.requests == casa.llm.read == []
-
-
 # --- what nheww asks ------------------------------------------------------------------------------------
 
 

@@ -127,10 +127,11 @@ async def test_each_file_of_a_message_goes_its_own_way(casa, ana):
     assert await names(ana) == ["Nubank da Ana", "Lua da Ana"] and "Vi a foto, Ana." in await told(casa)
 
 
-async def test_one_that_cannot_be_checked_does_not_hold_up_the_others(casa, ana):
+async def test_a_fatura_of_no_known_cartao_does_not_hold_up_the_others(casa, ana):
     await conta(ana)
     await send_all(casa, ana, ofx(LUNCH), ofx(COFFEE, card=True, number="99"))
-    assert await names(ana) == ["Nubank da Ana"] and "Ainda não confiro faturas de cartão" in await told(casa)
+    assert await names(ana) == ["Nubank da Ana"]
+    assert [one["asks"] for one in (await item(ana))["conferencia"]["readings"]] == ["new_cartao"]
 
 
 # --- when it begins -----------------------------------------------------------------------------------
@@ -300,7 +301,8 @@ async def test_the_cartao_of_a_fatura_is_proposed_in_the_same_way(casa, ana):
     assert says == {"name": "Nubank", "conta": pays, "digits": "1234", "person": None, "closes": None, "due": None}
     new = {"name": "Nubank", "conta": pays, "digits": [{"digits": "1234", "use": "holder", "person": 1}], "closes": 1, "due": 8, "extrato": file["id"]}
     assert (await ana.post("/api/cartoes", json=new)).status_code == 200
-    assert await item(ana) is None and "✅ Cartão cadastrado. Ainda não confiro faturas" in await told(casa)
+    [extrato] = (await item(ana))["conferencia"]["extratos"]
+    assert (extrato["conta"], extrato["count"], extrato["fatura"]["unknown"]) == ("Nubank", 1, [])
 
 
 # --- one is taken out ---------------------------------------------------------------------------------

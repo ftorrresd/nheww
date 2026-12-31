@@ -165,6 +165,11 @@ class Fatura:
     not_there: frozenset[int] = frozenset()  # of `entries`, what the bank does not have on it
 
     @property
+    def is_the_banks(self) -> bool:
+        """Is the total the bank's, and not only what people told?"""
+        return self.sent is not None and not self.sent.open
+
+    @property
     def left(self) -> int:
         """What is still to be paid, as far as anybody said."""
         return max(0, self.total - self.paid)

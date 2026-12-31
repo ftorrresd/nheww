@@ -793,13 +793,19 @@ def _due(expected: Sequence[Previsto], now: datetime) -> Notice:
 
 
 def _of_faturas(due: Sequence[Fatura], now: datetime) -> Notice:
-    """Of one day, which is today or tomorrow. The bank may have charged what nobody told nheww of."""
+    """Of one day, which is today or tomorrow. Unless the bank's fatura was sent, it may have charged what nobody told nheww of."""
     first = due[0]
     when = "hoje" if first.due == now.date() else "amanhã"
     if len(due) == 1:
         left = f"R$ {fmt_cents(first.left)}"
         owed = f"ainda faltam {left}" if first.paid else f"são {left}"
         body = f"{first.cartao.name}: a fatura vence {when}. Pelo que está registrado, {owed}."
+        if first.is_the_banks:
+            owed = f"Ainda faltam {left}" if first.paid else f"O total é {left}"
+            body = f"{first.cartao.name}: a fatura vence {when}. {owed}."
+    elif all(one.is_the_banks for one in due):
+        each = "; ".join(f"{one.cartao.name}, R$ {fmt_cents(one.left)}" for one in due)
+        body = f"Faturas que vencem {when}: {each}."
     else:
         each = "; ".join(f"{one.cartao.name}, R$ {fmt_cents(one.left)}" for one in due)
         body = f"Faturas que vencem {when}, pelo que está registrado: {each}."
@@ -814,13 +820,18 @@ def _questions(count: int) -> str:
 
 
 def _extratos(one: Conferencia) -> str:
-    return "o extrato" if len(one.extratos) == 1 else "os extratos"
+    faturas = sum(each.fatura is not None for each in one.extratos)
+    if not faturas:
+        return "o extrato" if len(one.extratos) == 1 else "os extratos"
+    if faturas == len(one.extratos):
+        return "a fatura" if faturas == 1 else "as faturas"
+    return "os extratos e as faturas"
 
 
 def _over(one: Conferencia) -> str:
     left = one.came["waits"]
     done = one.count - left
-    of = _extratos(one)
+    of = _extratos(one).replace(" e as ", " e das ")
     if not done:
         said = f"A conferência d{of} terminou."
     else:

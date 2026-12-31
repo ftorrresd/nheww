@@ -31,7 +31,7 @@ from itertools import groupby, product
 from sqlite3 import Row as DbRow
 from typing import Any, Protocol
 
-from . import banks, cardfile, cardwords, columns, faturas, leaving, places, printed
+from . import banks, cardfile, cardwords, columns, faturas, leaving, paying, places, printed
 from .cartoes import Cartoes
 from .comparing import off
 from .conferencias import Conferencias, Gone
@@ -546,6 +546,8 @@ class Readings:
             extrato.in_words(),
             there,
         )
+        if month is not None:  # nobody has to be asked for it any more
+            self._store.items_changed(paying.waiting_for(self._store, row["cartao_id"]))
 
     def _of_month(self, row: DbRow, one: Extrato) -> tuple[Extrato, str]:
         """With what its cartão tells of it: which fatura it is, and whether it was still open."""

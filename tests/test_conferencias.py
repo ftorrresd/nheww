@@ -88,7 +88,7 @@ async def test_an_ofx_opens_a_conferencia_and_what_was_told_is_right(casa, ana, 
     assert casa.llm.requests == [] and casa.llm.routed == []  # no model
     one = given["conferencia"]
     assert (one["step"], one["count"], one["right"]) == ("collecting", 3, 0)
-    assert one["extratos"] == [{"id": 1, "conta": "Nubank da Ana", "first": "2026-11-01", "last": "2026-11-30", "count": 3, "new": 3, "held": False, "off": None, "closing": None, "comes_to": None, "unread": 0, "missed": []}]
+    assert one["extratos"] == [{"id": 1, "conta": "Nubank da Ana", "first": "2026-11-01", "last": "2026-11-30", "count": 3, "new": 3, "held": False, "off": None, "closing": None, "comes_to": None, "unread": 0, "missed": [], "fatura": None}]
     assert linked(await page(bruno, given)) == {"SABOR MINEIRO": None, "FARMACIA BOA HORA": None, "HORIZONTE AZUL": None}  # nothing before the word
 
     before = (await ana.get(f"/api/entries/{lunch}")).json()
@@ -245,10 +245,10 @@ async def test_banks_that_share_a_code_are_told_apart_by_the_number(casa, ana):
     assert [one["name"] for one in file["contas"]] == ["Rico da Ana", "XP do Bruno"]
 
 
-async def test_a_fatura_without_the_end_of_its_card_opens_none(casa, ana):
+async def test_a_fatura_without_the_end_of_its_card_asks_which_cartao_it_is_of(casa, ana):
     await conta(ana)
-    assert await give(casa, ana, LUNCH, card=True, number="ab-77") is None
-    assert "Ainda não confiro faturas de cartão" in await told(casa)
+    [file] = (await give(casa, ana, LUNCH, card=True, number="ab-77"))["conferencia"]["readings"]
+    assert (file["fatura"], file["asks"], file["called"]) == (True, "new_cartao", "Nubank")
 
 
 async def test_an_ofx_that_was_cut_is_refused_before_it_is_sent(casa, ana):
