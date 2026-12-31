@@ -2024,6 +2024,8 @@ same way, up to three days later. In the extrato of a poupança or an investment
 - **An answer about one side settles the other,** also in a conferência that is over: `Transfers.settle_now` looks again after each.
 - **Undoing** one of two conferências leaves the transferência with the other's side, and its own side as it was before (`undoing._sides`). A lançamento that went because it was told twice stays out while the other conferência has the one that stayed.
 - **What it cannot know:** two transferências of one amount, a day apart, of which only one side each was sent, look like one. They are in no total, but the contas are wrong.
+  Several of one amount between the same contas on nearby days may be paired across the wrong days, with the same result.
+- **A purchase with the debit card** is never taken for a transferência that people told, also when the amount, the day and the conta are the same. The model may still say that it is one, as when a wallet is filled.
 
 **What the bank took back itself** (`cancelled.py`) never happened: a Pix scheduled and refused, one received and sent back, a purchase with the card with an "Estorno de débito" of the same day. When both are here and nothing else can be one of them, neither is a lançamento
 (a conciliação with nothing). When only the second is left, people are asked, unless the bank says which shop gives back a purchase: that is an estorno like any other, and goes to the model.

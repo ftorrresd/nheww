@@ -306,10 +306,10 @@ class Transfers:
         if all(both):
             return None
         if half and half.entry and half.entry["kind"] == "transfer":
-            # People said both contas, so whatever the bank calls it, it is on both extratos.
+            # People said both contas, so whatever the bank calls it, it is on both extratos. But a purchase with the card is never it.
             it, side = half.entry, half.side.cents
             other = into if half is both[0] else out
-            if _other_side(it, side) == other.conta and not _is_filled(it, side) and sides.fit(out, into):  # fmt: skip
+            if _other_side(it, side) == other.conta and not _is_filled(it, side) and sides.fit(out, into) and bankwords.method(other.text) != "debit_card":  # fmt: skip
                 return None if it["id"] in open_ones[other.id].isnt else SAID
         if (points := sides.score(out, into, contas)) is None:
             return None

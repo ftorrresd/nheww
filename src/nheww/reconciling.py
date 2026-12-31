@@ -226,8 +226,9 @@ class Reconciling:
                 done = self._of_told_purchases(number, entered)
             if not done:
                 entered = [each for each in entered if not each.in_parcelas]
-                told = self._told(entered)
-                entered, pairs = self._certain(entered, told)
+                free = self._free(entered)
+                told = [one for one, _ in free]
+                entered, pairs = self._certain(_bought(entered, left, free), told)
                 # After what is certain was done: it may leave these alone with each other.
                 sure = self._not_by_chance(pairs or equal(entered, told))
                 for movimento, one_told in sure[:AT_ONCE]:
@@ -405,12 +406,8 @@ class Reconciling:
 
     # --- 2. what people told ---
 
-    def _told(self, left: Sequence[Entered]) -> list[Told]:
-        """The lançamentos that may be one of them: of about those days, and not a movimento already."""
-        return [told for told, _ in self._free(left)]
-
     def _free(self, left: Sequence[Entered], *, elsewhere: bool = False) -> list[tuple[Told, Row]]:
-        """`elsewhere`: also those that no conta can show, such as what was told as paid by credit card. They count as what they
+        """The lançamentos that may be one of them: of about those days, and not a movimento already. `elsewhere`: also those that no conta can show, such as what was told as paid by credit card. They count as what they
         did to the money of the casa, and are of no conta."""
         if not left:
             return []
@@ -1802,6 +1799,18 @@ def _unmatched(new: Iterable[Row], old: Iterable[Row]) -> tuple[list[Row], list[
                 there.remove(twin)
                 break
     return here, there
+
+
+def _bought(
+    entered: Iterable[Entered], those: Iterable[Seen], free: Iterable[tuple[Told, Row]]
+) -> list[Entered]:
+    """A purchase with the debit card is surely no transferência that was told. It may be one all the same, as when a wallet is filled: the model
+    looks at it, or people."""
+    bought = {each.id for each in those if bankwords.method(each.text) == "debit_card"}
+    moved = frozenset(one.id for one, row in free if row["kind"] == "transfer")
+    return [
+        replace(each, isnt=each.isnt | moved) if each.id in bought else each for each in entered
+    ]
 
 
 def _entered(each: Seen | Waiting) -> Entered:

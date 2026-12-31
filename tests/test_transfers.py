@@ -669,6 +669,17 @@ async def test_an_answer_finds_the_side_that_another_extrato_has(casa, ana):
     assert (await entry(ana, numbers(second)[0]))["to_conta"] == "Lua do Bruno"
 
 
+@pytest.mark.parametrize("turned", [False, True])
+async def test_a_purchase_is_no_side_of_what_people_said_with_both_contas(casa, ana, turned):
+    """The other side was not sent: a purchase of that amount, on that day and that conta, is not taken for it."""
+    told = await tell(casa, "2026-11-03", "500", "Bruno", kind="transfer", category=None, method="pix", conta=1, to_conta=2)
+    casa.llm.settles = [lambda there: [is_new(m, "Padaria Real", "Mercado") for m in there.values()]]
+    bought = ("03", "-500.00", "Compra no débito - PADARIA REAL", "o")
+    first, second = await one_by_one(casa, ana, first=(bought,), turned=turned)
+    assert numbers(first) != numbers(second) and told in numbers(first) + numbers(second) and count(casa) == 2
+    assert first["questions"] == second["questions"] == [] and (await totals(ana))["spending"] == "500,00"
+
+
 async def test_the_same_words_again_find_what_was_told_this_time(casa, ana):
     """What people answered once is known the next time, also when somebody told that one."""
     text = "PIX TRANSF BRUNO L"
