@@ -328,7 +328,7 @@ interface AskingProps {
   onStay: () => void;
 }
 
-function Asking({ entry, busy, onExclude, onStay }: AskingProps) {
+export function Asking({ entry, busy, onExclude, onStay }: AskingProps) {
   const stay = useRef<HTMLButtonElement>(null);
   useEffect(() => stay.current?.focus(), []);
   const { whole, parcelas } = entry;

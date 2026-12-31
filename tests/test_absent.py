@@ -424,3 +424,23 @@ async def test_a_better_told_twin_and_a_doubt(casa, ana, bruno):
     two = await tell(casa, "2026-11-10", "120", "Cantina Lua", conta=number)
     seen = await checked(casa, ana, nubank(("10", "-120.00", "Compra no débito - CANTINA LUA")))
     assert "right" in came(seen) and {*there(seen), *absent(seen)} == {one, two}
+
+
+# --- who is told ------------------------------------------------------------------------------------------------------
+
+
+async def test_phones_are_told_that_some_are_not_there(casa, ana):
+    """And again on the next morning, and that it is over: what nobody answered is no question left open."""
+    number = await conta(ana)
+    _, browser = await casa.notified_phone("Bruno")
+    those = [await tell(casa, f"2026-11-{day}", "120", f"Cantina {day}", conta=number) for day in ("09", "10")]
+    seen = await checked(casa, ana, nubank())
+    await casa.notify()
+    assert browser.told[-1] == ("nheww", "Conferi o extrato. 2 lançamentos de vocês não estão nele.")
+    await answers(ana, seen, "keep", those[0])
+    await go_to(casa, "2026-12-02", 10)
+    await casa.tick()
+    assert browser.told[-1] == ("nheww", "Falta dizer o que fazer com 1 lançamento que não está no extrato.")
+    await post(ana, f"{seen['conferencia']['id']}/end", 200)
+    await casa.notify()
+    assert browser.told[-1] == ("nheww", "A conferência do extrato terminou, com 2 movimentações conferidas.")

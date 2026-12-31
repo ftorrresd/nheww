@@ -636,6 +636,24 @@ form.dates .error {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.absent > .answers {
+  margin: 8px 0;
+}
+.absent .line > :is(.answers, .which) {
+  margin: 0 0 10px;
+}
+.absent .answers {
+  column-gap: 20px;
+}
+.absent .answers > button + button:not(.bare) {
+  margin-left: -12px; /* the ones with a border stay close */
+}
+.absent .answers > .bare {
+  margin-inline: -15px; /* its words begin where the others do */
+}
+.absent .entry:focus {
+  outline: none; /* as .asked: where the reading goes on */
+}
 .questions > li {
   padding: 16px 0 12px;
   content-visibility: auto; /* an extrato may ask many */

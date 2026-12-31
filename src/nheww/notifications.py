@@ -443,7 +443,7 @@ class Notifications:
         ):
             one = conferencia(self._db, row["id"])
             count = len(grouped(all_waiting(self._db, row["id"])))
-            if not row["over"] and not count:
+            if not row["over"] and not count and not one.absent:
                 continue  # all was answered before; an extrato that joins may bring more
             self._db.run(
                 "UPDATE conferencias SET told = ?2 WHERE id = ?1",
@@ -455,7 +455,9 @@ class Notifications:
                     "nheww",
                     _over(one)
                     if row["over"]
-                    else f"Conferi {_extratos(one)} e tenho {_questions(count)} para vocês.",
+                    else f"Conferi {_extratos(one)} e tenho {_questions(count)} para vocês."
+                    if count
+                    else _not_there(one),
                     row["ended_at"] if row["over"] else row["asked_at"],
                     one.place,
                     f"conferencia-{one.id}",
@@ -734,8 +736,9 @@ class Notifications:
                     today.replace(hour=0),
                 )
             left = len(grouped(all_waiting(self._db, asks["id"]))) if asks else 0
-            if left:
-                self.send(_reminder_with(len(waiting), left, asks["message_id"], now))
+            absent = conferencia(self._db, asks["id"]) if asks and not left else None
+            if left or (absent and absent.absent):
+                self.send(_reminder_with(len(waiting), left, absent, asks["message_id"], now))
             elif waiting:
                 files = {self._shared_in(question["thread_id"]) for question in waiting}
                 about = files.pop() if len(files) == 1 else None  # all of one file
@@ -843,11 +846,28 @@ def _over(one: Conferencia) -> str:
     return said
 
 
-def _reminder_with(waiting: int, left: int, place: int, now: datetime) -> Notice:
-    """Of a conferência that asks, which is one thing however much it asks, and of what else waits."""
+def _absent(one: Conferencia, verb: tuple[str, str]) -> str:
+    return f"1 lançamento {verb[0]}" if one.absent == 1 else f"{one.absent} lançamentos {verb[1]}"
+
+
+def _not_there(one: Conferencia) -> str:
+    """All that it asks is what to do with what the extratos do not have."""
+    of = _extratos(one)
+    there = {"o extrato": "nele", "a fatura": "nela", "as faturas": "nelas"}.get(of, "neles")
+    return f"Conferi {of}. {_absent(one, ('de vocês não está', 'de vocês não estão'))} {there}."
+
+
+def _reminder_with(
+    waiting: int, left: int, absent: Conferencia | None, place: int, now: datetime
+) -> Notice:
+    """Of a conferência that asks, which is one thing however much it asks, and of what else waits. `absent`: one that has nothing left but what its extratos do not have."""
     if waiting:
         others = "1 lançamento" if waiting == 1 else f"{waiting} lançamentos"
         body = f"{others} e a conferência de extratos ainda esperam uma resposta."
+    elif absent:
+        within = {"o": "no", "os": "nos", "a": "na", "as": "nas"}
+        where = " ".join(within.get(word, word) for word in _extratos(absent).split())
+        body = f"Falta dizer o que fazer com {_absent(absent, ('que não está', 'que não estão'))} {where}."
     else:
         body = f"A conferência de extratos ainda tem {_questions(left)} sem resposta."
     return Notice("nheww", body, now, place, "pergunta")

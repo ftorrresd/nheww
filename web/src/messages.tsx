@@ -413,6 +413,7 @@ interface LineProps {
   look?: string; // is it in one receipt with the one above, or below?
   children?: ComponentChildren; // what is over it
   under?: ComponentChildren; // what the bank says of it
+  after?: ComponentChildren; // what can be done with it here
   onReply?: (place: number) => void;
   onEdit: (what: Editable) => void;
   onOpen?: (number: number) => void;
@@ -421,7 +422,7 @@ interface LineProps {
 /** A lançamento: one line, which opens to show the rest of it. */
 export function Line(props: LineProps) {
   const { message, entry, near = false, filled = false, last = false, look = "" } = props;
-  const { chat, onReply, onEdit, onOpen, children, under } = props;
+  const { chat, onReply, onEdit, onOpen, children, under, after } = props;
   const { place, found, item } = message ?? {};
   const [open, setOpen] = useState(false);
   const row = useRef<HTMLDivElement>(null);
@@ -475,6 +476,7 @@ export function Line(props: LineProps) {
           <Arrow />
         </button>
         {under && <p class="under">{under}</p>}
+        {after}
         {open ? (
           <EntryDetails entry={entry} onEdit={() => onEdit(entry)} />
         ) : (

@@ -6,12 +6,12 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Amount } from "./amount";
 import {
-  answerAsked, answerInWords, beginConferencia, conferenciaDetail, discardConferencia, discardExtrato, discardFile, endConferencia, goOnWith,
+  answerAbsent, answerAsked, answerInWords, beginConferencia, conferenciaDetail, discardConferencia, discardExtrato, discardFile, endConferencia, goOnWith,
   sayConta, sayIsExtrato, undoConferencia,
 } from "./api";
-import type { AnswerDone, Behind, ConferenciaAsks, ConferenciaBehind, ConferenciaQuestion, ConferenciaShown, Entry, ExtratoRead, ExtratoShown, MovimentoShown, Stayed, Undoing, Was, YieldsOf } from "./api-types";
+import type { AbsentShown, AnswerDone, Behind, ConferenciaAsks, ConferenciaBehind, ConferenciaQuestion, ConferenciaShown, Entry, ExtratoRead, ExtratoShown, MovimentoShown, Stayed, Undoing, Was, YieldsOf } from "./api-types";
 import type { Completing } from "./edit";
-import { type Editable, whyNot } from "./entry";
+import { Asking, type Editable, whyNot } from "./entry";
 import { inOnePiece } from "./links";
 import { Line } from "./messages";
 import { What } from "./meta";
@@ -35,8 +35,8 @@ export type ConferenciaList = Behind & { conferencia: ConferenciaBehind };
 
 export async function conferenciaAt(id: string): Promise<ConferenciaList> {
   const found = await conferenciaDetail(id);
-  const { ledger, today, movimentos, stayed } = found;
-  const entries = [...movimentos, ...stayed].flatMap(({ entry }) => (entry ? [entry] : []));
+  const { ledger, today, movimentos, absent, stayed } = found;
+  const entries = [...movimentos, ...absent, ...stayed].flatMap(({ entry }) => (entry ? [entry] : []));
   return {
     ...{ ledger, today, entries, count: entries.length, name: NAME, conferencia: found, amount: null, of: CONFERENCIA },
     ...{ period: null, totals: null, pending: [], previstos: [], savings: [] },
@@ -84,6 +84,19 @@ function filesOf({ extratos }: ConferenciaShown) {
   if (!faturas) return several ? { the: "os extratos", on: "Nos extratos" } : { the: "o extrato", on: "No extrato" };
   if (faturas === extratos.length) return several ? { the: "as faturas", on: "Nas faturas" } : { the: "a fatura", on: "Na fatura" };
   return { the: "os arquivos", on: "Nos arquivos" };
+}
+
+/** "no extrato", "nas faturas" */
+const inFiles = (one: ConferenciaShown) => filesOf(one).on.toLowerCase();
+
+const lancamentos = (count: number) => `${count.toLocaleString("pt-BR")} ${count === 1 ? "lançamento" : "lançamentos"}`;
+
+/** That some of what people told is not there, which the page has. */
+function notThere(one: ConferenciaShown): string {
+  const { absent, step } = one;
+  if (!absent) return "";
+  if (step === "finished") return `${lancamentos(absent)} não ${absent === 1 ? "estava" : "estavam"} ${inFiles(one)} e ${absent === 1 ? "continua registrado" : "continuam registrados"}.`;
+  return `${lancamentos(absent)} de vocês não ${absent === 1 ? "está" : "estão"} ${inFiles(one)}. Veja se é para manter ou excluir.`;
 }
 
 const isWrong = ({ off }: ExtratoShown) => off !== null && off !== "0,00";
@@ -160,6 +173,14 @@ function Missed({ extrato: { missed } }: { extrato: ExtratoShown }) {
     </>
   );
 }
+
+/** Of one that was not read whole nobody can say what is not on it. */
+const NotWhole = ({ extrato }: { extrato: ExtratoShown }) =>
+  extrato.unread > 0 || extrato.missed.length > 0 || isWrong(extrato) ? (
+    <p class="note">
+      {extrato.fatura ? "Por isso, não aponto lançamentos que podem estar faltando nesta fatura." : "Por isso, não aponto lançamentos que podem estar faltando neste extrato."}
+    </p>
+  ) : null;
 
 /** How far nheww is with a file. */
 function progress({ file, lines, done, again, read }: ExtratoRead): string {
@@ -291,14 +312,14 @@ function worth({ waits_out, waits_in }: ConferenciaShown): string {
 
 /** How far it is, and what came of it. */
 function said(one: ConferenciaShown): string {
-  const { step, count, right, corrected, added, waits, out, not_come, ended_by } = one;
+  const { step, count, right, corrected, added, waits, out, not_come, absent, ended_by } = one;
   if (one.undone_by !== null) return `Desfeita por ${one.undone_by}.`;
   if (step === "collecting") return "";
   if (step === "comparing") {
     return `Conferindo… ${(count - waits).toLocaleString("pt-BR")} de ${movimentosOf(count)} já ${count - waits === 1 ? "resolvida" : "resolvidas"}.`;
   }
   if (!count) return ended_by ? `Encerrada por ${ended_by}.` : "";
-  if (step === "finished" && right && !corrected && !added && !waits && !out && !not_come) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
+  if (step === "finished" && right && !corrected && !added && !waits && !out && !not_come && !absent) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
   const all = [
     ...some(right, "já estava certo", "já estavam certos"),
     ...some(corrected, "corrigido", "corrigidos"),
@@ -307,7 +328,7 @@ function said(one: ConferenciaShown): string {
     ...(step === "finished" ? some(waits, "ficou por responder", "ficaram por responder") : some(waits, "por responder", "por responder")),
   ].join(", ") + worth(one) + (not_come ? `. ${some(not_come, "parcela não veio na fatura", "parcelas não vieram na fatura").join("")}` : "");
   if (step === "asking") return `${all}.`;
-  const how = ended_by ? `Encerrada por ${ended_by}.` : waits ? "Encerrada depois de três dias sem resposta:" : "Tudo conferido:";
+  const how = ended_by ? `Encerrada por ${ended_by}.` : waits || absent ? "Encerrada depois de três dias sem resposta:" : "Tudo conferido:";
   return `${how} ${all}.`;
 }
 
@@ -477,6 +498,7 @@ export function ConferenciaItem({ one, today, onReply, onRegister }: ItemProps) 
         <Reading key={reading.id} {...{ one: reading, alone, busy, act, onRegister }} />
       ))}
       {how && <p>{inOnePiece(how)}</p>}
+      {one.absent > 0 && <p>{inOnePiece(notThere(one))}</p>}
       {canBegin(one) && <p class="note">{ALONE}</p>}
       <p class="note done" role="status">
         {done}
@@ -514,7 +536,7 @@ export function ConferenciaItem({ one, today, onReply, onRegister }: ItemProps) 
         {(only?.held || (alone && one.readings.some(({ asks }) => asks !== "is_one"))) && <Discard {...{ one, busy, act }} />}
         {one.extratos.length > 0 && (
           <a class="link" href={conferenciaPlace(one.id)}>
-            {one.step === "collecting" ? "Ver as movimentações" : one.asks_of > 1 ? "Ver todas as perguntas" : "Ver a conferência"}
+            {one.step === "collecting" ? "Ver as movimentações" : one.asks_of > 1 ? "Ver todas as perguntas" : one.absent && one.step === "asking" ? (one.absent === 1 ? "Ver qual é" : "Ver quais são") : "Ver a conferência"}
           </a>
         )}
         {error && (
@@ -572,7 +594,7 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
     );
   }
   const { today } = seen;
-  const { conferencia: one, movimentos, yields, questions, undoing, undone_on, stayed } = seen.conferencia;
+  const { conferencia: one, movimentos, yields, questions, absent, undoing, undone_on, stayed } = seen.conferencia;
   const collecting = one.step === "collecting";
   const ignored = movimentos.filter(({ left_out }) => left_out);
   // While it collects all of them wait for the same word.
@@ -602,6 +624,7 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
           </p>
           <Unknown extrato={extrato} />
           <Missed extrato={extrato} />
+          {!collecting && !undone_on && <NotWhole extrato={extrato} />}
           {!alone && !undone_on && (collecting || extrato.held) && (
             <div class="answers">
               <GoOn {...{ extrato, conferencia: one.id, alone, busy, act }} />
@@ -659,6 +682,7 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
             note={one.step === "asking" ? "Se faltou registrar algum destes, conte na conversa." : undefined}
             those={open}
           />
+          <Absents {...{ panel, one, today, several, absent, onEdit }} />
           <Movimentos {...lines} title="Corrigidos" those={those("corrected")} />
           <Movimentos {...lines} title="Incluídos" those={those("added")} />
           <Movimentos {...lines} title="Já estavam certos" those={those("right")} />
@@ -668,6 +692,8 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
             note="Alguém excluiu estes ou preferiu não registrar, ou o próprio banco cancelou. Eles não voltam sozinhos."
             those={those("out")}
           />
+          <Absents {...{ panel, one, today, several, absent, onEdit }} said="kept" />
+          <Absents {...{ panel, one, today, several, absent, onEdit }} said="excluded" />
         </>
       )}
       <Movimentos
@@ -767,8 +793,10 @@ function Doing({ one, undoing }: { one: ConferenciaShown; undoing: Undoing | nul
           </>
         ) : (
           <p>
-            O que já foi conferido fica como está. O resto continua por responder nesta página, e não dá para reabrir a
-            conferência.{" "}
+            O que já foi conferido fica como está.{" "}
+            {one.absent > 0
+              ? `${one.absent === 1 ? `O lançamento que não está ${inFiles(one)} continua registrado` : `Os ${lancamentos(one.absent)} que não estão ${inFiles(one)} continuam registrados`}, e não dá para reabrir a conferência.`
+              : "O resto continua por responder nesta página, e não dá para reabrir a conferência."}{" "}
             {waiting > 0 &&
               (waiting === 1
                 ? "Um arquivo ainda não foi conferido e fica de fora."
@@ -832,6 +860,158 @@ function Stay({ panel, today, stayed, onEdit }: Pick<PageProps, "panel" | "onEdi
         ])}
       </ul>
     </section>
+  );
+}
+
+interface AbsentsProps extends Pick<PageProps, "panel" | "onEdit"> {
+  one: ConferenciaShown;
+  today: string;
+  several: boolean; // contas
+  absent: AbsentShown[];
+  said?: "kept" | "excluded"; // left out: those that nobody answered
+}
+
+/** What people told and the extratos do not have. All can be kept with one tap, and they are excluded one at a time. */
+function Absents({ panel, one, today, several, absent, said, onEdit }: AbsentsProps) {
+  const { busy, error, act } = useActing();
+  const list = useRef<HTMLUListElement>(null);
+  const answered = useRef<number | undefined>(undefined); // the place in the list of the one that was
+  const those = absent.filter((each) => each.said === (said ?? null));
+  const all = those.map(({ entry }) => entry.number).join();
+  useEffect(() => {
+    if (answered.current === undefined) return;
+    const lines = list.current?.querySelectorAll<HTMLElement>("li.entry") ?? [];
+    (lines[Math.min(answered.current, lines.length - 1)] ?? document.querySelector<HTMLElement>(".conferencia h1"))?.focus({ preventScroll: true });
+    answered.current = undefined;
+  }, [all]);
+  if (!those.length) return null;
+  const over = one.step === "finished";
+  const stays = those.length === 1 ? "ele" : "tudo aqui";
+  const title = said === "kept" ? "Mantidos" : said === "excluded" ? "Excluídos" : `${those.length === 1 ? "Não está" : "Não estão"} ${inFiles(one)}`;
+  const done = (n: number) => (what: AnswerDone) => {
+    answered.current = n;
+    panel.tell(what.said);
+  };
+  return (
+    <section class="absent">
+      <h2>
+        {title} <span class="note">{those.length.toLocaleString("pt-BR")}</span>
+      </h2>
+      <p class="note">
+        {said === "kept"
+          ? `Não estão ${inFiles(one)}, e vocês preferiram manter.`
+          : said === "excluded"
+            ? "Para trazer um de volta, abra o lançamento e toque em Restaurar."
+            : over
+              ? `Ninguém respondeu, e ${stays} continua registrado. Ainda dá para excluir ou trocar a conta.`
+              : `Pela data, já era para o banco mostrar. Pode ser engano, registro repetido ou coisa de outra conta. Se ninguém responder, ${stays} continua registrado.`}
+      </p>
+      {!said && those.length > 1 && (
+        <div class="answers">
+          <button
+            type="button"
+            aria-disabled={busy}
+            onClick={() => act(async () => done(0)(await answerAbsent(one.id, { answer: "keep", entries: those.map(({ entry }) => entry.number), revision: null, to: null })))}
+          >
+            Manter todos
+          </button>
+          {error && (
+            <p class="error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+      <ul class="entries" aria-label={title} ref={list}>
+        {those.flatMap((each, n) => [
+          each.entry.date !== those[n - 1]?.entry.date && (
+            <li key={each.entry.date} class="day">
+              <span>{dayName(each.entry.date, today)}</span>
+            </li>
+          ),
+          <Line
+            key={each.entry.number}
+            entry={each.entry}
+            onEdit={onEdit}
+            onOpen={(opened) => panel.hold(opened)}
+            under={said ? each.by && `${each.by} ${said === "kept" ? "manteve" : "excluiu"}.` : several && whereNot(each)}
+            after={!said && <About one={each} conferencia={one.id} onDone={done(n)} />}
+          />,
+        ])}
+      </ul>
+    </section>
+  );
+}
+
+/** Of several extratos, on which it is not. */
+function whereNot({ contas, fatura }: AbsentShown): string {
+  const names = new Intl.ListFormat("pt-BR").format(contas);
+  if (fatura) return contas.length === 1 ? `Não está na fatura do cartão ${names}` : `Não está nas faturas de ${names}`;
+  return contas.length === 1 ? `Não está no extrato de ${names}` : `Não está nos extratos de ${names}`;
+}
+
+/** The three answers to one of them. Excluding asks once more, as everywhere. */
+function About({ one, conferencia, onDone }: { one: AbsentShown; conferencia: number; onDone: (done: AnswerDone) => void }) {
+  const { busy, error, act } = useActing();
+  const [asking, setAsking] = useState<"exclude" | "move">();
+  const start = { exclude: useRef<HTMLButtonElement>(null), move: useRef<HTMLButtonElement>(null) };
+  const first = useRef<HTMLButtonElement>(null);
+  const was = useRef<"exclude" | "move">(undefined);
+  const { entry, to } = one;
+  useEffect(() => {
+    if (asking === "move") first.current?.focus();
+    if (!asking && was.current) start[was.current].current?.focus();
+    was.current = asking;
+  }, [asking]);
+  const send = (answer: "keep" | "exclude" | "move", where: number | null = null) =>
+    act(async () => onDone(await answerAbsent(conferencia, { answer, entries: [entry.number], revision: answer === "exclude" ? entry.revision : null, to: where })));
+  const problem = error && (
+    <p class="error" role="alert">
+      {error}
+    </p>
+  );
+  if (asking === "exclude") {
+    return (
+      <>
+        <Asking entry={entry} busy={busy} onExclude={() => send("exclude")} onStay={() => setAsking(undefined)} />
+        {problem}
+      </>
+    );
+  }
+  const what = `${entry.counterparty}, R$ ${entry.amount}`;
+  if (asking === "move") {
+    return (
+      <div class="which" role="group" aria-label={`De onde foi ${what}`} onKeyDown={(event) => event.key === "Escape" && setAsking(undefined)}>
+        <p class="asked">De qual foi?</p>
+        <div class="answers">
+          {to.map(({ id, name }, n) => (
+            <button key={id} type="button" ref={n ? undefined : first} aria-disabled={busy} onClick={() => send("move", id)}>
+              {name}
+            </button>
+          ))}
+          <button type="button" class="bare" onClick={() => setAsking(undefined)}>
+            Cancelar
+          </button>
+        </div>
+        {problem}
+      </div>
+    );
+  }
+  return (
+    <div class="answers" role="group" aria-label={what}>
+      <button type="button" aria-disabled={busy} ref={start.exclude} onClick={() => setAsking("exclude")}>
+        Excluir
+      </button>
+      <button type="button" aria-disabled={busy} onClick={() => send("keep")}>
+        Manter
+      </button>
+      {to.length > 0 && (
+        <button type="button" class="bare" ref={start.move} onClick={() => setAsking("move")}>
+          {entry.kind === "expense" ? "Era de outra conta ou cartão" : "Era de outra conta"}
+        </button>
+      )}
+      {problem}
+    </div>
   );
 }
 

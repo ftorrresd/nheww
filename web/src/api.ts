@@ -1,5 +1,6 @@
 // Everything the web app asks of the program. The shapes come from it (api-types.ts).
 import type {
+  AbsentAnswered,
   Added,
   Alike,
   Around,
@@ -385,6 +386,9 @@ export const discardExtrato = (id: number) => ask("POST", `/api/conferencias/ext
 export const goOnWith = (id: number) => ask("POST", `/api/conferencias/extratos/${id}/go-on`, undefined, soon());
 export const endConferencia = (id: number) =>
   read<ConferenciaShown>(ask("POST", `/api/conferencias/${id}/end`, undefined, soon()));
+/** What to do with lançamentos that the extratos do not have. */
+export const answerAbsent = (id: number, sent: AbsentAnswered) =>
+  read<AnswerDone>(ask("POST", `/api/conferencias/${id}/absent`, sent, soon()));
 export const undoConferencia = (id: number) =>
   read<ConferenciaShown>(ask("POST", `/api/conferencias/${id}/undo`, undefined, soon()));
 

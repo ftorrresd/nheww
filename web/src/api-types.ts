@@ -1,5 +1,21 @@
 // Made by `make types` from src/nheww/web/wire.py. Do not edit.
 
+export interface AbsentAnswered {
+  answer: "keep" | "exclude" | "move";
+  entries: Array<number>;
+  revision?: number | null;
+  to?: number | null;
+}
+
+export interface AbsentShown {
+  entry: Entry;
+  fatura: boolean;
+  contas: Array<string>;
+  to: Array<Choice>;
+  said: "kept" | "excluded" | null;
+  by: string | null;
+}
+
 export interface Added {
   detail: EntryDetail;
   new: boolean;
@@ -205,6 +221,7 @@ export interface ConferenciaBehind {
   movimentos: Array<MovimentoShown>;
   yields: Array<YieldsOf>;
   questions: Array<ConferenciaQuestion>;
+  absent: Array<AbsentShown>;
   undoing: Undoing | null;
   undone_on: string | null;
   stayed: Array<Stayed>;
@@ -239,6 +256,7 @@ export interface ConferenciaShown {
   waits: number;
   out: number;
   not_come: number;
+  absent: number;
   waits_out: string | null;
   waits_in: string | null;
   asks: ConferenciaAsks | null;
