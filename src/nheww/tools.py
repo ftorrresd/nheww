@@ -1091,8 +1091,13 @@ _NOT_WITH_A_FILE = (
 )
 
 # What nheww never asks for in the conversa: the agência, the number of a conta, the digits of a cartão.
-_ASKS_NUMBERS = re.compile(
+ASKS_NUMBERS = re.compile(
     r"\bagencia\b(?! de )|\bdigitos\b|\bnumeros? d\w+ (\w+ )?(conta|cartao)\b|\bfina(l|is) d\w+ (\w+ )?cart"
+)
+# What asks for something, where the words may also only speak of it: "a agência você escreve em Editar".
+_TELL_ME = re.compile(
+    r"\bme (?:di[zg]|fal|pass|mand|inform|envi|escrev)\w*|\bprecis\w+ (?:d[aeo]s?|que)\b|\b(?:mand|envi|inform|pass)(?:a|e|ar)\b"
+    r"|\bqua(?:l|is)\b(?! agencia| cartao| conta)"
 )
 # What may be one of them, in what the model passed.
 _LONG_NUMBER = re.compile(r"\d(?:[ ./-]?\d){3,}(?:-?[xX]\b)?")
@@ -1273,6 +1278,12 @@ MONTHS_OVER = (
 )
 # What a correction can change that moves a figure of a month.
 _IN_FIGURES = {"kind", "amount", "each", "categories", "method", "user_id", "installments"}
+
+
+def asks_numbers(text: str) -> bool:
+    """Is somebody asked, in one of its sentences, for the agência, the number of a conta or the digits of a cartão?"""
+    said = re.findall(r"[^.;?!\n]+", normalize(text))
+    return any(_TELL_ME.search(one) and ASKS_NUMBERS.search(one) for one in said)
 
 
 def _without_numbers(text: str) -> str:
@@ -2745,7 +2756,7 @@ class Toolbox:
         ):
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
         about_money = a.entry is not None or a.pending or a.transaction_id is not None
-        if not about_money and _ASKS_NUMBERS.search(normalize(a.question)):
+        if asks_numbers(a.question) if about_money else ASKS_NUMBERS.search(normalize(a.question)):
             raise StoreError(
                 "Nothing was asked: the agência, the number of an account and the digits of a card are never asked for in "
                 "the chat. Register it without them: its line opens the form, where they are written. Ask only for what "
@@ -3085,6 +3096,9 @@ class Toolbox:
         name = " ".join((a.name or was["name"]).split())
         about, about_was = a.description, was["description"] or ""
         described = about is not None and about != about_was
+        for one in self.store.categories():
+            if one["id"] != found["id"] and normalize(one["name"]) == normalize(name):
+                raise CategoryTaken(one["name"])
         words = self._words()
         self._refuse_unasked(
             ([] if words.renamed(name, was["name"]) else [f"the name {name!r}"])
@@ -3096,9 +3110,6 @@ class Toolbox:
         )
         self._refuse_same([1] if name != was["name"] or described else [], was["name"])
         changes = [("Nome", was["name"], name)]
-        for one in self.store.categories():
-            if one["id"] != found["id"] and normalize(one["name"]) == normalize(name):
-                raise CategoryTaken(one["name"])
         self.store.change_category(found["id"], name, about)
         line = (
             f"Categoria {was['name']} renomeada para {name}"

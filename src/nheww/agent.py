@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 from .llm import LLM
-from .tools import Toolbox
+from .tools import Toolbox, asks_numbers
 
 
 @dataclass
@@ -57,6 +57,10 @@ NO_LINK = (
     "offer_download puts a link in the chat, with its words, and you write no address. If they want a "
     "file and it was not called, call it now. If not, write the reply again without that."
 )
+NO_NUMBERS = (
+    "[From the system, not from the people] Your reply asks for the agência, the number of an account or the digits of a "
+    "card. They are never asked for in the chat: they are written in the form, which its line opens. Write the reply again without that."
+)
 
 
 def _untrue(text: str, toolbox: Toolbox, saved: bool) -> str | None:
@@ -69,6 +73,8 @@ def _untrue(text: str, toolbox: Toolbox, saved: bool) -> str | None:
         return NO_BUTTON
     if (ADDRESS if toolbox.downloads else NO_DOWNLOAD).search(text):
         return NO_LINK
+    if asks_numbers(text):
+        return NO_NUMBERS
     return None
 
 

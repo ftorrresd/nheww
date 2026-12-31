@@ -139,6 +139,40 @@ async def test_no_log_has_them_whatever_the_model_called(casa, ana):
     assert "83261" not in result and "0417" not in result
 
 
+ENTRY = {"kind": "expense", "amount": 90, "counterparty": "Sabor Mineiro", "category": "Restaurantes"}
+
+
+@pytest.mark.parametrize("question", ["Qual é a agência e o número da conta, Ana?", "Me diz os 4 últimos dígitos do cartão, Ana?", "Quais os finais do cartão?"])
+async def test_no_question_about_a_lancamento_asks_for_the_numbers(casa, ana, question):
+    await told(casa, ana, "90 no Sabor Mineiro", use(("ask_question", {"question": question, "entry": ENTRY})), say("-"))
+    assert "never asked for" in refused(casa)
+
+
+@pytest.mark.parametrize("question", ["O que foi o pagamento na agência Sol, Ana?", "Foi na agência de viagens ou no Sabor Mineiro?", "Foi no cartão da Ana, o de final 1234?"])
+async def test_a_question_that_only_speaks_of_them_goes_through(casa, ana, question):
+    await told(casa, ana, "90 no Sabor Mineiro", use(("ask_question", {"question": question, "entry": ENTRY})))
+    assert question in [one["text"] for one in await items(ana)]
+
+
+@pytest.mark.parametrize("asking", [
+    "✅ Cadastrei, Ana. Agora me passe a agência e o número da conta.", "✅ Cadastrei, Ana. Qual é a agência?", "✅ Cadastrei. Quais são os últimos dígitos do cartão?",
+    "✅ Cadastrei, Ana. Preciso da agência e do número da conta.", "✅ Cadastrei. Pode mandar o número da conta, Ana?",
+])  # fmt: skip
+async def test_a_reply_does_not_ask_for_the_numbers_either(casa, ana, asking):
+    fine = "✅ Cadastrei, Ana. A agência e o número da conta você escreve em Editar."
+    await told(casa, ana, "@nheww cadastra minha conta corrente do Banco Lua", use(("save_account", LUA)), say(asking), say(fine))
+    texts = [one["text"] for one in await items(ana)]
+    assert asking not in texts and fine in texts
+
+
+@pytest.mark.parametrize("fine", [
+    "✅ Cadastrei, Ana. Para completar com a agência e o número da conta, toque em Editar.", "✅ Cadastrei, Ana. Só faltam a agência e o número da conta, em Editar. Qual cartão ela paga?",
+])  # fmt: skip
+async def test_a_reply_may_say_where_the_numbers_go(casa, ana, fine):
+    await told(casa, ana, "@nheww cadastra minha conta corrente do Banco Lua", use(("save_account", LUA)), say(fine))
+    assert fine in [one["text"] for one in await items(ana)]
+
+
 async def test_what_a_person_wrote_in_the_form_the_model_never_sees(casa, ana):
     conta = await made(ana)
     await asks(casa, ana, "a conta da Ana agora chama Salário", "save_account", what="account", change="Conta da Ana", name="Salário")
