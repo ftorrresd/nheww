@@ -482,9 +482,13 @@ with how far it has read, and then the conta, the days and how many movimentos t
 - **A fixo that was expected** is confirmed by its movimento, a salary too, with the real amount and day, and its line in the conversa becomes the lançamento. If one of you had confirmed it already, on another day or with an estimate, that
   lançamento is corrected. When the amount or the day leaves a doubt, nheww asks.
 - **What the conta yields** in a month is one lançamento, "Rendimento de novembro", less the tax the bank took, on the day of the last yield. Another extrato of that month adds only what was not there. If you change its amount, it stays as you left it.
-- **Money you put into a meta**, or took out of it, is recognised by its amount and day when the bank says it was invested or moved between your contas. The meta does not change. Any other investment is a transferência and changes no figure.
-- **What only you can say** waits under "Por responder": a Pix to a person, an amount too far from the one told, the payment of a fatura, a saque,
-  a transfer between your contas. These are in no total until somebody answers.
+- **Money you put into a meta**, or took out of it, is recognised by its amount and day when the bank says it was invested or moved between your contas. The meta does not change. Any other investment is a transferência and changes no figure. When there are many of them, the page shows them as one line that opens.
+- **Money between your contas** is one transferência, with the conta it left and the one it reached, and is neither spending nor income. nheww finds both sides on the extratos, together or months apart. With one extrato alone it goes by the name that the bank wrote. If the other person has
+  several contas, that side stays empty until the extrato of the right one arrives. "Pix pro Bruno, 500" that one of you told as a gasto becomes a transferência, under "Corrigidos". If both of you told it, nheww asks before one goes. A Pix to a relative who has no conta here is not one: nheww asks what it was for.
+- **A saque** is a transferência to cash. The gastos you tell as paid in cash are apart from it and stay.
+- **What the bank cancelled** by itself, such as a Pix that was refused and came back, is left out.
+- **What only you can say** waits under "Por responder": a Pix to a person, an amount too far from the one told, the payment of a fatura, a name that
+  may be of one of you or not. These are in no total until somebody answers.
 - **It asks you**, one question at a time in the conversa and all of them on its page, in any order. Tap an answer, write it in your own words ("foi a faxina, ela vem toda semana"), or
   fill in the form with "Completar". "Não registrar" leaves it out. Three Pix to the same person are one question, and one of them can be answered alone. The first answer counts. Next month it
   is not asked again.
@@ -757,6 +761,10 @@ src/nheww/
   one_call.py    a call of one tool, sent back until it is right
   comparing.py   which lançamento a movimento is, or nearly is, and the sum of an extrato: only the rule
   bankwords.py   what the words of a bank say without a model
+  sides.py       the two sides of a transferência, and whose name the bank wrote: only the rule
+  bankdays.py    working days, with the national holidays
+  cancelled.py   what the bank took back itself
+  transfers.py   money that only changed place, as one lançamento
   conferencias.py  the conferência of an extrato: its steps, and what each movimento came to
   reconciling.py  what a conferência does to the ledger, and in which order
   undoing.py     takes all of that back. Only a person can

@@ -499,9 +499,11 @@ export function ConferenciaItem({ one, today, onReply, onRegister }: ItemProps) 
               setDone(said);
             }}
           >
-            <button type="button" class={asks.answers.length ? "bare" : ""} onClick={onReply}>
-              {asks.answers.length ? "Outra resposta" : "Responder"}
-            </button>
+            {!asks.by_tap && (
+              <button type="button" class={asks.answers.length ? "bare" : ""} onClick={onReply}>
+                {asks.answers.length ? "Outra resposta" : "Responder"}
+              </button>
+            )}
           </Answers>
         </div>
       )}
@@ -534,17 +536,23 @@ interface PageProps {
   onSaving: (what: Moving) => void;
 }
 
-/** The yields of a month are one lançamento, and so one line: under the day of the last of them. */
-function once(movimentos: MovimentoShown[]): MovimentoShown[] {
-  const lines = new Map<number, MovimentoShown>();
+/** A line of the page: a movimento, with the one on the other side of its transferência, when that is here too. */
+type Shown = MovimentoShown & { other?: MovimentoShown };
+
+/** The yields of a month are one lançamento, and so one line, under the day of the last of them. A transferência with both its sides is one as
+ *  well, under the day it left. */
+function once(movimentos: MovimentoShown[]): Shown[] {
+  const lines = new Map<number, Shown>();
   for (const each of movimentos) {
-    if (!each.adds_up || !each.entry) continue;
+    if (!each.entry) continue;
     const before = lines.get(each.entry.number);
+    const line: Shown = before && before.way === "out" && !each.adds_up ? { ...before, other: each } : { ...each, other: each.adds_up ? undefined : before };
     // What was there already says nothing of what else came.
-    lines.set(each.entry.number, before && before.came !== "right" ? { ...each, came: before.came, was: before.was } : each);
+    const told = [before, each].find((one) => one && one.came !== "right");
+    lines.set(each.entry.number, told ? { ...line, came: told.came, was: told.was } : line);
   }
   return movimentos.flatMap((each) => {
-    if (!each.adds_up || !each.entry) return [each];
+    if (!each.entry) return [each];
     const line = lines.get(each.entry.number)!;
     return line.number === each.number ? [line] : [];
   });
@@ -572,6 +580,9 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
   const alone = isAlone(one);
   const those = (came: MovimentoShown["came"]) => kept.filter((each) => each.came === came);
   const waits = those("waits");
+  // Two of them may be one transferência: only one is asked about, and its answer may settle the other.
+  const asked = new Set(questions.flatMap((question) => question.movimentos));
+  const behind = waits.filter(({ number, doubt }) => doubt && !asked.has(number));
   // What nheww is still at, and what it has no model for, are no question to anybody.
   const open = waits.filter(({ doubt }) => !doubt);
   const several = new Set(one.extratos.map(({ conta, fatura }) => `${conta} ${!!fatura}`)).size > 1;
@@ -633,6 +644,12 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
           />
           <Movimentos
             {...lines}
+            title="Dependem dessas respostas"
+            note="Podem ser o outro lado de uma transferência que está nas perguntas."
+            those={behind}
+          />
+          <Movimentos
+            {...lines}
             title={one.step === "comparing" ? "Ainda conferindo" : "Sem lançamento"}
             note={one.step === "asking" ? "Se faltou registrar algum destes, conte na conversa." : undefined}
             those={open}
@@ -643,7 +660,7 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
           <Movimentos
             {...lines}
             title="Ficaram de fora"
-            note="Alguém excluiu estes ou preferiu não registrar, e eles não voltam sozinhos."
+            note="Alguém excluiu estes ou preferiu não registrar, ou o próprio banco cancelou. Eles não voltam sozinhos."
             those={those("out")}
           />
           <Movimentos
@@ -898,10 +915,12 @@ function QuestionLine({ one, those, today, several, onComplete, onDone }: Questi
         </details>
       )}
       <Answers asks={one} {...{ alone, onDone }}>
-        <button type="button" class={one.answers.length ? "bare" : ""} aria-expanded={writing} onClick={() => setWriting(!writing)}>
-          {one.answers.length ? "Outra resposta" : "Responder"}
-        </button>
-        {about?.doubt && (
+        {!one.by_tap && (
+          <button type="button" class={one.answers.length ? "bare" : ""} aria-expanded={writing} onClick={() => setWriting(!writing)}>
+            {one.answers.length ? "Outra resposta" : "Responder"}
+          </button>
+        )}
+        {!one.by_tap && about?.doubt && (
           <button
             type="button"
             class="bare"
@@ -960,63 +979,94 @@ interface MovimentosProps extends Pick<PageProps, "panel" | "onEdit" | "onSaving
   several: boolean; // contas: each says whose extrato it is on
   title: string;
   note?: string;
-  those: MovimentoShown[];
+  those: Shown[];
 }
 
-/** By the day of the bank. One that is a lançamento is the line of that, which opens. */
-function Movimentos({ panel, today, several, yields, title, note, those, onEdit, onSaving }: MovimentosProps) {
+const FEW = 3; // lines of money that went into an investment, or came back, that do not hide the rest
+
+/** Some contas put what is left into an investment every night, and take it back in the morning. Those lines come last, and closed. */
+function Movimentos({ title, note, those, ...lines }: MovimentosProps) {
   if (!those.length) return null;
+  const invested = those.filter((one) => one.invested && one.came !== "corrected");
+  const many = invested.length > FEW;
+  const shown = many ? those.filter((one) => !invested.includes(one)) : those;
   return (
     <section>
       <h2>
         {title} <span class="note">{those.length.toLocaleString("pt-BR")}</span>
       </h2>
       {note && <p class="note">{note}</p>}
-      <ul class="entries" aria-label={title}>
-        {those.flatMap(({ number, date, entry, saving, text, way, amount, was, conta, fatura, digits, parcela }, n) => [
-          date !== those[n - 1]?.date && (
-            <li key={date} class="day">
-              <span>{dayName(date, today)}</span>
-            </li>
-          ),
-          entry ? (
-            <Line
-              key={number}
-              entry={entry}
-              onEdit={onEdit}
-              onOpen={(opened) => panel.hold(opened)}
-              under={
-                <>
-                  {was && <Corrected {...{ was, entry, today }} />}
-                  <OnExtrato {...{ text, date, entry, today }} on={inFile(fatura, several ? conta : undefined)} card={digits} sum={yields.find((one) => one.entry === entry.number)} />
-                </>
-              }
-            />
-          ) : saving ? (
-            <SavingLine
-              key={number}
-              one={saving}
-              onSaving={onSaving}
-              under={
-                <>
-                  {inFile(fatura, several ? conta : undefined)}: {text}
-                  {saving.date !== date && `. Vocês contaram no dia ${dayName(saving.date, today)}`}
-                </>
-              }
-            />
-          ) : (
-            <li key={number} class="message entry">
-              <div class="line">
-                <div class="row">
-                  <What name={text || "Sem descrição"} rest={[several && conta, parcela && `parcela ${parcela}`, digits && `final ${digits}`].filter((one) => !!one)} />
-                  <Amount of={amount} way={way} says={way === "in" ? "entrou" : "saiu"} />
-                </div>
-              </div>
-            </li>
-          ),
-        ])}
-      </ul>
+      {shown.length > 0 && <Lines {...lines} name={title} those={shown} />}
+      {many && (
+        <details class="invested">
+          <summary>
+            {inOnePiece(`${invested.length.toLocaleString("pt-BR")} aplicações e resgates`)}
+            <span class="note"> Não contam como gasto nem como receita.</span>
+          </summary>
+          <Lines {...lines} name="Aplicações e resgates" those={invested} />
+        </details>
+      )}
     </section>
+  );
+}
+
+interface LinesProps extends Omit<MovimentosProps, "title" | "note"> {
+  name: string;
+}
+
+/** By the day of the bank. One that is a lançamento is the line of that, which opens. */
+function Lines({ panel, today, several, yields, name, those, onEdit, onSaving }: LinesProps) {
+  return (
+    <ul class="entries" aria-label={name}>
+      {those.flatMap(({ number, date, entry, saving, text, way, amount, was, conta, fatura, digits, parcela, other }, n) => [
+        date !== those[n - 1]?.date && (
+          <li key={date} class="day">
+            <span>{dayName(date, today)}</span>
+          </li>
+        ),
+        entry ? (
+          <Line
+            key={number}
+            entry={entry}
+            onEdit={onEdit}
+            onOpen={(opened) => panel.hold(opened)}
+            under={
+              <>
+                {was && <Corrected {...{ was, entry, today }} />}
+                <OnExtrato {...{ text, date, entry, today }} on={inFile(fatura, several ? conta : undefined)} card={digits} sum={yields.find((one) => one.entry === entry.number)} />
+                {other && (
+                  <span class="other-side">
+                    {inFile(other.fatura, other.conta)}: {other.text}
+                    {other.date !== date && inOnePiece(`, em ${dayName(other.date, today)}`)}
+                  </span>
+                )}
+              </>
+            }
+          />
+        ) : saving ? (
+          <SavingLine
+            key={number}
+            one={saving}
+            onSaving={onSaving}
+            under={
+              <>
+                {inFile(fatura, several ? conta : undefined)}: {text}
+                {saving.date !== date && `. Vocês contaram no dia ${dayName(saving.date, today)}`}
+              </>
+            }
+          />
+        ) : (
+          <li key={number} class="message entry">
+            <div class="line">
+              <div class="row">
+                <What name={text || "Sem descrição"} rest={[several && conta, parcela && `parcela ${parcela}`, digits && `final ${digits}`].filter((one) => !!one)} />
+                <Amount of={amount} way={way} says={way === "in" ? "entrou" : "saiu"} />
+              </div>
+            </div>
+          </li>
+        ),
+      ])}
+    </ul>
   );
 }
 
@@ -1050,9 +1100,12 @@ function OnExtrato({ on, text, date, entry, today, card, sum }: OnExtratoProps) 
   );
 }
 
+const KINDS = { expense: "Gasto", income: "Receita", refund: "Estorno", transfer: "Transferência" };
+
 /** What was told, and what the bank says. */
 function Corrected({ was, entry, today }: { was: Was; entry: Entry; today: string }) {
   const pairs = [
+    was.kind !== null && ["Tipo", KINDS[was.kind], KINDS[entry.kind]],
     was.amount !== null && ["Valor", `R$ ${was.amount}`, `R$ ${entry.amount}`],
     was.date !== null && ["Data", dayName(was.date, today), dayName(entry.date, today)],
   ].filter((pair) => !!pair);

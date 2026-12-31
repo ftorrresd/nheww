@@ -663,6 +663,7 @@ class ConferenciaAsks(Wire):
     answers: list[AnswerOffered]
     more: list[AnswerOffered]  # the less likely ones, to be shown when `more_called` is tapped
     more_called: str
+    by_tap: bool  # only the answers serve, and no words
 
 
 class AnswerTapped(Wire):
@@ -942,6 +943,7 @@ class Was(Wire):
 
     amount: str | None  # "45,00"
     date: str | None
+    kind: Kind | None  # it is a transferência now
 
 
 class Doubt(Wire):
@@ -950,7 +952,9 @@ class Doubt(Wire):
     id: int
     # "which": it may be one of `may_be`; "what_for": nobody knows what it was; "expected": it seems to be a fixo; "unclear";
     # the others are what the bank's words say, and are none of what people buy or earn.
-    why: Literal["fatura", "cash", "yield", "ours", "expected", "which", "what_for", "unclear"]
+    why: Literal[
+        "fatura", "cash", "yield", "ours", "expected", "which", "twice", "what_for", "unclear"
+    ]
     kind: Kind  # the likeliest
     counterparty: str | None
     method: Method
@@ -978,6 +982,7 @@ class MovimentoShown(Wire):
     # "out": people excluded that lançamento, or threw the doubt away; "later": a parcela of a purchase that nobody told; "undone": the conferência was.
     came: Literal["right", "corrected", "added", "waits", "out", "later", "undone"]
     was: Was | None
+    invested: bool  # the bank says that it went into an investment, or came out of one: there may be dozens
     doubt: Doubt | None  # None also while nheww is still at it
     left_out: bool  # what was written with the extrato said so
     held: bool  # its extrato is

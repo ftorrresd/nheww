@@ -47,11 +47,18 @@ EXCLUDED = Words(ERASED, "excluído e apagado")
 
 
 def exclude(
-    store: Store, number: int, device: Device, revision: int, *, whole: bool = False
+    store: Store,
+    number: int,
+    device: Device,
+    revision: int,
+    *,
+    whole: bool = False,
+    conferencia: int | None = None,
+    same_as: int | None = None,
 ) -> None:
     """What the person of this device confirmed, seeing the entry as of `revision`; `whole`: with
     every other parcela of its purchase, which can only be brought back together. Raises
-    store.Outdated if somebody changed it meanwhile. One that is excluded already stays so, and
+    store.Outdated if somebody changed it meanwhile. `conferencia`: the one that asked them about it, with which it is undone, and `same_as` the lançamento that it was as well. One that is excluded already stays so, and
     whoever did it first is who did it."""
     db = store.db
     with db.transaction():
@@ -67,7 +74,8 @@ def exclude(
         if not live:
             return
         store.refuse_outdated(number, revision)
-        change = store.keep_change(live[0], "excluído", device.person.id, whole=len(live) > 1)
+        were = {} if conferencia is None else store.rows_of(number)
+        change = store.keep_change(live[0], "excluído", device.person.id, whole=len(live) > 1, conferencia=conferencia)  # fmt: skip
         for one in live:
             db.run(
                 "UPDATE transactions SET status = 'void', excluded_at = now(), excluded_in = ?2,"
@@ -75,6 +83,9 @@ def exclude(
                 one,
                 change,
             )
+        if conferencia is not None:
+            touched = [one | {"same_as": same_as} for one in store.differences(were, number)]
+            db.run("UPDATE entry_changes SET touched = ?2 WHERE id = ?1", change, touched)
         # The buttons nheww had put in the conversa for it have been answered.
         for one in live:
             db.run(
@@ -257,13 +268,20 @@ def _erase_parcela(
     store.entries_changed("id = ?1", stays)
 
 
-def _erase_unused(store: Store, entry: Row) -> None:
+def forget_party(store: Store, counterparty: int) -> None:
+    """A contraparte that nothing has any more."""
     store.db.run(
         "DELETE FROM counterparties WHERE id = ?1 AND NOT EXISTS"
         " (SELECT 1 FROM transactions WHERE counterparty_id = ?1) AND NOT EXISTS"
-        " (SELECT 1 FROM fixo_terms WHERE counterparty_id = ?1)",
-        entry["counterparty_id"],
+        " (SELECT 1 FROM fixo_terms WHERE counterparty_id = ?1) AND NOT EXISTS"
+        # Undoing a conferência puts it back.
+        " (SELECT 1 FROM entry_changes h, json_each(h.touched) j WHERE json_extract(j.value, '$.before.counterparty_id') = ?1)",
+        counterparty,
     )
+
+
+def _erase_unused(store: Store, entry: Row) -> None:
+    forget_party(store, entry["counterparty_id"])
     if entry["attachment_id"] is not None:
         _erase_receipt(store, entry["attachment_id"])
 

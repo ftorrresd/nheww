@@ -88,7 +88,7 @@ async def test_of_two_amounts_the_banks_is_kept_with_the_words_that_were_told(ca
     casa.llm.settles = [says(SABOR_MINEIRO=lambda m: is_entry(m, lunch))]
     seen = await begin(casa, ana, await give(casa, ana, lunch_of("45.90")))
     assert (came(seen), numbers(seen), count(casa)) == (["corrected"], [lunch], 1)
-    assert seen["movimentos"][0]["was"] == {"amount": "45,00", "date": None}
+    assert seen["movimentos"][0]["was"] == {"amount": "45,00", "date": None, "kind": None}
     assert seen["conferencia"]["step"] == "finished" and seen["conferencia"]["corrected"] == 1
     after = await entry(ana, lunch)
     assert after["entry"]["amount"] == "45,90"
@@ -160,7 +160,7 @@ async def test_the_day_becomes_the_banks_unless_it_may_have_been_slow(casa, ana,
     seen = await begin(casa, ana, await give(casa, ana, lunch_of("45.90", bank_on)))
     now = await entry(ana, lunch)
     assert (now["entry"]["date"], now["time"] or "") == (day, hour)
-    assert seen["movimentos"][0]["was"] == {"amount": "45,00", "date": None if day == told_on else told_on}
+    assert seen["movimentos"][0]["was"] == {"amount": "45,00", "date": None if day == told_on else told_on, "kind": None}
 
 
 async def test_a_parcela_gets_its_amount_and_the_others_keep_theirs(casa, ana):
@@ -244,8 +244,8 @@ async def test_a_contraparte_gets_the_categoria_it_always_has(casa, ana):
 
 
 @pytest.mark.parametrize(("text", "why"), [
-    ("Pagamento de fatura", "fatura"), ("SAQUE 24H", "cash"),
-    ("Pix enviado - ANA PRADO LIMA", "ours"),
+    ("Pagamento de fatura", "fatura"), ("Compra no débito - LOJA SAQUE", "cash"),
+    ("Pix enviado - ANA PRA", "ours"),
 ])  # fmt: skip
 async def test_money_that_is_no_gasto_and_no_receita_is_left_to_people(casa, ana, text, why):
     await conta(ana, holders=["Ana Prado Lima"])

@@ -123,7 +123,7 @@ async def test_everything_is_as_it_was(casa, ana, bruno):
     late = await tell(casa, day="2026-10-31", amount="70", party="Loja Lua", category="Casa")
     await change(casa, ana, late, time="21:40")
     before = await ledger(casa, ana)
-    assert before["painel"][2]["cotas"]
+    assert before["painel"][2]["cotas"]  # that began in December
     casa.llm.settles = [says(
         FARMACIA_BOA_HORA=KNOWN["FARMACIA_BOA_HORA"], RONALDA_SOUZA=lambda m: is_doubt(m, "what_for", counterparty="Ronalda"),
         SABOR_MINEIRO=lambda m: is_entry(m, lunch), LOJA_LUA=lambda m: is_entry(m, late),
@@ -341,7 +341,7 @@ async def test_undoing_the_earlier_one_leaves_the_later_one_right(casa, ana):
     first, second = await page(ana, seen_as(first)), await page(ana, seen_as(second))
     assert [one["why"] for one in first["stayed"]] == ["elsewhere"] * 2
     assert came(second) == ["corrected", "added", "added"]  # what was done is what this one does now
-    assert second["movimentos"][0]["was"] == {"amount": "45,00", "date": None}
+    assert second["movimentos"][0]["was"] == {"amount": "45,00", "date": None, "kind": None}
     assert told_of(second) == NOTHING | {"back": 1, "out": 2}
     await undo(ana, second)
     assert count(casa) == 1 and (await entry(ana, lunch))["entry"]["amount"] == "45,00" and (await entry(ana, lunch))["conta"] is None
@@ -588,7 +588,7 @@ def test_nothing_that_runs_the_model_knows_how_to_undo():
 
 
 async def test_a_categoria_that_was_merged_or_is_gone_since(casa, ana):
-    """No conferência takes a categoria away yet: a gasto that becomes a transferência will (#84)."""
+    """A gasto that became a transferência has none, and undoing looks where its own went."""
     lunch = await tell(casa)
     other = await tell(casa, party="Loja Lua", category="Mercado")
     for number in (lunch, other):

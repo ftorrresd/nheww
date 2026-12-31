@@ -4,8 +4,10 @@
 
 1. an extrato of the same conta in an earlier conferência had it: it is what that one was (`_seen_before`). Of the extratos of one conferência that
    have it only the first one's is here at all (Conferencias._count);
+   Next comes money for a meta (`_for_a_meta`), and money that only changed place, whatever people had told it as (transfers.py);
 2. it is certainly a lançamento that people told (comparing.py), which only gets its conta;
-3. the bank's words say that money only changed place, or that it is a yield (bankwords.apart): a doubt, until there are rules for each;
+3. the bank took it back itself (cancelled.py), or its words say that it is a yield, the payment of a fatura, or perhaps cash or somebody of the casa
+   (bankwords.apart): where no rule knows it, a doubt;
 4. the bank's words were seen before, and the program knows who that is and what it is always for (`_known`): it puts the lançamento right, or adds it;
 5. the model says (settling.py), a few at a time: this lançamento, a new one, or a doubt.
 
@@ -45,7 +47,18 @@ from decimal import Decimal
 from sqlite3 import Row
 from typing import Any, Literal
 
-from . import bankwords, cardwords, confirming, faturas, metas, paying, previstos, refunding, yields
+from . import (
+    bankwords,
+    cancelled,
+    cardwords,
+    confirming,
+    faturas,
+    metas,
+    paying,
+    previstos,
+    refunding,
+    yields,
+)
 from .answering import Asked, Asks, Entry, Said
 from .cartoes import Cartao, Cartoes
 from .comparing import (
@@ -78,7 +91,7 @@ from .conferencias import (
 )
 from .db import Database
 from .moved import Facts
-from .questions import LEAVE, OTHER, PLAIN, Asking, party_of
+from .questions import LEAVE, OTHER, PLAIN, SAME, Asking, party_of
 from .settling import (
     AT_A_TIME,
     FILED,
@@ -95,11 +108,14 @@ from .settling import (
 )
 from .store import Store
 from .text import normalize
+from .transfers import Transfers
 
 AT_ONCE = 20  # movimentos in one transaction
 SaidBy = Literal["program", "model", "person"]
 # Asks the model about a part (settling.settle). -> what it said, by movimento. It may leave some out.
 Think = Callable[[Part], Awaitable[Mapping[int, Answer]]]
+# Excludes a lançamento that is the same as another one, for a conferência, as whoever tapped (exclusion.py).
+Exclude = Callable[[int, int, int], None]
 
 
 class Settled(Exception):
@@ -127,6 +143,7 @@ class Answered:
 class Reconciling:
     def __init__(self, store: Store) -> None:
         self._store, self._db, self._kept = store, store.db, Conferencias(store)
+        self._transfers = Transfers(self)
 
     async def compare(self, think: Think | None = None, *, later: bool = False) -> None:
         """All there is to do now. `think`: None, there is no model, and what needs it waits for people. `later`: it cannot be
@@ -165,14 +182,20 @@ class Reconciling:
             open_ones = [each for each in left if each.came == "waits" and each.doubt is None]
             done = self._seen_before(number)
             if not done:
-                entered = [_entered(each) for each in left if each.came != "later"]
+                waits = [each for each in left if each.came == "waits"]
+                ours = self._transfers.look(waits)
+                done = self._for_a_meta(waits, ours.held) or self._transfers.settle(
+                    number, waits, ours, most=AT_ONCE
+                )
+            if not done:
+                open_ones = [each for each in open_ones if each.id not in ours.held]
+                entered = [_entered(each) for each in left if each.came != "later" and each.id not in ours.held]  # fmt: skip
                 told = self._told(entered)
                 entered, pairs = self._certain(entered, told)
                 # After what is certain was done: it may leave these alone with each other.
                 for movimento, one_told in (pairs or equal(entered, told))[:AT_ONCE]:
                     self._link(number, movimento, one_told, "program")
                     done += 1
-                done = done or self._for_a_meta([each for each in left if each.came == "waits"])
                 if not done and row["step"] == "comparing":
                     done = self._by_itself(number, open_ones, told)
             if done:
@@ -453,6 +476,10 @@ class Reconciling:
         """-> how many were settled, or left to people."""
         holders = self._holders()
         done, added_up = 0, set[int]()
+        if gone := cancelled.pairs([each for each in open_ones if each.conta > 0]):
+            for each in (one for pair in gone for one in pair):
+                self._keep(each.id, None, "program", None)
+            return len(gone)
         # The payment of a fatura last: what was done before may be the same one.
         for each in sorted(open_ones, key=lambda one: (one.conta < 0, paying.by_cartao(one))):
             if done == AT_ONCE or (done and paying.by_cartao(each)):
@@ -478,7 +505,8 @@ class Reconciling:
                     done += 1
                     continue
             if not on_a_card and (again := self._as_before(each)) is not None:
-                self._add(number, each, again, "program")
+                if not self._transfers.again(number, each, again):
+                    self._add(number, each, again, "program")
                 done += 1
                 continue
             if not (on_a_card and each.cents > 0) and self._as_expected(number, each):
@@ -488,8 +516,12 @@ class Reconciling:
             if apart == "fatura" and self._paid_a_fatura(number, each):
                 done += 1
                 continue
-            if apart == "invested":
-                self._invested(number, each)
+            if apart is None and not on_a_card and self._transfers.perhaps(each):
+                apart = "ours"
+            if apart in ("ours", "cash", "invested") and self._was_else(each):
+                apart = None
+            if apart is None and not on_a_card and cancelled.takes_back(each):
+                self._wait(each, Doubt("unclear"))
                 done += 1
                 continue
             if apart is not None:
@@ -588,14 +620,18 @@ class Reconciling:
             new = New("transfer", cartao.name, None, method, paying.DESCRIPTION, cartao=cartao.id)
             self._record(number, each, new, "program")
 
-    def _for_a_meta(self, left: Sequence[Seen]) -> int:
+    def _for_a_meta(self, left: Sequence[Seen], ours: Collection[int] = ()) -> int:
         """Money that people told for a meta and the bank's words say went to another place of theirs: it is that, and no lançamento. The meta
-        has it already. -> how many were."""
+        has it already. `ours`: the movimentos that went to another conta of theirs whatever the bank says. -> how many were."""
         holders = self._holders()
         left = [
             each
             for each in left
-            if each.conta > 0 and bankwords.apart(each.text, holders) in ("invested", "ours")
+            if each.conta > 0
+            and (
+                bankwords.apart(each.text, holders) in ("invested", "ours")
+                or (each.id in ours and not bankwords.is_cash(each.text, each.cents))
+            )
         ]
         if not left:
             return 0
@@ -629,24 +665,6 @@ class Reconciling:
             taken.add((one.id, each.cents < 0))
             done += 1
         return done
-
-    def _invested(self, number: int, each: Seen) -> None:
-        """Nobody told it for a meta, and none changes: it only changed place."""
-        entered = _entered(each)
-        may_be = [
-            told.id
-            for told, row in self._free([entered], elsewhere=True)
-            if row["kind"] == "transfer"
-            and told.id not in each.isnt
-            and around(entered, told.day)
-            and near(each.cents, told.cents)
-        ]
-        bank = self._db.value("SELECT bank FROM contas WHERE id = ?1", each.conta)
-        if may_be:
-            self._wait(each, Doubt("which", tuple(may_be), bank))
-            return
-        what = "Resgate" if each.cents > 0 else "Aplicação"
-        self._add(number, each, New("transfer", bank, None, bankwords.method(each.text) or "unknown", what), "program")  # fmt: skip
 
     def _add_up(
         self, number: int, one_of: Seen, open_ones: Sequence[Seen], holders: list[str]
@@ -690,6 +708,18 @@ class Reconciling:
             and bankwords.apart(row["description"], ()) == "yield"
         ]
         return found[0] if len(found) == 1 else None
+
+    def _was_else(self, each: Seen) -> bool:
+        """Did people say what these words of the bank are, and never that the money only changed place?"""
+        rows = self._answers(each.called, each.cents) if each.called else []
+        return bool(rows) and all(row["kind"] != "transfer" for row in rows)
+
+    def _expects(self, each: Seen) -> bool:
+        """Is it what the casa pays, or is paid, every month, as far as nobody said that it is not?"""
+        if each.doubt is not None and waiting(self._db, each.doubt).draft.get("not_expected"):
+            return False
+        kind = "income" if each.cents > 0 else "expense"
+        return bool(confirming.named(self._store, kind=kind, cents=abs(each.cents), day=each.day, text=each.text))  # fmt: skip
 
     def _as_expected(self, number: int, each: Seen) -> bool:
         """The bank names somebody whom the casa expects to pay, or to be paid by, about now, with that amount. -> was it settled, or
@@ -752,7 +782,7 @@ class Reconciling:
     def _as_before(self, each: Seen) -> New | None:
         """Money that people said only changed place, and the bank writes the same again: it did the same."""
         rows = self._answers(each.called, each.cents) if each.called else []
-        if not rows or bankwords.apart(each.text, self._holders()) is None:
+        if not rows or (bankwords.apart(each.text, self._holders()) is None and not self._transfers.perhaps(each)):  # fmt: skip
             return None
         went = {(row["kind"], row["counterparty_id"], row["category_id"], row["cartao_id"], _other(row, each.cents)) for row in rows}  # fmt: skip
         last = rows[0]
@@ -913,8 +943,8 @@ class Reconciling:
             )
         )
 
-    def _wait(self, each: Seen, doubt: Doubt) -> None:
-        ask(self._db, each, doubt)
+    def _wait(self, each: Seen, doubt: Doubt, waits_for: int | None = None) -> None:
+        ask(self._db, each, doubt, waits_for=waits_for)
 
     # --- 5. what the model says ---
 
@@ -1055,9 +1085,11 @@ class Reconciling:
 
     # --- what people do with a doubt ----------------------------------------------------------------------
 
-    async def answer(self, number: int, code: str, person: int, *, alone: bool = False) -> Answered:
+    async def answer(
+        self, number: int, code: str, person: int, *, alone: bool = False, exclude: Exclude | None = None
+    ) -> Answered:  # fmt: skip
         """A tap on an answer (questions.Option.code) to the question that this doubt belongs to, or about it `alone`. It counts for all that the
-        question has by now. Raises Gone when that doubt is none any more, Settled when somebody answered it before, and NotOffered."""
+        question has by now. `exclude`: how that person excludes a lançamento, which is nothing that nheww can do. Raises Gone when that doubt is none any more, Settled when somebody answered it before, and NotOffered."""
         async with self._store.recording:
             with self._db.transaction():
                 first = self._still_open(number)
@@ -1067,7 +1099,9 @@ class Reconciling:
                 what: New | Told | str = option.gives or option.code
                 if option.entry is not None:
                     what = self._told_as(first, option.entry)
-                return self._do(first.conferencia, [(one, what) for one in question.doubts], person)
+                return self._do(
+                    first.conferencia, [(one, what) for one in question.doubts], person, exclude
+                )
 
     async def asks(self, number: int, words: str, *, alone: bool = False) -> Asks:
         """The question that this doubt belongs to, for answering.py. Raises Gone and Settled."""
@@ -1100,6 +1134,7 @@ class Reconciling:
             known=await self._what_is_known(f"{first.text} {words}"),
             contas=self._store.live_contas(),
             cartoes={one.id: one.name for one in Cartoes(self._store).all()},
+            by_tap=question.by_tap,
             today=self._db.today(),
         )
 
@@ -1164,7 +1199,11 @@ class Reconciling:
         return next((told for told in ways if told.cents * movimento.cents > 0), next(iter(ways), None))  # fmt: skip
 
     def _do(
-        self, number: int, each: Sequence[tuple[Waiting, New | Told | str]], person: int
+        self,
+        number: int,
+        each: Sequence[tuple[Waiting, New | Told | str]],
+        person: int,
+        exclude: Exclude | None = None,
     ) -> Answered:
         recorded, left, still = [], 0, 0
         for doubt, what in each:
@@ -1177,6 +1216,8 @@ class Reconciling:
                 self._store.settle_pending(doubt.id, "recorded", person, None, what.id)
                 self._link(number, _entered(doubt), what, "person", person)
                 made = what.id
+            elif doubt.why == "twice" and what in (SAME, OTHER):
+                made = self._told_twice(number, doubt, what == SAME, person, exclude)
             elif what == OTHER:
                 made = self._something_else(number, doubt, person)
             else:
@@ -1189,12 +1230,48 @@ class Reconciling:
         self._after(number)
         return Answered(number, tuple(recorded), left, still)
 
+    def _told_twice(
+        self, number: int, doubt: Waiting, same: bool, person: int, exclude: Exclude | None
+    ) -> int | None:
+        """Two lançamentos that may be one transferência. They are: the second goes. They are not: this movimento is the second, if that went
+        the same way, and otherwise only not that one."""
+        first, second = doubt.may_be
+        if same:
+            if exclude is None:
+                raise NotOffered
+            exclude(second, first, number)
+        elif "to_or_from" in doubt.draft:
+            self._transfers.refuse(doubt.movimento, second, self._left(number))
+        elif (told := self._one_of(_entered(doubt), second)) and told.cents == doubt.cents:
+            self._transfers.refuse(doubt.movimento, second, self._left(number))
+            self._store.settle_pending(doubt.id, "recorded", person, None, second)
+            self._link(number, _entered(doubt), told, "person", person)
+            return second
+        else:
+            self._transfers.refuse(doubt.movimento, second, self._left(number))
+        if (other := doubt.draft.get("to_or_from")) is not None:  # they had said which conta it was
+            again = waiting(self._db, doubt.id)
+            new = New(
+                "transfer", doubt.counterparty or "", None, doubt.method, "", other=other or None
+            )
+            return self._transfers.said(number, again, new, person)
+        left = self._left(number)
+        self._store.settle_pending(doubt.id, "recorded", person, None, first)
+        self._transfers.settle_now(number, left)
+        entry = self._db.value("SELECT transaction_id FROM conciliacoes WHERE movimento_id = ?1", doubt.movimento)  # fmt: skip
+        return entry or first
+
+    def _left(self, number: int) -> list[Seen]:
+        return [each for each in movimentos(self._db, number) if each.came == "waits"]
+
     def _something_else(self, number: int, doubt: Waiting, person: int) -> int | None:
         """It is none of what was offered. With what is known of it that may be all; otherwise it is asked what it was."""
         draft = dict(doubt.draft)
         isnt = doubt.isnt | set(doubt.may_be)
         if doubt.why == "expected":
             draft["not_expected"] = True
+        if doubt.why == "ours":
+            draft["not_ours"] = True
         if doubt.why in MOVES or doubt.why == "yield":
             draft["kind"] = (
                 "expense" if doubt.cents < 0 else "refund" if doubt.conta < 0 else "income"
@@ -1240,6 +1317,10 @@ class Reconciling:
         entered = _entered(doubt)
         said = replace(doubt, draft=draft)
         surely = None
+        if new.kind == "transfer":
+            made = self._transfers.said(number, doubt, new, person)
+            if made is not None:
+                return made or None
         if new.kind != "transfer":
             free = self._free([entered], elsewhere=True)
             item = self._item(entered, doubt.text, free, {})
@@ -1297,6 +1378,7 @@ class Reconciling:
         while self._seen_before(number):
             pass
         self._look_again(number)
+        self._transfers.settle_now(number, self._left(number))  # also of one that is over
         self._store.items_changed([one(self._db, number).place])
 
 
@@ -1307,8 +1389,9 @@ def _other(row: Mapping[str, Any], cents: int) -> int | None:
     return row["conta_id"] if cents > 0 else row["to_conta_id"]
 
 
-def ask(db: Database, each: Seen, doubt: Doubt) -> None:
-    """Of people. It is a pending lançamento, in no total."""
+def ask(db: Database, each: Seen, doubt: Doubt, *, waits_for: int | None = None) -> None:
+    """Of people. It is a pending lançamento, in no total. `waits_for`: a movimento whose question comes first, because its answer may
+    settle this one as well (questions.grouped)."""
     came_in = "refund" if each.conta < 0 else "income"
     kind = None if doubt.why in MOVES else came_in if each.cents > 0 else "expense"
     draft = {
@@ -1318,6 +1401,7 @@ def ask(db: Database, each: Seen, doubt: Doubt) -> None:
         "date": str(each.day),
         "counterparty": doubt.counterparty,
         "method": "credit_card" if each.conta < 0 else bankwords.method(each.text) or "unknown",
+        "waits_for": waits_for,
     }
     db.run(
         "INSERT INTO pending_entries (movimento_id, why, may_be, draft, told_at) VALUES (?1, ?2, ?3, ?4, now())",
@@ -1336,7 +1420,7 @@ def _yields(each: Seen, holders: Iterable[str]) -> Literal["yield", "tax"] | Non
 
 
 # These are no gasto and no receita.
-MOVES: tuple[Why, ...] = ("fatura", "cash", "ours")
+MOVES: tuple[Why, ...] = ("fatura", "cash", "ours", "twice")
 
 
 def _unmatched(new: Iterable[Row], old: Iterable[Row]) -> tuple[list[Row], list[Row]]:

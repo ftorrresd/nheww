@@ -263,8 +263,8 @@ async def test_money_that_came_in(casa, ana):
 
 
 @pytest.mark.parametrize(("text", "amount", "said", "tapped", "made"), [
-    ("SAQUE 24H", "-200.00", "Saída de R$ 200,00, em 05/11. Foi saque?", "Sim", ("transfer", "Dinheiro", "Saque")),
-    ("Pix enviado - ANA PRADO LIMA", "-500.00", "Pix de R$ 500,00, em 05/11. Foi para qual conta de vocês?", "Poupança", ("transfer", "Poupança", "Transferência entre contas")),
+    ("PAGTO BAR DO SAQUE", "-200.00", "Saída de R$ 200,00, em 05/11. Foi saque?", "Sim", ("transfer", "Dinheiro", "Saque")),
+    ("Pix enviado - ANA PRA", "-500.00", "Pix de R$ 500,00, em 05/11. Foi para qual conta de vocês?", "Poupança", ("transfer", "Poupança", "Transferência entre contas")),
     ("Pagamento de fatura", "-900.00", "Saída de R$ 900,00, em 05/11. Foi pagamento de fatura?", "Sim", ("transfer", "Cartão", "Pagamento da fatura")),
 ])  # fmt: skip
 async def test_money_that_only_changed_place_is_one_tap_and_is_not_asked_again(casa, ana, text, amount, said, tapped, made):
@@ -285,7 +285,7 @@ async def test_money_that_only_changed_place_is_one_tap_and_is_not_asked_again(c
 
 
 async def test_and_when_it_was_something_else_it_is_asked_what(casa, ana):
-    seen = await doubtful(casa, ana, ("05", "-200.00", "SAQUE LANCHONETE LUA", "x"))
+    seen = await doubtful(casa, ana, ("05", "-200.00", "Compra no débito - SAQUE LANCHONETE LUA", "x"))
     done = await tap(ana, seen["questions"][0], "other")
     question = done["conferencia"]["asks"]
     assert question["said"].endswith("Foi de quê?")

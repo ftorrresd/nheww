@@ -316,7 +316,7 @@ async def test_one_that_was_told_once_is_one_movimento_and_the_same_one_on_every
 async def test_a_meta_told_while_it_is_asked_about_answers_it(casa, ana):
     await go_to(casa, "2026-12-01")
     await conta(ana, name="Lua da Ana", bank="Banco Lua", number="777-1", holders=["Ana Prado Lima"])
-    seen = await begin(casa, ana, await give(casa, ana, ("05", "-300.00", "Pix enviado - ANA PRADO LIMA", "m")))
+    seen = await begin(casa, ana, await give(casa, ana, ("05", "-300.00", "Pix enviado - ANA PRA", "m")))
     assert len(seen["questions"]) == 1
     await moved(ana, await create(ana), "300,00", date="2026-11-05")
     await casa.engine.idle()

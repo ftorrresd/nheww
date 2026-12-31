@@ -342,6 +342,19 @@ section > .entries {
 .corrected del {
   color: var(--muted);
 }
+.other-side {
+  display: block;
+}
+.invested summary {
+  min-height: 44px;
+  padding: 12px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.invested summary .note {
+  display: block;
+  font-weight: 400;
+}
 .the-banks {
   overflow-wrap: anywhere;
 }

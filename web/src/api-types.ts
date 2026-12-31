@@ -195,6 +195,7 @@ export interface ConferenciaAsks {
   answers: Array<AnswerOffered>;
   more: Array<AnswerOffered>;
   more_called: string;
+  by_tap: boolean;
 }
 
 export interface ConferenciaBehind {
@@ -219,6 +220,7 @@ export interface ConferenciaQuestion {
   answers: Array<AnswerOffered>;
   more: Array<AnswerOffered>;
   more_called: string;
+  by_tap: boolean;
   movimentos: Array<number>;
 }
 
@@ -424,7 +426,7 @@ export interface Doing {
 
 export interface Doubt {
   id: number;
-  why: "fatura" | "cash" | "yield" | "ours" | "expected" | "which" | "what_for" | "unclear";
+  why: "fatura" | "cash" | "yield" | "ours" | "expected" | "which" | "twice" | "what_for" | "unclear";
   kind: "expense" | "income" | "transfer" | "refund";
   counterparty: string | null;
   method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
@@ -780,6 +782,7 @@ export interface MovimentoShown {
   saving: SavingShown | null;
   came: "right" | "corrected" | "added" | "waits" | "out" | "later" | "undone";
   was: Was | null;
+  invested: boolean;
   doubt: Doubt | null;
   left_out: boolean;
   held: boolean;
@@ -1276,6 +1279,7 @@ export interface Uploaded {
 export interface Was {
   amount: string | null;
   date: string | null;
+  kind: "expense" | "income" | "transfer" | "refund" | null;
 }
 
 export interface WhichCartao {

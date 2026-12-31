@@ -46,7 +46,9 @@ Step = Literal["collecting", "comparing", "asking", "finished"]
 # "later": a parcela of a purchase that nobody told (#83).
 Came = Literal["right", "corrected", "added", "waits", "out", "later", "undone"]
 # Why a person has to say what one is. The first four the program tells by itself, from the bank's words (bankwords.Apart).
-Why = Literal["fatura", "cash", "yield", "ours", "expected", "which", "what_for", "unclear"]
+Why = Literal[
+    "fatura", "cash", "yield", "ours", "expected", "which", "twice", "what_for", "unclear"
+]
 
 SILENCE = timedelta(days=3)  # without an answer, and it ends by itself
 PATIENCE = timedelta(minutes=10)  # without another file, and it begins by itself
@@ -236,7 +238,7 @@ def bank_of(db: Database, conta: int) -> str:
 
 # --- what there is ----------------------------------------------------------------------------------------
 
-PUT_RIGHT = ("amount", "date")
+PUT_RIGHT = ("kind", "amount", "date")
 
 
 def one(db: Database, number: int) -> Conferencia:
@@ -316,10 +318,11 @@ def _seen(row: Row) -> Seen:
 
 
 def of_sums(there: Iterable[Seen]) -> dict[int, Came]:
-    """What the lançamentos that add up several movimentos of a conferência came to in it. What was there already says nothing of what else came."""
+    """What the lançamentos of a conferência came to in it, those of several movimentos once: the yields of a month, and a transferência with both its
+    sides. What was there already says nothing of what else came."""
     found: dict[int, Came] = {}
     for each in there:
-        if each.adds_up and each.entry is not None and found.get(each.entry, "right") == "right":
+        if each.entry is not None and found.get(each.entry, "right") == "right":
             found[each.entry] = each.came
     return found
 
@@ -437,9 +440,9 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
     there = movimentos(db, row["id"], held=whole)
     sums = of_sums(there)
     for of_sum in sums.values():
-        came[of_sum] += 1  # thirty yields are one lançamento
+        came[of_sum] += 1
     for each in there:
-        if each.adds_up and each.entry in sums:
+        if each.entry in sums:
             continue
         came[each.came] += 1
         if each.came == "waits":

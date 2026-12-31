@@ -1863,6 +1863,9 @@ the rest (#78). What waits for their answer is a pending lançamento.
 | What somebody asked to leave out | `leaving.py` |
 | Which lançamento a movimento certainly is, which are nearly right, and the sum | `comparing.py`: facts go in and pairs come out, without a database, a model or a clock |
 | What the words of a bank say alone: who, how, and money that only changes place | `bankwords.py`, likewise |
+| The two sides of a transferência, and whose name the bank wrote | `sides.py`, likewise; `bankdays.py` has the working days |
+| What the bank took back itself | `cancelled.py`, likewise |
+| Money that only changed place, as one lançamento | `transfers.py` |
 | The tables, the steps, and what each movimento came to | `Conferencias` in `conferencias.py` |
 | What is asked of the model, and the check of its answer | `settling.py`, without a database |
 | The yields of a month as one lançamento: what is in the sum, its day, and what stays of what a person made of it | `yields.py` |
@@ -1958,9 +1961,9 @@ nearest in days gets it. With two lançamentos that fit, neither: nothing is gue
 1. An earlier extrato of the conta had it: it is what that one came to, and a doubt that waited there waits here instead. A day has as many movimentos of an amount as the extrato that has the most of them. Neither
    the words nor `FITID` are compared, because both change between two files.
 2. It is certainly a lançamento, as above. Two coffees of one day, told twice, are paired in order (`comparing.equal`).
-3. It is money that people told for a meta, a yield, or something that the casa expects: see below.
-4. The words say that it is money put into an investment or taken out of it: a transferência. Or that it is a fatura being paid, money taken out or put in, or somebody of the casa (the holders of the contas): a doubt. There are no
-   rules for these yet (#82, #84), and as a gasto or a receita they would be wrong in the figures.
+   But first, before 2: it is money that people told for a meta, or that only changed place (see "Money that only changed place"). What that is still at, no other step takes for something else.
+3. It is a yield, something that the bank took back itself, or something that the casa expects: see below.
+4. The words say that it is a fatura being paid, or perhaps cash or somebody of the casa: a doubt, unless there is a rule that knows it. As a gasto or a receita these would be wrong in the figures.
 5. The words were seen before and always meant one contraparte: its nearly right lançamento is corrected, or a new one gets the categoria that everything of that contraparte has.
 6. The model says, 10 at a time: this lançamento, a new one, or a doubt.
 
@@ -1982,8 +1985,32 @@ of the two may be loose (`confirming.named`). Otherwise the model says who it is
 - **On the page** it is one line, and one in every count.
 
 **Money told for a meta** (#85) is in `savings` and is no lançamento, so the conciliação has a `saving_id` in place of a `transaction_id`. It is that money when the words of the bank say that it was invested or stayed in the casa, with the same amount, going the
-same way, up to three days later. In the extrato of a poupança or an investment the way is the other one, and one that is told may be on both extratos. The meta does not change, and the page names it. What was told of no meta is a transferência, "Aplicação" or "Resgate", with one conta;
-when one of nearly that amount was told, people are asked. The other side of it is #84's.
+same way, up to three days later. In the extrato of a poupança or an investment the way is the other one, and one that is told may be on both extratos. The meta does not change, and the page names it. What was told of no meta is a transferência, as below.
+
+**Money that only changed place** (#84, `transfers.py`) is one transferência with the conta it left and the one it reached. It has a conciliação for each side that an extrato shows, from one conferência or two, in any order, and is in no total.
+
+- **Two sides** are the same amount, out of one conta of the casa and into another, at most one working day apart, whichever bank entered it first (a TED of Friday that arrives on Monday, a Pix of Saturday that one bank enters on Monday). Weekends and national holidays are no
+  working days (`bankdays.py` works them out, the movable ones from Easter, with no dependency). Holidays of a state or a city are taken for working days, so a side that arrives after one may stay apart. What each bank says of the other side has to fit: a
+  Pix to Ronalda is not the 80 that Bruno got that day. A pair is certain when nothing else can be either of the two. Two of 500 between the same contas on one day are two, and which goes with which changes nothing. When it is not certain, one question
+  is asked, about the side that went out, and the other side waits for that answer (`draft.waits_for`).
+- **One side.** The name decides, and nobody is asked: all of the holder's name, or two whole words of it with no other name after them. The middle may be cut to initials, or left out. "BRUNO L", a longer name than the holder's, or the name of a contraparte that
+  the casa pays is asked about once and then remembered. The holders of a conta that has none written are its people, by their other contas and their logins. The conta on the other side is the only one that person has; of several, the one at the bank that is written there, and otherwise it stays empty.
+  One whose own extrato covers those days and has nothing of it is not it. All that is nheww's guess (`*_filled`), so the extrato of another conta corrects it.
+- **A salary may have the holder's own name.** Money that came in and that the bank calls a salary is no transferência, unless the extrato of another conta shows it leaving for its holder. Money that came in with the holder's name and from no conta that is registered is
+  asked about, once. So is what comes with a CNPJ next to the name, because the company of somebody of the casa has a conta of its own.
+- **Its day** is the one it left, by the bank. With only the other side known it is that one's, until the first arrives. A day that somebody told stays while the bank may have been slow.
+- **What people had told** stays the lançamento, with its description, notes and who told it. A gasto to Bruno, or a receita from Ana, becomes the transferência: it loses the categoria and is under "Corrigidos". A conta they said that is not the bank's is corrected. When both told it, each
+  their side, one has to go, and nheww excludes nothing: people are asked ("twice"), and only a tap answers, because it is that person who excludes it (`web/conferencias.py` hands `exclusion.exclude` in). Something else with that amount and day is asked about ("which"). A gasto in parcelas, or one
+  of a fixo, keeps its kind, and both movimentos are linked to it.
+- **Cash.** What begins with "saque", or is a "depósito em dinheiro", is a transferência to or from "Dinheiro", which is a way to pay and no conta. What was told as paid in cash is never linked to it, nor to any movimento. A purchase with "saque" in its name is asked about.
+- **Investments.** Money put into one, or taken out, goes to the conta of the same person at that bank, a poupança or an investment, when there is one of that kind. Contas that invest what is left every night have dozens of these in a month. Each is a lançamento, as each is a movimento; on the
+  page they fold into one line when a list has more than three, so the purchases can be seen.
+- **An answer about one side settles the other,** also in a conferência that is over: `Transfers.settle_now` looks again after each.
+- **Undoing** one of two conferências leaves the transferência with the other's side, and its own side as it was before (`undoing._sides`). A lançamento that went because it was told twice stays out while the other conferência has the one that stayed.
+- **What it cannot know:** two transferências of one amount, a day apart, of which only one side each was sent, look like one. They are in no total, but the contas are wrong.
+
+**What the bank took back itself** (`cancelled.py`) never happened: a Pix scheduled and refused, one received and sent back, a purchase with the card with an "Estorno de débito" of the same day. When both are here and nothing else can be one of them, neither is a lançamento
+(a conciliação with nothing). When only the second is left, people are asked.
 
 **Nearly right** is the same contraparte, at most 10% or R$ 5,00 off, whichever is more, and five days. The amount becomes the bank's. The day too, unless the bank's is up to three days after it;
 when it changes, the hour goes, because it was of the other day. All else stays. It is a correction as in the app (`Store.correct`), so parcelas, figures and what a fixo came to follow.
@@ -2001,7 +2028,7 @@ not see, or saw otherwise, is asked anew. Movimentos and their lançamentos are 
 forgotten. What a person said counts before what the model did. Two contrapartes for the same words mean that they name nobody, as those of a payment company.
 
 **A doubt** is a row of `pending_entries` with a `movimento_id` and a `why`, in no total. It has no line of its own in the conversa and no run is told of it: it is asked about, as below. It can also be completed with the form of
-any lançamento but for the amount and the conta. All of that works after the conferência ended too. If somebody tells it instead, or corrects the lançamento it is, the doubt goes. An excluded lançamento, and a doubt answered with "Não registrar", stay out:
+any lançamento but for the amount and the conta, unless only a tap answers it. All of that works after the conferência ended too. If somebody tells it instead, or corrects the lançamento it is, the doubt goes. An excluded lançamento, and a doubt answered with "Não registrar", stay out:
 no extrato brings them back. That says nothing of the next payment to the same person.
 
 **A question** is about all the doubts with the same words of the bank, the same way and the same kind of doubt; which lançamento one is, and which fixo, is asked of each movimento.

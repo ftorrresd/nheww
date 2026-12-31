@@ -106,7 +106,9 @@ O nheww compara o extrato do banco com o que vocês registraram, corrige o que e
 6. Toque em **Ver a conferência**. Em **Corrigidos** aparece como cada lançamento estava e como ficou. Em **Incluídos** está o que
    ninguém tinha contado, e em **Já estavam certos**, o que bateu. Um fixo que estava previsto, como o aluguel ou o salário, fica confirmado
    sozinho. Os rendimentos do mês viram um lançamento só, já com o imposto descontado. O que vocês guardaram em uma meta aparece com o nome
-   dela, e a meta não muda.
+   dela, e a meta não muda. Dinheiro que só passou de uma conta de vocês para outra vira uma transferência, que não conta como gasto nem como
+   receita, e o saque também. Se alguém tinha registrado como gasto, aparece em **Corrigidos**. Para isso funcionar bem, preencha
+   **Titulares** em cada conta, com o nome como o banco escreve.
 7. O que só vocês sabem, como um Pix para uma pessoa, o nheww pergunta na conversa, uma coisa de cada vez. Toque em uma das respostas ou
    escreva do seu jeito, como "foi a faxina, ela vem toda semana". Se não quiser registrar, toque em **Não registrar**.
 8. Para ver todas as perguntas e responder em qualquer ordem, abra a conferência: elas estão em **Por responder**. **Completar** abre o

@@ -778,6 +778,8 @@ class Engine:
         are about something else, and nothing was. `then`: as in Reconciling.answer_in_words. Raises NotClear, OutOfCredits, whatever
         the model's client raises, and what Reconciling.answer does."""
         asks = await self.reconciling.asks(doubt, words, alone=alone)
+        if asks.by_tap:
+            raise NotClear
         done, error = Understood(), None
         try:
             await understand(self.llm, asks, person.name, words, done)

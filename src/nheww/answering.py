@@ -71,6 +71,7 @@ class Asks:
     contas: Mapping[int, str]  # names, without the removed ones
     cartoes: Mapping[int, str]
     today: date
+    by_tap: bool = False  # only the answers under it serve
 
 
 @dataclass

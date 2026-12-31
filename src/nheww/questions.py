@@ -30,9 +30,9 @@ from .store import Store
 from .text import fmt_cents, normalize
 
 PLAIN = ("what_for", "unclear")  # all that is asked is what it was
-ONE_EACH = ("which", "expected")  # about one movimento and no other
+ONE_EACH = ("which", "expected", "twice")  # about one movimento and no other
 SHOWN = 5  # categorias offered at once; the others are a tap away
-OTHER, LEAVE = "other", "leave"
+OTHER, LEAVE, SAME = "other", "leave", "same"
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,11 @@ class Question:
     more_called: str = ""
 
     @property
+    def by_tap(self) -> bool:
+        """Do only its answers serve? One of them excludes a lançamento, which nobody does but with a tap."""
+        return self.doubts[0].why == "twice" and any(one.code == SAME for one in self.options)
+
+    @property
     def id(self) -> int:
         """Any of its doubts finds it. This one is the first."""
         return self.doubts[0].id
@@ -75,8 +80,12 @@ def key(one: Waiting) -> tuple[Any, ...]:
 
 
 def grouped(doubts: Sequence[Waiting]) -> list[tuple[Waiting, ...]]:
+    """One whose answer may come with that of another (`waits_for`) is not asked about while that one is."""
     groups: dict[tuple[Any, ...], list[Waiting]] = {}
+    there = {one.movimento for one in doubts}
     for one in doubts:
+        if one.draft.get("waits_for") in there:
+            continue
         groups.setdefault(key(one), []).append(one)
     return [tuple(those) for those in groups.values()]
 
@@ -124,7 +133,7 @@ class Asking:
 
     def _question(self, those: Sequence[Waiting]) -> Question:
         first = those[0]
-        known = self._entries(first) if first.why == "which" else []
+        known = self._entries(first) if first.why in ("which", "twice") else []
         expected = self.expected(first) if first.why == "expected" else []
         plain = first.why in PLAIN or (first.why in ONE_EACH and not known and not expected)
         said = f"{_happened(those, self._db.today())} "
@@ -147,6 +156,9 @@ class Asking:
                 return f"É o mesmo que {_entry(known[0])}, que já está registrado?"
             case "which":
                 return "É um destes, que já estão registrados?"
+            case "twice":
+                listed = " e ".join(_entry(e) for e in known)
+                return f"Parece que esta transferência foi contada duas vezes: {listed}. É a mesma?"
             case "expected" if len(expected) == 1:
                 [fixo] = expected
                 return f"É o fixo {fixo.name}, previsto para {fixo.day:%d/%m}?"
@@ -181,6 +193,8 @@ class Asking:
                     ),
                     Option(OTHER, "É outro" if single else "Nenhum destes"),
                 )  # fmt: skip
+            case "twice":
+                return Option(SAME, "É, exclua uma"), Option(OTHER, "Não, são duas")
             case "expected":
                 single = len(expected) == 1
                 return (
@@ -215,12 +229,14 @@ class Asking:
                 return (*((Option("yield", yes, gives),) if category else ()), Option(OTHER, no))
         others = [conta for conta in self._contas if conta.id != one.conta]
         what = "Transferência entre contas"
+        # The contraparte is where the money went.
+        here = self._db.value("SELECT name FROM contas WHERE id = ?1", one.conta)
         return (
             *(
-                Option(f"conta:{c.id}", c.name, moved(c.name, what, other=c.id))
+                Option(f"conta:{c.id}", c.name, moved(here if came_in else c.name, what, other=c.id))
                 for c in others
             ),
-            Option("conta:0", "Outra conta nossa", moved(party or "Outra conta", what)),
+            Option("conta:0", "Outra conta nossa", moved(here if came_in else party or "Outra conta", what)),
             Option(OTHER, "Não foi entre nossas contas"),
         )  # fmt: skip
 

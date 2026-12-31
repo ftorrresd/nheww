@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
-from .. import banks, conferencias, metas, paying, reading, undoing, yields
+from .. import banks, bankwords, conferencias, exclusion, metas, paying, reading, undoing, yields
 from ..contas import Conta, Contas
 from ..engine import NotClear
 from ..extrato import last_four
@@ -119,6 +119,7 @@ def _asks(one: Question) -> dict[str, Any]:
         "answers": [AnswerOffered(code=each.code, label=each.label) for each in one.options],
         "more": [AnswerOffered(code=each.code, label=each.label) for each in one.more],
         "more_called": one.more_called,
+        "by_tap": one.by_tap,
     }
 
 
@@ -218,6 +219,7 @@ def _was(one: conferencias.Seen) -> Was | None:
     return Was(
         amount=None if amount is None else fmt_cents(int(Decimal(str(amount)) * 100)),
         date=one.before.get("date"),
+        kind=one.before.get("kind"),
     )
 
 
@@ -272,6 +274,8 @@ def routes(
                         adds_up=one.adds_up,
                         saving=saving_shown(metas.saving(db, one.saving)) if one.saving else None,
                         came=one.came,
+                        invested=one.entry is not None
+                        and bankwords.apart(one.text, ()) == "invested",
                         was=_was(one),
                         doubt=_doubt(doubts[one.doubt], shown) if one.doubt in doubts else None,
                         left_out=one.left_out,
@@ -335,10 +339,22 @@ def routes(
 
     async def tap(request: Request) -> Response:
         sent = await read(request, AnswerTapped)
+
+        def exclude(entry: int, same_as: int, conferencia: int) -> None:
+            revision = store.revisions([entry])[entry]  # the question was looked at just now
+            exclusion.exclude(
+                store,
+                entry,
+                request.state.device,
+                revision,
+                conferencia=conferencia,
+                same_as=same_as,
+            )
+
         return await answered(
             request,
             lambda number, person: reconciling.answer(
-                number, sent.code, person.id, alone=sent.alone
+                number, sent.code, person.id, alone=sent.alone, exclude=exclude
             ),
         )
 

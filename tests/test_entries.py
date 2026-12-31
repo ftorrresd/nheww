@@ -491,7 +491,7 @@ def test_nothing_that_runs_the_model_knows_how_to_exclude():
     """Only the HTTP interface, for a device, and the clock, for what a person excluded already."""
     source = Path(exclusion.__file__).parent
     knows = {str(file.relative_to(source)) for file in source.rglob("*.py") if re.search(r"^\s*(from|import) .*\bexclusion\b", file.read_text(), re.M)}
-    assert knows == {"web/entries.py", "web/metas.py", "scheduler.py", "undoing.py"}
+    assert knows == {"web/entries.py", "web/conferencias.py", "web/metas.py", "scheduler.py", "undoing.py"}
     voids = {file.stem for file in source.rglob("*.py") if re.search(r"SET status = 'void'", file.read_text())}
     assert voids == {"exclusion"}
     for what in ("SET excluded_at = now()", "SET removed_at = now()"):  # what was put into a meta, and a meta

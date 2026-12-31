@@ -129,7 +129,7 @@ async def test_but_one_told_wrong_of_a_day_that_it_covers_is_put_right(casa, ana
     casa.llm.settles = [says(**{"SABOR_MINEIRO_BELO_HORIZ": lambda m: {"movimento": m, "result": "entry", "entry": told}})]
     seen = await checked(casa, ana, the_fatura(LUNCH, total=45))
     assert (came(seen), count(casa)) == (["corrected"], 1)
-    assert seen["movimentos"][0]["was"] == {"amount": "48,00", "date": "2026-11-13"}
+    assert seen["movimentos"][0]["was"] == {"amount": "48,00", "date": "2026-11-13", "kind": None}
 
 
 async def test_the_day_is_the_banks_and_the_hour_stays_with_the_day(casa, ana):

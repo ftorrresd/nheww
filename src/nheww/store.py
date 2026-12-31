@@ -804,7 +804,8 @@ class Store:
 
         `cartao_id` is which credit card it was paid with, or None for one that is not registered;
         left out, nobody said (see _cartao). So `conta_id`, the conta the money left or reached,
-        and `to_conta_id`, the one a transfer reached (see _contas). `refund_of`: the purchase that an estorno gives back. `conferencia`: the one that recorded it."""
+        and `to_conta_id`, the one a transfer reached (see _contas). `guessed`: which of the two ("conta", "to_conta") nobody
+        said, though they are given. `refund_of`: the purchase that an estorno gives back. `conferencia`: the one that recorded it."""
         if (moment := f.get("occurred_at")) is not None:
             moment = moment.astimezone(self.tz)
             f |= {"occurred_on": moment.date(), "hour": moment.time()}
@@ -945,7 +946,8 @@ class Store:
         """The cartão and the contas of an entry that is being recorded."""
         cartao = self._cartao(f["kind"], f["method"], f)
         now = f | {"cartao_id": cartao, "user_id": f.get("user_id"), "counterparty": counterparty}
-        return {"cartao_id": cartao} | self._contas(now, f)
+        guessed = {f"{name}_filled": True for name in f.get("guessed", ())}
+        return {"cartao_id": cartao} | self._contas(now, f) | guessed
 
     def live_contas(self) -> dict[int, str]:
         """The contas of the casa, by number (contas.py has the rest of them)."""
@@ -1157,6 +1159,7 @@ class Store:
         thread_id: int | None = None,
         revision: int | None = None,
         whole: bool = False,
+        guessed: Collection[str] = (),
         conferencia: int | None = None,
     ) -> dict | None:
         """Change an entry; a deleted one is refused (see refuse_deleted). Every correction, by
@@ -1176,7 +1179,7 @@ class Store:
         the one of the first parcela, which the others follow. `installments` divides it into
         another number of them: also an entry that was not in parcelas.
 
-        `conferencia`: the one that found it on an extrato, which is in its history also when nothing changed."""
+        `guessed`: as in `add`. `conferencia`: the one that found it on an extrato, which is in its history also when nothing changed."""
         changes = dict(changes)
         each = changes.pop("each", None)
         category = changes.pop("category", None)
@@ -1226,7 +1229,7 @@ class Store:
                 amounts = self._split(total, len(rows))
             days = self._days(rows, day, again=again)
             for row, amount, on in zip(rows, amounts, days, strict=True):
-                self._correct_row(row, changes | {"amount_cents": amount}, on, time)
+                self._correct_row(row, changes | {"amount_cents": amount}, on, time, guessed)
             after = self._transaction(tx_id, whole=whole)
             assert after is not None  # noqa: S101 - nothing takes away the first one
             fields = [
@@ -1421,6 +1424,7 @@ class Store:
         changes: dict[str, Any],
         day: date,
         time: dt_time | Literal["none"] | None,
+        guessed: Collection[str] = (),
     ) -> None:
         hour = _hour(row["occurred_at"]) if time is None else None if time == "none" else time
         now = {**dict(row), **changes}
@@ -1435,7 +1439,7 @@ class Store:
         said = {"cartao_id": now["cartao_id"]} if same or "cartao_id" in changes else {}
         now["cartao_id"] = self._cartao(now["kind"], now["method"], said)
         contas = self._contas(now | {"counterparty": counterparty}, changes, row)
-        columns = changes | contas
+        columns = changes | contas | {f"{name}_filled": True for name in guessed}
         columns |= {
             "cartao_id": now["cartao_id"],
             "occurred_at": _moment(day, hour),

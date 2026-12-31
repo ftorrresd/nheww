@@ -138,6 +138,7 @@ def undo(store: Store, number: int, device: Device) -> None:
             raise TooLate
         plan = _plan(db, number)
         added_up = yields.of_conferencia(db, number)
+        sides = _sides(db, plan, number)
         _hand_over(db, number)
         for change, to in plan.passed.items():
             db.run("UPDATE entry_changes SET conferencia_id = ?2 WHERE id = ?1", change, to)
@@ -157,11 +158,91 @@ def undo(store: Store, number: int, device: Device) -> None:
             store.entries_changed("id = ?1", entry)
         for entry, why in _comes_to(plan, until).stays:
             db.run("INSERT INTO stayed (conferencia_id, transaction_id, why) VALUES (?1, ?2, ?3)", number, entry, why)  # fmt: skip
+        for side in sides:
+            _open_again(store, side)
         for entry in added_up:
             _add_up_again(store, entry)
         # Undone once: what is left of its changes is only told.
         db.run("UPDATE entry_changes SET touched = NULL WHERE conferencia_id = ?1", number)
+        for touched in writes.values():
+            for one in touched:  # a contraparte that came with it
+                if (party := (one["after"] or {}).get("counterparty_id")) is not None:
+                    exclusion.forget_party(store, party)
         Conferencias(store).undone(number, person)
+
+
+@dataclass(frozen=True)
+class _SideOf:
+    """The side of a transferência that this conferência had from the bank, when another one has the lançamento too."""
+
+    entry: int
+    name: Literal["conta", "to_conta"]
+    conta: int | None  # what was there before
+    filled: bool
+    to: int  # the conferência that has it from now on
+
+
+def _sides(db: Database, plan: _Plan, number: int) -> list[_SideOf]:
+    found = []
+    for entry in (one for one, why in plan.kept.items() if why == "elsewhere"):
+        if db.value("SELECT kind FROM transactions WHERE id = ?1", entry) != "transfer":
+            continue
+        first = next((change for change in sorted(plan.passed) if _wrote(db, change, entry)), None)
+        if first is None:
+            continue
+        # As it was before that change: what the first one that came to a column found there, or what is there now.
+        was: dict[str, Any] | None = dict(
+            db.row("SELECT * FROM transactions WHERE id = ?1", entry) or {}
+        )
+        since = [
+            one
+            for row in db.rows("SELECT id FROM entry_changes WHERE id >= ?1 AND transaction_id = ?2 AND touched IS NOT NULL ORDER BY id DESC", first, entry)
+            for one in _wrote(db, row["id"], entry)
+        ]  # fmt: skip
+        for one in since:
+            was = None if one["before"] is None else (was or {}) | one["before"]
+        for name in ("conta", "to_conta"):
+            sign = "<" if name == "conta" else ">"
+            if not db.value(
+                "SELECT 1 FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id"
+                f" WHERE c.transaction_id = ?1 AND e.conferencia_id = ?2 AND m.cents {sign} 0",
+                entry,
+                number,
+            ):
+                continue
+            conta, filled = None, False
+            if was is not None:
+                had: str | None = name
+                if was["kind"] != "transfer":
+                    # A gasto has only the conta it left, and a receita the one it reached.
+                    had = "conta" if (was["kind"] == "income") == (name == "to_conta") else None
+                if had is not None:
+                    conta, filled = was[f"{had}_id"], bool(was[f"{had}_filled"])
+            found.append(_SideOf(entry, name, conta, filled and conta is not None, plan.passed[first]))  # type: ignore[arg-type]  # fmt: skip
+    return found
+
+
+def _wrote(db: Database, change: int, entry: int) -> list[dict[str, Any]]:
+    """What a change did to this lançamento."""
+    touched = db.value("SELECT touched FROM entry_changes WHERE id = ?1", change)
+    return [one for one in touched or () if one["table"] == "transactions" and one["id"] == entry]
+
+
+def _open_again(store: Store, one: _SideOf) -> None:
+    """The extrato that said it is gone, so that side is again as it was before: another extrato, or a person, may say it."""
+    sign = "<" if one.name == "conta" else ">"
+    if store.db.value(
+        "SELECT 1 FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id"
+        f" WHERE c.transaction_id = ?1 AND m.cents {sign} 0",
+        one.entry,
+    ):
+        return
+    store.correct(
+        one.entry,
+        {f"{one.name}_id": one.conta},
+        guessed={one.name} if one.filled else (),
+        conferencia=one.to,
+    )
 
 
 def _add_up_again(store: Store, one: yields.Before) -> None:
@@ -272,6 +353,14 @@ def _others(db: Database, number: int) -> dict[int, list[tuple[int, int]]]:
         # What an earlier one got from here goes from there.
         if not (row["from_here"] and row["conferencia_id"] < number):
             found[row["transaction_id"]].append((row["conferencia_id"], row["seen"]))
+    # Two told the same transferência, and a person said so: the one that went stays out where the other one is.
+    for row in db.rows(
+        "SELECT touched FROM entry_changes WHERE conferencia_id = ?1 AND done = 'excluído' AND touched IS NOT NULL",
+        number,
+    ):
+        for each in row["touched"]:
+            if (stays := each.get("same_as")) is not None:
+                found[each["id"]] += found.get(stays, [])
     return found
 
 

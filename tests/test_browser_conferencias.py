@@ -197,7 +197,7 @@ async def test_every_state_reads_well_on_every_screen(november, new_page, monkey
         monkeypatch.setattr(reconciling, "AT_ONCE", 2)
     if state not in ("waiting", "wrong-sum", "right-sum"):
         await button(item(page), "Pode conferir").click()
-        await expect(item(page)).to_contain_text({"comparing": "Conferindo…", "all-right": "Tudo certo", "much-left": "3 por responder", "many": "15 corrigidos, 14 incluídos, 11 por responder", "one-question": "1 por responder, R$ 150,00", "thirty-questions": "Pergunta 1 de 30"}[state])
+        await expect(item(page)).to_contain_text({"comparing": "Conferindo…", "all-right": "Tudo certo", "much-left": "3 por responder", "many": "15 corrigidos, 15 incluídos, 10 por responder", "one-question": "1 por responder, R$ 150,00", "thirty-questions": "Pergunta 1 de 30"}[state])
     await looks("item")
     await item(page).get_by_role("link", name=re.compile("^Ver")).click()
     await expect(page.locator(".entries > li").first).to_be_visible()
