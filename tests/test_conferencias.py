@@ -149,7 +149,7 @@ async def test_neither_is_what_is_excluded_of_another_conta_pending_or_expected(
 async def test_a_transferencia_is_on_the_extrato_of_the_conta_it_left_and_of_the_one_it_reached(casa, ana):
     here, savings = await conta(ana), await conta(ana, name="Poupança", number="99999-1", kind="savings")
     moved = await tell(casa, kind="transfer", category=None, method="pix", conta=here, to_conta=savings)
-    assert linked(await begin(casa, ana, await give(casa, ana, LUNCH))) == {"SABOR MINEIRO": moved}
+    assert linked(await begin(casa, ana, await give(casa, ana, ("05", "-45.00", "Aplicação RDB")))) == {"Aplicação RDB": moved}
     there = await give(casa, ana, ("05", "45.00", "Aplicação"), number="99999-1", key="2")
     assert linked(await begin(casa, ana, there)) == {"Aplicação": moved}
 
