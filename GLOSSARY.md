@@ -36,6 +36,11 @@ person is. "Hoje", "ontem", the day of a lançamento, the months of the Painel a
 shown are on it.
 _Avoid_: local time (of whom?), the user's time zone
 
+**Memória**:
+A lasting fact or preference of the casa that somebody asked nheww to remember, such as "o mercado é sempre no
+crédito". It counts in all that nheww does from then on, until a person erases it.
+_Avoid_: nota, lembrete (nheww reminds nobody of it)
+
 **Backup**:
 The database as it was at one moment, encrypted and kept away from the server. The one that is brought
 to a person's computer also has the files people sent; those on Google Drive do not. "Copy" in the
@@ -98,14 +103,17 @@ income. What somebody else pays back, such as a friend's share or an employer, i
 "Refund" is its English rendering.
 _Avoid_: reembolso (also what an employer pays), devolução (also what a person does with the thing)
 
-**Transferência**:
+**Transferência interna**:
 A lançamento for money that only changed place: between two contas of the casa, to pay a fatura, into an investment or
-out of a conta as cash. It is neither spending nor income. "Transfer" is its English rendering.
-_Avoid_: a Pix or a TED to somebody outside the casa, which is a gasto
+out of a conta as cash. It is neither spending nor income. "Transfer" is its English rendering, and "transferência" alone
+is short for it in these documents.
+_Avoid_: "Transferência" alone in the app (there it is a payment method); a Pix or a TED to somebody outside the casa,
+which is a gasto
 
 **Categoria**:
-What a lançamento was for: one of the list that the casa keeps. A gasto or an estorno always has
-exactly one; what came in, or was moved between accounts, may have none.
+What a lançamento was for, from the list that the casa keeps. A lançamento may have several, and its whole amount
+counts in each: so the categorias of a month can add up to more than was spent in it. A gasto or an estorno always has
+at least one; what came in, or was moved between accounts, may have none.
 _Avoid_: kind (that is expense, income, transfer or refund)
 
 **Painel**:
@@ -114,12 +122,24 @@ person and payment method. Every figure is the sum of lançamentos that can be s
 nheww's answers give the same figures.
 _Avoid_: dashboard, relatório
 
+**Relatório**:
+What the casa asked nheww to tell in the conversa again and again, every day, week or month, in the words of whoever asked.
+It only reads the lançamentos.
+_Avoid_: Painel (figures that are always there), extrato (a bank's), resumo
+
 ### Planning
 
 **Cota**:
 The most the casa means to spend in a calendar month on one or more categorias. A categoria is in
-at most one cota. A cota warns and never blocks, and what is left over does not carry over.
+at most one cota. A lançamento counts once in a cota, also when two of its categorias are there, and whole in each cota that
+has one of them. A cota warns and never blocks, and what is left over does not carry over.
 _Avoid_: budget, orçamento, limit
+
+**Cota que junta cotas**:
+A cota with a name and a limit of its own over other cotas, which go on with theirs ("Lazer" over the one of Restaurantes and
+the one of Viagem). A lançamento that is in two of them counts once in it. It joins only cotas that join no others. "Joint cota"
+in the documents in English.
+_Avoid_: grupo, fusão (the cotas it joins stay as they are)
 
 **Fixo**:
 Something the casa pays or receives every month, such as rent, electricity or a salary, with its
