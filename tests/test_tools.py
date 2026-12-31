@@ -355,6 +355,8 @@ async def test_a_question_next_to_a_receipt_does_not_end_the_run(toolbox, store)
 
 
 async def test_renaming_a_category_and_remembering_are_reported_as_changes(toolbox, store):
+    asked = await store.receive(Inbound(toolbox.run.user.id, text="muda a categoria Saúde pra Saúde e bem-estar"))
+    toolbox.run.message_id = asked.message_id
     await call(toolbox, "record_transaction", **BASE)
     assert (await call(toolbox, "save_category", category="saude", name="Saúde e bem-estar"))["name"] == "Saúde e bem-estar"
     assert (await call(toolbox, "remember", text="Farmácia é no débito"))["note_id"] == 1

@@ -3096,6 +3096,9 @@ class Toolbox:
         )
         self._refuse_same([1] if name != was["name"] or described else [], was["name"])
         changes = [("Nome", was["name"], name)]
+        for one in self.store.categories():
+            if one["id"] != found["id"] and normalize(one["name"]) == normalize(name):
+                raise CategoryTaken(one["name"])
         self.store.change_category(found["id"], name, about)
         line = (
             f"Categoria {was['name']} renomeada para {name}"
