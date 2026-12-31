@@ -190,7 +190,7 @@ const counts = ({ entry, item }: Message) => !!(entry ? !entry.excluded : item?.
 const DONE: Record<Entry["kind"], [one: string, several: string]> = {
   expense: ["Gasto registrado", "Gastos registrados"],
   income: ["Receita registrada", "Receitas registradas"],
-  transfer: ["Transferência registrada", "Transferências registradas"],
+  transfer: ["Transferência interna registrada", "Transferências internas registradas"],
   refund: ["Estorno registrado", "Estornos registrados"],
 };
 
@@ -434,7 +434,7 @@ export function Line(props: LineProps) {
   // First, so that it is next to the name on any screen. The Painel lists them under their days.
   const day = chat && item && otherDay(item, chat.day);
   const meta = [
-    kind === "transfer" && "Transferência",
+    kind === "transfer" && "Transferência interna",
     kind === "refund" && "Estorno",
     category,
     method,

@@ -132,7 +132,7 @@ async def test_with_the_keyboard_only(new_page):
     # The rail comes before the page: the places are one Tab from each other, and below them are the mode and the account.
     rail = page.locator(".rail")
     await rail.get_by_role("link", name="Conversa").focus()
-    for name in ("Painel", "Lançamentos", "Cotas", "Metas", "Fixos", "Contas e cartões"):
+    for name in ("Painel", "Lançamentos", "Cotas", "Metas", "Fixos", "Categorias", "Contas e cartões"):
         await page.keyboard.press("Tab")
         await expect(rail.get_by_role("link", name=name)).to_be_focused()
     for name in ("Claro", "Escuro"):

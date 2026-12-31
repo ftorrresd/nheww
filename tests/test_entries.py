@@ -160,7 +160,7 @@ async def test_the_kind_is_corrected_like_anything_else(casa):
     assert not detail["kind_stays"]
     detail = (await corrected(ana, detail["entry"], kind="transfer")).json()
     assert (detail["entry"]["kind"], detail["entry"]["category"]) == ("transfer", "Restaurantes")
-    assert detail["history"][-1]["changes"] == [{"what": "Tipo", "before": "Gasto", "after": "Transferência"}]
+    assert detail["history"][-1]["changes"] == [{"what": "Tipo", "before": "Gasto", "after": "Transferência interna"}]
     assert (await corrected(ana, detail["entry"], kind="refund")).json()["entry"]["kind"] == "refund"
 
 

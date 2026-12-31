@@ -56,7 +56,7 @@ async def test_words_and_filters_are_in_the_address_and_no_request_shows_them(de
     page.on("request", lambda request: asked.append(request.url))
     await to_the_list(page)
     await expect(amounts(page)).to_have_count(9)
-    await expect(sums(page)).to_have_text(["SaiuR$ 1.180,50", "EntrouR$ 5.200,00", "TransferênciasR$ 1.000,00", "A vencerR$ 900,00"])
+    await expect(sums(page)).to_have_text(["SaiuR$ 1.180,50", "EntrouR$ 5.200,00", "Transferências internasR$ 1.000,00", "A vencerR$ 900,00"])
     await search(page).press_sequentially("SABOR míneiro")
     await expect(amounts(page)).to_have_count(2)
     await expect(search(page)).to_be_focused()

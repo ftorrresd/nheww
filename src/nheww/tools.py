@@ -2699,5 +2699,5 @@ class Toolbox:
 
     async def _remember(self, a: Remember) -> dict:
         note_id = await self.store.add_note(a.text, self.run.user.id)
-        self.run.changes.append(Change(f"Nota de memória registrada: {a.text}"))
+        self.run.changes.append(Change(f"Memória registrada: {a.text}"))
         return {"ok": True, "note_id": note_id}

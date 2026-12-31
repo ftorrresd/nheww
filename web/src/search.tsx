@@ -95,10 +95,10 @@ export function FullList({ panel, onEdit }: FullListProps) {
 const SUMS = [
   ["spent", "Saiu"],
   ["received", "Entrou"],
-  ["moved", "Transferências"],
+  ["moved", "Transferências internas"],
   ["to_pay", "A vencer"],
   ["to_receive", "A receber"],
-  ["to_move", "Transferências futuras"],
+  ["to_move", "Transferências internas futuras"],
 ] as const;
 
 /** What a spending is called when more came back in estornos. */
@@ -222,7 +222,7 @@ function Looking({ panel, filters }: { panel: Panel; filters: Filters }) {
     {
       name: "kind",
       label: "Tipo",
-      options: [["", "Todos"], ["expense", "Gastos"], ["income", "Receitas"], ["transfer", "Transferências"], ["refund", "Estornos"]],
+      options: [["", "Todos"], ["expense", "Gastos"], ["income", "Receitas"], ["transfer", "Transferências internas"], ["refund", "Estornos"]],
     },
   ];
   const active = selects.filter(({ name }) => filters[name]).length + (period ? 1 : 0);

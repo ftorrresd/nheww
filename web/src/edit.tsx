@@ -273,9 +273,16 @@ const notAdded = (problem: unknown) =>
 const KINDS = [
   ["expense", "Gasto"],
   ["income", "Receita"],
-  ["transfer", "Transferência"],
+  ["transfer", "Transferência interna"],
   ["refund", "Estorno"],
 ] as const;
+/** What the chosen one is, and whether it counts. */
+const WHAT_IT_IS: Record<Entry["kind"], string> = {
+  expense: "Dinheiro que saiu para pagar ou comprar alguma coisa. Conta como gasto.",
+  income: "Dinheiro que entrou, como o salário ou a parte que um amigo pagou. Conta como receita.",
+  transfer: "Dinheiro que só mudou de lugar. Não conta como gasto nem como receita.",
+  refund: "Dinheiro que uma loja ou empresa devolveu. Diminui os gastos e não conta como receita.",
+};
 
 interface FormProps {
   adding?: Adding; // there is no lançamento yet, and `base` is empty
@@ -631,7 +638,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
         </fieldset>
       )}
       {!base.kind_stays && !onFatura && (
-        <Labelled {...field("kind", "Tipo")} group>
+        <Labelled {...field("kind", "Tipo")} note={WHAT_IT_IS[kind]} group>
           {() => <Chips name="kind" value={kind} options={kinds} onChoose={type("kind")} />}
         </Labelled>
       )}
@@ -995,7 +1002,7 @@ interface LabelledProps {
   group?: boolean; // a choice made with buttons
   look?: string; // more classes of the whole of it
   letters?: number; // how long its text is, when it is as large as it can be
-  note?: string | null; // what to know before it is changed
+  note?: string | null; // what to know before it is changed; of a group, what the chosen one is
   theirs?: string; // what somebody else made of it while the person was typing something else
   onTheirs: () => void;
   onMine: () => void;
@@ -1033,7 +1040,7 @@ function Labelled(props: LabelledProps) {
         "aria-describedby": about || undefined,
       })}
       {known && (
-        <p id={`${id}-known`} class="note">
+        <p id={`${id}-known`} class="note" aria-live={group ? "polite" : undefined}>
           {inOnePiece(known)}
         </p>
       )}

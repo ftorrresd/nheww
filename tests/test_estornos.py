@@ -174,6 +174,12 @@ async def test_it_is_an_estorno_wherever_the_program_lists_it(talking):
     assert documents.entry_line(told).endswith("R$ 200,00 · Roupas · estorno")
 
 
+async def test_so_is_money_that_only_changed_place(talking):
+    number = await entry(talking, "200", kind="transfer", shop="Bruno", category=None)
+    [told] = [await talking.store.get_transaction(number)]
+    assert documents.entry_line(told).endswith("R$ 200,00 · transferência interna")
+
+
 # --- in people's hands -------------------------------------------------------------------------------
 
 

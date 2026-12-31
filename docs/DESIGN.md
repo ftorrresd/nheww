@@ -73,7 +73,7 @@ that must always hold are code, and the model is only told that they exist:
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
 | nheww uses only categories on the list | `tools.py` (`Toolbox._category`): a name that is not there is refused, unless a person chose it (see "Categories") |
 | A gasto or an estorno has a categoria at least | `store.py` (`NeedsCategory`): no insert without one, and no correction that takes the last one away or makes a receita without one a gasto. The forms and the tools say it before that, each in its own words |
-| No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says that people do it under "Sua conta" (`web/remembered.py`) |
+| No memory note is removed | `tools.py`: there is no tool that does it. The model is told so, and says that people do it under "Memórias", in "Sua conta" (`web/remembered.py`) |
 | Nobody overwrites what they did not see | `web/entries.py`: a change names the revision it was made on, and an older one is refused with the entry as it is now |
 | nheww always answers whoever calls it, by its name or by replying to it | `router.py` (no model decides whether it was called) and `tools.py` (`stay_quiet` is refused) |
 | A message is handled exactly once, whatever happens to the program | `engine.py`: what an event came to is written, and the event finished, in one transaction; what an interrupted run recorded is known to the next |
@@ -271,8 +271,8 @@ sequence of items, in the table `messages`, whoever wrote them and whatever they
   as of any other, also one that was offline.
 - **Nobody is told apart.** Before, each change was announced in the chat of every other person.
   In one conversa the item is the announcement: it says who did what. A change that is not about
-  an entry is one line each in one notice ("✅ Categoria Lanches renomeada para Padaria", "✅ Nota
-  de memória registrada: ..."). It is built from what the tools did, so it does not depend on
+  an entry is one line each in one notice ("✅ Categoria Lanches renomeada para Padaria", "✅ Memória
+  registrada: ..."). It is built from what the tools did, so it does not depend on
   what the model chose to write.
 
 ### The conversa on a device
@@ -803,7 +803,8 @@ confirmed, with words to look for and five filters that combine: period, categor
   body no log has. Changing a filter replaces the address, so "back" leaves the list.
 
 **Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
-`#/painel/meta/3` for one meta, `#/painel/2026-03/categorias` for the list of categories, or `fixos` for the list of fixos, which are the same in every period
+`#/painel/meta/3` for one meta. `#/cotas`, `#/metas`, `#/fixos`, `#/categorias` and `#/contas` are the places of the menu that the Painel leads to as well; from it the lists of
+categorias and of fixos are at `#/painel/2026-03/categorias` and `fixos`, with a way back, and are the same in every period
 (`web/src/place.ts`). Choosing another period replaces the address, so "back" leaves the Painel however
 many were seen; opening a list is a step, and "back" returns to the figure that opened it. The Painel covers the
 conversa at every width. The conversa stays as it was, out of reach, and what arrives meanwhile counts as unread.
@@ -1593,6 +1594,9 @@ beside its field. It never becomes a pending entry: the person is there to fill 
 - **The kind** ("Tipo") is corrected in the form too, by the rules of the model's tool: an expense and an estorno need their
   category, and the cartão is asked for again when the entry now has another reason to be of one. The kind of an entry in
   parcelas, or of what a fixo came to, stays (`Store.kind_stays`): the form does not offer it, and nheww is refused.
+  One sentence under the buttons says what the chosen kind is and whether it counts as spending or income (`WHAT_IT_IS`); a screen
+  reader reads it with the group, and again when another is chosen. People read "Transferência interna" for a transfer, because
+  "Transferência" alone is a payment method (`text.KINDS`, `text.METHOD_NAMES`).
 
 **The history.** `entry_changes` has a row for each thing done to an entry: recorded, corrected,
 excluded, restored; by whom, when, whether nheww did it for them, and for a correction what each
@@ -1634,7 +1638,7 @@ as long as they are kept: 30 days, and on the owner's computer until they are de
 in the form. They do not wait to be sent as messages do: they rest on what the entry is now, and an
 exclusion that went through hours later would take away something the person no longer sees.
 
-**What nheww was asked to remember** is under "Sua conta", with who asked for it and when. Anyone takes any of it back
+**What nheww was asked to remember** is "Memórias", in "Sua conta", with who asked for it and when. Anyone takes any of it back
 there, after a question: it is told to every run from then on, so a wrong note would otherwise do harm for good. It is of the whole
 casa, and is neither written nor changed there. nheww has no tool for it, and says where it is.
 
@@ -2677,7 +2681,7 @@ row of a table, with the same drawing and amount.
 an icon that a word of its name asks for, or a neutral one, and always the same tint (`drawingOf`).
 
 **What is around it** (`shell.tsx`). From 941 px on there is a rail at the left: Conversa, Painel and Lançamentos; the cotas, metas,
-fixos and contas with their cartões, each with a page of its own; the switch between light and dark; and the account. Below that, Conversa, Painel, Lançamentos
+fixos, categorias and contas with their cartões, each with a page of its own; the switch between light and dark; and the account. Below that, Conversa, Painel, Lançamentos
 and "Mais" are tabs at the foot, clear of the phone's own bar, and "Mais" opens the rest. They leave when a keyboard opens
 (`data-keyboard` in `screen.ts`). The place one is at has the accent, a heavier name and `aria-current`. The header has the search and the button to add.
 One place is shown at a time, and the conversa stays under the others as it was. What was spent in the month, or used of

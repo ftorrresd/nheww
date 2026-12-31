@@ -742,10 +742,16 @@ form.dates .error {
   justify-self: start;
 }
 .filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px 10px;
   margin-bottom: 8px;
+}
+.filters .field {
+  flex: 1 1 min(9rem, 100%);
+}
+.filters .field:last-child {
+  flex-basis: min(14.5rem, 100%); /* "Transferências internas" is whole */
 }
 
 /* The lists of categorias and of fixos */
