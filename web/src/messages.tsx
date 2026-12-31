@@ -426,7 +426,7 @@ export function Line(props: LineProps) {
   const { place, found, item } = message ?? {};
   const [open, setOpen] = useState(false);
   const row = useRef<HTMLDivElement>(null);
-  const { kind, amount, counterparty, category, method, excluded, edited, done } = entry;
+  const { kind, amount, counterparty, categories, category, method, excluded, edited, done } = entry;
   // In the conversa what is hollow waits for a detail, or for somebody to confirm it.
   const coming = !message && entry.coming && !excluded;
   const later = wayOf(kind) === "in" ? "a receber" : "a vencer";
@@ -463,7 +463,7 @@ export function Line(props: LineProps) {
         <button type="button" aria-expanded={open} onClick={toggle}>
           <Kind
             of={kind}
-            category={category}
+            category={categories[0]}
             state={excluded ? "out" : coming ? "ahead" : false}
             is={excluded ? "Excluído" : coming ? "Ainda não chegou" : "Registrado"}
           />

@@ -1314,6 +1314,24 @@ async def pick(form: Locator, name: str, option: str) -> None:
     await group.get_by_role("combobox").select_option(option)
 
 
+async def file_under(form: Locator, *names: str, new: str = "") -> None:
+    """Have these categorias, in this order, and no other: each is a button, and most are behind one more."""
+    group = form.get_by_role("group", name="Categorias", exact=True)
+    await expect(group).to_be_visible()
+    chosen = group.get_by_role("button", pressed=True)
+    while await chosen.count():
+        await chosen.first.click()
+    others = group.get_by_role("button", name="Outras categorias")
+    if await others.count():
+        await others.click()
+    for name in names:
+        await group.get_by_role("button", name=name, exact=True).click()
+    if new:
+        await group.get_by_role("button", name="Nova categoria…").click()
+        await expect(group.get_by_label("Nome da nova categoria")).to_be_focused()
+        await group.get_by_label("Nome da nova categoria").fill(new)
+
+
 def picked(form: Locator, name: str) -> Locator:
     return form.get_by_role("group", name=name, exact=True).get_by_role("button", pressed=True)
 
@@ -1349,8 +1367,7 @@ async def test_a_lancamento_is_corrected_from_its_line(casa, bruno, new_page):
     await expect(form.get_by_label("Valor em reais")).to_be_focused()
     await form.get_by_label("Valor em reais").fill("1054,30")
     await form.get_by_label("Data").fill("2026-11-30")
-    await pick(form, "Categoria", "Nova categoria…")
-    await form.get_by_label("Nome da nova categoria").fill("Comer fora")
+    await file_under(form, new="Comer fora")
     await pick(form, "Pagamento", "Crédito")
     await form.get_by_label("Parcelas").select_option("3x")
     await pick(form, "Quem pagou", "Bruno")
@@ -1576,7 +1593,8 @@ async def test_correcting_and_excluding_are_accessible(casa, bruno, new_page, sc
     await item.get_by_role("button", name="Editar").click()
     form = page.get_by_role("dialog")
     await form.get_by_label("Valor em reais", exact=True).fill("quase 50")
-    await pick(form, "Categoria", "Nova categoria…")
+    await form.get_by_role("button", name="Outras categorias").click()
+    await form.get_by_role("button", name="Nova categoria…").click()
     await check("form")
     await form.get_by_role("button", name="Salvar").click()
     await expect(form.get_by_role("alert")).to_be_visible()

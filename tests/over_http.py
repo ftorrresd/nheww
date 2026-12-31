@@ -33,3 +33,11 @@ async def ana(casa):
 @pytest.fixture
 async def bruno(casa):
     return await casa.logged_in("Bruno")
+
+
+def filed(fields: dict) -> dict:
+    """What the form sends: its categorias are a list, and here one may be said by its name."""
+    if "category" not in fields:
+        return fields
+    rest = {name: value for name, value in fields.items() if name != "category"}
+    return {"categories": [fields["category"]] if fields["category"] else []} | rest

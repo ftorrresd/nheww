@@ -164,6 +164,7 @@ class Figures:
     categories: list[Part]
     people: list[Part]
     methods: list[Part]
+    several: bool  # is there a lançamento in more than one of `categories`?
     coming: int = 0  # spending of the months after this one, in none of the others
 
     @property
@@ -279,6 +280,8 @@ class Money:
             categories=parts("category", by_category),
             people=parts("person", rows),
             methods=parts("method", rows),
+            several=sum(row["spendings"] for row in by_category)
+            > sum(row["spendings"] for row in rows),
             coming=self._db.value(
                 f"SELECT COALESCE(sum(spent), 0) FROM ({_COUNTED}){which}",
                 last + timedelta(days=1),

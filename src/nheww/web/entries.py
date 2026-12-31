@@ -14,7 +14,7 @@ decides again, knowing.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import date, time
 from decimal import Decimal
 from typing import Any
@@ -33,7 +33,7 @@ from ..money import FIRST_YEAR, LAST_YEAR, Period
 from ..parcelas import Plan, plan
 from ..previstos import month_of, months_after
 from ..reconciling import Reconciling
-from ..store import IN_CATEGORIES, KindStays, NotDivisible, SameConta, Store, TooSmall
+from ..store import KindStays, NotDivisible, SameConta, Store, TooSmall
 from ..store import Outdated as ChangedMeanwhile
 from ..text import (
     KINDS,
@@ -45,6 +45,7 @@ from ..text import (
     normalize,
     parse_amount,
 )
+from . import filed
 from .files import file_shown
 from .wire import (
     NOT_TAKEN,
@@ -99,7 +100,6 @@ _HOUR = re.compile(r"([01]\d|2[0-3]):[0-5]\d", re.ASCII)
 _MISSING = {
     "description": "Escreva o que foi.",
     "counterparty": "Escreva quem recebeu ou pagou.",
-    "category": "Escolha uma categoria.",
 }
 CONTAS = {"conta", "to_conta"}
 _LABELS = {
@@ -108,7 +108,6 @@ _LABELS = {
     "date": "Data",
     "time": "Hora",
     "description": "Descrição",
-    "categories": "Categoria",
     "card": "Cartão",
     "notes": "Observações",
 }
@@ -121,6 +120,7 @@ def previsto_shown(one: previstos.Previsto, today: date) -> Previsto:
         kind=one.kind,
         name=one.name,
         counterparty=one.counterparty,
+        categories=list(one.categories),
         category=filing.said(one.categories),
         date=str(one.day),
         amount=fmt_cents(one.cents),
@@ -144,6 +144,7 @@ def entry_shown(
         kind=entry["kind"],
         amount=fmt_money(entry["amount"]).removeprefix("R$ "),
         counterparty=entry["counterparty"],
+        categories=entry["categories"],
         category=filing.said(entry["categories"]),
         method=method_shown(entry),
         date=entry["date"],
@@ -272,12 +273,21 @@ def routes(store: Store) -> list[Route]:
         whole = sent.whole
         before = await detail(number, whole)
         fields = {
-            name: getattr(sent, name) for name in sent.model_fields_set - {"revision", "whole"}
+            name: getattr(sent, name)
+            for name in sent.model_fields_set - {"revision", "whole", "categories", "category"}
         }
-        if fields.get("kind") in IN_CATEGORIES and before.entry.category is None:
-            fields.setdefault("category", "")
-        if wrong := wrong_in(fields):
+        try:
+            categories = filed.chosen(sent, before.entry.categories)
+        except filed.KnowsOnlyOne:
+            if sent.revision != before.entry.revision:
+                return await outdated(number, whole)
+            return answer(filed.refused(sent, "Este lançamento"), 422)
+        its = before.entry.categories if categories is None else categories
+        kind = fields.get("kind", before.entry.kind)
+        if wrong := wrong_in(fields) or filed.wrong(sent, kind, its):
             return answer(wrong, 422)
+        if categories is not None:
+            fields["categories"] = categories
         if "amount" in fields:
             fields["amount"] = parse_amount(fields["amount"])
         if "person" in fields:
@@ -296,8 +306,6 @@ def routes(store: Store) -> list[Route]:
         hour = (hour_of(fields.pop("time")) or "none") if "time" in fields else None
         if before.entry.excluded and sent.revision == before.entry.revision:
             raise HTTPException(409, EXCLUDED)
-        if "category" in fields:
-            fields["categories"] = [fields.pop("category")]
         try:
             await store.update_transaction(
                 number,
@@ -325,9 +333,8 @@ def routes(store: Store) -> list[Route]:
         looked for, and it is recorded, while nobody else records: nheww waits for the same lock."""
         sent, me = await read(request, NewEntry), request.state.device.person.id
         fields = sent.model_dump(include={"amount", "date", "time", "counterparty", "description"})
-        if sent.category or sent.kind in IN_CATEGORIES:
-            fields["category"] = sent.category
-        if wrong := wrong_in(fields):
+        named = filed.chosen(sent) or []
+        if wrong := wrong_in(fields) or filed.wrong(sent, sent.kind, named):
             return answer(wrong, 422)
         if _unknown_cartao(store, sent.cartao):
             return answer(Unfit(field="cartao", error=NO_CARTAO), 422)
@@ -397,7 +404,7 @@ def routes(store: Store) -> list[Route]:
                 if number is None:
                     raise HTTPException(404, GONE)
                 return await added(number, whole, new=False)
-            found = expected(sent, amount, day, me) if parcelas is None else Match()
+            found = expected(sent, named, amount, day, me) if parcelas is None else Match()
             if found.perhaps:
                 today = store.db.today()
                 shown = [previsto_shown(one, today) for one in found.perhaps]
@@ -411,7 +418,6 @@ def routes(store: Store) -> list[Route]:
                 lines = [await line(one) for one in alike]
                 return answer(Alike(error=ALIKE, alike=lines, previstos=[]), 409)
             with store.db.transaction():
-                named = [sent.category] if sent.category else []
                 categories = [(await store.resolve_category(one))[0] for one in named]
                 entry = await store.insert_transaction(
                     kind=sent.kind,
@@ -451,7 +457,9 @@ def routes(store: Store) -> list[Route]:
         done = Added(detail=await detail(number, whole), new=new, expected=was[0] if was else None)
         return answer(done, 201 if new else 200)
 
-    def expected(sent: NewEntry, amount: Decimal, day: date, me: int) -> Match:
+    def expected(
+        sent: NewEntry, named: Sequence[str], amount: Decimal, day: date, me: int
+    ) -> Match:
         """What it has to do with the previstos, with what the person said of them: of the ones it may
         be, only they say which."""
         if sent.kind not in ("expense", "income"):
@@ -464,13 +472,13 @@ def routes(store: Store) -> list[Route]:
                 if one.transaction_id is None:  # there was none, somebody said
                     raise HTTPException(409, str(too_late(one, me)))
                 return Match(recorded=[one.transaction_id])
-        known = store.find_category(sent.category) if sent.category else None
+        known = [store.find_category(one) for one in named]
         found = match(
             store,
             kind=sent.kind,
             cents=int(amount * 100),
             counterparty=sent.counterparty,
-            categories=[known["name"]] if known else [],
+            categories=[one["name"] for one in known if one],
             description=sent.description,
             day=day,
         )
@@ -625,6 +633,9 @@ def _changes(fields: list[dict[str, Any]], entry: Mapping[str, Any]) -> list[Cha
         before, after = one["before"], one["after"]
         if name == "installments" and "method" in by_name:
             continue
+        if name == "categories":
+            out += _refiled(before, after)
+            continue
         if name in ("method", "installments"):
             what = "Pagamento"
             before, after = (_paid(by_name, entry, side) for side in ("before", "after"))
@@ -646,12 +657,29 @@ def _changes(fields: list[dict[str, Any]], entry: Mapping[str, Any]) -> list[Cha
             before, after = fmt_money(before), fmt_money(after)
         elif name == "date":
             before, after = fmt_day(before), fmt_day(after)
-        elif name == "categories":
-            before, after = filing.said(before), filing.said(after)
         elif name == "kind":
             before, after = KINDS[before], KINDS[after]
         out.append(Changed(what=what, before=before, after=after))
     return out
+
+
+def _refiled(before: Sequence[str], after: Sequence[str]) -> list[Changed]:
+    """One for another is a change like any other. Of several it says which came and which went."""
+    if len(before) <= 1 and len(after) <= 1:
+        return [Changed(what="Categoria", before=filing.said(before), after=filing.said(after))]
+    came = [one for one in after if one not in before]
+    went = [one for one in before if one not in after]
+    if not came and not went:
+        what = "Ordem das categorias"
+        return [Changed(what=what, before=filing.said(before), after=filing.said(after))]
+    return [
+        Changed(what=one if len(names) == 1 else many, before=None, after=filing.said(names))
+        for one, many, names in (
+            ("Categoria adicionada", "Categorias adicionadas", came),
+            ("Categoria retirada", "Categorias retiradas", went),
+        )
+        if names
+    ]
 
 
 def _paid(changed: Mapping[str, Any], entry: Mapping[str, Any], side: str) -> str | None:

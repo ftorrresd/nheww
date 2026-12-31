@@ -273,6 +273,13 @@ button.danger.danger {
   border-color: var(--ink);
   background: var(--ink);
 }
+.chips .others {
+  color: var(--link);
+}
+.chips .others::before {
+  border-color: transparent;
+  background: none;
+}
 .answers .main.main {
   background: none;
 }

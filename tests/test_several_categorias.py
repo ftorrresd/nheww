@@ -17,7 +17,7 @@ from nheww.restore import InFolder, prepare, swap
 from nheww.store import NeedsCategory
 from tests import ledgers
 from tests.helpers import FakeLLM, say, use
-from tests.over_http import with_people
+from tests.over_http import filed, with_people
 from tests.phones import Casa, write
 from tests.test_adding import sent
 from tests.test_entries import corrected, opened
@@ -60,7 +60,7 @@ async def same_as_before(casa: Casa) -> None:
     seen, before = await ledgers.everything(casa, await casa.logged_in("Ana")), ledgers.answers(1)
     assert seen.keys() == before.keys()
     for where, what in before.items():
-        assert seen[where] == what, where
+        assert ledgers.known(seen[where], what) == what, where
 
 
 # --- the upgrade ---------------------------------------------------------------------------------------------------
@@ -97,7 +97,7 @@ async def test_a_copy_that_the_version_before_put_away_is_restored(tmp_path):
     phone = await casa.logged_in("Ana")
     before = ledgers.answers(1)
     for address in ("/api/painel?period=2026-11", "/api/painel?period=2026", "/api/categories", "/api/entries/1", "/api/fixos", "/api/cotas"):
-        assert ledgers.still((await phone.get(address)).json()) == before[address], address
+        assert ledgers.known(ledgers.still((await phone.get(address)).json()), before[address]) == before[address], address
     await casa.stop()
 
 
@@ -130,11 +130,11 @@ async def test_what_waited_before_goes_on(old):
 
 @pytest.mark.parametrize("kind", ["expense", "refund"])
 async def test_a_gasto_or_an_estorno_without_a_categoria_is_refused_wherever_one_is_written(casa, ana, kind):
-    nothing = {"error": "Escolha uma categoria.", "field": "category"}
+    nothing = {"error": "Escolha uma categoria.", "field": "categories"}
     refused = await sent(ana, kind=kind, category="")
     assert (refused.status_code, refused.json()) == (422, nothing)
     if kind == "expense":  # a fixo is never an estorno
-        refused = await ana.post("/api/fixos", json=RENT | {"category": ""})
+        refused = await ana.post("/api/fixos", json=filed(RENT | {"category": ""}))
         assert (refused.status_code, refused.json()) == (422, nothing)
     # nheww: the tool sends it back, and the model asks.
     order = {"kind": kind, "amount": 45, "date": "2026-12-01", "description": "Almoço", "counterparty": "Sabor Mineiro", "method": "pix"}
@@ -145,7 +145,7 @@ async def test_a_gasto_or_an_estorno_without_a_categoria_is_refused_wherever_one
 
     # A receita has none, and cannot become one of them without it.
     income = (await sent(ana, kind="income", category="")).json()["detail"]["entry"]
-    refused = await corrected(ana, income, kind=kind)
+    refused = await corrected(ana, income, kind=kind, category="")
     assert (refused.status_code, refused.json()) == (422, nothing)
     assert (await corrected(ana, income, kind=kind, category="Casa")).status_code == 200
     number = income["number"]

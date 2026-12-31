@@ -15,7 +15,7 @@ from nheww import exclusion
 from nheww.llm import OutOfCredits
 from tests import test_fixos as fixos
 from tests.helpers import FakeLLM, excluded, rows_with, say, use
-from tests.over_http import ana  # noqa: F401 - a fixture
+from tests.over_http import ana, filed  # noqa: F401 - a fixture too
 from tests.phones import write
 from tests.test_entries import opened
 from tests.test_full_list import found, shops
@@ -29,7 +29,7 @@ _keys = count()
 
 
 async def sent(phone, **fields):
-    return await phone.post("/api/entries", json={"key": f"formulario-{next(_keys)}", **LUNCH, **fields})
+    return await phone.post("/api/entries", json={"key": f"formulario-{next(_keys)}", **filed(LUNCH), **filed(fields)})
 
 
 async def added(phone, **fields) -> dict:
@@ -103,7 +103,7 @@ async def test_everything_works_without_the_model(casa, ana, model):
         ({"date": "0026-12-01"}, "date", "Confira o ano."),
         ({"counterparty": "  "}, "counterparty", "Escreva quem recebeu ou pagou."),
         ({"description": ""}, "description", "Escreva o que foi."),
-        ({"category": ""}, "category", "Escolha uma categoria."),
+        ({"category": ""}, "categories", "Escolha uma categoria."),
         ({"amount": "0,05", "method": "credit_card", "installments": 10}, "amount", "O valor é baixo demais para dividir em tantas parcelas."),
     ],
 )
@@ -132,7 +132,7 @@ async def test_income_and_transfers_may_have_no_categoria(casa, ana):
 
 async def test_an_estorno_lowers_the_spending_and_needs_its_categoria(casa, ana):
     await added(ana, amount="200")
-    assert (await sent(ana, kind="refund", category="")).json()["field"] == "category"
+    assert (await sent(ana, kind="refund", category="")).json()["field"] == "categories"
     await added(ana, kind="refund", amount="200")  # of the same amount, and no duplicate
     seen = await found(ana)
     assert (seen["totals"]["spent"], seen["count"]) == ("0,00", 2)

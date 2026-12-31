@@ -21,12 +21,12 @@ from tests.test_browser import (  # noqa: F401
     dev,
     enter,
     field,
+    file_under,
     go,
     log_out,
     many,
     new_page,
     on_screen,
-    pick,
     playwright,
     said,
     scroll,
@@ -284,7 +284,7 @@ async def exclude(item: Locator) -> None:
 async def corrected(page: Page, item: Locator, field: str, value: str) -> None:
     await item.get_by_role("button", name="Editar").click()
     form = page.get_by_role("dialog", name="Editar lançamento")
-    await (pick(form, field, value) if field == "Categoria" else form.get_by_label(field).fill(value))
+    await (file_under(form, value) if field == "Categorias" else form.get_by_label(field).fill(value))
     await form.get_by_role("button", name="Salvar").click()
     await expect(form).to_have_count(0)
 
@@ -348,7 +348,7 @@ async def test_one_corrected_in_a_list_changes_the_figure_or_leaves_it(december,
     await expect(item.locator(".meta")).to_contain_text("atualizado")
     await expect(item.get_by_role("button", name="Editar")).to_be_focused()  # still open
     # Of another categoria it is not in this list any more, and the focus is not lost with it.
-    await corrected(page, item, "Categoria", "Mercado")
+    await corrected(page, item, "Categorias", "Mercado")
     await expect(page.locator(".total")).to_have_text("R$ 64,90")
     await expect(amounts(page)).to_have_count(1)
     await expect(heading(page, "Restaurantes")).to_be_focused()

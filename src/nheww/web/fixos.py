@@ -8,7 +8,7 @@ amount is asked for.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
 from starlette.exceptions import HTTPException
@@ -20,6 +20,7 @@ from .. import confirming, filing, fixos, previstos
 from ..previstos import month_of
 from ..store import Store, TooLate
 from ..text import fmt_cents, normalize, parse_amount
+from . import filed
 from .entries import amount_error
 from .wire import (
     Confirmed,
@@ -62,6 +63,7 @@ def routes(store: Store) -> list[Route]:
                     kind=one.kind,
                     name=now.name,
                     counterparty=now.counterparty,
+                    categories=list(now.categories),
                     category=filing.said(now.categories),
                     day=now.day,
                     amount=fmt_cents(now.cents),
@@ -78,13 +80,16 @@ def routes(store: Store) -> list[Route]:
 
     async def create(request: Request) -> Response:
         sent = await read(request, NewFixo)
-        if wrong := _wrong(sent, sent.kind):
+        categories = filed.chosen(sent) or []
+        if wrong := _wrong(sent, sent.kind, categories):
             return answer(wrong, 422)
         with _refused():
             try:
-                fixos.create(store, request.state.device, sent.kind, sent.month, _given(sent))
+                fixos.create(
+                    store, request.state.device, sent.kind, sent.month, _given(sent, categories)
+                )
             except (fixos.NameTaken, fixos.NoSuchCategory) as exc:
-                return answer(_unfit(exc), 422)
+                return answer(_unfit(exc, sent), 422)
         return listed()
 
     async def change(request: Request) -> Response:
@@ -93,13 +98,20 @@ def routes(store: Store) -> list[Route]:
         found = previstos.fixos(db, number)
         if not found:
             raise HTTPException(404, GONE)
-        if wrong := _wrong(sent, found[0].kind):
+        shown = previstos.about(db, found[0], max(month_of(db.today()), found[0].first))
+        try:
+            categories = filed.chosen(sent, shown.categories) or []
+        except filed.KnowsOnlyOne:
+            return answer(filed.refused(sent, "Este fixo"), 422)
+        if wrong := _wrong(sent, found[0].kind, categories):
             return answer(wrong, 422)
         with _refused():
             try:
-                fixos.change(store, request.state.device, number, sent.month, _given(sent))
+                fixos.change(
+                    store, request.state.device, number, sent.month, _given(sent, categories)
+                )
             except (fixos.NameTaken, fixos.NoSuchCategory) as exc:
-                return answer(_unfit(exc), 422)
+                return answer(_unfit(exc, sent), 422)
         return listed()
 
     async def end(request: Request) -> Response:
@@ -167,33 +179,32 @@ def _id(request: Request) -> int:
     return number
 
 
-def _given(sent: FixoGiven) -> fixos.Given:
+def _given(sent: FixoGiven, categories: Sequence[str]) -> fixos.Given:
     cents = int(parse_amount(sent.amount) * 100)
     return fixos.Given(
         sent.name,
         sent.counterparty,
-        (sent.category,) if sent.category else (),
+        tuple(categories),
         sent.day,
         cents,
         sent.varies,
     )
 
 
-def _wrong(sent: FixoGiven, kind: str) -> Unfit | None:
+def _wrong(sent: FixoGiven, kind: str, categories: Sequence[str]) -> Unfit | None:
     for field, error in _MISSING.items():
         if not normalize(getattr(sent, field)):
             return Unfit(field=field, error=error)  # type: ignore[arg-type]
     if error := amount_error(sent.amount):
         return Unfit(field="amount", error=error)
-    if kind == "expense" and not sent.category:
-        return Unfit(field="category", error="Escolha uma categoria.")
-    return None
+    return filed.wrong(sent, kind, categories)
 
 
-def _unfit(exc: Exception) -> Unfit:
+def _unfit(exc: Exception, sent: FixoGiven | None = None) -> Unfit:
     if isinstance(exc, fixos.NameTaken):
         return Unfit(field="name", error=f"Já existe o fixo {exc}.")
-    return Unfit(field="category", error="Esta categoria não está mais na lista. Escolha outra.")
+    error = "Esta categoria não está mais na lista. Escolha outra."
+    return filed.unfit(sent, error) if sent else Unfit(field="categories", error=error)
 
 
 @contextmanager

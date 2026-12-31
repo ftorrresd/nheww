@@ -757,7 +757,8 @@ same rule as two columns, `spent` and `received`.
 - **The categorias are added up apart.** A lançamento may have several, and its whole amount counts in each
   (`docs/adr/0001-whole-amount-in-each-categoria.md`). So the totals, the people and the methods are added up without looking at
   them, each lançamento once, and a second query adds up each categoria. What is behind a figure, a cota or a search asks of
-  each lançamento whether it has a categoria (`filing.has`), and joins nothing that could give it twice.
+  each lançamento whether it has a categoria (`filing.has`), and joins nothing that could give it twice. When something in the bars
+  is in more than one (`Figures.several`; in a period to come a previsto counts too), the Painel says that they can add up to more than the total.
 - **Money is whole cents** until it is written as text ("1.234,56"). The device adds nothing up, and
   the lengths of bars and columns are the only numbers it gets.
 - **Behind a figure** are the entries that add up to it: total, count and list come from one request.
@@ -848,6 +849,11 @@ the live feed is made again, which is what a deploy looks like from a phone. The
    touched it since it opened, or when it leaves the screen, and never with text in a field. So a page
    that is always on the screen and in use stays on the old version until it is hidden or closed.
 
+So for a while an app of before talks with a server of now, and must lose nothing by it. Of a lançamento or a fixo it knows one
+categoria (#93): it gets the names of all in one text (`category`, beside the list `categories`), and that text sent back leaves them as they are.
+Another name would take the place of all of them, so of what has several it is refused, and the person is told to close nheww and open
+it again (`web/filed.py`).
+
 Going back to an earlier version is the same path: it is only another file. An older app also opens
 storage that a newer one changed, as long as changes to it only add (`VERSION` in `kept.ts`).
 
@@ -871,7 +877,7 @@ login, as a disconnected device does.
 **What is stored** (`web/src/kept.ts`) is in one database of the browser (IndexedDB): the last 50
 messages, those not sent and the answers tapped meanwhile, the one being written with its files, how far the person
 has read, and the last Painel that was seen, which without a connection is shown with the time it is
-from (`PAINEL` goes up when its shape changes, and an older one is then left aside). It holds files as they are, which
+from (`PAINEL` goes up when its shape changes, and an older one is then left aside; messages of before are given the shape of now as they are read, `withCategories`). It holds files as they are, which
 localStorage does not. Pictures and documents that
 wait, and audio, go with their message in `Waiting`. The installed app asks the browser not to throw it away when the device is full.
 
@@ -1548,11 +1554,17 @@ back. None of it needs the model, and all of it works without one
 (`web/entries.py`, `web/src/entry.tsx`, `web/src/edit.tsx`).
 
 **One place for the rules.** The form and the model's `update_transaction` end in
-`Store.update_transaction`: the counterparty and the category are names, looked up or created in
-the same transaction, and neither can be left empty (an income or a transfer may never have had a
-category). The form is stricter about amounts, because it
+`Store.update_transaction`: the counterparty and the categorias are names, looked up or created in
+the same transaction, and neither can be left empty (but an income or a transfer needs no
+categoria). The form is stricter about amounts, because it
 reads what a person typed: "1.234,56", "1234,5" and "45.90", and nothing it would have to guess. A
 new category is made with the correction that uses it, so one that is refused leaves none behind.
+
+**Several categorias** (`web/src/filing.tsx`, for a lançamento and a fixo). Each is a button that is pressed or not, for a thumb, for the
+Tab key and for a screen reader. The three most used and those it had are in sight, and "Outras categorias" shows the rest right after itself, with "Nova
+categoria…" for a lançamento. The form sends the whole list, in the order they were chosen: the line has the drawing of the first and the names of
+all. So a change somebody else made meanwhile is a dispute, as in any other field, and nothing of either list goes without a word. The history
+says which were added and which taken away; one in the place of another is told as any change, and the same ones in another order as that.
 
 **Adding** is the same form, empty (`AddEntry`, `POST /api/entries`). It ends in `Store.insert_transaction`,
 with the parcelas of `parcelas.plan`, as `record_transaction` does. What is missing is refused in words
@@ -1687,7 +1699,7 @@ positive; nor a mark on an expense, because whatever forgot to look at the mark 
 take off. What forgets a kind of its own leaves it out, and that shows.
 
 - **When and whose.** It counts on the day the money came back; the month of the purchase stays as people
-  saw it. nheww takes the category, the method and the person from the purchase, so it lowers what the purchase had
+  saw it. nheww takes the categorias, all of them, the method and the person from the purchase, so it lowers what the purchase had
   added to. Like an expense, it is not recorded without a category.
 - **A link only from a fatura** (`refund_of`, see "The bank's fatura"), which is shown and changes nothing: no figure needs one, and each of
   the two is corrected, excluded and erased by itself. The price: a purchase moved to another category
@@ -1704,7 +1716,7 @@ take off. What forgets a kind of its own leaves it out, and that shows.
 
 ### Fixos and previstos
 
-A fixo is what the casa pays or receives every month: a name, a counterparty, a category, a day, and an amount
+A fixo is what the casa pays or receives every month: a name, a counterparty, its categorias, a day, and an amount
 that is exact or an estimate. Each month it gives one previsto (#26).
 
 **Nothing is stored for a month before something happens in it.** `previstos.py` works out what any month expects from
@@ -2696,7 +2708,7 @@ colour shows is said in words too, and no figure is told by a bar alone.
 - *Money*: a receipt in the conversa and a row in a list, with its drawing, on a tint if it counts and only a line if it does not, and a word that says so.
 - *Something about the ledger that is no money* (a cartão, a categoria): a row or a panel, with no amount's drawing.
 - *A form* begins with its amount, if it has one (`.amount-field`). A choice among a few is made with pills (`Chips`); of many, the ones used most are pills and the
-  others are behind "Outra".
+  others are behind "Outra". Categorias, of which there may be several, are pills that are pressed or not (`Filing`).
 - *Strong colour* is in nheww's star, the place one is at, the icons, the bars and the column of the month. Anything else is ink. No gradients, no patterned
   ground, and a shadow only under what lies over the page.
 - *No colour fades* from one to another, so a mode changes at once and nothing is hard to read on the way.
@@ -3641,6 +3653,9 @@ Verified here, with the automated tests and manual runs:
   left of an erased entry or its receipt; the same file sent again after that. A scripted model
   trying every tool in random order excludes nothing. In Chromium: the form, a change arriving
   while it is open, an exclusion meanwhile, no connection, the keyboard, light and dark.
+- **Several categorias:** over HTTP: whole in each bar and in the list behind it, once in every total; when the Painel says so; two people at
+  once; what the history says; parcelas, the confirmed previsto, a conferência, an estorno; what an app of before sends. In Chromium: a finger, the
+  keyboard, a dispute, four long names at 320 px, messages kept by the app of before, light and dark.
 - **Categories:** over HTTP with two people: the starting list, adding, renaming, two spellings of one
   name, merging with the number the person was told and with another, a stop at every statement of a
   merge, removing; a name that nobody chose refused, in a long document too, and the same one taken once a

@@ -9,7 +9,7 @@
 //   it to go when the person logs out: `forget` empties every store.
 // - What another app shared is in `shared`, put there by the service worker (worker/sw.ts), perhaps
 //   while nobody is logged in: it has rules of its own, in `forget` and `takeShared`.
-import type { Painel, Person, PersonReach, Piece } from "./api-types";
+import type { Item, Painel, Person, PersonReach, Piece } from "./api-types";
 
 /** A picture or a document (picture.ts) or an audio (recorder.ts) that is ready to be sent. */
 export interface Chosen {
@@ -68,7 +68,7 @@ export interface KeptPainel {
   at: number; // when, by this device's clock
   answer: Painel;
 }
-const PAINEL = 4;
+const PAINEL = 5;
 
 /** Whose all of this is. `login` is another one each time somebody logs in. */
 interface Owner {
@@ -90,6 +90,18 @@ const STORES: Record<string, IDBObjectStoreParameters> = {
   raw: { keyPath: "key" }, // files that are being made ready
   shared: { keyPath: "key" },
 };
+
+/** What an app of before #93 kept has the text of the one categoria there could be, and no list. */
+function withCategories(item: Item): Item {
+  const listed = <T extends { category: string | null; categories?: string[] }>(one: T): T =>
+    one.categories ? one : { ...one, categories: one.category ? [one.category] : [] };
+  return {
+    ...item,
+    entry: item.entry && listed(item.entry),
+    pending: item.pending && listed(item.pending),
+    previsto: item.previsto && listed(item.previsto),
+  };
+}
 
 // --- the database -------------------------------------------------------------------------------
 
@@ -330,7 +342,7 @@ export class Kept {
       const asked = stores.objectStore("kept").get(name);
       asked.onsuccess = () => asked.result !== undefined && then(asked.result as never);
     };
-    get("last", (last) => (this.last = last));
+    get("last", (last: Last) => (this.last = { ...last, items: last.items.map(withCategories), quoted: last.quoted.map(withCategories) }));
     get("calledBack", (keys) => (this.noLonger = keys));
     get("painel", ({ version, ...painel }: KeptPainel & { version: number }) => {
       if (version === PAINEL) this.painel = painel;

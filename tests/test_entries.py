@@ -17,7 +17,7 @@ from nheww.conversa import StoredConversa
 from nheww.models import Attachment, Inbound
 from nheww.scheduler import Scheduler
 from tests.helpers import FakeFiles, excluded, rows_with, say, use
-from tests.over_http import casa  # noqa: F401 - fixtures
+from tests.over_http import casa, filed  # noqa: F401 - fixtures
 from tests.phones import write
 
 # ruff: noqa: F811 - pytest's fixtures are imported, and then asked for by name
@@ -67,7 +67,7 @@ async def opened(phone, number: int = 1, *, whole: bool = False) -> dict:
 
 async def corrected(phone, entry: dict, **fields):
     """Send the form, begun when the lançamento was as `entry` says."""
-    return await phone.patch(f"/api/entries/{entry['number']}", json={"revision": entry["revision"], **fields})
+    return await phone.patch(f"/api/entries/{entry['number']}", json={"revision": entry["revision"], **filed(fields)})
 
 
 async def test_a_correction_from_the_line_is_everywhere_it_appears_and_says_who_made_it(casa):
@@ -117,7 +117,7 @@ async def test_what_nheww_changed_says_who_asked_for_it(casa):
 
 @pytest.mark.parametrize(("fields", "wrong"), [
     ({"amount": ""}, "amount"), ({"amount": "0"}, "amount"), ({"amount": "-5"}, "amount"), ({"amount": "45 e 12"}, "amount"),
-    ({"amount": "1,234"}, "amount"), ({"amount": "9" * 15}, "amount"), ({"counterparty": "  "}, "counterparty"), ({"category": " "}, "category"),
+    ({"amount": "1,234"}, "amount"), ({"amount": "9" * 15}, "amount"), ({"counterparty": "  "}, "counterparty"), ({"category": " "}, "categories"),
     ({"description": " "}, "description"), ({"person": 9}, None), ({"amount": None}, None), ({"installments": 0}, None),
     ({"method": "cheque"}, None), ({"date": "30/11/2026"}, "date"), ({"status": "void"}, None), ({"kind": "gift"}, None),
 ])

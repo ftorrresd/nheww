@@ -1539,6 +1539,15 @@ class Toolbox:
             "new_category."
         )
 
+    def _categories(self, said: str) -> list[str]:
+        """The one that is meant or, of what people gave several, all of them: the model reads those in one text
+        ("Restaurantes, Viagem"), and gives it back like that."""
+        if self.store.find_category(said) is None:
+            found = [self.store.find_category(one) for one in said.split(", ")]
+            if len(found) > 1 and all(found):
+                return [one["name"] for one in found if one]
+        return [self._category(said)]
+
     def _known(self) -> str:
         return "The categories: " + ", ".join(c["name"] for c in self.store.categories()) + "."
 
@@ -1606,13 +1615,13 @@ class Toolbox:
         method = a.method
         if card and method == "unknown" and a.kind in IN_CATEGORIES:
             method = "credit_card"
-        chosen = [a.category] if a.category else draft.get("categories") or []
+        chosen = self._categories(a.category) if a.category else draft.get("categories") or []
         if not chosen and a.kind in IN_CATEGORIES:
             raise StoreError(
                 f"Nothing was saved: this {a.kind} needs its category. {self._known()} If you cannot "
                 "tell which it is, ask."
             )
-        chosen = [self._category(one) for one in chosen]
+        chosen = [self._category(one) for one in chosen]  # a name of before leads to the one of now
         await self._as_the_line_prints(a)
         self._as_of_the_purchase(a, said)
         known_of = await self._happened(a, pending, receipt)
@@ -1842,8 +1851,8 @@ class Toolbox:
             elif key == "receipt":
                 changes["attachment_id"] = await self._receipt(value)
             elif key == "category":
-                changes["categories"] = [self._category(value)]
-                created = self.store.find_category(value) is None
+                changes["categories"] = named = self._categories(value)
+                created = self.store.find_category(named[0]) is None
             elif key == "card":
                 changes |= self._card(value)
             elif key in ("account", "to_account"):
@@ -2467,12 +2476,12 @@ class Toolbox:
                 "Months that are over stay as they were: from_month is this one or later."
             )
         if a.category is not None and a.what != "end":
-            name = self._category(a.category)
-            if self.store.find_category(name) is None:
-                self.store.add_category(name)
-                self._new_category(name)
-            said["categories"] = [name]
-            terms = replace(terms, categories=(name,))
+            names = self._categories(a.category)
+            if self.store.find_category(names[0]) is None:
+                self.store.add_category(names[0])
+                self._new_category(names[0])
+            said["categories"] = names
+            terms = replace(terms, categories=tuple(names))
         offer = OutFixo(
             a.what,
             begins,

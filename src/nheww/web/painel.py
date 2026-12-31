@@ -108,6 +108,7 @@ def routes(store: Store) -> list[Route]:
                 still=_still(seen.still),
                 entries=figures.entries,
                 categories=_shares(seen.categories),
+                several=seen.several,
                 people=_shares(figures.people) if begun else [],
                 methods=_shares(figures.methods) if begun else [],
                 previstos=expected(period),

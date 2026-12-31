@@ -11,6 +11,7 @@ import type { Added, BankSays, Choices, Doubt, Entry, EntryCorrection, EntryDeta
 import { cartaoChoices, OTHER, onCartao, sentCartao } from "./cartoes";
 import { type Editable, roles, whyNot } from "./entry";
 import { CHOOSE_FIRST, Chips, changedMeanwhile, lettersOf } from "./field";
+import { Filing, MORE_THAN_ONE } from "./filing";
 import { stateOf } from "./fixos";
 import { Frame, Loading, same, Theirs } from "./form";
 import { inOnePiece } from "./links";
@@ -23,7 +24,7 @@ type Name =
   | "date"
   | "time"
   | "counterparty"
-  | "category"
+  | "categories"
   | "method"
   | "cartao"
   | "conta"
@@ -33,10 +34,12 @@ type Name =
   | "description";
 type Values = Record<Name, string>;
 
-const FEW = 3; // of the categorias, the most used, have a button of their own
-const METHODS = ["pix", "debit_card", "credit_card", "cash"]; // and these
+const METHODS = ["pix", "debit_card", "credit_card", "cash"]; // have a button of their own
 const UNKNOWN = "unknown";
-const NEW = "+"; // the choice that is no category: a name of only this is not one
+
+/** The categorias in the text that the form has for each field: one a line, which no name has. */
+const linesOf = (names: string[]) => names.join("\n");
+const namesIn = (text: string) => text.split("\n").filter((name) => name.trim());
 
 const values = (detail: EntryDetail): Values => ({
   kind: detail.entry.kind,
@@ -44,7 +47,7 @@ const values = (detail: EntryDetail): Values => ({
   date: detail.entry.date,
   time: detail.time ?? "",
   counterparty: detail.entry.counterparty,
-  category: detail.entry.category ?? "",
+  categories: linesOf(detail.entry.categories),
   method: detail.method_code,
   cartao: String(detail.cartao_id ?? ""),
   conta: String(detail.conta_id ?? ""),
@@ -139,6 +142,7 @@ const blank = ({ today, now }: Choices, me: number): EntryDetail => ({
     kind: "expense",
     amount: "",
     counterparty: "",
+    categories: [],
     category: null,
     method: null,
     date: today,
@@ -296,9 +300,8 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
   const notThese = useRef<Previsto[]>([]);
   const isThis = useRef<Previsto>(undefined); // what the person said it is
   const tried = useRef(new Set<string>()); // what was sent, and nobody knows whether it arrived
-  const [kept, setKept] = useState<Partial<Values>>({}); // what it became, and the person did not want
+  const [kept, setKept] = useState<Partial<Values>>({}); // what it became, and the person saw
   const [wrong, setWrong] = useState<{ field?: string; error: string }>();
-  const [naming, setNaming] = useState(false); // a new category
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
 
@@ -389,7 +392,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
 
   function useTheirs(name: Name) {
     setTyped(({ [name]: _, ...rest }) => rest);
-    if (name === "category") setNaming(false);
+    setKept((had) => ({ ...had, [name]: is[name] })); // what is done to it from here on is no dispute
   }
 
   async function save(event: Event) {
@@ -446,11 +449,12 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
   }
 
   async function add({ key, onAdded, onAlready }: Adding) {
-    const { kind: _, installments, person, method, cartao, conta, to_conta, ...texts } = value;
+    const { kind: _, categories, installments, person, method, cartao, conta, to_conta, ...texts } = value;
     const sent: Omit<NewEntry, "seen"> = {
       ...texts,
       key,
       kind,
+      categories: namesIn(categories),
       method: method as NewEntry["method"],
       ...(hasCartao && { cartao: sentCartao(cartao) }),
       // Not sent, nobody said: nheww fills in the one that is shown.
@@ -641,39 +645,17 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
           <option key={name} value={name} />
         ))}
       </datalist>
-      <Labelled {...field("category", "Categoria")} group>
+      <Labelled {...field("categories", "Categorias")} note={MORE_THAN_ONE} group>
         {(more) => (
-          <>
-            <Chips
-              name={naming ? undefined : "category"}
-              value={naming ? NEW : value.category}
-              options={[
-                ...options(offer.categories, is.category).map((name) => [name, name] as const),
-                ...(is.category
-                  ? []
-                  : [["", kind === "expense" || kind === "refund" ? "Escolha uma categoria" : "Sem categoria"] as const]),
-                [NEW, "Nova categoria…"],
-              ]}
-              few={options(offer.categories.slice(0, FEW), is.category)}
-              other="Outra"
-              others="Outra categoria"
-              none={is.category ? undefined : ""}
-              onChoose={(one) => {
-                setNaming(one === NEW);
-                type("category")(one === NEW ? "" : one);
-              }}
-            />
-            {naming && (
-              <input
-                {...input("category")}
-                {...more}
-                aria-label="Nome da nova categoria"
-                placeholder="Nome da nova categoria"
-                maxLength={60}
-                autocomplete="off"
-              />
-            )}
-          </>
+          <Filing
+            {...{ more }}
+            name="categories"
+            value={namesIn(value.categories)}
+            usual={offer.categories}
+            had={begun.entry.categories}
+            canMake
+            onChoose={(names) => type("categories")(linesOf(names))}
+          />
         )}
       </Labelled>
       {!onFatura && <Labelled {...field("method", "Pagamento")} group>
@@ -924,7 +906,7 @@ function monthsOver(base: EntryDetail, whole: boolean, value: Values, changed: N
   const moves = changed.includes("date") || changed.includes("installments");
   const divides = !base.purchase.length && changed.includes("installments");
   if (!divides && !whole) return "";
-  if (!moves && !changed.some((name) => ["amount", "category", "method", "person"].includes(name))) {
+  if (!moves && !changed.some((name) => ["amount", "categories", "method", "person"].includes(name))) {
     return "";
   }
   const there = base.purchase.filter(({ excluded }) => !excluded).map(({ date }) => date);
@@ -946,10 +928,11 @@ const options = (usual: string[], own: string) =>
   !own || usual.includes(own) ? usual : [own, ...usual];
 
 function correction(revision: number, value: Values, changed: Name[]): EntryCorrection {
-  const { kind, installments, person, method, cartao, conta, to_conta, ...texts } = value;
+  const { kind, categories, installments, person, method, cartao, conta, to_conta, ...texts } = value;
   const all = {
     ...texts,
     kind: kind as EntryCorrection["kind"],
+    categories: namesIn(categories),
     method: method as EntryCorrection["method"],
     cartao: sentCartao(cartao),
     conta: sentConta(conta),
@@ -957,7 +940,9 @@ function correction(revision: number, value: Values, changed: Name[]): EntryCorr
     installments: installments ? Number(installments) : null,
     person: Number(person),
   };
-  return { revision, ...Object.fromEntries(changed.map((name) => [name, all[name]])) };
+  // Another kind may need a categoria: what is wrong with them is then said at their field.
+  const sent = changed.includes("kind") ? new Set([...changed, "categories" as const]) : changed;
+  return { revision, ...Object.fromEntries([...sent].map((name) => [name, all[name]])) };
 }
 
 /** Why it is of a cartão: it was bought with it, or it pays its fatura. */
@@ -968,6 +953,7 @@ const cardOf = ({ kind, method }: Values) =>
 function said(name: Name, now: Values, { methods, people, cartoes, contas }: Choices): string {
   const text = now[name];
   if (name === "amount") return `R$ ${text}`;
+  if (name === "categories") return namesIn(text).join(", ") || "sem categoria";
   if (name === "date") return text.split("-").reverse().join("/");
   if (name === "kind") return KINDS.find(([code]) => code === text)![1];
   if (name === "method") return methods.find(({ code }) => code === text)?.name ?? text;
@@ -1032,7 +1018,7 @@ function Labelled(props: LabelledProps) {
       data-field={name}
       role={group ? "group" : undefined}
       aria-labelledby={group ? `${id}-label` : undefined}
-      aria-describedby={group && (error || theirs !== undefined) ? note : undefined}
+      aria-describedby={(group && about) || undefined}
     >
       {group ? (
         <span class="label" id={`${id}-label`}>

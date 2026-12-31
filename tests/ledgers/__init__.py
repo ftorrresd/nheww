@@ -75,6 +75,15 @@ async def everything(casa, phone) -> dict[str, Any]:
     return seen
 
 
+def known(answer: Any, before: Any) -> Any:
+    """Without the fields that the version before did not have: what it did have is all there, as it was."""
+    if isinstance(answer, dict) and isinstance(before, dict):
+        return {name: known(value, before[name]) for name, value in answer.items() if name in before}
+    if isinstance(answer, list) and isinstance(before, list) and len(answer) == len(before):
+        return [known(one, was) for one, was in zip(answer, before, strict=True)]
+    return answer
+
+
 def still(answer: Any) -> Any:
     """Without the number of the last change to the ledger, which every start of the program begins anew."""
     if isinstance(answer, dict):

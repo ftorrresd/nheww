@@ -197,7 +197,8 @@ class Entry(Wire):
     kind: Literal["expense", "income", "transfer", "refund"]
     amount: str  # "1.234,56", in reais, whichever way it went
     counterparty: str
-    category: str | None
+    categories: list[str]  # in their order: the line has the drawing of the first
+    category: str | None  # all of them in one text, "Restaurantes, Viagem"
     method: str | None  # "Crédito em 3x"; None: nobody said
     date: str  # "2026-12-01", the household's
     person: str | None  # who paid or received
@@ -301,6 +302,10 @@ Revision = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 
 
 Kind = Literal["expense", "income", "transfer", "refund"]
+CategoryName = Annotated[
+    str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)
+]  # of one on the list, or of a new one
+CategoryNames = Annotated[list[CategoryName], Field(max_length=100)]  # all it is to have, in order
 CartaoId = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 ContaId = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 
@@ -322,9 +327,8 @@ class EntryCorrection(Wire):
     counterparty: Annotated[
         str, StringConstraints(max_length=MAX_COUNTERPARTY, strip_whitespace=True)
     ] = ""
-    category: Annotated[str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)] = (
-        ""  # the name of one, or of a new one
-    )
+    categories: CategoryNames = []
+    category: CategoryName = ""  # what an app of before #93 sends, which knows one: filed.py
     method: Method = "unknown"
     cartao: CartaoId | None = None  # None: another one, that is not registered
     conta: ContaId | None = None  # None: not known
@@ -360,7 +364,8 @@ class NewEntry(Wire):
     counterparty: Annotated[
         str, StringConstraints(max_length=MAX_COUNTERPARTY, strip_whitespace=True)
     ]
-    category: Annotated[str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)]
+    categories: CategoryNames = []
+    category: CategoryName = ""  # as in EntryCorrection
     method: Method
     # The credit card it was paid with, or whose fatura a transfer paid. None: one that is not registered.
     # Not sent: nobody said, which is the only one there is.
@@ -488,6 +493,7 @@ class Pending(Wire):
     amount: str | None  # as in Entry, like the rest
     counterparty: str | None
     description: str | None
+    categories: list[str]  # as in Entry, like the next one
     category: str | None
     method: str | None
     date: str | None  # None: a person has to say which of two days it was
@@ -523,6 +529,7 @@ class Previsto(Wire):
     kind: Literal["expense", "income"]
     name: str
     counterparty: str
+    categories: list[str]  # as in Entry, like the next one
     category: str | None
     date: str  # when it is expected
     amount: str  # "2.400,00"; what it came to, once it is confirmed
@@ -1238,6 +1245,9 @@ class Painel(Fresh):
     still: Still | None  # None: this is not the month that runs, or it expects nothing more
     entries: int
     categories: list[Share]
+    several: (
+        bool  # something in them is in more than one, so they can add up to more than was spent
+    )
     # Empty in a period that has not begun: nobody knows who will pay what is expected, or how.
     people: list[Share]
     methods: list[Share]
@@ -1640,6 +1650,7 @@ class Fixo(Wire):
     kind: Literal["expense", "income"]
     name: str
     counterparty: str
+    categories: list[str]  # as in Entry, like the next one
     category: str | None
     day: int  # as it was said: a month without it has it on its last one
     amount: str
@@ -1663,7 +1674,8 @@ class FixoGiven(Wire):
     counterparty: Annotated[
         str, StringConstraints(max_length=MAX_COUNTERPARTY, strip_whitespace=True)
     ]
-    category: Annotated[str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)]
+    categories: CategoryNames = []
+    category: CategoryName = ""  # as in EntryCorrection
     day: Annotated[int, Field(strict=True, ge=1, le=31)]
     amount: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]
     varies: bool

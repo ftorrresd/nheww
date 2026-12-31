@@ -21,6 +21,7 @@ from tests.test_browser import (  # noqa: F401
     dev,
     enter,
     field,
+    file_under,
     line,
     new_page,
     pick,
@@ -153,7 +154,7 @@ def form_of(page: Page) -> Locator:
 async def fill(form: Locator, amount: str = "45") -> None:
     await form.get_by_label("Valor em reais").fill(amount)
     await form.get_by_label("Quem recebeu").fill("Sabor Mineiro")
-    await pick(form, "Categoria", "Restaurantes")
+    await file_under(form, "Restaurantes")
     await form.get_by_label("Descrição").fill("Almoço")
 
 
@@ -179,10 +180,10 @@ async def test_the_form_says_what_is_missing_and_the_line_says_who_added_it(casa
     await expect(form.get_by_role("alert")).to_have_text("Escreva o valor assim: 1.234,56.")
     await expect(amount).to_be_focused()
     await fill(form, "1.234,56")
-    await picked(form, "Categoria").click()  # pressed again, none is chosen
+    await picked(form, "Categorias").click()  # pressed again, none is chosen
     await save(form).click()
     await expect(form.get_by_role("alert")).to_have_text("Escolha uma categoria.")
-    await pick(form, "Categoria", "Restaurantes")
+    await file_under(form, "Restaurantes")
     await save(form).click()
     await expect(form).to_have_count(0)
     await expect(page.get_by_text("Registrado: Sabor Mineiro, R$ 1.234,56.")).to_be_visible()
@@ -270,7 +271,7 @@ async def test_an_estorno_is_told_in_words(casa, new_page):
     await form.get_by_role("button", name="Estorno").click()
     await form.get_by_label("Valor em reais").fill("120")
     await form.get_by_label("Quem devolveu").fill("Loja Azul")
-    await pick(form, "Categoria", "Casa")
+    await file_under(form, "Casa")
     await form.get_by_label("Descrição").fill("Casaco")
     await save(form).click()
     await expect(page.get_by_text("Registrado: Loja Azul, R$ 120,00 de estorno.")).to_be_visible()
@@ -369,7 +370,7 @@ async def rent(casa) -> None:
 async def pay(form: Locator, amount: str) -> None:
     await fill(form, amount)
     await form.get_by_label("Quem recebeu").fill("Imobiliária Sol")
-    await pick(form, "Categoria", "Casa")
+    await file_under(form, "Casa")
 
 
 async def test_the_form_settles_what_was_expected(casa, new_page):

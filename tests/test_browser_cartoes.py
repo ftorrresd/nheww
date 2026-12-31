@@ -23,8 +23,8 @@ from tests.test_browser import (  # noqa: F401
     chromium,
     dev,
     enter,
+    file_under,
     new_page,
-    pick,
     playwright,
     top,
 )
@@ -225,11 +225,7 @@ async def test_the_form_asks_which_when_there_are_several(december, new_page):
         dialog = page.get_by_role("dialog")
         await dialog.get_by_label("Valor em reais").fill(amount)
         await dialog.get_by_label("Quem recebeu").fill("Loja Moda Clara")
-        if await button(dialog, "Casa").count():  # once it is among the most used
-            await button(dialog, "Casa").click()
-        else:
-            await button(dialog, "Outra").click()
-            await dialog.get_by_label("Outra categoria").select_option("Casa")
+        await file_under(dialog, "Casa")
         await dialog.get_by_label("Descrição").fill("Compra")
         await button(dialog, method).click()
         return dialog
@@ -396,10 +392,9 @@ async def test_the_kind_is_corrected_in_the_form(december, new_page):
     await button(dialog, "Lua Azul").click()
     await button(dialog, "Salvar").click()
     await expect(dialog.get_by_role("alert")).to_have_text("Escolha uma categoria.")
-    await pick(dialog, "Categoria", "Nova categoria…")
-    await dialog.get_by_label("Nome da nova categoria").fill("Roupas")
+    await file_under(dialog, new="Roupas")
     await button(dialog, "Salvar").click()
-    await has(kind="expense", card="Lua Azul", category="Roupas")
+    await has(kind="expense", card="Lua Azul", categories=["Roupas"])
     if SHOTS:
         await form("expense")
         await page.screenshot(path=f"{SHOTS}/b4-kind.png")

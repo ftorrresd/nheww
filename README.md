@@ -113,11 +113,11 @@ there for you to send it.
 
 **The Painel.** The line at the top of the conversa says what was spent this month (or how the cotas
 are, below), and opens the Painel: what came in, what went out and what is left, the spending of each month as columns, and by
-category, person and payment method. Tap a month to see it, go to the one before or after with the arrows, or choose a week, a year or two dates. Tap
+category, person and payment method. An entry in two categories counts whole in both, and once in every total. Tap a month to see it, go to the one before or after with the arrows, or choose a week, a year or two dates. Tap
 any figure to see the entries behind it, which add up to it, and tap one of those to correct or
 exclude it. Transfers, such as paying the card
 bill or saving, are neither spending nor income. An estorno, money that a shop gave back, lowers what was
-spent in its category in the month it came back, and is no income; when more came back than was spent, the
+spent in its categories in the month it came back, and is no income; when more came back than was spent, the
 Painel says so in words ("voltou 120,00"). "Lançamentos" is the full list: look for words of the
 description, the shop or the notes ("acai" finds "Açaí"), choose a period, category, person, payment
 method or kind, or several of them, and see what it all adds up to. An entry that still
@@ -194,7 +194,8 @@ household starts with eleven: Mercado, Restaurantes, Delivery, Casa, Contas, Tra
 Educação, Diversão com a criança, Assinaturas and Outros. When none fits, the entry waits and nheww
 asks, with the closest ones and a new one to tap ("Criar a categoria Animais"). It adds no category
 that nobody chose, and puts nothing in Outros by itself. Money that came in or was moved may have no
-category. In the Painel, "Editar categorias" is where either of you adds and renames them, says what
+category. In the form of an entry or of a fixo you can choose as many as you want: a dinner on a trip is in Restaurantes and in
+Viagem. In the Painel, "Editar categorias" is where either of you adds and renames them, says what
 belongs in each (nheww goes by it), merges two, and removes one; one in use is removed by choosing
 where its entries go. Merging has no undo, and says how many entries move before you confirm.
 
@@ -798,7 +799,7 @@ src/nheww/
   health.py      what Docker asks to know whether nheww works
   previstos.py   what the fixos make each month expect   confirming.py  what becomes of it
   money.py       every figure, of the Painel and of nheww's answers     parcelas.py  dividing a purchase
-  filing.py      the categorias of a lançamento and of a fixo: a list of each
+  filing.py      the categorias of a lançamento and of a fixo: a list of each (web/filed.py: as a form sends them)
   search.py      the search of the conversa     categories.py  merging and removing categories
   ahead.py       what the coming months have committed and free, and what this one still expects
   fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
@@ -825,7 +826,8 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/picture.ts reducing a picture           src/attach.tsx  choosing and taking them
   src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/menu.tsx   what holding a message opens  src/gestures.ts  telling a hold, a slide and a scroll apart
-  src/edit.tsx   the form of a lançamento      src/search.tsx  the full list: words and filters
+  src/edit.tsx   the form of a lançamento      src/filing.tsx  choosing its categorias
+  src/search.tsx  the full list: words and filters
   src/finder.ts, finding.tsx   the search of the conversa
   src/form.tsx   what the forms of the Painel share
   src/account.tsx  "Sua conta": logging out, password, devices, what nheww remembers

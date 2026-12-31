@@ -73,7 +73,7 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
   const rows = [
     [whole ? "Começa em" : "Data", fullDay(entry.date)],
     ...(detail?.time ? [["Hora", detail.time]] : []),
-    ["Categoria", entry.category ?? "Sem categoria"],
+    [entry.categories.length > 1 ? "Categorias" : "Categoria", entry.category ?? "Sem categoria"],
     ["Pagamento", entry.method ?? "Não informado"],
     ...(detail?.cartao ? [[entry.kind === "transfer" ? "Pagou a fatura" : "Cartão", detail.cartao]] : []),
     ...(detail?.refund_of ? [["Compra estornada", inShort(detail.refund_of)]] : []),

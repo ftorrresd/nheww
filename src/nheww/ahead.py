@@ -72,7 +72,8 @@ class Outlook:
     recorded: Figures  # of the lançamentos alone
     income: Sum
     spending: Sum
-    categories: list[Part]  # they add up to `spending`
+    categories: list[Part]  # they add up to `spending`, or to more when there are `several`
+    several: bool  # is something of them in more than one?
     previstos: Sequence[Previsto]  # the ones in `income` and `spending`
     still: Still | None  # None: this is not the month that runs, or it expects nothing more
     coming: Sum  # what the months after this one have committed, in none of the others
@@ -125,6 +126,8 @@ class Ahead:
                 income=income + _sum(found, "income"),
                 spending=spending + _sum(found, "expense"),
                 categories=_with(recorded.categories, found),
+                several=recorded.several
+                or any(one.kind == "expense" and len(one.categories) > 1 for one in found),
                 previstos=found,
                 still=None,
                 coming=Sum(),
@@ -139,6 +142,7 @@ class Ahead:
             income=income,
             spending=spending,
             categories=recorded.categories,
+            several=recorded.several,
             previstos=[],
             still=still,
             coming=Sum(recorded.coming) + _sum(after, "expense"),

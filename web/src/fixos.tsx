@@ -26,6 +26,7 @@ import { Field } from "./field";
 import { Frame, Gone } from "./form";
 import { inOnePiece } from "./links";
 import { roomFor, What } from "./meta";
+import { Filing, MORE_THAN_ONE } from "./filing";
 import { CategoryIcon } from "./icons";
 import { Kind } from "./kind";
 import type { Panel } from "./painel";
@@ -67,7 +68,7 @@ export function PrevistoLine({ one, today, folded = false, children }: PrevistoL
   const can = one.state === "dismissed" || (one.state === "waiting" && one.soon);
   const line = (
     <>
-      <Kind of={one.kind} category={one.category} state={one.state === "waiting" ? "expected" : one.state === "dismissed" && "out"} is={STATES[one.state]} />
+      <Kind of={one.kind} category={one.categories[0]} state={one.state === "waiting" ? "expected" : one.state === "dismissed" && "out"} is={STATES[one.state]} />
       <What name={one.name} rest={[stateOf(one, today)]} />
       {one.state !== "dismissed" && (
         <Amount
@@ -275,7 +276,7 @@ export function FixoList({ panel }: { panel: Panel }) {
               {seen.fixos.map((one) => (
                 <li key={one.id}>
                   <button type="button" onClick={() => show(one.id)}>
-                    <CategoryIcon of={one.category ?? one.name} />
+                    <CategoryIcon of={one.categories[0] ?? one.name} />
                     <b style={{ "--room": roomFor(one.name) }}>{one.name}</b>{" "}
                     <span class="amount">
                       {one.kind === "income" && "+"}
@@ -423,7 +424,7 @@ function FixoForm({ one, today, onDone, onCancel, children }: FormProps) {
     amount: one?.amount ?? "",
     varies: one?.varies ?? false,
     counterparty: one?.counterparty ?? "",
-    category: one?.category ?? "",
+    categories: one?.categories ?? [],
     ...typed,
     day,
     month: typed.month ?? months[passed ? 1 : 0]!,
@@ -446,7 +447,7 @@ function FixoForm({ one, today, onDone, onCancel, children }: FormProps) {
     }
   }
   useLayoutEffect(() => {
-    if (wrong?.field) form.current!.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+    if (wrong?.field) form.current!.querySelector<HTMLElement>(`[aria-invalid=true], [name=${wrong.field}]`)?.focus();
   }, [wrong]);
 
   return (
@@ -506,25 +507,28 @@ function FixoForm({ one, today, onDone, onCancel, children }: FormProps) {
         error={errorOf("counterparty")}
         autocomplete="off"
       />
-      <div class="field">
-        <label for={`${id}-category`}>Categoria</label>
-        <select
-          id={`${id}-category`}
-          value={value.category}
-          aria-invalid={errorOf("category") ? true : undefined}
-          aria-describedby={errorOf("category") && `${id}-wrong`}
-          onChange={(event) => set({ category: event.currentTarget.value })}
-        >
-          <option value="">{income ? "Sem categoria" : "Escolha a categoria"}</option>
-          {(offer?.categories ?? (value.category ? [value.category] : [])).map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-        {errorOf("category") && (
+      <div
+        class="field"
+        role="group"
+        aria-labelledby={`${id}-categories`}
+        aria-describedby={`${id}-more${errorOf("categories") ? ` ${id}-wrong` : ""}`}
+      >
+        <span class="label" id={`${id}-categories`}>
+          Categorias
+        </span>
+        <Filing
+          name="categories"
+          value={value.categories ?? []}
+          usual={offer?.categories ?? []}
+          had={one?.categories}
+          onChoose={(categories) => set({ categories })}
+        />
+        <p id={`${id}-more`} class="note">
+          {MORE_THAN_ONE}
+        </p>
+        {errorOf("categories") && (
           <p id={`${id}-wrong`} class="error" role="alert">
-            {errorOf("category")}
+            {errorOf("categories")}
           </p>
         )}
       </div>

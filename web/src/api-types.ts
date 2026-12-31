@@ -460,6 +460,7 @@ export interface Entry {
   kind: "expense" | "income" | "transfer" | "refund";
   amount: string;
   counterparty: string;
+  categories: Array<string>;
   category: string | null;
   method: string | null;
   date: string;
@@ -482,6 +483,7 @@ export interface EntryCorrection {
   time?: string;
   description?: string;
   counterparty?: string;
+  categories?: Array<string>;
   category?: string;
   method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
   cartao?: number | null;
@@ -610,6 +612,7 @@ export interface Fixo {
   kind: "expense" | "income";
   name: string;
   counterparty: string;
+  categories: Array<string>;
   category: string | null;
   day: number;
   amount: string;
@@ -623,7 +626,8 @@ export interface FixoGiven {
   month: string;
   name: string;
   counterparty: string;
-  category: string;
+  categories?: Array<string>;
+  category?: string;
   day: number;
   amount: string;
   varies: boolean;
@@ -851,7 +855,8 @@ export interface NewEntry {
   time?: string;
   description: string;
   counterparty: string;
-  category: string;
+  categories?: Array<string>;
+  category?: string;
   method: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown";
   cartao?: number | null;
   conta?: number | null;
@@ -871,7 +876,8 @@ export interface NewFixo {
   month: string;
   name: string;
   counterparty: string;
-  category: string;
+  categories?: Array<string>;
+  category?: string;
   day: number;
   amount: string;
   varies: boolean;
@@ -993,6 +999,7 @@ export interface Painel {
   still: Still | null;
   entries: number;
   categories: Array<Share>;
+  several: boolean;
   people: Array<Share>;
   methods: Array<Share>;
   previstos: Array<Previsto> | null;
@@ -1016,6 +1023,7 @@ export interface Pending {
   amount: string | null;
   counterparty: string | null;
   description: string | null;
+  categories: Array<string>;
   category: string | null;
   method: string | null;
   date: string | null;
@@ -1063,6 +1071,7 @@ export interface Previsto {
   kind: "expense" | "income";
   name: string;
   counterparty: string;
+  categories: Array<string>;
   category: string | null;
   date: string;
   amount: string;

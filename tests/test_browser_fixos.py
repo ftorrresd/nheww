@@ -24,7 +24,9 @@ from tests.test_browser import (  # noqa: F401
     chromium,
     dev,
     enter,
+    file_under,
     new_page,
+    picked,
     playwright,
     top,
 )
@@ -116,7 +118,7 @@ async def test_the_painel_makes_changes_and_ends_one(casa, bruno, new_page):
     form = page.get_by_role("dialog", name="Novo fixo")
     await form.get_by_label("Nome").fill("Aluguel")
     await form.get_by_label("Valor", exact=True).fill("2.400")
-    await form.get_by_label("Categoria").select_option("Casa")
+    await file_under(form, "Casa")
     await form.get_by_label("Dia do mês").select_option("5")
     await button(form, "Salvar").click()
     await expect(form.get_by_role("alert")).to_have_text("Escreva quem recebe ou quem paga.")
@@ -146,7 +148,7 @@ async def test_the_painel_makes_changes_and_ends_one(casa, bruno, new_page):
 
 async def offers(casa) -> None:
     terms = Terms("2027-01", "Internet", "Rede Clara", ("Contas",), (), 12, 11990, False)
-    said = {name: getattr(terms, name) for name in ("name", "counterparty", "category", "day", "cents", "varies")}
+    said = {name: getattr(terms, name) for name in ("name", "counterparty", "categories", "day", "cents", "varies")}
     await casa.store.offer_fixo("create", "2027-01", offer_said("create", "expense", terms, "2027-01"), terms=said | {"kind": "expense"}, user_id=1)
     await casa.store.offer_fixo("end", "2027-01", "Encerrar o fixo Aluguel? Não conto mais com ele a partir de janeiro de 2027.", fixo=1, user_id=1)
 
@@ -210,7 +212,7 @@ async def test_the_three_that_are_only_expected_are_told_apart_and_all_is_access
     await expect(button(page, "Novo fixo")).to_be_visible()
     await seen("lista", "Fixos")
     await page.get_by_role("list", name="Fixos").get_by_role("button", name="Luz").click()
-    await expect(page.get_by_label("Categoria")).to_have_value("Contas")
+    await expect(picked(page.get_by_role("dialog"), "Categorias")).to_have_text("Contas")
     await seen("editar", "Editar fixo")
     await button(page.get_by_role("dialog"), "Encerrar").click()
     await seen("encerrar", "Encerrar Luz")

@@ -102,7 +102,8 @@ async def long(casa, bruno):
     await casa.tick()
     casa.pass_time(days=13)
     await said(casa, 1, "paguei a reforma toda, 1.234.567,89 no pix")
-    await recorded(casa, amount=LARGE, counterparty=SHOP, category=CATEGORY, method="direct_debit")
+    several = await recorded(casa, amount=LARGE, counterparty=SHOP, category=CATEGORY, method="direct_debit")
+    await casa.store.update_transaction(several, {"categories": [CATEGORY, WORD, "Restaurantes"]}, by=1)
     await said(casa, 2, f"https://example.net/{'a' * 90}")
     await recorded(casa, 2, amount="7654321.09", counterparty=WORD, category=WORD, kind="refund", method="credit_card")
     await StoredConversa(casa.store).ask("De que era isso?", [CATEGORY, WORD, "Outra resposta que também é bem comprida"], person=1,

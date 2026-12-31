@@ -359,14 +359,17 @@ async def test_the_form_begins_with_the_amount_and_few_options_are_buttons(month
     for name, options in (("Pagamento", ["Pix", "Débito", "Crédito", "Dinheiro"]), ("Quem pagou", ["Ana", "Bruno"])):
         for option in options:
             await expect(form.get_by_role("group", name=name).get_by_role("button", name=option, exact=True)).to_be_visible()
-    kinds = form.get_by_role("group", name="Categoria")
+    kinds = form.get_by_role("group", name="Categorias")
     await kinds.get_by_role("button", name="Casa").click()
     await expect(kinds.get_by_role("button", pressed=True)).to_have_text("Casa")
     # Whatever is not among the few is behind the last one, with the way to a new one.
-    await kinds.get_by_role("button", name="Outra").click()
-    others = kinds.get_by_label("Outra categoria")
-    await expect(others).to_be_focused()
-    await others.select_option("Saúde")
+    more = kinds.get_by_role("button", name="Outras categorias")
+    await more.click()
+    await expect(kinds.get_by_role("button", name="Nova categoria…")).to_be_visible()
+    await kinds.get_by_role("button", name="Casa").click()
+    await kinds.get_by_role("button", name="Saúde").click()
+    await kinds.get_by_role("button", name="Menos categorias").click()
+    await expect(kinds.get_by_role("button", pressed=True)).to_have_text("Saúde")  # what was chosen stays in sight
     await amount.fill("32")
     await form.get_by_label("Quem recebeu").fill("Farmácia Boa Saúde")
     await form.get_by_label("Descrição").fill("Remédio")
@@ -374,7 +377,7 @@ async def test_the_form_begins_with_the_amount_and_few_options_are_buttons(month
     await form.get_by_role("button", name="Salvar").click()
     await expect(form).to_have_count(0)
     [added] = await month.store.find_transactions(text="Farmácia Boa Saúde")
-    assert (added["category"], added["method"], added["amount"]) == ("Saúde", "pix", "32.00")
+    assert (added["categories"], added["method"], added["amount"]) == (["Saúde"], "pix", "32.00")
 
 
 async def test_what_came_from_another_app_and_what_is_outside_the_cotas_do_not_share_a_style(month, new_page):

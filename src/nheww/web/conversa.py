@@ -517,6 +517,7 @@ def _pending(pending: dict[str, Any]) -> Pending:
         amount=fmt_money(amount).removeprefix("R$ ") if amount is not None else None,
         counterparty=draft.get("counterparty"),
         description=draft.get("description"),
+        categories=draft.get("categories") or [],
         category=filing.said(draft.get("categories") or ()),
         method=method_shown(draft),
         date=None if draft.get("days") else draft["date"],

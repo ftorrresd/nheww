@@ -225,6 +225,7 @@ function Figures({ panel, onCota, onCartao, onMeta, onSaving }: PainelPageProps)
             parts={seen.categories}
             period={period}
             draw={({ name }) => [<CategoryIcon of={name} />, drawingOf(name)[1]]}
+            note={seen.several && "Um lançamento pode estar em mais de uma categoria, então a soma delas pode passar do total."}
           >
             <a class="link" href={listOf(period, CATEGORIES)} data-of={CATEGORIES}>
               Editar categorias
@@ -518,10 +519,11 @@ interface SharesProps {
   parts: Share[];
   period: PeriodShown;
   draw?: (part: Share) => readonly [ComponentChildren, Tint]; // what is before its name, and the colour of its bar
+  note?: string | false; // what to know before adding them up
   children?: ComponentChildren; // what goes with the title
 }
 
-function Shares({ title, none, parts, period, draw, children }: SharesProps) {
+function Shares({ title, none, parts, period, draw, note, children }: SharesProps) {
   if (!parts.length && !children) return null;
   return (
     <section>
@@ -529,6 +531,7 @@ function Shares({ title, none, parts, period, draw, children }: SharesProps) {
         <h2>{parts.length ? title : none}</h2>
         {children}
       </div>
+      {note && <p class="note">{note}</p>}
       {parts.length > 0 && (
         <ul class="shares" aria-label={title}>
           {parts.map((part) => {

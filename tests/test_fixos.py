@@ -12,7 +12,7 @@ import pytest
 
 from nheww.models import Attachment, Inbound
 from tests.helpers import FakeFiles, excluded, rows_with, say, use
-from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
+from tests.over_http import ana, bruno, casa, filed  # noqa: F401 - fixtures
 from tests.pdfs import pdf
 from tests.phones import write
 
@@ -37,7 +37,7 @@ async def listed(phone) -> list[dict]:
 
 
 async def make(phone, fixo: dict = RENT, **more) -> int:
-    answer = await phone.post("/api/fixos", json=fixo | more)
+    answer = await phone.post("/api/fixos", json=filed(fixo | more))
     assert answer.status_code == 200, answer.text
     [found] = [one["id"] for one in answer.json()["fixos"] if one["name"] == (fixo | more)["name"]]
     return found
@@ -75,7 +75,7 @@ async def dismiss(phone, fixo: int, month: str = "2026-12"):
 
 
 async def change(phone, number: int, fixo: dict = RENT, **more):
-    given = {name: value for name, value in (fixo | more).items() if name != "kind"}
+    given = {name: value for name, value in filed(fixo | more).items() if name != "kind"}
     return await phone.patch(f"/api/fixos/{number}", json=given)
 
 
@@ -337,19 +337,19 @@ async def test_the_list_has_the_ones_that_go_on(casa, ana, bruno):
     ({"name": "aluguel"}, "name", "Já existe o fixo Aluguel."),
     ({"name": "Outro", "counterparty": ""}, "counterparty", "Escreva quem recebe ou quem paga."),
     ({"name": "Outro", "amount": "dois mil"}, "amount", "Escreva o valor assim: 1.234,56."),
-    ({"name": "Outro", "category": ""}, "category", "Escolha uma categoria."),
-    ({"name": "Outro", "category": "Iates"}, "category", "Esta categoria não está mais na lista. Escolha outra."),
+    ({"name": "Outro", "category": ""}, "categories", "Escolha uma categoria."),
+    ({"name": "Outro", "category": "Iates"}, "categories", "Esta categoria não está mais na lista. Escolha outra."),
 ])  # fmt: skip
 async def test_what_a_fixo_needs(casa, ana, given, field, error):
     await make(ana)
-    answer = await ana.post("/api/fixos", json=RENT | given)
+    answer = await ana.post("/api/fixos", json=filed(RENT | given))
     assert (answer.status_code, answer.json()) == (422, {"field": field, "error": error})
     assert len(await listed(ana)) == 1
 
 
 @pytest.mark.parametrize("given", [{"day": 0}, {"day": 32}, {"month": "2026-13"}, {"kind": "transfer"}])
 async def test_what_no_fixo_can_be(ana, given):
-    assert (await ana.post("/api/fixos", json=RENT | given)).status_code == 422
+    assert (await ana.post("/api/fixos", json=filed(RENT | given))).status_code == 422
 
 
 async def test_a_change_counts_from_its_month_on(casa, ana):

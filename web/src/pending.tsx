@@ -86,7 +86,7 @@ interface PendingLineProps {
 /** The line of a pending lançamento: it is no entry of the ledger, and says so. */
 export function PendingLine({ chat, item, pending, onReply, children }: PendingLineProps) {
   const [open, setOpen] = useState(false);
-  const { kind, amount, category, description, method, person, discarded_by: by } = pending;
+  const { kind, amount, categories, category, description, method, person, discarded_by: by } = pending;
   const { question } = item;
   const waits = question?.waits && !chat.taps.some((tap) => tap.place === item.id);
   const state = by ? `Descartado por ${by}` : "Ainda não registrado";
@@ -95,7 +95,7 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
   const details = [
     ["Descrição", description],
     ["Data", pending.date ? fullDay(pending.date) : "Falta informar"],
-    ["Categoria", category ?? "Falta informar"],
+    [categories.length > 1 ? "Categorias" : "Categoria", category ?? "Falta informar"],
     ["Pagamento", method ?? "Não informado"],
     [roles(kind).person, person ?? "Não informado"],
   ].filter(([, value]) => value);
@@ -103,7 +103,7 @@ export function PendingLine({ chat, item, pending, onReply, children }: PendingL
     <div class="line">
       <p class="happened">{by ? "Descartado" : "Falta um detalhe"}</p>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Kind of={kind} category={category} state={by ? "out" : "asks"} is={by ? "Descartado" : "Falta uma informação"} />
+        <Kind of={kind} category={categories[0]} state={by ? "out" : "asks"} is={by ? "Descartado" : "Falta uma informação"} />
         <What
           name={titleOf(pending)}
           day={day}
