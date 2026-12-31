@@ -146,7 +146,7 @@ async def test_the_painel_makes_changes_and_ends_one(casa, bruno, new_page):
 
 async def offers(casa) -> None:
     terms = Terms("2027-01", "Internet", "Rede Clara", ("Contas",), (), 12, 11990, False)
-    said = {name: getattr(terms, name) for name in ("name", "counterparty", "category", "day", "cents", "varies")}
+    said = {name: getattr(terms, name) for name in ("name", "counterparty", "categories", "day", "cents", "varies")}
     await casa.store.offer_fixo("create", "2027-01", offer_said("create", "expense", terms, "2027-01"), terms=said | {"kind": "expense"}, user_id=1)
     await casa.store.offer_fixo("end", "2027-01", "Encerrar o fixo Aluguel? Não conto mais com ele a partir de janeiro de 2027.", fixo=1, user_id=1)
 

@@ -16,6 +16,8 @@ HERE = Path(__file__).parent
 NOW = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)  # when the ledger was looked at
 PERIODS = ("2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2026", "2027", "2026-10-15..2026-12-05")
 
+TYPES_SINCE = {"Transferência": "Transferência interna"}  # #90
+
 
 def load(version: int, path: Path) -> None:
     """The database as that version left it."""
@@ -29,7 +31,14 @@ def load(version: int, path: Path) -> None:
 
 
 def answers(version: int) -> dict[str, Any]:
-    return json.loads((HERE / f"version_{version}.json").read_text())
+    """What it showed, with the words for the types as they are now: only those were changed since, on purpose."""
+
+    def now_called(one: dict[str, Any]) -> dict[str, Any]:
+        if one.get("what") != "Tipo":
+            return one
+        return one | {side: TYPES_SINCE.get(one[side], one[side]) for side in ("before", "after")}
+
+    return json.loads((HERE / f"version_{version}.json").read_text(), object_hook=now_called)
 
 
 async def everything(casa, phone) -> dict[str, Any]:
