@@ -449,6 +449,11 @@ class Contas:
         self._store.log(None, by, what, {"conta": number, "name": name}, True, "in the app")
 
 
+def says_nothing(said: str) -> bool:
+    """ "A minha conta": of which one it is, these words do not tell."""
+    return not set(normalize(said).split()) - _IDLE
+
+
 def _words(one: Conta) -> set[str]:
     """What a conta may be called by. Of its number, only what the model is shown too."""
     texts = [one.name, one.bank, *(who.name for who in one.owners), one.ends or ""]

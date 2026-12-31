@@ -3669,7 +3669,8 @@ class Toolbox:
         return {"ok": True, "account": now.name, **IN_THE_LINE}
 
     def _pays(self, a: SaveAccount) -> Conta | None:
-        """The conta that pays a new cartão: the one they said, the only one there is, or the only one of its bank."""
+        """The conta that pays a new cartão: the one they said, the only one there is, if nothing says that it is another, or
+        the only one of its bank."""
         there = self.contas.all()
         if not there:
             raise StoreError(
@@ -3677,7 +3678,13 @@ class Toolbox:
                 "type of that account, with whatever else is missing, and register the account first."
             )
         if len(there) == 1:
-            return there[0]
+            if said is None or contas.says_nothing(said) or there[0] in self.contas.meant(said):
+                return there[0]
+            raise StoreError(
+                f"Nothing was done: {said!r} is not their only account, {there[0].name!r}, of {there[0].bank}. Ask with "
+                'ask_question which account pays this card, with that one and "Outra conta" as options, and whatever else is '
+                "missing. If it is that one, pass it in `paid_by`. If it is another, that one is registered first."
+            )
         if said := a.paid_by or a.bank:
             conta = self._conta_named(said)
             if self._is_named(conta):
@@ -3706,6 +3713,8 @@ class Toolbox:
         unsaid += [] if a.closes and words.day(a.closes) else ["the day its bill closes"]
         unsaid += [] if a.due and words.day(a.due) else ["the day it is due"]
         self._refuse_guess(unsaid)
+        # A card is called as its bank more often than not.
+        said = a.paid_by or a.bank or (a.name if a.name and banks.is_one(a.name) else None)
         assert conta and a.closes and a.due  # noqa: S101 - refused above
         name = " ".join(a.name.split()) if a.name and words.has(a.name) else conta.bank
         if len(name) > 40:

@@ -68,6 +68,11 @@ def known(name: str) -> str | None:
     return next((names[0] for names in _ALL if any(same(name, one) for one in names)), None)
 
 
+def is_one(name: str) -> bool:
+    """Is this what a bank is called, and not only a name that somebody gave to something?"""
+    return known(name) is not None or normalize(name).startswith(("banco ", "bco "))
+
+
 def names_of(name: str) -> tuple[str, ...]:
     """All that people may call this bank by: "Banco Lua" and "lua"."""
     its = next((names for names in _ALL if any(same(name, one) for one in names)), ())

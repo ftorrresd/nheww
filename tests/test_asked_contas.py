@@ -198,6 +198,27 @@ async def test_without_a_conta_there_is_none_to_pay_it(casa, ana):
 
 async def test_it_is_not_due_on_the_day_it_closes_nor_called_as_another(casa, ana):
     conta = await made(ana)
+@pytest.mark.parametrize("more", [{"paid_by": "conta do Banco Sol"}, {"bank": "Banco Sol"}, {}])
+async def test_the_only_conta_does_not_pay_a_cartao_of_another_bank_unless_they_say_so(casa, ana, more):
+    await made(ana)
+    sol = CARD | {"name": "Banco Sol"}
+    question = {"question": "Qual conta paga o cartão do Banco Sol, Ana?", "options": ["Conta da Ana", "Outra conta"]}
+    await told(casa, ana, "cadastra o cartão do Banco Sol, pago pela conta do Banco Sol, fecha dia 3 e vence dia 10", use(("save_account", sol | more)), use(("ask_question", question)))
+    assert "is not their only account" in refused(casa) and await cards(ana) == []
+    asked = (await items(ana))[-1]["id"]
+    casa.llm.queue(use(("save_account", sol | {"paid_by": "Conta da Ana"})), say("-"))
+    await ana.post("/api/conversa", json={"key": "the-answer", "text": "Conta da Ana", "reply_to": asked})
+    await casa.engine.idle()
+    assert [(one["name"], one["conta"]) for one in await cards(ana)] == [("Banco Sol", 1)]
+
+
+@pytest.mark.parametrize("more", [{"name": "Azul"}, {"paid_by": "minha conta"}, {"paid_by": "a corrente da Ana"}, {"bank": "Lua"}, {"name": "Lua"}])
+async def test_the_only_conta_pays_it_when_nothing_says_that_it_is_another(casa, ana, more):
+    await made(ana)
+    await asks(casa, ana, "cadastra meu cartão, da minha conta, fecha dia 3 e vence dia 10", "save_account", **CARD | more)
+    assert [one["conta"] for one in await cards(ana)] == [1]
+
+
     await asks(casa, ana, "cadastra o cartão do Banco Lua, fecha dia 3 e vence dia 3", "save_account", **CARD | {"due": 3})
     assert "not due on the day it closes" in refused(casa)
     await card(ana, conta, "Banco Lua")

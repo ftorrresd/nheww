@@ -1932,7 +1932,7 @@ the conta that pays it, and moves to another in its form. The Painel has only th
 - **A conta** needs its bank and its type in somebody's words. It is of whoever asks, unless they say whose. When nobody says a name it gets
   that of the bank, or "Poupança Banco Lua" when that is taken. One of the same bank, type and people is not registered again unless they give the new one a name.
 - **A cartão** needs its two days in somebody's words. Its conta is the one they say, the only one there is, or the only one of the bank it
-  is called by; otherwise nheww asks. The first cartão takes the purchases on credit that have none, as its form does, and the line says so.
+  is called by. When what they say is of another bank than the only one there is, or nothing tells which, nheww asks. The first cartão takes the purchases on credit that have none, as its form does, and the line says so.
 - **The numbers.** The line of a new one says that the agência and the number, or the digits, are completed in "Editar", which opens the form at
   the first of them that is empty. For a conta that is there already, `open_form` gives a line that only opens it. The last four digits of
   a card that somebody says without being asked are registered, since the model sees those of every cartão, but never out of a whole number.
