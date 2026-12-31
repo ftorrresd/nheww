@@ -28,7 +28,7 @@ _NUMBERS = (
     | {word: (at + 2) * 100 for at, word in enumerate(_HUNDREDS)}
     | {"catorze": 14, "cem": 100, "cento": 100, "duas": 2}
 )
-_WORD = re.compile(r"\d[\d.]*(?:,\d+)?|[a-z]+")
+_WORD = re.compile(r"\d[\d.]*(?:,\d+)?|[a-z]+|[,;:.!?()/]")
 # How another amount is asked for without saying it.
 _RELATIVE = re.compile(r"\b(dobr\w*|tripl\w*|metade|soma|mesm[oa]|igual)\b")
 _SOME_DAY = re.compile(r"\b(primeiro|ultimo|fim|final(?! \d)|comeco|inicio|hoje|ontem|amanha)\b")
@@ -58,30 +58,47 @@ def _digits(word: str) -> int | None:
 
 
 def _figures(text: str) -> Iterator[int]:
-    """The numbers in a text, in cents: "1.234,56", "5 mil", "2,5 mil", "3 mil e 500", "oitocentos e cinquenta"."""
+    """The numbers in a text, in cents: "1.234,56", "5 mil", "2,5 mil", "3 mil e 500", "oitocentos e cinquenta". Two that follow
+    one another are two: "dia dez, oitocentos reais", and also without the comma."""
     so_far: int | None = None  # of a number that goes on, without its thousands
     thousands = 0
-    for word in [*_WORD.findall(normalize(text)), ""]:
+    below = 0  # only what is less than this goes on from it: after "oitocentos" a ten, after "vinte" a unit
+    of_day = False  # it came after "dia", and has no thousands
+    last = ""
+    for word in [*_WORD.findall(normalize(text.replace("\n", " ; "))), ""]:
         number = _digits(word) if word[:1].isdigit() else None
+        if number is None and (word in _NUMBERS or (word == "um" and (so_far or last == "dia"))):
+            number = _NUMBERS.get(word, 1) * 100
+        written = word[:1].isdigit()
         if number is not None:
-            if so_far is not None:
-                yield thousands + so_far
-            if so_far != 0 or number >= 1000_00:  # it does not go on from "3 mil e"
-                thousands = 0
-            so_far = number
-        elif word in ("mil", "k"):
+            # "3 mil e 500" is one, and so is "cento e vinte".
+            goes_on = so_far is not None and number < (below if so_far else 1000_00)
+            if goes_on and not (written and so_far):
+                so_far = (so_far or 0) + number
+            else:
+                if so_far is not None:
+                    yield thousands + so_far
+                thousands, so_far, of_day = 0, number, last in ("dia", "dias")
+            below = 0 if written else 100_00 if number >= 100_00 else 10_00 if number >= 20_00 else 0  # fmt: skip
+        elif word in ("mil", "k") and not (of_day and so_far):
+            if thousands:
+                yield thousands + (so_far or 0)
             thousands, so_far = (so_far or 100) * 1000, 0
-        elif word in _NUMBERS or (word == "um" and so_far):
-            so_far = (so_far or 0) + _NUMBERS.get(word, 1) * 100
         elif word != "e" and so_far is not None:
             yield thousands + so_far
+            so_far, thousands = (0, 100_000) if word == "mil" else (None, 0)
+            of_day = False
+        if written and word.endswith(".") and so_far is not None:  # a sentence ends there
+            yield thousands + so_far
             so_far, thousands = None, 0
+        last = word
 
 
 class Words:
     def __init__(self, said: str) -> None:
         self._said = normalize(said)
-        self._figures = set(_figures(said))
+        # "Três mil, quinhentos reais" is one number or two, and nobody can tell.
+        self._figures = {*_figures(said), *_figures(re.sub(r"(?i)\b(mil),", r"\1", said))}
 
     def amount(self, cents: int) -> bool:
         """Did somebody say this amount?"""
