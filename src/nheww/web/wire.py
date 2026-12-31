@@ -22,6 +22,7 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 
+from ..cotas import MAX_NAME as MAX_COTA
 from ..metas import MAX_NAME as MAX_META
 from ..models import (
     MAX_CATEGORY,
@@ -454,6 +455,7 @@ class Unfit(Wire):
         "name",
         "limit",
         "categories",
+        "cotas",
         "date",
         "time",
         "day",
@@ -1111,11 +1113,13 @@ class CotaUse(Wire):
 class CotaShown(CotaUse):
     id: int
     of: str  # what its lançamentos are asked for with
-    name: str  # its categorias
+    name: str  # its categorias, or its own when it joins others
+    joins: list[str]  # the names of the cotas it joins; empty: it joins none
 
 
 class CotasShown(Wire):
-    each: list[CotaShown]
+    each: list[CotaShown]  # the ones that join others last
+    in_two: bool  # a lançamento is in two that join none, so they add up to more than all of them together
     outside: Share | None  # what was spent in no cota, called by its categorias; None: nothing
 
 
@@ -1303,10 +1307,18 @@ class Behind(Fresh):
     savings: list[SavingShown]  # likewise, the latest first
 
 
+class JointOf(Wire):
+    """A cota that joins others, for whoever is about to end one of those."""
+
+    name: str
+    alone: bool  # it joins no other, and ends too
+
+
 class CotaOf(Wire):
     id: int
     name: str
     alone: bool  # it has no other categoria
+    joined_by: list[JointOf]  # the ones it leaves when it ends
 
 
 class Category(Wire):
@@ -1347,7 +1359,8 @@ class CotaTerms(Wire):
     revision: int
     name: str
     limit: str
-    categories: list[int]
+    categories: list[int]  # empty: it joins others
+    cotas: list[int]  # the ones it joins; empty: it joins none
     changed_by: str | None  # who made it, or changed it last
 
 
@@ -1361,14 +1374,25 @@ class Cotas(Fresh):
     categories: list[CotaCategory]  # all there are, the most used first
 
 
-Categorias = Annotated[
+Numbers = Annotated[
     list[Annotated[int, Field(strict=True, ge=1, le=10**15)]], Field(max_length=1000)
 ]
 
 
+CotaName = Annotated[str, StringConstraints(max_length=MAX_COTA, strip_whitespace=True)]
+
+
 class CotaGiven(Wire):
     limit: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]  # as typed
-    categories: Categorias
+    categories: Numbers
+
+
+class JointGiven(Wire):
+    """A cota that joins others."""
+
+    name: CotaName
+    limit: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)]  # as typed
+    cotas: Numbers
 
 
 class CotaChange(Wire):
@@ -1376,7 +1400,10 @@ class CotaChange(Wire):
 
     revision: Revision
     limit: Annotated[str, StringConstraints(max_length=30, strip_whitespace=True)] | None = None
-    categories: Categorias | None = None
+    categories: Numbers | None = None
+    # Of one that joins others:
+    name: CotaName | None = None
+    cotas: Numbers | None = None
 
 
 class CotaSeen(Wire):

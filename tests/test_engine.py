@@ -472,7 +472,7 @@ async def test_a_question_about_the_money_is_answered_from_the_whole_ledger(engi
     await engine.handle(text(10, "paguei 45 no almoço"))
 
     llm.queue(
-        use(("query_ledger", {"sql": "SELECT category, person, sum(amount) AS total FROM ledger WHERE kind = 'expense' GROUP BY 1, 2"})),
+        use(("query_ledger", {"sql": "SELECT category, person, sum(amount) AS total FROM ledger JOIN filed ON entry = id WHERE kind = 'expense' GROUP BY 1, 2"})),
         say("Total de gastos no mês: <b>R$ 45,00</b>, em Restaurantes."),
     )
     await engine.handle(text(20, "quanto gastamos este mês?", sender=BRUNO))

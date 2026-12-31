@@ -345,11 +345,11 @@ async def test_nheww_is_told_the_figures_the_painel_shows(casa, ana):
 async def test_nheww_can_ask_for_one_category_person_or_method(casa, ana):
     await a_month(casa)
     assert (await ask(casa, period="2026-12", person="Bruno"))["spending"] == "275.30"
-    assert (await ask(casa, period="2026-12", category="restaurantes"))["spending"] == "151.40"
-    both = await ask(casa, period="2026-12", category="Restaurantes", person="Ana", method="pix")
+    assert (await ask(casa, period="2026-12", categories=["restaurantes"]))["spending"] == "151.40"
+    both = await ask(casa, period="2026-12", categories=["Restaurantes"], person="Ana", method="pix")
     assert (both["spending"], both["entries"]) == ("86.50", 1)
     assert "left" not in both  # what is left is of the casa, or of a person
-    unknown = await ask(casa, period="2026-12", category="Lazer")
+    unknown = await ask(casa, period="2026-12", categories=["Lazer"])
     assert unknown["ok"] is False and "Restaurantes" in unknown["error"]
     assert "period" in (await ask(casa, period="dezembro"))["error"]
 

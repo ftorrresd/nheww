@@ -166,7 +166,7 @@ async def test_there_is_no_entry_without_a_counterparty(toolbox, store):
 
 async def test_update_and_restore_change_the_ledger_at_once(toolbox, store):
     await call(toolbox, "record_transaction", **BASE)
-    updated = await call(toolbox, "update_transaction", transaction_id=1, amount=120.5, category="Transporte", date="2026-11-30", person="Bruno")
+    updated = await call(toolbox, "update_transaction", transaction_id=1, amount=120.5, categories=["Transporte"], date="2026-11-30", person="Bruno")
     tx = updated["transaction"]
     assert (tx["amount"], tx["category"], tx["date"], tx["person"]) == ("120.50", "Transporte", "2026-11-30", "Bruno")
     # A new day gives no hour, a new hour keeps the day, and neither touches when it was recorded.
@@ -187,7 +187,7 @@ async def test_a_correction_to_an_excluded_entry_changes_nothing_until_it_is_res
     gone = await excluded(store, 1)
     changes = list(toolbox.run.changes)
 
-    correction = {"transaction_id": 1, "amount": 54, "category": "Remédios", "counterparty": "Pague Menos"}
+    correction = {"transaction_id": 1, "amount": 54, "categories": ["Remédios"], "counterparty": "Pague Menos"}
     refused = await call(toolbox, "update_transaction", **correction)
     assert refused["ok"] is False
     # The model is told why, and what to offer the person.
@@ -202,7 +202,7 @@ async def test_a_correction_to_an_excluded_entry_changes_nothing_until_it_is_res
     store.add_category("Remédios")
     assert (await call(toolbox, "restore_transaction", transaction_id=1))["ok"] is True
     assert (await call(toolbox, "update_transaction", **correction))["transaction"]["amount"] == "54.00"
-    totals = await call(toolbox, "query_ledger", sql="SELECT category, counterparty, sum(amount) FROM ledger GROUP BY 1, 2")
+    totals = await call(toolbox, "query_ledger", sql="SELECT category, counterparty, sum(amount) FROM ledger JOIN filed ON entry = id GROUP BY 1, 2")
     assert totals["rows"] == [["Remédios", "Pague Menos", 54.0]]
 
 

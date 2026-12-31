@@ -18,7 +18,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError
 
-from . import bankwords
+from . import bankwords, filing
 from .comparing import Told
 from .llm import LLM
 from .models import MAX_CATEGORY, MAX_COUNTERPARTY, MAX_DESCRIPTION
@@ -99,6 +99,10 @@ class One(Args):
     category: Annotated[str, Field(max_length=MAX_CATEGORY)] | None = Field(
         None, description="result new, always for expense and refund: one of the list."
     )
+    more_categories: list[Annotated[str, Field(max_length=MAX_CATEGORY)]] = Field(
+        default_factory=list,
+        description='result new: others of the list, only when the words name them too ("foi mercado, da festa").',
+    )
     description: Annotated[str, Field(min_length=1, max_length=MAX_DESCRIPTION)] | None = Field(
         None,
         description='result new: what it was, in Brazilian Portuguese, in a few words, from what they wrote ("Faxina").',
@@ -137,7 +141,7 @@ TOOL = {
 }
 
 ALLOWED = {
-    "new": {"kind", "counterparty", "category", "description"},
+    "new": {"kind", "counterparty", "category", "more_categories", "description"},
     "entry": {"entry"},
     "other": set[str](),
     "moved": {"to", "name", "counterparty"},
@@ -186,8 +190,8 @@ def context(asks: Asks, person: str, words: str) -> str:
         lines += ["", "# Known counterparties (what their entries have been, and how many)"]
         for one in known.habits:
             uses = "; ".join(
-                f"{use['kind']}, {', '.join(map(quoted, use['categories'])) or 'no category'}, {use['entries']}"
-                for use in one["uses"]
+                f"{kind}, {quoted(name) if name else 'no category'}, {entries}"
+                for kind, name, entries in filing.one_by_one(one["uses"])
             )
             lines.append(f"- {quoted(one['name'])} | {uses}")
     lines += ["", f"Today is {asks.today}.", "", "# The question", quoted(asks.said)]
@@ -225,7 +229,7 @@ async def understand(llm: LLM, asks: Asks, person: str, words: str, done: Unders
         if len(turn.tool_calls) != 1 or turn.tool_calls[0].name != NAME:
             wrong = f"Nothing was done. Call {NAME} once."
         else:
-            found = _read(turn.tool_calls[0].arguments, asks)
+            found = _read(turn.tool_calls[0].arguments, asks, words)
             if not isinstance(found, str):
                 done.said = found.said
                 return
@@ -235,7 +239,7 @@ async def understand(llm: LLM, asks: Asks, person: str, words: str, done: Unders
         ] or [{"role": "user", "content": wrong}]
 
 
-def _read(arguments: str, asks: Asks) -> Understood | str:
+def _read(arguments: str, asks: Asks, words: str) -> Understood | str:
     try:
         called = AnswerQuestion.model_validate_json(arguments or "{}")
     except ValidationError as exc:
@@ -258,11 +262,11 @@ def _read(arguments: str, asks: Asks) -> Understood | str:
         if numbers & taken:
             return "a movement was given two answers"
         taken |= numbers
-        given = {name for name in one.model_fields_set if getattr(one, name) is not None}
+        given = {name for name in one.model_fields_set if getattr(one, name) not in (None, [])}
         if extra := given - ALLOWED[one.result] - {"movements", "result"}:
             return f"{', '.join(sorted(extra))} not allowed with result {one.result}"
         for number in sorted(numbers):
-            what = _check(one, there[number], asks)
+            what = _check(one, there[number], asks, words)
             if what in (LEAVE, OTHER) or not isinstance(what, str):
                 said.append(Said(frozenset({number}), what))  # type: ignore[arg-type]
             else:
@@ -272,7 +276,7 @@ def _read(arguments: str, asks: Asks) -> Understood | str:
     return Understood(said)
 
 
-def _check(one: One, asked: Asked, asks: Asks) -> New | Told | str:
+def _check(one: One, asked: Asked, asks: Asks, words: str) -> New | Told | str:
     if one.result == "leave":
         return LEAVE
     if one.result == "other":
@@ -298,6 +302,10 @@ def _check(one: One, asked: Asked, asks: Asks) -> New | Told | str:
     categories = (named,) if named else asks.known.always(party, one.kind) if not one.category else ()  # fmt: skip
     if not categories and (one.category or one.kind in FILED):
         return "a new one needs a category of the list; when none fits what they say, the words are unclear"
+    others = asks.known.others(one.more_categories, words)
+    if isinstance(others, str):
+        return others
+    categories = tuple(dict.fromkeys((*categories, *others)))
     return New(one.kind, party, categories, method, one.description)
 
 

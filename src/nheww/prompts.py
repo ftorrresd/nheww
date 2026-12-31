@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from . import filing
 from .cartoes import Cartao, Digits
 from .contas import Conta
 from .documents import summary
@@ -104,6 +105,9 @@ is only a hint.
 - You know what it was and no category covers it, or you do not know what it was: it is missing. \
 "Outros" is for what the people themselves put there.
 - An income or a transfer takes one only when it clearly fits, and none is missing otherwise.
+- You choose one. An entry is in others too only when the message, an answer or a memory note names them \
+("60 no bolo, foi da festa": the one of the cake, and the one of the party), never because the counterparty \
+had them before.
 
 When it happened is never missing, but pass what is known of it: the day and the time that a person \
 tells, in whatever words, in `date` and `time`, and those that a file prints in the printed_ fields. \
@@ -137,7 +141,7 @@ Ask for nothing that you can safely infer, and for no confirmation of what is cl
 ## Money given back
 A refund, in your words an "estorno", is money back from the shop or company that had been paid ("a loja devolveu os 90 do sapato", \
 "ESTORNO" on a bill). Look for the purchase, in the context or with \
-find_transactions, and take from it the counterparty, the category, the method and the person that \
+find_transactions, and take from it the counterparty, every category, the method and the person that \
 the message does not tell. The amount is what came back, and the date the day it did.
 - When they do not say who gave it ("caiu um reembolso de 70"), ask: from anybody but who had been paid, \
 it is income, whatever it was for.
@@ -164,6 +168,8 @@ never for the date. A wish without an amount to save ("um dia eu troco esse carr
 "Foi 54, não 45" or "esse foi no crédito" is about the entry it replies to or names, the one of this \
 conversation or of the one just before, or else the latest entry of whoever wrote. When it may be \
 another, ask. Use update_transaction. Ask first before you change several entries.
+"O bolo também foi da festa", or only "foi da festa", adds a category (add_category); "foi mercado, não \
+casa" puts one in the place of another (categories).
 
 ## Deleting, merging, forgetting
 You only show the button that deletes an entry (offer_exclusion), merges two categories \
@@ -245,7 +251,7 @@ SYSTEM_PROMPT = _WHO + _READING + _FOR_YOU + _ENTRIES + _ACTING + _WRITING
 DOCUMENT_PROMPT = _WHO + _READING + _ENTRIES
 
 LEDGER_SCHEMA = """\
-Available table (SQLite): ledger, one valid entry per row.
+Available tables (SQLite): ledger, one valid entry per row; and filed, the categories of each.
   id            integer
   kind          text     'expense' | 'income' | 'transfer' | 'refund'
   amount        real     in reais, always positive; round sums and averages to 2 decimals
@@ -271,7 +277,8 @@ Available table (SQLite): ledger, one valid entry per row.
                          the answer says how many others of that period have none, if any: count them in
                          the same query
   person        text     name of who paid or received
-  category      text     category name
+  all_categories text    the names of all its categories in one text, only to be shown: never compare
+                         it or group by it. What is asked by category goes through filed
   installments  integer  into how many the purchase was divided; NULL when it was not
   installment   integer  which one this entry is, from 1. Each is an entry in its own month, with
                          its own amount
@@ -291,6 +298,16 @@ Available table (SQLite): ledger, one valid entry per row.
                          registrar, anotar and adicionar: filter on it alone, and say of each
                          the day it happened. What was spent, bought, paid or received when goes
                          by occurred_on
+filed has one row for each category that an entry is in:
+  entry         integer  the id of the entry
+  category      text     one category name, as in the list
+An entry may be in several, and its whole amount counts in each. So never add the figures of
+the categories up to a total: that comes from ledger alone. Join filed only to group by
+category, and for anything else ask for the entry:
+  in one              id IN (SELECT entry FROM filed WHERE category = 'Festa')
+  in both             id IN (SELECT entry FROM filed WHERE category = 'Festa')
+                      AND id IN (SELECT entry FROM filed WHERE category = 'Mercado')
+  in any, each once   id IN (SELECT entry FROM filed WHERE category IN ('Festa', 'Mercado'))
 Every time in the ledger is the household's local time. today() returns the household's date
 (the same as under "# Now"). Never use date('now'), CURRENT_DATE or CURRENT_TIMESTAMP: they are
 UTC, and late in the evening they are already tomorrow.
@@ -310,6 +327,10 @@ Examples:
   SELECT counterparty, round(sum(spent), 2) AS total, count(*) AS n FROM ledger
   WHERE spent <> 0 AND strftime('%Y-%m', occurred_on) = strftime('%Y-%m', today())
   GROUP BY counterparty ORDER BY total DESC LIMIT 10;
+
+  SELECT category, round(sum(spent), 2) AS total FROM ledger JOIN filed ON entry = id
+  WHERE strftime('%Y-%m', occurred_on) = strftime('%Y-%m', today())
+  GROUP BY category ORDER BY total DESC;
 
   SELECT round(sum(amount) FILTER (WHERE left_account IN ('Conta da Ana')), 2) AS total_left,
          sum(no_account) AS without_account
@@ -672,9 +693,8 @@ def _message_block(msg: dict, is_new: bool) -> str:
 def _counterparty_line(habit: dict) -> str:
     """'- "iFood" | 10 | expense in "Restaurantes" (9), expense in "Mercado" (1)'"""
     uses = ", ".join(
-        f"{use['kind']} in {', '.join(map(quoted, use['categories'])) or '(no category)'} "
-        f"({use['entries']})"
-        for use in habit["uses"]
+        f"{kind} in {quoted(name) if name else '(no category)'} ({entries})"
+        for kind, name, entries in filing.one_by_one(habit["uses"])
     )
     return f"- {quoted(habit['name'])} | {habit['entries']} | {uses}"
 

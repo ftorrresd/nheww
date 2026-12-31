@@ -6,6 +6,7 @@ const LINES = {
   painel: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   entries: "M3 7h17l-4-4M21 17H4l4 4",
   cotas: "M21 13a9 9 0 1 1-10-10v10zM14 2v8h8a9 9 0 0 0-8-8Z",
+  joint: "M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5",
   metas: "M22 12a10 10 0 1 1-10-10M17 12a5 5 0 1 1-5-5M12 12l6-6m-1 1V4l4-3v3h3l-4 3Z",
   fixos: "M5 22V2l3 2 4-2 4 2 3-2v20l-3-2-4 2-4-2zM9 9h6M9 14h4",
   cartoes: "M2 5h20v14H2zM2 10h20M6 15h4",

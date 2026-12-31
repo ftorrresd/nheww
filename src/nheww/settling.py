@@ -99,16 +99,28 @@ class Known:
         return None
 
     def always(self, counterparty: str, kind: str) -> tuple[str, ...]:
-        """The categorias that everything of this contraparte has had; none, when that was not always the same."""
+        """The categoria that everything of this contraparte has had; none, when that was not always the same."""
         slug = normalize(counterparty)
-        had = {
-            tuple(use["categories"])
-            for one in self.habits
-            if normalize(one["name"]) == slug
-            for use in one["uses"]
-            if use["kind"] == kind
-        }
-        return had.pop() if len(had) == 1 else ()
+        return filing.usual(
+            [
+                use["categories"]
+                for one in self.habits
+                if normalize(one["name"]) == slug
+                for use in one["uses"]
+                if use["kind"] == kind
+            ]
+        )
+
+    def others(self, names: Sequence[str], said: str) -> tuple[str, ...] | str:
+        """The categorias that go beside the one that was chosen, each of which these words name; or what is wrong."""
+        found = []
+        for name in names:
+            if (one := self.category(name)) is None:
+                return f"{name!r} is not on the list of categories"
+            if not filing.is_named(one, said):
+                return f"nobody named {one!r}, so it is not in more_categories"
+            found.append(one)
+        return tuple(found)
 
     def knows(self, counterparty: str) -> bool:
         there = [one["name"] for one in self.habits] + [party for party, _ in self.expected]
@@ -180,6 +192,10 @@ class One(Args):
     category: Annotated[str, Field(max_length=MAX_CATEGORY)] | None = Field(
         None, description="result new, always for expense and refund: one of the list."
     )
+    more_categories: list[Annotated[str, Field(max_length=MAX_CATEGORY)]] = Field(
+        default_factory=list,
+        description='result new: others of the list, only when "What the household asked to remember" names them for this.',
+    )
     method: (
         Literal[
             "pix",
@@ -226,7 +242,7 @@ TOOL = {
 
 ALLOWED = {
     "entry": {"entry"},
-    "new": {"kind", "counterparty", "category", "method", "description"},
+    "new": {"kind", "counterparty", "category", "more_categories", "method", "description"},
     "doubt": {"why", "may_be", "counterparty"},
 }
 
@@ -288,8 +304,8 @@ def context(part: Part) -> str:
         lines += ["", "# Known counterparties (what their entries have been, and how many)"]
         for one in known.habits:
             uses = "; ".join(
-                f"{use['kind']}, {', '.join(map(quoted, use['categories'])) or 'no category'}, {use['entries']}"
-                for use in one["uses"]
+                f"{kind}, {quoted(name) if name else 'no category'}, {entries}"
+                for kind, name, entries in filing.one_by_one(one["uses"])
             )
             lines.append(f"- {quoted(one['name'])} | {uses}")
     if known.expected:
@@ -407,7 +423,7 @@ def _check(said: Sequence[One], part: Part) -> tuple[dict[int, Answer], dict[int
         item = items.get(one.movimento)
         if item is None or one.movimento in wrong:
             continue
-        given = {name for name in one.model_fields_set if getattr(one, name) is not None}
+        given = {name for name in one.model_fields_set if getattr(one, name) not in (None, [])}
         if extra := given - ALLOWED[one.result] - {"movimento", "result"}:
             wrong[one.movimento] = (
                 f"{', '.join(sorted(extra))} not allowed with result {one.result}"
@@ -457,6 +473,10 @@ def _new(one: One, item: Item, known: Known, taken: set[int]) -> Answer | str:
         categories = (category,)
     if not categories and one.kind in FILED:
         return "a new one of this kind needs a category of the list"
+    others = known.others(one.more_categories, "\n".join(known.notes))
+    if isinstance(others, str):
+        return others
+    categories = tuple(dict.fromkeys((*categories, *others)))
     if suspects(item, one.counterparty, taken):
         return (
             "an entry listed under it seems to be the same, so it is that entry or a doubt, which"

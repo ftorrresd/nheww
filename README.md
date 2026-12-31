@@ -156,6 +156,9 @@ the device.
 | "aluguel 2.400 todo dia 5", "o aluguel vai pra 2.600 em março", "a internet acaba em maio" | Shows a button that creates, changes or ends the fixo, for one of you to press. What is missing it asks |
 | "queremos juntar 5.000 pra viagem até julho", "guardei 300 pra viagem", "tirei 100 da meta da viagem" | Creates the meta, puts money in it or takes it out. It is not a lançamento |
 | "não teve faxina este mês" | Takes it that there is nothing to pay this month. The fixo goes on |
+| "jantar no Sabor Mineiro, 100, foi na viagem" | Records it in Restaurantes and in Viagem. It chooses one category by itself, and adds others only when you, or something it was asked to remember, name them |
+| "o almoço de ontem também foi na viagem", "esse não foi na viagem" | Adds that category, or takes it away, and leaves the others |
+| "quanto gastamos em restaurantes na viagem?" | Counts what is in both. By category each has its whole figure, so they are never added up |
 | Say what was wrong ("foi no débito", "foi 54, não 45") | Corrects the entry. For an older one, give the number ("o #42 foi no crédito") |
 | Say any of this in a voice note | The same as in writing |
 | Tap a lançamento and then "Editar" or "Excluir" | Corrects it or excludes it, for everyone (see below) |
@@ -233,7 +236,10 @@ can be in one cota only. A lançamento with categories in two cotas counts whole
 that has both. The bar shows how much was used, with a mark for how far the month is, and says it
 in words from 80% on. nheww never refuses a lançamento because of a cota: at 80% and at 100% it notifies you both, once
 each in a month. A change counts from this month on, and the months before keep the limit they had. Once
-there is a cota, the same line shows all of them together, with each lançamento once. Ask "quanto ainda dá pra
+there is a cota, the same line shows all of them together, with each lançamento once. With "Juntar cotas" you make one that joins
+others: "Lazer" over the cotas of Restaurantes and Viagem, say. They keep their limits, and Lazer has a name, a limit and
+warnings of its own; the form suggests the sum of theirs. A lançamento that is in both counts once in it. When you remove a cota it
+leaves the ones that join it, and one with none left ends. Ask "quanto ainda dá pra
 comer fora?" and nheww answers with the same number.
 
 **Fixos.** What you pay or receive every month (rent, electricity, a salary) is a fixo. Tell nheww, or use "Editar fixos" in

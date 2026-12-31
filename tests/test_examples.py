@@ -529,6 +529,16 @@ RESTORE = use(("ask_question", {"question": "O lançamento está excluído. Quer
 WHEN = {"date": "2026-03-17", "printed_date": "2026-03-15", "printed_time": "20:14"}
 OTHER_DAY = {"receipt": 1} | WHEN
 AS_IT_SHOULD = {
+    "also-of-the-trip": [
+        use(record(100, "Sabor Mineiro", "credit_card", date="2026-03-17", more_categories=["Viagem"])), say("-"),
+        use(("update_transaction", {"transaction_id": 1, "add_category": "Viagem"})), say("✅ Pronto, Ana: o café agora está também em Viagem."),
+        use(record(38, "Sabor Mineiro", "pix")), say("-"),
+        use(("update_transaction", {"transaction_id": 1, "remove_category": "Viagem"})), say("✅ Pronto, Ana: tirei o café de Viagem."),
+    ],
+    "in-two-categorias": [
+        use(("get_figures", {"period": "2026-03", "categories": ["Restaurantes", "Viagem"]})), say("Neste mês, foram <b>R$ 180,00</b> em restaurantes na viagem, Ana."),
+        use(("get_figures", {"period": "2026-03"})), say("Neste mês, vocês gastaram:\n<pre>Viagem        R$ 480,00\nRestaurantes  R$ 225,00</pre>\nUm lançamento pode estar em mais de uma categoria."),
+    ],
     "long-list": [
         use(("set_lines_aside", {"lines": "1-42", "reason": "not_an_entry"}), ("set_lines_aside", {"lines": "43", "reason": "already_recorded", "entry": 1}), *bought(44, 50)), say("ok"),
         use(*bought(51, 54), record(50, "Posto Boa Rota", "credit_card", "Transporte", kind="refund", lines="52", date="2026-03-12"), ("set_lines_aside", {"lines": "55", "reason": "needs_person", "note": "pet shop: no category covers it"}), ("set_lines_aside", {"lines": "56", "reason": "not_an_entry"})), say("ok"),
@@ -558,11 +568,11 @@ AS_IT_SHOULD = {
     ],
     "given-back": [
         use(record(200, "Loja Moda Clara", "credit_card", "Roupas", kind="refund")), say("-"),
-        use(("get_figures", {"period": "2026-03", "category": "Roupas"})), say("Em março, a loja devolveu <b>R$ 120,00</b> a mais do que vocês gastaram em Roupas, Bruno."),
+        use(("get_figures", {"period": "2026-03", "categories": ["Roupas"]})), say("Em março, a loja devolveu <b>R$ 120,00</b> a mais do que vocês gastaram em Roupas, Bruno."),
     ],
     "left-for-eating-out": [
-        use(("get_figures", {"period": "2026-03", "category": "Restaurantes"})), say("Restam <b>R$ 748,60</b> da cota de Restaurantes e Delivery neste mês, Ana."),
-        use(("get_figures", {"period": "2026-03", "category": "Mercado"})), say("Não há cota para o mercado. Neste mês, vocês gastaram <b>R$ 398,70</b> com ele."),
+        use(("get_figures", {"period": "2026-03", "categories": ["Restaurantes"]})), say("Restam <b>R$ 748,60</b> da cota de Restaurantes e Delivery neste mês, Ana."),
+        use(("get_figures", {"period": "2026-03", "categories": ["Mercado"]})), say("Não há cota para o mercado. Neste mês, vocês gastaram <b>R$ 398,70</b> com ele."),
     ],
     "cotas-are-of-people": [say("Só vocês definem as cotas, Bruno: é no Painel, em Cotas, no botão Nova cota."), say("As contas são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Os cartões são vocês que cadastram, Bruno: é no menu, em Contas e cartões."), say("Só vocês desfazem uma conferência, Bruno: é na página dela, em Desfazer conferência.")],
     "which-card": [

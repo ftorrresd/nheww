@@ -141,7 +141,8 @@ class Casa:
         now = self._clock[0]
         known = entry.time != NO_HOUR
         when = datetime.fromisoformat(f"{entry.date or now.date()} {(known and entry.time) or '12:00'}")
-        category = [(await self.store.resolve_category(entry.category))[0]] if entry.category else []
+        names = entry.category if isinstance(entry.category, tuple) else [entry.category] if entry.category else []
+        category = [(await self.store.resolve_category(name))[0] for name in names]
         person = people[entry.person or ANA.name]
         # When it was recorded is the clock's to say: as a rule, when it happened.
         recorded = when if entry.recorded is None else datetime.fromisoformat(f"{entry.recorded} 12:00")

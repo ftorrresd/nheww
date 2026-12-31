@@ -315,7 +315,7 @@ async def test_a_person_may_name_a_new_one_themselves(casa, ana, text, category,
 
 async def test_a_correction_is_held_to_the_list_too(casa, ana):
     await entry(casa, "Casa")
-    to = lambda name: use(("update_transaction", {"transaction_id": 1, "category": name}))  # noqa: E731
+    to = lambda name: use(("update_transaction", {"transaction_id": 1, "categories": [name]}))  # noqa: E731
     await tell(casa, ana, "@nheww isso foi ração", "a", to("Animais"), say("Em qual fica?"))
     assert casa.llm.tool_results()[0]["ok"] is False and await lines(ana) == [(1, "Casa")]
     await tell(casa, ana, "@nheww põe o almoço na categoria animais", "b", to("Animais"), say("✅ Mudei a categoria, Ana."))

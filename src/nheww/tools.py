@@ -7,6 +7,8 @@ Nothing here destroys anything. An entry is excluded by a person, in the app (ex
 nothing here imports): offer_exclusion only puts the entry in the conversa with the button.
 Two categories are merged by a person too (categories.py): offer_merge puts the button there. And only
 a person adds a category to the list: a name that is not on it is refused unless one of them chose it.
+Of the categories of an entry nheww chooses one. Another is refused unless somebody named it, and so is a
+correction that would take away one that nobody spoke of (Toolbox._changed_to).
 A meta is removed, and what was put in one is excluded, by a person too (exclusion.py again).
 A fixo is created, changed and ended by a person as well (fixos.py): offer_fixo puts the button there.
 Forgetting a note cannot be done yet, and the prompt has the model say so.
@@ -29,13 +31,13 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, WithJsonSchema
 
-from . import filing, keeping, metas, previstos
+from . import filing, keeping, metas, previstos, refunding
 from .ahead import Ahead, InMonth, Outlook
 from .cartoes import Cartao, Cartoes, Fatura
 from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
 from .contas import Contas
-from .cotas import Cotas, Use
+from .cotas import Cota, Cotas, Use
 from .db import QueryRejected
 from .documents import MAX_LINES, days_in
 from .happened import Differ, Happened, Printed, chosen, day_labels, happened, zone_of
@@ -44,6 +46,7 @@ from .models import (
     MAX_CATEGORY_DESCRIPTION,
     MAX_COUNTERPARTY,
     MAX_DESCRIPTION,
+    MOST_CATEGORIES,
     Change,
     OutExclusion,
     OutFile,
@@ -208,6 +211,10 @@ class _Read(Args):
 _PRINTED = tuple(_Read.model_fields)
 
 
+Category = Annotated[str, Field(min_length=1, max_length=MAX_CATEGORY)]
+MoreCategories = Annotated[list[Category], Field(max_length=MOST_CATEGORIES)]
+
+
 class RecordTransaction(_Divided, _Read):
     """Records one entry in the household ledger. A purchase in installments is one call: the system \
 makes an entry of each month. Returns the entry with its number, or possible_duplicate (nothing \
@@ -251,6 +258,11 @@ saved) when there is an equal one."""
         max_length=MAX_CATEGORY,
         description="Its name on the list, or a new one that a person chose. Required for an "
         "expense or a refund.",
+    )
+    more_categories: MoreCategories = Field(
+        default_factory=list,
+        description="Others that it is in too, each only when the message, an answer or a memory note names "
+        'it for this entry ("bolo na padaria, foi da festa"). What the counterparty had before is no reason.',
     )
     category_description: str | None = Field(
         None,
@@ -325,11 +337,20 @@ class UpdateTransaction(_Read):
         description='New time of day, HH:MM. The day is kept. "none" takes it away: nobody knows it.',
     )
     description: str | None = Field(None, min_length=1, max_length=MAX_DESCRIPTION)
-    category: str | None = Field(
+    add_category: Category | None = Field(
         None,
-        min_length=1,
-        max_length=MAX_CATEGORY,
-        description="Its name on the list, or a new one that a person chose.",
+        description='One that it is in too, when they say so ("foi da festa", "conta como presente"): the others stay. '
+        "It is on the list, or a new one that a person chose.",
+    )
+    remove_category: Category | None = Field(
+        None, description="One that it is not in, when they say so: the others stay."
+    )
+    categories: (
+        Annotated[list[Category], Field(min_length=1, max_length=MOST_CATEGORIES)] | None
+    ) = Field(
+        None,
+        description='All that it is in from now on, when one was wrong ("foi mercado, nao casa"): the right '
+        "one in its place, and with it every other that the entry has.",
     )
     category_description: str | None = Field(
         None, max_length=MAX_CATEGORY_DESCRIPTION, description="Only with a new category."
@@ -417,7 +438,10 @@ listed once, by the installment of now: for the one of another month, give the d
     )
     date_from: dt.date | None = None
     date_to: dt.date | None = None
-    category: str | None = None
+    categories: list[str] = Field(
+        default_factory=list,
+        description='As they are listed. With two, only what is in both ("padaria na festa").',
+    )
     person: str | None = None
     kind: Kind | None = None
     method: Method | None = None
@@ -441,7 +465,9 @@ by person and by payment method, and month by month when it has several whole mo
 that has not begun ("como fica janeiro?"): what is expected in, what is already committed and what \
 is free. Of this month also what it still expects until its end. For one month, \
 `cotas` are the most the household means to spend on some categories. An entry with categories in \
-two cotas counts whole in each, so never add cotas up: `cotas_together` has each entry once. The app shows these same \
+two cotas counts whole in each, so never add cotas up: `cotas_together` has each entry once. A cota with `joins` has a name and a limit of its own \
+over those other cotas, which keep theirs, and each entry once. \
+In `spending_by_category` it is whole in each too: never add those up, the total is `spending`. The app shows these same \
 figures, so whatever is among them comes from here. Call it once for each period to compare. Transfers and deleted entries are in none of them."""
 
     period: Annotated[Period, BeforeValidator(_period), WithJsonSchema({"type": "string"})] = Field(
@@ -449,7 +475,11 @@ figures, so whatever is among them comes from here. Call it once for each period
         'given day in it "week:2026-03-18", one day "2026-03-18", or from one day to another, '
         'both included, "2026-03-01..2026-03-15".'
     )
-    category: str | None = Field(None, description="Only this category, as it is listed.")
+    categories: list[str] = Field(
+        default_factory=list,
+        description="Only this category, as it is listed. With two, only what is in both "
+        '("quanto foi de mercado na festa?").',
+    )
     person: str | None = Field(None, description="Only what this person paid or received.")
     method: Method | None = Field(None, description="Only this payment method.")
 
@@ -498,6 +528,7 @@ record_transaction; leave out what is not known."""
     person: str | None = None
     counterparty: str | None = Field(None, max_length=MAX_COUNTERPARTY)
     category: str | None = Field(None, max_length=MAX_CATEGORY)
+    more_categories: MoreCategories = Field(default_factory=list)
     method: Method | None = None
     card: str | None = Field(None, max_length=MAX_COUNTERPARTY)
     account: str | None = Field(None, max_length=MAX_COUNTERPARTY)
@@ -619,6 +650,11 @@ person can, by pressing it. The bill of a credit card is no fixo, because its pu
         None, min_length=1, max_length=MAX_COUNTERPARTY, description="Who is paid, or who pays."
     )
     category: str | None = Field(None, min_length=1, max_length=MAX_CATEGORY)
+    more_categories: MoreCategories = Field(
+        default_factory=list,
+        description="As in record_transaction. With category they are all that it is in, so to change them pass "
+        "also those that stay.",
+    )
     day: int | None = Field(None, ge=1, le=31, description="Of the month.")
     from_month: str | None = Field(
         None,
@@ -752,6 +788,9 @@ class RunState:
     # about: a tap on its question, or a reply to it.
     answerable: set[int] = field(default_factory=set)
     target: int | None = None
+    earlier: list[int] = field(
+        default_factory=list
+    )  # the threads it may go on from, shown to the model
     discarded: list[int] = field(default_factory=list)  # pending entries this run gave up
     # What could not be saved because the ledger has an equal entry, by the number of that one,
     # with the pending entry it is, if any: a question about it makes it wait.
@@ -839,6 +878,9 @@ _ENTRY_NUMBERS = re.compile(
     r"(?:#|\b(?:lançamentos?|números?|n[ºo°]\.?)\s+#?)(\d+(?:(?:\s*,\s*|\s+e\s+)#?\d+)*)\b(?![.,]\d)",
     re.IGNORECASE,
 )
+
+
+_POINTS_BACK = re.compile(r"\b(tambem|mesm[oa]s?|igual|idem)\b")
 
 
 def entry_numbers(words: str) -> set[int]:
@@ -1031,6 +1073,12 @@ def _reais(cents: int) -> str:
     return f"{'-' if cents < 0 else ''}{abs(cents) // 100}.{abs(cents) % 100:02d}"
 
 
+def _cota_named(cota: Cota) -> dict[str, Any]:
+    if (terms := cota.terms).parts:
+        return {"name": terms.name, "joins": [part.name for part in terms.parts]}
+    return {"categories": list(terms.names)}
+
+
 def _used(of: Use) -> dict[str, str]:
     left = {"left": _reais(of.left)} if of.left >= 0 else {"over_by": _reais(-of.left)}
     return {"limit": _reais(of.limit), "spent": _reais(of.spent), **left}
@@ -1118,8 +1166,13 @@ def _shown(tx: Mapping[str, Any]) -> dict[str, Any]:
 def _kept(entry: Mapping[str, Any]) -> dict[str, Any]:
     """What the model tells of an entry, as a pending one keeps it. Without a category it has nothing of
     them, so that those that are known already stay."""
-    rest = {name: value for name, value in entry.items() if name != "category"}
-    return rest | ({"categories": [entry["category"]]} if entry.get("category") else {})
+    rest = {name: value for name, value in entry.items() if name not in ("category", "more_categories")}  # fmt: skip
+    chosen = _chosen(entry.get("category"), entry.get("more_categories") or ())
+    return rest | ({"categories": chosen} if chosen else {})
+
+
+def _chosen(one: str | None, more: Sequence[str]) -> list[str]:
+    return list(dict.fromkeys([*([one] if one else []), *more]))
 
 
 def _candidate(one: Previsto) -> dict[str, Any]:
@@ -1545,14 +1598,79 @@ class Toolbox:
             "new_category."
         )
 
-    def _categories(self, said: str) -> list[str]:
-        """The one that is meant or, of what people gave several, all of them: the model reads those in one text
-        ("Restaurantes, Viagem"), and gives it back like that."""
-        if self.store.find_category(said) is None:
-            found = [self.store.find_category(one) for one in said.split(", ")]
-            if len(found) > 1 and all(found):
-                return [one["name"] for one in found if one]
-        return [self._category(said)]
+    def _said(self) -> str:
+        """What may name a categoria (Store.said_by_people). An earlier conversation does when the message points back to
+        it: "o almoço também"."""
+        run = self.run
+        back = _POINTS_BACK.search(normalize(self.store.said_in(run.message_id)))
+        threads = [run.thread_id, *(run.earlier if back else ())]
+        return self.store.said_by_people(threads, run.message_id, run.answerable)
+
+    def _unnamed(self, names: Sequence[str], said: str | None = None) -> list[str]:
+        """Those that nobody named. A new one is there because a person chose it (_category)."""
+        if not names:
+            return []
+        if said is None:
+            said = self._said()
+        return [
+            one for one in names if self.store.find_category(one) and not filing.is_named(one, said)
+        ]
+
+    def _with_others(self, one: str | None, more: Sequence[str], had: Sequence[str] = ()) -> list[str]:  # fmt: skip
+        """The categorias of a new entry: the one that nheww chose, and the others that somebody named. `had` are those it
+        has already, or that are certain otherwise."""
+        first, others = one and self._category(one), [self._category(each) for each in more]
+        if guessed := self._unnamed([each for each in others if each != first and each not in had]):
+            raise StoreError(
+                f"Nothing was saved: nobody named {_quoted(guessed)} for this. Choose one by yourself, in "
+                "`category`; more_categories is only for those that the message, an answer or a memory note names."
+            )
+        return _chosen(first, others)
+
+    def _changed_to(self, had: Sequence[str], now: Sequence[str], removed: str | None = None) -> list[str]:  # fmt: skip
+        """The categorias `now` in the place of those it `had`. One may take the place of another. More than that only
+        when somebody spoke of it: neither is one lost that nobody mentioned, nor does one come on a guess."""
+        now = list(dict.fromkeys(now))
+        lost = [one for one in had if one not in now]
+        came = [one for one in now if one not in had]
+        # What was said when it was recorded is no word against it: only the new message is.
+        silent = self._unnamed(
+            [one for one in lost if one != removed], self.store.said_in(self.run.message_id)
+        )
+        if len(silent) > len(came):
+            raise StoreError(
+                f"Nothing was changed: it is in {_quoted(had)}, and this would take away {_quoted(silent)}, of which "
+                "nobody spoke. Pass every one that stays too. If they do want one gone, their words name it, or "
+                "update_transaction takes it in remove_category."
+            )
+        guessed = self._unnamed(came)
+        if len(guessed) > (len(lost) if had else 1):
+            raise StoreError(
+                f"Nothing was changed: nobody named {_quoted(guessed)} for this. One is added only when the message, "
+                "an answer or a memory note names it."
+            )
+        return now
+
+    def _corrected(self, a: UpdateTransaction, entry: Mapping[str, Any]) -> list[str]:
+        """The categorias of an entry after a correction."""
+        had = entry["categories"]
+        now = [self._category(one) for one in a.categories] if a.categories else list(had)
+        added = self._category(a.add_category) if a.add_category else None
+        removed = self._category(a.remove_category) if a.remove_category else None
+        if removed is not None and removed not in had:
+            raise StoreError(
+                f"Nothing was changed: it is not in {removed!r}. It is in {_quoted(had) or 'none'}."
+            )
+        if added is not None and added not in now:
+            # In the place of the one that goes, if one does.
+            now.insert(now.index(removed) if removed in now else len(now), added)
+        now = [one for one in now if one != removed]
+        if not now and (a.kind or entry["kind"]) in IN_CATEGORIES:
+            raise StoreError(
+                f"Nothing was changed: {removed!r} is the only one it has. If their words tell which one it is in "
+                "instead, pass that in add_category too; if not, ask."
+            )
+        return self._changed_to(had, now, removed)
 
     def _known(self) -> str:
         return "The categories: " + ", ".join(c["name"] for c in self.store.categories()) + "."
@@ -1621,13 +1739,20 @@ class Toolbox:
         method = a.method
         if card and method == "unknown" and a.kind in IN_CATEGORIES:
             method = "credit_card"
-        chosen = self._categories(a.category) if a.category else draft.get("categories") or []
+        waits = [self._category(one) for one in draft.get("categories") or ()]
+        given = refunding.had(self.store.db, a.counterparty, int(a.amount * 100), self.run.written_at.date()) if a.kind == "refund" else ()  # fmt: skip
+        chosen = self._with_others(a.category, a.more_categories, (*waits, *given))
+        if waits and not a.category:
+            chosen = _chosen(None, [*waits, *chosen])
+        if given and set(chosen) <= set(given):
+            chosen = list(given)  # it lowers each that its purchase added to
+        elif waits:
+            chosen = self._changed_to(waits, chosen)
         if not chosen and a.kind in IN_CATEGORIES:
             raise StoreError(
                 f"Nothing was saved: this {a.kind} needs its category. {self._known()} If you cannot "
                 "tell which it is, ask."
             )
-        chosen = [self._category(one) for one in chosen]  # a name of before leads to the one of now
         await self._as_the_line_prints(a)
         self._as_of_the_purchase(a, said)
         known_of = await self._happened(a, pending, receipt)
@@ -1679,6 +1804,8 @@ class Toolbox:
             self._refuse_in_a_meta(a, amount, when.day)
             expected = self._expected(a, amount, chosen, when.day, divided)
             settles = expected.surely
+            if settles is not None and set(chosen) <= set(settles.categories):
+                chosen = list(settles.categories)  # which people gave the fixo
             if expected.perhaps:
                 return {
                     "ok": False,
@@ -1850,15 +1977,17 @@ class Toolbox:
             day = found.day if a.date or a.printed_date else None
             time = "none" if time == "none" else found.hour
         changes: dict[str, Any] = {}
-        created = False
+        created: list[str] = []
+        if given.keys() & {"categories", "add_category", "remove_category"}:
+            changes["categories"] = self._corrected(a, entry)
+            created = [one for one in changes["categories"] if not self.store.find_category(one)]
         for key, value in given.items():
             if key == "person":
                 changes["user_id"] = self._person(value).id
             elif key == "receipt":
                 changes["attachment_id"] = await self._receipt(value)
-            elif key == "category":
-                changes["categories"] = named = self._categories(value)
-                created = self.store.find_category(named[0]) is None
+            elif key in ("categories", "add_category", "remove_category"):
+                continue  # all three are one change
             elif key == "card":
                 changes |= self._card(value)
             elif key in ("account", "to_account"):
@@ -1912,8 +2041,8 @@ class Toolbox:
             whole=whole,
         )
         assert tx is not None  # noqa: S101 - it was there just before
-        if created:
-            self._new_category(tx["categories"][0])
+        for name in created:
+            self._new_category(name)
         self._log_change("atualizado", tx)
         asks = self._which_card(tx, {"said": True} if "cartao_id" in changes else {})
         # Of one that was by credit card already it was asked, or is in the Painel.
@@ -1963,7 +2092,7 @@ class Toolbox:
             text=a.text,
             date_from=a.date_from,
             date_to=a.date_to,
-            categories=[a.category] if a.category else (),
+            categories=self._listed(a.categories),
             user_id=person.id if person else None,
             kind=a.kind,
             method=a.method,
@@ -1980,14 +2109,19 @@ class Toolbox:
             )
         return found
 
+    def _listed(self, names: Sequence[str]) -> list[str]:
+        found = []
+        for name in names:
+            if (one := self.store.find_category(name)) is None:
+                raise StoreError(f"There is no category {name!r}. {self._known()}")
+            found.append(one["name"])
+        return found
+
     async def _get_figures(self, a: GetFigures) -> dict:
         period, today = a.period, self.run.written_at.date()
         only: dict[str, Any] = {}
-        if a.category:
-            category = self.store.find_category(a.category)
-            if category is None:
-                raise StoreError(f"There is no category {a.category!r}. {self._known()}")
-            only["categories"] = [category["id"]]
+        if a.categories:
+            only["categories"] = [self.store.find_category(one)["id"] for one in self._listed(a.categories)]  # fmt: skip
         if a.person:
             only["person"] = self._person(a.person).id
         if a.method:
@@ -2049,11 +2183,11 @@ class Toolbox:
             )
         if kept := self.cotas.of(period, today=today):
             told["cotas"] = [
-                {"categories": list(one.terms.names), **_used(one)}
+                {**_cota_named(one), **_used(one)}
                 for one in kept.cotas
-                if set(only.get("categories", ())) <= set(one.terms.categories)
+                if set(only.get("categories", ())) <= set(one.terms.covers)
             ]
-            if len(told["cotas"]) > 1 and not a.category:
+            if sum("joins" not in one for one in told["cotas"]) > 1 and not a.categories:
                 told["cotas_together"] = _used(kept.together)
             self.run.found = self.run.found or bool(told["cotas"])
         if state == "running":
@@ -2087,6 +2221,14 @@ class Toolbox:
             ).strip()
         if coming.estimate:
             told.setdefault("estimates", []).append("coming")
+        if (
+            sum(part.spending for part in seen.categories) != seen.spending.cents
+            and not a.categories
+        ):
+            told["note"] = (
+                f"{told.get('note', '')} Some entries are in several categories, whole in each: give the figures by "
+                "category without a total of them, and say so in one sentence."
+            ).strip()
         parts = [*seen.categories, *figures.people, *figures.methods]
         if any(cents < 0 for cents in (seen.spending.cents, *(one.spending for one in parts))):
             told["note"] = (
@@ -2109,7 +2251,7 @@ class Toolbox:
             ]
         for one in (told, told.get("still_expected", {}), *told.get("by_month", ())):
             gone = {"free"} if a.person else set()
-            if a.category or a.method:
+            if a.categories or a.method:
                 # Nothing comes in through a category of expenses: this would only mislead.
                 gone = {"left", "free", "left_at_the_end"}
             for name in gone & one.keys():
@@ -2198,6 +2340,9 @@ class Toolbox:
                 "Nothing was asked yet. What their answer told of the pending entry is kept only if it "
                 "is passed in `entry`: call again with it. If it told nothing, call again as it was."
             )
+        if a.entry is not None and a.entry.more_categories:
+            waits = (await self._pending(a.pending))["draft"] if a.pending else {}
+            self._with_others(a.entry.category, a.entry.more_categories, waits.get("categories") or ())  # fmt: skip
         entry, pending = await self._held_up(a)
         waits = (await self._pending(pending))["draft"] if pending and entry is not None else {}
         if between := _between(waits | (entry or {})):
@@ -2275,7 +2420,11 @@ class Toolbox:
         known = await self._happened(a.entry, pending)
         so_far |= await self._dated(a.entry, known, pending, divided)
         if pending:
-            return _kept(so_far), pending["id"]
+            kept, had = _kept(so_far), pending["draft"].get("categories") or []
+            if had and "categories" in kept:
+                now = [(self.store.find_category(one) or {"name": one})["name"] for one in kept["categories"]]  # fmt: skip
+                kept["categories"] = self._changed_to(had, now if so_far["category"] else [*had, *now])  # fmt: skip
+            return kept, pending["id"]
         # With nothing said about when, an entry gets the day its message was sent.
         so_far["date"] = so_far["date"] or self.run.written_at.date()
         return _kept(so_far) | {"currency": self.settings.currency}, None
@@ -2468,19 +2617,22 @@ class Toolbox:
             if fixo.last is not None and begins > fixo.last:
                 raise StoreError(f"F{fixo.id} ends in {fixo.last}, before that month.")
             kind, terms = fixo.kind, replace(previstos.about(self.store.db, fixo, begins), **said)
-            if a.what == "change" and not said and a.category is None:
+            if a.what == "change" and not said and a.category is None and not a.more_categories:
                 raise StoreError("Nothing to change was given.")
         if begins < month:
             raise StoreError(
                 "Months that are over stay as they were: from_month is this one or later."
             )
-        if a.category is not None and a.what != "end":
-            names = self._categories(a.category)
-            if self.store.find_category(names[0]) is None:
-                self.store.add_category(names[0])
-                self._new_category(names[0])
-            said["categories"] = names
-            terms = replace(terms, categories=tuple(names))
+        if (a.category or a.more_categories) and a.what != "end":
+            had = terms.categories
+            chosen = self._with_others(a.category, a.more_categories, had)
+            chosen = self._changed_to(had, chosen if a.category else [*had, *chosen])
+            for name in chosen:
+                if self.store.find_category(name) is None:
+                    self.store.add_category(name)
+                    self._new_category(name)
+            said["categories"] = chosen
+            terms = replace(terms, categories=tuple(chosen))
         offer = OutFixo(
             a.what,
             begins,

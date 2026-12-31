@@ -43,8 +43,7 @@ async def december(casa, bruno):
 
 async def made(casa, limit: int, *names: str) -> int:
     kept = Cotas(casa.store)
-    kept.add(limit * 100, [(await casa.store.resolve_category(name))[0] for name in names], 2)
-    return kept.terms()[-1].id
+    return kept.add(limit * 100, [(await casa.store.resolve_category(name))[0] for name in names], 2)
 
 
 def row(page: Page, name: str) -> Locator:
@@ -307,6 +306,127 @@ async def test_the_notification_opens_the_painel(december, new_page):
     await expect(heading(page, "Dezembro")).to_be_visible()
 
 
+async def test_one_that_joins_others_is_made_with_the_sum_of_their_limits_suggested(december, new_page):
+    food = await made(december, 800, "Restaurantes")
+    page = await new_page(**PHONE)
+    await opened(page)
+    await expect(row(page, "Restaurantes")).to_be_visible()
+    await expect(button(page, "Juntar cotas")).to_have_count(0)  # there is nothing to join yet
+    trip = await made(december, 500, "Transporte")
+    dinner = await entry(december, "146.50", category="Restaurantes")
+    its = [(await december.store.resolve_category(name))[0] for name in ("Restaurantes", "Transporte")]
+    await december.store.update_transaction(dinner, {"category_ids": its})
+    await expect(page.get_by_text("Um gasto que está em duas cotas conta inteiro em cada uma, mas só uma vez no total do mês.")).to_be_visible()
+    await button(page, "Juntar cotas").click()
+    form = page.get_by_role("dialog", name="Juntar cotas")
+    limit = form.get_by_label("Limite por mês em reais")
+    await button(page, "Salvar").click()
+    await expect(form.get_by_role("alert")).to_have_text("Dê um nome para a cota.")
+    await expect(form.get_by_label("Nome")).to_be_focused()
+    await form.get_by_label("Nome").fill("Lazer")
+    await button(page, "Salvar").click()
+    await expect(form.get_by_role("alert")).to_have_text("Escolha pelo menos duas cotas.")
+    await box(page, "Restaurantes").check()
+    await expect(limit).to_have_value("800,00")
+    await box(page, "Transporte").check()
+    await expect(limit).to_have_value("1.300,00")
+    # What somebody types stays, also when it is nothing.
+    await limit.fill("")
+    await expect(limit).to_have_value("")
+    await limit.fill("1000")
+    await box(page, "Transporte").uncheck()
+    await box(page, "Transporte").check()
+    await expect(limit).to_have_value("1000")
+    await expect(form.get_by_text("As cotas escolhidas somam R$ 1.300,00.")).to_be_visible()
+    await button(page, "Salvar").click()
+    await expect(form).to_have_count(0)
+    await expect(page.locator(".cotas [role=status]")).to_have_text("Cota criada.")
+    await expect(row(page, "Lazer")).to_have_accessible_name("Lazer restam R$ 853,50 R$ 146,50 de R$ 1.000 Junta Restaurantes + Transporte")
+    assert [part.id for part in Cotas(december.store).terms()[-1].parts] == [food, trip]
+    # It opens its lançamentos, and is changed and removed as the others.
+    await row(page, "Lazer").click()
+    await page.get_by_role("link", name="Ver lançamentos").click()
+    await expect(heading(page, "Lazer")).to_be_focused()
+    await expect(page.locator(".total")).to_have_text("R$ 146,50")
+    await page.go_back()
+    await button(page, "Editar a cota Lazer").click()
+    await expect(form).to_have_count(0)
+    form = page.get_by_role("dialog", name="Editar cota")
+    await expect(form.get_by_label("Limite por mês em reais")).to_have_value("1.000,00")
+    await form.get_by_label("Nome").fill("Passeios")
+    await button(page, "Salvar").click()
+    await button(page, "Editar a cota Passeios").click()
+    await button(page, "Remover").click()
+    asked = page.get_by_role("dialog", name="Remover a cota Passeios?")
+    await expect(asked).to_contain_text("As cotas que ela junta continuam valendo.")
+    await button(page, "Remover").click()
+    await expect(page.locator(".cotas [role=status]")).to_have_text("Você removeu a cota Passeios.")
+    await expect(row(page, "Passeios")).to_have_count(0)
+    await expect(row(page, "Restaurantes")).to_be_visible()
+
+
+async def test_whoever_ends_a_cota_is_told_what_happens_to_the_one_that_joins_it(december, new_page):
+    food, trip = await made(december, 800, "Restaurantes"), await made(december, 500, "Transporte")
+    Cotas(december.store).join("Lazer", 130000, [food, trip], 2)
+    page = await new_page(**PHONE)
+    await enter(page)
+    base = page.url.split("#")[0]
+    listed = page.get_by_role("list", name="Categorias")
+    into = page.get_by_label("Para onde vão os lançamentos")
+
+    async def merging(name: str) -> None:
+        await page.goto(base + "#/categorias")
+        await listed.get_by_role("button", name=name).click()
+        await button(page, "Juntar com outra").click()
+
+    await made(december, 50, "Casa")
+    await entry(december, "10", category="Restaurantes")
+    await entry(december, "10", category="Transporte")
+    await merging("Restaurantes")
+    await into.select_option("Casa")
+    await expect(page.get_by_role("dialog")).to_contain_text("A cota de Restaurantes acaba. Ela sai da cota Lazer, que continua com as outras. Não dá")
+    await button(page, "Voltar").click()
+    await button(page, "Cancelar").click()
+
+    await page.goto(base + "#/cotas")
+    await row(page, "Restaurantes").first.click()
+    await button(page, "Editar a cota de Restaurantes").click()
+    await button(page, "Remover").click()
+    await expect(page.get_by_role("dialog")).to_contain_text("Nenhum lançamento muda. Ela sai da cota Lazer, que continua com as outras.")
+    await button(page, "Remover").click()
+    await expect(row(page, "Lazer")).to_have_accessible_name(re.compile("Junta Transporte$"))
+    await merging("Transporte")
+    await into.select_option("Casa")
+    await expect(page.get_by_role("dialog")).to_contain_text("A cota Lazer, que só tinha ela, também acaba. Não dá")
+    await button(page, "Voltar").click()
+    await button(page, "Cancelar").click()
+    await page.goto(base + "#/cotas")
+    await row(page, "Transporte").first.click()
+    await button(page, "Editar a cota de Transporte").click()
+    await button(page, "Remover").click()
+    await expect(page.get_by_role("dialog")).to_contain_text("A cota Lazer, que só tinha ela, também acaba.")
+
+
+async def test_what_the_other_person_changes_in_one_that_joins_others_is_asked_about(december, new_page):
+    parts = [await made(december, limit, name) for limit, name in ((800, "Restaurantes"), (500, "Transporte"), (300, "Casa"))]
+    kept = Cotas(december.store)
+    number = kept.join("Lazer", 130000, parts[:2], 2)
+    page = await new_page(**PHONE)
+    await opened(page)
+    await row(page, "Lazer").click()
+    await button(page, "Editar a cota Lazer").click()
+    form = page.get_by_role("dialog", name="Editar cota")
+    await form.get_by_label("Limite por mês em reais").fill("700")
+    kept.change(number, 1, 2, limit=100000, parts=parts)
+    await expect(form.get_by_text("Bruno mudou esta cota enquanto você editava.")).to_be_visible()
+    await expect(box(page, "Casa")).to_be_checked()  # not touched here: it follows
+    await button(page, "Salvar").click()
+    await form.get_by_role("button", name="Manter o meu: Limite por mês").click()
+    await button(page, "Salvar").click()
+    await expect(form).to_have_count(0)
+    await expect(row(page, "Lazer")).to_have_accessible_name("Lazer restam R$ 700,00 R$ 0,00 de R$ 700 Junta Restaurantes + Transporte + Casa")
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("screen", [PHONE, COMPUTER], ids=["phone", "computer"])
 async def test_cotas_are_accessible(december, new_page, screen, scheme):
@@ -368,6 +488,33 @@ async def test_cotas_are_accessible(december, new_page, screen, scheme):
     await page.locator("section.cotas").evaluate("e => e.scrollIntoView()")
     await check("many-list", "")
     await check("top-many", "#")
+    kept = Cotas(december.store)
+    food, *others = [one.id for one in kept.terms()]
+    kept.join("Passeios com as crianças", 260000, [food, *others[1:]], 2)
+    both = await entry(december, "33", category="Transporte")
+    await december.store.update_transaction(both, {"categories": ["Transporte", "Restaurantes"]})
+    await page.goto(base + "#/cotas")
+    await expect(row(page, "Passeios")).to_be_visible()
+    await expect(page.get_by_text("Um gasto que está em duas cotas")).to_be_visible()
+    await check("joint", "")
+    await row(page, "Passeios").click()
+    await row(page, "Passeios").evaluate("e => e.scrollIntoView()")
+    await check("joint-open", "")
+    await button(page, "Editar a cota Passeios com as crianças").click()
+    await check("joint-edit", "")
+    await button(page, "Cancelar").click()
+    await button(page, "Juntar cotas").click()
+    await box(page, "Mercado").check()
+    await box(page, "Casa").check()
+    await check("joint-new", "")
+    await button(page, "Salvar").click()
+    await check("joint-nameless", "")
+    await button(page, "Cancelar").click()
+    await row(page, "Restaurantes").first.click()
+    await button(page, "Editar a cota de Restaurantes e Delivery").click()
+    await button(page, "Remover").click()
+    await check("joint-left", "")
+    await page.get_by_role("button", name="Fechar").click()
     await page.goto(base + "#/painel")
     await button(page, "Editar a cota de Restaurantes e Delivery").click()
     await expect(page.get_by_label("Limite por mês em reais")).to_have_value("900,00")

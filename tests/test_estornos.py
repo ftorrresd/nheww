@@ -85,7 +85,7 @@ async def test_nheww_is_told_the_same_figures(casa, ana):
         assert [amount for _, amount in told["spending_by_category"]] == [said(part["amount"]) for part in seen["categories"]]
         [[spent, received]] = await query(casa, f"SELECT round(sum(spent), 2), round(sum(received), 2) FROM ledger WHERE occurred_on LIKE '{period}%'")
         assert (f"{spent:.2f}", f"{received:.2f}") == (told["spending"], told["income"])
-    assert (await ask(casa, period="2026-12", category="Roupas"))["spending"] == "-120.00"
+    assert (await ask(casa, period="2026-12", categories=["Roupas"]))["spending"] == "-120.00"
     assert "gave back" in (await ask(casa, period="2026-12"))["note"]
     assert "gave back" not in (await ask(casa, period="2026-11")).get("note", "")
 
@@ -155,7 +155,7 @@ async def test_an_income_that_was_an_estorno_all_along_needs_a_categoria_too(tal
     number = await entry(talking, "200", kind="income", shop="Loja Azul", category=None)
     refused = await tool(talking, "update_transaction", transaction_id=number, kind="refund")
     assert "needs its category" in refused["error"]
-    assert (await tool(talking, "update_transaction", transaction_id=number, kind="refund", category="Roupas"))["ok"]
+    assert (await tool(talking, "update_transaction", transaction_id=number, kind="refund", categories=["Roupas"]))["ok"]
     seen = await painel(ana)
     assert (seen["income"], seen["spending"]) == ("0,00", "-200,00")
     [change] = (await ana.get(f"/api/entries/{number}")).json()["history"][-1:]

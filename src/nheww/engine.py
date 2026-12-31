@@ -1671,6 +1671,7 @@ class Engine:
         # conversation being answered: what was said, and the entries it was about.
         earlier = []
         threads = await self.store.earlier_threads(thread_id, self.settings.thread_minutes)
+        run.earlier = [thread["id"] for thread in threads]
         for thread in threads:
             earlier.append(
                 {

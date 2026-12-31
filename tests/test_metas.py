@@ -586,7 +586,7 @@ async def test_nheww_knows_the_metas_and_what_was_put_in_them(casa, ana):
     assert '- S1 · 2026-12-01 12:00 · 200.00 put into "Viagem" · Ana' in casa.llm.last_context
     result = casa.llm.tool_results()[-1]
     assert (result["income"], result["left"], result["put_into_metas"]) == ("1000.00", "800.00", "200.00")
-    await told(casa, ana, "nheww, e com mercado?", use(("get_figures", {"period": "2026-12", "category": "Mercado"})), say("Nada."))
+    await told(casa, ana, "nheww, e com mercado?", use(("get_figures", {"period": "2026-12", "categories": ["Mercado"]})), say("Nada."))
     assert "put_into_metas" not in casa.llm.tool_results()[-1]
     # Of a year, in the month it happened.
     await told(casa, ana, "nheww, e no ano?", use(("get_figures", {"period": "2026"})), say("R$ 800,00."))

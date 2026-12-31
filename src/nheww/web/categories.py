@@ -26,6 +26,7 @@ from .wire import (
     Category,
     CategoryGiven,
     CotaOf,
+    JointOf,
     Merging,
     Unfit,
     answer,
@@ -40,9 +41,19 @@ def routes(store: Store) -> list[Route]:
     cotas = Cotas(store)
 
     def listed() -> Response:
+        terms = cotas.terms()
         of = {
-            category: CotaOf(id=one.id, name=one.name, alone=len(one.categories) == 1)
-            for one in cotas.terms()
+            category: CotaOf(
+                id=one.id,
+                name=one.name,
+                alone=len(one.categories) == 1,
+                joined_by=[
+                    JointOf(name=other.name, alone=len(other.parts) == 1)
+                    for other in terms
+                    if one in other.parts
+                ],
+            )
+            for one in terms
             for category in one.categories
         }
         return answer(

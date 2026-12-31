@@ -50,7 +50,7 @@ async def created(phone, limit: str, *names: str) -> dict:
     """The cota, as the form gets it."""
     answer = await create(phone, limit, *names)
     assert answer.status_code == 200, answer.text
-    return answer.json()["cotas"][-1]
+    return max(answer.json()["cotas"], key=lambda one: one["id"])
 
 
 async def change(phone, cota: dict, **fields):
@@ -382,8 +382,8 @@ async def test_the_list_of_categorias_says_which_cota_each_is_in(casa, ana):
     both = await created(ana, "100", "Delivery", "Mercado")
     own = await created(ana, "50", "Casa")
     of = {one["name"]: one["cota"] for one in (await ana.get("/api/categories")).json()["categories"]}
-    assert of["Delivery"] == of["Mercado"] == {"id": both["id"], "name": "Delivery e Mercado", "alone": False}
-    assert of["Casa"] == {"id": own["id"], "name": "Casa", "alone": True}
+    assert of["Delivery"] == of["Mercado"] == {"id": both["id"], "name": "Delivery e Mercado", "alone": False, "joined_by": []}
+    assert of["Casa"] == {"id": own["id"], "name": "Casa", "alone": True, "joined_by": []}
     assert of["Contas"] is None
 
 
@@ -603,8 +603,8 @@ async def test_nheww_is_told_the_figures_the_painel_shows(casa, ana):
     house = {"categories": ["Casa"], "limit": "50.00", "spent": "60.00", "over_by": "10.00"}
     assert (await told(casa, "2026-12"))["cotas"] == [food, house]
     # Asked about one categoria, or about one person: a cota is the whole casa's.
-    assert (await told(casa, "2026-12", category="Delivery", person="Ana"))["cotas"] == [food]
-    without = await told(casa, "2026-12", category="Mercado")
+    assert (await told(casa, "2026-12", categories=["Delivery"], person="Ana"))["cotas"] == [food]
+    without = await told(casa, "2026-12", categories=["Mercado"])
     assert without["cotas"] == [] and "no cota" in without["note"]
     # Where the Painel shows none, nothing is said of any.
     for period in ("2026", "2027-01", "week:2026-12-18"):
@@ -617,5 +617,5 @@ async def test_nheww_is_told_all_the_cotas_together_with_each_gasto_once(casa, a
     assert [one["spent"] for one in told_now["cotas"]] == ["260.00", "135.00"]
     assert told_now["cotas_together"] == {"limit": "800.00", "spent": "265.00", "left": "535.00"}
     # Of one categoria there is its cota, and nothing to put together.
-    of_one = await told(casa, "2026-12", category="Transporte")
+    of_one = await told(casa, "2026-12", categories=["Transporte"])
     assert [one["spent"] for one in of_one["cotas"]] == ["135.00"] and "cotas_together" not in of_one

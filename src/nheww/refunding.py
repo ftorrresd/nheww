@@ -16,6 +16,7 @@ from typing import Any
 from . import bankwords, cardwords, filing
 from .db import Database
 from .parcelas import day_of
+from .text import normalize
 
 LONGEST = timedelta(days=400)  # between the two
 
@@ -62,6 +63,25 @@ def find(
         f"Estorno de {of['description'][0].lower()}{of['description'][1:]}"[:200]
         if chosen
         else "Estorno",
+    )
+
+
+def had(db: Database, counterparty: str, cents: int, day: date) -> tuple[str, ...]:
+    """The categorias of the purchase that an estorno somebody tells of gives back, as far as they are certain: those of the one of that amount
+    at that shop, or, when none is, of all that cost more. Empty: they did not all have the same ones."""
+    rows = db.rows(
+        f"SELECT sum(t.amount_cents) AS cents, {filing.names()} FROM transactions t JOIN counterparties p ON p.id = t.counterparty_id"
+        " WHERE t.status = 'confirmed' AND t.kind = 'expense' AND p.slug = ?1 AND (t.purchase_id IS NOT NULL OR t.occurred_on <= ?3)"
+        " AND t.occurred_on >= ?2 GROUP BY COALESCE(-t.purchase_id, t.id)",
+        normalize(counterparty),
+        day - LONGEST,
+        day,
+    )
+    its = [row for row in rows if row["cents"] == cents] or [row for row in rows if row["cents"] > cents]  # fmt: skip
+    return (
+        tuple(its[0]["categories"])
+        if len({frozenset(row["categories"]) for row in its}) == 1
+        else ()
     )
 
 

@@ -119,7 +119,7 @@ async def test_what_the_cotas_say_is_of_the_month_the_question_was_written_in(ca
     Cotas(casa.store).add(10_000, [eating], 1)
     await deliver(casa, ana, "paguei 45 no almoço no Sabor Mineiro, pix", "a", None, RECORDED, say("-"))
     casa.now = MORNING
-    look = use(*(("get_figures", asked) for asked in ({"period": NOVEMBER}, {"period": NOVEMBER, "category": "Mercado"}, {"period": DECEMBER})))
+    look = use(*(("get_figures", asked) for asked in ({"period": NOVEMBER}, {"period": NOVEMBER, "categories": ["Mercado"]}, {"period": DECEMBER})))
     await deliver(casa, ana, "nheww, quanto ainda dá pra comer fora este mês?", "b", EVENING, look, say("R$ 55,00, Ana."))
     november, groceries, december = casa.llm.tool_results()
     assert [(one["spent"], one["left"]) for one in november["cotas"]] == [("45.00", "55.00")]

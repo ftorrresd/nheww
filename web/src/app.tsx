@@ -8,7 +8,7 @@ import { setAhead, setClock, useClock } from "./clock";
 import { inConferencia } from "./conferencias";
 import { ContaDialog, type WhichConta } from "./contas";
 import { Conversa } from "./conversa";
-import { CotaDialog } from "./cotas";
+import { CotaDialog, type WhichCota } from "./cotas";
 import { AddEntry, type Completing, EditEntry } from "./edit";
 import type { Editable } from "./entry";
 import { Finder } from "./finder";
@@ -106,7 +106,7 @@ function Casa({ person, kept, place }: { person: Person; kept: Kept; place: stri
   useVisibleScreen(app);
   useClock();
   const [editing, setEditing] = useState<Editable>(); // a lançamento
-  const [cota, setCota] = useState<number | "new">(); // in its form
+  const [cota, setCota] = useState<WhichCota>(); // in its form
   const [conta, setConta] = useState<WhichConta>(); // likewise
   const [cartao, setCartao] = useState<WhichCartao>();
   const [meta, setMeta] = useState<number | "new">();
@@ -290,7 +290,7 @@ function Editing({ number, whole, typed, chat, panel, onClose }: EditingProps) {
 }
 
 /** The form of a cota. It too is no part of the Painel, which may go somewhere else under it. */
-function EditingCota({ panel, which, onClose }: { panel: Panel; which: number | "new"; onClose: () => void }) {
+function EditingCota({ panel, which, onClose }: { panel: Panel; which: WhichCota; onClose: () => void }) {
   useFigures(panel);
   return <CotaDialog panel={panel} which={which} onClose={(gone) => closed(onClose, gone)} />;
 }

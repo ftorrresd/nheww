@@ -758,7 +758,7 @@ def _first_morning(now: datetime) -> datetime:
 
 
 def _of_cota(cota: Cota, threshold: int, now: datetime) -> Notice:
-    name = f"A cota de {shortened(cota.terms.name, 100)}"
+    name = f"A {shortened(cota.terms.called, 108)}"
     limit, used = f"R$ {fmt_cents(cota.limit)}", f"R$ {fmt_cents(cota.spent)}"
     if threshold < 100:
         body = f"{name} está perto do limite: restam R$ {fmt_cents(cota.left)} de {limit}."

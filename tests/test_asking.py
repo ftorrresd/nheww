@@ -420,6 +420,15 @@ async def test_words_on_the_page_also_of_one_alone(casa, ana):
     assert [each["entry"]["counterparty"] for each in (await page(ana, seen_as(seen)))["movimentos"]] == ["Ronalda", "Ronalda Doces"]
 
 
+async def test_words_that_name_two_categorias_give_it_both_and_none_that_they_do_not_name(casa, ana):
+    seen = await asked(casa, ana, pix("05"))
+    both = answers(result="new", kind="expense", category="Casa", more_categories=["Saúde", "Mercado"], description="Faxina")
+    casa.llm.answers = [both, answers(result="new", kind="expense", category="Casa", more_categories=["saude"], description="Faxina")]
+    await write(ana, seen["questions"][0], "faxina, por causa da saúde da minha mãe")
+    assert not casa.llm.answers  # the first one was sent back: nobody spoke of the Mercado
+    assert (await entry(ana, 1))["entry"]["category"] == "Casa, Saúde"
+
+
 async def test_words_that_tell_two_of_them_apart(casa, ana):
     seen = await asked(casa, ana, pix("05"), pix("12", "150.00"), pix("19", "20.00"))
 

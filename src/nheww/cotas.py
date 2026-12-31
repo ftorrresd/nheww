@@ -7,6 +7,12 @@ all take it from `Cotas.of`. A lançamento with categorias in two cotas counts w
 is never added up: all of them together (`Month.together`) are asked of the lançamentos too, and have each once.
 A cota has no name of its own: it is called by its categorias.
 
+**One that joins others** ("Lazer", over the cotas of Restaurantes and of Viagem) has a name and a limit of its own, and
+no categorias: only cotas, which go on with theirs. It joins none that joins others. What it has used is the lançamentos
+that are in any of them, each once. All that adds up the cotas leaves it out, because its parts are there already.
+Which of its parts are there in a month is asked each time it is read (`terms`). So one that ends, in whatever way, leaves it in
+the months in which it is not there any more, and with none left it ends too.
+
 **Months.** A cota is kept as it is from a month on. A change is written for this month, and goes on for
 the coming ones; the months before keep the limit and the categorias they had, and a cota that was
 removed stays in them. The spending of a past month is still what its lançamentos say.
@@ -41,6 +47,7 @@ from .store import Store
 from .text import normalize
 
 THRESHOLDS = (80, 100)  # per cent
+MAX_NAME = 60  # of one that joins others
 OUTSIDE = "Fora das cotas"
 NO_CATEGORY = "Sem categoria"
 
@@ -59,6 +66,38 @@ class NoCategories(ValueError):
 
 class NoSuchCategory(ValueError):
     """One of them is not on the list any more."""
+
+
+class NoName(ValueError):
+    """One that joins others has a name."""
+
+
+class NameTaken(ValueError):
+    """There is a cota that is called so."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.name = name
+
+
+class TooFew(ValueError):
+    """One that joins others is made of two or more."""
+
+
+class NoSuchPart(ValueError):
+    """One of the cotas to join is not there any more."""
+
+
+class JoinsOthers(ValueError):
+    """One of the cotas to join joins others itself."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.name = name
+
+
+class OtherSort(ValueError):
+    """Cotas for one that has categorias, or categorias for one that joins cotas."""
 
 
 class InAnother(ValueError):
@@ -84,10 +123,23 @@ class Terms:
     limit: int  # cents
     categories: tuple[int, ...]
     names: tuple[str, ...]  # of the categorias, in the same order
+    # Of one that joins others, which has no categorias:
+    own_name: str | None = None
+    parts: tuple[Terms, ...] = ()  # as they are in the same month
 
     @property
     def name(self) -> str:
-        return named(self.names)
+        return self.own_name or named(self.names)
+
+    @property
+    def called(self) -> str:
+        """After "a": "cota de Restaurantes", "cota Lazer"."""
+        return f"cota {self.own_name}" if self.parts else f"cota de {self.name}"
+
+    @property
+    def covers(self) -> tuple[int, ...]:
+        """The categorias of the lançamentos that count in it."""
+        return self.categories + tuple(one for part in self.parts for one in part.categories)
 
 
 @dataclass(frozen=True)
@@ -116,8 +168,9 @@ class Cota(Use):
 class Month:
     """The cotas of a month, all of them together, and what was spent in none of them."""
 
-    cotas: list[Cota]
-    together: Use  # each lançamento once, against the sum of their limits
+    cotas: list[Cota]  # the ones that join others last
+    together: Use  # each lançamento once, against the sum of the limits of those that join none
+    in_two: bool  # a lançamento is in two that join none: they add up to more than `together`
     outside: int
     outside_entries: int
     outside_names: list[str]  # of the categorias
@@ -135,9 +188,12 @@ class Cotas:
         return f"{self._db.today():%Y-%m}"
 
     def terms(self, month: str | None = None) -> list[Terms]:
-        """The cotas of a month ("2026-12"), or of this one, in the order they were made."""
+        """The cotas of a month ("2026-12"), or of this one, in the order they were made. The ones that join
+        others come after the rest."""
         rows = self._db.rows(
-            "SELECT c.id, c.revision, u.name AS changed_by, t.limit_cents,"
+            "SELECT c.id, c.revision, u.name AS changed_by, t.limit_cents, t.name,"
+            " (SELECT json_group_array(p.part_id) FROM cota_parts p"
+            "   WHERE p.cota_id = t.cota_id AND p.month = t.month) AS parts,"
             " (SELECT json_group_array(json_array(g.id, g.name)) FROM (SELECT k.id, k.name"
             "   FROM cota_categories x JOIN categories k ON k.id = x.category_id"
             "   WHERE x.cota_id = t.cota_id AND x.month = t.month ORDER BY x.rowid) g) AS categories"
@@ -147,19 +203,24 @@ class Cotas:
             " WHERE t.limit_cents IS NOT NULL ORDER BY c.id",
             month or self._this_month,
         )
-        found = []
+        found, joint = [], []
         for row in rows:
             categories = json.loads(row["categories"])
-            found.append(
-                Terms(
-                    row["id"],
-                    row["revision"],
-                    row["changed_by"],
-                    row["limit_cents"],
-                    tuple(number for number, _ in categories),
-                    tuple(name for _, name in categories),
-                )
+            one = Terms(
+                row["id"],
+                row["revision"],
+                row["changed_by"],
+                row["limit_cents"],
+                tuple(number for number, _ in categories),
+                tuple(name for _, name in categories),
             )
+            if row["name"] is None:
+                found.append(one)
+            else:
+                joint.append((replace(one, own_name=row["name"]), json.loads(row["parts"])))
+        for one, numbers in joint:
+            if parts := tuple(part for part in found if not part.parts and part.id in numbers):
+                found.append(replace(one, parts=parts))
         return found
 
     def of(self, period: Period, today: date | None = None) -> Month | None:
@@ -170,13 +231,17 @@ class Cotas:
             return None
         terms = self.terms(period.text)
         if not terms:
-            return Month([], Use(0, 0), 0, 0, [])
+            return Month([], Use(0, 0), False, 0, 0, [])
         filed = self._money.filed(period, today)
         covered = {category for one in terms for category in one.categories}
         rest = [some for some in filed if covered.isdisjoint(some.categories)]
         return Month(
-            [Cota(_spent(filed, one.categories), one.limit, one) for one in terms],
-            Use(_spent(filed, covered), sum(one.limit for one in terms)),
+            [Cota(_spent(filed, one.covers), one.limit, one) for one in terms],
+            Use(_spent(filed, covered), sum(one.limit for one in terms if not one.parts)),
+            any(
+                sum(not some.categories.isdisjoint(one.categories) for one in terms) > 1
+                for some in filed
+            ),
             sum(some.spending for some in rest),
             sum(some.entries for some in rest),
             self._names(rest),
@@ -207,17 +272,28 @@ class Cotas:
             return replace(found, name=OUTSIDE)
         for one in terms:
             if key == str(one.id):
-                found = self._money.behind(period, "spending", size, within=one.categories)
+                found = self._money.behind(period, "spending", size, within=one.covers)
                 return replace(found, name=one.name)
         raise NoSuchFigure(f"cota:{key}")
 
     # --- what a person does to them --------------------------------------------------------------
 
-    def add(self, limit: int, categories: Sequence[int], by: int) -> None:
+    def add(self, limit: int, categories: Sequence[int], by: int) -> int:
+        """-> its number."""
         with self.by_hand():
             self._check(categories)
-            number = self._db.value("INSERT INTO cotas (changed_by) VALUES (?1) RETURNING id", by)
+            number = self._new(by)
             self._write(number, self._this_month, limit, categories)
+        return number
+
+    def join(self, name: str, limit: int, parts: Sequence[int], by: int) -> int:
+        """One that joins others, by their numbers. -> its number."""
+        with self.by_hand():
+            name = self._fit_name(name)
+            self._check_parts(parts)
+            number = self._new(by)
+            self._write(number, self._this_month, limit, (), name, parts)
+        return number
 
     def change(
         self,
@@ -227,22 +303,62 @@ class Cotas:
         *,
         limit: int | None = None,
         categories: Sequence[int] | None = None,
+        name: str | None = None,
+        parts: Sequence[int] | None = None,
     ) -> None:
-        """From this month on. What is None stays as it is."""
+        """From this month on. What is None stays as it is. `categories` are of one that joins none, `name` and
+        `parts` of one that joins others."""
         with self.by_hand():
             now = self._current(number, revision)
+            of_joint = name is not None or parts is not None
+            if (now.parts and categories is not None) or (of_joint and not now.parts):
+                raise OtherSort
             if categories is not None:
                 self._check(categories, but=number)
-            self._write(number, self._this_month, limit or now.limit, categories or now.categories)
+            if name is not None:
+                name = self._fit_name(name, but=number)
+            if parts is not None:
+                self._check_parts(parts)
+            self._write(
+                number,
+                self._this_month,
+                limit or now.limit,
+                categories or now.categories,
+                name or now.own_name,
+                parts or [part.id for part in now.parts],
+            )
             self._changed(number, by)
 
     def remove(self, number: int, revision: int, by: int) -> None:
-        """The months before this one keep it."""
+        """The months before this one keep it. It leaves the ones that join it."""
         with self.by_hand():
             self._current(number, revision)
-            self._write(number, self._this_month, None, ())
-            self._changed(number, by)
-            self._forget_unused(number)
+            joined = self._joined()
+            joined.pop(number, None)
+            self._end(number, by)
+            self._left(joined, by)
+
+    def _new(self, by: int) -> int:
+        return self._db.value("INSERT INTO cotas (changed_by) VALUES (?1) RETURNING id", by)
+
+    def _end(self, number: int, by: int) -> None:
+        self._write(number, self._this_month, None, ())
+        self._changed(number, by)
+        self._forget_unused(number)
+
+    def _joined(self) -> dict[int, list[int]]:
+        """What each that joins others joins now."""
+        return {one.id: [part.id for part in one.parts] for one in self.terms() if one.parts}
+
+    def _left(self, joined: dict[int, list[int]], by: int) -> None:
+        """Some cotas may have ended since. Those that joined them are not what a person who has one open sees any more,
+        and the ones with none left end."""
+        now = self._joined()
+        for number, parts in joined.items():
+            if number not in now:
+                self._end(number, by)
+            elif now[number] != parts:
+                self._changed(number, by)
 
     def _current(self, number: int, revision: int) -> Terms:
         for one in self.terms():
@@ -263,15 +379,41 @@ class Cotas:
                 if one.id != but and category in one.categories:
                     raise InAnother(names[category], one.name)
 
+    def _fit_name(self, name: str, but: int | None = None) -> str:
+        name = " ".join(name.split())
+        if not normalize(name):
+            raise NoName
+        for one in self.terms():
+            if one.id != but and normalize(one.name) == normalize(name):
+                raise NameTaken(one.name)
+        return name
+
+    def _check_parts(self, parts: Sequence[int]) -> None:
+        there = {one.id: one for one in self.terms()}
+        for part in parts:
+            if part not in there:
+                raise NoSuchPart
+            if there[part].parts:
+                raise JoinsOthers(there[part].name)
+        if len(set(parts)) < 2:
+            raise TooFew
+
     def _write(
-        self, number: int, month: str, limit: int | None, categories: Collection[int]
+        self,
+        number: int,
+        month: str,
+        limit: int | None,
+        categories: Collection[int],
+        name: str | None = None,
+        parts: Collection[int] = (),
     ) -> None:
         self._db.run("DELETE FROM cota_terms WHERE cota_id = ?1 AND month = ?2", number, month)
         self._db.run(
-            "INSERT INTO cota_terms (cota_id, month, limit_cents) VALUES (?1, ?2, ?3)",
+            "INSERT INTO cota_terms (cota_id, month, limit_cents, name) VALUES (?1, ?2, ?3, ?4)",
             number,
             month,
             limit,
+            name,
         )
         for category in dict.fromkeys(categories):
             self._db.run(
@@ -279,6 +421,13 @@ class Cotas:
                 number,
                 month,
                 category,
+            )
+        for part in set(parts):
+            self._db.run(
+                "INSERT INTO cota_parts (cota_id, month, part_id) VALUES (?1, ?2, ?3)",
+                number,
+                month,
+                part,
             )
 
     def _changed(self, number: int, by: int) -> None:
@@ -303,6 +452,7 @@ class Cotas:
             for row in self._db.rows("SELECT DISTINCT month FROM cota_terms ORDER BY month")
         ]
         were = {month: self.terms(month) for month in months}
+        joined = self._joined()
         for number in sorted(
             {one.id for terms in were.values() for one in terms if source in one.categories}
         ):
@@ -321,6 +471,7 @@ class Cotas:
                     last = now
             self._changed(number, by)
             self._forget_unused(number)
+        self._left(joined, by)
 
     # --- who is told -----------------------------------------------------------------------------
 

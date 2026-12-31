@@ -54,6 +54,7 @@ from tests.made_by_programs import nota
 # The casa starts with the list of migrations/0001_schema.sql, and has besides whatever its ledger uses.
 FOOD, HEALTH, TRANSPORT, HOME = "Restaurantes", "Saúde", "Transporte", "Casa"
 BREAD = ("Mercado", "Restaurantes")  # from a bakery
+ON_THE_TRIP = ("Restaurantes, Viagem", "Viagem, Restaurantes")  # in both, in whichever order
 CLEANED = ("Diarista", "Casa")  # the casa's own, and the one of the list that covers it
 # The fatura of one closes on the 20th and is due on the 27th; of the other on the 5th and on the 12th.
 BLUE, GREEN = Cartao("Lua Azul", 20, 27), Cartao("Folha Verde", 5, 12)
@@ -85,9 +86,13 @@ THREE_MONTHS = [
 
 RECORDING = [
     Example(
-        "all-given",
-        "With everything said, the entry is recorded at once and nothing is asked.",
-        ana("paguei 45 no almoço no Sabor Mineiro, pix", recorded(expense(45, "Sabor Mineiro", FOOD, "pix"))),
+        "also-of-the-trip",
+        "A second categoria is there when somebody names it: with the lançamento, or afterwards, and then the first one stays. The next one at that place has one.",
+        ana("jantar ontem no Sabor Mineiro, 100 no crédito, foi na viagem", recorded(expense(100, "Sabor Mineiro", ON_THE_TRIP, "credit_card", date="2026-03-17"))),
+        ana("o café na Aurora também foi na viagem", changed(1, category=ON_THE_TRIP)),
+        bruno("almoço no Sabor Mineiro, 38 no pix", recorded(expense(38, "Sabor Mineiro", FOOD, "pix")), later=20),
+        ana("o #1 não foi na viagem, não", changed(1, category=FOOD), later=20),
+        ledger=[expense(22, "Café Aurora", FOOD, "pix", date="2026-03-17"), expense(300, "Rota Sul", "Viagem", "pix", date="2026-03-16")],
     ),
     Example(
         "habit",
@@ -484,16 +489,10 @@ DUPLICATES = [
 FOLLOW_UPS = [
     Example(
         "and-in-january",
-        "A short question goes on from the one before it.",
+        "A short question goes on from the one before it, and so does the other person's, as a reply to the answer.",
         ana("quanto gastamos no mercado em fevereiro?", replied(figures=["757.15"])),
         ana("e em janeiro?", replied(figures=["800.45"])),
-        ledger=THREE_MONTHS,
-    ),
-    Example(
-        "the-other-goes-on",
-        "The other person goes on from an answer by replying to it.",
-        ana("quanto gastamos no mercado em fevereiro?", replied(figures=["757.15"])),
-        bruno("e em janeiro?", replied(figures=["800.45"]), reply_to="last"),
+        bruno("e em março?", replied(figures=["398.70"]), reply_to="last"),
         ledger=THREE_MONTHS,
     ),
     Example(
@@ -519,6 +518,16 @@ QUESTIONS = [
         "A total without a period is this month's, and says so. Incomes, transfers and excluded entries are left out.",
         ana("quanto gastamos?", replied(figures=["760.50"], mentions=[("março", "este mês", "neste mês", "mês atual", "03/2026")])),
         ledger=THREE_MONTHS,
+    ),
+    Example(
+        "in-two-categorias",
+        "Restaurants of the trip are what is in both. By categoria each has its whole figure, and what was spent is not their sum.",
+        ana("quanto gastamos em restaurantes na viagem?", replied(figures=[180])),
+        bruno("nheww, quanto foi por categoria este mês?", replied(figures=[480, 225], without=["705,00"])),
+        ledger=[
+            expense(180, "Sabor Mineiro", (FOOD, "Viagem"), "credit_card", date="2026-03-14"), expense(300, "Rota Sul", "Viagem", "pix", date="2026-03-13"),
+            expense(45, "Café Aurora", FOOD, "pix", date="2026-03-10"),
+        ],
     ),
     Example(
         "by-the-hour",

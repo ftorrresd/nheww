@@ -410,7 +410,7 @@ async def test_the_question_tool_takes_what_is_known_of_an_entry(store, settings
     thread = await store.create_thread(ana.id)
     toolbox = Toolbox(store, settings, RunState(thread, ana, dt.datetime.now(settings.tz)), [ana])
     schema = next(t["function"]["parameters"] for t in toolbox.schemas if t["function"]["name"] == "ask_question")
-    assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "description", "date", "time", "person", "counterparty", "category", "method", "card", "account", "to_account", "notes", "installments", "amount_is", "installment", "installments_left", "purchase_date", "printed_date", "printed_time", "printed_zone"}
+    assert set(schema["properties"]["entry"]["properties"]) == {"kind", "amount", "description", "date", "time", "person", "counterparty", "category", "more_categories", "method", "card", "account", "to_account", "notes", "installments", "amount_is", "installment", "installments_left", "purchase_date", "printed_date", "printed_time", "printed_zone"}
     assert schema["required"] == ["question"] and "required" not in schema["properties"]["entry"]
 
     asked = json.loads(await toolbox.call("ask_question", json.dumps({"question": "Onde foi?", "entry": {"kind": "expense", "amount": "45,90"}})))

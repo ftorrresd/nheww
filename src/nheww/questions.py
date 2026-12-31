@@ -354,15 +354,15 @@ class Asking:
                 if (use["kind"] == "expense") == (one.cents < 0)
                 and (one.conta > 0 or use["kind"] in may_be_new(one.cents, one.conta))
             ]
-            if len(fitting) != 1 or slug == normalize(party or ""):
+            if len({use["kind"] for use in fitting}) != 1 or slug == normalize(party or ""):
                 continue
-            [use] = fitting
-            if use["kind"] == "transfer" or (not use["categories"] and use["kind"] in FILED):
+            use, always = fitting[0], filing.usual([use["categories"] for use in fitting])
+            if use["kind"] == "transfer" or (
+                not always and (use["kind"] in FILED or len(fitting) > 1)
+            ):
                 continue
             if bankwords.resemble(one.text, use["party"]):
-                gives = New(
-                    use["kind"], use["party"], tuple(use["categories"]), method, use["description"]
-                )
+                gives = New(use["kind"], use["party"], always, method, use["description"])
                 found.append(Option(f"party:{use['party_id']}", f"É {use['party']}", gives))
         return tuple(found[:2])
 
@@ -461,7 +461,7 @@ class Asking:
 
     def _usual(self, party: str) -> tuple[str, ...]:
         uses = self._known.get(normalize(party), ())
-        return next((tuple(use["categories"]) for use in uses if use["kind"] in FILED and use["categories"]), ())  # fmt: skip
+        return next((filing.usual([use["categories"]]) for use in uses if use["kind"] in FILED and use["categories"]), ())  # fmt: skip
 
 
 # --- in words -------------------------------------------------------------------------------------------------

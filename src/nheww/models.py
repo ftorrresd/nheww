@@ -43,6 +43,7 @@ class Atalho:
 # The longest texts of an entry, whoever writes them.
 MAX_DESCRIPTION, MAX_COUNTERPARTY, MAX_CATEGORY = 200, 80, 60
 MAX_CATEGORY_DESCRIPTION = 200
+MOST_CATEGORIES = 10  # that the model may give one lançamento
 
 
 @dataclass(frozen=True)

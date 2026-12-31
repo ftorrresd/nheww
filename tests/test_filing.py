@@ -5,8 +5,6 @@ Painel, the history and a conferência make of them. The forms themselves are in
 
 from __future__ import annotations
 
-import pytest
-
 from tests.helpers import FakeLLM, excluded, say, use
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.phones import write
@@ -198,16 +196,16 @@ async def test_nor_from_a_fixo_of_which_it_sends_everything(casa, ana):
     assert (refused.status_code, refused.json()) == (422, {"field": "category", "error": said})
 
 
-@pytest.mark.parametrize(("category", "then"), [("Restaurantes, Lazer", TRIP), ("Casa", ["Casa"])])
-async def test_nheww_gives_back_what_it_reads_and_loses_none(casa, ana, category, then):
+async def test_nheww_corrects_something_else_and_they_stay(casa, ana):
     casa.llm = casa.engine.llm = FakeLLM()
     await casa.restart()
     ana = await casa.logged_in("Ana")
     entry = (await added(ana, categories=TRIP))["entry"]
-    casa.llm.queue(use(("update_transaction", {"transaction_id": entry["number"], "category": category, "amount": 50})), say("-"))
+    casa.llm.queue(use(("update_transaction", {"transaction_id": entry["number"], "amount": 50})), say("-"))
     await write(ana, "foram 50", "a")
     await casa.engine.idle()
-    assert (await opened(ana, entry["number"]))["entry"]["categories"] == then
+    seen = (await opened(ana, entry["number"]))["entry"]
+    assert (seen["amount"], seen["categories"]) == ("50,00", TRIP)
 
 
 async def test_the_same_form_sent_twice_is_one(casa, ana):
