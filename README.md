@@ -82,7 +82,7 @@ nheww looks at what is in a file, and not at its name, to decide what to do with
 | A picture: JPEG, PNG, WebP, GIF, HEIC, AVIF, TIFF, BMP | Reads it. One in TIFF with several pages is refused |
 | A PDF | Reads its text, and its scanned pages as photos |
 | An extrato of a conta, in any of the formats below, a photo or a screenshot of one, or an OFX | Compares it with what is registered: see "The conferência" below. An OFX without a transaction that can be read is read as text |
-| The fatura of a cartão | Says that it does not check faturas yet, and records nothing of it |
+| The fatura of a cartão, in any of those formats | Compares it with what is registered too: see "The conferência" below |
 | Any other table in CSV, such as a list of purchases | Goes through it row by row. A CSV that is no table is read as text |
 | A spreadsheet from Excel, Google Sheets or LibreOffice: XLSX, XLS, ODS | Goes through it row by row, sheet by sheet, as its cells show. It does not read hidden sheets, and names them. What a bank calls `.xls` and is text inside is read as what it is |
 | A Word document: DOCX, or ODT, which LibreOffice and Google make | Reads its text and its tables, but not the pictures inside it: the reply says how many there are, so that you send a photo of one that matters |
@@ -267,7 +267,7 @@ what is on it. A fatura covers other days than the month, so its total is not wh
 one cartão, what you buy "no crédito" goes on it. With more than one, say which ("80 de gasolina no Lua Azul"),
 or nheww asks. When you pay, say so ("paguei a fatura do Lua Azul, 1.890"): it is a transfer, and the purchases
 are not counted twice. New days leave the faturas that already closed as they were. Removing a cartão keeps its
-lançamentos. The totals are of what you told nheww, and the bank's fatura may have more. Ask "quanto está a
+lançamentos. The totals are of what you told nheww until you send the bank's fatura (see "The conferência"). Ask "quanto está a
 fatura do Lua Azul?" at any time.
 
 **Metas.** A meta is what you save for: a trip, a repair, a reserve. Create it in the Painel, under "Metas", or tell nheww
@@ -502,7 +502,17 @@ with how far it has read, and then the conta, the days and how many movimentos t
 - **The sum** of the movimentos is checked with the balance before and after. Few OFX have the one before, so it is taken from the extrato
   that ends the day before, if you sent it. A sum that is wrong makes nheww read the file again. When it stays wrong, you see what the bank says, what nheww read and the
   difference, and choose "Continuar assim mesmo" or "Descartar". The page also names the lines and pages that were not read.
-- Only contas in reais. A fatura is not compared yet. Nor does nheww say yet what the extrato does not have.
+- Only contas in reais. nheww does not say yet what the extrato does not have.
+
+**The fatura of a cartão** goes the same way, alone or together with extratos. From then on the bank's is the one that counts:
+
+- **Its total and its days** are the ones on the page of the fatura and in the notification of the day before it is due. The page says that it was checked, or how much still waits for an answer. A fatura that was not sent
+  goes on being worked out, and says so.
+- **A purchase is on the fatura that the bank put it on**, with the day of the bank, and is of whoever uses that card.
+- **Send the open one** whenever you like, and the closed one later: nothing is there twice, and the closed one counts.
+- **Paying it** is one transfer, also when it is on the extrato of the conta and on the next fatura. Paid in part, the page says how much is missing. When the extrato has the payment of a fatura that you did not send, nheww asks for it.
+- **Juros, multa, IOF and the yearly fee** are spending. A purchase in another currency counts in reais. An estorno is an estorno, and leads to its purchase when there is only one it can be of.
+- **Parcelas** of a purchase that nobody told are in the total and are listed on the page, but are not registered yet.
 
 ## What is kept, and for how long
 
@@ -777,7 +787,9 @@ src/nheww/
   ahead.py       what the coming months have committed and free, and what this one still expects
   fixos.py       what a person does to a fixo    cotas.py  the limits by category, and who is told
   contas.py      the accounts at banks           banks.py  the banks, and their names
-  cartoes.py     the credit cards, and what is on each fatura
+  cartoes.py     the credit cards, and what is on each fatura     faturas.py  the ones that the bank gave
+  paying.py      the payment of a fatura        refunding.py  which purchase an estorno is of
+  cardfile.py, cardwords.py   how banks write a fatura
   metas.py       what the casa saves for, and the money put into it and taken out
   exclusion.py   what a person excludes, and what is erased 30 days later
   keeping.py     how long pictures and documents are kept

@@ -117,7 +117,7 @@ O nheww compara o extrato do banco com o que vocês registraram, corrige o que e
 Qualquer um de vocês pode responder, e vale a primeira resposta. O nheww avisa os dois quando tem perguntas e quando a conferência termina.
 No mês seguinte, ele não pergunta de novo o que vocês já responderam.
 
-Em **Contas e cartões**, cada conta mostra até que dia foi conferida, como **Conferida até 30/11**. Se faltar o extrato de alguns dias no meio, a
+Em **Contas e cartões**, cada conta e cada cartão mostram até que dia foram conferidos, como **Conferida até 30/11**. Se faltar o extrato de alguns dias no meio, a
 data para antes deles.
 
 **Deu errado?** Na página da conferência, toque em **Desfazer conferência**. Antes de confirmar, aparece quantos lançamentos voltam a ser como eram,
@@ -128,7 +128,13 @@ que ela termina, e mandar os mesmos extratos de novo. Se eram vários, todos vol
 
 Para deixar alguma coisa de fora, escreva junto com o arquivo, como "ignora as compras da Loja Azul".
 
-Por enquanto, o nheww confere só extratos de conta, e não faturas de cartão. Se você escrever uma pergunta junto com o arquivo, como "quanto
+**A fatura do cartão** vai do mesmo jeito, sozinha ou junto com os extratos. Depois de conferida, ela mostra o total e o vencimento do banco. Se a
+fatura ainda está aberta, pode mandar assim mesmo e mandar a fechada depois: nada fica repetido. O pagamento que aparece no extrato da conta não conta como gasto.
+Se faltar a fatura que ele pagou, o nheww pede.
+
+As parcelas de compras que ninguém contou entram no total da fatura, mas ainda não viram lançamentos.
+
+Se você escrever uma pergunta junto com o arquivo, como "quanto
 saiu neste extrato?", ele só responde.
 
 ## Mandar um comprovante do app do banco

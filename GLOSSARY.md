@@ -171,7 +171,7 @@ from the movimento or reported earlier in chat. A lançamento may have several: 
 the two contas, and what a conta yields in a month is one lançamento. Money that went into a meta is linked to that
 instead. Where a movimento and its lançamento differ, the amount is the movimento's.
 So is the day, unless somebody told it, or a comprovante shows it, up to three days before the one on which the
-bank put it in the conta. What it was, its categoria and its notes stay as people have them.
+bank put it in the conta. On a fatura the day is always the bank's. What it was, its categoria and its notes stay as people have them.
 _Avoid_: matching, dedupe, conferência (the whole work)
 
 **Conferência**:

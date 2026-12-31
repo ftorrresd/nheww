@@ -1665,8 +1665,8 @@ take off. What forgets a kind of its own leaves it out, and that shows.
 - **When and whose.** It counts on the day the money came back; the month of the purchase stays as people
   saw it. nheww takes the category, the method and the person from the purchase, so it lowers what the purchase had
   added to. Like an expense, it is not recorded without a category.
-- **No link to the purchase.** Nothing in a figure needs one, and each of the two is corrected, excluded and
-  erased by itself, leaving nothing of itself in the other. The price: a purchase moved to another category
+- **A link only from a fatura** (`refund_of`, see "The bank's fatura"), which is shown and changes nothing: no figure needs one, and each of
+  the two is corrected, excluded and erased by itself. The price: a purchase moved to another category
   leaves its estorno where it was. Merging two categories moves both.
 - **Only from who was paid.** What a friend, an employer or a health plan pays back, cashback, a sale and a loan
   paid back are income, as before. When nobody said who gave the money, nheww asks.
@@ -1848,7 +1848,7 @@ the conta that pays it, and moves to another in its form. The Painel has only th
 ### The conferência
 
 An extrato says what really happened, and people do not tell everything. The conferência (#72) goes through one or several (#81) until each movimento is a lançamento.
-So far it takes extratos of contas, in any format (#80), finds what is right already (#76), corrects what is nearly right and adds what nobody told (#77), and asks people
+It takes extratos of contas and faturas of cartões (#82, see "The bank's fatura"), in any format (#80), finds what is right already (#76), corrects what is nearly right and adds what nobody told (#77), and asks people
 the rest (#78). What waits for their answer is a pending lançamento.
 
 | | Where |
@@ -1878,7 +1878,7 @@ the rest (#78). What waits for their answer is a pending lançamento.
 extrato, a fatura or something else, whether the words with it only ask something, and which conta it can be of. An OFX sent without words needs none.
 
 - **A question** ("quanto saiu neste extrato?") is answered as any other message, and nothing is opened.
-- **A fatura** is told that nheww does not check faturas yet (#82), and nothing else is done with it. The old way would have recorded its lines as gastos.
+- **A fatura** goes the same way as an extrato, of its cartão. See "The bank's fatura".
 - **Not sure:** the item asks whether it is an extrato. "Não é" sends the message the ordinary way, without sending the file again.
 - **Which conta:** its number decides when the file has one, by the program alone. Else the bank and the words that came with it. When one conta fits, it is that one; when several do, the item has a
   button for each, while the file is being read. When none does, people are offered to register it.
@@ -1886,7 +1886,7 @@ extrato, a fatura or something else, whether the words with it only ask somethin
   in the answer to that form and nowhere else: not to a model, not into the conversa, and no device keeps it. Who it belongs to is filled in when the first name of the holder is the name of one person.
   Only a person makes the conta, by saving. The extrato gets it in the same transaction (`Readings.registered`), and so do the others that say the same number, and those whose conta is registered on its own page.
   "Agora não" closes the form, and that extrato waits.
-- **A new cartão** is proposed in the same way, by a fatura that says the last four digits. Once it is registered the fatura leaves the conferência, because no fatura is compared before #82.
+- **A new cartão** is proposed in the same way, by a fatura that says the last four digits. Once it is registered the fatura is read and compared like any other.
 
 **Several files, one conferência** (`Conferencias.open`). The casa has one that is not finished, or none. An extrato goes into the one there is, whoever sent it, by the app, Android or an atalho, at any step up to
 the last. That is looked up and written in one transaction, so two people who send at once make one.
@@ -1906,7 +1906,7 @@ the last. That is looked up and written in one transaction, so two people who se
 that has the most of them: the second of two equal ones here is the second one there. The first is compared, asked about and shown, and the others point to it (`movimentos.same_as`). With an earlier conferência it is the same rule, a step later (`_seen_before`).
 
 **"Conferida até 30/11"** (`checked_until`) is worked out each time: from the first extrato of the conta that was compared, as far as the next ones go on without a day missing. The day on which a file was made is not whole (`extratos.whole_until`):
-DTSERVER of an OFX, "emitido em" in the others, or else the day it was sent. An undone conferência does not count, so undoing takes the day back. A cartão has none before #82.
+DTSERVER of an OFX, "emitido em" in the others, or else the day it was sent. An undone conferência does not count, so undoing takes the day back. Of a cartão it is the closing of the last fatura, as long as no month is missing (`faturas.checked_until`).
 
 **From the file to movimentos.** Reading and deciding are two steps: a reader only makes an `Extrato`, and nothing after it knows what kind of file it was.
 
@@ -2071,7 +2071,7 @@ who uses it and whether it is the holder's, an additional or a virtual one (#74)
 in particular. No two cartões have the same digits; those of one that was removed are free. `cartoes.py` keeps them, `web/cartoes.py` is what a person
 does to them, and nothing that runs the model changes one. **No fatura is stored**: which lançamentos are on
 one is worked out each time from their days, so a correction, an exclusion or a parcela that moves needs no
-second step. A fatura is called by the month it closes in.
+second step. A fatura is called by the month it closes in. Once the bank's was sent, that one counts instead (see "The bank's fatura").
 
 - **What goes where.** What was bought before the closing day is on the fatura that closes then; what was
   bought on that day or after it is on the following one. The day is the one it happened on, by the casa's clock.
@@ -2098,7 +2098,38 @@ cartão when the payment is by credit card: with one it is already chosen, and w
 say, if only "Outro cartão". Of a transfer it asks whose fatura it paid, and that can be left out.
 
 At 10:00 of the day before a fatura is due, everyone is told, once for each (`fatura_notices`); those of one
-day are one notification. A tap opens the fatura, or the Painel when there are several. The amount is what the ledger has, and the text says so: the bank's may have more.
+day are one notification. A tap opens the fatura, or the Painel when there are several. The amount is the bank's when its closed fatura was sent. Otherwise it is what the ledger has, and the text says so: the bank's may have more.
+
+### The bank's fatura
+
+A fatura that somebody sends (#82) is an extrato of its cartão: it goes through the same conferência, may be in one with extratos of contas, and is undone with it.
+
+| | Where |
+|---|---|
+| What makes a fatura another thing than an extrato, once a file is read: signs, cards, totals, days | `cardfile.py` |
+| What its words say alone: a payment, an estorno, a fee, a parcela, a card, a line that is no charge | `cardwords.py`, without a model |
+| Its lines and its columns | `linereading.py` and `columns.py`, with instructions and arguments of its own |
+| Which month it is, its days, what is on it, what is not there | `faturas.py` |
+| Its payment | `paying.py` |
+| Which purchase an estorno is of | `refunding.py` |
+
+- **Nothing of it is kept twice.** The row of the extrato has the cartão, the month, the total and the days (`extratos.cartao_id`, `month`, `closing_cents`, `closes`, `due`). What is on the fatura is what its movimentos
+  are. Undone, or taken out, it is not there, and the fatura is worked out from the days of the cartão again.
+- **What is on it is on it, whatever its day**, and what is not is on another: a purchase told on the 28th that the bank put on the next fatura is on the next one. One that is on neither of two that were sent stays on the
+  one its day says, and the page says that the bank does not have it.
+- **Signs.** What is owed is below zero, as money that left a conta is. Whether a file writes a purchase with a minus or without is told by most of its rows, and the sum settles it. In a printed one where purchases have no mark, a minus is a credit.
+- **The sum** is the total against the charges and what was left of the fatura before. Where a file says only the total, the fatura before it that was sent has the other figure. A sum that is wrong holds it back, as with an extrato.
+- **Which cartão** is decided by the program, by the last four digits of any card on it, or because there is only one that it can be. Otherwise people are asked. A model sees no more of a card than those four digits. A card on it that nobody registered is still of that cartão,
+  its purchases are of the holder until somebody says otherwise, and the item offers to register it.
+- **Whose a purchase is:** of who uses that card. What somebody told of it stays.
+- **The day is always the bank's.** The hour that was told stays only while the day is the same.
+- **"Covered"**, for "Only what an extrato would show is corrected", is a day between two closings of a fatura that was sent. An open one covers up to its last purchase.
+- **Open, then closed.** Both may be sent, together or not. The closed one counts, and of two open ones the later. What an open one had and the closed one has not leaves that fatura (`faturas.LEFT`), and its lançamento stays.
+- **The payment** is one transferência, on the extrato of the conta and on the fatura after the one it pays, up to three days apart, whichever comes first. It is never spending. Which cartão a conta paid is told by the words, by there being one cartão, or by the amount;
+  otherwise people say. Without the fatura it pays, the conferência asks for the file, on its item and its page, until it comes: worked out each time (`paying.missing`), so nothing is kept of having asked.
+- **Juros, multa, IOF and the yearly fee** are gastos of the bank, each a lançamento of its own. A purchase in another currency counts in reais; the line with the exchange rate is no charge.
+- **An estorno** is linked with its purchase (`transactions.refund_of`) when there is only one it can be: the same shop, not more than was paid, on this fatura or an earlier one. With two it is linked with none.
+- **Parcelas** ("3/10") of a purchase that nobody told are in the sum, are listed apart (`later`), and are neither recorded nor asked about: that is #83.
 
 ### Metas
 
@@ -2590,10 +2621,10 @@ a border, and a dashed one when it is only expected.
 | `document_lines` | The lines of a document too long for one run: place, text, what became of each, and the entry it is. |
 | `conferencias` | One conferência: its item in the conversa, its step, who ended it, who undid it, when it last had an answer, and what was told of it. One at most is not `finished`. |
 | `stayed` | The lançamentos that undoing a conferência left as they were, and why. |
-| `extratos` | Each extrato of it: the file, while there is one, the conta, the days, both balances, how many rows could not be read, and which parts of the file were not (`missed`). |
+| `extratos` | Each extrato of it, or fatura: the file, while there is one, the conta or the cartão, the days, of a fatura its month, when it closed, when it is due and whether it was still open, both balances, how many rows could not be read, and which parts of the file were not (`missed`). |
 | `readings` | A file that is being read into an extrato: what is known of it, what is asked about it, and what the first reading gave. Gone when it has become one. |
 | `reading_lines` | Its lines, masked, with what each was read as. Gone with it. |
-| `movimentos` | The lines of an extrato: day, amount (below zero, it went out), the bank's words, its identifier, on which nothing rests, and whether somebody asked to leave it out. Nobody edits them, and they stay. |
+| `movimentos` | The lines of an extrato: day, amount (below zero, it went out), the bank's words, its identifier, on which nothing rests, on a fatura the last digits of the card and which parcela it is, and whether somebody asked to leave it out. Nobody edits them, and they stay. |
 | `conciliacoes` | Which lançamento a movimento is. A movimento has one at most; a lançamento may have several, one for each conta it touched. Also who said so, the change that was made then, and the movimento of another extrato it was found by. `adds_up`: it is one of the yields that the lançamento is the sum of. `saving_id`: it is money of a meta, and no lançamento. Without either: that one was erased, and the movimento stays out. |
 | `questions` | The questions of a thread: options, the new category one of them creates, the answer, and the entry or pending entry each is about. |
 | `pending_entries` | What cannot be recorded yet: what is known of it, who told it and when, its line in the conversa, and what became of it. One that an extrato told has its movimento, why it is a doubt, the lançamentos it may be and the ones that a person said it is not, and no line. |
@@ -3575,6 +3606,7 @@ Verified here, with the automated tests and manual runs:
   In Chromium (`test_browser_reading.py`): each state on a phone and a computer, light and dark. The files are invented: no real bank's has been tried.
 - **The conferência:** two equal movimentos and one lançamento, and the other way round; what must never be linked; a conta nobody said; what is told, corrected and excluded while it is
   open; every answer of the model that cannot be; what is told while it thinks; the same days in two extratos; no credits, no answer; a stop at any statement; each kind of question with each of its answers, by tap and in words; two people at once; three days of silence; undoing it, with each thing that can have changed since, a second one that has the same, and a stop at any statement; the ways banks write an OFX and the number of a conta in it. The files are invented: no real one of the casa's has been tried.
+- **The bank's fatura** (`test_faturas.py`, `test_fatura_files.py`, `test_cardwords.py`): what was told on another side of the closing day; open and then closed; the payment on both sides, in any order, a day or two off, in two parts, without its fatura; each card and who uses it; estornos; tables with either sign; undoing it. The faturas are invented.
 - **XML and JSON:** an invented nota of 80 items and a JSON of 200 purchases, on one line and indented; five ways to write the letters, against what the XML declares; lists within
   lists, names that come twice, empty values; codes left out, and names, days and numbers that look like them kept; damaged ones, entities that grow or point outside, and files of
   25 MB with millions of values. With a scripted model: no real nota has been tried.
@@ -3820,7 +3852,7 @@ Not verified:
 - The text of a PDF comes in the order the file stores it. An extrato laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.
 - The hour of a CSV that a bank fills with anything but midnight or noon, in a file of one or two rows, is taken for a real one.
-- A photo of an extrato that is longer than one picture can show is several extratos, and nheww takes one at a time so far (#81). A picture has no masked text: the model sees what is on it.
+- A photo of an extrato that is longer than one picture can show is several extratos. A picture has no masked text: the model sees what is on it.
 - The words of the bank that tell a fatura, an investment or a yield (`bankwords.py`) come from what is published of each bank. One that is worded otherwise is left to the model, which was tried with invented extratos only.
 - No extrato was found with a tax on a yield on a line of its own, so its wording (`bankwords.taxed`) is a guess. Many banks give what a conta yielded only as a total, outside the movimentos, and that is not read as one.
 - Money told for a meta is found only when the bank's words say that it was invested or went to one of the casa. A Pix to a broker is not recognised, and is asked about.
