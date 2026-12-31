@@ -2633,6 +2633,19 @@ class Store:
         items = await self._items("m.id > ?1 ORDER BY m.id LIMIT ?2", after, size + 1)
         return items[:size], len(items) > size
 
+    async def written_by(self, user_id: int, before: int, size: int) -> tuple[list[dict], bool]:
+        """The last `size` messages with words that a person sent, placed before a place, by place.
+        -> the `id` and `text` of each, and whether there are older ones."""
+        rows = self.db.rows(
+            "SELECT id, text FROM messages WHERE user_id = ?1 AND direction = 'in'"
+            " AND kind IN ('text', 'media') AND deleted_at IS NULL AND trim(text) <> ''"
+            " AND id < ?2 ORDER BY id DESC LIMIT ?3",
+            user_id,
+            before,
+            size + 1,
+        )
+        return [dict(row) for row in reversed(rows[:size])], len(rows) > size
+
     async def conversa_items(self, places: Collection[int]) -> list[dict]:
         """The items at these places."""
         if not places:

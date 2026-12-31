@@ -43,7 +43,9 @@ How it is built and why: [docs/DESIGN.md](docs/DESIGN.md).
 
 The conversa works like the chats you know: your messages on the right, everyone else's on the left,
 and new ones appear by themselves. On a computer Enter sends and Shift+Enter breaks the line; on a
-phone the button sends. Without a connection you can go on writing: a message with a small clock is
+phone the button sends. On a computer the up key in an empty field brings back what you sent, one message
+further back at each press, to send it again or change it a little; the down key comes forward until the field is empty.
+It is a new message when you send it. Without a connection you can go on writing: a message with a small clock is
 waiting, and goes by itself when the connection is back, also if you closed the app meanwhile: open
 it again. It counts from when you wrote it: "hoje" in it is that day, and a purchase you wrote on the 31st is
 of that month, even if it only goes on the 1st. The clock of your phone may be wrong. Without internet the app opens with the last messages and says "Sem conexão". "Mensagens não lidas" marks where you stopped reading, on any of your devices.

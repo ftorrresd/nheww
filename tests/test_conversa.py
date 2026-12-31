@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from nheww.conversa import StoredConversa
-from nheww.models import Inbound
+from nheww.models import Attachment, Inbound
 from tests.helpers import FakeLLM, excluded, say, use
 from tests.over_http import with_people
 from tests.phones import Casa, ServedCasa, live, write
@@ -122,10 +122,48 @@ async def test_it_opens_with_everything_since_what_was_read(casa):
     assert texts(await opened(ana, read=119))[0] == "71"  # a page, at least
 
 
-@pytest.mark.parametrize("address", ["/api/conversa?read=x", "/api/conversa/older", "/api/conversa/older?before=x", "/api/conversa/around", "/api/conversa/newer?after=x", "/api/conversa/live", "/api/conversa/live?after=9999999999999999999999"])
+@pytest.mark.parametrize("address", ["/api/conversa?read=x", "/api/conversa/older", "/api/conversa/older?before=x", "/api/conversa/mine", "/api/conversa/mine?before=x", "/api/conversa/around", "/api/conversa/newer?after=x", "/api/conversa/live", "/api/conversa/live?after=9999999999999999999999"])
 async def test_an_address_that_makes_no_sense_is_refused(casa, address):
     ana = await casa.logged_in()
     assert (await ana.get(address)).status_code == 422
+
+
+# --- what one wrote ---------------------------------------------------------------------------------
+
+
+async def mine(phone, before: int = 10**9) -> tuple[list[str], int | None]:
+    answer = await phone.get("/api/conversa/mine", params={"before": before})
+    assert answer.status_code == 200, answer.text
+    return [one["text"] for one in answer.json()["texts"]], answer.json()["before"]
+
+
+async def test_what_one_wrote_comes_a_round_at_a_time_and_only_to_who_wrote_it(casa):
+    ana, bruno = await casa.logged_in(), await casa.logged_in("Bruno")
+    for n in range(1, 46):
+        await casa.store.receive(Inbound(1, key=str(n), text=f"ana {n}"))
+        await casa.store.receive(Inbound(2, key=str(n), text=f"bruno {n}"))
+    read, before = await mine(ana)
+    assert read == [f"ana {n}" for n in range(26, 46)]
+    while before is not None:
+        texts, before = await mine(ana, before)
+        read = texts + read
+    assert read == [f"ana {n}" for n in range(1, 46)]
+    assert (await mine(bruno))[0] == [f"bruno {n}" for n in range(26, 46)]
+    assert await mine(bruno, 1) == ([], None)
+    assert (await casa.phone().get("/api/conversa/mine", params={"before": 9})).status_code == 401
+
+
+async def test_what_one_wrote_has_the_words_of_an_audio_and_no_file_without_words_or_deleted_message(casa):
+    ana = await casa.logged_in()
+    await casa.store.receive(Inbound(1, key="a", text="olha isso", attachments=[Attachment("image", "one")]))
+    await casa.store.receive(Inbound(1, key="b", attachments=[Attachment("image", "two")]))
+    spoken = await casa.store.receive(Inbound(1, key="c", attachments=[Attachment("voice", "three", duration=3)]))
+    assert (await mine(ana))[0] == ["olha isso"]
+    await casa.store.heard(spoken.message_id, "heard", "falei isto")
+    gone = (await write(ana, "apagada", "d")).json()["id"]
+    assert (await mine(ana))[0] == ["olha isso", "falei isto", "apagada"]
+    assert (await ana.post("/api/conversa/delete", json={"place": gone})).status_code == 200
+    assert await mine(ana) == (["olha isso", "falei isto"], None)
 
 
 # --- replies --------------------------------------------------------------------------------------
