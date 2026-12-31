@@ -77,6 +77,7 @@ class _Plan:
     kept: dict[int, Why] = field(default_factory=dict)  # lançamentos
     excluded: set[int] = field(default_factory=set)  # added, and excluded by a person: left so
     added: set[int] = field(default_factory=set)
+    replaced: set[int] = field(default_factory=set)  # of `added`, what it took out itself since
     back: set[int] = field(default_factory=set)
     of: dict[int, int] = field(default_factory=dict)  # the purchase of one, below zero, or itself
 
@@ -111,7 +112,7 @@ def _comes_to(plan: _Plan, until: date | None) -> Undoing:
     stays = once(set(plan.kept))
     # Of a purchase of which some parcelas go and others stay, or are again one lançamento, it is told that it stays.
     others = {plan.of[number] for number in plan.kept.keys() | plan.back}
-    gone = {number for number in plan.added if plan.of[number] not in others}
+    gone = {number for number in plan.added - plan.replaced if plan.of[number] not in others}
     return Undoing(once(plan.back), once(gone), tuple((n, plan.kept[n]) for n in stays), until)
 
 
@@ -290,7 +291,7 @@ def _plan(db: Database, number: int) -> _Plan:
     for change in changes:
         for entry in entries[change["id"]]:
             first.setdefault(entry, change["id"])
-    row = {entry: db.row("SELECT id, status, purchase_id FROM transactions WHERE id = ?1", entry) for entry in first}  # fmt: skip
+    row = {entry: db.row("SELECT id, status, purchase_id, excluded_in FROM transactions WHERE id = ?1", entry) for entry in first}  # fmt: skip
     first = {entry: change for entry, change in first.items() if row[entry] is not None}
     entries = {change: [one for one in those if one in first] for change, those in entries.items()}
     plan.of = {one: -(row[one]["purchase_id"] or 0) or one for one in first}
@@ -323,7 +324,10 @@ def _plan(db: Database, number: int) -> _Plan:
         elif its and not changed.intersection(its):
             plan.undone.append(change)
             new = {each["id"] for each in change["touched"] if each["table"] == "transactions" and each["before"] is None}  # fmt: skip
-            gone = {one for one in new.intersection(its) if row[one]["status"] == "void"}
+            # One that this conferência itself took out again, for another that it is as well, goes like the rest of what it added.
+            void = {one for one in new.intersection(its) if row[one]["status"] == "void"}
+            plan.replaced |= {one for one in void if row[one]["excluded_in"] in entries}
+            gone = void - plan.replaced
             plan.excluded |= gone
             plan.added |= new.intersection(its) - gone
             wrote = {each["id"]: each["before"] for each in change["touched"] if each["table"] == "transactions" and each["before"]}  # fmt: skip
@@ -447,5 +451,6 @@ def _forget(store: Store, number: int) -> None:
     for table in ("conciliacoes", "pending_entries"):
         store.db.run(f"DELETE FROM {table} WHERE movimento_id IN {of_it}", number)
     store.db.run("DELETE FROM not_come WHERE extrato_id IN (SELECT id FROM extratos WHERE conferencia_id = ?1)", number)  # fmt: skip
+    store.db.run("DELETE FROM absent WHERE conferencia_id = ?1", number)
     # Of a file that is still being read. Whoever reads it looks whether it is there before writing anything.
     Conferencias(store).forget_waiting(number)

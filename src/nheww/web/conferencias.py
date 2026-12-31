@@ -19,6 +19,7 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from .. import banks, bankwords, conferencias, exclusion, metas, paying, reading, undoing, yields
+from ..absent import may_move
 from ..contas import Conta, Contas
 from ..engine import NotClear
 from ..extrato import last_four
@@ -26,12 +27,15 @@ from ..llm import OutOfCredits
 from ..models import User
 from ..questions import Asking, Question
 from ..recognising import Proposed as OfFile
-from ..reconciling import MOVES, Answered, NotOffered, Reconciling, Settled
+from ..reconciling import MOVES, AboutAbsent, Answered, NotOffered, Reconciling, Settled
+from ..store import Outdated as ChangedMeanwhile
 from ..store import Store
 from ..text import fmt_cents, fmt_money, normalize
 from .entries import entry_shown
 from .metas import saving_shown
 from .wire import (
+    AbsentAnswered,
+    AbsentShown,
     AnswerDone,
     AnswerOffered,
     AnswerTapped,
@@ -77,6 +81,9 @@ LIMIT = "Já cheguei ao meu limite de hoje. Toque em “Pode conferir” de novo
 TAKEN = "{} já respondeu esta pergunta."
 CHANGED = "Esta resposta não serve mais. Veja como ficou a pergunta."
 NOT_CLEAR = "Não deu para entender o que foi. Diga quem recebeu ou pagou e com o que foi, ou toque em Completar."
+NOT_LISTED = "Este lançamento não está mais nesta lista."
+TAKEN_ENTRY = "{} já respondeu sobre este lançamento."
+CHANGED_ENTRY = "Alguém mudou este lançamento agora há pouco. Veja como ficou antes de excluir."
 SOMETHING_ELSE = (
     "Isto não parece responder à pergunta. Para falar de outra coisa, escreva na conversa."
 )
@@ -181,6 +188,7 @@ def conferencia_shown(store: Store, one: conferencias.Conferencia) -> Conferenci
         waits=one.came["waits"],
         out=one.came["out"],
         not_come=one.not_come,
+        absent=one.absent,
         waits_out=_came_to([cents for cents in waits if cents < 0]),
         waits_in=_came_to([cents for cents in waits if cents > 0]),
         asks=ConferenciaAsks(**_asks(now[0])) if now else None,
@@ -244,6 +252,8 @@ def routes(
         doubts = {one.id: one for one in conferencias.all_waiting(db, found.id)}
         numbers = {m.entry for m in there if m.entry}
         numbers |= {number for one in doubts.values() for number in one.may_be}
+        not_there = conferencias.absent(db, found.id)
+        numbers |= {one.entry for one in not_there}
         stayed = undoing.stayed(db, found.id)
         numbers |= {number for number, _ in stayed}
         entries = {e["id"]: e for e in store.entries(numbers)}
@@ -304,6 +314,7 @@ def routes(
                     )
                     for one in Asking(store).of(found.id)
                 ],
+                absent=_absent(store, not_there, shown),
                 undoing=_undoing(undoing.would(store, found)),
                 undone_on=str(found.undone_at.astimezone(store.tz).date())
                 if found.undone_at
@@ -363,6 +374,46 @@ def routes(
                 number, sent.code, person.id, alone=sent.alone, exclude=exclude
             ),
         )
+
+    async def absent(request: Request) -> Response:
+        """What to do with lançamentos that the extratos do not have. Excluding is what it is in the whole app: a person confirmed it on their device."""
+        number, person = the(request.path_params["id"]).id, request.state.device.person
+        sent = await read(request, AbsentAnswered)
+
+        def exclude(entries: Collection[int], same_as: int | None, conferencia: int) -> None:
+            [entry] = entries
+            # What was added in the place of one that people told is nothing they saw.
+            revision = sent.revision if same_as is None else store.revisions([entry])[entry]
+            exclusion.exclude(store, entry, request.state.device, revision or 0, conferencia=conferencia, same_as=same_as)  # fmt: skip
+
+        try:
+            done = await reconciling.answer_absent(
+                number, sent.answer, sent.entries, person.id, to=sent.to, exclude=exclude
+            )
+        except NotOffered as exc:
+            raise HTTPException(409, NOT_LISTED) from exc
+        except ChangedMeanwhile as exc:
+            raise HTTPException(409, CHANGED_ENTRY) from exc
+        except Settled as exc:
+            first = await store.person(exc.by) if exc.by else None
+            raise HTTPException(409, TAKEN_ENTRY.format(first.name) if first else NOT_LISTED) from exc  # fmt: skip
+        shown = conferencia_shown(store, the(number))
+        return answer(AnswerDone(said=_said_of(sent, done), conferencia=shown))
+
+    def _said_of(sent: AbsentAnswered, done: AboutAbsent) -> str:
+        if len(done.entries) > 1:
+            return f"{len(done.entries)} lançamentos mantidos."
+        [entry] = store.entries(done.entries)
+        what = f"{entry['counterparty']}, {fmt_money(entry['amount'])}"
+        if sent.answer == "keep":
+            return f"Mantido: {what}."
+        if sent.answer == "exclude":
+            return f"Excluído: {what}. Dá para restaurar em até 30 dias."
+        to = sent.to or 0
+        name = db.value("SELECT name FROM contas WHERE id = ?1 UNION ALL SELECT name FROM cartoes WHERE id = -?1", to)  # fmt: skip
+        file = "na fatura" if to < 0 else "no extrato"
+        also = {"found": f", e já apareceu {file}", "absent": f", mas também não está {file}"}
+        return f"{what}, agora está em {name}{also.get(done.there or '', '')}."
 
     async def write(request: Request) -> Response:
         """It is answered when nheww has read it: seconds."""
@@ -497,6 +548,7 @@ def routes(
         Route("/api/conferencias/doubts/{id:int}/write", write, methods=["POST"]),
         Route("/api/conferencias/{id:int}", look, methods=["GET"]),
         Route("/api/conferencias/{id:int}/begin", does(kept.begin), methods=["POST"]),
+        Route("/api/conferencias/{id:int}/absent", absent, methods=["POST"]),
         Route("/api/conferencias/{id:int}/end", does(kept.end, _person), methods=["POST"]),
         Route("/api/conferencias/{id:int}/undo", undo, methods=["POST"]),
     ]
@@ -553,6 +605,26 @@ def _undoing(one: undoing.Undoing | None) -> Undoing | None:
         less=len(one.less),
         until=str(one.until) if one.until else None,
     )
+
+
+def _absent(
+    store: Store, those: Sequence[conferencias.Absent], shown: dict[int, Entry]
+) -> list[AbsentShown]:
+    names = {row["id"]: row["name"] for row in store.db.rows("SELECT id, name FROM contas UNION ALL SELECT -id, name FROM cartoes")}  # fmt: skip
+    return [
+        AbsentShown(
+            entry=shown[one.entry],
+            fatura=all(conta < 0 for conta in one.contas),
+            contas=[names[conta] for conta in one.contas],
+            to=[Choice(id=conta, name=names[conta]) for conta in may_move(store, one.entry, one.contas)]
+            if one.said is None
+            else [],
+            said=one.said,
+            by=one.by,
+        )
+        for one in those
+        if one.entry in shown
+    ]  # fmt: skip
 
 
 def _doubt(one: conferencias.Waiting, shown: dict[int, Entry]) -> Doubt:

@@ -59,6 +59,9 @@ LEFT JOIN contas b ON b.id = t.to_conta_id
 # `day` and `time` arguments instead, which keep occurred_at and occurred_on in step, and its
 # counterparty and category through `counterparty` and `category`, names, which are looked up or
 # created.
+# What says of a lançamento that it is excluded, which goes together.
+OUT = frozenset(("status", "excluded_at", "excluded_in"))
+
 _TX_COLUMNS = (
     "kind",
     "amount",
@@ -1703,6 +1706,9 @@ class Store:
                     or self.db.value(f"SELECT 1 FROM {refers[c]} WHERE id = ?1", was)
                 )
             }
+            if not back.keys() >= (OUT & one["before"].keys()):
+                # Brought back since, and perhaps excluded again: that is one thing, and stays whole.
+                back = {c: was for c, was in back.items() if c not in OUT}
             if back:
                 assignments = ", ".join(f"{c} = ?{n}" for n, c in enumerate(back, start=2))
                 self.db.run(f"UPDATE {table} SET {assignments} WHERE id = ?1", one["id"], *back.values())  # fmt: skip

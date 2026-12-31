@@ -686,6 +686,18 @@ class AnswerWritten(Wire):
     alone: bool = False
 
 
+class AbsentAnswered(Wire):
+    """What to do with lançamentos that the extratos do not have. Several are only kept, all in one tap."""
+
+    answer: Literal["keep", "exclude", "move"]
+    entries: Annotated[
+        list[Annotated[int, Field(strict=True, ge=1, le=10**15)]],
+        Field(min_length=1, max_length=5000),
+    ]
+    revision: int | None = None  # to exclude it: of the lançamento that the person saw
+    to: int | None = None  # to move it: a conta, or a cartão below zero
+
+
 class ConferenciaShown(Wire):
     """The extratos of the casa, compared with the ledger. "collecting": it waits for "Pode conferir", or for ten minutes without another
     file; "comparing": nheww is at it; "asking": what `waits` is for people, or some of its extratos do; "finished"."""
@@ -706,6 +718,7 @@ class ConferenciaShown(Wire):
     waits: int
     out: int
     not_come: int  # parcelas that are not on their fatura, which people are asked about
+    absent: int  # lançamentos that the extratos should have and have not, which nobody answered
     # What those that wait come to: "640,00". They are in no total. None: none does.
     waits_out: str | None
     waits_in: str | None
@@ -1042,6 +1055,17 @@ class Stayed(Wire):
     why: Literal["changed", "elsewhere"]
 
 
+class AbsentShown(Wire):
+    """A lançamento that the extratos of a conferência should have and have not."""
+
+    entry: Entry
+    fatura: bool  # it is looked for on the fatura of a cartão, and not on the extrato of a conta
+    contas: list[str]  # the ones it could be of, by name
+    to: list[Choice]  # the others it may be of; below zero: a cartão
+    said: Literal["kept", "excluded"] | None  # None: nobody answered
+    by: str | None  # who said so
+
+
 class ConferenciaBehind(Fresh):
     """The page of a conferência."""
 
@@ -1050,6 +1074,7 @@ class ConferenciaBehind(Fresh):
     movimentos: list[MovimentoShown]  # by day
     yields: list[YieldsOf]
     questions: list[ConferenciaQuestion]  # also of one that is over: what was left can be answered
+    absent: list[AbsentShown]  # likewise. By day
     undoing: Undoing | None  # None: it cannot be undone, or not any more
     undone_on: str | None
     stayed: list[Stayed]  # of an undone one

@@ -998,6 +998,19 @@ CREATE TABLE not_come (
     UNIQUE (extrato_id, transaction_id)
 );
 
+-- The lançamentos that people told and the extratos of a conferência should have and have not, under "Não estão no extrato" (absent.py). Of one that is over, what
+-- nobody answered stays registered, and no later conferência lists it for the same conta.
+CREATE TABLE absent (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    conferencia_id INTEGER NOT NULL REFERENCES conferencias (id) ON DELETE CASCADE,
+    transaction_id INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,
+    contas         JSON NOT NULL,   -- the ones it could be of when it was listed; below zero, a cartão
+    said           TEXT CHECK (said IN ('kept', 'excluded', 'moved')),   -- NULL: nobody answered
+    said_by        INTEGER REFERENCES users (id),
+    UNIQUE (conferencia_id, transaction_id)
+);
+CREATE INDEX absent_transaction_idx ON absent (transaction_id);
+
 -- The lançamentos that stayed when a conferência was undone, by number, and why: a person had corrected it
 -- since ('changed'), or another conferência has it too ('elsewhere').
 CREATE TABLE stayed (

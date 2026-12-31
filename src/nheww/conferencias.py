@@ -140,6 +140,9 @@ class Conferencia:
     came: Mapping[Came, int]  # how many of these came to what
     waits: tuple[int, ...]  # the cents of each that waits
     not_come: int = 0  # parcelas that people are asked about, because they are not on their fatura
+    absent: int = (
+        0  # lançamentos that the extratos do not have, and nobody said yet what to do with
+    )
     ended_at: datetime | None = None
     undone_by: str | None = None
     undone_at: datetime | None = None  # None: it was not
@@ -424,6 +427,36 @@ def _not_come(db: Database, which: str, value: int) -> list[Waiting]:
     ]
 
 
+@dataclass(frozen=True)
+class Absent:
+    """A lançamento that the extratos should have and have not (absent.py)."""
+
+    entry: int
+    contas: tuple[int, ...]  # the ones it could be of; below zero: a cartão
+    said: Literal["kept", "excluded"] | None  # None: nobody answered
+    by: str | None  # who said so
+
+
+def absent(db: Database, number: int) -> list[Absent]:
+    """The list of a conferência, by day. While it compares there is none: it may still find them. One leaves it when it is excluded, is a movimento, or is of
+    another conta since, and one that was excluded here when somebody brings it back."""
+    return [
+        Absent(row["transaction_id"], tuple(row["contas"]), row["said"], row["name"])
+        for row in db.rows(
+            "SELECT a.transaction_id, a.contas, a.said, u.name FROM absent a JOIN conferencias f ON f.id = a.conferencia_id"
+            " JOIN transactions t ON t.id = a.transaction_id LEFT JOIN users u ON u.id = a.said_by"
+            " WHERE a.conferencia_id = ?1 AND f.step IN ('asking', 'finished') AND a.said IS NOT 'moved'"
+            " AND t.status = CASE a.said WHEN 'excluded' THEN 'void' ELSE 'confirmed' END"
+            " AND (a.said = 'excluded' OR (NOT EXISTS (SELECT 1 FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id"
+            f" JOIN extratos e ON e.id = m.extrato_id WHERE c.transaction_id = t.id AND NOT {faturas.LEFT}) AND t.method NOT IN ('cash', 'voucher')"
+            " AND (NOT EXISTS (SELECT 1 FROM json_each(json_array(iif(t.conta_filled, NULL, t.conta_id), iif(t.to_conta_filled, NULL, t.to_conta_id), -t.cartao_id)) j WHERE j.value IS NOT NULL)"
+            " OR EXISTS (SELECT 1 FROM json_each(a.contas) j WHERE j.value IN (t.conta_id, t.to_conta_id, -t.cartao_id)))))"
+            " ORDER BY t.occurred_on, t.id",
+            number,
+        )
+    ]
+
+
 def _waiting(db: Database, which: str, value: int) -> list[Waiting]:
     return [
         Waiting(
@@ -513,6 +546,7 @@ def _find(db: Database, which: str, value: int) -> Conferencia | None:
         came=came,
         waits=tuple(waits),
         not_come=len(_not_come(db, "e.conferencia_id = ?1 AND n.said IS NULL", row["id"])),
+        absent=sum(each.said is None for each in absent(db, row["id"])),
         ended_at=row["ended_at"],
         undone_by=row["undone_by"],
         undone_at=row["undone_at"],
@@ -1043,9 +1077,16 @@ class Conferencias:
                     self._db.run("UPDATE conferencias SET ended_at = now() WHERE id = ?1", number)
                 self._store.items_changed([now.place])
 
+    def asks_now(self, number: int) -> None:
+        """What it lists as absent changed, with nothing else to ask any more."""
+        now = one(self._db, number)
+        if now.step == "asking":
+            self._ask_all(number)
+        self._store.items_changed([now.place])
+
     def _ask_all(self, number: int) -> None:
         """What was found since people were last asked is asked after what was asked then."""
-        if not all_waiting(self._db, number):
+        if not all_waiting(self._db, number) and not one(self._db, number).absent:
             return
         # Until they were notified, it is what they are notified of.
         self._db.run(

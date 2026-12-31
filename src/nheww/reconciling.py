@@ -60,6 +60,7 @@ from . import (
     refunding,
     yields,
 )
+from .absent import Absent, Outcome, may_move
 from .answering import Asked, Asks, Entry, Said
 from .cartoes import Cartao, Cartoes
 from .comparing import (
@@ -84,6 +85,7 @@ from .conferencias import (
     Step,
     Waiting,
     Why,
+    absent,
     all_waiting,
     bank_of,
     cartao_of,
@@ -144,11 +146,25 @@ class Answered:
     said: str = ""  # what was done, when it is no lançamento that was made
 
 
+SAID: Mapping[str, Outcome] = {"keep": "kept", "exclude": "excluded", "move": "moved"}
+
+
+@dataclass(frozen=True)
+class AboutAbsent:
+    """What an answer about lançamentos that the extratos do not have came to."""
+
+    conferencia: int
+    entries: tuple[int, ...]  # those it counted for
+    # Of one that was moved: it is on the extrato of that conta, or that one does not have it either. None: nobody knows yet.
+    there: Literal["found", "absent"] | None = None
+
+
 class Reconciling:
     def __init__(self, store: Store) -> None:
         self._store, self._db, self._kept = store, store.db, Conferencias(store)
         self._transfers = Transfers(self)
         self._parcelas = InParcelas(store)
+        self._absent = Absent(store)
 
     async def compare(self, think: Think | None = None, *, later: bool = False) -> None:
         """All there is to do now. `think`: None, there is no model, and what needs it waits for people. `later`: it cannot be
@@ -215,8 +231,13 @@ class Reconciling:
             self._parcelas.look_for_missing(number, there)
             now = one(db, number)
             waits = bool(now.came["waits"] or now.files_wait or now.not_come)
-            step: Step = "asking" if waits else "finished"
+            # Last: an answer to anything else may find one of them.
+            listed = self._absent.look(number, waits=waits)
+            left = db.value("SELECT 1 FROM absent WHERE conferencia_id = ?1 AND said IS NULL LIMIT 1", number)  # fmt: skip
+            step: Step = "asking" if waits or left else "finished"
             self._kept.go_on(number, step, {"comparing", "asking"} - {step})
+            if listed:
+                self._kept.asks_now(number)
             return False
 
     def _certain(
@@ -1197,6 +1218,127 @@ class Reconciling:
                 done += 1
             if done:
                 self._store.items_changed([row["message_id"]])
+
+    # --- what people do with what the extratos do not have (absent.py) ----------------------------------------
+
+    async def answer_absent(
+        self,
+        number: int,
+        what: Literal["keep", "exclude", "move"],
+        entries: Sequence[int],
+        person: int,
+        *,
+        to: int | None = None,
+        exclude: Exclude | None = None,
+    ) -> AboutAbsent:
+        """Keep these lançamentos, or exclude or move the only one: `to` another conta, or a cartão below zero. `exclude`: as in `answer`. Of several, those that are not
+        listed any more are passed over. Raises Gone, Settled when somebody said something else of it before, and NotOffered when it is not listed, or
+        not to go there."""
+        async with self._store.recording:
+            with self._db.transaction():
+                self._look_again(number)
+                listed = {one.entry: one for one in absent(self._db, number) if one.said is None}
+                those = [entry for entry in dict.fromkeys(entries) if entry in listed]
+                said = SAID[what]
+                if not those:
+                    before = [self._absent.first_said(number, entry) for entry in entries]
+                    first = next((one for one in before if one is not None), None)
+                    if first == (said, person) and what != "move":
+                        return AboutAbsent(number, tuple(entries))  # sent twice
+                    if first is not None and first[1] != person:
+                        raise Settled(first[1])
+                    raise NotOffered
+                if what != "keep" and len(entries) != 1:
+                    raise NotOffered
+                there: Literal["found", "absent"] | None = None
+                for entry in those:
+                    if what == "exclude":
+                        if exclude is None:
+                            raise NotOffered
+                        exclude([entry], None, number)
+                    self._absent.answered(number, entry, said, person)
+                    if what == "move":
+                        if to is None or to not in may_move(self._store, entry, listed[entry].contas):  # fmt: skip
+                            raise NotOffered
+                        self._move(number, entry, listed[entry].contas, to, person)
+                        self._in_place_of_added(number, entry, to, exclude)
+                self._after(number)
+                if what == "move":
+                    [entry] = those
+                    if self._is_settled(entry):
+                        there = "found"
+                    elif self._absent.again(number, entry):
+                        there = "absent"
+                        self._after(number)
+                return AboutAbsent(number, tuple(those), there)
+
+    def _move(self, number: int, entry: int, contas: Sequence[int], to: int, person: int) -> None:
+        row = self._db.row(
+            "SELECT kind, method, to_conta_id FROM transactions WHERE id = ?1", entry
+        )
+        assert row is not None  # noqa: S101 - it is listed
+        changes: dict[str, Any]
+        if (cartao := cartao_of(to)) is not None:
+            changes = {"cartao_id": cartao, "method": "credit_card"}
+        elif row["kind"] == "transfer":
+            # The side that its extrato does not have.
+            side = "to_conta_id" if contas[0] == row["to_conta_id"] else "conta_id"
+            changes = {side: to}
+        else:
+            changes = {"conta_id": to}
+            if row["method"] == "credit_card":  # how it was paid from there nobody said
+                changes |= {"method": "unknown", "cartao_id": None}
+        self._store.correct(entry, changes, by=person, conferencia=number)
+
+    def _in_place_of_added(self, number: int, entry: int, to: int, exclude: Exclude | None) -> None:
+        """What was moved may be on the extrato of that conta, where nobody had told it, and so another one was added for it. That one goes, and the one that people told stays
+        with what they wrote. Only when there is no doubt which: otherwise it is listed again, and people see both."""
+        ours = [each for each in movimentos(self._db, number) if each.came == "added" and each.conta == to and not each.adds_up and each.parcela is None]  # fmt: skip
+        told = self._one_of(_entered(ours[0]), entry) if ours else None
+        if told is None or exclude is None:
+            return
+        added = {
+            row["id"]: row
+            for row in self._db.rows(
+                "SELECT t.* FROM transactions t WHERE t.id IN (SELECT value FROM json_each(?1))"
+                " AND EXISTS (SELECT 1 FROM entry_changes h WHERE h.transaction_id = t.id AND h.done = 'registrado' AND h.conferencia_id = ?2)"
+                # What somebody made of it since is theirs, and a previsto that it came to has it.
+                " AND NOT EXISTS (SELECT 1 FROM entry_changes h WHERE h.transaction_id = t.id AND h.conferencia_id IS NULL)"
+                " AND (SELECT count(*) FROM conciliacoes c WHERE c.transaction_id = t.id AND c.by_twin IS NULL) = 1",
+                [each.entry for each in ours],
+                number,
+            )
+        }
+        kind = self._db.value("SELECT kind FROM transactions WHERE id = ?1", entry)
+        ours = [
+            each
+            for each in ours
+            if each.entry in added
+            and added[each.entry]["kind"] == kind
+            and not previstos.of_transactions(self._db, [each.entry])
+        ]
+        found = [each for each in ours if fits_exactly(_entered(each), told)]
+        same = [each for each in found if added[each.entry]["counterparty_id"] == told.party]
+        if not found:
+            same = [
+                each
+                for each in ours
+                if added[each.entry]["counterparty_id"] == told.party
+                and near(each.cents, told.cents)
+                and around(_entered(each), told.day)
+            ]
+        found = same or found
+        if not found or len({(each.cents, each.called) for each in found}) > 1:
+            return
+        its = min(found, key=lambda each: (abs(each.day - told.day), each.id))
+        gone = its.entry
+        assert gone is not None  # noqa: S101 - it was added
+        exclude([gone], entry, number)
+        for row in self._db.rows("SELECT id FROM transactions WHERE refund_of = ?1 AND status = 'confirmed'", gone):  # fmt: skip
+            self._store.correct(row["id"], {"refund_of": entry}, conferencia=number)
+        self._db.run("UPDATE pending_entries SET transaction_id = ?2 WHERE transaction_id = ?1", gone, entry)  # fmt: skip
+        self._link(number, _entered(its), told, "person", self._db.value("SELECT said_by FROM absent WHERE conferencia_id = ?1 AND transaction_id = ?2", number, entry))  # fmt: skip
+        self._db.run("UPDATE conciliacoes SET transaction_id = ?2 WHERE transaction_id = ?1", gone, entry)  # fmt: skip
 
     # --- what people do with a doubt ----------------------------------------------------------------------
 
