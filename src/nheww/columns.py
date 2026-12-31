@@ -7,6 +7,8 @@ is all of the table when the columns do not tell which way the money went, or mo
 
 from __future__ import annotations
 
+import re
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -285,11 +287,13 @@ def _taken(said: SayColumns | SayCardColumns, rows: Sequence[Row], year: Year) -
         way = one.amount and (one.amount.way or ("in" if signed else None))
         if there or _is_total(one.text) or one.zero:
             read.nothing.append(row.number)
-            if there == "before" and not any(found.what == "opening" for found in read.said):
+            what = "opening" if there == "before" else "closing"
+            if there == "before" or (not card and _is_last(one, row, within)):
                 cents = _signed(one.amount) if one.amount else one.balance
-                cents = -cents if card and cents is not None else cents
-                if cents is not None:
-                    read.said.append(Said("opening", row.number, cents=cents))
+                if cents is None and one.zero:
+                    cents = 0
+                if cents is not None and not any(found.what == what for found in read.said):
+                    read.said.append(Said(what, row.number, cents=-cents if card else cents))
             before = None
         elif on and one.amount and way:
             cents = one.amount.cents if way == "in" else -one.amount.cents
@@ -397,6 +401,12 @@ def _signed(amount: Amount) -> int:
     return -amount.cents if amount.way == "out" else amount.cents
 
 
+def _is_last(one: _Line, row: Row, within: Sequence[Row]) -> bool:
+    """Is it the balance under all the movimentos, and not of one day, or of what may be spent?"""
+    said = "".join(normalize(one.text).split())
+    return row is within[-1] and re.match(r"saldo(final|atual|em\d|\d|$)", said) is not None
+
+
 def _is_total(text: str) -> bool:
     return normalize(text).strip(" :.") in ("total", "totais", "total geral", "total do periodo")
 
@@ -408,6 +418,10 @@ def _period(said: Sequence[Said]) -> tuple[date | None, date | None]:
 
 def _balances(read: Read, taken: _Taken) -> None:
     """The balances before the first movimento and after the last, when the file has only the one after each, or of each day."""
+    if _is_net(taken):
+        days = {one for one in taken.balances if one is not None}
+        read.said = [one for one in read.said if one.what != "closing" or one.cents not in days]
+        return
     have = {one.what for one in read.said}
     there = [n for n, after in enumerate(taken.balances) if after is not None]
     if not there or {"opening", "closing"} <= have:
@@ -430,6 +444,19 @@ def _balances(read: Read, taken: _Taken) -> None:
     if "closing" not in have:
         cents = (after[last] or 0) + sum(one.cents for one in found[last + 1 :])
         read.said.append(Said("closing", found[-1].lines[0], cents=cents))
+
+
+def _is_net(taken: _Taken) -> bool:
+    """Is what the column has only what each day came to? Then nothing in it is a balance."""
+    came_to: dict[date, int] = defaultdict(int)
+    said: dict[date, set[int]] = defaultdict(set)
+    for one, after in zip(taken.found, taken.balances, strict=True):
+        came_to[one.day] += one.cents
+        if after is not None:
+            said[one.day].add(after)
+    # After a day that ends with nothing a balance is that as well.
+    telling = [day for day in said if came_to[day]]
+    return len(telling) > 1 and all(said[day] == {came_to[day]} for day in said)
 
 
 def _is_of_the_day(found: Sequence[Found], after: Sequence[int | None]) -> bool:

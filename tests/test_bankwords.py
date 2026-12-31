@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from nheww.bankwords import apart, called, method, of_company, resemble
+from nheww.bankwords import apart, called, method, name, of_company, resemble
 
 
 @pytest.mark.parametrize(("one", "other"), [
@@ -39,6 +39,7 @@ def test_money_that_only_changes_place(text, what):
 @pytest.mark.parametrize(("text", "how"), [
     ("Compra no débito - SABOR MINEIRO", "debit_card"), ("RSHOP-SABOR MINEI-05/11", "debit_card"), ("Pix enviado - RONALDA", "pix"),
     ("PAGAMENTO DE BOLETO - LUZ DO VALE", "boleto"), ("TED RECEBIDA HORIZONTE AZUL", "ted"), ("DEB AUTOM LUZ DO VALE", "direct_debit"), ("SABOR MINEIRO", None),
+    ("Debito visa electron brasil 11/12 loja azul", "debit_card"),
 ])  # fmt: skip
 def test_how_the_money_moved(text, how):
     assert method(text) == how
@@ -60,3 +61,12 @@ def test_names_cut_in_the_middle_and_words_of_a_salary(text, what):
 def test_a_cnpj_is_told_from_a_cpf_that_is_as_long():
     assert of_company("Pix - Recebido - 11222333000181 ANA TORR") and of_company("PIX 11.222.333/0001-81 ANA")
     assert not of_company("TED - 102 0001 00012345678909 ANA SOUZA") and not of_company("PIX 11222333000182")
+
+
+@pytest.mark.parametrize(("text", "who"), [
+    ("Debito visa electron brasil 11/12 loja azul", "Loja Azul"), ("Prestação de Serviços LUA FIBRA", "Lua Fibra"),
+    ("Ordem Bancária 11444777000161 CONSELHO DO VALE", "Conselho do Vale"), ("Pix enviado - ORDEM DO SOL", "Ordem do Sol"),
+    ("Pagto cartão crédito", None), ("Prestação de Serviços", None),
+])  # fmt: skip
+def test_who_it_is_without_the_words_of_the_bank(text, who):
+    assert name(text) == who

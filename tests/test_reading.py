@@ -66,6 +66,52 @@ async def registered(ana, casa, *recognised: dict) -> None:
     casa.llm.recognised = list(recognised) or [EXTRATO]
 
 
+# Both balances are 0,00, because the bank invests what is left every day.
+ZEROS = """Data;Lançamento;Detalhes;Valor;Tipo
+30/10/2026;Saldo Anterior;;0,00;
+05/11/2026;Pix - Recebido;HORIZONTE AZUL;1.200,00;Entrada
+05/11/2026;BB Rende Fácil;Rende Facil;-1.200,00;Saída
+05/11/2026;Saldo do dia;;0,00;
+06/11/2026;BB Rende Fácil;Rende Facil;45,00;Entrada
+06/11/2026;Compra com Cartão;SABOR MINEIRO;-45,00;Saída
+30/11/2026;S A L D O;;0,00;
+"""
+WITH_A_WAY = {"statement": True, "day": 1, "amount": 4, "way": 5, "texts": [2, 3], "first_line": 2, "last_line": 8}
+
+
+async def test_a_balance_of_zero_is_one_and_the_sum_is_checked_with_it(casa, ana):
+    await registered(ana, casa)
+    casa.llm.columns = [WITH_A_WAY]
+    [extrato] = (await sent(casa, ana, ZEROS))["conferencia"]["extratos"]
+    assert (extrato["count"], extrato["off"]) == (4, "0,00")
+
+
+async def test_and_a_row_that_is_missing_is_seen_by_it(casa, ana):
+    await registered(ana, casa)
+    casa.llm.columns = [WITH_A_WAY | {"last_line": 7}] * 3
+    short = ZEROS.replace("06/11/2026;BB Rende Fácil;Rende Facil;45,00;Entrada\n", "")
+    [extrato] = (await sent(casa, ana, short))["conferencia"]["extratos"]
+    assert extrato["off"] not in ("0,00", None)
+
+
+async def test_what_a_day_came_to_is_no_balance(casa, ana):
+    """Some banks have a "Saldo do dia" that is only what came in that day less what went out."""
+    await registered(ana, casa)
+    casa.llm.columns = [COLUMNS | {"last_line": 8}]
+    net = """Extrato Conta Corrente
+Conta ;1234567-8
+Período ;01/11/2026 a 30/11/2026
+
+Data Lançamento;Histórico;Descrição;Valor;Saldo do dia
+05/11/2026;Compra no débito;SABOR MINEIRO;-45,00;-45,00
+06/11/2026;Pix recebido;HORIZONTE AZUL;1.200,00;1.100,00
+06/11/2026;Pix enviado;RONALDA SOUZA;-100,00;1.100,00
+09/11/2026;Compra no débito;SABOR MINEIRO;-30,00;-30,00
+"""
+    [extrato] = (await sent(casa, ana, net))["conferencia"]["extratos"]
+    assert (extrato["count"], extrato["off"]) == (4, None)
+
+
 # --- every format --------------------------------------------------------------------------------------
 
 

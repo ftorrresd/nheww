@@ -20,7 +20,7 @@ Apart = Literal["fatura", "cash", "invested", "yield", "ours"]
 COMMON = frozenset(
     "pix ted doc tef transf transferencia transferencias enviado enviada enviados recebido recebida pelo pela por para de do da dos das"
     " no na em com e a o qr code qrcode qrs qri estatico dinamico pagamento pagamentos pagto pgto pag efetuado efetuada realizado realizada"
-    " compra compras debito credito cred deb cartao cart visa elo maestro mastercard master nacional internacional via nupay automatico aut auto"
+    " compra compras debito credito cred deb cartao cart visa electron elo maestro mastercard master nacional internacional via nupay automatico aut auto"
     " boleto titulo cobranca conta contas corrente c/c cc agencia ag banco bco estabelecimento valor lancamento rshop int ita"
     " ltda me mei eireli sa s/a cnpj cpf brasil bra br devolucao devolvido devolvida estorno reembolso eletron eletronico".split()
 )
@@ -32,11 +32,13 @@ _TRADES = frozenset(
 _CPF = re.compile(r"[•*]{3}\.\d{3}\.\d{3}-[•*]{2}|\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}")
 _DAY = re.compile(r"(?<!\d)\d{1,2}/\d{1,2}(/\d{2,4})?(?!\d)")
 _HOUR = re.compile(r"(?<!\d)\d{1,2}(:|h)\d{2}(?!\d)")
+# What some write before a name, in words that by themselves may be part of one.
+_BEFORE = re.compile(r"^\s*(presta[cç][aã]o de servi[cç]os|ordem banc[aá]ria)\b", re.IGNORECASE)
 
 
 def words(text: str) -> list[str]:
     """In lower case, without accents, days, hours and the numbers of people and companies."""
-    for pattern in (_CPF, _DAY, _HOUR):
+    for pattern in (_CPF, _DAY, _HOUR, _BEFORE):
         text = pattern.sub(" ", text)
     return re.findall(r"[a-z0-9]+", normalize(text))
 
@@ -54,7 +56,7 @@ _SMALL = frozenset("de do da dos das e".split())
 def name(text: str) -> str | None:
     """Who is on the other side, by the bank's words alone, as people write a name: "Estrela do Norte" of "COMPRA CARTAO DEBITO
     05/11 ESTRELA DO NORTE LTDA". None when they name nobody. Banks part the name from the rest with " - "."""
-    for pattern in (_CPF, _DAY, _HOUR):
+    for pattern in (_CPF, _DAY, _HOUR, _BEFORE):
         text = pattern.sub(" ", text)
     for part in text.split(" - "):
         words = re.findall(r"[^\W_]+(?:[&'.][^\W_]+)*", part)
@@ -95,7 +97,7 @@ _METHODS = (
     ("boleto", r"boleto|cobranca|titulo"),
     (
         "debit_card",
-        r"compra\b.*\b(debito|cartao|elo|visa|maestro)|(debito|cartao)\b.*\bcompra|debito de cartao|rshop|nupay",
+        r"compra\b.*\b(debito|cartao|elo|visa|maestro)|(debito|cartao)\b.*\bcompra|debito de cartao|debito visa|visa electron|rshop|nupay",
     ),
     ("pix", r"pix"),
     ("ted", r"ted|tedsalario"),
