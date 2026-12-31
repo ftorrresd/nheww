@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import gzip
 import mimetypes
-import re
 from collections.abc import Awaitable, Callable
 from hashlib import sha256
 from html import escape
@@ -47,7 +46,7 @@ from . import (
 )
 from . import files as sent_files
 from .guard import DEV_ONLY, HTTPS_ONLY, SECURITY, Guard
-from .wire import NOT_TAKEN, DevMode, problem
+from .wire import NOT_TAKEN, DevMode, problem, takes
 
 STATIC = Path(__file__).parent / "static"
 SMALLER = ".br"  # the same file, compressed (web/build.mjs)
@@ -147,7 +146,7 @@ class Compressed:
         self._app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not _takes(Headers(scope=scope), "gzip"):
+        if scope["type"] != "http" or not takes(Headers(scope=scope), "gzip"):
             await self._app(scope, receive, send)
             return
         started: Message | None = None
@@ -155,8 +154,9 @@ class Compressed:
         async def smaller(message: Message) -> None:
             nonlocal started
             if message["type"] == "http.response.start":
-                kind = Headers(raw=message["headers"]).get("content-type", "")
-                if kind.startswith("application/json"):
+                said = Headers(raw=message["headers"])
+                kind = said.get("content-type", "")
+                if kind.startswith("application/json") and "content-encoding" not in said:
                     started = message  # it waits for the body, which decides its headers
                     return
             elif started is not None:
@@ -220,20 +220,11 @@ def _file(file: Path, kept: str) -> Callable[[Request], Response]:
     kind = mimetypes.guess_type(file.name)[0]
 
     def serve(request: Request) -> Response:
-        if not _takes(request.headers, "br"):
+        if not takes(request.headers, "br"):
             return FileResponse(file, headers=headers)
         return FileResponse(smaller, headers=headers | {"content-encoding": "br"}, media_type=kind)
 
     return serve
-
-
-def _takes(headers: Headers, encoding: str) -> bool:
-    """Did the browser say that it can open this? What it wants none of has "q=0"."""
-    for one in headers.get("accept-encoding", "").lower().split(","):
-        name, _, wish = one.partition(";")
-        if name.strip() == encoding:
-            return not re.fullmatch(r"\s*q=0(\.0*)?\s*", wish)
-    return False
 
 
 def _service_worker(file: Path) -> Callable[[Request], Response]:

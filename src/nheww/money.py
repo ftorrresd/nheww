@@ -424,10 +424,9 @@ class Money:
         entries = self._store.entries([row["id"] for row in ids])
         return Listed(name, total["amount"], total["n"], entries)
 
-    def search(self, wanted: Wanted, size: int) -> Found:
-        """The entries that are what is wanted: those that count by now, the latest first, and then
-        those of the months to come, the nearest first. Raises NoSuchFigure when there is no such
-        categoria or person."""
+    def where(self, wanted: Wanted) -> tuple[str, list[Any]]:
+        """Which lançamentos are what is wanted: a condition on `transactions t`, and its values. The first of these is the last day of
+        this month, for whoever puts more into the query. Raises NoSuchFigure when there is no such categoria or person."""
         args: list[Any] = [self._db.month_end()]
         where = ["t.status = 'confirmed'"]
 
@@ -464,10 +463,16 @@ class Money:
             if ids := ", ".join(str(one["id"]) for one in contas if word in one["slug"]):
                 clause = f"({clause} OR t.conta_id IN ({ids}) OR t.to_conta_id IN ({ids}))"
             add(clause, word)
+        return " AND ".join(where), args
+
+    def search(self, wanted: Wanted, size: int) -> Found:
+        """The entries that are what is wanted: those that count by now, the latest first, and then
+        those of the months to come, the nearest first. Raises NoSuchFigure as `where` does."""
+        where, args = self.where(wanted)
         # Over the whole ledger the rows are read in their order. An index of all of them leads to one
         # at a time, eight times slower; those of a period or of a categoria are few.
         whole = wanted.when is None and not wanted.categories
-        which = f"FROM transactions t{' NOT INDEXED' if whole else ''} WHERE {' AND '.join(where)}"
+        which = f"FROM transactions t{' NOT INDEXED' if whole else ''} WHERE {where}"
         amounts = {
             "spent": f"CASE WHEN {COUNTS} THEN {SPENT.format(amount='amount_cents')} ELSE 0 END",
             "received": f"CASE WHEN {COUNTS} THEN {RECEIVED.format(amount='amount_cents')} ELSE 0 END",

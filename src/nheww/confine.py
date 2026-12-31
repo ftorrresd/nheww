@@ -1,5 +1,6 @@
 """How little a process may take that nheww starts for work it does not trust: a file somebody sent
-(apart.py), a query the model wrote (model_query.py). Such a process starts with this."""
+(apart.py), a query the model wrote (model_query.py); and for a file to download, which is
+only heavy (download_file.py). Such a process starts with this."""
 
 from __future__ import annotations
 

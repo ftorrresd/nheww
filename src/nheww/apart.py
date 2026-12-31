@@ -2,7 +2,7 @@
 
 Whoever made a file may have made it to break what opens it, and an honest one can be heavy: a
 picture of 48 million points takes 350 MB to open. So nheww never opens one itself. A process that
-is started for one file does, one at a time (and so does one for a query of the model, model_query.py). It gets the file's bytes and answers with JSON; it has
+is started for one file does, one at a time (and so does one for a query of the model, model_query.py, and one that makes a file to download, download_file.py). It gets the file's bytes and answers with JSON; it has
 a limit of memory and of time, writes nothing, is given no secret, and is the first to go when the
 memory of the server ends. nheww and its live feeds go on meanwhile, whatever happens to it.
 """

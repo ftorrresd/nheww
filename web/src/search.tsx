@@ -4,16 +4,18 @@
 // What is looked for is in the address of the page, after the "#", so that "back" and a reload
 // find it again. The program is told in the body of a request: words that people look for are in no
 // address that a server writes down.
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { choices } from "./api";
 import type { Behind, Choices, Search } from "./api-types";
 import { REAIS } from "./amount";
 import type { Editable } from "./entry";
+import { Downloading, type Format, isFormat } from "./download";
 import { Icon } from "./icons";
 import { cameBack, type Panel, positive } from "./painel";
 import { Dates, howMany, Lines, Problem, taken } from "./painel-page";
 import { fullMonth, periodName } from "./periods";
-import { parts, swap } from "./place";
+import { parts, swap, toDownload } from "./place";
 
 /** What the address says, in place of a figure, for the full list. */
 export const ALL = "lancamentos";
@@ -66,7 +68,15 @@ export function FullList({ panel, onEdit }: FullListProps) {
   const { list } = panel;
   const seen = panel.listed;
   const other = list.answers !== list.wanted; // what was asked for is on its way
+  const spell = seen ? when(filters.period, seen, panel.chat.day) : "";
   const some = Object.values(filters).some(Boolean);
+  const [downloading, setDownloading] = useState<Format>();
+  const asked = toDownload(panel.place);
+  useEffect(() => {
+    if (asked === null) return;
+    setDownloading(isFormat(asked) ? asked : "xlsx");
+    swap(placeOf(filters)); // once: a reload or "back" shows the list
+  }, [asked]);
   return (
     <>
       <h1 tabIndex={-1}>Lançamentos</h1>
@@ -75,7 +85,13 @@ export function FullList({ panel, onEdit }: FullListProps) {
       {!seen && !list.problem && <p class="note">Carregando…</p>}
       {seen && (
         <div class={other ? "waiting" : ""} aria-busy={other && !list.problem}>
-          <Sums seen={seen} when={when(filters.period, seen, panel.chat.day)} />
+          <Sums seen={seen} when={spell}>
+            {seen.count > 0 && (
+              <button type="button" class="quiet" disabled={other} onClick={() => setDownloading("xlsx")}>
+                Baixar
+              </button>
+            )}
+          </Sums>
           <Waiting places={seen.pending} />
           {seen.count === 0 && (
             <div class="nothing">
@@ -86,6 +102,16 @@ export function FullList({ panel, onEdit }: FullListProps) {
             </div>
           )}
           <Lines {...{ panel, seen, onEdit }} />
+          {downloading && !other && seen.count > 0 && (
+            <Downloading
+              wanted={wantedAt(period, query)}
+              format={downloading}
+              what={`${howMany(seen.count, "lançamento")} · ${spell}`}
+              coming={filters.period !== COMING && COMING_SUMS.some((name) => seen.totals![name] !== null)}
+              narrowed={names.some((name) => filters[name])}
+              onClose={() => setDownloading(undefined)}
+            />
+          )}
         </div>
       )}
     </>
@@ -101,6 +127,8 @@ const SUMS = [
   ["to_move", "Transferências internas futuras"],
 ] as const;
 
+const COMING_SUMS = ["to_pay", "to_receive", "to_move"] as const;
+
 /** What a spending is called when more came back in estornos. */
 const BACK: Record<string, string> = { spent: "Voltou", to_pay: "Volta nos próximos meses" };
 
@@ -110,17 +138,26 @@ function when(period: string | undefined, { period: shown }: Behind, today: stri
   return period === COMING || !shown ? "Próximos meses" : periodName(shown, today);
 }
 
+interface SumsProps {
+  seen: Behind;
+  when: string;
+  children: ComponentChildren; // what can be done with all of it
+}
+
 /** What all that was found comes to. What is still to come is never in what went out. */
-function Sums({ seen: { totals, count, entries }, when }: { seen: Behind; when: string }) {
+function Sums({ seen: { totals, count, entries }, when, children }: SumsProps) {
   const there = SUMS.filter(([name]) => totals![name] !== null);
   const estornos = entries.some(({ kind }) => kind === "refund");
   const passed = there.some(([name]) => cameBack(totals![name]!));
   return (
     <>
-      <p class="note count" role="status">
-        {count > 0 && `${howMany(count, "lançamento")} · ${when}`}
-        {estornos && `. ${taken(passed)}`}
-      </p>
+      <div class="count">
+        <p class="note" role="status">
+          {count > 0 && `${howMany(count, "lançamento")} · ${when}`}
+          {estornos && `. ${taken(passed)}`}
+        </p>
+        {children}
+      </div>
       {there.length > 0 && (
         <dl class="sums">
           {there.map(([name, label]) => (

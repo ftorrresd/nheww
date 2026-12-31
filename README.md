@@ -120,7 +120,8 @@ bill or saving, are neither spending nor income. An estorno, money that a shop g
 spent in its categories in the month it came back, and is no income; when more came back than was spent, the
 Painel says so in words ("voltou 120,00"). "Lançamentos" is the full list: look for words of the
 description, the shop or the notes ("acai" finds "Açaí"), choose a period, category, person, payment
-method or kind, or several of them, and see what it all adds up to. An entry that still
+method or kind, or several of them, and see what it all adds up to. "Baixar" there gives all that was found as a spreadsheet (XLSX), CSV
+or JSON; the column "Efeito no saldo" adds up to what was left. An entry that still
 waits for a detail is in no figure, and joins the day you told it once it is complete. A month begins and ends in the casa's time zone, and
 every day and hour in the app is in it too, also on a phone that is travelling. It
 changes by itself when an entry does, on every device, and nheww's answers give the same figures.
@@ -763,6 +764,7 @@ src/nheww/
   audio.py       what an audio has to be, and how long it is
   apart.py       opening those files, in a process of its own   confine.py  how little one may use
   model_query.py a query the model wrote, in such a process too
+  downloading.py, download_file.py   the lançamentos as XLSX, CSV or JSON, made in one as well
   engine.py      the queue (people in parallel, each person in order) -> the first step -> one
                  agent run -> the reply, the entries, the question
   router.py      the first step: is a message for nheww, and which thread does it continue?
@@ -843,7 +845,7 @@ web/             the web app: TypeScript and Preact, built by build.mjs into src
   src/recorder.ts the microphone: samples.ts takes the sound, wav.ts makes the file, audio.tsx shows it
   src/menu.tsx   what holding a message opens  src/gestures.ts  telling a hold, a slide and a scroll apart
   src/edit.tsx   the form of a lançamento      src/filing.tsx  choosing its categorias
-  src/search.tsx  the full list: words and filters
+  src/search.tsx  the full list: words and filters      src/download.tsx  "Baixar"
   src/finder.ts, finding.tsx   the search of the conversa
   src/form.tsx   what the forms of the Painel share
   src/account.tsx  "Sua conta": logging out, password, devices, what nheww remembers

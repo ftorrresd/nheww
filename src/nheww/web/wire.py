@@ -18,6 +18,7 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
@@ -1283,6 +1284,12 @@ class Search(Wire):
     size: Annotated[int, Field(strict=True, ge=1, le=10_000)] = 100
 
 
+class Download(Search):
+    """The same as a file, whole, whatever the `size`. The answer is the file."""
+
+    format: Literal["xlsx", "csv", "json"] = "xlsx"
+
+
 class Totals(Wire):
     """What a list comes to. None: there is nothing of that. What is after this month is only in the
     last three."""
@@ -1896,6 +1903,15 @@ def made_at(request: Request, now: datetime) -> datetime | None:
     made, clock = map(int, said)
     age, device = timedelta(milliseconds=clock - made), cast(Device, request.state.device)
     return now - age if timedelta(0) <= age <= now - device.logged_in_at else None
+
+
+def takes(headers: Headers, encoding: str) -> bool:
+    """Did the browser say that it can open this? What it wants none of has "q=0"."""
+    for one in headers.get("accept-encoding", "").lower().split(","):
+        name, _, wish = one.partition(";")
+        if name.strip() == encoding:
+            return not re.fullmatch(r"\s*q=0(\.0*)?\s*", wish)
+    return False
 
 
 def answer(body: Wire, status: int = 200) -> Response:

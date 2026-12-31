@@ -5,7 +5,7 @@ import { DevLogins } from "./dev";
 import { Field } from "./field";
 import { Logo } from "./logo";
 import { sharedWaits } from "./kept";
-import { messageAt, SHARED } from "./place";
+import { messageAt, SHARED, toDownload } from "./place";
 import { ThemeSwitch } from "./theme-button";
 
 export function Login({ onDone }: { onDone: (person: LoggedIn) => void }) {
@@ -30,10 +30,10 @@ export function Login({ onDone }: { onDone: (person: LoggedIn) => void }) {
     setError("");
     try {
       const person = await logIn({ login, password });
-      // The conversa, wherever one was logged out; at the message, if a notification led here, or
+      // The conversa, wherever one was logged out; at the message, if a notification led here; at a file to download; or
       // with what was shared.
       const { hash } = location;
-      if (hash && hash !== SHARED && messageAt(hash) === null) location.hash = "";
+      if (hash && hash !== SHARED && messageAt(hash) === null && toDownload(hash) === null) location.hash = "";
       onDone(person);
     } catch (problem) {
       setError(words(problem));

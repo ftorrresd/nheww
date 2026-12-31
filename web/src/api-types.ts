@@ -457,6 +457,17 @@ export interface Doubt {
   cartao: number | null;
 }
 
+export interface Download {
+  period?: string;
+  words?: string;
+  kind?: "expense" | "income" | "transfer" | "refund" | null;
+  category?: string | null;
+  person?: string | null;
+  method?: "pix" | "ted" | "bank_transfer" | "credit_card" | "debit_card" | "cash" | "boleto" | "direct_debit" | "voucher" | "other" | "unknown" | null;
+  size?: number;
+  format?: "xlsx" | "csv" | "json";
+}
+
 export interface Ending {
   month: string;
 }
