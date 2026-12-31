@@ -788,7 +788,7 @@ LEGIBILITY: good"""),
     ),
     Example(
         "extratos-and-faturas",
-        "The extrato of a conta that is not registered goes into a conferência, the fatura of a card is recognised in any format, and nothing of them is recorded. A question sent with an OFX is only answered.",
+        "The extrato of a conta that is not registered goes into a conferência, and so does the fatura of a card that is not registered, in any format, without a word more than its item has. Nothing of them is recorded. A question sent with an OFX is only answered.",
         ana(
             "extrato da minha conta, registra tudo",
             csv(
@@ -805,11 +805,11 @@ LEGIBILITY: good"""),
                 "date,title,amount", "2026-03-10,Pagamento recebido,-900.00", "2026-03-12,Restaurante Sabor Mineiro,96.50",
                 "2026-03-13,Livraria Página Clara,79.90", "2026-03-14,Estorno de Livraria Página Clara,-79.90",
             ),
-            replied(mentions=["fatura"]),
+            nothing(),
         ),
         ana(
             pdf(["Cartão Lua Azul - Fatura de março de 2026", "Titular: Ana Souza", "Vencimento: 25/03/2026", "Compras nacionais", "02/03 MERCADO BOM CESTO 98,40", "05/01 LOJA CASA NOVA PARC 03/10 300,00", "Total desta fatura: R$ 398,40"]),
-            replied(mentions=["fatura"]),
+            nothing(),
         ),
         bruno(
             "quanto saiu neste extrato?",
