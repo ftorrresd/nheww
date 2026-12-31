@@ -275,6 +275,13 @@
 .message.entry > :is(.react, .reply) {
   margin: 6px 0 -44px;
 }
+@media (hover: hover) {
+  /* In a narrow window they are under the reactions, which can be pressed below what is seen of them. */
+  .message.entry > :is(.react, .reply) {
+    position: relative;
+    z-index: 2;
+  }
+}
 @media (hover: none) {
   .message.entry > :is(.react, .reply) {
     top: 0;

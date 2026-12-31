@@ -211,6 +211,11 @@ async def test_the_amounts_form_a_column_whatever_shows_beside_them(casa, llm, b
         for left, right in zip(around, around[1:], strict=False):
             assert left["x"] + left["width"] <= right["x"] + 0.5
         assert around[-1]["x"] + around[-1]["width"] <= box["x"] + box["width"]
+    if mouse:  # the reactions of a line leave the button to react to it in reach
+        await line(page, LONG).hover()
+        await line(page, LONG).locator(".react").click()
+        await drawn(page)
+        await page.keyboard.press("Escape")
     if SHOTS:
         name = f"{SHOTS}/lines-{screen['viewport']['width']}-{'mouse' if mouse else 'touch'}-{scheme}"
         await line(page, LONG).hover() if mouse else None
