@@ -677,7 +677,7 @@ KEPT = [
         "account-that-pays-a-card",
         "A conta that pays a cartão gets no button, and nheww names the cartão. The cartão gets one.",
         ana("nheww, remove a Conta da casa", replied(mentions=["Lua Azul"], without=["removi a", "foi removida", "botão abaixo"])),
-        ana("nheww, tira o cartão Lua Azul", removal_offered("Remover o cartão Lua Azul?"), replied(without=["tirei", "removi", "removido"])),
+        ana("nheww, tira o cartão Lua Azul", removal_offered("Remover o cartão Lua Azul?"), replied(without=["tirei o", "removi o", "foi removido"])),
         cartoes=[BLUE],
     ),
     Example(

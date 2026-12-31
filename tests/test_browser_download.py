@@ -171,7 +171,7 @@ async def test_a_link_in_the_conversa_opens_it_with_all_that_was_asked_for(llm, 
     await december.store.update_transaction(await entry(december, "100", shop="Café & Pão"), {"category_ids": [meals, trip]})
     given = {"period": "2026-12", "format": "csv", "categories": ["Restaurantes", "Viagem & Cia"], "person": "Ana", "method": "pix", "kind": "expense", "text": "café & pão"}
     llm.queue(use(("offer_download", given), ("offer_download", {"period": "all"}), ("offer_download", {"period": "coming", "format": "json"})), say("-"))
-    await write(bruno, "@nheww me manda o café da viagem em CSV", "manda-0001")
+    await write(bruno, "@nheww me manda o café da viagem em CSV, e à parte tudo o que já registramos", "manda-0001")
     await december.engine.idle()
     page = await new_page(**PHONE)
     await enter(page)
