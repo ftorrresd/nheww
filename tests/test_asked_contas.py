@@ -109,6 +109,36 @@ async def test_not_even_when_the_model_passes_them_and_no_log_has_them(casa, ana
         assert "83261" not in text and "0417" not in text
 
 
+@pytest.mark.parametrize("text", [
+    "Conta da Ana no Banco Lua: agência 0417, conta 83261-5", "A agência da Ana é a 0417", "conta corrente 832615 da Ana", "ag. 0417 c/c 83.261-5",
+    "Conta do Bruno, número 83261 5", "O cartão da Ana é o 5105 1051 0510 1234",
+])  # fmt: skip
+async def test_they_are_no_memoria_either_and_no_log_has_them(casa, ana, text):
+    await asks(casa, ana, WRITTEN, "remember", text=text)
+    assert "form" in refused(casa) and (await ana.get("/api/notes")).json()["notes"] == []
+    assert not [one for one in await items(ana) if "Memória" in (one["text"] or "")]
+    kept = refused(casa) + str([tuple(row) for row in casa.db.rows("SELECT args, result FROM audit_log")])
+    for number in ("0417", "83261", "83.261", "0510"):
+        assert number not in kept
+
+
+@pytest.mark.parametrize("text", [
+    "A conta de luz é uns 250 reais", "O aluguel é R$ 2.400,00 na conta do Banco Lua", "O final 1234 é da Ana", "A viagem é em 10/12/2026", "Desde 2026 a conta de água vem 1200 por ano",
+    "A agência de viagens cobra 1500 de taxa", "O telefone da Ronalda é 11 98765-4321", "A conta de luz passou de 12000 reais em 2026",
+])  # fmt: skip
+async def test_other_numbers_are_remembered_as_ever(casa, ana, text):
+    result = await asks(casa, ana, f"nheww, lembra: {text}", "remember", text=text)
+    assert result["ok"] and [one["text"] for one in (await ana.get("/api/notes")).json()["notes"]] == [text]
+
+
+async def test_no_log_has_them_whatever_the_model_called(casa, ana):
+    lunch = {"kind": "expense", "amount": 1200, "description": "Pix para a conta 83261-5", "counterparty": "Ronalda", "category": "Casa", "method": "pix", "notes": "agência 0417"}
+    await asks(casa, ana, "1200 pra Ronalda na agência 0417, conta 83261-5", "record_transaction", **lunch)
+    [(args, result)] = [tuple(row) for row in casa.db.rows("SELECT args, result FROM audit_log")]
+    assert args["amount"] == 1200 and args["description"] == "Pix para a conta •••" and "0417" not in str(args)
+    assert "83261" not in result and "0417" not in result
+
+
 async def test_what_a_person_wrote_in_the_form_the_model_never_sees(casa, ana):
     conta = await made(ana)
     await asks(casa, ana, "a conta da Ana agora chama Salário", "save_account", what="account", change="Conta da Ana", name="Salário")
@@ -168,6 +198,27 @@ async def test_the_bank_may_have_been_said_just_before(casa, ana):
     assert (cartao["name"], cartao["conta"]) == ("Banco Lua", 2)
 
 
+@pytest.mark.parametrize("more", [{"paid_by": "conta do Banco Sol"}, {"bank": "Banco Sol"}, {}])
+async def test_the_only_conta_does_not_pay_a_cartao_of_another_bank_unless_they_say_so(casa, ana, more):
+    await made(ana)
+    sol = CARD | {"name": "Banco Sol"}
+    question = {"question": "Qual conta paga o cartão do Banco Sol, Ana?", "options": ["Conta da Ana", "Outra conta"]}
+    await told(casa, ana, "cadastra o cartão do Banco Sol, pago pela conta do Banco Sol, fecha dia 3 e vence dia 10", use(("save_account", sol | more)), use(("ask_question", question)))
+    assert "is not their only account" in refused(casa) and await cards(ana) == []
+    asked = (await items(ana))[-1]["id"]
+    casa.llm.queue(use(("save_account", sol | {"paid_by": "Conta da Ana"})), say("-"))
+    await ana.post("/api/conversa", json={"key": "the-answer", "text": "Conta da Ana", "reply_to": asked})
+    await casa.engine.idle()
+    assert [(one["name"], one["conta"]) for one in await cards(ana)] == [("Banco Sol", 1)]
+
+
+@pytest.mark.parametrize("more", [{"name": "Azul"}, {"paid_by": "minha conta"}, {"paid_by": "a corrente da Ana"}, {"bank": "Lua"}, {"name": "Lua"}])
+async def test_the_only_conta_pays_it_when_nothing_says_that_it_is_another(casa, ana, more):
+    await made(ana)
+    await asks(casa, ana, "cadastra meu cartão, da minha conta, fecha dia 3 e vence dia 10", "save_account", **CARD | more)
+    assert [one["conta"] for one in await cards(ana)] == [1]
+
+
 async def test_the_last_four_that_somebody_says_are_registered(casa, ana):
     await made(ana)
     await asks(casa, ana, "cadastra o cartão do Banco Lua, final 1234, fecha dia 3 e vence dia 10", "save_account", **CARD | {"digits": "1234"})
@@ -198,27 +249,6 @@ async def test_without_a_conta_there_is_none_to_pay_it(casa, ana):
 
 async def test_it_is_not_due_on_the_day_it_closes_nor_called_as_another(casa, ana):
     conta = await made(ana)
-@pytest.mark.parametrize("more", [{"paid_by": "conta do Banco Sol"}, {"bank": "Banco Sol"}, {}])
-async def test_the_only_conta_does_not_pay_a_cartao_of_another_bank_unless_they_say_so(casa, ana, more):
-    await made(ana)
-    sol = CARD | {"name": "Banco Sol"}
-    question = {"question": "Qual conta paga o cartão do Banco Sol, Ana?", "options": ["Conta da Ana", "Outra conta"]}
-    await told(casa, ana, "cadastra o cartão do Banco Sol, pago pela conta do Banco Sol, fecha dia 3 e vence dia 10", use(("save_account", sol | more)), use(("ask_question", question)))
-    assert "is not their only account" in refused(casa) and await cards(ana) == []
-    asked = (await items(ana))[-1]["id"]
-    casa.llm.queue(use(("save_account", sol | {"paid_by": "Conta da Ana"})), say("-"))
-    await ana.post("/api/conversa", json={"key": "the-answer", "text": "Conta da Ana", "reply_to": asked})
-    await casa.engine.idle()
-    assert [(one["name"], one["conta"]) for one in await cards(ana)] == [("Banco Sol", 1)]
-
-
-@pytest.mark.parametrize("more", [{"name": "Azul"}, {"paid_by": "minha conta"}, {"paid_by": "a corrente da Ana"}, {"bank": "Lua"}, {"name": "Lua"}])
-async def test_the_only_conta_pays_it_when_nothing_says_that_it_is_another(casa, ana, more):
-    await made(ana)
-    await asks(casa, ana, "cadastra meu cartão, da minha conta, fecha dia 3 e vence dia 10", "save_account", **CARD | more)
-    assert [one["conta"] for one in await cards(ana)] == [1]
-
-
     await asks(casa, ana, "cadastra o cartão do Banco Lua, fecha dia 3 e vence dia 3", "save_account", **CARD | {"due": 3})
     assert "not due on the day it closes" in refused(casa)
     await card(ana, conta, "Banco Lua")

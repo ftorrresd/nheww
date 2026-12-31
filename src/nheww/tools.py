@@ -1097,6 +1097,16 @@ _ASKS_NUMBERS = re.compile(
 # What may be one of them, in what the model passed.
 _LONG_NUMBER = re.compile(r"\d(?:[ ./-]?\d){3,}(?:-?[xX]\b)?")
 _LONGER_NUMBER = re.compile(r"\d(?:[ ./-]?\d){4,}")  # than the last four of a card
+# And in any words: the agência, the number of a conta (after its name, or with its last digit apart) and all of a card's. What costs
+# something, a day, a telephone and the last four of a card are none of these.
+_NUMBER = r"\d[\d.]*(?:[ -]?[\dxX])?\b(?![.,]?\d| ?(?:reais|r\$|por\b))"
+_OF_A_CONTA = re.compile(
+    rf"(\bag(?:[êe]ncia\b(?! de )|\.|\b)(?:[ :,]*\b(?:[a-zà-ú]{{1,3}}|\w+ [ée]|n[úu]mero)\b)*[ :,.nº°]*)(?=\d[\d.-]{{2}}){_NUMBER}"
+    rf"|(\b(?:conta|c/c|cc)\b(?: corrente| poupan[çc]a)?(?:,? (?:d[aeo] \w+|[ée]|n[úu]mero|n[º°.o]*))*[ :,]*)(?=\d[\d.]{{3}}){_NUMBER}"
+    r"|()(?<![\d./-])\d[\d.]{2,}-[\dxX]\b(?!-)"
+    r"|()(?<!\d)\d{4}(?:[ .-]?\d{4}){3}(?!\d)",
+    re.IGNORECASE,
+)
 # By which words somebody says what kind of conta it is.
 _KIND_SAID = {
     "checking": ("corrente", "cc", "c/c"),
@@ -1263,6 +1273,22 @@ MONTHS_OVER = (
 )
 # What a correction can change that moves a figure of a month.
 _IN_FIGURES = {"kind", "amount", "each", "categories", "method", "user_id", "installments"}
+
+
+def _without_numbers(text: str) -> str:
+    """A text without the agência and the number of a conta: "conta •••"."""
+    return _OF_A_CONTA.sub(lambda found: "".join(one or "" for one in found.groups()) + "•••", text)
+
+
+def _masked(value: Any, hidden: Callable[[str], str]) -> Any:
+    """Every text in what the model passed."""
+    if isinstance(value, dict):
+        return {name: _masked(one, hidden) for name, one in value.items()}
+    if isinstance(value, list):
+        return [_masked(one, hidden) for one in value]
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value if hidden(str(value)) == str(value) else "•••"
+    return hidden(value) if isinstance(value, str) else value
 
 
 def _foreign_amounts(text: str) -> set[Decimal]:
@@ -1586,13 +1612,17 @@ class Toolbox:
         # (An entry, that is: a refused correction beside a question is what the question is about.)
         self.refused += not ok and name == "record_transaction"
         text = json.dumps(result, ensure_ascii=False, default=str)
-        if name == "save_account":  # audit_log gets no number of a conta
-            arguments = _LONG_NUMBER.sub("•••", arguments)
+        # audit_log gets no number of a conta. What is said of one is no other number either.
+        hidden = (lambda said: _LONG_NUMBER.sub("•••", said)) if name == "save_account" else _without_numbers  # fmt: skip
         try:
             logged = json.loads(arguments or "{}")
         except ValueError:
             logged = {"raw": arguments}
-        kept = ({}, "") if self.run.unkept else (logged, text)
+        kept = (
+            ({}, "")
+            if self.run.unkept
+            else (_masked(logged, hidden), _without_numbers(text[:4000]))
+        )
         await self.store.audit(self.run.thread_id, self.run.user.id, name, kept[0], ok, kept[1])
         return text
 
@@ -3677,6 +3707,8 @@ class Toolbox:
                 "Nothing was done: a card needs the account that pays it, and none is registered. Ask for the bank and the "
                 "type of that account, with whatever else is missing, and register the account first."
             )
+        # A card is called as its bank more often than not.
+        said = a.paid_by or a.bank or (a.name if a.name and banks.is_one(a.name) else None)
         if len(there) == 1:
             if said is None or contas.says_nothing(said) or there[0] in self.contas.meant(said):
                 return there[0]
@@ -3713,8 +3745,6 @@ class Toolbox:
         unsaid += [] if a.closes and words.day(a.closes) else ["the day its bill closes"]
         unsaid += [] if a.due and words.day(a.due) else ["the day it is due"]
         self._refuse_guess(unsaid)
-        # A card is called as its bank more often than not.
-        said = a.paid_by or a.bank or (a.name if a.name and banks.is_one(a.name) else None)
         assert conta and a.closes and a.due  # noqa: S101 - refused above
         name = " ".join(a.name.split()) if a.name and words.has(a.name) else conta.bank
         if len(name) > 40:
@@ -4129,6 +4159,12 @@ class Toolbox:
             self._did(change, "saving", one.id, fields)
 
     async def _remember(self, a: Remember) -> dict:
+        if _OF_A_CONTA.search(a.text):
+            raise StoreError(
+                "Nothing was kept: the agência, the number of an account and that of a card are not remembered from the chat. They "
+                "are written in the form of the account, which save_account shows with open_form. If there is more to remember, "
+                "call again without them."
+            )
         note_id = await self.store.add_note(a.text, self.run.user.id)
         self._did(Change(f"Memória registrada: {a.text}"), "note", note_id)
         return {"ok": True, "note_id": note_id}
