@@ -83,3 +83,9 @@ def test_a_day_that_reads_as_a_parcela(closes, parcela):
     """A purchase of 4 June: on the fatura of June that is its day, and on the one of September its fourth parcela."""
     one = Movimento(date(2026, 6, 4), -12000, "LOJA AZUL 04/06")
     assert cardfile.with_cards([one], {}, date.fromisoformat(closes))[0].parcela == parcela
+
+
+def test_the_conta_that_paid_a_fatura_is_no_card():
+    lines = {1: "Bruno M Lima (Cartão 1234)", 2: "05/11 PGTO DEBITO CONTA ••• •••2345 200 BR R$ -1.208,26"}
+    paid = Movimento(date(2026, 11, 5), 120826, "PGTO DEBITO CONTA ••• •••2345 200 BR", (2,))
+    assert cardfile.with_cards([paid], lines)[0].digits == "1234"

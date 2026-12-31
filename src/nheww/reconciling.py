@@ -219,7 +219,8 @@ class Reconciling:
                 told = self._told(entered)
                 entered, pairs = self._certain(entered, told)
                 # After what is certain was done: it may leave these alone with each other.
-                for movimento, one_told in (pairs or equal(entered, told))[:AT_ONCE]:
+                sure = self._not_by_chance(pairs or equal(entered, told))
+                for movimento, one_told in sure[:AT_ONCE]:
                     self._link(number, movimento, one_told, "program")
                     done += 1
                 done = done or self._of_told_purchases(number, entered)
@@ -260,6 +261,26 @@ class Reconciling:
                 replace(each, isnt=each.isnt | {wrong[each.id]}) if each.id in wrong else each
                 for each in entered
             ]
+
+    def _not_by_chance(self, pairs: list[tuple[Entered, Told]]) -> list[tuple[Entered, Told]]:
+        """Without those of another day whose names have nothing in common: two purchases may have the same amount in one week. The model looks at them, or people."""
+        late = [one.id for movimento, one in pairs if movimento.day != one.day]
+        if not late:
+            return pairs
+        said = {
+            row["id"]: row["said"]
+            for row in self._db.rows(
+                "SELECT t.id, p.name || ' ' || COALESCE(t.description, '') || ' ' || COALESCE(t.notes, '') AS said FROM transactions t"
+                " JOIN counterparties p ON p.id = t.counterparty_id WHERE t.id IN (SELECT value FROM json_each(?1)) AND t.kind != 'transfer'",
+                json.dumps(late),
+            )
+        }
+        return [
+            (movimento, one)
+            for movimento, one in pairs
+            if movimento.day == one.day
+            or not bankwords.share_nothing(movimento.called, said.get(one.id, ""))
+        ]
 
     def _of_told_purchases(self, number: int, entered: Sequence[Entered]) -> int:
         """The parcelas of purchases that are in the ledger (inparcelas.py), and those that a person excluded. -> how many were settled."""
@@ -633,7 +654,7 @@ class Reconciling:
                 apart = "ours"
             if apart in ("ours", "cash", "invested") and self._was_else(each):
                 apart = None
-            if apart is None and not on_a_card and cancelled.takes_back(each):
+            if apart is None and not on_a_card and cancelled.takes_back(each) and not cancelled.gives_back(each):  # fmt: skip
                 self._wait(each, Doubt("unclear"))
                 done += 1
                 continue
@@ -643,6 +664,10 @@ class Reconciling:
                 continue
             known = self._known(each)
             if known is None:
+                if not on_a_card and self._transfers.is_own_salary(each) and self._is_news(each):
+                    new = New("income", "Salário", None, bankwords.method(each.text) or "bank_transfer", "Salário")  # fmt: skip
+                    self._add(number, each, new, "program")
+                    done += 1
                 continue
             item = self._item(entered, each.text, self._free([entered], elsewhere=True), {})
             fitting = [one for one in item.candidates if one.fits]
@@ -661,6 +686,13 @@ class Reconciling:
                     self._add(number, each, New(**category, counterparty=known["counterparty"], method=bankwords.method(each.text) or known["method"], description=known["description"]), "program")  # fmt: skip
                     done += 1
         return done
+
+    def _is_news(self, each: Seen) -> bool:
+        """Nobody told anything that this income may be, and the casa expects none about now."""
+        if self._items([each])[0].candidates:
+            return False
+        about = previstos.waiting(self._db, each.day + confirming.AHEAD, each.day - confirming.AHEAD)  # fmt: skip
+        return all(one.kind != "income" for one in about)
 
     def _on_a_card(
         self, number: int, each: Seen, open_ones: Sequence[Seen]
@@ -1137,6 +1169,9 @@ class Reconciling:
         if entered.in_parcelas:
             return Item(entered, text, self._parcelas.candidates(entered))
 
+        # A transferência that this same conta has on its extrato has its other side elsewhere: a tarifa of the day may have the same amount.
+        here = self._on_the_extrato_of(entered.conta, [told.id for told, _ in free])
+
         def is_covered(told: Told) -> bool:
             return self._is_covered(entered.conta, told.day)
 
@@ -1162,12 +1197,25 @@ class Reconciling:
                 )
                 for told, row in free
                 if told.id not in entered.isnt
+                and told.id not in here
                 and not (entered.conta < 0 and row["kind"] == "income")
                 and around(entered, told.day)
                 and (like if can_be_of(entered, told) else near)(entered.cents, told.cents)
                 and (mistaken(told) or is_covered(told))
             ),
         )
+
+    def _on_the_extrato_of(self, conta: int, entries: Sequence[int]) -> set[int]:
+        """Which of these lançamentos are a movimento of this conta, or of this cartão, already."""
+        return {
+            row["transaction_id"]
+            for row in self._db.rows(
+                "SELECT DISTINCT c.transaction_id FROM conciliacoes c JOIN movimentos m ON m.id = c.movimento_id JOIN extratos e ON e.id = m.extrato_id"
+                f" WHERE COALESCE(e.conta_id, -e.cartao_id) = ?1 AND c.transaction_id IN (SELECT value FROM json_each(?2)) AND NOT {faturas.LEFT}",
+                conta,
+                json.dumps(list(entries)),
+            )
+        }
 
     def _is_covered(self, conta: int, day: date) -> bool:
         """Is there an extrato of the conta with that day, or a fatura of the cartão? Then a purchase of that day is on it, and what is left over was told wrong."""

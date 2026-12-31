@@ -1918,6 +1918,9 @@ DTSERVER of an OFX, "emitido em" in the others, or else the day it was sent. An 
   anything else it says which lines belong to which movimento and which to none, 50 lines or 7,000 characters at a time. It quotes the amount and the day, and the program looks for them in the text of those very lines. What is not there
   is refused with the reason, three times at most.
 - **Every line has an outcome** (`reading_lines`), written in one transaction with the others of its movimento. So a stop loses no line and reads none into two, and a movimento cut by the end of a part comes whole in the next one.
+- **Two columns on a page** put two movimentos in one line of the text of a PDF ("03/11 SABOR MINEIRO 45,90 12/09 LOJA AZUL 03/10 120,00"), as some faturas are. The program cuts it before it is shown to the model, only where each part begins with a day and ends with its one amount (`printed.side_by_side`).
+- **The day of a line of a fatura** that begins with one is that one, whatever the model says: it took the "03/12" of "ANUIDADE TIT-PARC 03/12" for it.
+- **What goes on in the next part** (`Read.unfinished`) is never lost because another line of its part stayed wrong.
 - **Years that are not written** come from the period in the file, or else from the day it was sent, and go back when the months turn (`printed.Year`).
 - **The sum decides.** When it is wrong, or a table was not understood, all is read once more, with what was wrong, and the better of the two counts. The second reading thinks hard when it has 8 parts or fewer (`HARD_PARTS`). If it is still wrong, nothing changes
   before a person sees what the bank says, what the movimentos give and the difference, and taps "Continuar assim mesmo" or "Descartar".
@@ -1935,6 +1938,8 @@ DTSERVER of an OFX, "emitido em" in the others, or else the day it was sent. An 
 | 300 lines | 120 of 120 | 21,000 / 11,400 | 33 s |
 | 1,503 lines | 700 of 700 | 127,000 / 70,000 | 217 s |
 | A scanned page and a screenshot | 25 of 25 | 9,500 / 6,000, without the pictures | |
+| 31 December: four forms of one extrato, 12 movimentos each (a CSV with one column of amounts, one with two, a PDF with the columns out of order, an OFX) | 384 of 384, in 8 runs | 11,000–22,000 / 3,000–11,000 | |
+| 31 December: a fatura as PDF, by what the purchases were for, two cards, 157 charges in 237 lines; and one with two columns side by side | all, 157 of 157 and 8 of 8, in 7 runs of 7 once the faults below were mended | 18,000–51,000 / 20,000–28,000 | 67–98 s |
 
 Thinking hard found nothing more and took five times as long, so the first reading does not.
 
@@ -1950,6 +1955,9 @@ Thinking hard found nothing more and took five times as long, so the first readi
 **What is certain.** The same amount, the same way, a conta it can be of, and a day that is the bank's or up to three before it: what is paid on a
 Saturday is entered on Monday. One lançamento for the movimento, and one movimento for the lançamento. Of two equal movimentos with one lançamento the
 nearest in days gets it. With two lançamentos that fit, neither: nothing is guessed.
+
+- **The names,** only when the day differs. What was told may be on no extrato, and the next day the bank has the same amount from somebody else. So a pair of two days whose names have no word in common (`bankwords.share_nothing`, `Reconciling._not_by_chance`) is not certain: the
+  model looks at it, or people. Of the same day it stays certain, and so when the bank names nobody. Measured with the real model on 31 December 2026, on eight pairs of two days without a name in common, four of them another purchase and four the same one under the name of its company: before, all eight were linked, and so four wrongly. Now none was, in 13 runs: what is another purchase is a new one or asked about, and what is the same one is linked or asked about. What it costs is one tap ("É o mesmo") the first time that a company has another name than the one people use: after that the words are known, and nobody is asked.
 
 - **The conta.** One that a person said is the only one it can be of. One that nheww filled in is a guess, so any other conta of the same person fits as
   well; neither is preferred. Without one, any fits. Linking puts the conta of the extrato there, as said.
@@ -1997,7 +2005,7 @@ same way, up to three days later. In the extrato of a poupança or an investment
 - **One side.** The name decides, and nobody is asked: all of the holder's name, or two whole words of it with no other name after them. The middle may be cut to initials, or left out. "BRUNO L", a longer name than the holder's, or the name of a contraparte that
   the casa pays is asked about once and then remembered. The holders of a conta that has none written are its people, by their other contas and their logins. The conta on the other side is the only one that person has; of several, the one at the bank that is written there, and otherwise it stays empty.
   One whose own extrato covers those days and has nothing of it is not it. All that is nheww's guess (`*_filled`), so the extrato of another conta corrects it.
-- **A salary may have the holder's own name.** Money that came in and that the bank calls a salary is no transferência, unless the extrato of another conta shows it leaving for its holder. Money that came in with the holder's name and from no conta that is registered is
+- **A salary may have the holder's own name.** Money that came in and that the bank calls a salary is no transferência, unless the extrato of another conta shows it leaving for its holder. When nobody told it and no income is expected, the program records it alone, from "Salário", because the bank does not say who paid: the model took it for money of the casa 3 times in 6. Money that came in with the holder's name and from no conta that is registered is
   asked about, once. So is what comes with a CNPJ next to the name, because the company of somebody of the casa has a conta of its own.
 - **Its day** is the one it left, by the bank. With only the other side known it is that one's, until the first arrives. A day that somebody told stays while the bank may have been slow.
 - **What people had told** stays the lançamento, with its description, notes and who told it. A gasto to Bruno, or a receita from Ana, becomes the transferência: it loses the categoria and is under "Corrigidos". A conta they said that is not the bank's is corrected. When both told it, each
@@ -2011,7 +2019,7 @@ same way, up to three days later. In the extrato of a poupança or an investment
 - **What it cannot know:** two transferências of one amount, a day apart, of which only one side each was sent, look like one. They are in no total, but the contas are wrong.
 
 **What the bank took back itself** (`cancelled.py`) never happened: a Pix scheduled and refused, one received and sent back, a purchase with the card with an "Estorno de débito" of the same day. When both are here and nothing else can be one of them, neither is a lançamento
-(a conciliação with nothing). When only the second is left, people are asked.
+(a conciliação with nothing). When only the second is left, people are asked, unless the bank says which shop gives back a purchase: that is an estorno like any other, and goes to the model.
 
 **Nearly right** is the same contraparte, at most 10% or R$ 5,00 off, whichever is more, and five days. The amount becomes the bank's. The day too, unless the bank's is up to three days after it;
 when it changes, the hour goes, because it was of the other day. All else stays. It is a correction as in the app (`Store.correct`), so parcelas, figures and what a fixo came to follow.
@@ -2049,8 +2057,21 @@ Any of its doubts finds it. The item in the conversa shows the first, with its n
 - **Its end.** Three days after the last answer or the last question (`active_at`) the scheduler ends it. What waits can be answered on its page. One that could not begin, because all its files wait for people, goes after the same three days.
 - **On the screen**, a question that takes the place of another takes no tap for 0.6 seconds: the second half of a double tap was meant for the one before.
 
-**Its runs** think with `max` and have 64,000 tokens and 10 minutes for an answer; no others do. The daily limit is looked at when it begins and not after that (one that would begin by itself waits for the next day), and does not count them: one extrato may need a hundred. Without credits it waits with
+**Its runs** that say what each movimento is think at the level of ordinary messages (`NHEWW_REASONING_EFFORT`, `high`), and have 64,000 tokens and 10 minutes for an answer (`patient`); no others do. The daily limit is looked at when it begins and not after that (one that would begin by itself waits for the next day), and does not count them: one extrato may need a hundred. Without credits it waits with
 the queue and goes on with it. When the model does not answer it is asked again after 1, 10, 60 and 240 minutes, and after that the part is left to people.
+
+They thought with `max` until it was measured, on 31 December 2026 with the real model, invented extratos and the same code:
+
+| | Held, `max` | Held, `high` | Time of these runs | Tokens written |
+|---|---|---|---|---|
+| An extrato of 100 lines, 22 of them told before | 9 of 10 | 9 of 10 | 128 s and 67 s | 32,500 and 17,100 |
+| The month of the casa, 45 movimentos in three files | 8 of 8 | 4 of 4 | 105 s and 32 s | 27,000 and 8,000 |
+| Eight pairs of the same amount by chance | 4 of 4 | 9 of 9 | 86 s and 32 s | 21,000 and 7,700 |
+
+What is held is what these runs said: a fault of the program, or of the reading, is not counted here. The one miss was the same with both: the two purchases at a pet shop, which no categoria covers, were put in one instead of asked about. So `max` was no better, took two to three times as long and
+wrote two to three times as much. One of its answers had 61,465 tokens, close to the most there may be; with `high` the longest had 20,278, and nearly all less than 10,000. Only the second reading of a file whose sum was wrong still thinks with `max`: that was not compared.
+
+**What 100 lines cost:** 65 to 100 seconds from "Pode conferir" to the questions, 15,500 tokens read (most of them cached) and 17,100 written, in 6 calls. That is about US$0.012 at the list price, and twice that at peak. 78 movimentos had not been told; the model was asked about 35 in 4 parts, and the program settled the rest.
 
 **Apart from the queue.** It is a task of its own, so people are answered meanwhile. It settles 20 movimentos in a transaction and lets the others go on; the
 item counts each time. The next few are looked for from the start, so what was told in between is a candidate. The step is left in the same
@@ -3457,7 +3478,7 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 - **They go the way a message goes**, through the queue and the engine, each in a casa of its own
   with a fixed clock (`Database(clock=...)`, which everything that asks for the time reads).
   `casa.py` is the only file that knows that way.
-- **Reading files is left out.** A photo or a voice note is given as the text the reading step would
+- **Reading files is left out,** but for the six of the conferência. A photo or a voice note is given as the text the reading step would
   have made of it, so they say nothing about how well DeepSeek reads or hears. PDFs are real.
 - **The answers vary**, so an example can be run several times, and the result says how many times
   it held. Results are kept in `data/examples/` and can be compared. An example that is known not
@@ -3467,6 +3488,20 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 
 There are 141 examples, the most the test allows (`tests/test_examples.py`). Each covers something that nothing else does, so
 one is replaced only when another says the same.
+
+**Six are of the conferência** (`conferencias.py`, played by `by_phone.py`): real files over HTTP, as the app sends them, and what is on the page, in the ledger and in the Painel after it, to the cent.
+
+| On 31 December 2026 | Held |
+|---|---|
+| `a-month-of-the-casa`: two contas, a fatura with two cards, a transferência, parcelas, the rent, cash | 11 of 12 |
+| `every-form-of-extrato` | 7 of 7 |
+| `every-form-of-fatura` | 7 of 7 |
+| `an-extrato-of-100-lines` | 18 of 20 |
+| `a-conferencia-in-words`: "segue o extrato", an answer in one's own words, a new gasto meanwhile, a fixo whose name is cut short | 5 of 5 |
+| `the-same-amount-by-chance` | 13 of 13 |
+
+These are the runs after the faults that earlier ones found were mended, at both levels of reasoning. The miss of the month was a fault too, since mended: the line of the total, which the model had used and not listed, was named as not understood. The two of the 100 lines are the pet shop (see "Its runs").
+`between-people` held 3 of 5: now and then "do mercado de ontem" still becomes the day of the Pix, or the counterparty is the one who sent it.
 
 They replace the tests that looked for sentences in the instructions and the tool descriptions.
 Those said nothing about how nheww behaves, and got in the way of improving the text.
@@ -3925,6 +3960,8 @@ Not verified:
   picture on less than half of it, such as a small receipt in the middle of a page, and a footer, is not drawn.
 - The text of a PDF comes in the order the file stores it. An extrato laid out in columns may
   give its dates, shops and amounts far apart, and then the model has to match them.
+- One message answers one question of a conferência. "A Ronalda foi a faxina, e a Carla devolveu o jantar" settles the first, says "Falta 1 pergunta", and the other goes on waiting.
+- Two lançamentos of one amount on the same day, one of them on no extrato, may still be taken for each other: the names count only when the day differs.
 - The hour of a CSV that a bank fills with anything but midnight or noon, in a file of one or two rows, is taken for a real one.
 - A photo of an extrato that is longer than one picture can show is several extratos. A picture has no masked text: the model sees what is on it.
 - The words of the bank that tell a fatura, an investment or a yield (`bankwords.py`) come from what is published of each bank. One that is worded otherwise is left to the model, which was tried with invented extratos only.

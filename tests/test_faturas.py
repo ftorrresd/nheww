@@ -135,7 +135,7 @@ async def test_but_one_told_wrong_of_a_day_that_it_covers_is_put_right(casa, ana
 async def test_the_day_is_the_banks_and_the_hour_stays_with_the_day(casa, ana):
     await lua_azul(ana)
     same = (await bought(ana, "2026-11-12", "45", time="13:10"))["entry"]["number"]
-    other = (await bought(ana, "2026-11-19", "199,90", time="20:15"))["entry"]["number"]
+    other = (await bought(ana, "2026-11-19", "199,90", time="20:15", counterparty="Loja Lua"))["entry"]["number"]
     await checked(casa, ana, the_fatura(LUNCH, SHOES, total=244.90))
     here, there = await entry(ana, same), await entry(ana, other)
     assert (here["entry"]["date"], here["time"]) == ("2026-11-12", "13:10")

@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import pytest
 
+from tests.helpers import mechanical
 from tests.office import xlsx
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
+from tests.pdfs import pdf
 from tests.test_cartoes import bought, cartoes, made
 from tests.test_conferencias import begin, item, page
 from tests.test_correcting import came
@@ -105,6 +107,21 @@ async def test_a_sum_that_is_wrong_is_not_compared_until_somebody_says_so(casa, 
     seen = await read(casa, ana, rows, "fatura-2026-12-05.csv", columns, columns, columns)
     [extrato] = seen["conferencia"]["extratos"]
     assert (extrato["held"], extrato["off"], extrato["comes_to"], extrato["closing"]) == (True, "-35,00", "45,00", "80,00")
+
+
+async def test_the_parcela_in_a_line_is_not_taken_for_its_day(casa, ana):
+    await lua_azul(ana)
+
+    def confused(there):
+        said = mechanical(there)
+        said["movements"][0]["day"] = "03/12"
+        return said
+
+    casa.llm.recognised, casa.llm.lines = [FATURA], [confused]
+    data = pdf([["Cartão final 1234", "Fechamento 28/11/2026", "10/11 ANUIDADE TIT-PARC 03/12 60,00", "12/11 SABOR MINEIRO 45,00"]])
+    assert (await send(ana, data, key="f", name="fatura-2026-12-05.pdf")).status_code == 201
+    await casa.engine.idle()
+    assert [one["date"] for one in (await page(ana, await item(ana)))["movimentos"]] == ["2026-11-10", "2026-11-12"]
 
 
 # --- until when it was checked ---------------------------------------------------------------------------------------

@@ -119,6 +119,9 @@ async def test_a_conferencia_thinks_for_as_long_as_it_takes_and_is_not_asked_twi
     await deepseek.chat([{"role": "user", "content": "oi"}], [])
     body = json.loads(seen[2].content)
     assert "reasoning_effort" not in body and body["max_tokens"] == 16000
+    await deepseek.chat([{"role": "user", "content": "oi"}], [], patient=True)
+    body = json.loads(seen[3].content)
+    assert "reasoning_effort" not in body and body["max_tokens"] == 64000 and seen[3].extensions["timeout"]["read"] == 600
     await deepseek.close()
 
 

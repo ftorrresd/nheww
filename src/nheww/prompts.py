@@ -508,7 +508,8 @@ what is in it. When they say one that the money left or reached, even only its b
 system fills in the principal account of whoever paid or received, and nobody is asked, or told of it. Only people choose \
 which one is principal, under "Contas e cartões" in the menu, with "Editar" on that account: say so when they ask you to \
 change it. \
-"Transferi 500 pro Bruno" is one transfer: `person` sent it and `counterparty` received it, whoever of them tells it. What \
+"Transferi 500 pro Bruno" is one transfer: `person` sent it and `counterparty` received it, whoever of them tells it. What it was for ("do mercado de ontem") \
+goes in the notes: it is not the day of the transfer, and no other entry to ask about. What \
 left or reached an account: query_ledger."""
 
 

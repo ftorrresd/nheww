@@ -625,3 +625,19 @@ async def test_stopped_anywhere_it_loses_and_doubles_nothing(monkeypatch, tmp_pa
         assert now == whole, f"stopped at statement {at}"
         at += 13
     assert at > 100
+
+
+async def test_the_same_amount_a_day_later_at_another_shop_is_not_certain(casa, ana):
+    """Somebody told a purchase that the bank has not, and the day after it the bank has the same amount from somebody else."""
+    await conta(ana)
+    toy = await tell(casa, "2026-11-04", party="Loja do Brinquedo")
+    casa.llm.settles = [says(SABOR_MINEIRO=lambda m: is_new(m, "Sabor Mineiro", "Restaurantes"))]
+    seen = await begin(casa, ana, await give(casa, ana, LUNCH))
+    assert (came(seen), count(casa)) == (["added"], 2) and numbers(seen) != [toy]
+
+
+async def test_but_of_the_same_day_or_with_a_name_in_common_it_is(casa, ana):
+    await conta(ana)
+    there = [await tell(casa, party="Cantina da Vila"), await tell(casa, amount="63.20", party="Mineiro")]
+    seen = await begin(casa, ana, await give(casa, ana, LUNCH, ("06", "-63.20", "Compra no débito - SABOR MINEIRO", "b")))
+    assert numbers(seen) == there and casa.llm.settled == []

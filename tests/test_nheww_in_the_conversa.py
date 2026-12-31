@@ -55,6 +55,7 @@ async def test_a_talk_between_two_people_gets_no_reply_and_records_nothing(engin
     ("✅ Registrei o almoço, Ana.", None),
     ("✅ Registrei o almoço, Ana.\n\nÉ a primeira vez que o Sabor Mineiro aparece por aqui.", "É a primeira vez que o Sabor Mineiro aparece por aqui."),
     ("✅ Registrei o almoço. Ficou como gasto do Bruno.", "Ficou como gasto do Bruno."),
+    ("Ficou como gasto do Bruno, que pagou pelo Pix.", "Ficou como gasto do Bruno."),
     ("Mantive em Restaurantes, como das outras vezes.", None),
     ("Anotei como lançamento 1, no Pix.", None),
     ("O almoço deu R$ 45,00.", None),

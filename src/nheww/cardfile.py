@@ -79,7 +79,12 @@ def with_cards(
     headings = [number for number in sorted(named) if cardwords.is_heading(lines[number])]
     taken = {number for one in movimentos for number in one.lines}
     for one in movimentos:
-        own = next((named[number] for number in one.lines if number in named), None)
+        # "PGTO DEBITO CONTA •••2345" names the conta that paid, and no card.
+        own = (
+            None
+            if cardwords.pays(one.text)
+            else next((named[number] for number in one.lines if number in named), None)
+        )
         above = [n for n in headings if n not in taken and one.lines and n < one.lines[0]]
         printed_days = [
             (day.day, day.month)

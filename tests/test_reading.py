@@ -9,7 +9,7 @@ import pytest
 
 from nheww.llm import OutOfCredits
 from tests.extratos import ofx
-from tests.helpers import mechanical, rows_with, say, told
+from tests.helpers import mechanical, rows_with, say, told, use
 from tests.office import xlsx
 from tests.over_http import ana, bruno, casa, with_people  # noqa: F401 - fixtures
 from tests.pdfs import pdf, scanned
@@ -240,6 +240,15 @@ async def test_a_question_about_it_is_only_answered(casa, ana):
     assert (await items(ana))[-1]["text"] == "Saíram R$ 45,00, Ana."
 
 
+async def test_and_nothing_of_an_ofx_that_is_only_asked_about_is_recorded(casa, ana):
+    casa.llm.recognised = [EXTRATO | {"asks": True}]
+    lunch = {"kind": "expense", "amount": 45, "description": "Almoço", "counterparty": "Sabor Mineiro", "category": "Restaurantes", "method": "pix", "receipt": 1}
+    casa.llm.queue(use(("record_transaction", lunch)), say("Saíram R$ 45,00, Ana."))
+    await sent(casa, ana, ofx(("05", "-45.00", "PIX ENVIADO SABOR MINEIRO")), name="extrato.ofx", text="quanto saiu neste extrato?")
+    assert (await items(ana))[-1]["text"] == "Saíram R$ 45,00, Ana." and await casa.store.find_transactions() == []
+    assert "record nothing from it" in str(casa.llm.requests[0])
+
+
 # --- no figure that is not there -----------------------------------------------------------------------------
 
 
@@ -367,6 +376,22 @@ async def test_days_without_a_year_are_of_the_ones_the_extrato_is_of(casa, ana):
     assert (extrato["first"], extrato["last"]) == ("2025-12-15", "2026-01-14")
 
 
+@pytest.mark.parametrize(("period", "says", "last"), [
+    ("Período do extrato 11 / 2026", "11/2026", "2026-11-30"), ("Extrato de novembro de 2026", "novembro de 2026", "2026-11-30"),
+    ("Extrato de dezembro/2026", "dezembro/2026", "2026-12-01"),  # it is the 1st: a month that runs is as long as it is
+])  # fmt: skip
+async def test_an_extrato_of_a_month_is_of_all_its_days(casa, ana, period, says, last):
+    await registered(ana, casa)
+    month = "12" if "dez" in says else "11"
+
+    def of_a_month(there):
+        return mechanical(there) | {"stated": [{"what": what, "line": 1, "value": says} for what in ("first_day", "last_day")]}
+
+    casa.llm.lines = [of_a_month]
+    [extrato] = (await sent(casa, ana, pdf([[period, f"01/{month}/2026 FEIRA 10,00-"]])))["conferencia"]["extratos"]
+    assert (extrato["first"], extrato["last"]) == (f"2026-{month}-01", last)
+
+
 async def test_a_day_over_several_movimentos_and_one_that_is_nearer(casa, ana):
     await registered(ana, casa)
     lines = ["Extrato", "5 de novembro de 2026", "Compra SABOR MINEIRO R$ -45,00", "6 de novembro de 2026", "Pix RONALDA R$ -10,00"]
@@ -377,6 +402,12 @@ async def test_a_day_over_several_movimentos_and_one_that_is_nearer(casa, ana):
     given = await sent(casa, ana, pdf([lines]))
     assert await there(ana, given) == [("2026-11-05", "45,00", "out"), ("2026-11-06", "10,00", "out")]
     assert "line 4 has a day too, and is nearer than line 2" in casa.llm.read[-1][-1]["content"]
+
+
+async def test_a_page_with_two_columns_has_two_movimentos_in_a_line(casa, ana):
+    await registered(ana, casa)
+    given = await sent(casa, ana, pdf([["Extrato de 11/2026", "03/11 SABOR MINEIRO 45,90- 12/11 LOJA AZUL 120,00-", "04/11 PADARIA REAL 8,00-"]]))
+    assert await there(ana, given) == [("2026-11-03", "45,90", "out"), ("2026-11-04", "8,00", "out"), ("2026-11-12", "120,00", "out")]
 
 
 async def test_a_movimento_cut_in_two_by_a_page_is_one(casa, ana):
@@ -395,6 +426,36 @@ async def test_a_movimento_cut_in_two_by_a_page_is_one(casa, ana):
     given = await sent(casa, ana, pdf([[*first, "29/11 PIX ENVIADO"], ["Data Histórico Valor", "RONALDA SOUZA 9,00-"]]))
     last = (await page(ana, given))["movimentos"][-1]
     assert (given["conferencia"]["count"], last["text"], last["amount"]) == (50, "PIX ENVIADO RONALDA SOUZA", "9,00")
+
+
+async def test_and_it_is_one_too_when_another_line_stays_wrong(casa, ana):
+    await registered(ana, casa)
+    first = [f"{n % 28 + 1:02}/11 LOJA {n} 1,00-" for n in range(49)]
+
+    def cut(there):
+        said = mechanical({n: text for n, text in there.items() if n != 50})
+        said["movements"][0]["amount"] = "45,90"
+        return said | {"unfinished": "50"}
+
+    def rest(there):
+        return {"movements": [{"lines": "50, 52", "day": "29/11", "amount": "9,00", "way": "out"}], "nothing": "51"}
+
+    casa.llm.lines = [cut, cut, cut, rest]
+    given = await sent(casa, ana, pdf([[*first, "29/11 PIX ENVIADO"], ["Data Histórico Valor", "RONALDA SOUZA 9,00-"]]))
+    [extrato] = given["conferencia"]["extratos"]
+    assert (extrato["count"], [one["lines"] for one in extrato["missed"]]) == (49, [["página 1: 01/11 LOJA 0 1,00-"]])
+
+
+async def test_the_line_of_a_total_that_was_taken_is_not_missing(casa, ana):
+    await registered(ana, casa)
+
+    def said(there):
+        out = mechanical(there)
+        return out | {"nothing": "1", "stated": [{"what": "closing", "line": 3, "value": "900,00"}]}
+
+    casa.llm.lines = [said]
+    [extrato] = (await sent(casa, ana, pdf([["Extrato de 11/2026", "05/11 SABOR MINEIRO 45,00-", "SALDO FINAL 900,00"]])))["conferencia"]["extratos"]
+    assert (extrato["count"], extrato["missed"], len(casa.llm.read)) == (1, [], 1)
 
 
 # --- what was not read -----------------------------------------------------------------------------------------------

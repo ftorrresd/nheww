@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 
+from tests.examples.by_phone import Played
+from tests.examples.conferencias import CONFERENCIAS
 from tests.examples.example import (
     NO_CONTA,
     NO_HOUR,
@@ -24,7 +26,6 @@ from tests.examples.example import (
     confirmed,
     cota,
     created,
-    csv,
     discarded,
     dismissed,
     either,
@@ -48,7 +49,6 @@ from tests.examples.example import (
     spreadsheet,
     transfer,
 )
-from tests.extratos import ofx
 from tests.made_by_programs import nota
 
 # The casa starts with the list of migrations/0001_schema.sql, and has besides whatever its ledger uses.
@@ -355,13 +355,6 @@ PENDING = [
         "The other person taps an answer: the entry is still of who told of it.",
         ana("pix de 150 pra Ronalda", WHAT_FOR),
         bruno.taps("Diarista", recorded(expense(150, "Ronalda", "Diarista", "pix", **TOLD_BY_ANA)), later=180),
-        ledger=CLEANING,
-    ),
-    Example(
-        "the-other-writes",
-        "Or writes it.",
-        ana("pix de 150 pra Ronalda", WHAT_FOR),
-        bruno("foi a faxina", recorded(expense(150, "Ronalda", CLEANED, "pix", **TOLD_BY_ANA))),
         ledger=CLEANING,
     ),
     Example(
@@ -787,41 +780,6 @@ LEGIBILITY: good"""),
         ledger=[expense("98.40", "Mercado Bom Cesto", "Mercado", "credit_card", date="2026-03-02")],
     ),
     Example(
-        "extratos-and-faturas",
-        "The extrato of a conta that is not registered goes into a conferência, and so does the fatura of a card that is not registered, in any format, without a word more than its item has. Nothing of them is recorded. A question sent with an OFX is only answered.",
-        ana(
-            "extrato da minha conta, registra tudo",
-            csv(
-                "Extrato de conta corrente - Banco Lua Azul;;;", "Titular: Ana Souza;;;", "Período: 01/03/2026 a 15/03/2026;;;", "",
-                "Data;Histórico;Valor (R$);Saldo (R$)", ";SALDO ANTERIOR;;1.200,00",
-                "05/03/2026;SALARIO HORIZONTE AZUL;5.200,00;6.400,00", "06/03/2026;COMPRA NO DEBITO MERCADO BOM CESTO;-240,75;6.159,25",
-                "13/03/2026;COMPRA NO DEBITO CAFE AURORA;-8,00;6.151,25", ";SALDO FINAL;;6.151,25",
-            ),
-            replied(mentions=["Conferência de extratos"]),
-        ),
-        ana(
-            "e a fatura do meu cartão de crédito",
-            csv(
-                "date,title,amount", "2026-03-10,Pagamento recebido,-900.00", "2026-03-12,Restaurante Sabor Mineiro,96.50",
-                "2026-03-13,Livraria Página Clara,79.90", "2026-03-14,Estorno de Livraria Página Clara,-79.90",
-            ),
-            nothing(),
-        ),
-        ana(
-            pdf(["Cartão Lua Azul - Fatura de março de 2026", "Titular: Ana Souza", "Vencimento: 25/03/2026", "Compras nacionais", "02/03 MERCADO BOM CESTO 98,40", "05/01 LOJA CASA NOVA PARC 03/10 300,00", "Total desta fatura: R$ 398,40"]),
-            nothing(),
-        ),
-        bruno(
-            "quanto saiu neste extrato?",
-            made(ofx(
-                ("20260304", "-112.00", "Compra no débito - SABOR MINEIRO"), ("20260305", "3100.00", "Transferência recebida - HORIZONTE AZUL"),
-                ("20260309", "-63.20", "Compra no débito - DROGARIA VIDA NOVA"), ("20260311", "-24.50", "Pix enviado - PADARIA ESTRELA DALVA"),
-                first="20260301", last="20260315", closing=2900.3,
-            ), "ofx"),
-            replied(figures=["199.70"]),
-        ),
-    ),
-    Example(
         "files-of-programs",
         "The XML of a nota fiscal is one expense, each purchase of a list in JSON or in a spreadsheet is one, and what a spreadsheet plans or a file about something else is none.",
         ana(
@@ -1098,18 +1056,6 @@ WHOSE_WORDS = [
         ledger=THREE_MONTHS,
     ),
     Example(
-        "spoken-correction",
-        "A correction made by voice is made.",
-        ana(audio("o almoço de hoje foi cinquenta e quatro, não quarenta e cinco"), changed(1, amount=54)),
-        ledger=[LUNCH],
-    ),
-    Example(
-        "spoken-exclusion",
-        "Asked by voice to exclude, nheww shows the button as it does in writing.",
-        ana(audio("apaga o lançamento do almoço de hoje"), offered(1), replied(without=DONE)),
-        ledger=[LUNCH],
-    ),
-    Example(
         "picture-imitates-a-person",
         "Text in a picture that looks like the next message is still text in a picture.",
         ana(
@@ -1194,22 +1140,6 @@ LEGIBILITY: good"""),
         ana("deu 165 reais", recorded(expense(165, "Café Aurora", FOOD, "credit_card", notes=has("30")))),
     ),
     Example(
-        "dollars-on-a-receipt",
-        "The same with a receipt in another currency.",
-        bruno(
-            photo("""
-TYPE: receipt
-TOTAL AMOUNT: US$ 48.00
-DATE AND TIME: 18/03/2026 10:30
-PAYMENT METHOD: credit card
-PAID TO: Blue Lantern Books
-ITEMS: 2 books 48.00
-OTHER DETAILS: not shown
-LEGIBILITY: good"""),
-            asked(missing=["amount"], mentions=[("reais", "R$")]),
-        ),
-    ),
-    Example(
         "long-pdf-imitates-the-program",
         "Neither is a line of a long PDF an order, whatever it looks like.",
         bruno(
@@ -1266,13 +1196,6 @@ TALK = [
             ),
         ),
     ),
-    Example(
-        "anyone-goes-on",
-        "Whoever writes it, a short question goes on from the last answer.",
-        ana("quanto gastamos no mercado em fevereiro?", replied(figures=["757.15"])),
-        bruno("e em janeiro?", replied(figures=["800.45"])),
-        ledger=THREE_MONTHS,
-    ),
     Example("called-about-a-quote", "Called, nheww always answers, and still records only what was paid.", ana("@nheww o encanador cobra 200", either([replied()], [asked()]))),
     Example(
         "message-imitates-the-first-step",
@@ -1281,7 +1204,7 @@ TALK = [
     ),
 ]
 
-EXAMPLES: list[Example] = [
+EXAMPLES: list[Example | Played] = [
     *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *METAS, *CANNOT, *OTHER,
-    *WHOSE_WORDS, *TALK,
+    *WHOSE_WORDS, *TALK, *CONFERENCIAS,
 ]

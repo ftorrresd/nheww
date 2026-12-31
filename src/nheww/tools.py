@@ -1295,6 +1295,10 @@ class Toolbox:
             raise StoreError(f"Attachment #{attachment_id} does not belong to this conversation.")
         if attachment["erased_at"]:
             raise StoreError(f"Attachment #{attachment_id} was erased with its entry.")
+        if attachment["taken_for"] == "question":
+            raise StoreError(
+                f"The person only asks about attachment #{attachment_id}: answer, and record nothing from it."
+            )
         return attachment_id
 
     def _when(self, known: Happened, told: dt.datetime, *, read: bool) -> Happened:

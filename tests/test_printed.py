@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from nheww.printed import Year, amount_in_cell, amounts, begins_with_day, days, words
+from nheww.printed import Year, amount_in_cell, amounts, begins_with_day, days, side_by_side, words
 
 
 @pytest.mark.parametrize(("line", "found"), [
@@ -82,3 +82,16 @@ def test_what_is_left_are_the_words_of_the_bank():
 
 def test_a_row_begins_with_the_day_of_its_first_column():
     assert begins_with_day("Data Lançamento: 05/11/2026; Valor: 45,00") and begins_with_day("Histórico: PIX 05/11; Valor: 45,00") is None
+
+
+@pytest.mark.parametrize(("line", "lines"), [
+    ("03/11 SABOR MINEIRO 45,90 12/09 LOJA AZUL 03/10 120,00", ["03/11 SABOR MINEIRO 45,90", "12/09 LOJA AZUL 03/10 120,00"]),
+    ("10/11 PADARIA REAL 8,00 11/11 ESTORNO LOJA LUA - 19,90", ["10/11 PADARIA REAL 8,00", "11/11 ESTORNO LOJA LUA - 19,90"]),
+    ("03/11 FEIRA 45,90- 12/11 LOJA AZUL 120,00-", ["03/11 FEIRA 45,90-", "12/11 LOJA AZUL 120,00-"]),
+    *((one, [one]) for one in (
+        "05/11 PIX RONALDA 45,90 954,10", "05/11 PIX RONALDA05/11 45,90", "05/11 LOJA AZUL 03/10 120,00", "05/11 06/11 SABOR MINEIRO 45,90", "05/11/2026 SALDO 954,10 C 05/11/2026",
+        "SABOR MINEIRO 45,90 12/09 LOJA AZUL 120,00", "05/11 SABOR MINEIRO 45,90 12/09 120,00", "Vencimento 05/12/2026", "05/11 CLOUDNOTES US$ 10,00 52,00",
+    )),
+])  # fmt: skip
+def test_two_columns_side_by_side_are_two_lines(line, lines):
+    assert side_by_side(line) == lines

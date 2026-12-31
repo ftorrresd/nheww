@@ -4,7 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from nheww.bankwords import apart, called, method, name, of_company, resemble
+from nheww.bankwords import (
+    apart,
+    called,
+    is_cash,
+    method,
+    name,
+    of_company,
+    resemble,
+    share_nothing,
+)
 
 
 @pytest.mark.parametrize(("one", "other"), [
@@ -39,10 +48,18 @@ def test_money_that_only_changes_place(text, what):
 @pytest.mark.parametrize(("text", "how"), [
     ("Compra no débito - SABOR MINEIRO", "debit_card"), ("RSHOP-SABOR MINEI-05/11", "debit_card"), ("Pix enviado - RONALDA", "pix"),
     ("PAGAMENTO DE BOLETO - LUZ DO VALE", "boleto"), ("TED RECEBIDA HORIZONTE AZUL", "ted"), ("DEB AUTOM LUZ DO VALE", "direct_debit"), ("SABOR MINEIRO", None),
-    ("Debito visa electron brasil 11/12 loja azul", "debit_card"),
+    ("Debito visa electron brasil 11/12 loja azul", "debit_card"), ("Tarifa Pacote de Serviços - Cobrança referente a 11/2026", "direct_debit"), ("Cobrança de I.O.F.", "direct_debit"),
 ])  # fmt: skip
 def test_how_the_money_moved(text, how):
     assert method(text) == how
+
+
+@pytest.mark.parametrize(("text", "is_so"), [
+    ("SAQUE 24H 0321", True), ("0000 13105 Saque no TAA 552313 17:55 AG CENTRO", True),  # after the numbers of other columns
+    ("Compra no débito - BAR DO SAQUE", False), ("Pix enviado - LOJA SAQUE", False), ("TARIFA SAQUE", False),
+])  # fmt: skip
+def test_money_out_of_a_machine(text, is_so):
+    assert is_cash(text, -30000) is is_so
 
 
 def test_names_that_share_a_word_that_names_somebody():
@@ -66,7 +83,15 @@ def test_a_cnpj_is_told_from_a_cpf_that_is_as_long():
 @pytest.mark.parametrize(("text", "who"), [
     ("Debito visa electron brasil 11/12 loja azul", "Loja Azul"), ("Prestação de Serviços LUA FIBRA", "Lua Fibra"),
     ("Ordem Bancária 11444777000161 CONSELHO DO VALE", "Conselho do Vale"), ("Pix enviado - ORDEM DO SOL", "Ordem do Sol"),
-    ("Pagto cartão crédito", None), ("Prestação de Serviços", None),
+    ("Pagto cartão crédito", None), ("Prestação de Serviços", None), ("COMPRA CARTAO DEB MC LOJA AZUL", "Loja Azul"), ("COMPRA MC LANCHES", "Mc Lanches"),
 ])  # fmt: skip
 def test_who_it_is_without_the_words_of_the_bank(text, who):
     assert name(text) == who
+
+
+@pytest.mark.parametrize(("text", "said", "nothing"), [
+    ("COMPRA CARTAO POSTO BOA ROTA", "Feira da Praça", True), ("COMPRA CARTAO J R ALIMENTOS LTDA", "Cantina da Vila", True),
+    ("COMPRA CARTAO PADARIA ESTRELA DAL", "Padaria", False), ("COMPRA CARTAO SABOR MINEIRO", "Sabor Mineiro Almoço", False), ("PIX ENVIADO", "Feira da Praça", False),
+])  # fmt: skip
+def test_two_names_with_nothing_in_common(text, said, nothing):
+    assert share_nothing(text, said) is nothing

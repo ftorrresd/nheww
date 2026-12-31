@@ -475,10 +475,18 @@ def WORK(there: dict) -> list[dict]:
 
 
 async def test_a_salary_in_the_holders_own_name_is_a_receita(casa, long):
-    casa.llm.settles = [WORK]
+    """The bank does not say who paid, so no model is asked."""
     await conta(long, name="Poupança da Ana", bank="Banco Sol", agency="22", number="4455-6", kind="savings", holders=["Ana Torres da Silva Souza"])
     seen = await begin(casa, long, await give(casa, long, ("05", "4200.00", "Proventos TED - 237 3739 00012345678909 ANA SOUZA", "a")))
-    assert (await the_only(casa, long))["entry"]["kind"] == "income" and seen["questions"] == [] and (await totals(long))["income"] == "4.200,00"
+    one = (await the_only(casa, long))["entry"]
+    assert (one["kind"], one["counterparty"]) == ("income", "Salário") and casa.llm.settled == []
+    assert seen["questions"] == [] and (await totals(long))["income"] == "4.200,00"
+
+
+async def test_a_salary_in_ones_own_name_that_was_told_is_not_added_again(casa, long):
+    told = await tell(casa, "2026-11-04", "4150", "Horizonte Azul", kind="income", category=None, method="ted")
+    await begin(casa, long, await give(casa, long, ("05", "4200.00", "Proventos TED - 237 3739 00012345678909 ANA SOUZA", "a")))
+    assert (await the_only(casa, long))["entry"]["number"] == told and count(casa) == 1
 
 
 @pytest.mark.parametrize("contas", [1, 2])
@@ -559,10 +567,24 @@ async def test_and_when_it_may_be_of_two_people_say(casa, ana):
     assert came(seen) == ["added", "added", "waits"] and len(seen["questions"]) == 1
 
 
+async def test_a_purchase_of_another_day_that_a_shop_gives_back_is_money_back(casa, ana):
+    casa.llm.settles = [lambda there: [is_new(m, "Sabor Mineiro", "Restaurantes", kind="refund") for m in there.values()]]
+    seen = await begin(casa, ana, await give(casa, ana, ("16", "38.90", "ESTORNO COMPRA CARTAO DEB MC SABOR MINEIRO REST", "a"), ("17", "12.00", "Estorno de Débito", "b")))
+    assert came(seen) == ["added", "waits"] and (await entry(ana, numbers(seen)[0]))["entry"]["kind"] == "refund"
+
+
 async def test_what_an_automatic_investment_yields(casa, ana):
     seen = await begin(casa, ana, await give(casa, ana, ("05", "0.01", "Remuneracao aplicacao automatica", "a"), ("06", "0.02", "Remuneracao aplicacao automatica", "b"), ("06", "-80.00", "BB Rende Fácil - Rende Facil", "c")))
     kinds = [(await entry(ana, number))["entry"]["kind"] for number in numbers(seen)]
     assert kinds == ["income", "income", "transfer"] and count(casa) == 2 and (await totals(ana))["income"] == "0,03"
+
+
+async def test_a_tarifa_is_not_the_other_side_of_what_the_same_extrato_has_as_invested(casa, ana):
+    """The bank takes out of the investment what the tarifa needs, on the same day: two movimentos of one amount, both of the bank."""
+    casa.llm.settles = [lambda there: [is_new(m, "Nubank", "Contas") for m in there.values()]]
+    seen = await begin(casa, ana, await give(casa, ana, ("25", "34.90", "BB Rende Fácil - Rende Facil", "a"), ("25", "-34.90", "Tarifa Pacote de Serviços", "b")))
+    assert came(seen) == ["added", "added"] and seen["questions"] == []
+    assert await totals(ana) == {"spending": "34,90", "income": "0,00"}
 
 
 async def test_two_told_it_and_the_bank_writes_half_a_name(casa, ana):

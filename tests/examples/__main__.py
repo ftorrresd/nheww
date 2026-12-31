@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from nheww.config import Settings
 from nheww.llm import DeepSeek
 from tests.examples import results
+from tests.examples.by_phone import Played
 from tests.examples.cases import EXAMPLES
 from tests.examples.example import Example
 from tests.examples.runner import run
@@ -52,7 +53,7 @@ def main(
     *,
     settings: Settings | None = None,
     connect: Callable[[Settings], Any] = DeepSeek,
-    examples: Sequence[Example] = EXAMPLES,
+    examples: Sequence[Example | Played] = EXAMPLES,
 ) -> int:
     args = _arguments(argv)
     if args.list:

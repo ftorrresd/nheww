@@ -29,7 +29,7 @@ from .models import MAX_CATEGORY, MAX_COUNTERPARTY, MAX_DESCRIPTION
 from .text import normalize, quoted
 from .tools import Args, schema_of
 
-AT_A_TIME = 10  # movimentos: half a minute to two and a half, and 10,000 to 37,000 tokens, most of them reasoning
+AT_A_TIME = 10  # movimentos: 10 to 80 seconds, and up to 20,000 tokens, most of them reasoning
 TRIES = 3  # answers to one part
 
 NEW: dict[bool, tuple[str, ...]] = {False: ("expense",), True: ("income", "refund")}
@@ -341,7 +341,7 @@ async def settle(llm: LLM, part: Part, done: Settled) -> None:
     ]
     wrong: dict[int, str] = {}
     for _ in range(TRIES):
-        turn = await llm.chat(messages, [TOOL], hard=True)
+        turn = await llm.chat(messages, [TOOL], patient=True)
         done.steps += 1
         done.prompt_tokens += turn.prompt_tokens
         done.completion_tokens += turn.completion_tokens

@@ -290,6 +290,11 @@ class Transfers:
 
     # --- one side -----------------------------------------------------------------------------------------------
 
+    def is_own_salary(self, each: Seen) -> bool:
+        """A salary, and the bank names only who gets it: nothing says who paid."""
+        contas = self.contas()
+        return _is_salary(each) and each.conta in contas and sides.whose(each.text, contas[each.conta], contas.values()) is not None  # fmt: skip
+
     def perhaps(self, each: Seen) -> bool:
         """May it be of the casa, by a name that is not all there?"""
         contas = self.contas()

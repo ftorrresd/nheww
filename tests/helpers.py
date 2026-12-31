@@ -217,12 +217,12 @@ class FakeLLM:
     def route(self, *answers: str | Exception) -> None:
         self.routes.extend(answers)
 
-    async def chat(self, messages: list[dict], tools: list[dict], *, hard: bool = False) -> Turn:
+    async def chat(self, messages: list[dict], tools: list[dict], *, hard: bool = False, patient: bool = False) -> Turn:
         name = tools[0]["function"]["name"] if len(tools) == 1 else ""
         if name in ("say_columns", "read_lines", "leave_out"):
             self.hard.append(hard)
             return await self.read_extrato(name, messages)
-        if hard:
+        if patient:
             return await self.settle(messages, tools)
         if [tool["function"]["name"] for tool in tools] == ["answer_question"]:
             return self.answer(messages)

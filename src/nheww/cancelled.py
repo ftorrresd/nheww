@@ -25,6 +25,14 @@ def takes_back(one: Seen) -> bool:
     return _kind(one) is not None
 
 
+def gives_back(one: Seen) -> bool:
+    """A purchase of another day, or a part of one, and the bank says of which shop: that is money back, like any other."""
+    return _kind(one) is _PURCHASE and bool(_who(_CARD.sub(" ", one.text)))
+
+
+_CARD = re.compile(r"\b(deb|mc|visa|elo|electron)\b", re.IGNORECASE)
+
+
 def _kind(one: Seen) -> re.Pattern[str] | None:
     said = " ".join(bankwords.words(one.text))
     for kind, way in ((_REFUSED, 1), (_SENT_BACK, -1), (_PURCHASE, 1)):

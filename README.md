@@ -473,7 +473,7 @@ with how far it has read, and then the conta, the days and how many movimentos t
 - **One can be taken out** with its "Descartar", until it is compared.
 - **An OFX is the surest**, because nothing in it has to be understood. Of any other file the model says what is what, and the program takes each amount and day from the text itself.
 - **What is right already:** a movimento with exactly one lançamento that can be it, by the amount, whether it came in or went out, the conta and
-  the day. The bank may enter it up to three days later. That lançamento gets the conta of the extrato, unless it was already
+  the day. The bank may enter it up to three days later: then the names must have a word in common, or nheww looks closer, and may ask. That lançamento gets the conta of the extrato, unless it was already
   told. Nothing else of it changes.
 - **What is nearly right is corrected:** a lançamento of the same place, up to 10% or R$ 5,00 off (whichever is more), gets the amount of the
   extrato. It gets its day too, unless the bank entered it up to three days later. The description, the categoria and the notes stay. The page

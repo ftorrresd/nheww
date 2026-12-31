@@ -333,11 +333,15 @@ class Readings:
         if not lines:
             raise PerceptionError(_nothing_read(row))
         contas = Contas(self._store).all()
+        apart: list[tuple[Place, str, tuple[int, Sequence[str]] | None]] = []
+        for n, (place, text) in enumerate(lines):
+            own = cells[n] if n < len(cells) else None
+            texts = [text] if own else printed.side_by_side(text)
+            apart += [(place, each, own) for each in texts]
         with self._db.transaction():
             if not self._there(number):
                 return
-            for n, (place, text) in enumerate(lines, 1):
-                own = cells[n - 1] if n <= len(cells) else None
+            for n, (place, text, own) in enumerate(apart, 1):
                 self._db.run(
                     "INSERT INTO reading_lines (reading_id, line, place, text, width, cells)"
                     " VALUES (?1, ?2, ?3, ?4, ?5, ?6)",

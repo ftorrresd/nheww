@@ -35,6 +35,9 @@ _HOUR = re.compile(r"(?<!\d)\d{1,2}(:|h)\d{2}(?!\d)")
 # What some write before a name, in words that by themselves may be part of one.
 _BEFORE = re.compile(r"^\s*(presta[cç][aã]o de servi[cç]os|ordem banc[aá]ria)\b", re.IGNORECASE)
 
+# The brand of the card, where it would be the first word of a shop's name.
+_MARK = re.compile(r"(?<=\bdeb )mc\b", re.IGNORECASE)
+
 
 def words(text: str) -> list[str]:
     """In lower case, without accents, days, hours and the numbers of people and companies."""
@@ -56,7 +59,7 @@ _SMALL = frozenset("de do da dos das e".split())
 def name(text: str) -> str | None:
     """Who is on the other side, by the bank's words alone, as people write a name: "Estrela do Norte" of "COMPRA CARTAO DEBITO
     05/11 ESTRELA DO NORTE LTDA". None when they name nobody. Banks part the name from the rest with " - "."""
-    for pattern in (_CPF, _DAY, _HOUR, _BEFORE):
+    for pattern in (_CPF, _DAY, _HOUR, _BEFORE, _MARK):
         text = pattern.sub(" ", text)
     for part in text.split(" - "):
         words = re.findall(r"[^\W_]+(?:[&'.][^\W_]+)*", part)
@@ -85,6 +88,14 @@ def resemble(one: str, other: str) -> bool:
     return bool(ours & theirs)
 
 
+def share_nothing(text: str, said: str) -> bool:
+    """Does the bank name somebody, and people somebody else? Unlike `resemble`, any word they share counts: "padaria" is said of a PADARIA ESTRELA."""
+    ours, theirs = (
+        {one for one in words(each) if len(one) >= 3 and _names(one)} for each in (text, said)
+    )
+    return bool(ours and theirs) and not ours & theirs
+
+
 def names(text: str, party: str) -> int:
     """How many words of the name of somebody the bank wrote, when it wrote all of those that name them; 0 when it did not."""
     there = set(words(text))
@@ -94,6 +105,8 @@ def names(text: str, party: str) -> int:
 
 # In this order: the first that is written there.
 _METHODS = (
+    # First: "Tarifa ... Cobrança referente a 11/2026" is no boleto.
+    ("direct_debit", r"tarifas?|tar|iof|i o f"),
     ("boleto", r"boleto|cobranca|titulo"),
     (
         "debit_card",
@@ -101,7 +114,7 @@ _METHODS = (
     ),
     ("pix", r"pix"),
     ("ted", r"ted|tedsalario"),
-    ("direct_debit", r"deb(ito)? (em )?(autom\w*|aut|conta)|tarifas?|tar|iof|juros|encargos"),
+    ("direct_debit", r"deb(ito)? (em )?(autom\w*|aut|conta)|juros|encargos"),
 )
 
 
@@ -190,7 +203,7 @@ def is_cash(text: str, cents: int) -> bool:
         return False
     if cents > 0:
         return re.search(r"\b(deposito|dep) (em )?(dinheiro|especie)\b", " ".join(said)) is not None
-    first = next((word for word in said if word not in COMMON), "")
+    first = next((word for word in said if word not in COMMON and not word.isdigit()), "")
     return first in ("saque", "saques", "saq")
 
 

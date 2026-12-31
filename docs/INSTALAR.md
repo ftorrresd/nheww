@@ -146,6 +146,29 @@ fatura fechada, ele pergunta o que aconteceu.
 Se você escrever uma pergunta junto com o arquivo, como "quanto
 saiu neste extrato?", ele só responde.
 
+### Na primeira vez com cada banco
+
+Cada banco faz o extrato do seu jeito, e o nheww ainda não viu o de todos. Na primeira vez com cada conta e cada cartão, vale conferir com calma:
+
+1. **Mande um mês só**, já fechado, de uma conta só. Se o banco oferece OFX, comece por ele. No PDF, use o arquivo que o app ou o site gera: a foto do papel
+   também serve, mas é onde mais se erra.
+2. **Olhe antes de tocar em Pode conferir.** A conta é a certa? Os dias vão do primeiro ao último do extrato? O número de movimentações parece certo?
+   Se aparecer uma diferença na soma ou uma linha que o nheww não entendeu, abra **Ver as movimentações** e compare com o arquivo.
+3. **Confira cinco linhas** com o arquivo na mão: uma que entrou, uma que saiu, um Pix, uma tarifa e a última da lista. Veja o dia, o valor e se entrou ou saiu.
+4. **Depois de conferir, procure o que costuma dar errado:**
+   - o Pix ou a TED entre as contas de vocês virou transferência, e não gasto ou receita;
+   - o salário entrou como receita, mesmo quando o banco só escreve o seu nome;
+   - a aplicação automática e o resgate não contam como gasto nem como receita;
+   - a compra de sábado ou domingo, que o banco lança na segunda, não ficou repetida com a que vocês contaram;
+   - o pagamento da fatura não entrou como gasto.
+5. **Na fatura do cartão**, veja também se o total é o do banco, se cada compra ficou com quem usa aquele cartão, se as parcelas têm o número certo ("3/10"), se o
+   estorno voltou como estorno e se a compra em dólar entrou uma vez só, em reais, com o IOF à parte.
+6. **Compare o Painel do mês** com o que vocês esperavam. Se alguma coisa ficou estranha, toque em **Desfazer conferência**: tudo volta a ser como era.
+7. **Mande o mesmo arquivo de novo.** Nada pode aparecer repetido.
+
+Experimente assim um extrato de cada banco, um de cada formato que vocês vão usar e uma fatura de cada cartão. Se algum não der certo, conte para quem cuida do nheww qual é o
+banco, qual é o formato (PDF, CSV...) e o que saiu errado. O extrato tem dados de vocês: não mande para mais ninguém.
+
 ## Mandar um comprovante do app do banco
 
 ### No Android

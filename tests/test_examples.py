@@ -14,6 +14,7 @@ from openai import APIConnectionError, AuthenticationError
 from nheww.config import Settings
 from nheww.llm import OutOfCredits
 from tests.examples.__main__ import main
+from tests.examples.by_phone import Phones, Played
 from tests.examples.cases import EXAMPLES
 from tests.examples.checks import figures_in, tone_of
 from tests.examples.example import (
@@ -41,6 +42,7 @@ from tests.examples.example import (
 )
 from tests.examples.results import compare
 from tests.examples.runner import run
+from tests.extratos import ofx
 from tests.helpers import FakeLLM, say, use
 
 KEY = "sk-invented-key-1234"
@@ -473,7 +475,10 @@ def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
     assert len(set(names)) == len(names) and 40 <= len(names) <= 141
     for example in EXAMPLES:
-        assert example.about and example.conversa, example.name
+        assert example.about, example.name
+        if isinstance(example, Played):
+            continue
+        assert example.conversa, example.name
         for message in example.conversa:
             assert message.expected, f"{example.name}: a message expects nothing in particular; say so with nothing()"
 
@@ -488,7 +493,7 @@ async def test_every_example_reaches_the_model_as_it_is_written(settings):
         async def classify(self, instructions, content):
             return say('{"kind": "request"}')
 
-    result = await run(EXAMPLES, settings, Quiet(), jobs=8)
+    result = await run([one for one in EXAMPLES if isinstance(one, Example)], settings, Quiet(), jobs=8)
     for name, found in result["examples"].items():
         assert found["attempts"][0]["broken"] is None, name
         assert found["attempts"][0]["conversa"], name
@@ -538,7 +543,6 @@ AS_IT_SHOULD = {
         use(record(780, "Escola Girassol", "boleto", "Educação", lines="1-4", date="2026-03-16"), ("set_lines_aside", {"lines": "5-50", "reason": "not_an_entry"})), say("ok"),
         use(("set_lines_aside", {"lines": "51-60", "reason": "not_an_entry"})), say("ok"), say("-"),
     ],
-    "extratos-and-faturas": [say("Saíram R$ 199,70 neste extrato, Bruno.")],
     "files-of-programs": [
         use(
             ("set_lines_aside", {"lines": "1-4, 7", "reason": "not_an_entry"}), record(24.5, "Padaria Estrela Dalva", "pix", "Mercado", lines="5", printed_date="2026-03-12"),
@@ -594,7 +598,6 @@ AS_IT_SHOULD = {
     "late-answer": [WHERE, RECORD, say("✅ Registrei o almoço, Ana.")],
     "several-in-one-incomplete": [use(WHAT, WHERE_CALL)],
     "the-other-taps": [use(WHAT), use(CLEANED), say("-")],
-    "the-other-writes": [use(WHAT), use(CLEANED), say("✅ Registrei a faxina, Bruno.")],
     "meta": [
         use(("save_meta", {"name": "Reforma do banheiro", "amount": 2400, "until": "2026-09-30"})), say("-"),
         use(("save_meta", {"meta": "Reforma do banheiro", "amount": 3000})), say("-"),
@@ -636,9 +639,34 @@ AS_IT_SHOULD = {
 @pytest.mark.parametrize("name", AS_IT_SHOULD)
 async def test_the_examples_that_take_several_steps_hold_when_nheww_does_as_it_should(settings, name):
     llm = FakeLLM()
-    if name == "extratos-and-faturas":
-        llm.recognised = [{"is": "extrato"}, {"is": "fatura"}, {"is": "fatura"}, {"is": "extrato", "asks": True}]
     llm.route('{"kind": "money"}', '{"kind": "answer", "thread": 1}')
     example = next(example for example in EXAMPLES if example.name == name)
     one = await attempt(settings, example, *AS_IT_SHOULD[name], llm=llm)
     assert one["held"], (one["broken"], one["problems"], one["conversa"][-1:])
+
+
+# --- the examples that are played with phones ---------------------------------------------------------------------------------
+
+
+async def test_what_does_not_come_as_it_should_is_told(settings):
+    async def play(phones: Phones) -> None:
+        await phones.conta("Lua da Ana", "Banco Lua", "1", "1234-5", "Ana", "Ana Souza")
+        there = await phones.told("Ana", "2026-11-05", "45", "Sabor Mineiro", "Restaurantes", "debit_card")
+        await phones.sends("Ana", ofx(("05", "-45.00", "SABOR MINEIRO"), agency="1", number="1234-5", org="Banco Lua", bank=""), "extrato.ofx")
+        page = await phones.begins()
+        phones.expect("which", page["movimentos"][0]["entry"]["number"], there)
+        phones.expect_same("categorias", ["Mercado", "Casa"], ["Mercado", "Mercado"])
+        phones.stop("no more")
+
+    one = await attempt(settings, Played("one", "An example.", play))
+    assert (one["held"], one["broken"]) == (False, None)
+    assert one["problems"] == ["categorias: not there: 'Mercado'", "categorias: not expected: 'Casa'", "no more"]
+
+
+@pytest.mark.parametrize("example", [one for one in EXAMPLES if isinstance(one, Played)], ids=lambda one: one.name)
+async def test_what_a_played_example_says_the_casa_has_can_be_put_there(settings, example):
+    """A model that knows nothing: it gets as far as it can, and nothing of it breaks."""
+    llm = FakeLLM()
+    llm.recognised = [{"is": "extrato"}] * 9
+    llm.queue(*[say("Certo.")] * 9)
+    assert (await attempt(settings, example, llm=llm))["broken"] is None

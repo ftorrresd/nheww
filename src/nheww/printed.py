@@ -152,6 +152,35 @@ def days(text: str) -> list[Day]:
     return found
 
 
+def days_in_front(text: str) -> list[Day]:
+    """Those before any word, when it begins with one: "03/11 04/11 LOJA AZUL 03/10" has two."""
+    front: list[Day] = []
+    if begins_with_day(text) is not None:
+        for day in days(text):
+            if front and re.search(r"[^\W\d_]", text[front[-1].end : day.start]):
+                break
+            front.append(day)
+    return front
+
+
+_MONTH = re.compile(
+    rf"(?<![\d./-])(?P<number>\d{{1,2}}) ?/ ?(?P<y1>20\d{{2}})(?![\d/])"
+    rf"|(?<![\d./-])(?<!\d de )(?<!\d )\b(?P<name>{_IN_WORDS})\b\.?(?: de |[ /-])(?P<y2>20\d{{2}})(?!\d)"
+)
+
+
+def months(text: str) -> list[tuple[date, date]]:
+    """The first and the last day of each month that is named without a day: "11/2026", "novembro de 2026"."""
+    found = []
+    for one in _MONTH.finditer(" ".join(normalize(text).split())):
+        number = int(one["number"]) if one["number"] else _MONTHS.index(one["name"][:3]) + 1
+        year = int(one["y1"] or one["y2"])
+        if 1 <= number <= 12:
+            following = date(year + number // 12, number % 12 + 1, 1)
+            found.append((date(year, number, 1), following - timedelta(days=1)))
+    return found
+
+
 def begins_with_day(text: str) -> Day | None:
     """The day a line begins with, after the name of the day of the week, or of its column, if there is one."""
     first = next(iter(days(text)), None)
@@ -163,6 +192,24 @@ def begins_with_day(text: str) -> Day | None:
         r"\s*[^:;|]{1,40}:\s*", text[: first.start]
     )  # of a row, whose cells have their names
     return first if column or re.fullmatch(week, before) else None
+
+
+def side_by_side(text: str) -> list[str]:
+    """A line of a page with two columns has two movimentos, and is two lines: "03/11 SABOR MINEIRO 45,90 12/09 LOJA AZUL 03/10 120,00". Each part begins with a day,
+    and ends with its only amount. Any other line is one."""
+    if begins_with_day(text) is None:
+        return [text]
+    parts, start = [], 0
+    for one in amounts(text):
+        minus = re.match(rf" ?[{_MINUS}](?=\s|$)", text[one.end :])  # of what stands before it
+        end = one.end + (minus.end() if minus else 0)
+        part = text[start:end]
+        day = begins_with_day(part)
+        if day is None or not re.search(r"[^\W\d_]{2}", part[day.end : one.start - start]):
+            return [text]
+        parts.append(part.strip())
+        start = end
+    return parts if parts and not text[start:].strip() else [text]
 
 
 @dataclass(frozen=True)

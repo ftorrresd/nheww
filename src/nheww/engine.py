@@ -222,7 +222,7 @@ LONGEST_ASKED = 60_000  # letters of an extrato that somebody asks about and tha
 def _only_a_remark(text: str, entries: Iterable[Mapping[str, Any]]) -> str:
     """The reply to a message nobody waits for an answer to, when entries were recorded and nothing
     else was done. Their lines say it all, so "✅ Registrei o almoço." goes, and so does a sentence that
-    tells the number, the amount, the category or the payment method again. Any other remark stays, and
+    tells the number, the amount, the category or the payment method again, or the part of it that does. Any other remark stays, and
     so does what is said of an entry that was there already ("já")."""
     told, parties = [], []
     for entry in entries:
@@ -232,7 +232,9 @@ def _only_a_remark(text: str, entries: Iterable[Mapping[str, Any]]) -> str:
         if entry["category"]:
             told.append(rf"\b(?:em|categoria)\s+{re.escape(html.escape(entry['category']))}\b")
         if method := METHOD_NAMES.get(entry["method"]):
-            told.append(rf"\b(?:no|na|em|por|via|com)\s+(?:cartão de\s+)?{re.escape(method)}\b")
+            told.append(
+                rf"\b(?:no|na|em|por|pelo|pela|via|com)\s+(?:cartão de\s+)?{re.escape(method)}\b"
+            )
     again = re.compile("|".join(told) or r"(?!)", re.IGNORECASE)
 
     def repeats(sentence: str) -> bool:
@@ -245,7 +247,11 @@ def _only_a_remark(text: str, entries: Iterable[Mapping[str, Any]]) -> str:
     paragraphs = []
     for paragraph in text.split("\n\n"):
         sentences = re.split(r"(?<=\.)\s+", paragraph.strip())
-        kept = [one for one in sentences if not one.startswith("✅") and not repeats(one)]
+        # "Ficou como gasto do Bruno, que pagou pelo Pix.": what comes after "que" goes, and the rest is kept.
+        shorter = [
+            re.sub(r", que [^,]*\.$", ".", one) if repeats(one) else one for one in sentences
+        ]
+        kept = [one for one in shorter if not one.startswith("✅") and not repeats(one)]
         paragraphs.append(" ".join(kept))
     return "\n\n".join(filter(None, paragraphs))
 
@@ -1222,7 +1228,7 @@ class Engine:
     async def _to_ask_about(self, kept: dict, seen: Seen, reading: Reading, ev: Inbound) -> str:
         """An extrato as a run reads it that answers a question about it, added up by the program where that can be."""
         if reading.extratos:
-            return reading.text
+            return f"{ASKED_ABOUT}\n{reading.text}"
         if not reading.whole:
             attachment = Attachment(kept["kind"], kept["file"], format=kept["format"])
             reading = await self._perceived(kept, attachment)

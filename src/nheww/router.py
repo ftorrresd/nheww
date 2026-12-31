@@ -102,7 +102,8 @@ ASKED = "C"
 ABOUT_ASKED = (
     "[C] is about money that is already on the bank statement: nheww only asks what it was. An answer to it says who or what it was, "
     'or yes or no, and has no payment of its own ("foi a faxina", "é o presente da Bia", "é outro", "não registra"). Then '
-    'say {"kind": "answer", "thread": "C"}. A new payment with an amount of its own ("gastei 30 na padaria") is "money", as if '
+    'say {"kind": "answer", "thread": "C"}. So is money that somebody gave back or paid, told without an amount, when [C] names that person '
+    '("a Bia me devolveu a parte dela do jantar"). A new payment with an amount of its own ("gastei 30 na padaria") is "money", as if '
     "[C] had not been asked. The other open questions are answered as ever: what fits one of them, also with only the name of a shop, "
     "is the answer to that one."
 )

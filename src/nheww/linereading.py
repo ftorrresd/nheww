@@ -70,10 +70,13 @@ class Said:
 
 @dataclass
 class Read:
-    """What a part came to. Every line of it is in one of the first three, or is left for the next part."""
+    """What a part came to. Every line of it is in one of the first four."""
 
     found: list[Found] = field(default_factory=list)
     nothing: list[int] = field(default_factory=list)
+    unfinished: list[int] = field(
+        default_factory=list
+    )  # they begin a movimento that goes on in the next part
     lost: list[int] = field(default_factory=list)
     said: list[Said] = field(default_factory=list)
 
@@ -296,7 +299,7 @@ async def read_part(
     if read is None:
         return Read(lost=own)
     if not right:
-        there = {number for one in read.found for number in one.lines} | set(read.nothing)
+        there = {number for one in read.found for number in one.lines} | {*read.nothing, *read.unfinished}  # fmt: skip
         read.lost = [number for number in own if number not in there]
     return read
 
@@ -313,6 +316,7 @@ def _check(
     year = part.year
     minus_is_back = card and _purchases_have_no_mark(shown.values())
     read.said = [found for one in said.stated if (found := stated(one, shown, year))]
+    taken = {one.line for one in said.stated if stated(one, shown, year)}
     days = {one.what: one.day for one in read.said}
     last = days.get("last") or days.get("closes") or days.get("due")
     year = Year(days.get("first") or year.first, last or year.last, year.sent)
@@ -327,7 +331,11 @@ def _check(
         elif times > 1:
             wrong[number] = "it is there twice"
     for number in own:
-        if number not in given:
+        if number in given:
+            continue
+        if number in taken and not _looks_like_one(own[number]):
+            read.nothing.append(number)  # "Total da Fatura R$ 900,37": what it says was taken
+        else:
             wrong[number] = "it is missing"
     if unfinished:
         tail = list(own)[-len(unfinished) :]
@@ -335,6 +343,8 @@ def _check(
             wrong[min(unfinished)] = (
                 "unfinished is only for the last lines, when others follow, and never for all"
             )
+        else:
+            read.unfinished = [number for number in unfinished if number not in wrong]
     for one in said.movements:
         found = _movement(one, own, shown, year, card, minus_is_back)
         if isinstance(found, str):
@@ -376,10 +386,13 @@ def _movement(
     if cents == 0:
         return "an amount of zero is no movement"
     wanted = next(iter(printed.days(one.day)), None)
+    front = printed.days_in_front(rows[0].text) if card and rows[0].cells is None else []
+    if front and (wanted is None or (wanted.day, wanted.month) not in [(each.day, each.month) for each in front]):  # fmt: skip
+        wanted = front[0]  # the "03/12" after the words is a parcela
     if wanted is None:
         return f"{quoted(one.day)} is no day"
     day = None
-    if one.day_line is not None and one.day_line not in one.lines:
+    if not front and one.day_line is not None and one.day_line not in one.lines:
         if one.day_line not in shown or one.day_line > rows[0].number:
             return "day_line is a line above it that you were shown"
         between = [
@@ -491,6 +504,10 @@ def stated(one: Stated | CardStated, shown: dict[int, Row], year: Year) -> Said 
                 else Year(None, None, year.sent).of(found)
             )
             return on and Said(what, one.line, day=on)
+    if what in ("first", "last"):  # "Período: 11/2026"
+        month = next(iter(printed.months(one.value)), None)
+        if month and month in printed.months(row.text):
+            return Said(what, one.line, day=month[0 if what == "first" else 1])
     return None
 
 

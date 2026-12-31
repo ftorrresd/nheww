@@ -2978,7 +2978,7 @@ class Store:
 
     async def get_attachment(self, attachment_id: int) -> dict | None:
         row = self.db.row(
-            "SELECT a.id, a.kind, a.format, a.file, a.name, a.erased_at, a.expired_at, m.thread_id,"
+            "SELECT a.id, a.kind, a.format, a.file, a.name, a.erased_at, a.expired_at, a.taken_for, m.thread_id,"
             " f.file IS NOT NULL AS there FROM attachments a JOIN messages m ON m.id = a.message_id"
             " LEFT JOIN files f ON f.file = a.file WHERE a.id = ?1",
             attachment_id,
