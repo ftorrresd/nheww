@@ -21,7 +21,7 @@ def test_what_is_no_payment(text):
 
 @pytest.mark.parametrize(("text", "found"), [
     ("LOJA AZUL 3/10", (3, 10)), ("LOJA AZUL03/10BELO HORIZONTE", (3, 10)), ("LOJA AZUL PARC03/10", (3, 10)), ("LOJA AZUL (Parcela 03 de 10)", (3, 10)), ("LOJA AZUL - Parcela 3/10", (3, 10)),
-    ("Anuidade Diferenciada - Parcela 5/12", None), ("LOJA AZUL 1/1", None), ("LOJA 10/03", None), ("LOJA 24/7", None), ("SABOR MINEIRO", None), ("UBER 05/11", None),
+    ("Anuidade Diferenciada - Parcela 5/12", None), ("ANUIDADE DIFERENCIADA ADC-PARC 10/12", None), ("DESC AUTOMATICO ANUID ADC-PARC 10/12", None), ("DESC AUTOMATICO ANUD. TIT-PARC 03/12", None), ("LOJA AZUL 1/1", None), ("LOJA 10/03", None), ("LOJA 24/7", None), ("SABOR MINEIRO", None), ("UBER 05/11", None),
 ])  # fmt: skip
 def test_which_parcela_it_is(text, found):
     assert cardwords.parcela(text, days=[(5, 11)]) == found

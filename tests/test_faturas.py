@@ -464,3 +464,42 @@ async def test_a_fatura_that_the_conta_paid_in_two_is_two_transferencias(casa, a
     assert [one[:2] for one in await transfers(casa)] == [("2026-11-02", 110000), ("2026-11-03", 10826)]
     assert (await fatura(ana, cartao, "2026-10"))["fatura"]["paid"] == "1.208,26"
     assert (await figures(ana, "2026-11"))["spending"] == "0,50"
+
+
+# --- what changes around it ------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("day", "amount", "left"), [("20261120", "100.00", "144,90"), ("20261204", "300.00", "0,00")], ids=["ahead", "more than all of it"])
+async def test_a_payment_that_is_not_the_total(casa, ana, day, amount, left):
+    """Ahead of its closing it pays the one before, as the bank does; and of more than all of it nothing is left to pay."""
+    conta = await the_conta(ana)
+    cartao = await lua_azul(ana, conta=conta)
+    await go_to(casa, "2026-12-07")
+    casa.llm.settles = [lambda there: [is_new(m, "Loja Lua", "Casa") for m in there.values()]] * 2
+    await checked(casa, ana, the_extrato((day, f"-{amount}", "PAGAMENTO DE FATURA"), first="20261101", last="20261206"), the_fatura(LUNCH, SHOES, total=244.90))
+    assert len(await transfers(casa)) == 1
+    if day == "20261120":
+        assert (await fatura(ana, cartao, "2026-10"))["fatura"]["paid"] == "100,00"
+    else:
+        now = (await fatura(ana, cartao, "2026-11"))["fatura"]
+        assert (now["paid"], now["left"]) == ("300,00", left)
+
+
+async def test_new_days_of_the_cartao_leave_a_fatura_that_was_sent_as_it_is(casa, ana):
+    cartao = await lua_azul(ana)
+    await checked(casa, ana, the_fatura(LUNCH, SHOES, total=244.90))
+    before = (await fatura(ana, cartao, "2026-11"))["fatura"]
+    answer = await ana.patch(f"/api/cartoes/{cartao['id']}", json={"revision": cartao["revision"], "closes": 15, "due": 22})
+    assert answer.status_code == 200, answer.text
+    after = (await fatura(ana, cartao, "2026-11"))["fatura"]
+    assert (after["total"], after["due"], after["entries"]) == (before["total"], "2026-12-05", before["entries"])
+
+
+async def test_a_day_that_a_person_corrects_does_not_take_it_off_the_banks_fatura(casa, ana):
+    cartao = await lua_azul(ana)
+    lunch = (await bought(ana, "2026-11-12", "45", counterparty="Sabor Mineiro"))["entry"]["number"]
+    await checked(casa, ana, the_fatura(LUNCH, total=45))
+    seen = await entry(ana, lunch)
+    answer = await ana.patch(f"/api/entries/{lunch}", json={"revision": seen["entry"]["revision"], "date": "2026-11-29"})
+    assert answer.status_code == 200, answer.text
+    assert (await on(ana, cartao, "2026-11"), await on(ana, cartao, "2026-12")) == (["2026-11-29"], [])

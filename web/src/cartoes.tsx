@@ -70,6 +70,9 @@ function due({ due: day }: FaturaShown, today: string): string {
   return `${day < today ? "venceu" : "vence"} em ${dayName(day, today)}`;
 }
 
+/** "30/11", with its year when that is another one. */
+export const withYear = (day: string, today: string) =>
+  day.slice(0, 4) === today.slice(0, 4) ? short(day) : day.split("-").reverse().join("/");
 const short = (day: string) => day.split("-").reverse().slice(0, 2).join("/");
 
 /** "Fecha em 10/01 e vence em 17/01": the year goes without saying, of the faturas around now. */
@@ -222,7 +225,7 @@ export function CartaoIn({ panel, one, today, digits, onEdit }: CartaoInProps) {
         </button>
       </div>
       {digits && one.digits.length > 0 && <p class="note">{digitsSaid(one.digits)}</p>}
-      {digits && one.checked_until && <p class="note">Conferido até {short(one.checked_until)}</p>}
+      {digits && one.checked_until && <p class="note">Conferido até {withYear(one.checked_until, today)}</p>}
       <ul aria-label={`Faturas do cartão ${one.name}`}>
         {one.faturas.map((each) => (
           <li key={each.month}>

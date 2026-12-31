@@ -206,6 +206,8 @@ async def reading(text: str) -> list[str]:
     await recognise(llm, [text], text, text, "Ana", [conta])
     await read_part(llm, next_part([Row(1, Place(row=1), f"05/11 {text} 8,00")], set(), set(), year), spent)
     await read_table(llm, [Row(n, Place(row=n), text, ("05/11/2026", text, "8,00"), 3) for n in (1, 2)], year, spent)
+    await read_part(llm, next_part([Row(1, Place(row=1), f"05/11 {text} 8,00")], set(), set(), year), spent, card=True)
+    await read_table(llm, [Row(n, Place(row=n), text, ("05/11/2026", text, "8,00"), 3) for n in (1, 2)], year, spent, card=True)
     with pytest.raises(ValueError):
         await which(llm, [Movimento(day, -800, text)], text, spent)
     return shown

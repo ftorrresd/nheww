@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useId, useRef, useState } from "preact/hooks";
 import { addConta, changeConta, contasNow, removeConta, unfit, why } from "./api";
 import type { Contas, ContaShown, ContaTerms, Painel, PrincipalChoice, Proposed } from "./api-types";
-import { CartaoIn, Loose, type WhichCartao } from "./cartoes";
+import { CartaoIn, Loose, type WhichCartao, withYear } from "./cartoes";
 import { Chips, changedMeanwhile, Field } from "./field";
 import { FilledIn, Frame, Gone, Loading, useAsBegun, useProposed, useTyped, whyOf } from "./form";
 import type { Panel } from "./painel";
@@ -63,7 +63,7 @@ export function ContasPage({ panel, seen, onConta, onCartao }: PageProps) {
           </div>
           <p class="note">{about(one)}</p>
           <p class="note">{whose(one)}</p>
-          {one.checked_until && <p class="note">Conferida até {short(one.checked_until, today)}</p>}
+          {one.checked_until && <p class="note">Conferida até {withYear(one.checked_until, today)}</p>}
           {one.principal_of.length > 0 && <p class="is-principal">É a principal de {names.format(one.principal_of)}</p>}
           {one.cartoes.map((number) => {
             const cartao = cartoes.find(({ id }) => id === number);
@@ -97,12 +97,6 @@ const CALLED: Record<ContaShown["kind"], string> = {
   savings: "Poupança",
   investment: "Conta de investimento",
 };
-
-/** "30/11", with its year when that is another one. */
-function short(day: string, today: string): string {
-  const [year, month, date] = day.split("-");
-  return [date, month, ...(today.startsWith(year!) ? [] : [year])].join("/");
-}
 
 /** "Banco Lua, final 2615" */
 const about = ({ bank, ends }: ContaShown) => (ends ? `${bank}, final ${ends}` : bank);
