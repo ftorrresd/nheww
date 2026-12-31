@@ -6,7 +6,8 @@ import re
 from dataclasses import dataclass
 
 from .llm import LLM
-from .tools import Toolbox
+from .text import normalize
+from .tools import ASKS_NUMBERS, Toolbox
 
 
 @dataclass
@@ -61,6 +62,19 @@ NO_LINK = (
     "offer_download puts a link in the chat, with its words, and you write no address. If they want a "
     "file and it was not called, call it now. If it was, the link stands under your reply, with its words: write the reply again without it."
 )
+# What a reply asks for in its own words, where ask_question refuses it.
+TELL_ME = re.compile(
+    r"\bme (?:di[zg]|pass|mand|inform|envi|escrev)\w*|\bpreciso (?:d[aeo]s?|que)\b|\binforme\b"
+)
+NO_NUMBERS = (
+    "[From the system, not from the people] Your reply asks for the agência, the number of an account or the digits of a "
+    "card. They are never asked for in the chat: they are written in the form, which its line opens. Write the reply again without that."
+)
+
+
+def _asks_numbers(text: str) -> bool:
+    said = re.split(r"[.;\n]", normalize(text))
+    return any(TELL_ME.search(one) and ASKS_NUMBERS.search(one) for one in said)
 
 
 def _untrue(text: str, toolbox: Toolbox, saved: bool) -> str | None:
@@ -73,6 +87,8 @@ def _untrue(text: str, toolbox: Toolbox, saved: bool) -> str | None:
         return NO_BUTTON
     if (ADDRESS if toolbox.downloads else NO_DOWNLOAD).search(text):
         return NO_LINK
+    if _asks_numbers(text):
+        return NO_NUMBERS
     return None
 
 

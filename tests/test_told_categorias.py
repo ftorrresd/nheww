@@ -118,6 +118,16 @@ async def test_a_question_holds_no_second_one_that_nobody_named(casa, ana):
     assert not refused["ok"] and casa.db.value("SELECT count(*) FROM pending_entries") == 0
 
 
+async def test_a_question_sent_back_beside_another_is_asked_too(casa, ana):
+    pix = {"kind": "expense", "amount": 150, "counterparty": "Marlene", "method": "pix"}
+    what = {"question": "O Pix para a Marlene foi de quê, Ana?", "entry": pix}
+    where = {"question": "Onde foi o jantar, Ana?", "entry": {"kind": "expense", "amount": 100, "category": "Restaurantes"}}
+    await told(casa, ana, "@nheww pix de 150 pra Marlene e jantar de 100", use(("ask_question", what), ("ask_question", where)),
+               use(("ask_question", what | {"options": ["Casa", "Presentes"]})))  # fmt: skip
+    asked = [one["text"] for one in (await ana.get("/api/conversa")).json()["items"] if one["author"] is None]
+    assert sorted(asked) == ["O Pix para a Marlene foi de quê, Ana?", "Onde foi o jantar, Ana?"]
+
+
 async def test_one_that_is_not_on_the_list_is_not_created_by_a_guess(casa, ana):
     refused = await recorded(casa, ana, "100 no Sabor Mineiro, foi no congresso", more_categories=["Congresso"])
     assert not refused["ok"] and "not on the list" in refused["error"] and await count(casa) == 0

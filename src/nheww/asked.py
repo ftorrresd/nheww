@@ -54,6 +54,11 @@ _OFTEN = re.compile(
     r"|^\W*(?:n?[oa] |por )?(?:dia|semana|mes)\W*$",
     re.MULTILINE,
 )
+# "Todo mês pago 90 de academia", and what makes an order of it: "coloca nos fixos".
+_HABIT = re.compile(r"\b(?:pag[oa]|pagamos|receb[oe]|recebemos|gast[oa]|gastamos)\b")
+_ORDER = re.compile(
+    r"\bnheww\b|\bfixos?\b|\b(?:coloc|poe|cri[ae]|cadastr|anot|registr|adicion|inclu|bot[ae]|quer|lembr|pode)\w*"
+)
 # "Tudo que já pagamos", "desde o começo".
 _EVER = re.compile(
     r"\b(?:tud\w*|tod[oa]s?|inteir\w*|complet\w*|historico|ja|desde|sempre|nunca|ate (?:hoje|agora)|qualquer)\b"
@@ -136,6 +141,10 @@ class Words:
     def often(self) -> bool:
         """And did somebody say how often?"""
         return bool(_AGAIN.search(self._said) or _OFTEN.search(self._said))
+
+    def habit(self) -> bool:
+        """Do they only tell what they pay or receive, without asking for anything?"""
+        return bool(_HABIT.search(self._said)) and not _ORDER.search(self._said)
 
     def ever(self) -> bool:
         """Did somebody ask for what there is of all time?"""

@@ -735,8 +735,8 @@ already count."""
     )
     asked: bool = Field(
         False,
-        description="Of a new one: true when they ask for it or give it as a fixo, and it is created. false when they "
-        "only tell of a habit: a button offers it.",
+        description="Of a new one: true when they ask for it or give it as a fixo, with its amount and its day, and it is "
+        'created. false only when they tell what somebody pays or receives ("todo mes pago..."): a button offers it.',
     )
     name: str | None = Field(
         None,
@@ -1080,9 +1080,11 @@ _NOT_WITH_A_FILE = (
 )
 
 # What nheww never asks for in the conversa: the agência, the number of a conta, the digits of a cartão.
-_ASKS_NUMBERS = re.compile(
+ASKS_NUMBERS = re.compile(
     r"\bagencia\b(?! de )|\bdigitos\b|\bnumeros? d\w+ (\w+ )?(conta|cartao)\b|\bfina(l|is) d\w+ (\w+ )?cart"
 )
+# What is asked of something they keep, and never of an entry.
+_OF_WHAT_THEY_KEEP = re.compile(r"\bdias? do mes\b|\b(?:cotas?|relatorios?)\b")
 # What may be one of them, in what the model passed.
 _LONG_NUMBER = re.compile(r"\d(?:[ ./-]?\d){3,}(?:-?[xX]\b)?")
 _LONGER_NUMBER = re.compile(r"\d(?:[ ./-]?\d){4,}")  # than the last four of a card
@@ -1454,7 +1456,7 @@ class Toolbox:
         self.metas = metas.Metas(store)
         self.relatorios = Relatorios(store)
         self.calls = 0
-        self.refused = 0  # entries that were not recorded: the model was told what is wrong
+        self.refused = 0  # entries not recorded, and questions about one not asked: the model was told what is wrong
 
     @property
     def only_asked(self) -> bool:
@@ -2604,8 +2606,15 @@ class Toolbox:
             and await self.store.get_transaction(a.transaction_id) is None
         ):
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
+        if (
+            a.entry is not None
+            and not a.pending
+            and _OF_WHAT_THEY_KEEP.search(normalize(a.question))
+        ):
+            # The day of the month is of a fixo or a cartão, which wait for the answer as no entry does.
+            a = a.model_copy(update={"entry": None})
         about_money = a.entry is not None or a.pending or a.transaction_id is not None
-        if not about_money and _ASKS_NUMBERS.search(normalize(a.question)):
+        if not about_money and ASKS_NUMBERS.search(normalize(a.question)):
             raise StoreError(
                 "Nothing was asked: the agência, the number of an account and the digits of a card are never asked for in "
                 "the chat. Register it without them: its line opens the form, where they are written. Ask only for what "
@@ -2635,6 +2644,7 @@ class Toolbox:
             options, a = day_labels(between), a.model_copy(update={"new_category": None})
         if not options and not self.run.told_to_offer and await self._only_what_for(entry, pending):
             self.run.told_to_offer = True
+            self.refused += 1
             raise StoreError(
                 "Nothing was asked yet. What it was is all that is missing: call again with the two "
                 "to four categories of the list that it most likely is as options, so that a tap "
@@ -3151,8 +3161,8 @@ class Toolbox:
         today = self.run.written_at.date()
         month = month_of(today)
         # Who asked, the person or what is written in the file, nobody can tell: the button waits for a person.
-        asked = a.asked and not self.run.with_file
         cents, words = _typed(a.amount), self._words()
+        asked = a.asked and not self.run.with_file and not words.habit()
         self._refuse_fixo_there(a.name, month)
         missing = [
             what

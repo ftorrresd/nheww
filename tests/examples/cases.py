@@ -664,7 +664,7 @@ KEPT = [
         "What is missing is asked for, and never the agência or the number. Those that somebody writes are not kept, and nheww says where they go.",
         bruno("nheww, cadastra minha conta do Banco Sol, agência 0417, conta 83261-5", asked()),
         bruno.taps("Poupança", account_is(has("Sol"), kind="savings", owners="Bruno", agency="", number="")),
-        bruno("nheww, a agência é 0417 e a conta 83261-5", form_offered("Sol")),
+        bruno("nheww, a agência é 0417 e a conta 83261-5", either([form_offered("Sol")], [replied(mentions=["formulário"])])),
     ),
     Example(
         "card-lacks-its-days",
@@ -746,6 +746,7 @@ TOLD_BY_ITSELF = [
         "What is asked once is answered, and makes no relatório. Nor does what nheww tells by itself anyway: a cota that runs out.",
         bruno("nheww, me conta quanto gastamos na semana", replied(figures=[125])),
         ana("nheww, me avisa quando a cota do mercado estiver acabando", replied(mentions=["cota"])),
+        bruno("nheww, quanto a gente gasta todo mês?", replied(figures=[125])),
         ledger=[expense(80, "Mercado Bom Cesto", "Mercado", "pix", date="2026-03-16"), LUNCH],
         cotas=[cota(700, "Mercado")],
     ),

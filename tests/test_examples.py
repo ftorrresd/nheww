@@ -703,7 +703,7 @@ AS_IT_SHOULD = {
     ],
     "told-now-or-told-anyway": [
         use(("get_figures", {"period": "week:2026-03-15"})), say("Nesta semana vocês gastaram <b>R$ 125,00</b>, Bruno."),
-        say("Eu já aviso vocês quando a cota do mercado está acabando, Ana."),
+        say("Eu já aviso vocês quando a cota do mercado está acabando, Ana."), say("Este mês vocês gastaram <b>R$ 125,00</b> até hoje, Bruno. Dos outros meses não há lançamentos."),
     ],
     "spending-less-is-only-talk": [use(("stay_quiet", {})), use(("stay_quiet", {})), use(("stay_quiet", {}))],
     "meta": [

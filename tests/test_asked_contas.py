@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from nheww.agent import NO_BUTTON
+from nheww.agent import NO_BUTTON, NO_NUMBERS
 from tests.helpers import say, use
 from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.test_adding import added
@@ -281,6 +281,15 @@ async def test_which_of_two_is_asked(casa, ana):
     await made(ana, name="Reserva", kind="savings", number="1")
     await asks(casa, ana, "a do Banco Lua agora chama Lua", "save_account", what="account", change="Banco Lua", name="Lua")
     assert "it may be any of 'Conta da Ana', 'Reserva'" in refused(casa).replace('"', "'")
+
+
+async def test_a_reply_does_not_ask_for_the_numbers_either(casa, ana):
+    await told(
+        casa, ana, "@nheww cadastra minha conta corrente do Banco Lua", use(("save_account", LUA)),
+        say("✅ Cadastrei, Ana. Agora me passe a agência e o número da conta."), say("✅ Cadastrei, Ana. A agência e o número da conta você escreve no formulário dela."),
+    )  # fmt: skip
+    assert NO_NUMBERS in [message["content"] for message in casa.llm.requests[-1]]
+    assert not [one for one in await items(ana) if "me passe" in (one["text"] or "")]
 
 
 async def test_a_form_is_nothing_to_confirm(casa, ana):
