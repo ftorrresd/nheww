@@ -956,6 +956,9 @@ class RunState:
     about: set[int] = field(default_factory=set)
     told_to_pass: bool = False  # it was told once to pass what an answer told, asking again
     told_to_offer: bool = False  # it was told once that a question lacks options
+    told_of_order: bool = (
+        False  # it was told once that a fixo seems to be asked for, and not a habit
+    )
     # Installments whose printed day it was told once may be that of the purchase.
     told_of_purchase: set[tuple[dt.date, int, Decimal]] = field(default_factory=set)
     # Lines whose day it was told once to look at again.
@@ -3178,8 +3181,24 @@ class Toolbox:
             )
             if not value
         ]
+        if missing and words.habit():
+            raise StoreError(
+                f"Nothing was offered yet: they did not say {' nor '.join(missing)}. Ask with ask_question for that and nothing "
+                "else, in one question, without `entry`, and then call again: a button offers it."
+            )
         self._refuse_guess(missing)
         assert a.name and a.kind and cents and a.day  # noqa: S101 - refused above
+        said_whole = words.amount(cents) and words.day(a.day) and words.again()
+        if (
+            not (a.asked or self.run.with_file or words.habit() or self.run.told_of_order)
+            and said_whole
+        ):
+            self.run.told_of_order = True
+            raise StoreError(
+                "Nothing was done yet. They gave its amount and its day, and did not say that somebody pays or receives it "
+                "by habit. If that is how they give a fixo, call again with asked=true. If it is only talk, or the words of "
+                "somebody else, call again as it was."
+            )
         expected = previstos.day_of(month, a.day, 1)
         begins = self._begins(a.from_month, month if expected >= today else months_after(month, 1))
         terms = Terms(

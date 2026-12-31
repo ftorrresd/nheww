@@ -225,6 +225,18 @@ async def test_a_habit_with_an_order_in_it_is_a_fixo_at_once(casa, ana):
     assert [one["name"] for one in await listed(ana)] == ["Academia"]
 
 
+async def test_what_looks_like_an_order_is_looked_at_once_more(casa, ana):
+    offered = GYM | {"asked": False}
+    await told(casa, ana, "@nheww academia 90 todo dia 10", use(("save_fixo", offered)), use(("save_fixo", offered)), say("É só confirmar no botão abaixo, Ana."))
+    assert "asked=true" in casa.llm.tool_results()[0]["error"]
+    assert await listed(ana) == [] and "create" in [one["fixo"] for one in await items(ana)]
+
+
+async def test_what_a_habit_lacks_is_asked_for_too(casa, ana):
+    await asks(casa, ana, "todo mês pago 90 de academia", "save_fixo", **GYM | {"asked": False, "day": None})
+    assert "Ask with ask_question" in refused(casa) and "only talk" not in refused(casa) and await listed(ana) == []
+
+
 async def test_what_a_fixo_lacks_makes_no_pending_entry(casa, ana):
     entry = {"kind": "expense", "amount": 90, "counterparty": "Academia", "category": "Saúde"}
     await told(casa, ana, "põe a academia nos fixos, 90", use(("ask_question", {"question": "Em que dia do mês ela é paga, Ana?", "entry": entry})))
