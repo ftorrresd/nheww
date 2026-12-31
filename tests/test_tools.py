@@ -360,5 +360,5 @@ async def test_renaming_a_category_and_remembering_are_reported_as_changes(toolb
     assert (await call(toolbox, "remember", text="Farmácia é no débito"))["note_id"] == 1
     assert [(change.line, change.entry) for change in toolbox.run.changes[1:]] == [
         ("Categoria saude renomeada para Saúde e bem-estar", None),
-        ("Nota de memória registrada: Farmácia é no débito", None),
+        ("Memória registrada: Farmácia é no débito", None),
     ]

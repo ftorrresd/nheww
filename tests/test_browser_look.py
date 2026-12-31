@@ -259,7 +259,7 @@ async def test_mais_opens_the_menu_with_every_place_and_is_marked_in_those_that_
     page = await new_page(**PHONE)
     await enter(page)
     more = page.get_by_role("button", name="Mais", exact=True)
-    for name in ("Cotas", "Metas", "Fixos", "Contas e cartões", "Sua conta"):
+    for name in ("Cotas", "Metas", "Fixos", "Categorias", "Contas e cartões", "Sua conta"):
         await more.click()
         menu = page.get_by_role("dialog", name="Menu")
         await menu.get_by_role("link", name=re.compile(f"{name}$")).click()
@@ -279,8 +279,8 @@ async def test_from_941_px_on_the_places_are_beside_the_page(month, new_page):
     await enter(page)
     await expect(page.locator(".tabs")).to_have_count(0)
     rail = page.get_by_role("navigation", name="Menu principal")
-    await expect(rail.get_by_role("link")).to_have_text(["Conversa", "Painel", "Lançamentos", "Cotas", "Metas", "Fixos", "Contas e cartões", re.compile(r"Ana\s+Sua conta")])
-    for name in ("Cotas", "Metas", "Fixos", "Contas e cartões", "Painel", "Conversa"):
+    await expect(rail.get_by_role("link")).to_have_text(["Conversa", "Painel", "Lançamentos", "Cotas", "Metas", "Fixos", "Categorias", "Contas e cartões", re.compile(r"Ana\s+Sua conta")])
+    for name in ("Cotas", "Metas", "Fixos", "Categorias", "Contas e cartões", "Painel", "Conversa"):
         await rail.get_by_role("link", name=name).click()
         await expect(rail.locator("[aria-current]")).to_have_text([name])
         await expect(page.get_by_role("heading", name="Dezembro" if name == "Painel" else name, exact=True, level=1)).to_be_focused()
@@ -374,7 +374,7 @@ async def test_the_form_begins_with_the_amount_and_few_options_are_buttons(month
     await form.get_by_role("button", name="Salvar").click()
     await expect(form).to_have_count(0)
     [added] = await month.store.find_transactions(text="Farmácia Boa Saúde")
-    assert (added["category"], added["method"], added["amount"]) == ("Saúde", "pix", "32.00")
+    assert (added["categories"], added["method"], added["amount"]) == (["Saúde"], "pix", "32.00")
 
 
 async def test_what_came_from_another_app_and_what_is_outside_the_cotas_do_not_share_a_style(month, new_page):
@@ -491,7 +491,7 @@ async def test_with_letters_twice_as_large(full, new_page, width):
     await every_screen(page, looks)
     # The names of the places are whole words.
     lines = "all => all.map(e => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)))"
-    assert await page.locator(".places li span" if width == 1280 else ".tabs span").evaluate_all(lines) == ([1] * 6 + [2] if width == 1280 else [1] * 4)  # "Contas e", "cartões"
+    assert await page.locator(".places li span" if width == 1280 else ".tabs span").evaluate_all(lines) == ([1] * 7 + [2] if width == 1280 else [1] * 4)  # "Contas e", "cartões"
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

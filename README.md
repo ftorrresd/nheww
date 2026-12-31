@@ -115,7 +115,7 @@ there for you to send it.
 are, below), and opens the Painel: what came in, what went out and what is left, the spending of each month as columns, and by
 category, person and payment method. Tap a month to see it, go to the one before or after with the arrows, or choose a week, a year or two dates. Tap
 any figure to see the entries behind it, which add up to it, and tap one of those to correct or
-exclude it. Transfers, such as paying the card
+exclude it. Transfers ("transferência interna" in the app), such as paying the card
 bill or saving, are neither spending nor income. An estorno, money that a shop gave back, lowers what was
 spent in its category in the month it came back, and is no income; when more came back than was spent, the
 Painel says so in words ("voltou 120,00"). "Lançamentos" is the full list: look for words of the
@@ -129,7 +129,7 @@ free. Committed is what the fixos will ask for, the parcelas, and anything else 
 "cerca de". This month shows what happened and, apart from it, what is still expected until its end. Tap a figure
 to see what it is made of. The faturas of your cartões are never added to it, because their purchases already are.
 
-**The menu.** On a computer it is always at the left: Conversa, Painel, Lançamentos, then the cotas, metas, fixos, and contas e cartões, and
+**The menu.** On a computer it is always at the left: Conversa, Painel, Lançamentos, then the cotas, metas, fixos, categorias, and contas e cartões, and
 your account. On a phone the first three are at the foot of the screen, and "Mais" has the others. The conversa stays where you left it. Without internet it shows the last figures seen and when they are from.
 
 **Light and dark.** nheww follows the setting of the device. "Claro" and "Escuro", in the menu on a
@@ -194,7 +194,7 @@ household starts with eleven: Mercado, Restaurantes, Delivery, Casa, Contas, Tra
 Educação, Diversão com a criança, Assinaturas and Outros. When none fits, the entry waits and nheww
 asks, with the closest ones and a new one to tap ("Criar a categoria Animais"). It adds no category
 that nobody chose, and puts nothing in Outros by itself. Money that came in or was moved may have no
-category. In the Painel, "Editar categorias" is where either of you adds and renames them, says what
+category. "Categorias", in the menu, is where either of you adds and renames them, says what
 belongs in each (nheww goes by it), merges two, and removes one; one in use is removed by choosing
 where its entries go. Merging has no undo, and says how many entries move before you confirm.
 
@@ -330,7 +330,7 @@ erased for good; what you wrote about it in the conversa stays
 (see "What is kept, and for how long"). Both need a connection.
 
 Asked to merge two categories, nheww puts a "Juntar" button in the conversa, and a person taps and
-confirms. It cannot forget something it was asked to remember either: "Sua conta" has the list, where anyone
+confirms. It cannot forget something it was asked to remember either: "Memórias", in "Sua conta", has the list, where anyone
 takes back what no longer holds.
 
 **At the daily limit** (`NHEWW_DAILY_RUN_LIMIT`) people also go on writing, and a message that needed

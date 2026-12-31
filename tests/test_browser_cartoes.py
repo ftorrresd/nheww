@@ -399,14 +399,14 @@ async def test_the_kind_is_corrected_in_the_form(december, new_page):
     await pick(dialog, "Categoria", "Nova categoria…")
     await dialog.get_by_label("Nome da nova categoria").fill("Roupas")
     await button(dialog, "Salvar").click()
-    await has(kind="expense", card="Lua Azul", category="Roupas")
+    await has(kind="expense", card="Lua Azul", categories=["Roupas"])
     if SHOTS:
         await form("expense")
         await page.screenshot(path=f"{SHOTS}/b4-kind.png")
         await button(page.get_by_role("dialog"), "Cancelar").click()
     # The cartão it was bought with is not one whose fatura it pays.
     dialog = await form("expense")
-    await button(dialog, "Transferência").click()
+    await button(dialog, "Transferência interna").click()
     await expect(button(dialog.get_by_role("group", name="Paga a fatura de qual cartão? (opcional)"), "Lua Azul")).to_have_attribute("aria-pressed", "false")
     await button(dialog, "Salvar").click()
     await has(kind="transfer", card=None)

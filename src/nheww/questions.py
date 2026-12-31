@@ -223,7 +223,7 @@ class Asking:
                 return "É um destes, que já estão registrados?"
             case "twice":
                 listed = " e ".join(_entry(e) for e in known)
-                return f"Parece que esta transferência foi contada duas vezes: {listed}. É a mesma?"
+                return f"Parece que esta transferência interna foi contada duas vezes: {listed}. É a mesma?"
             case "expected" if len(expected) == 1:
                 [fixo] = expected
                 return f"É o fixo {fixo.name}, previsto para {fixo.day:%d/%m}?"

@@ -1,4 +1,4 @@
-// The list of categorias that the casa keeps, in the Painel, and what can be done to one of them.
+// The list of categorias that the casa keeps, a place of the menu, and what can be done to one of them.
 //
 // Merging two has no undo. Whoever does it is told how many lançamentos move, and that number goes
 // along: when it is another one by then nothing is done, and they decide on the new one.

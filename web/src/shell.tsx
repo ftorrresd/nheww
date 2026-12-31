@@ -36,6 +36,7 @@ const PARTS: readonly Place[] = [
   { is: "cotas", name: "Cotas", icon: "cotas", href: "#/cotas" },
   { is: "metas", name: "Metas", icon: "metas", href: "#/metas" },
   { is: "fixos", name: "Fixos", icon: "fixos", href: "#/fixos" },
+  { is: "categorias", name: "Categorias", icon: "tag", href: "#/categorias" },
   { is: "contas", name: "Contas e cartões", icon: "cartoes", href: "#/contas" },
 ];
 const ACCOUNT = "Sua conta";

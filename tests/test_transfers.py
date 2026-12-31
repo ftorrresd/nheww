@@ -262,7 +262,7 @@ async def test_when_both_told_it_a_person_says_that_one_goes(casa, ana, bruno, h
     else:
         seen = done[0]
     [question] = seen["questions"]
-    assert question["said"].endswith("Parece que esta transferência foi contada duas vezes: Bruno, R$ 500,00, 03/11 e Ana, R$ 500,00, 03/11. É a mesma?")
+    assert question["said"].endswith("Parece que esta transferência interna foi contada duas vezes: Bruno, R$ 500,00, 03/11 e Ana, R$ 500,00, 03/11. É a mesma?")
     assert labels(question) == ["É, exclua uma", "Não, são duas"] and question["by_tap"] and count(casa) == 2
     assert (await ana.post(f"/api/conferencias/doubts/{question['id']}/write", json={"text": "é"})).status_code == 422
     await tap(bruno, question, "same")

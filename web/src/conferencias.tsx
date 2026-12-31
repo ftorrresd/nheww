@@ -678,7 +678,7 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
             note={
               behind.every(({ parcela }) => parcela)
                 ? "São as próximas parcelas de compras que estão nas perguntas."
-                : "Podem ser o outro lado de uma transferência, ou a próxima parcela de uma compra, que está nas perguntas."
+                : "Podem ser o outro lado de uma transferência interna, ou a próxima parcela de uma compra, que está nas perguntas."
             }
             those={behind}
           />
@@ -1302,7 +1302,7 @@ function OnExtrato({ on, text, date, entry, today, of, card, sum }: OnExtratoPro
   );
 }
 
-const KINDS = { expense: "Gasto", income: "Receita", refund: "Estorno", transfer: "Transferência" };
+const KINDS = { expense: "Gasto", income: "Receita", refund: "Estorno", transfer: "Transferência interna" };
 
 /** What was told, and what the bank says. */
 function Corrected({ was, entry, today }: { was: Was; entry: Entry; today: string }) {

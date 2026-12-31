@@ -18,6 +18,7 @@ from tests.test_browser import (  # noqa: F401
     chromium,
     dev,
     enter,
+    go,
     new_page,
     playwright,
     stored,
@@ -84,6 +85,25 @@ async def test_one_is_added_and_renamed_and_every_device_shows_it(used, new_page
     await page.go_back()
     await expect(figure(page, "Editar categorias")).to_be_focused()
     await expect(figure(page, "Entregas")).to_contain_text("70,00")
+
+
+async def test_it_is_a_place_of_the_menu_and_the_address_of_before_still_leads_there(used, new_page):
+    page = await new_page(**PHONE)
+    await enter(page)
+    await go(page, "Categorias")
+    await expect(heading(page, "Categorias")).to_be_focused()
+    assert page.url.endswith("#/categorias")
+    await expect(row(page, "Delivery")).to_contain_text("2 lançamentos")
+    await expect(page.locator(".painel .back")).to_have_count(0)  # it is under no month
+
+    await page.goto(page.url.split("#")[0] + "#/painel/2026-12/categorias")
+    await expect(row(page, "Delivery")).to_contain_text("2 lançamentos")
+    await button(page, "Mais").click()
+    menu = page.get_by_role("dialog", name="Menu")
+    await expect(menu.locator("[aria-current=page]")).to_have_text("Categorias")
+    await menu.get_by_role("button", name="Fechar o menu").click()
+    await page.locator(".painel").get_by_role("link", name="Painel", exact=True).click()
+    await expect(heading(page, "Dezembro")).to_be_visible()
 
 
 async def test_one_in_use_is_removed_by_saying_where_its_lancamentos_go(used, new_page):

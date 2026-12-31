@@ -106,7 +106,7 @@ O nheww compara o extrato do banco com o que vocês registraram, corrige o que e
 6. Toque em **Ver a conferência**. Em **Corrigidos** aparece como cada lançamento estava e como ficou. Em **Incluídos** está o que
    ninguém tinha contado, e em **Já estavam certos**, o que bateu. Um fixo que estava previsto, como o aluguel ou o salário, fica confirmado
    sozinho. Os rendimentos do mês viram um lançamento só, já com o imposto descontado. O que vocês guardaram em uma meta aparece com o nome
-   dela, e a meta não muda. Dinheiro que só passou de uma conta de vocês para outra vira uma transferência, que não conta como gasto nem como
+   dela, e a meta não muda. Dinheiro que só passou de uma conta de vocês para outra vira uma transferência interna, que não conta como gasto nem como
    receita, e o saque também. Se alguém tinha registrado como gasto, aparece em **Corrigidos**. Para isso funcionar bem, preencha
    **Titulares** em cada conta, com o nome como o banco escreve.
 7. O que só vocês sabem, como um Pix para uma pessoa, o nheww pergunta na conversa, uma coisa de cada vez. Toque em uma das respostas ou
@@ -156,7 +156,7 @@ Cada banco faz o extrato do seu jeito, e o nheww ainda não viu o de todos. Na p
    Se aparecer uma diferença na soma ou uma linha que o nheww não entendeu, abra **Ver as movimentações** e compare com o arquivo.
 3. **Confira cinco linhas** com o arquivo na mão: uma que entrou, uma que saiu, um Pix, uma tarifa e a última da lista. Veja o dia, o valor e se entrou ou saiu.
 4. **Depois de conferir, procure o que costuma dar errado:**
-   - o Pix ou a TED entre as contas de vocês virou transferência, e não gasto ou receita;
+   - o Pix ou a TED entre as contas de vocês virou transferência interna, e não gasto ou receita;
    - o salário entrou como receita, mesmo quando o banco só escreve o seu nome;
    - a aplicação automática e o resgate não contam como gasto nem como receita;
    - a compra de sábado ou domingo, que o banco lança na segunda, não ficou repetida com a que vocês contaram;
