@@ -152,7 +152,7 @@ async def test_the_menu_of_a_phone_has_the_places_and_the_modes(december, new_pa
     way = page.get_by_role("button", name="Mais", exact=True)
     menu = page.get_by_role("dialog", name="Menu")
     await way.click()
-    await expect(menu.get_by_role("link")).to_have_count(9)
+    await expect(menu.get_by_role("link")).to_have_count(10)
     await expect(menu.locator("[aria-current=page]")).to_have_text("Conversa")
     await menu.get_by_role("button", name="Escuro").click()
     await expect(page.locator("html")).to_have_attribute("data-theme", "dark")
