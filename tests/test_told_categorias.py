@@ -86,6 +86,13 @@ async def test_a_name_is_known_in_the_singular_and_in_the_plural(casa, ana, word
     assert (await recorded(casa, ana, words, more_categories=["Viagem"]))["ok"] is names
 
 
+async def test_the_occasion_in_the_place_of_what_it_was_is_told_how_to_turn_them(casa, ana):
+    refused = await recorded(casa, ana, "jantar no Sabor Mineiro, 100, foi na viagem", category="Viagem", more_categories=["Restaurantes"])
+    assert not refused["ok"] and "'Restaurantes' in `category` and 'Viagem' in more_categories" in refused["error"]
+    refused = await recorded(casa, ana, "jantar no Sabor Mineiro, 100", category="Presentes", more_categories=["Restaurantes"])
+    assert not refused["ok"] and "other way" not in refused["error"] and await count(casa) == 0
+
+
 async def test_a_memoria_names_them_too(casa, ana):
     await casa.store.add_note("O que é do Sabor Mineiro é sempre presente", 1)
     assert (await recorded(casa, ana, "100 no Sabor Mineiro", more_categories=["Presentes"]))["ok"]

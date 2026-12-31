@@ -48,7 +48,6 @@ async def test_without_a_period_and_a_format_it_is_this_month_as_a_spreadsheet_a
         ({"period": "2026", "format": "json", "kind": "expense"}, "São 5 gastos de 2026, em JSON.", {"period": "2026", "kind": "expense"}),
         ({"period": "week:2026-12-01"}, "São 7 lançamentos de 29/11/2026 a 05/12/2026, em planilha (XLSX).", {"period": "week:2026-11-29"}),
         ({"period": "2026-12-01", "kind": "income"}, "É 1 receita de 01/12/2026, em planilha (XLSX).", {"period": "2026-12-01", "kind": "income"}),
-        ({"period": "all"}, "São 8 lançamentos de todo o período, em planilha (XLSX).", {}),
         ({"period": "coming"}, "É 1 lançamento dos próximos meses, em planilha (XLSX).", {"period": "coming"}),
         (
             {"period": "2026-12", "person": "Bruno", "method": "boleto", "text": "energia"},
@@ -133,6 +132,26 @@ async def test_the_model_writes_no_address(casa, ana, reply):
     await ask(casa, ana, say(reply), say(reply))
     assert [one["text"].split()[:2] for one in await items(ana) if one["author"] is None] == [["São", "6"]]
     assert "you write no address" in casa.llm.requests[-1][-1]["content"]
+
+
+async def test_the_link_is_not_above_the_reply(casa, ana):
+    await a_month(casa)
+    await ask(casa, ana, say("✅ Pronto, Ana: o link está aí em cima."), say("São os lançamentos do mês, Ana."))
+    assert [one["text"] for one in await items(ana) if one["author"] is None][0] == "São os lançamentos do mês, Ana."
+
+
+async def test_all_that_there_is_only_when_they_say_so(casa, ana):
+    await a_month(casa)
+    await entry(casa, "20", "2026-11-30")
+    await entry(casa, "30", "2027-01-05")
+    call = use(("offer_download", {"period": "all"}))
+    await told(casa, ana, "@nheww quero baixar os lançamentos", call, say("-"))
+    result = await told(casa, ana, "@nheww quero baixar tudo o que já lançamos", call, say("-"))
+    month, ever = await shown(ana)
+    assert month["download"]["period"] == "2026-12"
+    assert ever["text"] == "São 8 lançamentos de todo o período, em planilha (XLSX)."
+    link = {name: value for name, value in ever["download"].items() if name != "format"}
+    assert link == NONE and len(await as_json(ana, **link)) == result["entries"] == 8
 
 
 async def test_a_link_that_is_not_there_is_not_spoken_of(casa, ana):

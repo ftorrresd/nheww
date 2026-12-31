@@ -54,6 +54,10 @@ _OFTEN = re.compile(
     r"|^\W*(?:n?[oa] |por )?(?:dia|semana|mes)\W*$",
     re.MULTILINE,
 )
+# "Tudo que já pagamos", "desde o começo".
+_EVER = re.compile(
+    r"\b(?:tud\w*|tod[oa]s?|inteir\w*|complet\w*|historico|ja|desde|sempre|nunca|ate (?:hoje|agora)|qualquer)\b"
+)
 
 
 def _digits(word: str) -> int | None:
@@ -132,6 +136,10 @@ class Words:
     def often(self) -> bool:
         """And did somebody say how often?"""
         return bool(_AGAIN.search(self._said) or _OFTEN.search(self._said))
+
+    def ever(self) -> bool:
+        """Did somebody ask for what there is of all time?"""
+        return bool(_EVER.search(self._said))
 
     def has(self, name: str) -> bool:
         words = re.findall(r"[^\W_]+", normalize(name))

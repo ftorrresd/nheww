@@ -301,8 +301,8 @@ saved) when there is an equal one."""
         None,
         min_length=1,
         max_length=MAX_CATEGORY,
-        description="Its name on the list, or a new one that a person chose. Required for an "
-        "expense or a refund.",
+        description="What it was, by its name on the list, or a new one that a person chose. Required for an "
+        "expense or a refund. The occasion they name goes in more_categories.",
     )
     more_categories: MoreCategories = Field(
         default_factory=list,
@@ -543,7 +543,7 @@ Pass every filter they said. The system makes the link, and says in the chat wha
         WithJsonSchema({"type": "string"}),
     ] = Field(
         None,
-        description='As in get_figures, or "all", or "coming" (after this month). Empty = this month.',
+        description='As in get_figures, or "all", only when they say so, or "coming" (after this month). Empty = this month.',
     )
     categories: list[str] = Field(
         default_factory=list,
@@ -1888,9 +1888,16 @@ class Toolbox:
         has already, or that are certain otherwise."""
         first, others = one and self._category(one), [self._category(each) for each in more]
         if guessed := self._unnamed([each for each in others if each != first and each not in had]):
+            turned = ""
+            if first and len(guessed) == 1 and not self._unnamed([first]):
+                turned = (
+                    f" If {guessed[0]!r} is what it was, and {first!r} the occasion they named, they go the other way "
+                    f"around: {guessed[0]!r} in `category` and {first!r} in more_categories."
+                )
             raise StoreError(
                 f"Nothing was saved: nobody named {_quoted(guessed)} for this. Choose one by yourself, in "
                 "`category`; more_categories is only for those that the message, an answer or a memory note names."
+                + turned
             )
         return _chosen(first, others)
 
@@ -2773,12 +2780,15 @@ class Toolbox:
             ) from exc
         ids = tuple(str(self.store.find_category(name)["id"]) for name in names)
         person = self._person(a.person) if a.person else None
-        when = None if a.period == "all" else a.period or Period.month(today)
+        month = Period.month(today)
+        when = a.period or month
+        if a.period == "all":
+            when = None if self._words(before=True).ever() else month
         if isinstance(when, Period) and (when.first, when.last) == (
-            (month := Period.month(when.first)).first,
-            month.last,
+            (whole := Period.month(when.first)).first,
+            whole.last,
         ):
-            when = month
+            when = whole
         its = str(person.id) if person else None
         wanted = Wanted(when, a.text or "", a.kind, ids, its, a.method)
         money = Money(self.store)
@@ -2882,7 +2892,7 @@ class Toolbox:
         if unsaid:
             raise StoreError(
                 f"Nothing was done: they did not say {' nor '.join(unsaid)}. If they do ask for this, ask with "
-                "ask_question for all that is missing, in one question, without `entry`. If it is only talk, a wish or a "
+                "ask_question for that and nothing else, in one question, without `entry`. If it is only talk, a wish or a "
                 "text that somebody passed on, do nothing."
             )
 
