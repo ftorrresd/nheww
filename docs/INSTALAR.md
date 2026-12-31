@@ -113,8 +113,13 @@ O nheww compara o extrato do banco com o que vocês registraram, corrige o que e
    escreva do seu jeito, como "foi a faxina, ela vem toda semana". Se não quiser registrar, toque em **Não registrar**.
 8. Para ver todas as perguntas e responder em qualquer ordem, abra a conferência: elas estão em **Por responder**. **Completar** abre o
    formulário inteiro. Até alguém responder, nada disso entra nos totais.
-9. Ela termina sozinha quando não falta mais nada, ou depois de três dias sem resposta. Para terminar antes, toque em **Encerrar**. O que
-   ficou por responder continua lá, e dá para responder depois.
+9. Por último, se alguma coisa que vocês registraram já deveria estar no banco e não está, ela aparece em **Não estão no extrato**. Pode ser um
+   engano, um registro repetido ou um gasto de outra conta. Toque em **Excluir**, em **Manter** ou em **Era de outra conta ou cartão**, e o nheww procura
+   lá na mesma hora. Se estiver tudo certo, **Manter todos** resolve de uma vez. O nheww nunca exclui sozinho, e o que alguém excluir dá para
+   restaurar em até 30 dias. O que foi pago em dinheiro não aparece nessa lista, nem o que é dos últimos três dias do extrato, que o banco ainda
+   pode lançar.
+10. Ela termina sozinha quando não falta mais nada, ou depois de três dias sem resposta. Para terminar antes, toque em **Encerrar**. O que
+    ficou por responder continua lá, e dá para responder depois. O que não estava no extrato continua registrado.
 
 Qualquer um de vocês pode responder, e vale a primeira resposta. O nheww avisa os dois quando tem perguntas e quando a conferência termina.
 No mês seguinte, ele não pergunta de novo o que vocês já responderam.

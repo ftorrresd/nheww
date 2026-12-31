@@ -506,7 +506,10 @@ with how far it has read, and then the conta, the days and how many movimentos t
 - **The sum** of the movimentos is checked with the balance before and after. Few OFX have the one before, so it is taken from the extrato
   that ends the day before, if you sent it. A sum that is wrong makes nheww read the file again. When it stays wrong, you see what the bank says, what nheww read and the
   difference, and choose "Continuar assim mesmo" or "Descartar". The page also names the lines and pages that were not read.
-- Only contas in reais. nheww does not say yet what the extrato does not have.
+- **What the extrato does not have** is listed last, when nothing else is left to ask: what one of you told that the bank would have by now. For each one "Excluir", which asks once more and can be brought back for 30 days, "Manter", or "Era de outra
+  conta ou cartão", and it is looked for there at once. "Manter todos" keeps them all in one tap. Without an answer they stay, and no later extrato asks again. nheww takes none out by itself, and does not list what was paid in cash, what is
+  on the last three days of an extrato or on an open fatura, or anything when it could not read the whole file.
+- Only contas in reais.
 
 **The fatura of a cartão** goes the same way, alone or together with extratos. From then on the bank's is the one that counts:
 
@@ -765,6 +768,7 @@ src/nheww/
   sides.py       the two sides of a transferência, and whose name the bank wrote: only the rule
   bankdays.py    working days, with the national holidays
   cancelled.py   what the bank took back itself
+  absent.py      what people told and the extrato does not have
   transfers.py   money that only changed place, as one lançamento
   conferencias.py  the conferência of an extrato: its steps, and what each movimento came to
   reconciling.py  what a conferência does to the ledger, and in which order

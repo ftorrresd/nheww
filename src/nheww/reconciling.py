@@ -31,6 +31,8 @@ a vale, or is excluded. What only waits or is expected is no lançamento, and so
 for itself, parcelas (inparcelas.py), and estornos (refunding.py). What people told as paid with a credit card can be on it, and nothing that a conta shows. Its day is always the bank's.
 Movimentos of a conta go first, and a payment that both have is found by the second. An estorno waits until the purchases are settled.
 
+**What people told and the extratos do not have** (absent.py) is listed last, when nothing else waits, and people keep, exclude or move each (`answer_absent`).
+
 **What people took out stays out**: an excluded lançamento, also once it was erased, and a doubt that was thrown away. The movimento is `out`,
 and nothing is made of it again, whichever extrato has it.
 """

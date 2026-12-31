@@ -1865,6 +1865,7 @@ the rest (#78). What waits for their answer is a pending lançamento.
 | What the words of a bank say alone: who, how, and money that only changes place | `bankwords.py`, likewise |
 | The two sides of a transferência, and whose name the bank wrote | `sides.py`, likewise; `bankdays.py` has the working days |
 | What the bank took back itself | `cancelled.py`, likewise |
+| What people told and the extratos do not have | `absent.py`: which ones are listed, and when. What an answer does is in `reconciling.py` |
 | Money that only changed place, as one lançamento | `transfers.py` |
 | The tables, the steps, and what each movimento came to | `Conferencias` in `conferencias.py` |
 | What is asked of the model, and the check of its answer | `settling.py`, without a database |
@@ -2054,6 +2055,26 @@ the queue and goes on with it. When the model does not answer it is asked again 
 **Apart from the queue.** It is a task of its own, so people are answered meanwhile. It settles 20 movimentos in a transaction and lets the others go on; the
 item counts each time. The next few are looked for from the start, so what was told in between is a candidate. The step is left in the same
 transaction that finds nothing more. Whatever changes the ledger wakes it again while it is `asking`, to link what people told. All of it is in the database, so after a stop it goes on from there.
+
+**What the extrato does not have** (#86, `absent.py`). A lançamento that the bank would surely have by now and has not is listed on the page, under "Não estão no extrato", with "Excluir", "Manter" and "Era de outra conta ou cartão".
+nheww takes none out. Whoever reads the list may exclude what is on it, so it rather leaves one out than lists a wrong one:
+
+- **Which ones.** Paid in a way that leaves a mark at the bank: never cash, a vale or "outro", and one that nobody said how it was paid only when somebody said its conta. Every conta or cartão that it can be of has its day whole: the one that was
+  said, or else all of whoever paid (a cartão that may be theirs, of a purchase by credit card). Without a conta of theirs nothing is known of it. Never an estorno, a purchase in parcelas (a missing parcela is asked about, `not_come`),
+  a yield, or a transferência of which the bank has one side.
+- **Its day is whole** when the extratos have it and the three days after it, or up to the next working day when that is later, because the bank enters the purchases of a weekend then. So the last three days of an extrato wait for the next one. Several extratos
+  count together. One with something that was not read, or with a wrong sum, says nothing of what is missing, and its page says so. A fatura has to be the closed one. One whose last purchase is more than seven days before the closing may have been
+  made before that, and counts only up to that purchase. A purchase of the first two days of a fatura may be on the one before, which has to be there too.
+- **Not when a movimento may be it:** one of the same amount, up to five days off, that waits, that somebody left out, or whose lançamento is excluded.
+- **When.** After every question and every file, since an answer may find it: only then does `Reconciling._compare_some` ask for the list, and again after each change of the ledger, so one that was corrected or excluded elsewhere leaves it. While something is
+  on it the conferência asks (`step`), its item says how many there are in one line that leads to the page, and phones are told once. It is no question of `questions.py`: no words answer it, so "pode excluir" excludes nothing.
+- **Once.** A row of `absent` for each conferência and lançamento, with the contas it could be of and what was said. A later conferência does not list it for one of those contas, whatever the answer was, or none: whoever ends it without answering keeps them all.
+  They can still be answered on the page of one that is over.
+- **Answering** (`Reconciling.answer_absent`, `POST /api/conferencias/{id}/absent`). Many can be kept at once, those that the person saw. One at a time is excluded, by `exclusion.exclude`, which only `web/conferencias.py` hands in, or moved. The first answer
+  counts, and nobody excludes a lançamento that changed since they saw it.
+- **One that was moved** is compared again at once. If its new extrato had it as something nobody told, and so another lançamento was added, that one goes and the one that people told is the movimento, with their words (`_in_place_of_added`). Not when somebody changed the
+  added one, a fixo came to it, or there is a doubt which it is: then both are there to be seen, and it is listed again. From a cartão to a conta nobody knows how it was paid any more, so the method is unknown.
+- **Undoing** brings back what was excluded here and the contas as they were, and forgets the answers. When two conferências wrote to the same lançamento, the later stays, and goes back to what was before both (`Store.put_back`).
 
 **The sum.** Opening balance, plus the movimentos, should be the closing one. An OFX seldom has the first: then it is what the
 extrato of that conta that ends on the day before closed with. Without either balance it says that the sum could not be checked, and goes on.
@@ -2672,6 +2693,7 @@ a border, and a dashed one when it is only expected.
 | `document_lines` | The lines of a document too long for one run: place, text, what became of each, and the entry it is. |
 | `conferencias` | One conferência: its item in the conversa, its step, who ended it, who undid it, when it last had an answer, and what was told of it. One at most is not `finished`. |
 | `not_come` | The parcelas that were expected on a closed fatura and are not on it, and what somebody said of each. |
+| `absent` | The lançamentos that the extratos of a conferência should have and have not, the contas each could be of, and what somebody said of it. |
 | `stayed` | The lançamentos that undoing a conferência left as they were, and why. |
 | `extratos` | Each extrato of it, or fatura: the file, while there is one, the conta or the cartão, the days, of a fatura its month, when it closed, when it is due and whether it was still open, both balances, how many rows could not be read, and which parts of the file were not (`missed`). |
 | `readings` | A file that is being read into an extrato: what is known of it, what is asked about it, and what the first reading gave. Gone when it has become one. |
