@@ -272,7 +272,7 @@ async def test_a_run_shows_each_entry_once_and_says_what_else_it_changed(engine,
         ),
         say("✅ Registrei os dois, Ana."),
     )
-    await engine.handle(text(10, "recebi 3200 da empresa x por TED e paguei 54 no almoço no sabor mineiro, pix"))
+    await engine.handle(text(10, "recebi 3200 da empresa x por TED e paguei 54 no almoço no sabor mineiro, pix. a categoria restaurantes agora é comer & beber"))
     assert conversa.done == [(ana.id, "registrado", 1), (ana.id, "registrado", 2)]
     # The entries are the ledger's, so the lunch is already in the category's new name.
     assert cards(conversa) == [
