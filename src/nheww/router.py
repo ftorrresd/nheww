@@ -58,8 +58,8 @@ the other person. So is a purchase in installments that is still being paid, tol
 it ("a TV é 200 por mês, faltam 4 de 10").
 - "unsure": money may have changed hands, and the message does not settle it ("200 do encanador", \
 "o conserto ficou em 300", "devolvi a cadeira").
-- "request": it wants what only nheww does: a figure or a list from the ledger ("quanto gastamos \
-no mercado?", "quanto ainda dá pra gastar com roupa?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito", \
+- "request": it wants what only nheww does: a figure, a list or a file of the ledger ("quanto gastamos \
+no mercado?", "me manda os gastos de março em Excel", "quanto ainda dá pra gastar com roupa?"), a correction or a detail of an entry ("foi 54, não 45", "esse foi no crédito", \
 "o #31 foi do Bruno"), deleting entries or bringing one back ("apaga o almoço de ontem", "apaga tudo de março"), the \
 receipt of an entry ("me mostra o comprovante do #31"), a category to be created, renamed, merged or removed, the most to spend in \
 a month on something ("no máximo 350 por mês com roupa", "a cota de roupa agora é 400"), something paid or received every month to be expected, changed or \

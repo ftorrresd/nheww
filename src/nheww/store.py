@@ -770,6 +770,29 @@ class Store:
         ):
             self.say_instead(row["message_id"], html.escape(said, quote=False))
 
+    # --- the link that downloads lançamentos (downloading.py) ---
+
+    def add_download(self, said: str, asked: dict[str, Any], **columns: Any) -> int:
+        """Put the link in the conversa, with what it gives in words. -> its place."""
+        with self.db.transaction():
+            place = self.add_line(html.escape(said, quote=False), **columns)
+            self.db.run("INSERT INTO downloads (message_id, asked) VALUES (?1, ?2)", place, asked)
+        return place
+
+    def _downloads_follow(self, source: int, target: int) -> None:
+        """One categoria was merged into another: the links that had it go on finding its lançamentos."""
+        for row in self.db.rows("SELECT message_id, asked FROM downloads"):
+            asked = row["asked"]
+            if str(source) in asked["categories"]:
+                its = (str(target) if one == str(source) else one for one in asked["categories"])
+                asked["categories"] = list(dict.fromkeys(its))
+                self.db.run(
+                    "UPDATE downloads SET asked = ?2 WHERE message_id = ?1",
+                    row["message_id"],
+                    asked,
+                )
+                self._changed(row["message_id"])
+
     # --- counterparties --------------------------------------------------------------------------
 
     def counterparty(self, name: str) -> int:
@@ -1854,11 +1877,13 @@ class Store:
         return back
 
     def category_moved(self, source: int, target: int) -> None:
-        """What a conferência took from a categoria goes back to the one that has the others now."""
+        """What a conferência took from a categoria goes back to the one that has the others now, and what a link in the
+        conversa downloads is of that one too."""
         for one, sides in self._touched_with(source):
             for side in sides:
                 moved = (target if each == source else each for each in one[side]["category_ids"])
                 one[side]["category_ids"] = list(dict.fromkeys(moved))
+        self._downloads_follow(source, target)
 
     def category_dropped(self, source: int, target: int | None) -> None:
         """The same when `source` leaves the list: what goes back goes back without it, and a gasto or an estorno
@@ -2781,7 +2806,7 @@ class Store:
         entry, whose line shows the question too. `merge`: the two categorias, by their ids, that its
         button merges. `previsto`: the one whose line it is, until it is confirmed. `fixo`: what its
         button does to a fixo ("create", "change" or "end"). `saving`: the money put into a meta or taken
-        out of it, whose line it is. `opens`: what the form it opens is of, its number, and whether that is to remove it. `titled`: it is a relatório, and begins with its name. `conferencia`: the one whose item it is. `message_at`: when the message it came
+        out of it, whose line it is. `opens`: what the form it opens is of, its number, and whether that is to remove it. `download`: what its link downloads. `titled`: it is a relatório, and begins with its name. `conferencia`: the one whose item it is. `message_at`: when the message it came
         from was sent, which is the last one of its thread before it; its own moment when there is
         none."""
         rows = self.db.rows(
@@ -2801,7 +2826,7 @@ class Store:
                    q.id AS question_id, q.text AS question, q.options, q.status, q.answer,
                    q.pending_id AS asked_about, who.name AS answered_by,
                    o.source_id, o.target_id, v.fixo_id, v.month, f.what,
-                   s.id AS saving_id, w.what AS opens, w.number, w.removing,
+                   s.id AS saving_id, w.what AS opens, w.number, w.removing, l.asked AS download,
                    EXISTS (SELECT 1 FROM relatorios_told WHERE message_id = m.id) AS titled
             FROM messages m
             LEFT JOIN users u ON u.id = m.user_id
@@ -2818,6 +2843,7 @@ class Store:
             LEFT JOIN fixo_offers f ON f.message_id = m.id
             LEFT JOIN savings s ON s.message_id = m.id
             LEFT JOIN opens w ON w.message_id = m.id
+            LEFT JOIN downloads l ON l.message_id = m.id
             LEFT JOIN messages came ON m.direction = 'out' AND came.id = (
                 SELECT id FROM messages WHERE thread_id = m.thread_id AND (turn, id) < (m.turn, m.id)
                 AND direction = 'in' ORDER BY turn DESC, id DESC LIMIT 1)
@@ -2868,6 +2894,7 @@ class Store:
             item["opens"] = (
                 (row["opens"], row["number"], bool(row["removing"])) if row["opens"] else None
             )
+            item["download"] = row["download"]
             item["saving"] = metas.saving(self.db, row["saving_id"]) if row["saving_id"] else None
             item["conferencia"] = (
                 conferencias.shown_at(self.db, row["id"]) if row["kind"] == "notice" else None

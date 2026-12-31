@@ -44,6 +44,19 @@ NO_BUTTON = (
     "below, and there is not: neither offer_exclusion, offer_removal nor save_fixo put a button there. If there should be, "
     "call it now. If not, write the reply again without that."
 )
+# The link to download lançamentos is made by the program (downloading.py). A name in the ledger may hold an
+# address, and it is not to stand where people look for that link.
+ADDRESS = re.compile(r"https?://|\bwww\.|#/|\bbaixar=", re.IGNORECASE)
+# And of one that is not there: "o link está abaixo", or the address of the list.
+NO_DOWNLOAD = re.compile(
+    r"\b(?:link|baixar?)\b[^.\n]*\babaixo\b|\babaixo\b[^.\n]*\b(?:link|baixar?)\b|#/|\bbaixar=",
+    re.IGNORECASE,
+)
+NO_LINK = (
+    "[From the system, not from the people] Your reply speaks of a link or gives an address. Only "
+    "offer_download puts a link in the chat, with its words, and you write no address. If they want a "
+    "file and it was not called, call it now. If not, write the reply again without that."
+)
 
 
 def _untrue(text: str, toolbox: Toolbox, saved: bool) -> str | None:
@@ -54,6 +67,8 @@ def _untrue(text: str, toolbox: Toolbox, saved: bool) -> str | None:
         return NOT_DONE
     if BUTTON.search(text) and not toolbox.offers:
         return NO_BUTTON
+    if (ADDRESS if toolbox.downloads else NO_DOWNLOAD).search(text):
+        return NO_LINK
     return None
 
 

@@ -78,6 +78,7 @@ from .models import (
     Attachment,
     Change,
     Inbound,
+    OutDownload,
     OutExclusion,
     OutFile,
     OutFixo,
@@ -2061,8 +2062,9 @@ class Engine:
         removals = [item for item in run.outbox if isinstance(item, OutRemoval)]
         if removals and not text:
             text = MSG_REMOVAL
+        downloads = [item for item in run.outbox if isinstance(item, OutDownload)]
         moved = run.moved_before or any(change.shown for change in run.changes)
-        if not (text or entries or others or about_documents or files or questions or run.discarded or moved):  # fmt: skip
+        if not (text or entries or others or about_documents or files or questions or downloads or run.discarded or moved):  # fmt: skip
             text = MSG_EMPTY
         if text:
             await self.conversa.say(text, **to, reply_to=reply_to)
@@ -2093,8 +2095,15 @@ class Engine:
             await self.conversa.offer_fixo(offer, **to)
         for removal in removals:
             await self.conversa.offer_removal(removal, **to)
+        answered = bool(text or about_documents)
+        for link in downloads:
+            # Its words are the answer, when there are no others.
+            await self.conversa.offer_download(link, **to, reply_to=None if answered else reply_to)
+            answered = True
         shown = {entry["id"] for entry in entries} | {o.transaction_id for o in offers}
-        said = bool(text or about_documents or files or offers or merges or fixos or removals)
+        said = bool(
+            text or about_documents or files or offers or merges or fixos or removals or downloads
+        )
         for item in questions:
             await self.conversa.ask(
                 to_html(item.text),

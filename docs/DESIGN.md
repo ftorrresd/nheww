@@ -829,6 +829,12 @@ the same function, and the condition is the same too (`Money.where`), so the fil
   A sheet opens only soon after a touch: when the file took longer, the app keeps it and asks for another ("Abrir ou salvar").
 - **An address can ask for it**: `baixar=xlsx` beside the filters of the list opens "Baixar" over it with all of it chosen, also after a login. It holds nothing of a
   lançamento, does not expire, and the file has what the ledger has when somebody presses the button. A press is needed because an iPhone wants one.
+- **nheww gives such a link in the conversa** (`offer_download`). The model says only the period, the filters and the format, by their names. The program
+  counts what they find, writes what is in the file ("São 12 gastos de março de 2026, em planilha (XLSX).", and under it the filters) and keeps what was asked
+  for in `downloads`; the app makes the address (`placeToDownload` in `search.tsx`). So the words and the link are right whatever the model writes, and it mostly
+  writes nothing. A reply of its own with an address, or one that speaks of a link that is not there, is sent back to it once, and then left out (`agent.py`): a name in the ledger may hold an address.
+  Without a period it is the month in which the message was written. With nothing found there is no link; the model is told whether another period has some.
+  When a categoria is merged, the links that had it lead to the other. One that was removed is said to be gone, by the list.
 
 **Where one is** is the address: `#/painel`, `#/painel/2026-03`, `#/painel/2026-03/spending`, and
 `#/painel/meta/3` for one meta. `#/cotas`, `#/metas`, `#/fixos`, `#/categorias` and `#/contas` are the places of the menu that the Painel leads to as well; from it the lists of
@@ -2493,6 +2499,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
 | `discard_pending` | Gives up a pending entry. |
 | `send_receipt` | Re-sends the stored receipt of an entry. |
+| `offer_download` | Shows a link that downloads entries as a file, by period, categories, person, kind, method and words. The program words it, counts and makes the link. Refuses a category or a person that does not exist, and shows none when nothing is found. |
 | `remember` | Adds a long-lived household note ("mercado é sempre no crédito"). |
 
 **Money is never computed by the model.** Amounts are whole cents in the database (an integer
@@ -2870,6 +2877,7 @@ a border, and a dashed one when it is only expected.
 | `former_categories` | What a category was called before a rename, a merge or a removal, and which one that is now. |
 | `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
 | `opens` | The lines in the conversa that open the form of something, a categoria, a cota, a meta or a fixo, and those whose button removes it. That row is there for as long as its button. |
+| `downloads` | The links in the conversa that download lançamentos: the period, the filters and the format of each. No lançamento and no file. |
 | `fixos`, `fixo_terms`, `fixo_categories` | What is paid or received every month: its first and last month, and what it is (name, counterparty, day, amount, and its categorias in their order) from each month on that it changed. |
 | `previstos` | What became of a fixo in one month: its lançamento, or that there was none, its line in the conversa, and whether it was shown and notified. No row: nothing happened yet. |
 | `fixo_offers` | The buttons in the conversa that create, change or end a fixo. A row is there for as long as its button. |
@@ -2977,7 +2985,7 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
 
 The schema is a series of numbered SQL files in `src/nheww/migrations/`; the first, `0001_schema.sql`, is the whole
 schema as it was released and says what each table is for, and the others change it: `0002_several_categorias.sql` gave a lançamento,
-a fixo and what waits a list of categorias where each had one, `0003_joint_cotas.sql` let a cota join others, and `0005_opens.sql` lets a line of the conversa open a form. A database keeps the number of the last one it ran, its
+a fixo and what waits a list of categorias where each had one, `0003_joint_cotas.sql` let a cota join others, and `0006_opens.sql` lets a line of the conversa open a form. A database keeps the number of the last one it ran, its
 version, in SQLite's own `user_version`, and in `application_id` that it is of this series (`SERIES` in `db.py`). `Database.initialize()` runs at every start, with the
 lock of "One nheww per database" held:
 
@@ -3697,10 +3705,12 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 - They spend credits, so they never run with the tests. The run stops when the credits end or the
   key is refused, and the key is never written out.
 
-There are 145 examples, the most the test allows (`tests/test_examples.py`). Each covers something that nothing else does, so
+There are 149 examples, and the test allows 150 (`tests/test_examples.py`). Each covers something that nothing else does, so
 one is replaced only when another says the same.
 
 **Four are of the relatórios** (`relatorios.py`): the days it is about, a day without anything, a text with its own period and one that asks to record. They were not run on the real model yet (#104).
+
+**Four are of files to download** (`DOWNLOADS` in `cases.py`): a period and a format, filters, what does not exist, and a question that asks for no file. They wait for #104 as well.
 
 **Six are of the conferência** (`conferencias.py`, played by `by_phone.py`): real files over HTTP, as the app sends them, and what is on the page, in the ledger and in the Painel after it, to the cent.
 
@@ -3813,7 +3823,7 @@ Verified here, with the automated tests and manual runs:
   address, a lost connection and a lost answer.
 - **Downloading:** over HTTP: every column of the three formats, the same lançamentos and the same sum as the list with every filter, and as the Painel in a month;
   texts like formulas; no login; no words in a log; 37,000 lançamentos while others are answered. The XLSX is read by `sheets.py`, which shares nothing with what
-  writes it. In a browser: the file saved, the share sheet of an iPhone (invented there), an address that asks for it before the login. By hand, LibreOffice opened an XLSX and a
+  writes it. In a browser: the file saved, the share sheet of an iPhone (invented there), an address that asks for it before the login, the link in the conversa. What nheww says of a link, what it leads to, and what the model may not write are in `tests/test_asked_download.py`. By hand, LibreOffice opened an XLSX and a
   CSV of 37,000: days as days, numbers as numbers, the same sum, no formula. **Not verified:** Excel itself, and saving on a real iPhone or Android phone.
 - **Correcting and excluding:** over HTTP with two people: every field, what is refused, a new
   category, the second of two told what the first changed; excluding and restoring, only from a

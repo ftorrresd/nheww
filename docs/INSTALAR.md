@@ -191,6 +191,9 @@ Dá para levar os lançamentos para uma planilha:
 2. Toque em **Baixar** e escolha o formato. Na dúvida, fique com **Planilha (XLSX)**.
 3. Toque em **Baixar** de novo. No Android, o arquivo vai para os downloads. No iPhone, escolha onde abrir ou salvar.
 
+Também dá para pedir na conversa: **"me manda os lançamentos de março em Excel"**. O nheww diz quantos são e mostra o botão
+**Baixar**. Se você não disser o mês, ele usa o mês atual.
+
 O arquivo traz tudo o que a lista encontrou. A soma da coluna **Efeito no saldo** é o que sobrou.
 
 ## Mandar um comprovante do app do banco

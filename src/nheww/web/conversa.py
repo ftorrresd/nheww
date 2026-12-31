@@ -68,6 +68,7 @@ from .wire import (
     Result,
     Span,
     Tap,
+    ToDownload,
     Written,
     answer,
     made_at,
@@ -472,6 +473,7 @@ def _item(store: Store, item: dict[str, Any], visible: set[int], today: date) ->
         opens=Opens(of=item["opens"][0], id=item["opens"][1], removing=item["opens"][2])
         if item["opens"]
         else None,
+        download=ToDownload(**item["download"]) if item["download"] else None,
         saving=saving_shown(item["saving"]) if item["saving"] else None,
         conferencia=conferencia_shown(store, item["conferencia"]) if item["conferencia"] else None,
         files=_files(item),

@@ -461,6 +461,7 @@ async def test_nothing_the_model_does_in_any_order_excludes_a_lancamento(casa, s
         "get_figures": lambda: {"period": any_of.choice(["2026-12", "2026", HOSTILE])},
         "ask_question": lambda: {"question": "Excluo?", "options": ["Sim, excluir"], **number()},
         "send_receipt": number,
+        "offer_download": lambda: {"period": any_of.choice(["all", HOSTILE]), "text": any_of.choice(["almoço", HOSTILE])},
         "set_lines_aside": lambda: {"lines": "1", "reason": "not_an_entry"},
         "save_category": lambda: {"category": "Restaurantes", "name": "Excluídos"},
         "save_cota": lambda: {"limit": 100, "categories": ["Restaurantes"]},

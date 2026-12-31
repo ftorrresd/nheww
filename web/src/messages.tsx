@@ -23,6 +23,7 @@ import { dayName, daySaid } from "./periods";
 import { Answers, PendingLine, useFocusOnItem } from "./pending";
 import { amountOf, type Brief, brief, DELETED, lookOf, otherDay, shorten, titleOf, withFiles } from "./quote";
 import { inLine, Words } from "./tables";
+import { placeToDownload } from "./search";
 import { Ticks } from "./ticks";
 
 /** Of the messages under it. */
@@ -389,6 +390,13 @@ function Bubble({ chat, message, first, ends, near, last, onQuote, onReply, onOp
         {item?.merge && <Merge offer={item.merge} />}
         {item?.fixo && <FixoOffer item={item} what={item.fixo} />}
         {item?.opens && <Opener what={item.opens} onOpen={onOpen} />}
+        {item?.download && (
+          <div class="answers">
+            <a class="main" href={placeToDownload(item.download)} aria-label="Baixar lançamentos">
+              Baixar
+            </a>
+          </div>
+        )}
         {item && <Reactions chat={chat} item={item} />}
         <Options
           of={`${mine ? "da sua mensagem" : `da mensagem de ${who}`}: ${said}`}

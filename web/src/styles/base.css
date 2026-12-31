@@ -237,6 +237,7 @@ button.danger.danger {
 }
 /* The answers to a question and the choices among a few: drawn lower than what can be pressed. */
 :is(.answers, .chips, .ideas) button,
+.answers a.main,
 .ones label {
   position: relative;
   isolation: isolate;
@@ -252,6 +253,7 @@ button.danger.danger {
   cursor: pointer;
 }
 :is(.answers, .chips, .ideas) button::before,
+.answers a.main::before,
 .ones label::before {
   content: "";
   position: absolute;

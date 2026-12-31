@@ -41,7 +41,7 @@ from pydantic import (
     WithJsonSchema,
 )
 
-from . import cotas, filing, fixos, keeping, metas, previstos, refunding
+from . import cotas, downloading, filing, fixos, keeping, metas, previstos, refunding
 from .ahead import Ahead, InMonth, Outlook
 from .asked import Words
 from .cartoes import Cartao, Cartoes, Fatura
@@ -52,6 +52,7 @@ from .cotas import MAX_NAME as MAX_COTA
 from .cotas import Cota, Cotas, Use
 from .db import QueryRejected
 from .documents import MAX_LINES, days_in
+from .download_file import Format
 from .happened import Differ, Happened, Printed, chosen, day_labels, happened, zone_of
 from .models import (
     MAX_CATEGORY,
@@ -62,6 +63,7 @@ from .models import (
     Change,
     Kept,
     Opens,
+    OutDownload,
     OutExclusion,
     OutFile,
     OutFixo,
@@ -71,7 +73,7 @@ from .models import (
     OutRemoval,
     User,
 )
-from .money import Part, Period
+from .money import Money, Part, Period, Wanted
 from .parcelas import MOST, AmountIs, Plan, plan
 from .pending import alike, conflict
 from .previstos import Previsto, Terms, fixo_said, month_of, month_said, months_after, offer_said
@@ -509,6 +511,36 @@ figures, so whatever is among them comes from here. Call it once for each period
     method: Method | None = Field(None, description="Only this payment method.")
 
 
+def _some_period(value: Any) -> Any:
+    return value if value in ("all", "coming") else _period(value)
+
+
+class OfferDownload(Args):
+    """Shows a link that downloads the entries as a file: only when they want a file, a spreadsheet or to download. \
+Pass every filter they said. The system makes the link, and says in the chat what is in the file."""
+
+    period: Annotated[
+        Period | Literal["all", "coming"] | None,
+        BeforeValidator(_some_period),
+        WithJsonSchema({"type": "string"}),
+    ] = Field(
+        None,
+        description='As in get_figures, or "all", or "coming" (after this month). Empty = this month.',
+    )
+    categories: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="As they are listed. With two, only what is in both.",
+    )
+    person: str | None = None
+    kind: Kind | None = None
+    method: Method | None = None
+    text: str | None = Field(
+        None, max_length=200, description="Words of the counterparty, the description or the notes."
+    )
+    format: Format = Field("xlsx", description="Another than xlsx only when they say so.")
+
+
 class GetFaturas(Args):
     """The bills ("faturas") of the cards listed under "# Cards", each with its total, its closing and due \
 days, what was paid of it and what is on it: the one to be paid now, the open one, on which goes what \
@@ -916,6 +948,7 @@ _TOOLS: dict[str, type[Args]] = {
     "ask_question": AskQuestion,
     "discard_pending": DiscardPending,
     "send_receipt": SendReceipt,
+    "offer_download": OfferDownload,
     "set_lines_aside": SetLinesAside,
     "save_category": SaveCategory,
     "save_cota": SaveCota,
@@ -940,6 +973,7 @@ _READING_TOOLS = ("find_transactions", "get_figures", "get_faturas", "query_ledg
 # What is done only because a person asked for it.
 _ORDERS = (
     "restore_transaction",
+    "offer_download",
     "offer_exclusion",
     "discard_pending",
     "save_category",
@@ -1328,7 +1362,9 @@ class Toolbox:
     def saved(self) -> bool:
         """Did the run do anything that its reply may say was done? A question does nothing, and
         neither does an offer to exclude or to merge: people do that themselves."""
-        return bool(self.run.changes) or any(isinstance(item, OutFile) for item in self.run.outbox)
+        return bool(self.run.changes) or any(
+            isinstance(item, OutFile | OutDownload) for item in self.run.outbox
+        )
 
     @property
     def offers(self) -> bool:
@@ -1337,6 +1373,11 @@ class Toolbox:
             isinstance(item, OutExclusion | OutMerge | OutFixo | OutRemoval)
             for item in self.run.outbox
         )
+
+    @property
+    def downloads(self) -> bool:
+        """Is there a link under the reply?"""
+        return any(isinstance(item, OutDownload) for item in self.run.outbox)
 
     @property
     def _offered(self) -> dict[str, type[Args]]:
@@ -2600,6 +2641,48 @@ class Toolbox:
         caption = f"Comprovante do lançamento #{tx['id']}: {tx['description']}"
         self.run.outbox.append(OutFile(attachment["id"], caption))
         return {"ok": True, "status": "The receipt will be shown under your reply."}
+
+    async def _offer_download(self, a: OfferDownload) -> dict:
+        today = self.run.written_at.date()
+        try:
+            names = list(dict.fromkeys(self._listed(a.categories)))
+        except StoreError as exc:
+            raise StoreError(
+                f"{exc} Say that there is none, and put no other in its place."
+            ) from exc
+        ids = tuple(str(self.store.find_category(name)["id"]) for name in names)
+        person = self._person(a.person) if a.person else None
+        when = None if a.period == "all" else a.period or Period.month(today)
+        if isinstance(when, Period) and (when.first, when.last) == (
+            (month := Period.month(when.first)).first,
+            month.last,
+        ):
+            when = month
+        its = str(person.id) if person else None
+        wanted = Wanted(when, a.text or "", a.kind, ids, its, a.method)
+        money = Money(self.store)
+        if not (count := money.search(wanted, 1).count):
+            ever = money.search(replace(wanted, when=None), 1).count
+            status = "No link is shown: there is no such entry in that period. Say so."
+            if not ever:
+                status = (
+                    "No link is shown: there is no such entry in any period. Say so, and try no other "
+                    "name in the place of one they said."
+                )
+            return {"ok": True, "entries": 0, "in_any_period": ever, "status": status}
+        said = downloading.in_words(
+            wanted, a.format, count, today, categories=names, person=person.name if person else None
+        )
+        offer = OutDownload(downloading.link(wanted, a.format), said)
+        if offer not in self.run.outbox:
+            self.run.outbox.append(offer)
+        return {
+            "ok": True,
+            "entries": count,
+            "shown": said,
+            "your_reply": '"-": the chat has what is in `shown`, with the link under it. Write only what '
+            "else they asked for, and no address.",
+        }
 
     async def _set_lines_aside(self, a: SetLinesAside) -> dict:
         if self.run.document is None:

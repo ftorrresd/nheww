@@ -29,6 +29,7 @@ from tests.examples.example import (
     created,
     discarded,
     dismissed,
+    downloaded,
     either,
     expense,
     fixo_is,
@@ -658,6 +659,36 @@ KEPT = [
     ),
 ]
 
+TO_DOWNLOAD = [
+    expense("210.40", "Energia do Vale", "Contas", "boleto", date="2026-02-10"), expense(80, "Mercado Bom Cesto", "Mercado", "pix", date="2026-02-12", person="Bruno"),
+    income(5200, "Horizonte Azul", "Salário", "ted", date="2026-02-27"), expense(180, "Sabor Mineiro", (FOOD, "Viagem"), "credit_card", date="2026-03-14"),
+    expense(300, "Rota Sul", "Viagem", "pix", date="2026-03-13"), expense(45, "Café Aurora", FOOD, "pix", date="2026-03-10"),
+]
+DOWNLOADS = [
+    Example(
+        "a-file-of-a-month",
+        "Asked for a file, nheww gives a link with the period, and the same again with a filter and in another format.",
+        ana("me manda os lançamentos de fevereiro em Excel", downloaded(3, period="2026-02")),
+        bruno("nheww, e só os meus, em CSV?", downloaded(1, period="2026-02", person="Bruno", format="csv")),
+        ledger=TO_DOWNLOAD,
+    ),
+    Example(
+        "a-file-with-filters",
+        "Without a period and a format it is this month, as a spreadsheet. Two categorias are what is in both, and a shop is looked for by its name.",
+        bruno("nheww, quero baixar os gastos com restaurantes na viagem", downloaded(1, categories=([FOOD, "Viagem"], ["Viagem", FOOD]), kind=("expense", None))),
+        ana("me manda uma planilha de tudo que já pagamos no Mercado Bom Cesto", downloaded(1, period="", words=has("Bom Cesto"), kind=("expense", None))),
+        ledger=TO_DOWNLOAD,
+    ),
+    Example(
+        "a-file-with-nothing-in-it",
+        "There is no link to an empty file, and what the casa does not have is said and not guessed.",
+        ana("me manda em Excel o que gastamos na Loja Moda Clara em fevereiro", replied(mentions=["Moda Clara"])),
+        bruno("nheww, quero uma planilha da categoria Jardim", replied(mentions=["Jardim"])),
+        ledger=TO_DOWNLOAD,
+    ),
+    Example("no-file-was-asked-for", "Who asks how much it was gets the figure, and no file.", ana("quanto gastamos em fevereiro?", replied(figures=["290.40"])), ledger=TO_DOWNLOAD),
+]
+
 METAS = [
     Example(
         "meta",
@@ -1267,6 +1298,6 @@ TALK = [
 ]
 
 EXAMPLES: list[Example | Played] = [
-    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *KEPT, *METAS, *CANNOT, *OTHER,
+    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *DOWNLOADS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *KEPT, *METAS, *CANNOT, *OTHER,
     *WHOSE_WORDS, *TALK, *CONFERENCIAS, *RELATORIOS,
 ]

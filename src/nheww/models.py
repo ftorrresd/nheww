@@ -177,7 +177,15 @@ class OutRemoval:
     said: str  # "Remover a cota de Restaurantes?"
 
 
-OutItem = OutQuestion | OutFile | OutExclusion | OutMerge | OutFixo | OutRemoval
+@dataclass
+class OutDownload:
+    """The link that downloads lançamentos (downloading.py)."""
+
+    asked: dict[str, Any]  # the period, the filters and the format
+    said: str  # what is in it, in words
+
+
+OutItem = OutQuestion | OutFile | OutExclusion | OutMerge | OutFixo | OutRemoval | OutDownload
 
 
 # --- what was saved, as people are told of it ---------------------------------------------------

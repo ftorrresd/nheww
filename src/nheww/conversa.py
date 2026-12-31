@@ -14,7 +14,7 @@ import html
 from datetime import datetime
 from typing import Any, Protocol
 
-from .models import Opens, OutFixo, OutRemoval
+from .models import Opens, OutDownload, OutFixo, OutRemoval
 from .store import Store
 
 
@@ -95,6 +95,17 @@ class Conversa(Protocol):
         self, offer: OutRemoval, *, person: int, thread_id: int | None = None
     ) -> int:
         """The button that removes something of the casa's, for anyone to press and confirm."""
+        ...
+
+    async def offer_download(
+        self,
+        offer: OutDownload,
+        *,
+        person: int,
+        thread_id: int | None = None,
+        reply_to: int | None = None,
+    ) -> int:
+        """What can be downloaded, in words, with the link that does it."""
         ...
 
     async def show_file(
@@ -213,6 +224,18 @@ class StoredConversa:
         said = html.escape(offer.said, quote=False)
         return self.store.add_opening(
             said, offer.of, removing=True, user_id=person, thread_id=thread_id
+        )
+
+    async def offer_download(
+        self,
+        offer: OutDownload,
+        *,
+        person: int,
+        thread_id: int | None = None,
+        reply_to: int | None = None,
+    ) -> int:
+        return self.store.add_download(
+            offer.said, offer.asked, user_id=person, thread_id=thread_id, reply_to=reply_to
         )
 
     async def show_file(

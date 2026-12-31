@@ -170,6 +170,12 @@ class FixoOffered:
 
 
 @dataclass(frozen=True)
+class Downloaded:
+    entries: int
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class Settled:
     name: str
     status: str
@@ -209,7 +215,7 @@ class Either:
 
 
 Expected = (
-    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Settled | MetaIs | CotaIs | FixoIs | RemovalOffered | Nothing | Either
+    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Downloaded | Settled | MetaIs | CotaIs | FixoIs | RemovalOffered | Nothing | Either
 )
 
 
@@ -295,6 +301,13 @@ def fixo_offered(what: str, **fields: Any) -> FixoOffered:
     """The button that creates, changes or ends ("create", "change", "end") a fixo was shown. Of a new one
     or a change: its `name`, `kind`, `amount`, `counterparty`, `category`, `day`, `varies`. `month`: from which on."""
     return FixoOffered(what, fields)
+
+
+def downloaded(entries: int, **fields: Any) -> Downloaded:
+    """The link that downloads so many lançamentos was shown: of this `period` ("2026-03", "" for any day, "coming"), with these
+    `words`, `kind`, `categories` (their names, in the order they were said), `person` and `method`, and in this `format`. Checked even when left out: the period (this
+    month), the format (xlsx), and that there is no other filter."""
+    return Downloaded(entries, fields)
 
 
 def confirmed(name: str) -> Settled:
