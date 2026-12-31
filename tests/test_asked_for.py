@@ -41,7 +41,7 @@ def refused(casa) -> str:
     return result["error"]
 
 
-async def asks(casa, phone, text: str, tool: str, **args) -> dict:
+async def asks(casa, phone, text: str, tool: str, /, **args) -> dict:
     """Somebody asks for something, and the model calls the tool. -> what the tool said."""
     await told(casa, phone, text, use((tool, args)), say("-"))
     return casa.llm.tool_results()[-1]
@@ -325,7 +325,7 @@ async def test_the_button_goes_with_the_message_that_asked_for_it(casa, ana):
     assert await last(ana) == ("A mensagem foi apagada, e o botão que ela pediu também.", None)
 
 
-@pytest.mark.parametrize("call", [("cota", "Lazer"), ("category", "Lazer"), ("meta", "Lazer"), ("fixo", "F9"), ("fixo", "Lazer")])
+@pytest.mark.parametrize("call", [("cota", "Lazer"), ("category", "Lazer"), ("meta", "Lazer"), ("relatorio", "Lazer"), ("fixo", "F9"), ("fixo", "Lazer")])
 async def test_there_is_no_button_for_what_is_not_there(casa, ana, call):
     await asks(casa, ana, "tira isso", "offer_removal", what=call[0], name=call[1])
     assert refused(casa) and (await items(ana))[-1]["opens"] is None
@@ -336,5 +336,5 @@ def test_nheww_has_no_way_to_remove_or_end_anything():
     source = Path(__file__).parents[1] / "src" / "nheww"
     knows = {file.stem for file in source.rglob("*.py") if re.search(r"^\s*(from|import) [^(\n]*(\([^)]*)?\bending\b", file.read_text(), re.M)}
     assert knows == {"fixos"}  # of the HTTP interface
-    calls = {file.relative_to(source).as_posix() for file in source.rglob("*.py") if re.search(r"\b(cotas|contas|cartoes|kept)\.remove\b|\bremove_meta\b", file.read_text())}
+    calls = {file.relative_to(source).as_posix() for file in source.rglob("*.py") if re.search(r"\b(cotas|contas|cartoes|kept|relatorios)\.remove\b|\bremove_meta\b", file.read_text())}
     assert "web/cotas.py" in calls and {one for one in calls if not one.startswith("web/")} == {"exclusion.py"}

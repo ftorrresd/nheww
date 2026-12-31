@@ -31,6 +31,7 @@ from tests.examples.example import (
     Nothing,
     Offered,
     Recorded,
+    RelatorioIs,
     Remembered,
     RemovalOffered,
     Renamed,
@@ -126,6 +127,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     forms = [one.about for one in of(FormOffered)]
     if len(forms) != len(seen.forms) or not all(any(f"{name}." in said for said in seen.forms) for name in forms):
         found.append(f"lines that only open a form: {', '.join(seen.forms) or 'none'}, not {', '.join(forms) or 'none'}")
+    found += _kept("relatório", [(one.name, one.fields) for one in of(RelatorioIs)], seen.relatorios)
     if (wanted := sorted(one.said for one in of(RemovalOffered))) != sorted(seen.removals):
         found.append(f"buttons that remove: {', '.join(seen.removals) or 'none'}, not {', '.join(wanted) or 'none'}")
     settled = {one.name: one.status for one in of(Settled)}
@@ -140,7 +142,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     # The line of a new entry is its confirmation, and of a previsto that was settled the program says
     # so. `replied(without=...)` by itself only says what a reply, if there is one, must not have in it.
     awaited = [one for one in of(Replied) if one.figures or one.mentions or not one.without]
-    told = any(before != after for before, after in (seen.metas, seen.cotas, seen.kept_fixos, seen.accounts, seen.cards, seen.categories)) or seen.forms
+    told = any(before != after for before, after in (seen.metas, seen.cotas, seen.kept_fixos, seen.accounts, seen.cards, seen.relatorios, seen.categories)) or seen.forms
     if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.downloads or seen.new or seen.settled or told)):
         found.append("there was no reply")
     for one in of(Replied):
@@ -187,7 +189,7 @@ def _metas(wanted: list[MetaIs], seen: Seen) -> list[str]:
 
 
 def _kept(what: str, wanted: list[tuple[Any, dict[str, Any]]], seen: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]]) -> list[str]:
-    """The cotas or the fixos that were created or changed."""
+    """The cotas, the fixos or the relatórios that were created or changed."""
     before, after = seen
     changed = {number: one for number, one in after.items() if before.get(number) != one}
     found = [f"{what} removed: {one['name']}" for number, one in before.items() if number not in after]

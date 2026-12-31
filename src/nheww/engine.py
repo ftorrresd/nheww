@@ -1840,6 +1840,11 @@ class Engine:
             savings=metas.latest(self.store.db, SAVINGS_SHOWN),
             cards=toolbox.cartoes.all(),
             contas=toolbox.contas.all(),
+            relatorios=[
+                (one, comes and comes.astimezone(self.settings.tz).date())
+                for one in self.relatorios.all()
+                for comes in [self.relatorios.next(one)]
+            ],
         )
 
         async def record(steps: int, prompt: int, completion: int, error: str | None) -> None:
@@ -2065,7 +2070,7 @@ class Engine:
             text = MSG_REMOVAL
         downloads = [item for item in run.outbox if isinstance(item, OutDownload)]
         moved = run.moved_before or any(change.shown for change in run.changes)
-        if not (text or entries or others or about_documents or files or questions or downloads or run.discarded or moved):  # fmt: skip
+        if not (text or entries or others or about_documents or files or questions or downloads or removals or run.discarded or moved):  # fmt: skip
             text = MSG_EMPTY
         if text:
             await self.conversa.say(text, **to, reply_to=reply_to)

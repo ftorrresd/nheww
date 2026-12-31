@@ -36,6 +36,7 @@ from tests.examples.example import (
     pdf,
     photo,
     recorded,
+    relatorio_is,
     remembered,
     renamed,
     replied,
@@ -178,6 +179,15 @@ async def test_what_becomes_of_a_meta_is_expected(settings):
     assert found == ["meta Geladeira, saved: expected 100.00, got 200.00"]
     [one, *_] = await problems(settings, ana("guardei 50 na geladeira", replied()), turns=[move, say("✅ Anotei na meta.")], **given)
     assert one.startswith("meta created or changed without being expected")
+
+
+async def test_what_becomes_of_a_relatorio_is_expected(settings):
+    new = [use(("save_relatorio", {"name": "Mercado", "text": "Quanto gastamos com mercado", "every": "week"})), say("-")]
+    asks = "todo domingo me conta quanto gastamos com mercado"
+    assert await problems(settings, ana(asks, relatorio_is("Mercado", every="week", day=0, time="08:00")), turns=new) == []
+    assert await problems(settings, ana(asks, relatorio_is("Mercado", time="10:00")), turns=new) == ["relatório Mercado, time: expected 10:00, got 08:00"]
+    [one] = await problems(settings, ana(asks, replied()), turns=[new[0], say("Certo, Ana.")])
+    assert one.startswith("relatório created or changed without being expected")
 
 
 async def test_a_link_that_downloads_is_expected_with_all_that_it_asks_for(settings):
@@ -490,7 +500,7 @@ def test_two_results_are_compared(home, capsys):
 
 def test_the_examples_are_well_formed():
     names = [example.name for example in EXAMPLES]
-    assert len(set(names)) == len(names) and 40 <= len(names) <= 160
+    assert len(set(names)) == len(names) and 40 <= len(names) <= 170
     for example in EXAMPLES:
         assert example.about, example.name
         if isinstance(example, Played):
@@ -660,7 +670,7 @@ AS_IT_SHOULD = {
     ],
     "account-and-its-card": [
         use(("save_account", {"what": "account", "bank": "Banco Lua", "kind": "checking"})), say("-"),
-        use(("save_account", {"what": "card", "name": "Banco Lua", "closes": 3, "due": 10})), say("-"),
+        use(("save_account", {"what": "card", "name": "Banco Lua", "closes": 3, "due": 10, "digits": "4321"})), say("-"),
         use(("save_account", {"what": "card", "change": "Banco Lua", "due": 12})), say("-"),
     ],
     "account-lacks-its-type": [
@@ -670,13 +680,26 @@ AS_IT_SHOULD = {
     ],
     "card-lacks-its-days": [
         use(("ask_question", {"question": "Em que dia a fatura fecha e em que dia ela vence, Ana?"})),
-        use(("save_account", {"what": "card", "name": "Lua Azul", "closes": 20, "due": 27, "digits": "4321"})), say("-"),
+        use(("save_account", {"what": "card", "name": "Lua Azul", "closes": 20, "due": 27})), say("-"),
     ],
     "account-that-pays-a-card": [
         use(("offer_removal", {"what": "account", "name": "Conta da casa"})), say("A Conta da casa paga o cartão Lua Azul, Ana. Primeiro passe o cartão para outra conta ou remova o cartão."),
         use(("offer_removal", {"what": "card", "name": "Lua Azul"})), say("Para remover, é só confirmar abaixo, Ana."),
     ],
     "opening-an-account-is-only-talk": [use(("stay_quiet", {})), use(("stay_quiet", {}))],
+    "relatorio-by-asking": [
+        use(("save_relatorio", {"name": "Mercado", "text": "Quanto gastamos com mercado", "every": "week", "day": 0})), say("-"),
+        use(("save_relatorio", {"relatorio": "Mercado", "time": "10:00"})), say("-"), use(("save_relatorio", {"relatorio": "Mercado", "paused": True})), say("-"),
+        use(("offer_removal", {"what": "relatorio", "name": "Mercado"})), say("Para remover, é só confirmar abaixo, Bruno."),
+    ],
+    "relatorio-lacks-how-often": [
+        use(("ask_question", {"question": "De quanto em quanto tempo, Bruno?", "options": ["Todo dia", "Toda semana", "Todo mês"]})),
+        use(("save_relatorio", {"name": "Gastos por categoria", "text": "Os gastos por categoria", "every": "month"})), say("-"),
+    ],
+    "told-now-or-told-anyway": [
+        use(("get_figures", {"period": "week:2026-03-15"})), say("Nesta semana vocês gastaram <b>R$ 125,00</b>, Bruno."),
+        say("Eu já aviso vocês quando a cota do mercado está acabando, Ana."),
+    ],
     "spending-less-is-only-talk": [use(("stay_quiet", {})), use(("stay_quiet", {})), use(("stay_quiet", {}))],
     "meta": [
         use(("save_meta", {"name": "Reforma do banheiro", "amount": 2400, "until": "2026-09-30"})), say("-"),

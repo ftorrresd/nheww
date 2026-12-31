@@ -73,7 +73,9 @@ that must always hold are code, and the model is only told that they exist:
 | A relatório changes nothing, whatever its text asks for | `tools.py` (`_READING_TOOLS`): its run has the four tools that only read, and a call of any other is refused as one that does not exist |
 | A relatório comes once for each of its times, on that day or not at all | `relatorios.py`, `engine.py` (`tell`): that it came is written in the transaction that puts it in the conversa, which looks first whether somebody paused, changed or removed it |
 | What days a relatório is about, unless its text names others | `relatorios.period`. The model is told the first and the last |
-| Only a person creates, changes, pauses or removes a relatório, and ten come at most | `relatorios.py`, for a logged-in device through `web/relatorios.py`; no tool of the model does it |
+| Only a person removes a relatório | `relatorios.py` (`remove`), for a logged-in device through `web/relatorios.py`. The model's `offer_removal` puts a button in the conversa and no more |
+| Ten relatórios come at most, whoever creates one or has it go on | `relatorios.py` (`_room`), in the transaction that does it |
+| nheww creates a relatório only when somebody spoke of something that comes again and again, and gives it no day or hour that nobody said | `tools.py` (`_create_relatorio`, `_when_told`), with the words that `asked.py` finds. The run of a relatório has no such tool, so none creates another |
 | Only a person removes a meta, or excludes what was put into one | `exclusion.py`, for a logged-in device; `web/metas.py` is what calls it, and nothing that runs the model imports it |
 | No more leaves a meta than was put into it | `metas.py`: every change adds it all up again in its own transaction, and is undone when the sum would be below zero |
 | A previsto comes to one lançamento, however it is told | `confirming.py`: whether it still waits is looked at in the transaction that records it, and what people tell is compared with it before it is recorded (see "Fixos and previstos") |
@@ -2417,7 +2419,14 @@ and for whatever else creates one; `telling.py` makes what it says; `Engine.tell
   kept nowhere: `runs` has its tokens, and `audit_log` which tools it called, without what was asked or found.
 - **Two people at once.** A change and a removal name the revision that was on the screen, and an older one is refused with the relatório as it is now.
 - **Ten at most** that come. The paused ones do not count, and one goes on again only if there is room.
-- **Removing one** erases its text, also from what a reply is told. What it said stays in the conversa under its name, as any other item.
+- **Removing one** erases its text, also from what a reply is told. What it said stays in the conversa under its name, as any other item, and so does a line that says how its text
+  was changed by asking.
+- **By asking** (#103): "todo domingo me conta quanto gastamos com mercado" creates one at once, and "passa o relatório de domingo para as 10" or "pausa esse" changes it, as
+  with a cota (see "By asking"). The line that opens it says when the first one comes, or the next one after a change of when: the program works that out, and not the model.
+  The model gives the name and the text. It gets the relatórios there are with each message, with their texts, while there are any.
+- **Asked for now, or again and again.** "Me conta quanto gastamos na semana" is answered. The model tells the two apart, and the program refuses to create one when no word in the conversation
+  speaks of something that repeats (`Words.again`: "todo domingo", "cada mês", "um relatório"). "Quanto a gente gasta todo mês?" has such a word, so there the instructions are all there is.
+  What nheww tells anyway, a fixo that is due and a cota that runs out, needs no relatório, and the instructions have it say so.
 
 ### How an entry is shown
 
@@ -2503,8 +2512,9 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `dismiss_previsto` | Says that a fixo gave nothing this month. It can be undone in the app. |
 | `save_category`, `save_cota`, `save_meta` | Creates one, or changes it. One of the same name is not made twice: the answer says which there is. A cota may join others, with the sum of their limits when nobody said one. |
 | `save_account` | Registers a conta or a cartão, or changes one; or shows the line that opens its form, for what is only changed there. |
+| `save_relatorio` | Creates a relatório, or changes, pauses or resumes one. Without a day or an hour it gets the suggested ones. Refuses an eleventh, a second of the same name, and a day or an hour that nobody said. |
 | `move_meta_money`, `correct_meta_money` | Puts money into a meta or takes it out; corrects that. Refuses more than there is, and a probable repeat until told otherwise. |
-| `offer_exclusion`, `offer_removal` | Shows an entry with the button that excludes it, or a line with the button that removes a categoria, a cota, a meta, a conta or a cartão, merges two categorias or ends a fixo, for a person to press and confirm. Changes nothing. |
+| `offer_exclusion`, `offer_removal` | Shows an entry with the button that excludes it, or a line with the button that removes a categoria, a cota, a meta, a conta, a cartão or a relatório, merges two categorias or ends a fixo, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. With two categories, what is in both. |
 | `get_figures` | The figures of a period, all of it or of one category, of what is in two at once, of one person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too, those that join others with their names, and all of them together with each entry once. |
 | `get_faturas` | The faturas of the cartões: the one to be paid, the open one and the next, or the one due in a month, with total, days, what was paid and what is on it. |
@@ -2534,7 +2544,7 @@ received (`user_id`, by default whoever sent the message) and who reported it (`
 
 ### By asking
 
-A categoria, a cota, a meta, a fixo, a conta or a cartão that somebody asks for is there at once, and so is a change (#98, #99): "cria a categoria Viagem", "no máximo
+A categoria, a cota, a meta, a fixo (#98), a conta, a cartão (#99) or a relatório (#103) that somebody asks for is there at once, and so is a change: "cria a categoria Viagem", "no máximo
 800 por mês com restaurantes", "a academia é 90 todo dia 10".
 
 - **Asked for, or only suggested.** What nheww suggests by itself has a button: "todo mês pago 90 de academia" is a habit that somebody
@@ -2549,7 +2559,7 @@ A categoria, a cota, a meta, a fixo, a conta or a cartão that somebody asks for
 - **Removing** is a line with a button, which opens the form at its question. It says what goes with it, as in the Painel. Once somebody removed it, there or
   here, the button goes, and the line says who did it (`Store.close_removals`).
 
-What opens a form later (relatórios) has its name in the table already. It needs a line from `Toolbox._kept` and a row in `FORMS` of `opening.tsx`.
+Another kind of thing that opens a form needs its name in the table, a line from `Toolbox._kept` and a row in `FORMS` of `opening.tsx`.
 
 ### Categories
 
@@ -2686,7 +2696,7 @@ in these places, each read when it matters:
 |---|---|---|
 | `prompts.SYSTEM_PROMPT` | What every message may need, in the order of the work: reading the context, whether the message is for nheww, what an entry needs, acting, writing | Every run |
 | The tool descriptions and fields (`tools.py`) | What a tool is for, how each field is filled in, when it is the right one | Every run |
-| The context (`FIXOS_NOTE`, `CARDS_NOTE`, `CONTAS_NOTE`, `METAS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, cartões, contas, metas, pending entries, earlier conversations or a long document | The runs that have one |
+| The context (`FIXOS_NOTE`, `CARDS_NOTE`, `CONTAS_NOTE`, `METAS_NOTE`, `RELATORIOS_NOTE`, `PENDING_NOTE`, `EARLIER_NOTE`) and `documents.INSTRUCTIONS` | What applies only when there are fixos, cartões, contas, metas, relatórios, pending entries, earlier conversations or a long document | The runs that have one |
 | The results and errors of the tools (`tools.py`, `store.refuse_deleted`) | What to do next, at the moment it is known: an equal entry, a deleted one, a month that is over, what is left to say (`your_reply`) | The run it happened in |
 | `prompts._RELATORIO` | What a relatório is, and how it is written | The run of one, with the parts of `SYSTEM_PROMPT` that it needs |
 | `router.INSTRUCTIONS` | What a message is | The first step |
@@ -3718,10 +3728,14 @@ message with what should come of it (`tests/examples/`; `make examples` runs the
 - They spend credits, so they never run with the tests. The run stops when the credits end or the
   key is refused, and the key is never written out.
 
-There are 149 examples, and the test allows 150 (`tests/test_examples.py`). Each covers something that nothing else does, so
+There are 164 examples, and the test allows 170 (`tests/test_examples.py`). Each covers something that nothing else does, so
 one is replaced only when another says the same.
 
 **Four are of the relatórios** (`relatorios.py`): the days it is about, a day without anything, a text with its own period and one that asks to record. They were not run on the real model yet (#104).
+
+**Three are of the relatórios by asking** (`TOLD_BY_ITSELF` in `cases.py`): one created, changed, paused and up for removal; one that lacks how often it comes; and a question of now, with what nheww tells anyway. They wait for #104 too.
+
+**Five are of the contas and cartões by asking** (`KEPT` in `cases.py`): a conta and its cartão, with a change; a conta without its type; a cartão without its days; one up for removal that pays a cartão; and somebody who only talks of opening a conta. They wait for #104 too.
 
 **Four are of files to download** (`DOWNLOADS` in `cases.py`): a period and a format, filters, what does not exist, and a question that asks for no file. They wait for #104 as well.
 
@@ -3896,7 +3910,8 @@ Verified here, with the automated tests and manual runs:
 - **Relatórios:** over HTTP (`test_relatorios.py`): each comes once at its hour, with the period of the Painel; nheww off at the hour, back on
   the same day and on the next; stopped while one is made and as it is written; two due together; no credits, a
   provider that fails and the daily limit; paused, changed and removed just before and during it; a model that calls every
-  tool that writes; a try; a reply; the notification. In Chromium (`test_browser_relatorios.py`): the list, the form, two people at once, light and dark, phone and computer. Not
+  tool that writes; a try; a reply; the notification. In Chromium (`test_browser_relatorios.py`): the list, the form, two people at once, light and dark, phone and computer. By asking (`test_asked_relatorios.py`): with
+  and without a day and an hour, a question of now, ten on, a name that is taken, changed, paused, removed with the button; its line and its button in Chromium (`test_browser_asked_for.py`). Not
   tried on a phone, nor with the real model.
 - **Threads:** cleared when the run ends, kept while a question is open, forgotten after the
   waiting time with a notice that says the time and what became of the entry.

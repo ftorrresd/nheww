@@ -12,8 +12,12 @@ from tests.over_http import ana, bruno, casa  # noqa: F401 - fixtures
 from tests.test_adding import added
 from tests.test_asked_for import asks, last, refused
 from tests.test_cartoes import cartoes
+from tests.test_conferencias import begin, item
 from tests.test_contas import card, change, contas, made, remove
+from tests.test_faturas import LUNCH, lua_azul, the_fatura
 from tests.test_fixos import items, told
+from tests.test_reading import COLUMNS, UNNUMBERED, sent
+from tests.test_several import send_all
 
 LUA = {"what": "account", "bank": "Banco Lua", "kind": "checking"}
 CARD = {"what": "card", "name": "Banco Lua", "closes": 3, "due": 10}
@@ -138,6 +142,7 @@ async def test_for_the_number_of_one_that_is_there_nheww_gives_the_form(casa, an
         {"of": "conta", "id": conta["id"], "removing": False},
     )
     assert (await contas(ana))["contas"] == [conta]
+    assert not [one for one in await items(ana) if "❌" in one["text"]]
 
 
 # --- a new cartão ----------------------------------------------------------------------------------------
@@ -153,6 +158,14 @@ async def test_a_cartao_is_registered_under_the_conta_of_its_bank(casa, ana, bru
         "✅ Cartão cadastrado: Banco Lua, fecha no dia 3 e vence no dia 10, pago pela Conta da Ana. Para completar com os finais, toque em Editar.",
         {"of": "cartao", "id": cartao["id"], "removing": False},
     )
+
+
+async def test_the_bank_may_have_been_said_just_before(casa, ana):
+    await made(ana, name="Conta do Sol", bank="Banco Sol", number="1")
+    await asks(casa, ana, "cadastra minha conta corrente do Banco Lua", "save_account", **LUA)
+    await asks(casa, ana, "e o cartão dela, fecha dia 3 e vence dia 10", "save_account", what="card", closes=3, due=10, paid_by="Banco Lua")
+    [cartao] = await cards(ana)
+    assert (cartao["name"], cartao["conta"]) == ("Banco Lua", 2)
 
 
 async def test_the_last_four_that_somebody_says_are_registered(casa, ana):
@@ -200,6 +213,28 @@ async def test_the_first_one_takes_what_was_bought_without_a_cartao_and_says_so(
     assert (await cartoes(ana))["loose"] == 0
 
 
+async def test_a_fatura_that_waits_for_its_cartao_goes_on(casa, ana):
+    await lua_azul(ana)
+    await send_all(casa, ana, the_fatura(LUNCH, total=45, number="5555444433334321"))
+    [file] = (await item(ana))["conferencia"]["readings"]
+    assert file["asks"] == "new_cartao"
+    said = {"what": "card", "name": "Lua Nova", "closes": 28, "due": 5, "digits": "4321"}
+    await asks(casa, ana, "cadastra o cartão Lua Nova, final 4321, fecha dia 28 e vence dia 5", "save_account", **said)
+    [conferencia] = [one for one in await items(ana) if one.get("conferencia")]
+    seen = await begin(casa, ana, conferencia)
+    assert [one["conta"] for one in seen["conferencia"]["extratos"]] == ["Lua Nova"]
+
+
+async def test_an_extrato_that_waits_may_be_of_the_new_conta(casa, ana):
+    casa.llm.recognised, casa.llm.columns = [{"is": "extrato", "bank": "Banco Lua", "contas": []}], [COLUMNS]
+    [file] = (await sent(casa, ana, UNNUMBERED))["conferencia"]["readings"]
+    assert (file["asks"], file["contas"]) == ("new_conta", [])
+    await asks(casa, ana, "cadastra minha conta corrente do Banco Lua", "save_account", **LUA)
+    [conferencia] = [one for one in await items(ana) if one.get("conferencia")]
+    [file] = conferencia["conferencia"]["readings"]
+    assert [one["name"] for one in file["contas"]] == ["Banco Lua"]
+
+
 # --- a change --------------------------------------------------------------------------------------------
 
 
@@ -236,7 +271,7 @@ async def test_a_cartao_changes_and_keeps_the_digits_it_has(casa, ana):
     )
     [now] = await cards(ana)
     assert (now["closes"], now["due"], now["conta"], [one["digits"] for one in now["digits"]]) == (10, 20, sol["id"], ["1234", "5678"])
-    await asks(casa, ana, "muda o vencimento do Lua Azul", "save_account", what="card", change="Lua Azul", due=25)
+    await asks(casa, ana, "muda o vencimento do Lua Azul, final 1234", "save_account", what="card", change="Lua Azul", due=25)
     assert "that due day" in refused(casa)
 
 

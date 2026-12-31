@@ -176,6 +176,11 @@ banco, qual é o formato (PDF, CSV...) e o que saiu errado. O extrato tem dados 
 
 O nheww pode contar sozinho, na conversa, o que vocês querem saber sempre, como os gastos do dia ou o resumo do mês.
 
+O jeito mais fácil é pedir na conversa: **"todo domingo me conta quanto gastamos com mercado"**. O nheww cria o relatório na hora e diz quando chega o
+primeiro. Se você não disser a hora, ele vem às 8:00. Para mudar, peça também: **"passa o relatório de domingo para as 10"**.
+
+Se preferir, crie pelo menu:
+
 1. Abra **Relatórios**. No celular, fica em **Mais**. No computador, no menu à esquerda.
 2. Toque em **Novo relatório**.
 3. Dê um nome e escreva o que você quer saber, do seu jeito: "Quanto gastamos ontem, por categoria".
@@ -184,7 +189,7 @@ O nheww pode contar sozinho, na conversa, o que vocês querem saber sempre, como
 6. Salve.
 
 Ele chega para todos da casa, com uma notificação. Para saber mais, responda ao relatório na conversa.
-Qualquer um de vocês pode mudar, pausar ou remover.
+Qualquer um de vocês pode mudar, pausar ou remover. Se você pedir na conversa para remover, aparece um botão para confirmar.
 
 ## Baixar os lançamentos
 

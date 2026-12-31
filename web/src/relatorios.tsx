@@ -8,7 +8,7 @@ import { addRelatorio, changeRelatorio, relatorioNow, removeRelatorio, tryRelato
 import type { RelatorioSaid, Relatorios, RelatorioShown, RelatorioSuggested } from "./api-types";
 import { dayOf } from "./clock";
 import { changedMeanwhile, Field } from "./field";
-import { Frame, Gone, useTyped } from "./form";
+import { Frame, Gone, Listed, type OpenedProps, useTyped } from "./form";
 import { Icon } from "./icons";
 import type { Panel } from "./painel";
 import { daySaid } from "./periods";
@@ -111,12 +111,7 @@ export function RelatorioList({ panel }: { panel: Panel }) {
         <RelatorioDialog
           one={open === "new" ? null : seen.relatorios.find(({ id }) => id === open)}
           suggested={seen.suggested}
-          onLearn={(latest) =>
-            panel.relatorios.take({
-              ...seen,
-              relatorios: seen.relatorios.map((one) => (one.id === latest.id ? latest : one)),
-            })
-          }
+          onLearn={(latest) => learn(panel, seen, latest)}
           onDone={(list, said) => {
             panel.relatorios.take(list);
             setDone(said);
@@ -128,16 +123,41 @@ export function RelatorioList({ panel }: { panel: Panel }) {
   );
 }
 
+/** The form of one that a line of the conversa is about (opening.tsx). */
+export function RelatorioOpened({ panel, id, remove, onClose }: OpenedProps) {
+  return (
+    <Listed all={panel.relatorios} onClose={onClose}>
+      {({ seen, close }) => (
+        <RelatorioDialog
+          one={seen.relatorios.find((one) => one.id === id)}
+          suggested={seen.suggested}
+          remove={remove}
+          onLearn={(latest) => learn(panel, seen, latest)}
+          onDone={(list) => panel.relatorios.take(list)}
+          onClose={close}
+        />
+      )}
+    </Listed>
+  );
+}
+
+const learn = (panel: Panel, seen: Relatorios, latest: RelatorioShown) =>
+  panel.relatorios.take({
+    ...seen,
+    relatorios: seen.relatorios.map((one) => (one.id === latest.id ? latest : one)),
+  });
+
 interface DialogProps {
   one: RelatorioShown | null | undefined; // as it is now; null: a new one; undefined: it was removed
   suggested: RelatorioSuggested[];
+  remove?: boolean; // it opens at the question whether to remove it
   onLearn: (one: RelatorioShown) => void; // somebody changed it meanwhile
   onDone: (list: Relatorios, said: string) => void;
   onClose: () => void;
 }
 
-function RelatorioDialog({ one, suggested, onLearn, onDone, onClose }: DialogProps) {
-  const [removing, setRemoving] = useState(false);
+function RelatorioDialog({ one, suggested, remove = false, onLearn, onDone, onClose }: DialogProps) {
+  const [removing, setRemoving] = useState(remove);
   const dialog = useRef<HTMLDialogElement>(null);
 
   const close = () => dialog.current!.close(); // the focus goes back to where it was
@@ -174,7 +194,7 @@ function RelatorioDialog({ one, suggested, onLearn, onDone, onClose }: DialogPro
   );
 }
 
-interface FormProps extends Omit<DialogProps, "one" | "onClose"> {
+interface FormProps extends Omit<DialogProps, "one" | "remove" | "onClose"> {
   one: RelatorioShown | null;
   onCancel: () => void;
   children: ComponentChildren;

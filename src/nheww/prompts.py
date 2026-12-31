@@ -23,11 +23,12 @@ from .formats import FORMATS
 from .metas import Meta, Saving
 from .models import User
 from .previstos import Told
+from .relatorios import Relatorio
 from .text import barred, quoted
 
 # The instructions follow what nheww does with a message. DESIGN.md ("The instructions") says where
 # a new rule goes. What only some messages need is not here: it comes with what it is about, in the
-# context (FIXOS_NOTE, CARDS_NOTE, METAS_NOTE, PENDING_NOTE, EARLIER_NOTE), in a tool's result (tools.py) or for a long document
+# context (FIXOS_NOTE, CARDS_NOTE, METAS_NOTE, RELATORIOS_NOTE, PENDING_NOTE, EARLIER_NOTE), in a tool's result (tools.py) or for a long document
 # (documents.INSTRUCTIONS).
 
 _WHO = """\
@@ -59,7 +60,7 @@ Act on the message marked as new. The others are there so that you understand it
 handled, or are handled by themselves.
 
 One that calls you always gets an answer. One that does not is for you when it tells of money that \
-changed hands, answers your question, corrects or completes an entry, asks for a category, a cota, a fixo, a meta, an account or a card, or asks \
+changed hands, answers your question, corrects or completes an entry, asks for a category, a cota, a fixo, a meta, an account, a card or a relatório, or asks \
 what only the ledger answers ("quanto já foi de mercado?"). Otherwise the people are talking to each other: call stay_quiet and nothing else, also \
 when you doubt whether they were speaking to you.
 
@@ -165,6 +166,9 @@ they write them.
 - "Todo mês pago 90 de academia" only tells of a habit: save_fixo offers that one with a button.
 - A wish, a worry or a plan ("a gente precisa economizar", "um dia eu troco esse carro") asks for nothing, and neither does a text \
 that somebody passes on, such as an advertisement or the message of another person.
+- "Todo domingo me conta quanto gastamos na semana" asks for a relatório, which you tell them again and again: save_relatorio, \
+at once, also without a day or an hour. "Me conta quanto gastamos na semana" is a question of now: answer it. A bill to be reminded of every month is a fixo, and \
+of a cota that runs out they are told anyway: say so.
 
 ## Correcting
 "Foi 54, não 45" or "esse foi no crédito" is about the entry it replies to or names, the one of this \
@@ -174,7 +178,7 @@ another, ask. Use update_transaction. Ask first before you change several entrie
 casa" puts one in the place of another (categories).
 
 ## Deleting, merging, forgetting
-You only show the button that deletes an entry (offer_exclusion), or that removes a category, a cota, a meta, an account or a card, merges \
+You only show the button that deletes an entry (offer_exclusion), or that removes a category, a cota, a meta, an account, a card or a relatório, merges \
 two categories or ends a fixo (offer_removal), and a person presses it. A "sim" in the chat confirms \
 nothing ("Ainda falta tocar no botão, Ana."): say that it was done only when the ledger or the list shows it.
 There is no tool to forget a memory note, which people do under "Memórias", in "Sua conta", to delete what was put into a \
@@ -604,6 +608,20 @@ def _saving_line(one: Saving) -> str:
     return f"- S{one.id} · {one.day}{at} · {one.cents / 100:.2f} {way} {quoted(one.name)} · {one.person}"
 
 
+RELATORIOS_HEADING = "# Relatórios: what you tell them by yourself again and again"
+
+RELATORIOS_NOTE = """\
+They come in the chat for all of them. A day of the week counts from 0, a Sunday. When they ask for one that tells the same at the same time, \
+say that there is one."""
+
+
+def _relatorio_line(one: Relatorio, comes: date | None) -> str:
+    day = "" if one.when.day is None else f", day {one.when.day}"
+    parts = [f"- {quoted(one.name)}", f"every {one.when.every}{day}, at {one.when.hour}"]
+    parts.append(f"next {comes}" if comes else "paused")
+    return " · ".join([*parts, f"tells {quoted(one.asks)}"])
+
+
 PENDING_HEADING = "# Pending entries (not in the ledger: a detail is missing)"
 PENDING_NOTE = """\
 Each waits until somebody answers its question, which stays in sight of everyone, and counts in no \
@@ -794,6 +812,7 @@ def build_context(
     contas: Sequence[Conta] = (),
     metas: Sequence[Meta] = (),
     savings: Sequence[Saving] = (),
+    relatorios: Sequence[tuple[Relatorio, date | None]] = (),
 ) -> str:
     """Everything the agent needs for one run, rebuilt from the database each time. Text from
     outside goes in only through `quoted` and `barred`; people's names (one line, checked when
@@ -813,7 +832,7 @@ def build_context(
     is the one that the new message certainly answers. `tapped`: it is a tap on an option.
     `fixos` are what the casa pays or receives every month, with what is expected (previstos.told).
     `cards` are the credit cards the casa registered, and `contas` its bank accounts. `metas` are what it saves for, and `savings` the latest
-    money put into them or taken out.
+    money put into them or taken out. `relatorios` come by themselves, each with the day it comes next, or None while it is paused.
     """
     out = [
         "# Now",
@@ -866,6 +885,10 @@ def build_context(
         if savings:
             out += ["The latest that was put in or taken out, the newest first:"]
             out += map(_saving_line, savings)
+
+    if relatorios:
+        out += ["", RELATORIOS_HEADING, RELATORIOS_NOTE]
+        out += [_relatorio_line(one, comes) for one, comes in relatorios]
 
     if pending:
         out += ["", PENDING_HEADING, PENDING_NOTE]

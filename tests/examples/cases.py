@@ -48,6 +48,7 @@ from tests.examples.example import (
     photo,
     recorded,
     refund,
+    relatorio_is,
     remembered,
     removal_offered,
     renamed,
@@ -655,21 +656,21 @@ KEPT = [
         "account-and-its-card",
         "A conta and then the cartão it pays are registered at once. A change too.",
         ana("nheww, cadastra minha conta corrente do Banco Lua", account_is(has("Lua"), bank=has("Lua"), kind="checking", owners="Ana")),
-        ana("nheww, cadastra o cartão do Banco Lua, fecha dia 3 e vence dia 10", card_is(has("Lua"), closes=3, due=10, account=has("Lua"), digits="")),
+        ana("nheww, cadastra o cartão do Banco Lua, final 4321, fecha dia 3 e vence dia 10", card_is(has("Lua"), closes=3, due=10, account=has("Lua"), digits="4321")),
         ana("nheww, o cartão do Banco Lua agora vence dia 12", card_is(has("Lua"), closes=3, due=12)),
     ),
     Example(
         "account-lacks-its-type",
         "What is missing is asked for, and never the agência or the number. Those that somebody writes are not kept, and nheww says where they go.",
         bruno("nheww, cadastra minha conta do Banco Sol, agência 0417, conta 83261-5", asked()),
-        bruno("poupança", account_is(has("Sol"), kind="savings", owners="Bruno", agency="", number="")),
+        bruno.taps("Poupança", account_is(has("Sol"), kind="savings", owners="Bruno", agency="", number="")),
         bruno("nheww, a agência é 0417 e a conta 83261-5", form_offered("Sol")),
     ),
     Example(
         "card-lacks-its-days",
-        "The two days of a cartão are asked for together, and its digits never. Those that somebody says are kept.",
-        ana("nheww, cadastra o cartão Lua Azul, final 4321", asked()),
-        ana("fecha dia 20 e vence dia 27", card_is("Lua Azul", closes=20, due=27, account="Conta da casa", digits="4321")),
+        "The two days of a cartão are asked for together, and its digits never.",
+        ana("nheww, cadastra o cartão Lua Azul", asked()),
+        ana("fecha dia 20 e vence dia 27, o Lua Azul", card_is("Lua Azul", closes=20, due=27, account="Conta da casa", digits="")),
         contas=[THEIRS],
     ),
     Example(
@@ -722,6 +723,31 @@ DOWNLOADS = [
         ledger=TO_DOWNLOAD,
     ),
     Example("no-file-was-asked-for", "Who asks how much it was gets the figure, and no file.", ana("quanto gastamos em fevereiro?", replied(figures=["290.40"])), ledger=TO_DOWNLOAD),
+]
+
+TOLD_BY_ITSELF = [
+    Example(
+        "relatorio-by-asking",
+        "What they ask to be told again and again is a relatório at once, on the usual day and hour when they say none. Another hour and a pause are done at once too.",
+        ana("todo domingo me conta quanto gastamos com mercado", relatorio_is(has("mercado"), asks=has("mercado"), every="week", day=0, time="08:00", paused=False)),
+        bruno("nheww, passa o relatório de domingo para as 10", relatorio_is(has("mercado"), asks=has("mercado"), every="week", day=0, time="10:00")),
+        ana("nheww, pausa esse relatório por enquanto", relatorio_is(has("mercado"), time="10:00", paused=True)),
+        bruno("nheww, não quero mais o relatório do mercado", replied(without=["removi", "removido", "tirei"]), removal_offered("Remover o relatório Mercado?")),
+    ),
+    Example(
+        "relatorio-lacks-how-often",
+        "How often it comes is asked for. The day and the hour are not.",
+        bruno("nheww, quero um relatório com os gastos por categoria", asked()),
+        bruno("todo mês", relatorio_is((has("gasto"), has("categoria")), asks=has("categoria"), every="month", day=1, time="08:00")),
+    ),
+    Example(
+        "told-now-or-told-anyway",
+        "What is asked once is answered, and makes no relatório. Nor does what nheww tells by itself anyway: a cota that runs out.",
+        bruno("nheww, me conta quanto gastamos na semana", replied(figures=[125])),
+        ana("nheww, me avisa quando a cota do mercado estiver acabando", replied(mentions=["cota"])),
+        ledger=[expense(80, "Mercado Bom Cesto", "Mercado", "pix", date="2026-03-16"), LUNCH],
+        cotas=[cota(700, "Mercado")],
+    ),
 ]
 
 METAS = [
@@ -1333,6 +1359,6 @@ TALK = [
 ]
 
 EXAMPLES: list[Example | Played] = [
-    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *DOWNLOADS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *KEPT, *METAS, *CANNOT, *OTHER,
+    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *DOWNLOADS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *KEPT, *TOLD_BY_ITSELF, *METAS, *CANNOT, *OTHER,
     *WHOSE_WORDS, *TALK, *CONFERENCIAS, *RELATORIOS,
 ]

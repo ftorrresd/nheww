@@ -200,6 +200,12 @@ class FixoIs:
 
 
 @dataclass(frozen=True)
+class RelatorioIs:
+    name: Any
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class AccountIs:
     name: Any
     fields: dict[str, Any]
@@ -232,7 +238,7 @@ class Either:
 
 
 Expected = (
-    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Downloaded | Settled | MetaIs | CotaIs | FixoIs | AccountIs | CardIs | FormOffered | RemovalOffered | Nothing | Either
+    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Downloaded | Settled | MetaIs | CotaIs | FixoIs | RelatorioIs | AccountIs | CardIs | FormOffered | RemovalOffered | Nothing | Either
 )
 
 
@@ -367,6 +373,12 @@ def card_is(name: Any, **fields: Any) -> CardIs:
 def form_offered(about: str) -> FormOffered:
     """Nothing was changed, and a line opens the form of the conta or the cartão of this name."""
     return FormOffered(about)
+
+
+def relatorio_is(name: Any, **fields: Any) -> RelatorioIs:
+    """This relatório was created or changed, at once: what it tells (`asks`), `every`, `day`, `time` and `paused`. What is left out is not
+    checked."""
+    return RelatorioIs(name, fields)
 
 
 def removal_offered(said: str) -> RemovalOffered:

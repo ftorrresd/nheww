@@ -28,6 +28,7 @@ from nheww.metas import Metas
 from nheww.models import Attachment, Inbound
 from nheww.money import Money, Period, Wanted
 from nheww.parcelas import plan
+from nheww.relatorios import Relatorios
 from nheww.router import names_nheww
 from nheww.store import _FIRST, Store
 from nheww.text import normalize, to_plain
@@ -68,6 +69,8 @@ class Seen:
     accounts: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
     cards: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
     forms: list[str] = field(default_factory=list)  # the lines that only open a form
+    # And the relatórios: name, asks, every, day, time, paused.
+    relatorios: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]] = field(default=({}, {}))
     removals: list[str] = field(default_factory=list)  # the buttons that remove something, as they read
     receipts: list[str] = field(default_factory=list)  # files shown again, by name
     # text, options, about (an entry's number), draft (of the pending entry it is about)
@@ -191,7 +194,7 @@ class Casa:
         await self.engine.sweep()
         before, notes, categories, last = await self._state()
         waited, metas = self._waiting(written), self._metas()
-        cotas, fixos = self._cotas(), self._fixos()
+        cotas, fixos, relatorios = self._cotas(), self._fixos(), self._relatorios()
         accounts, cards = self._accounts(), self._cards()
         awaited = bool(await self.store.open_questions())
         await self.engine.handle(await self._inbound(message, written))
@@ -212,6 +215,7 @@ class Casa:
             kept_fixos=(fixos, self._fixos()),
             accounts=(accounts, self._accounts()),
             cards=(cards, self._cards()),
+            relatorios=(relatorios, self._relatorios()),
         )
         for one in previstos.of_month(self.store.db, seen.day[:7]):
             if one.name in waited and one.status != "waiting":
@@ -310,6 +314,12 @@ class Casa:
                 "counterparty": terms.counterparty, "category": ", ".join(terms.categories) or None,
             }
             for number, (kind, terms) in last.items()
+        }
+
+    def _relatorios(self) -> dict[int, dict[str, Any]]:
+        return {
+            one.id: {"name": one.name, "asks": one.asks, "every": one.when.every, "day": one.when.day, "time": one.when.hour, "paused": one.paused}
+            for one in Relatorios(self.store).all()
         }
 
     def _waiting(self, written: datetime) -> set[str]:

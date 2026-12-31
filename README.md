@@ -158,6 +158,7 @@ the device.
 | "cria a categoria Viagem", "no máximo 800 por mês com restaurantes", "a cota do mercado agora é 900" | Creates the category or the cota, or changes it. A line says what was done, with the values before and after, and "Editar" on it opens the form. The same goes for fixos and metas |
 | "cadastra minha conta corrente do Banco Lua", "cadastra o cartão do Banco Lua, fecha dia 3 e vence dia 10" | Registers it, and asks for what is missing. It never asks for the agência, the number or the digits of the card, and does not keep an agência or a number written in the conversa: "Editar" on the line opens the form where they go |
 | "tira a cota de restaurantes", "não quero mais a meta da viagem" | Shows a "Remover" button, for a conta or a cartão too. A conta that pays a cartão cannot be removed. nheww removes nothing itself: a person taps, reads what goes with it and confirms |
+| "todo domingo me conta quanto gastamos com mercado", "passa o relatório de domingo para as 10", "pausa o relatório do mercado" | Creates the relatório, changes it or pauses it. The line says when the first one comes, and "Editar" on it opens the form. Without a day or an hour it comes at 8:00: every day, on Sunday, or on the 1st |
 | "queremos juntar 5.000 pra viagem até julho", "guardei 300 pra viagem", "tirei 100 da meta da viagem" | Creates the meta, puts money in it or takes it out. It is not a lançamento |
 | "não teve faxina este mês" | Takes it that there is nothing to pay this month. The fixo goes on |
 | "jantar no Sabor Mineiro, 100, foi na viagem" | Records it in Restaurantes and in Viagem. It chooses one category by itself, and adds others only when you, or something it was asked to remember, name them |
@@ -184,7 +185,7 @@ that money changed hands, it asks. If it is not sure that it was spoken to, it s
 "@nheww" calls it. While it works on a message, the top of the conversa says "nheww está digitando…" too.
 
 **Everyone sees everything.** There is one conversa, so what someone records, changes or restores
-is there for all, with who did it. A category, a cota, a meta, a fixo, a conta or a cartão that nheww created or changed, or something it was asked to remember, is
+is there for all, with who did it. A category, a cota, a meta, a fixo, a conta, a cartão or a relatório that nheww created or changed, or something it was asked to remember, is
 said there too, in a line.
 
 **Who was paid.** Every entry has a counterparty: the shop, company or person on the other
@@ -264,7 +265,7 @@ nobody confirms, and no extrato shows, stays there as late, and nheww does not i
 included. An expense is notified the day before, at 10:00. A change, or the end of a fixo, counts from the month
 you choose, and leaves the months before and every lançamento as they are.
 
-**Relatórios.** What you want to hear again and again, nheww tells by itself in the conversa. "Relatórios", in the menu, has them: with "Novo
+**Relatórios.** What you want to hear again and again, nheww tells by itself in the conversa. Ask for it there ("todo domingo me conta quanto gastamos com mercado"), or open "Relatórios", in the menu, which has them all: with "Novo
 relatório" you write what you want to know in your own words ("Quanto gastamos ontem, por categoria"), and choose every day, week or month, and the
 hour. It is about the day before, the week from Sunday to Saturday that ended, or the month before, unless your text says otherwise ("este mês até
 agora"). It comes for all of you, with one notification, also when there is nothing to tell, and you can reply to it to ask more. "Testar agora"
@@ -351,7 +352,7 @@ o #2"). It cannot be corrected while excluded. After that the entry, its history
 erased for good; what you wrote about it in the conversa stays
 (see "What is kept, and for how long"). Both need a connection.
 
-Asked to merge two categories, nheww puts a "Juntar" button in the conversa, asked to remove a category, a cota, a meta, a conta or a cartão, a
+Asked to merge two categories, nheww puts a "Juntar" button in the conversa, asked to remove a category, a cota, a meta, a conta, a cartão or a relatório, a
 "Remover" button, and asked to end a fixo, one that ends it. A person taps and confirms. It cannot forget something it was asked to remember either: "Memórias", in "Sua conta", has the list, where anyone
 takes back what no longer holds.
 
@@ -556,7 +557,7 @@ These are all the rules. "Sua conta" in the app has them in Portuguese.
 | Contas and cartões | Forever, with their numbers, also after somebody removes one: lançamentos go on naming it |
 | Movimentos of an extrato that was compared | Forever, also when the conferência was undone: day, amount and the words of the bank, where a CPF and the number of a conta are not whole. The file goes after 6 months, like the others |
 | Messages | Forever, until whoever wrote one deletes it |
-| Relatórios | The name and the text until somebody removes the relatório. What it said is a message like the others, and stays. A try is not kept |
+| Relatórios | The name and the text until somebody removes the relatório. What it said is a message like the others, and stays, as does the line that says what changed in one. A try is not kept |
 | Pictures and documents | 6 months from the day they were sent, also as the receipt of a lançamento. Sooner if their message is deleted, or, for a receipt, when its lançamento is erased for good |
 | What nheww read in a file | Stays with the message, so the search still finds it, until the message is deleted or the lançamento is erased |
 | Audio | Until it is transcribed. Its words are the text of the message |

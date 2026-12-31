@@ -86,7 +86,7 @@ async def test_the_line_of_a_cartao_opens_its_form_at_the_digits(casa, made, new
     await dialog.get_by_label("Quem usa").select_option("Ana")
     await button(dialog, "Salvar").click()
     await expect(page.get_by_role("dialog")).to_have_count(0)
-    assert Cartoes(casa.store).all()[0].digits == (Digits("1234", "additional", 1, "Ana"),)
+    assert Cartoes(casa.store).all()[0].digits == (Digits("1234", "holder", 1, "Ana"),)
 
 
 async def test_both_are_removed_from_the_button_the_cartao_first(casa, made, new_page):
