@@ -50,7 +50,7 @@ async def created(phone, limit: str, *names: str) -> dict:
     """The cota, as the form gets it."""
     answer = await create(phone, limit, *names)
     assert answer.status_code == 200, answer.text
-    return answer.json()["cotas"][-1]
+    return max(answer.json()["cotas"], key=lambda one: one["id"])
 
 
 async def change(phone, cota: dict, **fields):
@@ -382,8 +382,8 @@ async def test_the_list_of_categorias_says_which_cota_each_is_in(casa, ana):
     both = await created(ana, "100", "Delivery", "Mercado")
     own = await created(ana, "50", "Casa")
     of = {one["name"]: one["cota"] for one in (await ana.get("/api/categories")).json()["categories"]}
-    assert of["Delivery"] == of["Mercado"] == {"id": both["id"], "name": "Delivery e Mercado", "alone": False}
-    assert of["Casa"] == {"id": own["id"], "name": "Casa", "alone": True}
+    assert of["Delivery"] == of["Mercado"] == {"id": both["id"], "name": "Delivery e Mercado", "alone": False, "joined_by": []}
+    assert of["Casa"] == {"id": own["id"], "name": "Casa", "alone": True, "joined_by": []}
     assert of["Contas"] is None
 
 

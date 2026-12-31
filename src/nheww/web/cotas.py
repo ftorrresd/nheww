@@ -7,7 +7,7 @@ somebody changed it meanwhile nothing is done, and the answer (409, `CotaOutdate
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -19,6 +19,7 @@ from ..store import Store
 from ..text import fmt_cents, parse_amount
 from .entries import amount_error
 from .wire import (
+    NOT_TAKEN,
     CotaCategory,
     CotaChange,
     CotaGiven,
@@ -26,6 +27,7 @@ from .wire import (
     Cotas,
     CotaSeen,
     CotaTerms,
+    JointGiven,
     Unfit,
     answer,
     read,
@@ -65,6 +67,18 @@ def routes(store: Store) -> list[Route]:
             return _unfit("Uma das categorias não existe mais. Confira a lista.")
         except cotas.InAnother as exc:
             return _unfit(f"{exc.category} já está na cota de {exc.cota}.")
+        except cotas.NoName:
+            return _unfit("Dê um nome para a cota.", "name")
+        except cotas.NameTaken as exc:
+            return _unfit(f"Já existe uma cota com o nome {exc.name}.", "name")
+        except cotas.TooFew:
+            return _unfit("Escolha pelo menos duas cotas.", "cotas")
+        except cotas.NoSuchPart:
+            return _unfit("Uma das cotas não existe mais. Confira a lista.", "cotas")
+        except cotas.JoinsOthers as exc:
+            return _unfit(f"{exc.name} já junta outras cotas. Escolha as que ela junta.", "cotas")
+        except cotas.OtherSort as exc:
+            raise HTTPException(422, NOT_TAKEN) from exc
         return listed()
 
     async def look(request: Request) -> Response:
@@ -75,6 +89,12 @@ def routes(store: Store) -> list[Route]:
         if error := amount_error(sent.limit):
             return answer(Unfit(field="limit", error=error), 422)
         return attempt(kept.add, _cents(sent.limit), sent.categories, _person(request))
+
+    async def join(request: Request) -> Response:
+        sent = await read(request, JointGiven)
+        if error := amount_error(sent.limit):
+            return answer(Unfit(field="limit", error=error), 422)
+        return attempt(kept.join, sent.name, _cents(sent.limit), sent.cotas, _person(request))
 
     async def change(request: Request) -> Response:
         sent = await read(request, CotaChange)
@@ -87,6 +107,8 @@ def routes(store: Store) -> list[Route]:
             _person(request),
             limit=None if sent.limit is None else _cents(sent.limit),
             categories=sent.categories,
+            name=sent.name,
+            parts=sent.cotas,
         )
 
     async def remove(request: Request) -> Response:
@@ -96,6 +118,7 @@ def routes(store: Store) -> list[Route]:
     return [
         Route("/api/cotas", look, methods=["GET"]),
         Route("/api/cotas", add, methods=["POST"]),
+        Route("/api/cotas/join", join, methods=["POST"]),
         Route("/api/cotas/{id:int}", change, methods=["PATCH"]),
         Route("/api/cotas/{id:int}/remove", remove, methods=["POST"]),
     ]
@@ -108,12 +131,13 @@ def _shown(one: cotas.Terms) -> CotaTerms:
         name=one.name,
         limit=fmt_cents(one.limit),
         categories=list(one.categories),
+        cotas=[part.id for part in one.parts],
         changed_by=one.changed_by,
     )
 
 
-def _unfit(error: str) -> Response:
-    return answer(Unfit(field="categories", error=error), 422)
+def _unfit(error: str, field: Literal["categories", "name", "cotas"] = "categories") -> Response:
+    return answer(Unfit(field=field, error=error), 422)
 
 
 def _cents(typed: str) -> int:

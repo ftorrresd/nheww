@@ -345,6 +345,8 @@ export interface CotaChange {
   revision: number;
   limit?: string | null;
   categories?: Array<number> | null;
+  name?: string | null;
+  cotas?: Array<number> | null;
 }
 
 export interface CotaGiven {
@@ -356,6 +358,7 @@ export interface CotaOf {
   id: number;
   name: string;
   alone: boolean;
+  joined_by: Array<JointOf>;
 }
 
 export interface CotaOutdated {
@@ -376,6 +379,7 @@ export interface CotaShown {
   id: number;
   of: string;
   name: string;
+  joins: Array<string>;
 }
 
 export interface CotaTerms {
@@ -384,6 +388,7 @@ export interface CotaTerms {
   name: string;
   limit: string;
   categories: Array<number>;
+  cotas: Array<number>;
   changed_by: string | null;
 }
 
@@ -404,6 +409,7 @@ export interface Cotas {
 
 export interface CotasShown {
   each: Array<CotaShown>;
+  in_two: boolean;
   outside: Share | null;
 }
 
@@ -682,6 +688,17 @@ export interface Item {
   reactions: Array<Reaction>;
   sent_at: string;
   message_at: string;
+}
+
+export interface JointGiven {
+  name: string;
+  limit: string;
+  cotas: Array<number>;
+}
+
+export interface JointOf {
+  name: string;
+  alone: boolean;
 }
 
 export interface Lines {
@@ -1292,7 +1309,7 @@ export interface Undoing {
 
 export interface Unfit {
   error: string;
-  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "date" | "time" | "day" | "due" | "cartao" | "conta" | "to_conta" | "digits" | "bank" | "agency" | "number" | "owners";
+  field: "amount" | "description" | "counterparty" | "category" | "name" | "limit" | "categories" | "cotas" | "date" | "time" | "day" | "due" | "cartao" | "conta" | "to_conta" | "digits" | "bank" | "agency" | "number" | "owners";
 }
 
 export interface Uploaded {

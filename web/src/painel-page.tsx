@@ -9,7 +9,7 @@ import { dayAndHour, really } from "./clock";
 import { ConferenciaPage, inConferencia } from "./conferencias";
 import type { Completing } from "./edit";
 import { ContasPage, type WhichConta } from "./contas";
-import { CotaList } from "./cotas";
+import { CotaList, type WhichCota } from "./cotas";
 import type { Editable } from "./entry";
 import { Expected, FixoList } from "./fixos";
 import { CategoryIcon, drawingOf, Icon, type Tint } from "./icons";
@@ -27,7 +27,7 @@ interface PainelPageProps {
   panel: Panel;
   onEdit: (what: Editable) => void; // of a lançamento
   onComplete: (what: Completing) => void; // of one that an extrato told
-  onCota: (which: number | "new") => void;
+  onCota: (which: WhichCota) => void;
   onConta: (which: WhichConta) => void;
   onCartao: (which: WhichCartao) => void;
   onMeta: (which: number | "new") => void;

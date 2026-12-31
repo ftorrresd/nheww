@@ -35,7 +35,7 @@ from .cartoes import Cartao, Cartoes, Fatura
 from .config import Settings
 from .confirming import Match, NotExpected, dismiss, match, settle
 from .contas import Contas
-from .cotas import Cotas, Use
+from .cotas import Cota, Cotas, Use
 from .db import QueryRejected
 from .documents import MAX_LINES, days_in
 from .happened import Differ, Happened, Printed, chosen, day_labels, happened, zone_of
@@ -441,7 +441,8 @@ by person and by payment method, and month by month when it has several whole mo
 that has not begun ("como fica janeiro?"): what is expected in, what is already committed and what \
 is free. Of this month also what it still expects until its end. For one month, \
 `cotas` are the most the household means to spend on some categories. An entry with categories in \
-two cotas counts whole in each, so never add cotas up: `cotas_together` has each entry once. The app shows these same \
+two cotas counts whole in each, so never add cotas up: `cotas_together` has each entry once. A cota with `joins` has a name and a limit of its own \
+over those other cotas, which keep theirs, and each entry once. The app shows these same \
 figures, so whatever is among them comes from here. Call it once for each period to compare. Transfers and deleted entries are in none of them."""
 
     period: Annotated[Period, BeforeValidator(_period), WithJsonSchema({"type": "string"})] = Field(
@@ -1029,6 +1030,12 @@ def _between(draft: Mapping[str, Any]) -> Differ | None:
 def _reais(cents: int) -> str:
     """-50005 -> "-500.05"."""
     return f"{'-' if cents < 0 else ''}{abs(cents) // 100}.{abs(cents) % 100:02d}"
+
+
+def _cota_named(cota: Cota) -> dict[str, Any]:
+    if (terms := cota.terms).parts:
+        return {"name": terms.name, "joins": [part.name for part in terms.parts]}
+    return {"categories": list(terms.names)}
 
 
 def _used(of: Use) -> dict[str, str]:
@@ -2040,11 +2047,11 @@ class Toolbox:
             )
         if kept := self.cotas.of(period, today=today):
             told["cotas"] = [
-                {"categories": list(one.terms.names), **_used(one)}
+                {**_cota_named(one), **_used(one)}
                 for one in kept.cotas
-                if set(only.get("categories", ())) <= set(one.terms.categories)
+                if set(only.get("categories", ())) <= set(one.terms.covers)
             ]
-            if len(told["cotas"]) > 1 and not a.category:
+            if sum("joins" not in one for one in told["cotas"]) > 1 and not a.category:
                 told["cotas_together"] = _used(kept.together)
             self.run.found = self.run.found or bool(told["cotas"])
         if state == "running":

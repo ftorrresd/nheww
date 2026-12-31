@@ -232,7 +232,10 @@ can be in one cota only. A lançamento with categories in two cotas counts whole
 that has both. The bar shows how much was used, with a mark for how far the month is, and says it
 in words from 80% on. nheww never refuses a lançamento because of a cota: at 80% and at 100% it notifies you both, once
 each in a month. A change counts from this month on, and the months before keep the limit they had. Once
-there is a cota, the same line shows all of them together, with each lançamento once. Ask "quanto ainda dá pra
+there is a cota, the same line shows all of them together, with each lançamento once. With "Juntar cotas" you make one that joins
+others: "Lazer" over the cotas of Restaurantes and Viagem, say. They keep their limits, and Lazer has a name, a limit and
+warnings of its own; the form suggests the sum of theirs. A lançamento that is in both counts once in it. When you remove a cota it
+leaves the ones that join it, and one with none left ends. Ask "quanto ainda dá pra
 comer fora?" and nheww answers with the same number.
 
 **Fixos.** What you pay or receive every month (rent, electricity, a salary) is a fixo. Tell nheww, or use "Editar fixos" in

@@ -159,6 +159,11 @@ form.dates .error {
 .head .link {
   margin: -8px 0;
 }
+.head .ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
 /* A page that is of one part: its title is the page's, and each thing is a panel */
 .part > section {
   border: 0;
@@ -295,13 +300,13 @@ form.dates .error {
   }
 }
 /* The bars and what is said of them begin under the name */
-.cota :is(.meter, .says),
+.cota :is(.meter, .says, .joins),
 .shares .bar {
   flex: 0 0 calc(100% - 52px);
   margin-left: 52px;
 }
 @media (max-width: 620px) {
-  .cota :is(.meter, .says),
+  .cota :is(.meter, .says, .joins),
   .shares .bar {
     flex-basis: calc(100% - 46px);
     margin-left: 46px;
@@ -310,7 +315,8 @@ form.dates .error {
 .cota .meter {
   margin-block: 5px 6px;
 }
-:is(.cota .says, .no-cota .note, .fatura .about) {
+/* .joins: the cotas that one joins, which tells it from the others in words as its drawing does */
+:is(.cota .says, .cota .joins, .no-cota .note, .fatura .about) {
   font-size: min(0.8125rem, 6.8vw);
   color: var(--muted);
 }
