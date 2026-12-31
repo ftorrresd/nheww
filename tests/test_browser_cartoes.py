@@ -399,7 +399,7 @@ async def test_the_kind_is_corrected_in_the_form(december, new_page):
     await pick(dialog, "Categoria", "Nova categoria…")
     await dialog.get_by_label("Nome da nova categoria").fill("Roupas")
     await button(dialog, "Salvar").click()
-    await has(kind="expense", card="Lua Azul", category="Roupas")
+    await has(kind="expense", card="Lua Azul", categories=["Roupas"])
     if SHOTS:
         await form("expense")
         await page.screenshot(path=f"{SHOTS}/b4-kind.png")

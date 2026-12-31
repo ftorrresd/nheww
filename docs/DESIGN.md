@@ -3020,7 +3020,7 @@ indexes are chosen.
 
 | Query | Index used | Time |
 |---|---|---|
-| One month by category, through `ledger` | `transactions_report_idx`, covering | 0.1 ms |
+| One month by category, through `ledger` | `transactions_report_idx`, and the categories of each entry | 0.3 ms, with 37,400 entries on 31 December |
 | One year by month and kind | `transactions_report_idx` | 2.4 ms |
 | Text search (`search LIKE '%padaria%'`, 20 results) | none: a scan | 0.8 ms |
 | Duplicate check before an insert | `transactions_dedupe_idx` | under 0.01 ms |
@@ -3489,6 +3489,18 @@ the time of two cores of a Ryzen 5 5600GT: a small VPS can take two or three tim
 | The cartões, a fatura, the metas, the cotas, the categorias | 1–27 ms |
 | Everything before the model is asked; `get_figures`; `query_ledger` | 120–150 ms; 11–36 ms; 230 ms |
 | A message, until the other person's live feed has it | 3 ms |
+
+When the categorias became lists (#92) the same questions were timed before and after, on 31 December 2026, in the program alone with 37,400
+invented lançamentos of one categoria each and no container, medians of 7:
+
+| | One in a column | A list |
+|---|---|---|
+| The figures of a month; of ten years | 0.3 ms; 24 ms | 0.4 ms; 36 ms |
+| One categoria over ten years: its figures; by month; the list behind it | 3.4; 3.0; 3.9 ms | 6.1; 3.1; 6.5 ms |
+| What is behind a cota of three categorias, in a month | 1.2 ms | 1.6 ms |
+| The list of categorias; what each counterparty was | 21 ms; 35 ms | 28 ms; 60 ms |
+
+The upgrade itself took 0.2 s, the copy included. The file grew from 12.3 to 13.0 MB.
 
 It answers 1.3 to 1.5 s after the container started. The search then reads everything for some 2.4 s, in pieces that let others be answered.
 Memory is 140 MB, against 60 with an empty database, and a copy takes 1.4 s. What keeps these low as the years go by:
