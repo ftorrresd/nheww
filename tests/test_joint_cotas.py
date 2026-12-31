@@ -124,6 +124,28 @@ async def test_what_the_form_refuses(casa, ana, lazer):
     assert await joins(ana) == {"LAZER": ["Restaurantes", "Transporte"]}
 
 
+async def test_a_cota_of_categorias_made_later_does_not_take_its_name(casa, ana, lazer):
+    casa.store.add_category("Lazer")
+    taken = {"field": "categories", "error": "A cota Lazer, que junta outras, já tem esse nome. Mude o nome dela antes."}
+    answer = await ana.post("/api/cotas", json={"limit": "100", "categories": await ids(ana, "Lazer")})
+    assert (answer.status_code, answer.json()) == (422, taken)
+    home = await created(ana, "300", "Casa")
+    answer = await change(ana, home, categories=await ids(ana, "Lazer"))
+    assert (answer.status_code, answer.json()) == (422, taken)
+    # With another categoria it is called by both.
+    assert (await change(ana, home, categories=await ids(ana, "Casa", "Lazer"))).status_code == 200
+    assert (await change(ana, lazer, name="Diversão")).status_code == 200
+    await created(ana, "100", "Mercado")
+    assert len((await cotas(ana))["cotas"]) == 5
+
+
+async def test_one_that_came_to_have_its_name_still_changes(casa, ana, lazer):
+    """A categoria may be renamed to anything, and its cota with it."""
+    home = await created(ana, "300", "Casa")
+    await casa.store.rename_category("Casa", "Lazer", None)
+    assert (await change(ana, home, limit="400", categories=await ids(ana, "Lazer"))).status_code == 200
+
+
 async def test_of_two_who_change_it_at_once_the_second_is_told(ana, bruno, lazer):
     assert (await change(bruno, lazer, limit="1100")).status_code == 200
     answer = await change(ana, lazer, name="Passeios")

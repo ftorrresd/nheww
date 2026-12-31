@@ -81,6 +81,10 @@ class NameTaken(ValueError):
         self.name = name
 
 
+class NameOfJoint(NameTaken):
+    """One of categorias would be called as one that joins others."""
+
+
 class TooFew(ValueError):
     """One that joins others is made of two or more."""
 
@@ -283,6 +287,7 @@ class Cotas:
         """-> its number."""
         with self.by_hand():
             self._check(categories)
+            self._refuse_name_of_joint(categories)
             number = self._new(by)
             self._write(number, self._this_month, limit, categories)
         return number
@@ -316,6 +321,8 @@ class Cotas:
                 raise OtherSort
             if categories is not None:
                 self._check(categories, but=number)
+                if set(categories) != set(now.categories):
+                    self._refuse_name_of_joint(categories)
             if name is not None:
                 name = self._fit_name(name, but=number)
             if parts is not None:
@@ -396,6 +403,14 @@ class Cotas:
             if one.id != but and normalize(one.name) == normalize(name):
                 raise NameTaken(one.name)
         return name
+
+    def _refuse_name_of_joint(self, categories: Sequence[int]) -> None:
+        """A cota of categorias is called by them, and nobody could tell the two apart by name."""
+        names = {row["id"]: row["name"] for row in self._db.rows("SELECT id, name FROM categories")}
+        name = normalize(named([names[one] for one in categories]))
+        for one in self.terms():
+            if one.own_name and normalize(one.own_name) == name:
+                raise NameOfJoint(one.own_name)
 
     def _check_parts(self, parts: Sequence[int]) -> None:
         there = {one.id: one for one in self.terms()}

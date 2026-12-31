@@ -68,6 +68,10 @@ def routes(store: Store) -> list[Route]:
             return _unfit(f"{exc.category} já está na cota de {exc.cota}.")
         except cotas.NoName:
             return _unfit("Dê um nome para a cota.", "name")
+        except cotas.NameOfJoint as exc:
+            return _unfit(
+                f"A cota {exc.name}, que junta outras, já tem esse nome. Mude o nome dela antes."
+            )
         except cotas.NameTaken as exc:
             return _unfit(f"Já existe uma cota com o nome {exc.name}.", "name")
         except cotas.TooFew:
