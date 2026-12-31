@@ -840,7 +840,10 @@ for it. The agencia and the number of an account are never passed, nor asked for
         "number, the principal account.",
     )
     name: str | None = Field(
-        None, min_length=1, max_length=40, description="Only if they said how to call it."
+        None,
+        min_length=1,
+        max_length=contas.MAX_NAME,
+        description="Only if they said how to call it.",
     )
     bank: str | None = Field(None, min_length=1, max_length=80, description="Of an account.")
     kind: contas.Kind | None = Field(None, description="Of an account.")
@@ -3739,7 +3742,8 @@ class Toolbox:
         taken = {normalize(one.name) for one in there}
         choices = [bank, f"{_KIND_NAMES[a.kind]} {bank}", f"{_KIND_NAMES[a.kind]} {bank}, {whose}"]
         name = named or next(
-            (one for one in choices if normalize(one) not in taken and len(one) <= 40), None
+            (one for one in choices if normalize(one) not in taken and len(one) <= contas.MAX_NAME),
+            None,
         )
         if name is None:
             self._refuse_guess(["how it is to be called"])
@@ -3854,7 +3858,7 @@ class Toolbox:
         self._refuse_guess(unsaid)
         assert conta and a.closes and a.due  # noqa: S101 - refused above
         name = " ".join(a.name.split()) if a.name and words.has(a.name) else conta.bank
-        if len(name) > 40:
+        if len(name) > contas.MAX_NAME:
             self._refuse_guess(["how it is to be called"])
         first, loose = not self.cartoes.all(), self.cartoes.loose()
         made = self.cartoes.add(

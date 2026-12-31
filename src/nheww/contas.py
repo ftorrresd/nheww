@@ -30,6 +30,7 @@ from .store import Store
 from .text import called, listed, normalize
 
 Kind = Literal["checking", "savings", "investment"]
+MAX_NAME = 40  # of a conta, and of a cartão
 
 # What each kind is called, and the words that say nothing of which one is meant.
 _KINDS = {

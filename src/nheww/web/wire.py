@@ -23,7 +23,10 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 
+from ..contas import MAX_NAME as MAX_CONTA
+from ..contas import Kind as ContaKind
 from ..cotas import MAX_NAME as MAX_COTA
+from ..download_file import Format
 from ..metas import MAX_NAME as MAX_META
 from ..models import (
     MAX_CATEGORY,
@@ -35,8 +38,8 @@ from ..models import (
     Kept,
 )
 from ..relatorios import MAX_NAME as MAX_RELATORIO
-from ..relatorios import MAX_TEXT
-from ..tools import Method
+from ..relatorios import MAX_TEXT, Every
+from ..tools import Kind, Method
 
 
 class Wire(BaseModel):
@@ -199,7 +202,7 @@ class Entry(Wire):
     """A lançamento, as the ledger has it now. Its line shows it; every word is for the person."""
 
     number: int
-    kind: Literal["expense", "income", "transfer", "refund"]
+    kind: Kind
     amount: str  # "1.234,56", in reais, whichever way it went
     counterparty: str
     categories: list[str]  # in their order: the line has the drawing of the first
@@ -306,7 +309,6 @@ class EntryDetail(Wire):
 Revision = Annotated[int, Field(strict=True, ge=1, le=10**15)]
 
 
-Kind = Literal["expense", "income", "transfer", "refund"]
 CategoryName = Annotated[
     str, StringConstraints(max_length=MAX_CATEGORY, strip_whitespace=True)
 ]  # of one on the list, or of a new one
@@ -500,7 +502,7 @@ class Question(Wire):
 class Pending(Wire):
     """What is known of a lançamento that cannot be recorded yet, because a detail is missing."""
 
-    kind: Literal["expense", "income", "transfer", "refund"] | None
+    kind: Kind | None
     amount: str | None  # as in Entry, like the rest
     counterparty: str | None
     description: str | None
@@ -530,11 +532,11 @@ class ToDownload(Wire):
 
     period: str
     words: str
-    kind: Literal["expense", "income", "transfer", "refund"] | None
+    kind: Kind | None
     categories: list[str]
     person: str | None
     method: str | None
-    format: Literal["xlsx", "csv", "json"]
+    format: Format
 
 
 class Lines(Wire):
@@ -571,7 +573,6 @@ class Missed(Wire):
 
 
 ExtratoId = Annotated[int, Field(strict=True, ge=1, le=10**15)] | None
-ContaKind = Literal["checking", "savings", "investment"]
 
 
 class SentFatura(Wire):
@@ -1309,7 +1310,7 @@ class Search(Wire):
 
     period: Annotated[str, StringConstraints(max_length=40)] = ""  # "": any day; "coming"
     words: Annotated[str, StringConstraints(max_length=200)] = ""
-    kind: Literal["expense", "income", "transfer", "refund"] | None = None
+    kind: Kind | None = None
     # What has all of these. `category`: the only one that an app of before #95 knows.
     categories: Annotated[list[Key], Field(max_length=20)] = []
     category: Key | None = None
@@ -1321,7 +1322,7 @@ class Search(Wire):
 class Download(Search):
     """The same as a file, whole, whatever the `size`. The answer is the file."""
 
-    format: Literal["xlsx", "csv", "json"] = "xlsx"
+    format: Format = "xlsx"
 
 
 class Totals(Wire):
@@ -1492,7 +1493,7 @@ class CotaOutdated(Wire):
     cota: CotaTerms
 
 
-CartaoName = Annotated[str, StringConstraints(max_length=40, strip_whitespace=True)]
+CartaoName = Annotated[str, StringConstraints(max_length=MAX_CONTA, strip_whitespace=True)]
 DayOfMonth = Annotated[int, Field(strict=True, ge=1, le=31)]
 
 
@@ -1576,7 +1577,7 @@ class Contas(Fresh):
     moved: str | None = None
 
 
-ContaName = Annotated[str, StringConstraints(max_length=40, strip_whitespace=True)]
+ContaName = Annotated[str, StringConstraints(max_length=MAX_CONTA, strip_whitespace=True)]
 Bank = Annotated[str, StringConstraints(max_length=80, strip_whitespace=True)]
 Agency = Annotated[str, StringConstraints(max_length=10, strip_whitespace=True)]
 Number = Annotated[str, StringConstraints(max_length=25, strip_whitespace=True)]
@@ -1837,7 +1838,6 @@ class DevMode(Wire):
     assistant: bool  # False: there is no key for the model, and nheww is unavailable
 
 
-Every = Literal["day", "week", "month"]
 DayOfOne = Annotated[
     int, Field(strict=True, ge=0, le=31)
 ]  # of the week from 0, a Sunday; of the month

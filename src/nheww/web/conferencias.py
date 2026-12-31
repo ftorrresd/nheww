@@ -20,7 +20,7 @@ from starlette.routing import Route
 
 from .. import banks, bankwords, conferencias, exclusion, metas, paying, reading, undoing, yields
 from ..absent import may_move
-from ..contas import Conta, Contas
+from ..contas import MAX_NAME, Conta, Contas
 from ..engine import NotClear
 from ..extrato import last_four
 from ..llm import OutOfCredits
@@ -570,7 +570,7 @@ def proposed(says: OfFile, file: str, people: Sequence[User], contas: Sequence[C
             file=file,
             conta=None,
             cartao=ProposedCartao(
-                name=says.bank[:40],
+                name=says.bank[:MAX_NAME],
                 conta=same[0] if len(same) == 1 else None,
                 digits=says.digits,
                 person=whose[0] if len(whose) == 1 else None,
@@ -585,7 +585,9 @@ def proposed(says: OfFile, file: str, people: Sequence[User], contas: Sequence[C
     return Proposed(
         file=file,
         conta=ProposedConta(
-            name=next((one for one in names if normalize(one) not in taken and len(one) <= 40), ""),
+            name=next(
+                (one for one in names if normalize(one) not in taken and len(one) <= MAX_NAME), ""
+            ),
             bank=says.bank,
             agency=says.agency[:10],
             number=says.number[:25],
