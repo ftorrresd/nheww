@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+from nheww import tools
 from nheww.models import Attachment, Inbound
 from tests.helpers import ANA, say, use
 
@@ -54,6 +55,24 @@ async def test_what_lasts_is_never_done_from_a_message_with_a_file(send, store):
     # The same words without the file.
     (done,) = await send("@nheww lembra que o almoço é no pix", ("remember", {"text": "Almoço é no Pix"}), photo=False)
     assert done["ok"] is True and len(await store.list_notes()) == 1
+
+
+@pytest.mark.parametrize("words", ["", "@nheww guarda isso"])
+async def test_a_tool_that_says_nothing_of_files_does_nothing_from_one(send, monkeypatch, words):
+    class SavePlan(tools.Args):
+        """Saves a plan."""
+
+    done = []
+
+    async def save(toolbox, args):
+        done.append(args)
+        return {"ok": True}
+
+    monkeypatch.setitem(tools._TOOLS, "save_plan", SavePlan)
+    monkeypatch.setattr(tools.Toolbox, "_save_plan", save, raising=False)
+    (refused,) = await send(words, ("save_plan", {}))
+    assert refused["ok"] is False and "is not an order" in refused["error"] and done == []
+    assert (await send("@nheww guarda isso", ("save_plan", {}), photo=False))[0]["ok"] is True
 
 
 async def test_a_message_with_a_file_changes_only_the_entries_it_is_about(send, store):

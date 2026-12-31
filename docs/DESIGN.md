@@ -2569,7 +2569,13 @@ A categoria, a cota, a meta, a fixo (#98), a conta, a cartão (#99) or a relató
 - **Removing** is a line with a button, which opens the form at its question. It says what goes with it, as in the Painel. Once somebody removed it, there or
   here, the button goes, and the line says who did it (`Store.close_removals`).
 
-Another kind of thing that opens a form needs its name in the table, a line from `Toolbox._kept` and a row in `FORMS` of `opening.tsx`.
+Another kind of thing that opens a form needs:
+
+- its name in the table, a line from `Toolbox._kept` and a row in `FORMS` of `opening.tsx`;
+- its tool in `_TOOLS`. The class of the tool (`Args`) says whether it is an order, whether it is done from a message with a file, and whether it is done
+  in one transaction with its row in `changes_made`. One that says nothing is an order, is refused with a file and is done in one transaction, which is what is safe;
+- the name of each thing that a change may touch, the same in the line and in `_kept`, so that it is not done twice (`Toolbox._did`);
+- to be removed: its name in `OfferRemoval`, and `Store.close_removals` where a person removes it.
 
 ### Categories
 
