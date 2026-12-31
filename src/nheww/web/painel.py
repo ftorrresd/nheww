@@ -280,10 +280,16 @@ def _cotas(month: MonthOfCotas) -> CotasShown:
             estimate=False,
         )
     each = [
-        CotaShown(id=one.terms.id, of=f"cota:{one.terms.id}", name=one.terms.name, **_use(one))
+        CotaShown(
+            id=one.terms.id,
+            of=f"cota:{one.terms.id}",
+            name=one.terms.name,
+            joins=[part.name for part in one.terms.parts],
+            **_use(one),
+        )
         for one in month.cotas
     ]
-    return CotasShown(each=each, outside=outside)
+    return CotasShown(each=each, in_two=month.in_two, outside=outside)
 
 
 def _shares(parts: Sequence[Part]) -> list[Share]:

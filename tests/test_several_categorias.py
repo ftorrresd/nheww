@@ -56,6 +56,18 @@ async def ana(casa):
     return await casa.logged_in("Ana")
 
 
+def without_joint(where: str, seen: dict) -> dict:
+    """An answer without what is said since #97 of the cotas that join others, which no cota of before did."""
+    shown = (seen["cotas"] or {"each": [], "in_two": False}) if "/painel?" in where else None
+    if shown:
+        assert shown.pop("in_two") is False
+    for one in shown["each"] if shown else seen["cotas"] if where == "/api/cotas" else ():
+        assert one.pop("joins" if shown else "cotas") == []
+    for one in seen["categories"] if where == "/api/categories" else ():
+        assert not one["cota"] or one["cota"].pop("joined_by") == []
+    return seen
+
+
 async def same_as_before(casa: Casa) -> None:
     seen, before = await ledgers.everything(casa, await casa.logged_in("Ana")), ledgers.answers(1)
     assert seen.keys() == before.keys()
@@ -68,7 +80,7 @@ async def same_as_before(casa: Casa) -> None:
     for query in (what for where, what in before.items() if where.startswith("query ")):
         query["columns"] = ["all_categories" if one == "category" else one for one in query["columns"]]
     for where, what in before.items():
-        assert seen[where] == what, where
+        assert without_joint(where, seen[where]) == what, where
 
 
 # --- the upgrade ---------------------------------------------------------------------------------------------------
@@ -105,7 +117,7 @@ async def test_a_copy_that_the_version_before_put_away_is_restored(tmp_path):
     phone = await casa.logged_in("Ana")
     before = ledgers.answers(1)
     for address in ("/api/painel?period=2026-11", "/api/painel?period=2026", "/api/categories", "/api/entries/1", "/api/fixos", "/api/cotas"):
-        assert ledgers.still((await phone.get(address)).json()) == before[address], address
+        assert without_joint(address, ledgers.still((await phone.get(address)).json())) == before[address], address
     await casa.stop()
 
 

@@ -127,7 +127,7 @@ export const FilledIn = ({ file }: { file: string }) => (
 
 /** Is it the same, written another way? "50" and "50,00" are. */
 export const same = (name: string, one: string, other: string) =>
-  name === "amount" ? sameAmount(one, other) : one.trim() === other.trim();
+  ["amount", "limit"].includes(name) ? sameAmount(one, other) : one.trim() === other.trim();
 
 export const sameAmount = (one: string, other: string) => plain(one) === plain(other);
 const plain = (text: string) =>

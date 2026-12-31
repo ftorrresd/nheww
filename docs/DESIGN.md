@@ -1792,7 +1792,7 @@ parcela counts in its month, and what is pending, excluded or only expected coun
 - **Each lançamento once** (#96). One with two categorias of a cota is once in it, and one with categorias in two
   cotas is whole in each. So the cotas are never added up: `Money.filed` adds up the month by the set of categorias
   that each lançamento has, and a cota, all of them together and "Fora das cotas" are each a choice among those sets.
-- **It has no name of its own.** It is called by its categorias ("Restaurantes e Delivery"), and follows
+- **It has no name of its own,** unless it joins others. It is called by its categorias ("Restaurantes e Delivery"), and follows
   them when they are renamed. A categoria is in one cota at most, by a unique row in the database.
 - **How it is, from a month on** (`cota_terms`, `cota_categories`). A change, or removing it, writes how it is from this
   month on; the months before keep what they had. One made and removed in the same month leaves nothing.
@@ -1808,7 +1808,19 @@ parcela counts in its month, and what is pending, excluded or only expected coun
 - **In the line of the month**, over the conversa, all the cotas together, once there is one, against the sum
   of their limits; until then, what was spent. A lançamento that is in two of them is there once, so the line can
   say less than the cotas add up to.
+  The Painel says so in one sentence, only in a month in which some lançamento is in two (`Month.in_two`).
 - **"Fora das cotas"** has only what is in no cota at all, and names the categorias of just that.
+- **One that joins others** (#97), such as "Lazer" over the cotas of Restaurantes and of Viagem, has a name and a limit of
+  its own and two cotas or more, which go on with theirs. What it used is the lançamentos in any of them, each once, and
+  so is the list behind it. It joins none that joins others, and a cota may be in several. Its name is that of no other cota
+  of the month. It is not in the line of the month, because its parts are there. It changes from a month on as the
+  others do, its name too. The rules are in `Cotas.join` and `Cotas.change`, whoever calls them.
+- **A cota that ends leaves the ones that join it,** in each month in which it is not there, whether a person removed it or
+  its last categoria went. Its months are not written again for that: `Cotas.terms` gives a joint cota with the parts that are
+  there in the month. It goes on with one part, and with none it ends. Whoever removes a cota, or merges or removes a categoria, reads this first.
+- **On the page** a joint cota comes after the others, with a drawing that only it has and, in words, "Junta Restaurantes + Viagem".
+  In its form the limit comes after the cotas, not first as in other forms, because until somebody types one it is their sum.
+  "Juntar cotas" is there once there are two to join.
 
 **Who is told, and when.** At 80% and at 100%, everyone, whoever spent it, once for each cota, threshold
 and month (`cota_alerts`). It is looked for where the notifications look for everything else, after the
@@ -2403,7 +2415,7 @@ it stood alone, and an optional nested model arrives as a `$ref` next to its des
 | `move_meta_money`, `correct_meta_money` | Puts money into a meta or takes it out; corrects that. Refuses more than there is, and a probable repeat until told otherwise. |
 | `offer_exclusion`, `offer_merge` | Shows an entry with the button that excludes it, or a line with the button that merges two categories, for a person to press and confirm. Changes nothing. |
 | `find_transactions` | Looks up recent entries to correct or show. With two categories, what is in both. |
-| `get_figures` | The figures of a period, all of it or of one category, of what is in two at once, of one person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too, and all of them together with each entry once. |
+| `get_figures` | The figures of a period, all of it or of one category, of what is in two at once, of one person or payment method: the ones the Painel shows, and month by month over several; what is still to come is apart. Of one month, its cotas too, those that join others with their names, and all of them together with each entry once. |
 | `get_faturas` | The faturas of the cartões: the one to be paid, the open one and the next, or the one due in a month, with total, days, what was paid and what is on it. |
 | `query_ledger` | Runs one read-only SQL query, for what `get_figures` does not give: one counterparty, a word, the largest expenses, an average. |
 | `ask_question` | One question, optionally with options to tap and the name of a new category as the last of them, which anyone may answer. Keeps the thread open. When it is all the run does, it ends the run. With `entry`, what is already known of an entry that cannot be recorded yet, which becomes a pending entry; with `pending`, asks again about one. |
@@ -2758,6 +2770,7 @@ a border, and a dashed one when it is only expected.
 | `previstos` | What became of a fixo in one month: its lançamento, or that there was none, its line in the conversa, and whether it was shown and notified. No row: nothing happened yet. |
 | `fixo_offers` | The buttons in the conversa that create, change or end a fixo. A row is there for as long as its button. |
 | `cotas`, `cota_terms`, `cota_categories` | The cotas, and what each is (limit, categorias) from each month on that it changed. A limit of NULL: it ended. |
+| `cota_parts` | The cotas that one joins, from the same months on; its name is in `cota_terms`. A part that ended may still be in it, and is not counted from the month in which it did. |
 | `cota_alerts` | Which thresholds of a cota were crossed in a month, and whether people were told. |
 | `contas`, `conta_owners`, `conta_holders` | The contas: name, bank, agência, number and type, whose each is, and its holders as the bank writes them. One that was removed keeps its row. |
 | `cartao_digits` | The last four digits of each card that buys on a cartão, who uses it (NULL: somebody without a login) and as what. |
@@ -2858,7 +2871,7 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
 
 The schema is a series of numbered SQL files in `src/nheww/migrations/`; the first, `0001_schema.sql`, is the whole
 schema as it was released and says what each table is for, and the others change it: `0002_several_categorias.sql` gave a lançamento,
-a fixo and what waits a list of categorias where each had one. A database keeps the number of the last one it ran, its
+a fixo and what waits a list of categorias where each had one, and `0003_joint_cotas.sql` let a cota join others. A database keeps the number of the last one it ran, its
 version, in SQLite's own `user_version`, and in `application_id` that it is of this series (`SERIES` in `db.py`). `Database.initialize()` runs at every start, with the
 lock of "One nheww per database" held:
 

@@ -23,6 +23,7 @@ import type {
   ConferenciaBehind,
   ConferenciaShown,
   IsExtrato,
+  JointGiven,
   IsOf,
   Contas,
   ContaSeen,
@@ -317,6 +318,8 @@ export const removeCategory = (id: number) =>
 /** The cotas as they are from this month on. Whatever is done to one is answered with all of them. */
 export const cotas = () => read<Cotas>(ask("GET", "/api/cotas", undefined, soon()));
 export const addCota = (sent: CotaGiven) => read<Cotas>(ask("POST", "/api/cotas", sent, soon()));
+/** One that joins others. */
+export const joinCotas = (sent: JointGiven) => read<Cotas>(ask("POST", "/api/cotas/join", sent, soon()));
 export const changeCota = (id: number, sent: CotaChange) =>
   read<Cotas>(ask("PATCH", `/api/cotas/${id}`, sent, soon()));
 export const removeCota = (id: number, sent: CotaSeen) =>
