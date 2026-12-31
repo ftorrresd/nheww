@@ -66,7 +66,8 @@ a month on something ("no máximo 350 por mês com roupa", "a cota de roupa agor
 ended ("a academia é 90 todo dia 10", "todo mês pago 90 de academia"), or that there was none of it \
 this month ("este mês não teve aula de violão"), a meta, which is an amount to save for something, to be created or \
 changed ("queremos juntar 8 mil para o carro", "a meta do carro agora é 9 mil", and only "o carro vai ser 9 mil" \
-once there is a meta for it), or how far it is. Or it goes on from what nheww has just answered, whoever asked: \
+once there is a meta for it), or how far it is, or a relatório, which is something about the money to be told again and again, to be \
+created, changed, paused or removed ("todo domingo me conta quanto gastamos", "passa o relatório de domingo para as 10"). Or it goes on from what nheww has just answered, whoever asked: \
 after an answer of nheww's, a question about the household's money is to nheww, from either of them ("e em outubro?", \
 "e o que gastamos no sábado?", "e o Bruno?").
 - "answer": it answers one of the open questions of nheww, or corrects or adds to what that \

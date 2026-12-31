@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any, Literal
 
+from .models import Opens
 from .money import Period
 from .store import Store
 from .text import normalize, quoted
@@ -103,6 +104,28 @@ class When:
         return at
 
 
+_WEEKDAYS = (
+    "todo domingo",
+    "toda segunda-feira",
+    "toda terça-feira",
+    "toda quarta-feira",
+    "toda quinta-feira",
+    "toda sexta-feira",
+    "todo sábado",
+)
+
+
+def when_said(when: When) -> str:
+    """ "todo domingo às 8:00". The app has the same (whenSaid in web/src/relatorios.tsx)."""
+    said = "todo dia"
+    if when.every == "week":
+        said = _WEEKDAYS[when.day or 0]
+    elif when.every == "month":
+        said = f"todo dia {'1º' if when.day == 1 else when.day}"
+    hour, minute = when.hour.split(":")
+    return f"{said} {'à' if int(hour) == 1 else 'às'} {int(hour)}:{minute}"
+
+
 def period(every: Every, day: date) -> Period:
     """What one that comes on this day is about."""
     if every == "week":
@@ -181,6 +204,9 @@ class Relatorios:
             raise Gone
         return _read(row)
 
+    def named(self, name: str) -> Relatorio | None:
+        return next((one for one in self.all() if normalize(one.name) == normalize(name)), None)
+
     def next(self, one: Relatorio) -> datetime | None:
         """When it comes next. None while it is paused."""
         if one.paused:
@@ -258,7 +284,11 @@ class Relatorios:
     def remove(self, number: int, revision: int, person: int) -> None:
         """What came of it stays in the conversa. Raises Gone and Changed."""
         with self._db.transaction():
-            self._seen(number, revision)
+            name = self._seen(number, revision).name
+            who = self._db.value("SELECT name FROM users WHERE id = ?1", person)
+            self._store.close_removals(
+                Opens("relatorio", number), f"{who} removeu o relatório {name}."
+            )
             self._db.run(
                 "UPDATE relatorios_told SET relatorio_id = NULL, asks = NULL WHERE relatorio_id = ?1",
                 number,

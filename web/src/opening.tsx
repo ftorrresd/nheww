@@ -12,12 +12,14 @@ import type { OpenedProps } from "./form";
 import { MetaDialog } from "./metas";
 import type { Panel } from "./painel";
 import { useFigures } from "./painel-line";
+import { RelatorioOpened } from "./relatorios";
 
 const FORMS: Partial<Record<Opens["of"], { the: string; Form: (props: OpenedProps) => JSX.Element }>> = {
   category: { the: "a categoria", Form: CategoryOpened },
   cota: { the: "a cota", Form: ({ id, ...rest }) => <CotaDialog which={id} {...rest} /> },
   meta: { the: "a meta", Form: ({ id, ...rest }) => <MetaDialog which={id} {...rest} /> },
   fixo: { the: "o fixo", Form: FixoOpened },
+  relatorio: { the: "o relatório", Form: RelatorioOpened },
 };
 
 /** The button under a line. */

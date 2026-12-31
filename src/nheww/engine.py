@@ -1839,6 +1839,11 @@ class Engine:
             savings=metas.latest(self.store.db, SAVINGS_SHOWN),
             cards=toolbox.cartoes.all(),
             contas=toolbox.contas.all(),
+            relatorios=[
+                (one, comes and comes.astimezone(self.settings.tz).date())
+                for one in self.relatorios.all()
+                for comes in [self.relatorios.next(one)]
+            ],
         )
 
         async def record(steps: int, prompt: int, completion: int, error: str | None) -> None:

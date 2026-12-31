@@ -200,6 +200,12 @@ class FixoIs:
 
 
 @dataclass(frozen=True)
+class RelatorioIs:
+    name: Any
+    fields: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class RemovalOffered:
     said: str
 
@@ -215,7 +221,7 @@ class Either:
 
 
 Expected = (
-    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Downloaded | Settled | MetaIs | CotaIs | FixoIs | RemovalOffered | Nothing | Either
+    Recorded | Changed | Asked | Replied | Remembered | Renamed | SentReceipt | Discarded | Offered | Created | MergeOffered | FixoOffered | Downloaded | Settled | MetaIs | CotaIs | FixoIs | RelatorioIs | RemovalOffered | Nothing | Either
 )
 
 
@@ -335,6 +341,12 @@ def fixo_is(name: Any, **fields: Any) -> FixoIs:
     """This fixo was created or changed, at once: its `amount`, `day`, `kind`, `counterparty` and `category` from the last
     of its changes on. What is left out is not checked."""
     return FixoIs(name, fields)
+
+
+def relatorio_is(name: Any, **fields: Any) -> RelatorioIs:
+    """This relatório was created or changed, at once: what it tells (`asks`), `every`, `day`, `time` and `paused`. What is left out is not
+    checked."""
+    return RelatorioIs(name, fields)
 
 
 def removal_offered(said: str) -> RemovalOffered:

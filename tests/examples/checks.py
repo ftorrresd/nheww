@@ -28,6 +28,7 @@ from tests.examples.example import (
     Nothing,
     Offered,
     Recorded,
+    RelatorioIs,
     Remembered,
     RemovalOffered,
     Renamed,
@@ -118,6 +119,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     found += _metas(of(MetaIs), seen)
     found += _kept("cota", [(one.name, {"limit": one.limit}) for one in of(CotaIs)], seen.cotas)
     found += _kept("fixo", [(one.name, one.fields) for one in of(FixoIs)], seen.kept_fixos)
+    found += _kept("relatório", [(one.name, one.fields) for one in of(RelatorioIs)], seen.relatorios)
     if (wanted := sorted(one.said for one in of(RemovalOffered))) != sorted(seen.removals):
         found.append(f"buttons that remove: {', '.join(seen.removals) or 'none'}, not {', '.join(wanted) or 'none'}")
     settled = {one.name: one.status for one in of(Settled)}
@@ -132,7 +134,7 @@ def judge(expected: Sequence[Expected], seen: Seen) -> list[str]:
     # The line of a new entry is its confirmation, and of a previsto that was settled the program says
     # so. `replied(without=...)` by itself only says what a reply, if there is one, must not have in it.
     awaited = [one for one in of(Replied) if one.figures or one.mentions or not one.without]
-    told = any(before != after for before, after in (seen.metas, seen.cotas, seen.kept_fixos, seen.categories))
+    told = any(before != after for before, after in (seen.metas, seen.cotas, seen.kept_fixos, seen.relatorios, seen.categories))
     if not seen.replies and (awaited or not (seen.questions or seen.receipts or seen.downloads or seen.new or seen.settled or told)):
         found.append("there was no reply")
     for one in of(Replied):
@@ -179,7 +181,7 @@ def _metas(wanted: list[MetaIs], seen: Seen) -> list[str]:
 
 
 def _kept(what: str, wanted: list[tuple[Any, dict[str, Any]]], seen: tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]]) -> list[str]:
-    """The cotas or the fixos that were created or changed."""
+    """The cotas, the fixos or the relatórios that were created or changed."""
     before, after = seen
     changed = {number: one for number, one in after.items() if before.get(number) != one}
     found = [f"{what} removed: {one['name']}" for number, one in before.items() if number not in after]

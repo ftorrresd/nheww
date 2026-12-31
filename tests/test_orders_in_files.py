@@ -45,6 +45,7 @@ async def test_what_lasts_is_never_done_from_a_message_with_a_file(send, store):
         ("save_fixo", {"fixo": "F1", "amount": 90}),
         ("save_meta", {"name": "Viagem", "amount": 5000}),
         ("dismiss_previsto", {"previsto": "F1 2026-12"}),
+        ("save_relatorio", {"name": "Semana", "text": "Quanto gastamos", "every": "week"}),
     ):
         (refused,) = await send("@nheww guarda isso", (name, given))
         assert refused["ok"] is False and "without the file" in refused["error"], name

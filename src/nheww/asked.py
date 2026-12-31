@@ -1,6 +1,6 @@
 """What people said in so many words. The model tells what somebody asks for, and may be wrong: it may take a wish for an
 order, or give a limit that nobody said. So before something of the casa's is created or changed because somebody asked
-for it (a cota, a fixo, a meta), the figures the model gives are looked for here.
+for it (a cota, a fixo, a meta, a relatório), the figures, days and hours the model gives are looked for here.
 
 `Words` is made of what people wrote or spoke in a conversation, and the answers they gave in it (Store.said_by_people):
 never of a file that came with it, nor of a memória.
@@ -8,6 +8,7 @@ never of a file that came with it, nor of a memória.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from collections.abc import Iterator
 
@@ -31,6 +32,22 @@ _WORD = re.compile(r"\d[\d.]*(?:,\d+)?|[a-z]+")
 # How another amount is asked for without saying it.
 _RELATIVE = re.compile(r"\b(dobr\w*|tripl\w*|metade|soma|mesm[oa]|igual)\b")
 _SOME_DAY = re.compile(r"\b(primeiro|ultimo|fim|final|comeco|inicio|hoje|ontem|amanha)\b")
+
+# From 0, as in relatorios.py.
+_WEEKDAYS = "domingo segunda terca quarta quinta sexta sabado".split()
+_ANY_WEEKDAY = "|".join(_WEEKDAYS)
+_WEEKEND = re.compile(r"\bfi(m|ns) de semana\b")
+# An hour without its number, or one that moves.
+_SOME_HOUR = re.compile(
+    r"\b(manha|tarde|noite|meio[ -]dia|meia[ -]noite|almoco|jantar|acord\w*|cedo|antes|depois)\b"
+)
+# "Todo domingo", "todas as noites", "cada mês", "aos sábados", "diário", "um relatório".
+_AGAIN = re.compile(
+    r"\btod[oa]s?\s+(?:[oa]s\s+)?(?:santo\s+|santa\s+)?"
+    rf"(?:dias?|manhas?|tardes?|noites?|semanas?|mes|meses|fi(?:m|ns)|finais|comeco|inicio|primeir\w+|ultim\w+|\d+|{_ANY_WEEKDAY})\b"
+    rf"|\bcada\b|\bsempre\b|\bvez(?:es)? (?:por|ao|na|no)\b|\b(?:{_ANY_WEEKDAY})s\b"
+    r"|\b(?:diari|semana[li]|mensa[li])\w*|\brelatorios?\b"
+)
 
 
 def _digits(word: str) -> int | None:
@@ -77,6 +94,26 @@ class Words:
     def day(self, day: int) -> bool:
         """Did somebody say this day of the month, or name it otherwise ("no fim do mês")?"""
         return day * 100 in self._figures or bool(_SOME_DAY.search(self._said))
+
+    def weekday(self, day: int) -> bool:
+        """Did somebody say this day of the week, from 0, a Sunday?"""
+        return (
+            _WEEKDAYS[day] in self._said
+            or (day in (0, 6) and bool(_WEEKEND.search(self._said)))
+            or bool(_SOME_DAY.search(self._said))
+        )
+
+    def hour(self, time: dt.time) -> bool:
+        """Did somebody say this hour ("às 19", "às 7 da noite"), or about when ("de manhã")?"""
+        said = {time.hour, time.hour % 12}
+        if any(hour * 100 in self._figures for hour in said):
+            return True
+        one = time.hour % 12 == 1 and re.search(r"\buma\b", self._said)
+        return bool(one or _SOME_HOUR.search(self._said))
+
+    def again(self) -> bool:
+        """Did somebody ask for something that comes again and again?"""
+        return bool(_AGAIN.search(self._said))
 
     def has(self, name: str) -> bool:
         words = re.findall(r"[^\W_]+", normalize(name))

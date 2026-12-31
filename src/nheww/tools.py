@@ -5,9 +5,9 @@ an error message it can correct, and every call (good or bad) is written to the 
 
 Nothing here destroys anything. An entry is excluded by a person, in the app (exclusion.py, which
 nothing here imports): offer_exclusion only puts the entry in the conversa with the button. Likewise two categories
-are merged by a person, and a category, a cota or a meta is removed and a fixo ended by one (categories.py, ending.py):
+are merged by a person, and a category, a cota, a meta or a relatório is removed and a fixo ended by one (categories.py, ending.py):
 offer_removal puts the button there.
-What the casa keeps (categories, cotas, fixos, metas) nheww creates and changes for whoever asks (save_*). What is
+What the casa keeps (categories, cotas, fixos, metas, relatórios) nheww creates and changes for whoever asks (save_*). What is
 created has only what people said (Toolbox._refuse_guess, asked.py), and each leaves a line in the conversa that says
 what it was before and opens its form (Toolbox._kept).
 An entry gets no category that is not on the list unless one of them chose it.
@@ -41,7 +41,7 @@ from pydantic import (
     WithJsonSchema,
 )
 
-from . import cotas, downloading, filing, fixos, keeping, metas, previstos, refunding
+from . import cotas, downloading, filing, fixos, keeping, metas, previstos, refunding, relatorios
 from .ahead import Ahead, InMonth, Outlook
 from .asked import Words
 from .cartoes import Cartao, Cartoes, Fatura
@@ -78,16 +78,19 @@ from .parcelas import MOST, AmountIs, Plan, plan
 from .pending import alike, conflict
 from .previstos import Previsto, Terms, fixo_said, month_of, month_said, months_after, offer_said
 from .prompts import LEDGER_SCHEMA
+from .relatorios import Every, Relatorio, Relatorios, When, when_said
 from .store import IN_CATEGORIES, CategoryTaken, Store, StoreError, TooLate
 from .text import (
     METHOD_NAMES,
     amount_error,
     amount_shown,
     before_and_after,
+    day_in_words,
     fmt_cents,
     normalize,
     parcelas_shown,
     parse_amount,
+    shortened,
 )
 
 log = logging.getLogger(__name__)
@@ -750,11 +753,39 @@ already count."""
     )
 
 
+class SaveRelatorio(Args):
+    """Creates a relatorio, what you tell all of them about their money again and again, or changes, pauses or resumes one. \
+Only when somebody asks for it. It comes once every day, week or month: say so when they want it otherwise."""
+
+    relatorio: str | None = Field(
+        None, description="The one to change, as it is listed. Empty = a new one."
+    )
+    name: str | None = Field(
+        None,
+        min_length=1,
+        max_length=relatorios.MAX_NAME,
+        description="Short, in Portuguese. Of a new one you choose it if they did not.",
+    )
+    text: str | None = Field(
+        None,
+        min_length=1,
+        max_length=relatorios.MAX_TEXT,
+        description="What to tell, in their words, without when it comes. It is about the day, week or month that just "
+        "ended: name a period only when they ask for another.",
+    )
+    every: Every | None = None
+    day: int | None = Field(
+        None, description="Only if they said: 0 (Sunday) to 6 of the week, or 1 to 31 of the month."
+    )
+    time: dt.time | None = Field(None, description="HH:MM (24h), only if they said.")
+    paused: bool | None = None
+
+
 class OfferRemoval(Args):
-    """Shows in the chat the button that removes a category, a cota or a meta, merges a category into another, or ends a \
+    """Shows in the chat the button that removes a category, a cota, a meta or a relatorio, merges a category into another, or ends a \
 fixo. It does nothing by itself: only a person can, by pressing it."""
 
-    what: Literal["category", "cota", "meta", "fixo"]
+    what: Literal["category", "cota", "meta", "fixo", "relatorio"]
     name: str = Field(
         description='As it is listed; of a cota, its name or a category in it; of a fixo, its number, "F2".'
     )
@@ -955,6 +986,7 @@ _TOOLS: dict[str, type[Args]] = {
     "save_fixo": SaveFixo,
     "dismiss_previsto": DismissPrevisto,
     "save_meta": SaveMeta,
+    "save_relatorio": SaveRelatorio,
     "offer_removal": OfferRemoval,
     "move_meta_money": MoveMetaMoney,
     "correct_meta_money": CorrectMetaMoney,
@@ -982,6 +1014,7 @@ _ORDERS = (
     "offer_removal",
     "dismiss_previsto",
     "save_meta",
+    "save_relatorio",
     "move_meta_money",
     "correct_meta_money",
     "remember",
@@ -989,7 +1022,14 @@ _ORDERS = (
 
 # What lasts, or is not seen under the answer, is not done from a message that brings a file.
 # (A fixo that is not there yet can be offered: the button waits for a person.)
-_NOT_WITH_A_FILE = ("remember", "save_category", "save_cota", "save_meta", "dismiss_previsto")
+_NOT_WITH_A_FILE = (
+    "remember",
+    "save_category",
+    "save_cota",
+    "save_meta",
+    "save_relatorio",
+    "dismiss_previsto",
+)
 
 _ENTRY_NUMBERS = re.compile(
     r"(?:#|\b(?:lançamentos?|números?|n[ºo°]\.?)\s+#?)(\d+(?:(?:\s*,\s*|\s+e\s+)#?\d+)*)\b(?![.,]\d)",
@@ -1341,6 +1381,7 @@ class Toolbox:
         self.ahead, self.cotas, self.cartoes = Ahead(store), Cotas(store), Cartoes(store)
         self.contas = Contas(store)
         self.metas = metas.Metas(store)
+        self.relatorios = Relatorios(store)
         self.calls = 0
         self.refused = 0  # entries that were not recorded: the model was told what is wrong
 
@@ -3186,6 +3227,9 @@ class Toolbox:
         elif a.what == "cota":
             cota = self._cota(a.name)
             of, said = Opens("cota", cota.id), f"Remover a {cota.called}?"
+        elif a.what == "relatorio":
+            one = self._relatorio(a.name)
+            of, said = Opens("relatorio", one.id), f"Remover o relatório {one.name}?"
         else:
             meta = self._meta(a.name)
             of, said = Opens("meta", meta.id), f"Remover a meta {meta.name}?"
@@ -3212,6 +3256,133 @@ class Toolbox:
             "status": "The system says so in the chat.",
             "your_reply": "One short sentence that says so." if self.run.awaited else '"-"',
         }
+
+    # --- relatórios --------------------------------------------------------------------------------
+
+    def _relatorio(self, name: str) -> Relatorio:
+        if (found := self.relatorios.named(name)) is not None:
+            return found
+        known = ", ".join(repr(one.name) for one in self.relatorios.all())
+        if not known:
+            raise StoreError("Nothing was done: they have no relatorio yet. Say so.")
+        raise StoreError(f"Nothing was done: there is no relatorio {name!r}. They are: {known}.")
+
+    async def _save_relatorio(self, a: SaveRelatorio) -> dict:
+        self._refuse_after_asking()
+        try:
+            if a.relatorio is None:
+                return self._create_relatorio(a)
+            return self._change_relatorio(a, self._relatorio(a.relatorio))
+        except relatorios.NameTaken as exc:
+            raise StoreError(
+                f"Nothing was done: there is a relatorio called {a.name!r} already. If it tells the same, say so. To change "
+                "it, pass it in `relatorio`. Otherwise give this one another name."
+            ) from exc
+        except relatorios.TooMany as exc:
+            raise StoreError(
+                f"Nothing was done: {relatorios.MOST} relatorios come already, which is the most. Say so, and that one has "
+                "to be paused or removed first."
+            ) from exc
+        except relatorios.NoSuchDay as exc:
+            raise StoreError(
+                "Nothing was done: a day of the week is 0 (Sunday) to 6, and one of the month 1 to 31."
+            ) from exc
+        except (relatorios.NoName, relatorios.NoText) as exc:
+            raise StoreError("Nothing was done: a relatorio has a name and a text.") from exc
+
+    def _when_told(self, a: SaveRelatorio, otherwise: When) -> When:
+        """When it is to come, with a day and an hour that somebody said. What nobody did is as in `otherwise`."""
+        hour = f"{a.time:%H:%M}" if a.time else otherwise.hour
+        now = When.of(otherwise.every, otherwise.day if a.day is None else a.day, hour)
+        words, unsaid = self._words(), []
+        if now.day not in (None, otherwise.day) and not (
+            words.weekday(now.day) if now.every == "week" else words.day(now.day)
+        ):
+            unsaid.append("that day")
+        if a.time and now.hour != otherwise.hour and not words.hour(a.time):
+            unsaid.append("that hour")
+        if unsaid:
+            raise StoreError(
+                f"Nothing was done: they did not say {' nor '.join(unsaid)}. A new one needs neither: leave it out, and it "
+                "comes as is usual. To change one, ask."
+            )
+        return now
+
+    def _comes(self, one: Relatorio, which: str) -> str:
+        """ " O primeiro chega no dia 6 de dezembro."."""
+        at = self.relatorios.next(one)
+        if at is None:
+            return ""
+        tz = self.settings.tz
+        day = day_in_words(at.astimezone(tz).date(), self.store.db.clock().astimezone(tz).date())
+        short = one.when.every == "month" and (one.when.day or 1) > 28
+        return f" O {which} chega no dia {day}." + (
+            " Nos meses mais curtos, chega no último dia." if short else ""
+        )
+
+    def _create_relatorio(self, a: SaveRelatorio) -> dict:
+        if not self._words().again():
+            raise StoreError(
+                "Nothing was done: nobody asked to be told something again and again. If they ask for it now, answer. "
+                "If they may mean a relatorio, ask with ask_question how often."
+            )
+        self._refuse_guess(
+            [
+                what
+                for what, value in (
+                    ("what it is to tell", a.text),
+                    ("how often (every day, week or month)", a.every),
+                    ("its name (which you choose)", a.name),
+                )
+                if not value
+            ]
+        )
+        assert a.name and a.text and a.every  # noqa: S101 - refused above
+        when = self._when_told(a, When.of(a.every))
+        one = self.relatorios.create(a.name, a.text, when, self.run.user.id)
+        line = f"Relatório criado: {one.name}, {when_said(one.when)}." + self._comes(
+            one, "primeiro"
+        )
+        self._kept(line, "relatorio", one.id)
+        return {"ok": True, "name": one.name, **IN_THE_LINE}
+
+    def _change_relatorio(self, a: SaveRelatorio, was: Relatorio) -> dict:
+        """What they did not speak of stays as it is now, whoever changed it last."""
+        if a.day is not None and (a.every or was.when.every) == "day":
+            raise StoreError(
+                "Nothing was done: it comes every day. For one day, pass also `every`."
+            )
+        otherwise = was.when
+        if a.every not in (None, was.when.every):
+            otherwise = When.of(a.every, hour=was.when.hour)
+        now = self.relatorios.change(
+            was.id,
+            was.revision,
+            self.run.user.id,
+            name=a.name,
+            asks=a.text,
+            when=self._when_told(a, otherwise),
+            paused=a.paused,
+        )
+        self._refuse_same([1] if now != was else [], f"{was.name!r}, {when_said(was.when)}")
+        done = "alterado"
+        if now.paused != was.paused:
+            done = "pausado" if now.paused else "ativo de novo"
+        changes = [
+            (label, before, after)
+            for label, before, after in (
+                ("Nome", was.name, now.name),
+                ("Quando", when_said(was.when), when_said(now.when)),
+                ("O que conta", *(f'"{shortened(one.asks, 200)}"' for one in (was, now))),
+            )
+            if before != after
+        ]
+        line = f"Relatório {done}: {now.name}."
+        line += f" {before_and_after(changes)}" if changes else ""
+        if now.when != was.when or now.paused != was.paused:
+            line += self._comes(now, "próximo")
+        self._kept(line, "relatorio", now.id)
+        return {"ok": True, "name": now.name, **IN_THE_LINE}
 
     # --- metas -------------------------------------------------------------------------------------
 

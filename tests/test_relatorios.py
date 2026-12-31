@@ -281,6 +281,7 @@ async def test_a_text_that_asks_to_record_change_or_remove_changes_nothing(casa,
         ("offer_removal", {"what": "category", "name": "Mercado"}),
         ("remember", {"text": "mercado é no crédito"}),
         ("save_meta", {"name": "Viagem", "amount": 100}),
+        ("save_relatorio", {"name": "Outro", "text": "Quanto gastamos", "every": "day"}),
         ("ask_question", {"question": "Onde foi?"}),
         ("stay_quiet", {}),
     ]

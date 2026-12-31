@@ -36,6 +36,7 @@ from tests.examples.example import (
     pdf,
     photo,
     recorded,
+    relatorio_is,
     remembered,
     renamed,
     replied,
@@ -178,6 +179,15 @@ async def test_what_becomes_of_a_meta_is_expected(settings):
     assert found == ["meta Geladeira, saved: expected 100.00, got 200.00"]
     [one, *_] = await problems(settings, ana("guardei 50 na geladeira", replied()), turns=[move, say("✅ Anotei na meta.")], **given)
     assert one.startswith("meta created or changed without being expected")
+
+
+async def test_what_becomes_of_a_relatorio_is_expected(settings):
+    new = [use(("save_relatorio", {"name": "Mercado", "text": "Quanto gastamos com mercado", "every": "week"})), say("-")]
+    asks = "todo domingo me conta quanto gastamos com mercado"
+    assert await problems(settings, ana(asks, relatorio_is("Mercado", every="week", day=0, time="08:00")), turns=new) == []
+    assert await problems(settings, ana(asks, relatorio_is("Mercado", time="10:00")), turns=new) == ["relatório Mercado, time: expected 10:00, got 08:00"]
+    [one] = await problems(settings, ana(asks, replied()), turns=[new[0], say("Certo, Ana.")])
+    assert one.startswith("relatório created or changed without being expected")
 
 
 async def test_a_link_that_downloads_is_expected_with_all_that_it_asks_for(settings):
@@ -657,6 +667,19 @@ AS_IT_SHOULD = {
     "removals-are-buttons": [
         use(("offer_removal", {"what": "cota", "name": "Restaurantes"})), say("Para remover, é só confirmar abaixo, Ana."),
         use(("offer_removal", {"what": "meta", "name": "Geladeira"})), say("Para remover, é só confirmar abaixo, Bruno."),
+    ],
+    "relatorio-by-asking": [
+        use(("save_relatorio", {"name": "Mercado", "text": "Quanto gastamos com mercado", "every": "week", "day": 0})), say("-"),
+        use(("save_relatorio", {"relatorio": "Mercado", "time": "10:00"})), say("-"), use(("save_relatorio", {"relatorio": "Mercado", "paused": True})), say("-"),
+        use(("offer_removal", {"what": "relatorio", "name": "Mercado"})), say("Para remover, é só confirmar abaixo, Bruno."),
+    ],
+    "relatorio-lacks-how-often": [
+        use(("ask_question", {"question": "De quanto em quanto tempo, Bruno?", "options": ["Todo dia", "Toda semana", "Todo mês"]})),
+        use(("save_relatorio", {"name": "Gastos por categoria", "text": "Os gastos por categoria", "every": "month"})), say("-"),
+    ],
+    "told-now-or-told-anyway": [
+        use(("get_figures", {"period": "week:2026-03-15"})), say("Nesta semana vocês gastaram <b>R$ 125,00</b>, Bruno."),
+        say("Eu já aviso vocês quando a cota do mercado está acabando, Ana."),
     ],
     "spending-less-is-only-talk": [use(("stay_quiet", {})), use(("stay_quiet", {})), use(("stay_quiet", {}))],
     "meta": [

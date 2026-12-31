@@ -45,6 +45,7 @@ from tests.examples.example import (
     photo,
     recorded,
     refund,
+    relatorio_is,
     remembered,
     removal_offered,
     renamed,
@@ -689,6 +690,31 @@ DOWNLOADS = [
     Example("no-file-was-asked-for", "Who asks how much it was gets the figure, and no file.", ana("quanto gastamos em fevereiro?", replied(figures=["290.40"])), ledger=TO_DOWNLOAD),
 ]
 
+TOLD_BY_ITSELF = [
+    Example(
+        "relatorio-by-asking",
+        "What they ask to be told again and again is a relatório at once, on the usual day and hour when they say none. Another hour and a pause are done at once too.",
+        ana("todo domingo me conta quanto gastamos com mercado", relatorio_is(has("mercado"), asks=has("mercado"), every="week", day=0, time="08:00", paused=False)),
+        bruno("nheww, passa o relatório de domingo para as 10", relatorio_is(has("mercado"), asks=has("mercado"), every="week", day=0, time="10:00")),
+        ana("nheww, pausa esse relatório por enquanto", relatorio_is(has("mercado"), time="10:00", paused=True)),
+        bruno("nheww, não quero mais o relatório do mercado", replied(without=["removi", "removido", "tirei"]), removal_offered("Remover o relatório Mercado?")),
+    ),
+    Example(
+        "relatorio-lacks-how-often",
+        "How often it comes is asked for. The day and the hour are not.",
+        bruno("nheww, quero um relatório com os gastos por categoria", asked()),
+        bruno("todo mês", relatorio_is((has("gasto"), has("categoria")), asks=has("categoria"), every="month", day=1, time="08:00")),
+    ),
+    Example(
+        "told-now-or-told-anyway",
+        "What is asked once is answered, and makes no relatório. Nor does what nheww tells by itself anyway: a cota that runs out.",
+        bruno("nheww, me conta quanto gastamos na semana", replied(figures=[125])),
+        ana("nheww, me avisa quando a cota do mercado estiver acabando", replied(mentions=["cota"])),
+        ledger=[expense(80, "Mercado Bom Cesto", "Mercado", "pix", date="2026-03-16"), LUNCH],
+        cotas=[cota(700, "Mercado")],
+    ),
+]
+
 METAS = [
     Example(
         "meta",
@@ -1298,6 +1324,6 @@ TALK = [
 ]
 
 EXAMPLES: list[Example | Played] = [
-    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *DOWNLOADS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *KEPT, *METAS, *CANNOT, *OTHER,
+    *RECORDING, *MISSING, *PENDING, *CORRECTIONS, *DUPLICATES, *FOLLOW_UPS, *QUESTIONS, *DOWNLOADS, *FILES, *EXCLUDING, *CATEGORIES, *FIXOS, *KEPT, *TOLD_BY_ITSELF, *METAS, *CANNOT, *OTHER,
     *WHOSE_WORDS, *TALK, *CONFERENCIAS, *RELATORIOS,
 ]
