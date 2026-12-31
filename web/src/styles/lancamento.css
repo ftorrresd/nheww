@@ -361,3 +361,8 @@ section > .entries {
 .the-banks b {
   font-size: 1.1875rem;
 }
+
+/* What is not known of a purchase ends the list of its parcelas, and is no part of the buttons under it. */
+.unknown {
+  margin: 4px 0 16px;
+}

@@ -104,7 +104,7 @@ function Source({ one }: { one: FaturaShown }) {
       </p>
     );
   }
-  const { open, checked, waits, waits_amount, parcelas, parcelas_amount, says_total } = sent;
+  const { open, checked, waits, waits_amount, says_total } = sent;
   const how = open
     ? "Uma parcial desta fatura já foi conferida. O total é calculado pelo que está registrado."
     : `${checked ? "Conferida com a fatura do banco." : "Total da fatura do banco, que ainda está em conferência."}${says_total ? "" : " O arquivo não diz o total, e este é a soma das compras."}`;
@@ -117,13 +117,6 @@ function Source({ one }: { one: FaturaShown }) {
         <p class="note">
           {inOnePiece(
             waits === 1 ? `1 movimentação espera uma resposta, R$ ${waits_amount}.` : `${waits.toLocaleString("pt-BR")} movimentações esperam uma resposta, R$ ${waits_amount} ao todo.`,
-          )}
-        </p>
-      )}
-      {parcelas > 0 && (
-        <p class="note">
-          {inOnePiece(
-            parcelas === 1 ? `1 parcela não tem lançamento, R$ ${parcelas_amount}.` : `${parcelas.toLocaleString("pt-BR")} parcelas não têm lançamento, R$ ${parcelas_amount} ao todo.`,
           )}
         </p>
       )}

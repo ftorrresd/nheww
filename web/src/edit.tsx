@@ -171,6 +171,7 @@ const blank = ({ today, now }: Choices, me: number): EntryDetail => ({
   restorable_until: null,
   history: [],
   purchase: [],
+  unknown_parcelas: [],
   divisible: true,
   kind_stays: false,
   today,
@@ -594,7 +595,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
         </p>
       ) : (
       <Labelled
-        {...field("amount", whole ? "Valor da compra em reais" : "Valor em reais")}
+        {...field("amount", whole ? (base.unknown_parcelas.length ? `Valor das ${base.entry.parcelas} parcelas em reais` : "Valor da compra em reais") : "Valor em reais")}
         note={bank && amountNote(bank, is.amount)}
         look="amount-field"
         letters={lettersOf(value.amount)}
@@ -619,7 +620,7 @@ function Form({ adding, typed: before, base, begun, offer, whole, onChoose, onLe
             {[false, true].map((all) => (
               <label key={String(all)}>
                 <input type="radio" name="whole" checked={whole === all} onChange={() => choose(all)} />
-                {all ? `A compra toda (${base.entry.parcelas} parcelas)` : "Só esta parcela"}
+                {all ? `${base.unknown_parcelas.length ? "Todas as registradas" : "A compra toda"} (${base.entry.parcelas} parcelas)` : "Só esta parcela"}
               </label>
             ))}
           </div>

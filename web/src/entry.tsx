@@ -102,6 +102,7 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
         </a>
       )}
       {detail && detail.purchase.length > 1 && <Purchase parcelas={detail.purchase} open={entry} />}
+      {detail && detail.unknown_parcelas.length > 0 && <Unknown which={detail.unknown_parcelas} />}
       {entry.receipt && <Receipt file={entry.receipt} />}
       {history.length > 0 && (
         <ol class="history" aria-label="Histórico">
@@ -122,6 +123,20 @@ export function EntryDetails({ entry, onEdit }: { entry: Entry; onEdit: () => vo
 
 /** Another lançamento, that this one goes with. */
 const inShort = ({ counterparty, amount, date }: Entry) => `${counterparty}, R$ ${amount}, ${fullDay(date)}`;
+
+/** Nobody told this purchase: the fatura of a later parcela brought it. */
+function Unknown({ which }: { which: number[] }) {
+  const last = which.at(-1)!;
+  return (
+    <p class="note unknown">
+      {inOnePiece(
+        last === 1
+          ? "A parcela 1 não está registrada. Para ela entrar, mande a fatura dela."
+          : `As parcelas 1 ${last === 2 ? "e" : "a"} ${last} não estão registradas. Para elas entrarem, mande as faturas delas.`,
+      )}
+    </p>
+  );
+}
 
 /** Every parcela of a purchase, each a way to the month it counts in, where it is a line of its own. */
 function Purchase({ parcelas, open }: { parcelas: Parcela[]; open: Entry }) {

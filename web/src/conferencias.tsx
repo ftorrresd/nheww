@@ -291,22 +291,21 @@ function worth({ waits_out, waits_in }: ConferenciaShown): string {
 
 /** How far it is, and what came of it. */
 function said(one: ConferenciaShown): string {
-  const { step, count, right, corrected, added, waits, out, later, ended_by } = one;
+  const { step, count, right, corrected, added, waits, out, not_come, ended_by } = one;
   if (one.undone_by !== null) return `Desfeita por ${one.undone_by}.`;
   if (step === "collecting") return "";
   if (step === "comparing") {
     return `Conferindo… ${(count - waits).toLocaleString("pt-BR")} de ${movimentosOf(count)} já ${count - waits === 1 ? "resolvida" : "resolvidas"}.`;
   }
   if (!count) return ended_by ? `Encerrada por ${ended_by}.` : "";
-  if (step === "finished" && right && !corrected && !added && !waits && !out && !later) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
+  if (step === "finished" && right && !corrected && !added && !waits && !out && !not_come) return count === 1 ? "Tudo certo: a movimentação já estava registrada." : "Tudo certo: todas as movimentações já estavam registradas.";
   const all = [
     ...some(right, "já estava certo", "já estavam certos"),
     ...some(corrected, "corrigido", "corrigidos"),
     ...some(added, "incluído", "incluídos"),
     ...some(out, "ficou de fora", "ficaram de fora"),
-    ...some(later, "parcela sem lançamento", "parcelas sem lançamento"),
     ...(step === "finished" ? some(waits, "ficou por responder", "ficaram por responder") : some(waits, "por responder", "por responder")),
-  ].join(", ") + worth(one);
+  ].join(", ") + worth(one) + (not_come ? `. ${some(not_come, "parcela não veio na fatura", "parcelas não vieram na fatura").join("")}` : "");
   if (step === "asking") return `${all}.`;
   const how = ended_by ? `Encerrada por ${ended_by}.` : waits ? "Encerrada depois de três dias sem resposta:" : "Tudo conferido:";
   return `${how} ${all}.`;
@@ -402,9 +401,11 @@ function Answers({ asks, alone, children, onDone }: AnswersProps) {
         </button>
       )}
       {children}
-      <button key={`${which} leave`} type="button" class="bare" aria-disabled={busy} onClick={() => tap("leave")}>
-        Não registrar
-      </button>
+      {asks.can_leave && (
+        <button key={`${which} leave`} type="button" class="bare" aria-disabled={busy} onClick={() => tap("leave")}>
+          Não registrar
+        </button>
+      )}
       {error && (
         <p class="error" role="alert">
           {error}
@@ -645,7 +646,11 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
           <Movimentos
             {...lines}
             title="Dependem dessas respostas"
-            note="Podem ser o outro lado de uma transferência que está nas perguntas."
+            note={
+              behind.every(({ parcela }) => parcela)
+                ? "São as próximas parcelas de compras que estão nas perguntas."
+                : "Podem ser o outro lado de uma transferência, ou a próxima parcela de uma compra, que está nas perguntas."
+            }
             those={behind}
           />
           <Movimentos
@@ -662,12 +667,6 @@ export function ConferenciaPage({ panel, onEdit, onComplete, onSaving, onRegiste
             title="Ficaram de fora"
             note="Alguém excluiu estes ou preferiu não registrar, ou o próprio banco cancelou. Eles não voltam sozinhos."
             those={those("out")}
-          />
-          <Movimentos
-            {...lines}
-            title="Parcelas sem lançamento"
-            note={inOnePiece(`São de compras parceladas que ninguém contou, R$ ${one.later_amount} ao todo. Já estão no total da fatura, mas eu ainda não registro parcelas.`)}
-            those={those("later")}
           />
         </>
       )}
@@ -857,12 +856,22 @@ function Questions({ panel, today, several, title, questions, movimentos, onComp
     answered.current = undefined;
   }, [all]);
   if (!questions.length) return null;
+  const missing = questions.filter(({ can_leave }) => !can_leave).length;
   return (
     <section>
       <h2>
         {title} <span class="note">{questions.length.toLocaleString("pt-BR")}</span>
       </h2>
-      <p class="note">O que está aqui não entra em nenhum total até alguém responder.</p>
+      <p class="note">
+        {!missing && "O que está aqui não entra em nenhum total até alguém responder."}
+        {missing === questions.length &&
+          (missing === 1
+            ? "Até alguém responder, esta parcela continua contando no mês em que era esperada."
+            : "Até alguém responder, estas parcelas continuam contando no mês em que eram esperadas.")}
+        {!!missing &&
+          missing < questions.length &&
+          "O que está aqui não entra em nenhum total até alguém responder. As parcelas que não vieram continuam contando no mês em que eram esperadas."}
+      </p>
       <ul class="entries questions" aria-label={title} ref={list}>
         {questions.map((one, n) => (
           <QuestionLine
@@ -1018,7 +1027,7 @@ interface LinesProps extends Omit<MovimentosProps, "title" | "note"> {
 function Lines({ panel, today, several, yields, name, those, onEdit, onSaving }: LinesProps) {
   return (
     <ul class="entries" aria-label={name}>
-      {those.flatMap(({ number, date, entry, saving, text, way, amount, was, conta, fatura, digits, parcela, other }, n) => [
+      {those.flatMap(({ number, date, entry, saving, text, way, amount, was, conta, fatura, digits, parcela, follow, other }, n) => [
         date !== those[n - 1]?.date && (
           <li key={date} class="day">
             <span>{dayName(date, today)}</span>
@@ -1033,7 +1042,12 @@ function Lines({ panel, today, several, yields, name, those, onEdit, onSaving }:
             under={
               <>
                 {was && <Corrected {...{ was, entry, today }} />}
-                <OnExtrato {...{ text, date, entry, today }} on={inFile(fatura, several ? conta : undefined)} card={digits} sum={yields.find((one) => one.entry === entry.number)} />
+                <OnExtrato {...{ text, date, entry, today }} of={parcela} on={inFile(fatura, several ? conta : undefined)} card={digits} sum={yields.find((one) => one.entry === entry.number)} />
+                {follow > 0 && (
+                  <span class="other-side">
+                    {inOnePiece(follow === 1 ? "A parcela seguinte também entrou, no mês dela." : `As ${follow} parcelas seguintes também entraram, uma por mês.`)}
+                  </span>
+                )}
                 {other && (
                   <span class="other-side">
                     {inFile(other.fatura, other.conta)}: {other.text}
@@ -1076,18 +1090,19 @@ interface OnExtratoProps {
   date: string;
   entry: Entry;
   today: string;
+  of: string | null; // which parcela it is: "3/10"
   card: string | null; // the last digits of the one it was bought with
   sum?: YieldsOf;
 }
 
 /** What the bank has of a lançamento: a movimento, or the yields of a month. */
-function OnExtrato({ on, text, date, entry, today, card, sum }: OnExtratoProps) {
+function OnExtrato({ on, text, date, entry, today, of, card, sum }: OnExtratoProps) {
   if (!sum || sum.count === 1) {
     return (
       <>
         {on}: {text}
         {card && inOnePiece(`, final ${card}`)}
-        {entry.date !== date && `. O lançamento é de ${dayName(entry.date, today)}`}
+        {entry.date !== date && `. ${of ? "Esta parcela" : "O lançamento"} é de ${dayName(entry.date, today)}`}
       </>
     );
   }
