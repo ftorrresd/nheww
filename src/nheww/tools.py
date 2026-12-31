@@ -2365,7 +2365,8 @@ class Toolbox:
         changes: dict[str, Any] = {}
         created: list[str] = []
         if given.keys() & {"categories", "add_category", "remove_category"}:
-            changes["categories"] = self._corrected(a, entry)
+            its = await self.store.get_transaction(a.transaction_id, whole=True) if whole else None
+            changes["categories"] = self._corrected(a, its or entry)
             created = [one for one in changes["categories"] if not self.store.find_category(one)]
         for key, value in given.items():
             if key == "person":

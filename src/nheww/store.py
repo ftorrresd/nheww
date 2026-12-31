@@ -1342,7 +1342,8 @@ class Store:
         over (months_over says which), but for the excluded ones. The `amount` is then the one of
         the whole purchase, which is divided again (or `each`, that of every parcela), and `day`
         the one of the first parcela, which the others follow. `installments` divides it into
-        another number of them: also an entry that was not in parcelas.
+        another number of them: also an entry that was not in parcelas. One that has a categoria of
+        its own keeps it, unless that is what is taken away (filing.after).
 
         `guessed`: as in `add`. `conferencia`: the one that found it on an extrato, which is in its history also when nothing changed."""
         changes = dict(changes)
@@ -1395,8 +1396,12 @@ class Store:
             elif again or total != sum(amounts):
                 amounts = self._split(total, len(rows))
             days = self._days(rows, day, again=again)
+            seen = [one["id"] for one in map(self.find_category, before["categories"]) if one]
             for row, amount, on in zip(rows, amounts, days, strict=True):
-                self._correct_row(row, changes | {"amount_cents": amount}, on, time, guessed)
+                its = changes | {"amount_cents": amount}
+                if "category_ids" in its:
+                    its["category_ids"] = filing.after(row["category_ids"], seen, its["category_ids"])  # fmt: skip
+                self._correct_row(row, its, on, time, guessed)
             after = self._transaction(tx_id, whole=whole)
             assert after is not None  # noqa: S101 - nothing takes away the first one
             fields = [
@@ -1404,7 +1409,14 @@ class Store:
                 for name in _TOLD
                 if before[name] != after[name]
             ]
-            # A parcela that had a value of its own may change when the purchase as a whole does not.
+            # A parcela that had a value of its own may change when the purchase as a whole does not. What categorias
+            # it lost by that is told.
+            own = {one for row in rows for one in row["category_ids"]} - set(seen)
+            if own and "category_ids" in changes and set(before["categories"]) == set(after["categories"]):  # fmt: skip
+                left = {one for row in self._corrected(tx_id, whole) for one in row["category_ids"]}
+                if gone := [one["name"] for one in self.categories() if one["id"] in own - left]:
+                    had = [*before["categories"], *gone]
+                    fields.append({"field": "categories", "before": had, "after": after["categories"]})  # fmt: skip
             now = {row["id"]: _said(row) for row in self._corrected(tx_id, whole)}
             if (
                 conferencia is not None

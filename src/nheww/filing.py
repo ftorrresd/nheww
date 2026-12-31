@@ -165,6 +165,22 @@ def same(some: Collection[Any], others: Collection[Any]) -> bool:
     return set(some) == set(others)
 
 
+def within(some: Collection[Any], others: Collection[Any]) -> bool:
+    """Has one of the two all that the other has? A payment and its fixo may be told apart by one categoria more."""
+    return set(some) <= set(others) or set(others) <= set(some)
+
+
+def after(its: Sequence[Any], seen: Sequence[Any], now: Sequence[Any]) -> list[Any]:
+    """The categorias of a parcela, after a person changed those of the whole purchase from `seen` to `now`: what came and
+    what went, and nothing else that it has of its own. When nothing would be left, `now`, and also when it is given the same
+    ones again, which can only mean that all the parcelas are to have those."""
+    came, gone = set(now) - set(seen), set(seen) - set(now)
+    if not came and not gone:
+        return list(now)
+    kept = [one for one in now if one in its or one in came]
+    return kept + [one for one in its if one not in now and one not in gone] or list(now)
+
+
 def said(names: Iterable[str]) -> str | None:
     """In one line: "Restaurantes, Viagem". None: it has none."""
     return ", ".join(names) or None

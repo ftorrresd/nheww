@@ -210,3 +210,60 @@ async def test_the_whole_amount_counts_in_each_and_once_in_everything_else(casa,
     answer = await ana.post(f"/api/categories/{ids['Transporte']}/merge", json={"into": ids["Restaurantes"], "seen": 1})
     assert answer.status_code == 200, answer.text
     assert {tuple(one["categories"]) for one in await casa.store.parcelas(trip)} == {("Restaurantes", "Casa")}
+
+
+async def in_three(phone) -> list[int]:
+    """A purchase in 3x of Casa, whose second parcela is of Lazer too. -> its parcelas."""
+    first = (await sent(phone, amount="300", category="Casa", installments=3)).json()["detail"]["entry"]["number"]
+    numbers = [one["number"] for one in (await opened(phone, first, whole=True))["purchase"]]
+    second = (await opened(phone, numbers[1]))["entry"]
+    assert (await corrected(phone, second, categories=["Casa", "Lazer"])).status_code == 200
+    return numbers
+
+
+async def of_each(phone, numbers: list[int]) -> list[list[str]]:
+    return [(await opened(phone, one))["entry"]["categories"] for one in numbers]
+
+
+@pytest.mark.parametrize(
+    ("now", "each"),
+    [
+        (["Casa", "Mercado"], [["Casa", "Mercado"], ["Casa", "Mercado", "Lazer"], ["Casa", "Mercado"]]),
+        (["Mercado"], [["Mercado"], ["Mercado", "Lazer"], ["Mercado"]]),
+        (["Lazer"], [["Lazer"]] * 3),
+    ],
+)
+async def test_a_correction_of_the_whole_purchase_leaves_a_parcela_what_it_has_alone(casa, ana, now, each):
+    numbers = await in_three(ana)
+    bruno = await casa.logged_in("Bruno")
+    whole = (await opened(bruno, numbers[0], whole=True))["entry"]
+    assert whole["categories"] == ["Casa"]
+    assert (await corrected(bruno, whole, whole=True, categories=now, description="Do jeito novo")).status_code == 200
+    assert await of_each(ana, numbers) == each
+
+
+async def test_given_the_same_ones_again_all_have_those_and_the_history_says_what_went(casa, ana):
+    numbers = await in_three(ana)
+    whole = (await opened(ana, numbers[0], whole=True))["entry"]
+    assert (await corrected(ana, whole, whole=True, categories=["Casa"])).status_code == 200
+    assert await of_each(ana, numbers) == [["Casa"]] * 3
+    [change] = (await opened(ana, numbers[0], whole=True))["history"][-1]["changes"]
+    assert (change["what"], change["before"], change["after"]) == ("Categoria retirada", None, "Lazer")
+
+
+async def test_what_is_taken_from_the_purchase_goes_from_each_parcela(casa, ana):
+    numbers = await in_three(ana)
+    whole = (await opened(ana, numbers[0], whole=True))["entry"]
+    await corrected(ana, whole, whole=True, categories=["Casa", "Mercado"])
+    whole = (await opened(ana, numbers[0], whole=True))["entry"]
+    await corrected(ana, whole, whole=True, categories=["Mercado"])
+    assert await of_each(ana, numbers) == [["Mercado"], ["Mercado", "Lazer"], ["Mercado"]]
+
+
+async def test_in_the_conversa_too_whichever_parcela_the_model_names(casa, ana):
+    numbers = await in_three(ana)
+    casa.llm.queue(use(("update_transaction", {"transaction_id": numbers[1], "whole": True, "add_category": "Mercado"})), say("Certo."))
+    await write(ana, "nheww, a compra toda é também de Mercado", "k9")
+    await casa.engine.idle()
+    assert casa.llm.tool_results()[-1]["ok"]
+    assert await of_each(ana, numbers) == [["Casa", "Mercado"], ["Casa", "Mercado", "Lazer"], ["Casa", "Mercado"]]

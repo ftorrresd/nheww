@@ -1713,6 +1713,8 @@ parcelas, is compared by its total too.
 line the app asks which; the line of a purchase is the whole, and lists its parcelas, each a way to its
 own line in the Painel. nheww has to say which (`whole`) or ask.
 
+- What a correction of the whole adds to the categorias and takes from them is done to each parcela's own: one that was given another
+  alone keeps it (`filing.after`). The same ones given again are for all of them, and the history says what a parcela lost by that.
 - A correction of the whole says what was always true, so **it changes the months that are over too**.
   The form names those months before anything is saved, and `update_transaction` refuses until the person
   has agreed (`months_over`). A new amount is divided again among the parcelas that are there, a new
@@ -1796,7 +1798,8 @@ with nothing to keep in step. If somebody confirmed it anew meanwhile, the old l
   were. Ending one is the same: from a month on it gives nothing. Nothing removes a fixo otherwise, because the
   lançamentos and what is late of the months before would lose what they came from. No lançamento is touched.
 - **A new one** begins this month if its day is still to come, and otherwise the next. If this month's was
-  recorded already, that lançamento is taken for it, so nobody is asked to pay twice.
+  recorded already, that lançamento is taken for it, so nobody is asked to pay twice. One of the two may have a categoria that the
+  other has not. When several could be it, none is.
 - **Merging two categories** moves the fixos too, and they are in the number the person confirms. **Deleting a message** takes
   the button away that it had led to; a fixo that a person created and a previsto that was confirmed stay.
 - **Three that are only expected.** A pending lançamento says "Ainda não registrado", a parcela to come "a vencer", and a previsto
