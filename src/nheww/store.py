@@ -26,7 +26,7 @@ from . import conferencias, filing, keeping, metas, moved, previstos
 from .db import Database, jsonable, parse_utc
 from .documents import Document, Line
 from .filing import IN_CATEGORIES
-from .models import Activity, Atalho, Device, Inbound, Opens, User
+from .models import Activity, Atalho, Device, Inbound, Made, Opens, User
 from .parcelas import Plan, begun, day_of, each_of, plan, split
 from .places import Place
 from .removing import draft_left
@@ -769,6 +769,57 @@ class Store:
             of.number,
         ):
             self.say_instead(row["message_id"], html.escape(said, quote=False))
+
+    # --- what a message has changed, until people are told ---
+
+    def add_made(self, message_id: int, made: Made) -> None:
+        """In the transaction of the change."""
+        self.db.run(
+            "INSERT INTO changes_made (message_id, tool, what, number, fields, done, whole, line)"
+            " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            message_id,
+            made.tool,
+            made.what,
+            made.number,
+            None if made.fields is None else list(made.fields),
+            made.done,
+            int(made.whole),
+            made.line,
+        )
+
+    def made(self, message_id: int) -> list[Made]:
+        rows = self.db.rows(
+            "SELECT tool, what, number, line, fields, done, whole FROM changes_made WHERE message_id = ?1"
+            " ORDER BY id",
+            message_id,
+        )
+        return [
+            Made(
+                **{
+                    **row,
+                    "fields": None if row["fields"] is None else tuple(row["fields"]),
+                    "whole": bool(row["whole"]),
+                }
+            )
+            for row in map(dict, rows)
+        ]
+
+    def take_made(self, message_id: int) -> list[Made]:
+        """The same, of which people are told in the transaction this is called in."""
+        made = self.made(message_id)
+        self.db.run("DELETE FROM changes_made WHERE message_id = ?1", message_id)
+        return made
+
+    def left_untold(self) -> list[dict]:
+        """The events that are over, and what they changed was not told: their message was deleted, and
+        nheww stopped just then."""
+        return [
+            dict(row)
+            for row in self.db.rows(
+                "SELECT id, message_id, user_id, thread_id FROM inbox WHERE status <> 'queued'"
+                " AND message_id IN (SELECT message_id FROM changes_made) ORDER BY id"
+            )
+        ]
 
     # --- the link that downloads lançamentos (downloading.py) ---
 

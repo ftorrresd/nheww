@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, cast, get_args
 
 AttachmentKind = Literal["image", "voice", "document"]
 # What a person can be seen doing in the conversa. The words for it are in web/src/doing.ts.
@@ -159,6 +159,7 @@ class OutFixo:
 
 # What nheww can create and change because it was asked to, and what the conversa opens the form of.
 Kept = Literal["category", "cota", "meta", "fixo", "conta", "cartao", "relatorio"]
+KEPT: tuple[Kept, ...] = get_args(Kept)
 
 
 @dataclass(frozen=True)
@@ -210,3 +211,22 @@ class Change:
     done: str = ""
     opens: Opens | None = None  # what the line opens the form of
     shown: bool = False  # its own line is in the conversa already, as that of a meta's money is
+
+
+@dataclass(frozen=True)
+class Made:
+    """The same, as it is written with the change itself (Store.add_made): what an attempt that was
+    interrupted had done, and what people are still to be told of."""
+
+    tool: str  # what the model called
+    what: Kept | Literal["entry", "saving", "previsto", "note"]
+    number: int
+    line: str
+    fields: tuple[str, ...] | None = None  # what changed of it. None: it is new
+    done: str = ""
+    whole: bool = True  # of a purchase in parcelas, all of it
+
+    @property
+    def change(self) -> Change:
+        opens = Opens(cast(Kept, self.what), self.number) if self.what in KEPT else None
+        return Change(self.line, done=self.done, opens=opens, shown=self.what == "saving")

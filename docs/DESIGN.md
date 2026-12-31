@@ -242,7 +242,12 @@ event may be interrupted anywhere:
   already set was interrupted, and the entries of that thread that the conversa does not show are
   what it had recorded. The model is told, and each of them stands for one equal entry (kind, amount, day)
   that it records again. They are shown at the end, whatever the model does.
-- The same note is not remembered twice, and corrections give the same result when repeated.
+- Everything else that a message changes (what the casa keeps, a correction, a previsto, a memória) is written down in
+  `changes_made` in the transaction of the change itself (`Toolbox._did`), with its line. When the event ends, however it does, also because
+  the message was deleted, those lines go into the conversa and the rows away (`Engine._settle`). The run that follows a stop is told
+  of them, and a call that would do one again is undone and told so (`Toolbox._refuse_made`): "100 a mais" would be 100 more than what
+  is there by then. A field that a message has changed is not changed by it again, and a second new thing of a kind is sent back once,
+  because it may be the same by another name.
 - When nheww stops, no other event is begun, and the ones being worked on have 15 seconds.
 - An event may be what ended nheww, and would do it again at every start. So each one is counted
   (`inbox.begun`) before the work on it starts. One that leaves nheww running takes that back: it ended, waits for
@@ -252,7 +257,7 @@ event may be interrupted anywhere:
 
 A test stops the program at every statement of a message with two entries and a note, starts it
 again, and finds the same conversa and the same ledger. Another does the same with a tap that
-settles a pending entry.
+settles a pending entry, and `test_changed_once.py` with every kind of thing that is created or changed.
 
 ### The conversa
 
@@ -2900,6 +2905,7 @@ a border, and a dashed one when it is only expected.
 | `former_categories` | What a category was called before a rename, a merge or a removal, and which one that is now. |
 | `merge_offers` | The buttons in the conversa that merge two categories. A row is there for as long as its button. |
 | `opens` | The lines in the conversa that open the form of something, a categoria, a cota, a meta or a fixo, and those whose button removes it. That row is there for as long as its button. |
+| `changes_made` | What a message has changed while nheww works on it and people were not told yet, with the line that says it. Empty but for those moments. |
 | `downloads` | The links in the conversa that download lançamentos: the period, the filters and the format of each. No lançamento and no file. |
 | `fixos`, `fixo_terms`, `fixo_categories` | What is paid or received every month: its first and last month, and what it is (name, counterparty, day, amount, and its categorias in their order) from each month on that it changed. |
 | `previstos` | What became of a fixo in one month: its lançamento, or that there was none, its line in the conversa, and whether it was shown and notified. No row: nothing happened yet. |
@@ -3008,7 +3014,7 @@ Concurrency is the part SQLite leaves to its users, and it is handled at four le
 
 The schema is a series of numbered SQL files in `src/nheww/migrations/`; the first, `0001_schema.sql`, is the whole
 schema as it was released and says what each table is for, and the others change it: `0002_several_categorias.sql` gave a lançamento,
-a fixo and what waits a list of categorias where each had one, `0003_joint_cotas.sql` let a cota join others, and `0006_opens.sql` lets a line of the conversa open a form. A database keeps the number of the last one it ran, its
+a fixo and what waits a list of categorias where each had one, `0003_joint_cotas.sql` let a cota join others, `0006_opens.sql` lets a line of the conversa open a form, and `0007_changes_made.sql` keeps what a message changed until people are told. A database keeps the number of the last one it ran, its
 version, in SQLite's own `user_version`, and in `application_id` that it is of this series (`SERIES` in `db.py`). `Database.initialize()` runs at every start, with the
 lock of "One nheww per database" held:
 

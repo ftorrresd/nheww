@@ -309,6 +309,11 @@ INTERRUPTED = (
     "do not record them again. Do only what is left of the message."
 )
 
+MADE_BEFORE = (
+    "Before you were interrupted, you had also done this, because the new message asks for it:\n{}\n"
+    "It is done, and what you see of it has that change already: do not do it again. The system says so in the chat."
+)
+
 CREDITS = "credits"  # the jobs row that remembers a hold across restarts: "out" or "ok"
 # What the model is asked while the queue is held and empty, only to learn whether it answers.
 PROBE = 'Answer with the JSON object {"ok": true} and nothing else.'
@@ -459,6 +464,8 @@ class Engine:
                 await self._work_line(user_id, only_first=True)
         except Exception:
             log.exception("could not take up what was interrupted")
+        for event in self.store.left_untold():
+            await self._abandon(event)
         self.compare()
         self.read()
         await self.drain()
@@ -959,7 +966,9 @@ class Engine:
             if await self.store.audio(job["message_id"]):
                 await self.store.heard(job["message_id"], "failed")
                 await self._tidy()
-            if await self.router.calls(Inbound.from_queue(job)):
+            if await self.router.calls(Inbound.from_queue(job)) or self.store.made(
+                job["message_id"]
+            ):
                 await self._fail(job, MSG_NO_MODEL)
             else:
                 await self.store.leave(job["id"], "no-model", self._deadline(), status="failed")
@@ -1025,9 +1034,9 @@ class Engine:
                             thread_id=job["thread_id"],
                             whole=entry.get("installment") is None,
                         )
-                    if not recorded:
+                    if not recorded and not self.store.made(job["message_id"]):
                         await self.store.reopen_answered_in(job["message_id"])
-                    await self._settle(job["thread_id"])
+                    await self._settle(job)
         except Exception:
             log.exception("could not leave the work on a deleted message")
 
@@ -1047,7 +1056,7 @@ class Engine:
                         thread_id=thread_id,
                         whole=entry.get("installment") is None,
                     )
-                await self._settle(thread_id)
+                await self._settle(job)
 
     @asynccontextmanager
     async def _ending(self, job: dict, status: str = "done") -> AsyncIterator[None]:
@@ -1740,8 +1749,9 @@ class Engine:
         now = self.store.db.clock().astimezone(self.settings.tz)
         users = await self.store.people()
         about_documents, document_entries, in_parts = await self._outcome(message_id)
+        made_before = self.store.made(job["message_id"])
         # A long document that was worked through is answered for, whatever its runs added up to.
-        if not in_parts and not before and await self.over_the_limit():
+        if not in_parts and not before and not made_before and await self.over_the_limit():
             await self._working(user.id, False)
             await self._last_word(job, MSG_LIMIT, reply_to, status="failed")
             return
@@ -1762,7 +1772,11 @@ class Engine:
         run.moved_before = metas.told_in(self.store.db, job["message_id"])
         if run.moved_before and INTERRUPTED not in hints:
             hints = [*hints, INTERRUPTED]
-        moved_before = bool(run.moved_before)
+        # What else it had changed (Toolbox._did) has still to be told.
+        run.made_before = made_before
+        if made_before:
+            hints = [*hints, MADE_BEFORE.format("\n".join(f"- {one.line}" for one in made_before))]
+        done_before = bool(before or run.moved_before or made_before)
         if ev.attachments:
             run.with_file = True
             run.about = entry_numbers(ev.text) | await self.store.entries_about(
@@ -1866,12 +1880,12 @@ class Engine:
             try:
                 result = await run_agent(
                     self.llm, SYSTEM_PROMPT, context, toolbox, max_steps=self.settings.max_steps,
-                    saved=bool(before) or moved_before or in_parts,
+                    saved=done_before or bool(in_parts),
                 )  # fmt: skip
             finally:
                 await self._working(user.id, False)
         except OutOfCredits:
-            if not run.changes and not before and not moved_before:
+            if not run.changes and not done_before:
                 raise  # nothing happened: the event waits and is run again when credits return
             # Something was saved before the credits ended. Running the event again would
             # save it twice, so it ends here and the person is told what was done.
@@ -1884,7 +1898,12 @@ class Engine:
             log.exception("agent run failed")
             await record(0, 0, 0, repr(exc)[:500])
             message = MSG_ERROR
-            if job["routed_by"] == "fallback" and not called and not run.changes and not before:
+            if (
+                job["routed_by"] == "fallback"
+                and not called
+                and not run.changes
+                and not done_before
+            ):
                 # Neither step was answered: nobody knows whether this was for nheww at all. A
                 # number in it may be money, so that is always told; the rest only once.
                 message = MSG_UNREAD
@@ -1921,13 +1940,13 @@ class Engine:
         # What was recorded before an interruption is shown now, also when the model said no more
         # of it.
         entries = [entry for entry in document_entries if entry["id"] not in run.entries]
-        entries += [entry | {"done": "registrado"} for entry in run.before]
-        entries += run.entries.values()
+        entries += (await self._recorded_and_changed(run)).values()
         text = to_html(result.text)
-        if not run.awaited and not run.outbox and all(c.done == "registrado" for c in run.changes):
+        changes = [*(one.change for one in made_before), *run.changes]
+        if not run.awaited and not run.outbox and all(c.done == "registrado" for c in changes):
             text = _only_a_remark(text, run.entries.values()) if run.changes else text
         if result.exhausted:
-            text = _with_changes(MSG_EMPTY, run.changes)
+            text = _with_changes(MSG_EMPTY, changes)
         elif not text and in_parts and not result.asked:
             text = MSG_DOCUMENT_READ.format(the=in_parts)
         elif not text and entries and not result.asked:
@@ -1936,7 +1955,7 @@ class Engine:
             seen = [tapped and await self.store.was_waiting(entry["id"]) for entry in entries]
             if (called and not all(seen)) or any(e["done"] != "registrado" for e in entries):
                 text = _saved(entries)
-        elif not text and called and any(c.shown for c in run.changes) and not result.asked:
+        elif not text and called and any(c.shown for c in changes) and not result.asked:
             text = MSG_MOVED
         elif not text and run.discarded and not tapped:
             text = MSG_DISCARDED
@@ -1952,19 +1971,9 @@ class Engine:
                 reply_to,
                 entries=entries,
                 about_documents=about_documents,
-                # The fixed message has already listed them.
-                others=expected
-                if result.exhausted
-                else [
-                    *(
-                        c
-                        for c in run.changes
-                        if c.entry is None and c.done != "descartado" and not c.shown
-                    ),
-                    *expected,
-                ],
+                others=[*self._to_tell(job["message_id"]), *expected],
             )
-            await self._settle(thread_id)
+            await self._settle(job)
 
     async def over_the_limit(self) -> bool:
         """Were all the runs of the day used up?"""
@@ -1992,16 +2001,34 @@ class Engine:
                     reply_to=reply_to,
                     notice=True,
                 )
-            earlier = [entry | {"done": "registrado"} for entry in run.before]
-            changes = [*(entry_change("registrado", entry) for entry in run.before), *run.changes]
+            changes = [
+                *(entry_change("registrado", entry) for entry in run.before),
+                *(one.change for one in run.made_before),
+                *run.changes,
+            ]
+            others = self._to_tell(job["message_id"])
             await self._say(
                 _with_changes(message, changes),
                 person=run.user.id,
                 thread_id=run.thread_id,
                 reply_to=reply_to,
             )
-            await self._show(run, [*earlier, *run.entries.values()])
-            await self._settle(run.thread_id)
+            await self._show(run, (await self._recorded_and_changed(run)).values())
+            await self._tell_of(others, person=run.user.id, thread_id=run.thread_id)
+            await self._settle(job)
+
+    async def _recorded_and_changed(self, run: RunState) -> dict[int, dict[str, Any]]:
+        """The entries that a message recorded or changed, by number, each with what was done to it: by this run, and by an
+        attempt that was interrupted."""
+        found = {entry["id"]: entry | {"done": "registrado"} for entry in run.before}
+        for one in run.made_before:
+            if one.what == "entry" and one.number not in found:
+                entry = await self.store.get_transaction(one.number, whole=one.whole)
+                if entry is not None:
+                    found[one.number] = entry | {"done": one.done}
+        for number, entry in run.entries.items():
+            found[number] = entry | {"done": found.get(number, entry)["done"]}
+        return found
 
     async def _last_word(
         self, job: dict, message: str, reply_to: int | None, *, status: str = "done"
@@ -2011,20 +2038,38 @@ class Engine:
             await self._say(
                 message, person=job["user_id"], thread_id=job["thread_id"], reply_to=reply_to
             )
-            await self._settle(job["thread_id"])
+            await self._settle(job)
 
     def _deadline(self) -> datetime:
         """Until when a thread waits for its person, if it starts waiting now."""
         return self.store.db.clock() + timedelta(minutes=self.settings.thread_minutes)
 
-    async def _settle(self, thread_id: int) -> None:
-        """The work on a thread is over. It is cleared for good, unless a question of nheww's is
-        open in it: then it stays, and is forgotten if nobody answers in time, or, with an entry
-        pending, never."""
-        if await self.store.rest_thread(thread_id, self._deadline()):
+    async def _settle(self, job: Mapping[str, Any]) -> None:
+        """The work on a thread is over, and whatever an event changed in it that was not told yet is
+        told. It is cleared for good, unless a question of nheww's is open in it: then it stays, and is
+        forgotten if nobody answers in time, or, with an entry pending, never."""
+        where = {"person": job["user_id"], "thread_id": job["thread_id"]}
+        for one in self.store.made(job["message_id"]):
+            if one.what == "entry":
+                await self.conversa.show_entry(one.number, one.done, whole=one.whole, **where)
+        await self._tell_of(self._to_tell(job["message_id"]), **where)
+        if await self.store.rest_thread(job["thread_id"], self._deadline()):
             self.on_wait()
 
-    async def _show(self, run: RunState, entries: Sequence[Mapping[str, Any]]) -> None:
+    def _to_tell(self, message_id: int) -> list[Change]:
+        """What a message changed that has no line in the conversa yet. Whoever calls this tells it, in the same transaction."""
+        made = self.store.take_made(message_id)
+        return [one.change for one in made if one.what not in ("entry", "saving")]
+
+    async def _tell_of(self, changes: Sequence[Change], **where: Any) -> None:
+        """The lines of what changed. What has a form opens it, and the rest is said together."""
+        if plain := [_marked(change) for change in changes if change.opens is None]:
+            await self.conversa.say("\n".join(plain), **where, notice=True)
+        for change in changes:
+            if change.opens is not None:
+                await self.conversa.show_change(_marked(change), change.opens, **where)
+
+    async def _show(self, run: RunState, entries: Iterable[Mapping[str, Any]]) -> None:
         for entry in entries:
             if entry["done"] == "registrado" and await self.store.was_waiting(entry["id"]):
                 continue  # its line is where it waited
@@ -2079,11 +2124,7 @@ class Engine:
             await self.conversa.say(
                 about_documents, **to, reply_to=None if text else reply_to, notice=True
             )
-        if plain := [_marked(change) for change in others if change.opens is None]:
-            await self.conversa.say("\n".join(plain), **to, notice=True)
-        for change in others:
-            if change.opens is not None:
-                await self.conversa.show_change(_marked(change), change.opens, **to)
+        await self._tell_of(others, **to)
         for file in files:
             await self.conversa.show_file(
                 file.attachment_id, html.escape(file.caption, quote=False), **to

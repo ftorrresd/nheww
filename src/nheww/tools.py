@@ -26,7 +26,7 @@ import inspect
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -75,6 +75,7 @@ from .models import (
     MOST_CATEGORIES,
     Change,
     Kept,
+    Made,
     Opens,
     OutDownload,
     OutExclusion,
@@ -966,6 +967,9 @@ class RunState:
     # Likewise what it had put into metas or taken out, whose lines are in the conversa already.
     moved_before: list[metas.Saving] = field(default_factory=list)
     moved: list[metas.Saving] = field(default_factory=list)  # what this run put in or took out
+    # And everything else it had changed, which people are still to be told of (Toolbox._did).
+    made_before: list[Made] = field(default_factory=list)
+    told_made: set[str] = field(default_factory=set)  # of what it was told that one is made already
     message_id: int | None = None  # the message being answered: what settles a pending entry
     # The pending entries this message may settle (pending.py), and the one it certainly is
     # about: a tap on its question, or a reply to it.
@@ -978,6 +982,14 @@ class RunState:
     # What could not be saved because the ledger has an equal entry, by the number of that one,
     # with the pending entry it is, if any: a question about it makes it wait.
     refused: dict[int, tuple[dict[str, Any], int | None]] = field(default_factory=dict)
+
+
+class _MadeBefore(Exception):
+    """What a call would do was done by an attempt at the same message that was interrupted. `result`: what the model is told."""
+
+    def __init__(self, result: dict[str, Any]) -> None:
+        super().__init__()
+        self.result = result
 
 
 def schema_of(model: type[BaseModel]) -> dict[str, Any]:
@@ -1098,6 +1110,24 @@ _KIND_NAMES = {
 }
 # And that it is of more than one person.
 _OF_BOTH = ("nossa", "nosso", "conjunta", "dois", "duas", "gente", "casa", "casal", "juntos")
+
+# What changes something and is done in one transaction with the row that says so (Toolbox._at_once). Nothing in these waits
+# for anything but the database. record_transaction and move_meta_money, which do, have each their own.
+_AT_ONCE = (
+    "update_transaction",
+    "restore_transaction",
+    "save_category",
+    "save_cota",
+    "save_fixo",
+    "dismiss_previsto",
+    "save_meta",
+    "save_account",
+    "save_relatorio",
+    "correct_meta_money",
+    "remember",
+)
+# What a change adds to or takes from, as the lines and the calls name it: done again, it comes to the same.
+_IN_A_LIST = {"Categorias", "Junta", "De quem é", "Finais", "categories", "add_category", "remove_category"}  # fmt: skip
 
 _ENTRY_NUMBERS = re.compile(
     r"(?:#|\b(?:lançamentos?|números?|n[ºo°]\.?)\s+#?)(\d+(?:(?:\s*,\s*|\s+e\s+)#?\d+)*)\b(?![.,]\d)",
@@ -1452,6 +1482,8 @@ class Toolbox:
         self.registered: dict[str, Callable[[int], None]] = {}
         self.metas = metas.Metas(store)
         self.relatorios = Relatorios(store)
+        self._tool = ""  # the one that is running
+        self._made: Made | None = None  # the last thing that it changed
         self.calls = 0
         self.refused = 0  # entries that were not recorded: the model was told what is wrong
 
@@ -1525,7 +1557,8 @@ class Toolbox:
         """Run one tool call and return the JSON the model reads back."""
         self.calls += 1
         model = self._offered.get(name)
-        ok = False
+        ok, had = False, len(self.run.changes)
+        self._tool = name
         try:
             if model is None:
                 raise StoreError(f"Unknown tool: {name}.")
@@ -1534,7 +1567,8 @@ class Toolbox:
                 await self._refuse_order(name, args)
             elif self.run.with_file:
                 await self._refuse_beside_a_file(name, args)
-            result = await getattr(self, f"_{name}")(args)
+            handler = getattr(self, f"_{name}")
+            result = await (self._at_once(handler, args) if name in _AT_ONCE else handler(args))
             ok = result.get("ok", True) is not False
         except ValidationError as exc:
             problems = "; ".join(
@@ -1543,10 +1577,12 @@ class Toolbox:
             )
             result = {"ok": False, "error": f"Invalid arguments: {problems}"}
         except (StoreError, QueryRejected) as exc:
-            result = {"ok": False, "error": str(exc)}
+            result = {"ok": False, "error": str(exc) + self._made_by(name)}
         except Exception:
             log.exception("tool %s crashed", name)
             result = {"ok": False, "error": "Internal error while running the tool."}
+        if "error" in result:
+            del self.run.changes[had:]  # undone with the rest of it
         # (An entry, that is: a refused correction beside a question is what the question is about.)
         self.refused += not ok and name == "record_transaction"
         text = json.dumps(result, ensure_ascii=False, default=str)
@@ -1559,6 +1595,75 @@ class Toolbox:
         kept = ({}, "") if self.run.unkept else (logged, text)
         await self.store.audit(self.run.thread_id, self.run.user.id, name, kept[0], ok, kept[1])
         return text
+
+    async def _at_once(self, handler: Callable[[Any], Awaitable[dict]], args: Args) -> dict:
+        """What a call changes, and the row that says so: all of it or nothing. And nothing that an interrupted attempt at the
+        same message has done already."""
+        had, entries, self._made = len(self.run.changes), dict(self.run.entries), None
+        try:
+            with self.store.db.transaction():
+                result = await handler(args)
+                self._refuse_made(self._made)
+                return result
+        except BaseException as exc:
+            del self.run.changes[had:]
+            self.run.entries = entries
+            if isinstance(exc, _MadeBefore):
+                return exc.result
+            raise
+
+    def _did(
+        self,
+        change: Change,
+        what: Kept | Literal["entry", "saving", "previsto", "note"],
+        number: int,
+        fields: Iterable[str] | None = None,
+    ) -> None:
+        """Something was created or, with the names of the `fields`, changed. It is written down in the same transaction, so that
+        people are told of it whatever happens to nheww or to the message, and that it is not done again."""
+        self.run.changes.append(change)
+        self._made = Made(
+            self._tool,
+            what,
+            number,
+            change.line,
+            None if fields is None else tuple(fields),
+            change.done,
+            change.entry is None or change.entry.get("installment") is None,
+        )
+        if self.run.message_id is not None:
+            self.store.add_made(self.run.message_id, self._made)
+
+    def _refuse_made(self, new: Made | None) -> None:
+        """What the model asks for again after an interruption may differ from what it asked for then: "100 a mais" is 100 more
+        than what is there by now."""
+        if new is None:
+            return
+        same = [one for one in self.run.made_before if one.what == new.what]
+        for one in same:
+            if one.number != new.number or (one.fields is None) != (new.fields is None):
+                continue
+            again = set(one.fields or ()) & set(new.fields or ()) - _IN_A_LIST
+            if new.fields is not None and not again:
+                continue
+            done = f"You had already done this, before you were interrupted: {one.line}"
+            if set(new.fields or ()) - set(one.fields or ()):
+                raise StoreError(
+                    f"Nothing was changed now. {done} Call again with only what that line does not have."
+                )
+            raise _MadeBefore({"ok": True, "status": done, "your_reply": '"-": the line says it all.'})  # fmt: skip
+        created = [one for one in same if one.fields is None and one.tool == new.tool]
+        if new.fields is None and created and new.what not in self.run.told_made:
+            self.run.told_made.add(new.what)
+            raise StoreError(
+                "Nothing was done now. Is this the same, by another name? If it is, it is done. Only if the new message asks "
+                "for another one besides it, call again."
+            )
+
+    def _made_by(self, tool: str) -> str:
+        """Said with a refusal: what is there already may be there because of this very message."""
+        made = " ".join(one.line for one in self.run.made_before if one.tool == tool)
+        return f" Before you were interrupted, you had done this for the new message: {made}" if made else ""  # fmt: skip
 
     # --- helpers ---------------------------------------------------------------------------------
 
@@ -1945,12 +2050,23 @@ class Toolbox:
         """The program tells everyone, in a notice: the list is the whole casa's."""
         self._kept(f"Categoria {name} criada", "category", self.store.find_category(name)["id"])
 
-    def _kept(self, line: str, what: Kept, number: int) -> None:
-        """Something of the casa's was created or changed: the line that says so opens the form of it."""
-        self.run.changes.append(Change(line, opens=Opens(what, number)))
+    def _kept(
+        self,
+        line: str,
+        what: Kept,
+        number: int,
+        changes: Sequence[tuple[str, Any, Any]] | None = None,
+    ) -> None:
+        """Something of the casa's was created or, with the `changes`, changed: the line that says so opens the form of it."""
+        fields = None if changes is None else [label for label, before, after in changes if before != after]  # fmt: skip
+        self._did(Change(line, opens=Opens(what, number)), what, number, fields)
 
-    def _log_change(self, done: str, tx: dict) -> None:
-        self.run.changes.append(entry_change(done, tx))
+    def _log_change(self, done: str, tx: dict, fields: Iterable[str] | None = None) -> None:
+        """`fields`: of one that was there. A new one is known by its message in any case (Store.unshown_entries)."""
+        if fields is None:
+            self.run.changes.append(entry_change(done, tx))
+        else:
+            self._did(entry_change(done, tx), "entry", tx["id"], fields)
         # An entry recorded and then corrected in the same run is, to the person, recorded.
         first = self.run.entries.get(tx["id"], {}).get("done", done)
         self.run.entries[tx["id"]] = tx | {"done": first}
@@ -2105,13 +2221,13 @@ class Toolbox:
                         "candidates": [_shown(one) for one in candidates],
                         "hint": self._hint_of_repeated(a),
                     }
-            filed = [
-                await self.store.resolve_category(one, a.category_description) for one in chosen
-            ]
-            created = [name for _, name, new in filed if new]
-            for name in created:
-                self._new_category(name)
             with self.store.db.transaction():
+                filed = [
+                    await self.store.resolve_category(one, a.category_description) for one in chosen
+                ]
+                created = [name for _, name, new in filed if new]
+                for name in created:
+                    self._new_category(name)
                 tx = await self.store.insert_transaction(
                     kind=a.kind,
                     amount=amount,
@@ -2313,7 +2429,8 @@ class Toolbox:
         assert tx is not None  # noqa: S101 - it was there just before
         for name in created:
             self._new_category(name)
-        self._log_change("atualizado", tx)
+        told = set(a.model_fields_set) - {"transaction_id", "whole", "amount_is", "months_over"}
+        self._log_change("atualizado", tx, told)
         asks = self._which_card(tx, {"said": True} if "cartao_id" in changes else {})
         # Of one that was by credit card already it was asked, or is in the Painel.
         if entry["method"] == "credit_card":
@@ -2326,7 +2443,7 @@ class Toolbox:
         )
         if tx is None:
             raise StoreError(f"Entry #{a.transaction_id} does not exist.")
-        self._log_change("restaurado", tx)
+        self._log_change("restaurado", tx, ["restored"])
         return {"ok": True, "transaction": _shown(tx), "your_reply": RESTORED}
 
     async def _offer_exclusion(self, a: OfferExclusion) -> dict:
@@ -2734,6 +2851,7 @@ class Toolbox:
         if pending["status"] == "open":
             await self.store.discard_pending(a.pending, self.run.user.id, self.run.message_id)
         self.run.discarded.append(a.pending)
+        # (Its line, where it waited, says so already.)
         self.run.changes.append(Change("Lançamento pendente descartado", done="descartado"))
         return {
             "ok": True,
@@ -2854,7 +2972,7 @@ class Toolbox:
         if self.run.called:
             raise StoreError("They called you or replied to you: answer, in one short line.")
         if (
-            self.run.changes or self.run.outbox or self.run.before or self.run.moved_before
+            self.run.changes or self.run.outbox or self.run.before or self.run.moved_before or self.run.made_before
         ):  # fmt: skip
             raise StoreError("You have already acted on this message: end your turn as usual.")
         self.run.quiet = True
@@ -2928,6 +3046,7 @@ class Toolbox:
         about, about_was = a.description, was["description"] or ""
         described = about is not None and about != about_was
         self._refuse_same([1] if name != was["name"] or described else [], was["name"])
+        changes = [("Nome", was["name"], name)]
         self.store.change_category(found["id"], name, about)
         line = (
             f"Categoria {was['name']} renomeada para {name}"
@@ -2935,16 +3054,15 @@ class Toolbox:
             else f"Categoria alterada: {name}"
         )
         if described:
-            line += ". " + before_and_after(
-                [
-                    (
-                        "Descrição",
-                        f'"{about_was}"' if about_was else "nenhuma",
-                        f'"{about}"' if about else "nenhuma",
-                    )
-                ]
+            changes.append(
+                (
+                    "Descrição",
+                    f'"{about_was}"' if about_was else "nenhuma",
+                    f'"{about}"' if about else "nenhuma",
+                )
             )
-        self._kept(line, "category", found["id"])
+            line += f". {before_and_after(changes[1:])}"
+        self._kept(line, "category", found["id"], changes)
         return {"ok": True, "name": name, **IN_THE_LINE}
 
     def _cota(self, name: str) -> cotas.Terms:
@@ -3098,7 +3216,9 @@ class Toolbox:
             )
             if before != after
         ]
-        self._kept(f"Cota alterada: {new.name}. {before_and_after(changes)}", "cota", was.id)
+        self._kept(
+            f"Cota alterada: {new.name}. {before_and_after(changes)}", "cota", was.id, changes
+        )
         return was.id
 
     async def _save_fixo(self, a: SaveFixo) -> dict:
@@ -3240,7 +3360,7 @@ class Toolbox:
         line = f"Fixo alterado: {new.name}. {before_and_after(changes)}"
         line += f" Vale a partir de {month_said(begins)}." if begins > month else ""
         line += f" O que já estava marcado para {month_said(stays)} continua." if stays else ""
-        self._kept(line, "fixo", number)
+        self._kept(line, "fixo", number, changes)
         return {"ok": True, **IN_THE_LINE}
 
     def _fixo(self, number: int) -> tuple[previstos.Fixo, str]:
@@ -3342,7 +3462,7 @@ class Toolbox:
             ) from exc
         except TooLate as exc:
             raise StoreError(f"Nothing was done. Tell them so: {exc}") from exc
-        self.run.changes.append(Change(f"{previstos.sentence(one)}."))
+        self._did(Change(f"{previstos.sentence(one)}."), "previsto", a.previsto[0], [a.previsto[1]])
         return {
             "ok": True,
             "status": "The system says so in the chat.",
@@ -3544,7 +3664,7 @@ class Toolbox:
             [one for one in moved if one[1] is None or one[1].id != now.id], self.contas.all()
         ):
             line += f" {said}"
-        self._kept(line, "conta", now.id)
+        self._kept(line, "conta", now.id, changes)
         return {"ok": True, "account": now.name, **IN_THE_LINE}
 
     def _pays(self, a: SaveAccount) -> Conta | None:
@@ -3659,7 +3779,7 @@ class Toolbox:
         line = f"Cartão alterado: {name}. {before_and_after(changes)}"
         if (closes, due) != (was.now.closes, was.now.due):
             line += " As faturas que já fecharam ficam como estão."
-        self._kept(line, "cartao", was.id)
+        self._kept(line, "cartao", was.id, changes)
         return {"ok": True, "card": name, **IN_THE_LINE}
 
     # --- relatórios --------------------------------------------------------------------------------
@@ -3786,7 +3906,8 @@ class Toolbox:
         line += f" {before_and_after(changes)}" if changes else ""
         if now.when != was.when or now.paused != was.paused:
             line += self._comes(now, "próximo")
-        self._kept(line, "relatorio", now.id)
+        paused = [("paused", was.paused, now.paused)]
+        self._kept(line, "relatorio", now.id, [*changes, *paused])
         return {"ok": True, "name": now.name, **IN_THE_LINE}
 
     # --- metas -------------------------------------------------------------------------------------
@@ -3861,7 +3982,9 @@ class Toolbox:
             )
             if before != after
         ]
-        self._kept(f"Meta alterada: {one.name}. {before_and_after(changes)}", "meta", one.id)
+        self._kept(
+            f"Meta alterada: {one.name}. {before_and_after(changes)}", "meta", one.id, changes
+        )
         return one
 
     async def _move_meta_money(self, a: MoveMetaMoney) -> dict:
@@ -3966,7 +4089,7 @@ class Toolbox:
             ) from exc
         except metas.NotYet as exc:
             raise StoreError("Nothing was changed: that has not come yet.") from exc
-        self._log_moved(one, "atualizado")
+        self._log_moved(one, "atualizado", a.model_fields_set - {"saving"})
         now = self.metas.one(one.meta)
         return {
             "ok": True,
@@ -3984,14 +4107,18 @@ class Toolbox:
     def _reply_to_moved(self) -> str:
         return MOVED if self.run.awaited else '"-"'
 
-    def _log_moved(self, one: metas.Saving, done: str) -> None:
+    def _log_moved(self, one: metas.Saving, done: str, fields: Iterable[str] | None = None) -> None:
         """In a line without the amount, which would stay there when it is excluded and erased."""
         where = "guardado na" if one.what == "in" else "tirado da"
         again = ", corrigido" if done == "atualizado" else ""
         line = f"Dinheiro {where} meta {one.name}{again}"
-        self.run.changes.append(Change(line, done=done, shown=True))
+        change = Change(line, done=done, shown=True)
+        if fields is None:  # it is known by its message (metas.told_in)
+            self.run.changes.append(change)
+        else:
+            self._did(change, "saving", one.id, fields)
 
     async def _remember(self, a: Remember) -> dict:
         note_id = await self.store.add_note(a.text, self.run.user.id)
-        self.run.changes.append(Change(f"Memória registrada: {a.text}"))
+        self._did(Change(f"Memória registrada: {a.text}"), "note", note_id)
         return {"ok": True, "note_id": note_id}
