@@ -110,7 +110,7 @@ async def test_one_that_was_chosen_stays_and_so_does_none(two, new_page):
 async def test_a_transferencia_has_de_and_para(two, new_page):
     page = await new_page(**PHONE)
     dialog = await adding(page)
-    await button(dialog, "Transferência").first.click()
+    await button(dialog, "Transferência interna").click()
     await shows(dialog, "De", "Conta da Ana")
     await shows(dialog, "Para", "Não informada")
     await dialog.get_by_label("Quem recebeu").fill("bruno")
@@ -128,7 +128,7 @@ async def test_a_transferencia_has_de_and_para(two, new_page):
 
 async def test_the_payment_of_a_fatura_leaves_the_conta_of_the_cartao(two, new_page):
     dialog = await adding(await new_page(**PHONE))
-    await button(dialog, "Transferência").first.click()
+    await button(dialog, "Transferência interna").click()
     await dialog.get_by_label("Quem recebeu").fill("Lua Azul")
     await button(dialog, "Lua Azul").click()
     await shows(dialog, "De", "Conta do Bruno")
@@ -162,7 +162,7 @@ async def test_a_correction_shows_the_conta_before_and_after(two, new_page):
     # It was no gasto: it keeps the conta it left, which now somebody says.
     await button(line, "Editar").click()
     await choice(dialog, "Conta").select_option("Conta da Ana")
-    await button(dialog, "Transferência").first.click()
+    await button(dialog, "Transferência interna").click()
     await shows(dialog, "De", "Conta da Ana")
     await shows(dialog, "Para", "Conta do Bruno")
     await button(dialog, "Salvar").click()
@@ -193,7 +193,7 @@ async def test_a_casa_without_contas_sees_the_form_of_before(december, new_page)
     dialog = await adding(await new_page(**PHONE))
     await button(dialog, "Pix").click()
     await expect(choice(dialog, "Conta")).to_have_count(0)
-    await button(dialog, "Transferência").first.click()
+    await button(dialog, "Transferência interna").click()
     await expect(choice(dialog, "De")).to_have_count(0)
     await expect(choice(dialog, "Para")).to_have_count(0)
 
@@ -221,7 +221,7 @@ async def test_the_contas_of_a_lancamento_are_accessible(december, new_page, scr
     dialog = await adding(page)
     await button(dialog, "Pix").click()
     await check("none-gasto", dialog.get_by_label("Descrição"))
-    await button(dialog, "Transferência").first.click()
+    await button(dialog, "Transferência interna").click()
     await check("none-transferencia", dialog.get_by_label("Descrição"))
     await page.keyboard.press("Escape")
 
@@ -232,7 +232,7 @@ async def test_the_contas_of_a_lancamento_are_accessible(december, new_page, scr
     dialog = page.get_by_role("dialog", name="Adicionar lançamento")
     await button(dialog, "Pix").click()
     await check("gasto", dialog.get_by_label("Descrição"))
-    await button(dialog, "Transferência").first.click()
+    await button(dialog, "Transferência interna").click()
     await dialog.get_by_label("Quem recebeu").fill("Bruno")
     await check("transferencia-top")
     await check("transferencia", dialog.get_by_label("Descrição"))

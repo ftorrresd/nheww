@@ -81,7 +81,7 @@ async def test_transferencias_on_the_page_of_a_conferencia(two, new_page, screen
     await two.engine.idle()
 
     # What two people told is asked about, and only a tap answers it.
-    await expect(item(page)).to_contain_text("Parece que esta transferência foi contada duas vezes")
+    await expect(item(page)).to_contain_text("Parece que esta transferência interna foi contada duas vezes")
     await expect(button(item(page), "Outra resposta")).to_have_count(0)
     await looks("item")
     await item(page).get_by_role("link", name="Ver a conferência").click()
@@ -94,6 +94,7 @@ async def test_transferencias_on_the_page_of_a_conferencia(two, new_page, screen
     changed = part(page, "Corrigidos").locator(".message")
     await expect(changed).to_have_count(1)
     await expect(changed).to_contain_text("Gasto")
+    await expect(changed.locator("ins")).to_have_text("Transferência interna")
     await expect(changed).to_contain_text("No extrato de Nubank da Ana: Pix enviado - BRUNO COSTA")
     await expect(changed).to_contain_text("No extrato de Sol do Bruno: Pix recebido - ANA PRADO LIMA")
     await expect(part(page, "Incluídos").locator(".message")).to_have_count(3)  # one of both sides, one of one, and a saque

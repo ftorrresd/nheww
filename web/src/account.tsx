@@ -212,7 +212,7 @@ function Remembered() {
       });
       setAsking(undefined);
       setNotes((all) => all?.filter(({ id }) => id !== note.id));
-      setDone("Apagado. O nheww não lembra mais disso.");
+      setDone("Memória apagada. O nheww não lembra mais disso.");
       heading.current?.focus(); // the button that had it is gone
     } catch (problem) {
       setError(words(problem));
@@ -224,14 +224,14 @@ function Remembered() {
   return (
     <section>
       <h2 id="remembered" ref={heading} tabIndex={-1}>
-        O que o nheww lembra
+        Memórias
       </h2>
       {notes?.length === 0 ? (
         <p class="note">
           Nada por enquanto. Peça na conversa, como em “nheww, lembra que o mercado é sempre no crédito”.
         </p>
       ) : (
-        <p class="note">Vocês pediram na conversa, e ele leva em conta em tudo o que faz.</p>
+        <p class="note">O que vocês pediram na conversa para o nheww lembrar. Ele leva em conta em tudo o que faz.</p>
       )}
       <ul aria-labelledby="remembered">
         {notes?.map((note) => (
@@ -257,7 +257,7 @@ function Remembered() {
             </button>
             {asking === note.id && (
               <div class="leaving" role="alertdialog" aria-labelledby="forgetting" aria-describedby="for-all">
-                <h3 id="forgetting">Apagar isto?</h3>
+                <h3 id="forgetting">Apagar esta memória?</h3>
                 <p id="for-all">O nheww esquece para a casa toda. O que já está registrado não muda.</p>
                 <div>
                   <button

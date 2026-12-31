@@ -49,7 +49,7 @@ export function PainelPage(props: PainelPageProps) {
   // Back where the person was, once there is something to scroll.
   const { of: kept } = parts(here);
   const managed = kept === CATEGORIES ? panel.categories : kept === FIXOS ? panel.fixos : null;
-  const part = isPart(kept) && kept !== FIXOS; // of the Painel, by itself
+  const part = isPart(kept) && kept !== FIXOS && kept !== CATEGORIES; // of the Painel, by itself
   const { figures } = panel;
   const there = managed
     ? managed.seen !== null

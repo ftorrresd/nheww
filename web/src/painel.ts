@@ -260,7 +260,7 @@ export class Panel {
     this.categories.want(of === CATEGORIES || all ? CATEGORIES : null);
     this.fixos.want(of === FIXOS ? of : null);
     this.list.want(
-      of && of !== CATEGORIES && !isPart(of)
+      of && !isPart(of)
         ? `${period}/${of}/${this.sizes.get(place) ?? FIRST}?${query}`
         : null,
     );

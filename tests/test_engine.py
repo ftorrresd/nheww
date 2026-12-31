@@ -577,7 +577,7 @@ async def test_memory_notes_reach_later_runs_and_everyone_is_told(engine, llm, c
     await engine.handle(text(10, "lembra que mercado é sempre no crédito do Bruno"))
     told = conversa.items[-1]
     assert (told["kind"], told["person"]) == ("notice", ana.id)
-    assert told["text"] == "✅ Nota de memória registrada: Mercado é sempre no crédito do Bruno"
+    assert told["text"] == "✅ Memória registrada: Mercado é sempre no crédito do Bruno"
     llm.queue(say("Certo."))
     await engine.handle(text(20, "ok", sender=BRUNO))
     assert '- [note 1] "Mercado é sempre no crédito do Bruno"' in llm.last_context
