@@ -285,10 +285,7 @@ class Relatorios:
         """What came of it stays in the conversa. Raises Gone and Changed."""
         with self._db.transaction():
             name = self._seen(number, revision).name
-            who = self._db.value("SELECT name FROM users WHERE id = ?1", person)
-            self._store.close_removals(
-                Opens("relatorio", number), f"{who} removeu o relatório {name}."
-            )
+            self._store.removed_by(person, Opens("relatorio", number), f"o relatório {name}")
             self._db.run(
                 "UPDATE relatorios_told SET relatorio_id = NULL, asks = NULL WHERE relatorio_id = ?1",
                 number,

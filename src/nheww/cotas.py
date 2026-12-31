@@ -341,8 +341,7 @@ class Cotas:
         """The months before this one keep it. It leaves the ones that join it."""
         with self.by_hand():
             now = self._current(number, revision)
-            who = self._db.value("SELECT name FROM users WHERE id = ?1", by)
-            self._store.close_removals(Opens("cota", number), f"{who} removeu a {now.called}.")
+            self._store.removed_by(by, Opens("cota", number), f"a {now.called}")
             joined = self._joined()
             joined.pop(number, None)
             self._end(number, by)

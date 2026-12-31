@@ -345,10 +345,7 @@ class Contas:
             if pays := self.pays(number):
                 raise Pays(pays)
             before = self._principals()
-            who = self._db.value("SELECT name FROM users WHERE id = ?1", by)
-            self._store.close_removals(
-                Opens("conta", number), f"{who} removeu a {called('conta', was.name)}."
-            )
+            self._store.removed_by(by, Opens("conta", number), f"a {called('conta', was.name)}")
             self._db.run(
                 "UPDATE contas SET removed_at = now(), revision = revision + 1, changed_by = ?2"
                 " WHERE id = ?1",

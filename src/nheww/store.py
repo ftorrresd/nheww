@@ -761,6 +761,11 @@ class Store:
             )
         return place
 
+    def removed_by(self, by: int, of: Opens, called: str) -> None:
+        """Somebody removed it: the buttons that were to do it say who. `called`: "a cota Lazer"."""
+        who = self.db.value("SELECT name FROM users WHERE id = ?1", by)
+        self.close_removals(of, f"{who} removeu {called}.")
+
     def close_removals(self, of: Opens, said: str) -> None:
         """It is gone: the buttons that were to remove it say so."""
         for row in self.db.rows(

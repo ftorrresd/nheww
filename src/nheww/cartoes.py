@@ -492,10 +492,7 @@ class Cartoes:
         """Its lançamentos stay, and go on saying that they are of it."""
         with self._db.transaction():
             was = self._current(number, revision)
-            who = self._db.value("SELECT name FROM users WHERE id = ?1", by)
-            self._store.close_removals(
-                Opens("cartao", number), f"{who} removeu o {called('cartão', was.name)}."
-            )
+            self._store.removed_by(by, Opens("cartao", number), f"o {called('cartão', was.name)}")
             self._db.run(
                 "UPDATE cartoes SET removed_at = now(), revision = revision + 1, changed_by = ?2"
                 " WHERE id = ?1",
